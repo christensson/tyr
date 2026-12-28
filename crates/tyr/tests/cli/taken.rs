@@ -575,3 +575,51 @@ fn history_shows_taken_item_and_link_types() {
         assert!(log.contains(w), "{w}\n{log}");
     }
 }
+
+/// <tyr-item id="b8ab1327-5ea3-48ce-9438-9858c0fc2f37" type="integrationtest">
+/// A product that adds a value to its type's `done` changes what the project taking the type
+/// counts as decided, though that project's own files stay the same: `diff` and `log` name the
+/// change, for a type taken by name and for one written on a field of a taken item type,
+/// `report --since` calls it weaker, and the stamp names the product's changed model.
+/// <tyr-link type="verifies" target="217008b4-5411-4dc7-8bd6-ad4f50e3b618"></tyr-link>
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_product_that_counts_more_as_done_is_seen() {
+    let Some(r) = Repos::new(&[""]) else { return };
+    let product = |done: &str| {
+        format!(
+            "id: t/p\nfield_types:\n  - {{name: state, type: enum, values: [new, built, ok], done: [{done}]}}\nitems:\n  - name: spec\n    fields:\n      - {{name: state, type: state}}\n      - {{name: seen, type: {{type: enum, values: [new, built, ok], done: [{done}]}}}}\n"
+        )
+    };
+    r.write("p/tyr-model.yaml", &product("ok"));
+    r.write(
+        "a/tyr-model.yaml",
+        "id: t/a\nvcs: git\nexternals:\n  - {id: t/p, path: ../p, uses: {field_types: [state], items: [spec]}}\n",
+    );
+    let before = r.commit("", "take");
+    let stamp = |r: &Repos| r.json(&["info", "--stamp"])["stamp"].clone();
+    let was = stamp(&r);
+    r.write("p/tyr-model.yaml", &product("ok, built"));
+    let c = r.commit("", "count more");
+    let places = [
+        "field_types[state] (from t/p).done",
+        "items[spec] (from t/p).fields[seen].type.done",
+    ];
+    let v = r.json(&["diff", "-c", &c]);
+    let mut lines = strings(&v["model"]);
+    lines.sort();
+    let log = r.tyr(&["log"]);
+    for (line, place) in lines.iter().zip(places) {
+        assert_eq!(*line, format!(r#"{place}: ["ok"] → ["ok","built"]"#));
+        assert!(log.contains(line), "{line}\n{log}");
+    }
+    let v = r.json(&["report", "--since", &before]);
+    assert_eq!(
+        strings(&v["since"]["model"]["weakened"]),
+        places.map(|p| format!("{p}: `built` counts as done now"))
+    );
+    let is = stamp(&r);
+    assert_eq!(was["model"], is["model"]);
+    assert_ne!(was["externals"][0]["model"], is["externals"][0]["model"]);
+}

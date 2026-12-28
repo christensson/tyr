@@ -1,0 +1,9 @@
+id: up
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: status, type: enum, values: [draft, implemented, approved], done: [approved]}
+items:
+  - name: need
+    fields:
+      - {name: status, type: status}

@@ -3,7 +3,7 @@
 
 use crate::diagnostic::Severity;
 use crate::graph::World;
-use crate::model::{EventSourceType, Exception, LinkRule, Model, ScopeRule};
+use crate::model::{DoneType, EventSourceType, Exception, LinkRule, Model, ScopeRule};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
 /// is still there.
@@ -224,10 +224,59 @@ fn runs_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
     }
 }
 
+/// What makes more items count as decided, or counts them no more (`done:`, ADR 0063): a value
+/// more that means done, in a type of this model or a taken one, a type that names none any
+/// more, and an item type that `new` no longer counts or counts by another type.
+fn done_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
+    let more = |a: &[String], b: &[String]| -> Vec<String> {
+        b.iter().filter(|v| !a.contains(v)).cloned().collect()
+    };
+    let say = |place: &str, v: &str| format!("{place}.done: {} counts as done now", code(v));
+    // The types that changed so, old and new: what is said of them is not said again of each
+    // item type that uses them.
+    let mut told: Vec<(&DoneType, &DoneType)> = Vec::new();
+    for o in old.done_types.iter().filter(|t| !t.done.is_empty()) {
+        let Some(n) = new.done_types.iter().find(|n| n.path == o.path) else {
+            continue;
+        };
+        let added = more(&o.done, &n.done);
+        if n.done.is_empty() {
+            out.push(format!(
+                "{}.done: gone: its items are no longer counted",
+                n.shown
+            ));
+        }
+        out.extend(added.iter().map(|v| say(&n.shown, v)));
+        if n.done.is_empty() || !added.is_empty() {
+            told.push((o, n));
+        }
+    }
+    let told_of = |a: &[String], b: &[String]| told.iter().any(|(o, n)| o.done == a && n.done == b);
+    for (t, f) in old.counted_fields() {
+        let Some(nt) = new.item_type(&t.name) else {
+            continue;
+        };
+        let place = format!("items[{}].{}", t.name, f.name);
+        let now = (new.counted_fields()).find(|(x, g)| x.name == t.name && g.name == f.name);
+        match now {
+            None => {
+                let done = nt.field(&f.name).map(|g| g.done.as_slice());
+                if !(done == Some(&[]) && told_of(&f.done, &[])) {
+                    out.push(format!("{place}: no longer counted"));
+                }
+            }
+            Some((_, g)) if !told_of(&f.done, &g.done) => {
+                out.extend(more(&f.done, &g.done).iter().map(|v| say(&place, v)));
+            }
+            Some(_) => {}
+        }
+    }
+}
+
 /// The rules of `new` weaker than in `old`, in words: a required link no longer required
 /// or only warned about, a reviewed link type no longer reviewed, a required field no
 /// longer required or gone, a link type with a rule removed, a run's events that need to
-/// show less.
+/// show less, items that count as decided for less.
 pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
     let mut out = Vec::new();
     for o in (old.externals.iter()).filter(|o| o.version.is_some()) {
@@ -367,6 +416,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
     }
     events_weakened(old, new, &mut out);
     runs_weakened(old, new, &mut out);
+    done_weakened(old, new, &mut out);
     // Files no longer read: their items are no longer checked.
     for f in &old.files {
         match new.files.iter().find(|n| n.name == f.name) {
@@ -422,6 +472,68 @@ mod tests {
         assert!(super::weakened(&one, &two).is_empty());
         let gone = model("id: t/a\nitems:\n  - name: test\n");
         assert!(super::weakened(&one, &gone).is_empty());
+    }
+
+    /// <tyr-item id="a73da0fe-0096-4654-821e-8bd3f36a7d86" type="unittest">
+    /// A value more that means done, a `done` that is gone, and an item type no longer counted
+    /// or counted by another type are named as weaker, once each; a value less, a `done`
+    /// added and a new type are not.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_counts_as_decided_for_less() {
+        let m = |types: &str, field: &str| {
+            model(&format!(
+                "field_types:\n{types}items:\n  - name: req\n    fields: [{field}]\n"
+            ))
+        };
+        let status =
+            |done: &str| format!("  - {{name: status, type: enum, values: [a, b, c]{done}}}\n");
+        let field = "{name: state, type: status}";
+        let of = |done: &str| m(&status(done), field);
+        let one = of(", done: [c]");
+        let weaker = |new: &Model| super::weakened(&one, new);
+        assert_eq!(
+            weaker(&of(", done: [c, b]")),
+            ["field_types[status].done: `b` counts as done now"]
+        );
+        assert_eq!(
+            weaker(&of("")),
+            ["field_types[status].done: gone: its items are no longer counted"]
+        );
+        assert!(super::weakened(&of(", done: [b, c]"), &one).is_empty());
+        assert!(super::weakened(&of(""), &one).is_empty());
+        let gone = ["items[req].state: no longer counted"];
+        assert_eq!(
+            weaker(&m(
+                &status(", done: [c]"),
+                "{name: state, type: status, multiple: true}"
+            )),
+            gone
+        );
+        assert_eq!(
+            weaker(&m(&status(", done: [c]"), "{name: other, type: string}")),
+            gone
+        );
+        let two = format!(
+            "{}  - {{name: loose, type: enum, values: [a, b, c], done: [a, c]}}\n",
+            status(", done: [c]")
+        );
+        assert_eq!(
+            weaker(&m(&two, "{name: state, type: loose}")),
+            ["items[req].state.done: `a` counts as done now"]
+        );
+        // Written on the field.
+        let inline = |done: &str| {
+            m(
+                "  - {name: other, type: string}\n",
+                &format!("{{name: state, type: {{type: enum, values: [a, b], done: [{done}]}}}}"),
+            )
+        };
+        assert_eq!(
+            super::weakened(&inline("a"), &inline("a, b")),
+            ["items[req].fields[state].type.done: `b` counts as done now"]
+        );
     }
 
     /// <tyr-item id="c8ae8e7f-e92a-4ea8-936c-685d4e7ad94c" type="unittest">

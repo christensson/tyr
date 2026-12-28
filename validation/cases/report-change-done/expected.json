@@ -1,0 +1,228 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "up"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2d7b23d1171406143b58a5addd6111164794d3c82a73af050447383c294b3444"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 0
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "up"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ac1d17c4d9ee2b62eb3570b0a82bf801c06490378e804c4fd37ad59ec9f0f27"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [
+      {
+        "base": "<base>",
+        "changed": {
+          "count": 0
+        },
+        "head": "<base>",
+        "id": "up"
+      }
+    ],
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "4b25e6e7f1f4236359d25b29d4ca3f1f9f694c3ea344c416c80d950f2e9db405"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ac1d17c4d9ee2b62eb3570b0a82bf801c06490378e804c4fd37ad59ec9f0f27"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "field_types[grade].done: [\"mid\",\"high\"] → [\"high\"]",
+        "field_types[status] (from up).done: [\"approved\"] → [\"implemented\",\"approved\"]"
+      ],
+      "weakened": [
+        "field_types[status] (from up).done: `implemented` counts as done now"
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": true,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2d7b23d1171406143b58a5addd6111164794d3c82a73af050447383c294b3444"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "fields": {
+            "status": "implemented"
+          },
+          "file": "r.md",
+          "hash": "3931e0e34f5c0144",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Built, and approved by nobody.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "approved"
+          },
+          "file": "r.md",
+          "hash": "062feb86349268f7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Approved.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "4b25e6e7f1f4236359d25b29d4ca3f1f9f694c3ea344c416c80d950f2e9db405"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7ac1d17c4d9ee2b62eb3570b0a82bf801c06490378e804c4fd37ad59ec9f0f27"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 0
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "field_types[grade].done: [\"mid\",\"high\"] → [\"high\"]",
+          "field_types[status] (from up).done: [\"approved\"] → [\"implemented\",\"approved\"]"
+        ],
+        "weakened": [
+          "field_types[status] (from up).done: `implemented` counts as done now"
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

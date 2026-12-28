@@ -301,6 +301,7 @@ fn build_fields(
             label,
             value_case: shown.case,
             labels: shown.labels,
+            done: shown.done,
             as_written: false,
             here: None,
         });
@@ -331,6 +332,8 @@ fn build_fields(
 struct Shown {
     case: Option<Case>,
     labels: BTreeMap<String, String>,
+    /// An enum's `done:`.
+    done: Vec<String>,
     /// The project that defines the type, when it is another one.
     from: Option<String>,
 }
@@ -408,8 +411,33 @@ fn value_display(
     Ok(Shown {
         case,
         labels,
+        done: raw.done.clone().unwrap_or_default(),
         from: None,
     })
+}
+
+/// Refuse an enum's `done:` that names no value, one the type lacks, or one twice.
+fn check_done(done: Option<&[String]>, values: &[String], what: &str) -> Result<()> {
+    let Some(done) = done else { return Ok(()) };
+    if done.is_empty() {
+        bail!(
+            Model,
+            "{what}: done: name the values that mean done, or leave it out"
+        );
+    }
+    for (i, v) in done.iter().enumerate() {
+        if !values.contains(v) {
+            bail!(
+                Model,
+                "{what}: done: '{v}' is not one of its values ({})",
+                values.join(", ")
+            );
+        }
+        if done[..i].contains(v) {
+            bail!(Model, "{what}: done: '{v}' is given twice");
+        }
+    }
+    Ok(())
 }
 
 fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
@@ -438,6 +466,7 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
             no(raw.values.is_some(), "values")?;
             no(has_range, "min/max")?;
             no(raw.regex.is_some(), "regex")?;
+            no(raw.done.is_some(), "done")?;
             match raw.kind.as_str() {
                 "string" => FieldKind::String,
                 "url" => FieldKind::Url,
@@ -449,6 +478,7 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
         "int" | "float" => {
             no(raw.values.is_some(), "values")?;
             no(raw.regex.is_some(), "regex")?;
+            no(raw.done.is_some(), "done")?;
             if let (Some(a), Some(b)) = (raw.min, raw.max)
                 && a > b
             {
@@ -482,11 +512,13 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
             if values.is_empty() {
                 bail!(Model, "{what}: an enum needs a non-empty 'values' list");
             }
+            check_done(raw.done.as_deref(), &values, what)?;
             FieldKind::Enum(values)
         }
         "pattern" => {
             no(raw.values.is_some(), "values")?;
             no(has_range, "min/max")?;
+            no(raw.done.is_some(), "done")?;
             let src = raw
                 .regex
                 .as_deref()
@@ -753,6 +785,7 @@ impl Model {
 
         // Named field types.
         let mut named: Vec<(String, FieldKind, Shown)> = Vec::new();
+        let mut done_types: Vec<DoneType> = Vec::new();
         for ft in &raw.field_types {
             let broken_name = ft.name.clone();
             let r: Result<()> = (|| {
@@ -770,6 +803,18 @@ impl Model {
                 let kind = build_kind(ft, &what)?;
                 let mut shown = value_display(ft, &kind, &what, &display)?;
                 shown.from = took.find(Kind::FieldType, &name).map(|t| t.home.clone());
+                if let FieldKind::Enum(values) = &kind {
+                    let path = format!("field_types[{name}]");
+                    done_types.push(DoneType {
+                        shown: match &shown.from {
+                            Some(home) => format!("{path} (from {home})"),
+                            None => path.clone(),
+                        },
+                        path,
+                        values: values.clone(),
+                        done: shown.done.clone(),
+                    });
+                }
                 named.push((name, kind, shown));
                 Ok(())
             })();
@@ -849,6 +894,10 @@ impl Model {
                     }
                     None => None,
                 };
+                let inline: Vec<String> = (it.fields.iter())
+                    .filter(|f| matches!(f.kind, Some(RawTypeRef::Inline(_))))
+                    .map(|f| f.name.clone())
+                    .collect();
                 let mut fields = build_fields(
                     it.fields,
                     &what,
@@ -865,6 +914,23 @@ impl Model {
                             f.here = Some(Here::Type);
                         }
                     }
+                }
+                let home = took.find(Kind::Item, &it.name).map(|t| &t.home);
+                for f in fields.iter().filter(|f| inline.contains(&f.name)) {
+                    let FieldKind::Enum(values) = &f.kind else {
+                        continue;
+                    };
+                    let place =
+                        |from: &str| format!("items[{}]{from}.fields[{}].type", it.name, f.name);
+                    // One this model adds to the type is its own.
+                    let from = (home.filter(|_| f.here.is_none()))
+                        .map_or(String::new(), |h| format!(" (from {h})"));
+                    done_types.push(DoneType {
+                        path: place(""),
+                        shown: place(&from),
+                        values: values.clone(),
+                        done: f.done.clone(),
+                    });
                 }
                 let text_links = match (&it.autolinks, &autolinks) {
                     (Some(names), Some(a)) => Some(
@@ -1476,6 +1542,7 @@ impl Model {
             sha256: crate::model::sha256_hex(text.as_bytes()),
             read_at: None,
             taken: took.taken,
+            done_types,
             taken_notes: took.notes,
             sources: took.sources,
         })

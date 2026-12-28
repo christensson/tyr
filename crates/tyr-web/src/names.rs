@@ -49,7 +49,7 @@ files:
 autolinks:
   - {name: issue, match: "GH-(\\d+)", url: "https://example.com/$1", text: "issue $1"}
 field_types:
-  - {name: level, type: enum, values: [low, high], display: title, labels: {low: Small}}
+  - {name: level, type: enum, values: [low, high], display: title, labels: {low: Small}, done: [high]}
 layouts:
   - {name: wide, paths: [a.md], items: {req: {left: [name], right: [level], before: [part], after: [why]}}}
 items:
@@ -61,6 +61,7 @@ items:
       - {name: name, type: string, label: Its name}
       - {name: why, type: text, autolinks: [issue]}
       - {name: level, type: level}
+      - {name: levels, type: level, multiple: true}
       - {name: part, type: {type: int, min: 1, max: 9}}
 "#;
 

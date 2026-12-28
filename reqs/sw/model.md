@@ -420,6 +420,20 @@ When the `to` of a link names an item type that this model does not define but t
 ```
 
 ```xml tyr
+<tyr-item id="217008b4-5411-4dc7-8bd6-ad4f50e3b618" type="sw-req" status="implemented" uses="U2">
+```
+
+### Which values mean done
+
+An `enum` field type, under `field_types` or written on a field, may name with `done` the values that mean an item is decided. tyr shall refuse `done` on another type, an empty list, and a value that is not one of the type's or stands twice. A type taken from another project brings its `done`, and an entry that takes it shall give none of its own. `tyr model` shall show the values, and for a field with such a type that is not counted why: it holds several values, or is not a field of items (JSON: `done`, `not_counted`); the Model views of both UIs shall show the same.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-31</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

@@ -427,6 +427,9 @@ pub struct FieldDef {
     pub value_case: Option<crate::display::Case>,
     /// Its type's `labels:`: the text views show for some values, by value.
     pub labels: BTreeMap<String, String>,
+    /// Its enum type's `done:`: the values that mean an item is decided (ADR 0063); empty
+    /// when the type names none. [`Model::counted_fields`] says which fields are counted.
+    pub done: Vec<String>,
     /// Views show its name as written: converted, it would read as another field's name
     /// in a model that leaves `display.names` at its default (ADR 0037).
     pub as_written: bool,
@@ -1058,6 +1061,8 @@ pub struct Model {
     pub sha256: String,
     /// The definitions taken from other projects (ADR 0048), by kind and name.
     pub taken: Vec<shared::Taken>,
+    /// Its enum types, named or written on an item type's field, with their `done:`.
+    pub done_types: Vec<DoneType>,
     /// What the reader of the projects they come from said about them (an old version
     /// read with a project as it is now).
     pub taken_notes: Vec<String>,
@@ -1154,6 +1159,7 @@ impl LayoutChoice {
 
 mod changes;
 pub mod describe;
+pub mod done;
 pub mod index;
 mod raw;
 pub mod shared;
@@ -1163,6 +1169,7 @@ pub mod trace;
 mod validate;
 
 pub use changes::model_changes;
+pub use done::DoneType;
 pub use starter::{STARTER_MODEL, starter_model};
 
 /// The JSON Schema of `tyr-model.yaml`: every key with its meaning, from the doc comments of

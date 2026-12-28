@@ -5,6 +5,7 @@
 use serde_json::Value;
 use tyr_core::diagnostic::Severity;
 use tyr_core::model::describe::FieldMark;
+use tyr_core::model::done::done_words;
 use tyr_core::model::trace::{Obligation, RuleView, Schema};
 use tyr_core::model::{Exception, split_qualified};
 
@@ -445,6 +446,13 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
                     tip: "how its values read in tyr's views",
                 });
             }
+            let not_counted = f["not_counted"].as_str();
+            let done = done_words(&list(&f["done"]), not_counted);
+            marks.extend(done.into_iter().map(|word| Mark {
+                word,
+                kind: "dim",
+                tip: "the values that mean an item is decided",
+            }));
             let name = f["name"].as_str().unwrap_or("?").to_string();
             let shown = match f["label"].as_str() {
                 Some(l) => l.to_string(),
@@ -889,12 +897,13 @@ mod tests {
     /// its key pattern, the links it writes and receives (merged by name, with required
     /// or wanted; a coverage rule open on the other side with any type), template and wording rules, and its fields with their values (enum
     /// values, a pattern, a derive template, a number's range) and marks in tyr-core's
-    /// order and words, then derived; each link rule with its direction, types (any type when it names none),
+    /// order and words, then derived and the values that mean done; each link rule with its direction, types (any type when it names none),
     /// coverage in words and review, a repeated name marked as such; the external
     /// projects with what `info` counts and what the model takes from them; and the
     /// layouts.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+    /// <tyr-link type="verifies" target="217008b4-5411-4dc7-8bd6-ad4f50e3b618"></tyr-link>
     /// </tyr-item>
     #[test]
     fn model_rows() {
@@ -903,7 +912,8 @@ mod tests {
         "template": "templates/sw.md.j2", "required_words": ["shall"], "one_requirement": true,
         "fields": [
             {"name": "key", "type": "pattern", "regex": "SW-\\d+", "required": true, "unique": true, "show": true},
-            {"name": "status", "type": "enum", "values": ["draft", "done"], "suspect": false},
+            {"name": "status", "type": "enum", "values": ["draft", "done"], "suspect": false,
+             "done": ["done"], "not_counted": "it holds several values"},
             {"name": "latency_ms", "type": "float", "min": 0.0},
             {"name": "budget_ms", "type": "float", "derive": "{latency_ms * 2.0}"},
             {"name": "tags", "type": "string", "multiple": true}
@@ -942,7 +952,14 @@ mod tests {
             sw.fields[1].value,
             FieldValue::Values(vec!["draft".into(), "done".into()])
         );
-        assert_eq!(words(&sw.fields[1]), ["not in review fingerprints"]);
+        assert_eq!(
+            words(&sw.fields[1]),
+            [
+                "not in review fingerprints",
+                "done done",
+                "not counted: it holds several values"
+            ]
+        );
         assert_eq!(sw.fields[2].value, FieldValue::Kind("float 0..".into()));
         assert_eq!(
             sw.fields[3].value,

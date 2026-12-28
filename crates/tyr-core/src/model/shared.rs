@@ -1039,6 +1039,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     for f in raw.field_types.iter().filter(|f| f.from.is_some()) {
         let extra = !f.kind.is_empty()
             || f.values.is_some()
+            || f.done.is_some()
             || f.min.is_some()
             || f.max.is_some()
             || f.regex.is_some()

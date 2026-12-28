@@ -57,6 +57,7 @@ field_types:
   - name: status
     type: enum
     values: [draft, in_review, approved]
+    done: [approved]     # optional, enum: the values that mean an item is decided (see below)
     display: sentence    # optional, enum and bool: how its values read (wins over display.values)
     labels: {in_review: Under review}   # optional: the exact text shown for some values
   - name: priority
@@ -427,6 +428,32 @@ link from a test:
   do not measure the rule, and only `tyr events` reads its exceptions. Use it while tests
   are not linked yet, and change it to `warn` when they are. Without `except` write
   `require_incoming: false`.
+
+## Which values mean done
+
+`done:` on an `enum` type names the values that mean an item is decided. tyr never guesses it
+from a name: without `done` it says nothing of how many are.
+
+```yaml
+field_types:
+  - {name: status, type: enum, values: [draft, approved, implemented], done: [approved, implemented]}
+```
+
+- Every item type with a field of such a type is counted by it, whatever the field is called;
+  one with two such fields twice. Two item types that share the type share its `done`: where it
+  means something else in one, give that one a type of its own. It works the same for a type
+  written on the field: `type: {type: enum, values: [open, ok], done: [ok]}`.
+- A field with `multiple: true`, and the fields of documents, event sources and events, are not
+  counted; `tyr model` says so beside the field (`not counted: it holds several values`).
+- Obsolete items are never counted. An item without a value, or with one the type does not
+  have, is not decided.
+- A type taken from another project ([Several projects](several-projects.md)) brings its `done`,
+  so that it means the same in every project that takes it; an entry with `from:` can give none of
+  its own. A project that needs another meaning defines a type of its own.
+- `tyr report --base` names it among the weakened rules when more values mean done, or items are no
+  longer counted, also where only the other project's model changed.
+- A tyr that does not know `done` yet refuses a model with it, and every project that takes
+  definitions from that model. Update tyr in those projects before the product adds it.
 
 ## Documents
 

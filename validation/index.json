@@ -1549,6 +1549,16 @@
       ]
     },
     {
+      "case": "report-change-done",
+      "hash": "9124cfef066942b8",
+      "id": "3ba146d2-f90b-4ba1-8772-de7f487e9773",
+      "title": "More values that mean done",
+      "verifies": [
+        "SW-MODEL-31",
+        "SW-REP-6"
+      ]
+    },
+    {
       "case": "report-change-event-rules",
       "hash": "bf7d5caffd0e224f",
       "id": "8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b",
@@ -3485,6 +3495,18 @@
     },
     {
       "cases": [
+        "report-change-done"
+      ],
+      "hash": "d8b1589512c15ab0",
+      "id": "217008b4-5411-4dc7-8bd6-ad4f50e3b618",
+      "key": "SW-MODEL-31",
+      "title": "Which values mean done",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "coverage-except",
         "coverage-except-mixed",
         "coverage-except-outgoing",
@@ -3987,13 +4009,14 @@
     },
     {
       "cases": [
+        "report-change-done",
         "report-change-event-rules",
         "report-change-exceptions",
         "report-change-external-version",
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "499b97a706e3a6b6",
+      "hash": "4eb4e0fe1ce958ef",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -4059,6 +4082,7 @@
         "SW-MODEL-21",
         "SW-MODEL-22",
         "SW-MODEL-27",
+        "SW-MODEL-31",
         "SW-OBS-1",
         "SW-OBS-3",
         "SW-PARSE-1",

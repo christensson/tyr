@@ -201,6 +201,10 @@ warning in `tyr check`: the item definition or the selection has a gap. Only lin
 items of the types the selections select from that project are checked so, and not to
 obsolete ones.
 
+Which values of a status mean that a requirement is decided ([`done:`](model.md#which-values-mean-done))
+is the product's to say: it holds in every project that takes the type, and `tyr report --base`
+there names it when the product counts more as done.
+
 ## In CI and in an assessment
 
 Pin the product's version where versions belong (a submodule, or a checkout of a tag): every

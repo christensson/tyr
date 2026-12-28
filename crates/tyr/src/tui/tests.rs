@@ -9834,9 +9834,10 @@ fn model_says_what_is_taken() {
 
 /// <tyr-item id="97f55374-b3e4-4612-bc6d-8d385751b7fe" type="unittest">
 /// The Model perspective says which project an item type and a link rule are taken from,
-/// marks the field added here and the key whose type is given here, and names what was left
-/// out of a taken link type.
+/// marks the field added here and the key whose type is given here, says which values mean
+/// that an item is decided, and names what was left out of a taken link type.
 /// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+/// <tyr-link type="verifies" target="217008b4-5411-4dc7-8bd6-ad4f50e3b618"></tyr-link>
 /// </tyr-item>
 #[test]
 fn model_shows_taken_types() {
@@ -9863,6 +9864,7 @@ fn model_shows_taken_types() {
             "items:\n  - name: req\n    from: t/p\n    fields:\n",
             "      - {name: key, type: {type: pattern, regex: 'A-[0-9]+'}}\n",
             "      - {name: bus, type: string}\n",
+            "      - {name: state, type: {type: enum, values: [new, ok], done: [ok]}}\n",
         ),
     );
     let ws = Workspace::open(&top.join("a"), tyr_core::api::Access::ReadWrite).unwrap();
@@ -9873,6 +9875,7 @@ fn model_shows_taken_types() {
         "taken from t/p",
         "type set here",
         "added here",
+        "done ok",
         "takes item types req, test; link types verifies",
         "left out of verifies: rig → req (it is not taken)",
     ] {

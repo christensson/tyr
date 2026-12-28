@@ -1,0 +1,16 @@
+vcs: git
+id: down
+externals:
+  - id: up
+    path: up
+    uses: {field_types: [status]}
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: grade, type: enum, values: [low, mid, high], done: [high]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: status, type: status}
+      - {name: grade, type: grade}

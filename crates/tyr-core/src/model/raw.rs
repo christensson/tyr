@@ -277,6 +277,10 @@ pub(super) struct RawFieldType {
     #[serde(default, deserialize_with = "scalar_list")]
     #[schemars(with = "Option<Vec<Value>>")]
     pub(super) values: Option<Vec<String>>,
+    /// `enum`: the values that mean an item is decided; `tyr info` counts the items by them.
+    #[serde(default, deserialize_with = "scalar_list")]
+    #[schemars(with = "Option<Vec<Value>>")]
+    pub(super) done: Option<Vec<String>>,
     /// `int`, `float`: the smallest value allowed.
     pub(super) min: Option<f64>,
     /// `int`, `float`: the largest value allowed.

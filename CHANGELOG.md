@@ -481,6 +481,10 @@ pre-release and builds from source.
 - U5: `tyr info` counts the warning `no-items` too, as `tyr check` does for the same paths: over
   paths or a project without an item it said `0 warnings` where `check` gave one. No other
   number changed. Cases `no-items` and `coverage-none-written` changed in this count.
+- U2, U5: an enum type may say with `done` which of its values mean that an item is decided, and
+  the changes of the model in `tyr report --base` and `--since` name it as weaker when more values
+  do, or items are no longer counted, also of a type taken from another project. A model without
+  `done` reads and reports as before. New case `report-change-done`; no other case changed.
 
 ### Added
 
@@ -680,6 +684,10 @@ pre-release and builds from source.
   title, a text that breaks its type's wording rules) in a last, muted group **Only with
   --strict**, and the header says how many there are. A project could be all green there and red in
   a CI that runs `--strict`. They count as no problem and mark no item.
+- `done: [approved]` on an enum type of the model names the values that mean an item is decided.
+  `tyr model` and the Model view of both UIs show it, and say why a field with such a type is not
+  counted. A tyr that does not know `done` refuses a model with it, and every project that takes
+  definitions from it: update tyr there first.
 
 ### Changed
 

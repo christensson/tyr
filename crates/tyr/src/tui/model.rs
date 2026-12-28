@@ -19,6 +19,7 @@ use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::model::describe::{FieldMark, field_marks, wording};
+use tyr_core::model::done::done_marks;
 use tyr_core::model::shared::Kind;
 use tyr_core::model::trace::Part;
 use tyr_core::model::{Direction, FieldDef, FieldKind, Model};
@@ -204,7 +205,8 @@ fn value_of(f: &FieldDef) -> String {
     }
 }
 
-fn field_rows(fields: &[FieldDef], m: &Model) -> Vec<GridRow> {
+/// `of_items`: the fields of an item type, whose items `done` may count.
+fn field_rows(fields: &[FieldDef], m: &Model, of_items: bool) -> Vec<GridRow> {
     fields
         .iter()
         .map(|f| {
@@ -230,6 +232,12 @@ fn field_rows(fields: &[FieldDef], m: &Model) -> Vec<GridRow> {
                     marks.push_str(" · ");
                 }
                 marks.push_str(&format!("values {}", c.name()));
+            }
+            for mark in done_marks(f, of_items) {
+                if !marks.is_empty() {
+                    marks.push_str(" · ");
+                }
+                marks.push_str(&mark);
             }
             // The name as the model shows it, the written name beside it (ADR 0037).
             let shown = f.shown_name(&m.display);
@@ -585,7 +593,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             );
         }
         if !t.fields.is_empty() {
-            push(&mut d, s, Block::Grid(4, field_rows(&t.fields, m)));
+            push(&mut d, s, Block::Grid(4, field_rows(&t.fields, m, true)));
         }
     }
 
@@ -683,7 +691,11 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                 )]),
             );
         }
-        push(&mut d, s, Block::Grid(4, field_rows(&docs.fields, m)));
+        push(
+            &mut d,
+            s,
+            Block::Grid(4, field_rows(&docs.fields, m, false)),
+        );
     }
     if !m.layouts.is_empty() {
         push(&mut d, s, Block::Blank);

@@ -742,6 +742,7 @@ model.fields[].counts
 model.fields[].derive
 model.fields[].derived
 model.fields[].display
+model.fields[].done
 model.fields[].label
 model.fields[].labels
 model.fields[].long
@@ -750,6 +751,7 @@ model.fields[].max
 model.fields[].min
 model.fields[].multiple
 model.fields[].name
+model.fields[].not_counted
 model.fields[].regex
 model.fields[].required
 model.fields[].show

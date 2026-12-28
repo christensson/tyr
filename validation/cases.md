@@ -3084,6 +3084,27 @@ Malfunction it reveals: A document approved, or its items given other keys, by a
 ```
 
 ```xml tyr
+<tyr-item id="3ba146d2-f90b-4ba1-8772-de7f487e9773" type="case">
+```
+
+### More values that mean done
+
+Fault: At the head the project `up`, from which the model takes the field type `status`, has `implemented` among the values of its `done`, beside `approved`; this model's own file says nothing of it.
+
+Near miss: The type `grade` of this model loses `mid` from its `done`: fewer items count, which is stricter.
+
+Expected: `report --base HEAD` names `field_types[status] (from up).done` among the changed lines and says that `implemented` counts as done now; of `grade` it gives the changed line alone.
+
+Malfunction it reveals: `R-1`, which nobody approved, counted as decided by a change in another project that the report does not name.
+
+```xml tyr
+<tyr-field name="case">report-change-done</tyr-field>
+<tyr-link type="verifies" target="217008b4-5411-4dc7-8bd6-ad4f50e3b618"/>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e6ee6673-6ca9-4cce-9827-9b0694bec941" type="case">
 ```
 

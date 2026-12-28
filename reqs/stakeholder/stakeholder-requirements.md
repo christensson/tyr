@@ -717,3 +717,16 @@ As a developer or tester with a run's results at hand, I need to see in the term
 <tyr-field name="key">STK-55</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2a564361-2767-49ec-ad96-3b76362ddd1b" type="stakeholder-req" priority="should">
+```
+
+### How far a project is
+
+As a project lead, and as anyone who opens a project, I need one look, in the terminal UI, the browser, on the command line and in a report, to tell how many requirements are decided, how many have what the model asks for, what a run I named says of them, and what is left to review and to repair, each in the same words and leading to its list, so that nobody takes a project without errors for a finished one.
+
+```xml tyr
+<tyr-field name="key">STK-56</tyr-field>
+</tyr-item>
+```

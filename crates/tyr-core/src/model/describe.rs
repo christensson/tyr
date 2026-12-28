@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::done::{done_marks, not_counted};
 use super::shared::Kind;
 use super::*;
 
@@ -119,7 +120,7 @@ impl Model {
                 s.push_str(&format!("  {t}"));
             }
             s.push('\n');
-            describe_fields(&mut s, &i.fields, m);
+            describe_fields(&mut s, &i.fields, m, true);
             if let Some(w) = wording(i) {
                 s.push_str(&format!("    wording (--strict): {w}\n"));
             }
@@ -133,7 +134,7 @@ impl Model {
             if !d.paths.is_empty() {
                 s.push_str(&format!("  required fields under {}\n", d.paths.join(", ")));
             }
-            describe_fields(&mut s, &d.fields, m);
+            describe_fields(&mut s, &d.fields, m, false);
         }
         s.push_str("links:\n");
         for l in &m.links {
@@ -218,7 +219,7 @@ impl Model {
                     s.push_str(&format!("  {t}"));
                 }
                 s.push('\n');
-                describe_fields(&mut s, &e.fields, m);
+                describe_fields(&mut s, &e.fields, m, false);
                 if !e.expect_each.is_empty() {
                     s.push_str(&format!(
                         "    a result is expected in each {} ({} runs), but for what an out_of_scope rule excuses\n",
@@ -244,7 +245,7 @@ impl Model {
                     s.push_str(&format!("  {t}"));
                 }
                 s.push('\n');
-                describe_fields(&mut s, &e.fields, m);
+                describe_fields(&mut s, &e.fields, m, false);
                 if let Some(o) = &e.outcome {
                     s.push_str(&format!(
                         "    outcome by {}: pass {}; fail {}",
@@ -544,7 +545,7 @@ impl Model {
                 "files": i.files,
                 "paths": i.paths,
                 "template": i.template.as_ref().map(|t| self.rel_path(t)),
-                "fields": i.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+                "fields": i.fields.iter().map(|f| field_json(f, self, true)).collect::<Vec<_>>(),
                 "required_words": i.required_words,
                 "forbidden_words": i.forbidden_words,
                 "required_paragraphs": i.required_paragraphs,
@@ -560,7 +561,7 @@ impl Model {
                 "type": DOC_TYPE,
                 "builtin": DOC_FIELDS,
                 "paths": self.documents.paths,
-                "fields": self.documents.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+                "fields": self.documents.fields.iter().map(|f| field_json(f, self, false)).collect::<Vec<_>>(),
             },
             "layouts": self.layouts.iter().map(|l| json!({
                 "name": l.name,
@@ -574,14 +575,14 @@ impl Model {
                 "default_event": e.default_event,
                 "commit": e.commit,
                 "expect_each": e.expect_each,
-                "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+                "fields": e.fields.iter().map(|f| field_json(f, self, false)).collect::<Vec<_>>(),
             }))).collect::<Vec<_>>(),
             "events": self.events.iter().map(|e| taken_json(self, Kind::Event, &e.name, json!({
                 "name": e.name,
                 "label": e.label,
                 "sources": e.sources,
                 "targets": e.targets,
-                "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+                "fields": e.fields.iter().map(|f| field_json(f, self, false)).collect::<Vec<_>>(),
                 "outcome": e.outcome.as_ref().map(|o| json!({
                     "field": o.field, "pass": o.pass, "fail": o.fail, "through": o.through,
                 })),
@@ -720,7 +721,7 @@ pub fn field_marks(f: &FieldDef) -> Vec<FieldMark> {
 }
 
 /// One line per field: its name, type and flags.
-fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
+fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model, of_items: bool) {
     for f in fields {
         let links = f
             .autolinks
@@ -730,7 +731,7 @@ fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
         if let Some(l) = &links {
             flags.push(l);
         }
-        let shown = shown_flags(f);
+        let shown = shown_flags(f, of_items);
         flags.extend(shown.iter().map(String::as_str));
         let kind = match &f.derive {
             Some(d) if d.typed => format!("{}, derived: {}", f.kind.describe(), d.source),
@@ -751,7 +752,7 @@ fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
 }
 
 /// A field as the model's JSON gives it.
-fn field_json(f: &FieldDef, m: &Model) -> Value {
+fn field_json(f: &FieldDef, m: &Model, of_items: bool) -> Value {
     let mut v = f.kind.to_json();
     let o = v.as_object_mut().unwrap();
     o.retain(|_, v| !v.is_null());
@@ -784,6 +785,12 @@ fn field_json(f: &FieldDef, m: &Model) -> Value {
     if !f.labels.is_empty() {
         o.insert("labels".into(), json!(f.labels));
     }
+    if !f.done.is_empty() {
+        o.insert("done".into(), json!(f.done));
+        if let Some(why) = not_counted(f, of_items) {
+            o.insert("not_counted".into(), json!(why));
+        }
+    }
     v
 }
 
@@ -796,8 +803,9 @@ fn display_line(d: &crate::display::Display) -> String {
     line
 }
 
-/// What a field says of how views show it: `label "…"`, `values title`, `labels a "…"`.
-fn shown_flags(f: &FieldDef) -> Vec<String> {
+/// What a field says of its values and how views show it: `label "…"`, `values title`,
+/// `labels a "…"`, `done approved`.
+fn shown_flags(f: &FieldDef, of_items: bool) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(l) = &f.label {
         out.push(format!("label \"{l}\""));
@@ -811,6 +819,7 @@ fn shown_flags(f: &FieldDef) -> Vec<String> {
             .collect();
         out.push(format!("labels {}", l.join(", ")));
     }
+    out.extend(done_marks(f, of_items));
     out
 }
 
