@@ -206,19 +206,6 @@ fn counted(then: &Then, model: &Model, now: &Item) -> Vec<String> {
         .collect()
 }
 
-/// For tests of the proof: what this file could overlook, and the proof left out.
-#[cfg(test)]
-pub(crate) mod broken {
-    use std::cell::{Cell, RefCell};
-
-    thread_local! {
-        /// Fields whose change is not seen.
-        pub(crate) static OVERLOOKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        /// Whether every change found is taken for proven.
-        pub(crate) static UNPROVEN: Cell<bool> = const { Cell::new(false) };
-    }
-}
-
 fn types<'m>(
     then: &Then<'m>,
     model: &'m Model,
@@ -668,5 +655,18 @@ fn rewritten(old: &str, new: &str) -> std::result::Result<Rewritten, Alone> {
     match out.back == old && out.forth == new {
         true => Ok(out),
         false => Err(Alone::Text),
+    }
+}
+
+/// For tests of the proof: what this file could overlook, and the proof left out.
+#[cfg(test)]
+pub(crate) mod broken {
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        /// Fields whose change is not seen.
+        pub(crate) static OVERLOOKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// Whether every change found is taken for proven.
+        pub(crate) static UNPROVEN: Cell<bool> = const { Cell::new(false) };
     }
 }
