@@ -303,13 +303,14 @@ not all pass: 5 events in 2 files; 0 errors, 1 warning; --strict fails on it
   such as a log cut short), then the items of each status `--strict` does not accept, the worst
   first, then targets that do not pass and are at no item above. Everything that does not pass
   is in one of them.
-- **Below a failed or not concluded test** stand its results that do not pass, once: at its next
-  item it reads `results above`. The results that pass are counted. A test whose result is
-  missing or outdated stands on its item's line: `← T-11 partly (missing in bench-2 pro)`.
-- **A test that also passed in the same run** still fails, and says so: `1 of 7 results failed;
-  on bench-1 pro another one passed`. The same run is the same `expect_each` values and the same
-  commit; without `expect_each` tyr can't tell, and gives the count. Which came first it doesn't
-  know.
+- **Below a test with a result that failed or is not concluded** stand its results that do not
+  pass, once: at its next item it reads `results above`. The results that pass are counted. A
+  test whose result is missing or outdated stands on its item's line: `← T-11 partly (missing
+  in bench-2 pro)`.
+- **A test that also passed in the same run** still fails, and says so: `1 of 7 results
+  failed; on bench-1 pro another one passed`. The same run is the same `expect_each` values
+  and the same commit; without `expect_each` or a commit tyr can't tell, and gives the count.
+  Which came first it doesn't know.
 - **A run is named** by its `expect_each` fields ([A result in each run](#a-result-in-each-run)),
   else by the values that tell the runs apart, such as the environment here.
 - **`passed in a file with an error`** is a result that may well be right, in a file that can't

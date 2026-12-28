@@ -1258,7 +1258,8 @@ fn a_short_answer_hides_nothing() {
 /// `report --events` says below its verdict, with `--summary` too, what the run leaves open: the
 /// first 50 items with the tests that keep them from passing and how many more, a group none of
 /// whose items is shown with its count, a file cut short with its run, and a file without an
-/// event; and nothing where everything passes.
+/// event; tests of no item without a result, which no table of the report has, are all named;
+/// and nothing where everything passes.
 /// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1327,6 +1328,29 @@ fn the_report_says_in_short_what_is_open() {
         );
         assert!(out.contains(&end), "{end}\n{out}");
     }
+    // Tests of no item without a result are in no table: each is named, however many.
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    let each = model.replace(
+        "event: result, fields",
+        "event: result, expect_each: rig, fields",
+    );
+    let each = each.replace("type: string}]}", "type: {type: enum, values: [rig-1]}}]}");
+    write_file(p, "tyr-model.yaml", &each);
+    let alone: String = (1..=60)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"test\">\nL{n}\n</tyr-item>\n\n",
+                id('c', n)
+            )
+        })
+        .collect();
+    write_file(p, "alone.md", &alone);
+    let out = report(&["--events", "good.log"]);
+    let short = out.split("<details>").next().unwrap();
+    assert_eq!(short.matches("  - **c00000").count(), 60, "{out}");
+    assert!(!short.contains(" more, "), "{out}");
+    std::fs::remove_file(p.join("alone.md")).unwrap();
+    write_file(p, "tyr-model.yaml", &model);
     let good = report(&["--events", "good.log"]);
     assert!(good.contains("54 pass"), "{good}");
     assert!(!good.contains("in short"), "{good}");

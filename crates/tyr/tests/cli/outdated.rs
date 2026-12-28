@@ -36,7 +36,8 @@ fn a_pass_over_a_suspect_link() {
     }
     let strict = tyr(p, &["events", "run.log", "--strict", "--summary"]);
     assert_eq!(strict.code, 1);
-    assert!(strict.stdout.contains(said), "{}", strict.stdout);
+    let short = "← T-2 pass (link suspect); 1 other passes\n";
+    assert!(strict.stdout.contains(short), "{}", strict.stdout);
     assert!(!strict.stdout.contains("  R-2 "), "{}", strict.stdout);
     let report = tyr(p, &["report", "--events", "run.log"]).stdout;
     for want in [

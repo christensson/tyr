@@ -37,7 +37,7 @@ const OTHER_TARGETS: &str = "other targets that do not pass";
 /// The last group, which is not open: the model's rules that excuse something.
 pub const EXCUSED: &str = "excused by the model's rules";
 
-/// Of a target whose results stand at an item before.
+/// Of a target whose results stand at an item before, the last of its reasons.
 pub const RESULTS_ABOVE: &str = "results above";
 
 /// What the run of `r` leaves open, the worst first, then what the model excuses: files that
@@ -286,8 +286,9 @@ impl<'a> Section<'a> {
                     let def = ws.project().model.event_source(&r.source_type);
                     let commit = def.and_then(|d| d.commit.as_ref());
                     for &k in &r.sources {
+                        // Of a run that names no commit it is not known.
                         let c = commit.and_then(|f| t.sources[k].fields.get(f));
-                        same[k] = Some((n, c.map(value_text).unwrap_or_default()));
+                        same[k] = c.map(|c| (n, value_text(c)));
                     }
                 }
                 same
@@ -317,11 +318,16 @@ impl<'a> Section<'a> {
     /// The row of a target that keeps an item from passing, with its results that do not pass
     /// unless they stand `above` already; whether they stand here.
     fn target(&self, ws: &Workspace, l: &Linking, above: bool, out: &mut Vec<OpenRow>) -> bool {
-        let bad = matches!(l.outcome, Verdict::Fail | Verdict::NotConcluded);
-        let row = self.targets.get(&key(&l.name, &l.id)).filter(|_| bad);
-        let why = linking_reasons(l);
+        // Its own results and not its outcome for this item: one that is only partly may hold
+        // a result that is not concluded in a run the item, or the model, does not expect.
+        let bad = |e: &EventRow| matches!(e.outcome, Some(Verdict::Fail | Verdict::NotConcluded));
+        let row = (self.targets.get(&key(&l.name, &l.id))).filter(|t| t.events.iter().any(bad));
+        let mut why = linking_reasons(l);
         if let Some(row) = row.filter(|_| !above) {
             return self.results(row, Some(l.outcome), why, out);
+        }
+        if above {
+            why.push(RESULTS_ABOVE.to_string());
         }
         out.push(OpenRow {
             level: 2,
@@ -329,10 +335,7 @@ impl<'a> Section<'a> {
             id: l.id.clone(),
             name: l.name.clone(),
             title: ws.summary_ref(l.at).title,
-            text: match above {
-                true => RESULTS_ABOVE.to_string(),
-                false => why.join("; "),
-            },
+            text: why.join("; "),
             ..OpenRow::default()
         });
         false
@@ -730,6 +733,34 @@ mod tests {
             ]
         );
     }
+
+    /// <tyr-item id="6e1f9b27-0d5c-4a83-b7e2-94c3a8f60d15" type="unittest">
+    /// A result that is not concluded is listed though its test is only partly there: of a run
+    /// that is none of the expected; at its next item the reason stands beside "results above".
+    /// <tyr-link type="verifies" target="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_result_of_no_expected_run_is_listed() {
+        let log = "machine=\"b1\"\nT1 passed\nnote=\"x\"\nT1 skipped lost\n";
+        let lines = lines("    expect_each: machine\n", log);
+        let at: Vec<usize> = (0..lines.len())
+            .filter(|&k| lines[k].contains("b0000001"))
+            .collect();
+        assert_eq!(at.len(), 2, "{lines:#?}");
+        let first = &lines[at[0]];
+        assert!(first.contains("| partly |"), "{lines:#?}");
+        assert!(first.contains("1 of 2 results not concluded"), "{lines:#?}");
+        assert!(first.contains("missing in b2"), "{lines:#?}");
+        let result = &lines[at[0] + 1];
+        assert!(
+            result.contains("(skipped) | note=lost | run.log:4"),
+            "{lines:#?}"
+        );
+        let second = &lines[at[1]];
+        assert!(second.contains("missing in b2"), "{lines:#?}");
+        assert!(second.ends_with("; results above"), "{lines:#?}");
+    }
+
     /// <tyr-item id="c2d07e5b-91a4-4f6c-b38e-5a1f0d6c7b42" type="unittest">
     /// Where the model names the runs, a failure beside a pass of the same machine on the same
     /// commit says that another one passed there, by the machine's name, and stays a failure; a
@@ -756,6 +787,12 @@ mod tests {
             format!("{failed}; on b1 another one passed")
         );
         assert_eq!(test("", same), failed);
+        let unknown = lines(
+            EACH,
+            "machine=\"b1\"\nT1 failed\nmachine=\"b1\"\nT1 passed\n",
+        );
+        assert!(unknown[2].contains("1 of 2 results failed"), "{unknown:#?}");
+        assert!(!unknown.join("\n").contains("another one"), "{unknown:#?}");
         for other in [
             "commit=\"1111111\" machine=\"b2\"",
             "commit=\"2222222\" machine=\"b1\"",

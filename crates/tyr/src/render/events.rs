@@ -829,21 +829,26 @@ pub fn open_markdown(
             true => String::new(),
             false => format!(", {}", cell(&group.title)),
         };
+        // A target without a result is in no table of the report: each is named here.
+        let nowhere = |l: &&[OpenRow]| l[0].level == 2 && l[0].word == Verdict::None.word();
         let all_left = match (n, lines.len()) {
-            (0, 1..) => format!(": {place}"),
+            (0, 1..) if !lines.iter().any(nowhere) => format!(": {place}"),
             _ => String::new(),
         };
         out.push_str(&format!(
             "- {} ({}){of}{all_left}\n",
             group.word, group.text
         ));
-        for line in &lines[..n] {
+        let (first, later) = lines.split_at(n);
+        let later: Vec<&[OpenRow]> = later.iter().copied().filter(nowhere).collect();
+        let named = n + later.len();
+        for line in first.iter().chain(&later) {
             let (r, held) = (&line[0], &line[1..]);
             let held: Vec<&OpenRow> = held.iter().filter(|r| r.level == 2).collect();
             // Here no result stands above: the section of the event type has them.
-            let mut words = below_words(&held, |t| match t == RESULTS_ABOVE {
-                true => String::new(),
-                false => cell(t),
+            let mut words = below_words(&held, |t| {
+                let why = t.strip_suffix(RESULTS_ABOVE).unwrap_or(t);
+                cell(why.strip_suffix("; ").unwrap_or(why))
             });
             let from = if words.is_empty() { "" } else { "← " };
             words.extend((!r.text.is_empty()).then(|| cell(&r.text)));
@@ -867,8 +872,8 @@ pub fn open_markdown(
                 .collect();
             out.push_str(&format!("  - **{name}**{what}{words}\n"));
         }
-        if n > 0 && n < lines.len() {
-            out.push_str(&format!("  - and {} more, {place}\n", lines.len() - n));
+        if named > 0 && named < lines.len() {
+            out.push_str(&format!("  - and {} more, {place}\n", lines.len() - named));
         }
     }
     out
