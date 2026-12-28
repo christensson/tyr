@@ -221,7 +221,7 @@ fn trace(m: &Value, info: Counts) -> AnyView {
             } else {
                 view! { <p class="muted">"No link rule names the types at both its ends: there is no trace to show."</p> }.into_any()
             }}
-            {shown}
+            {part(shown)}
             {open.into_iter().map(|(name, from, to, down)| view! {
                 <p class="muted mt-note"><code>{name}</code>{format!(
                     " links {} to {} ({}).",

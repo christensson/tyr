@@ -1181,9 +1181,10 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             })
         };
         let Some(key) = key.filter(|_| k == 0) else {
-            return view! { {input}{clash}{why} }.into_any();
+            return view! { {input}{part(clash)}{part(why)} }.into_any();
         };
-        view! { <div class="key-field">{key.input()}</div>{clash}{why}{key.view()} }.into_any()
+        view! { <div class="key-field">{key.input()}</div>{part(clash)}{part(why)}{key.view()} }
+            .into_any()
     };
     view! {
         <section>

@@ -930,7 +930,7 @@ fn form() -> AnyView {
                     if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key() || in_text) { ev.prevent_default(); go.run(()); }
                 }
             }>
-            <h4>{title}</h4>
+            <h4>{part(title)}</h4>
             {items_line(names)}
             {part(move || {
                 let ids: Vec<String> = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
@@ -1217,7 +1217,7 @@ fn field_rows(common: Memo<Common>, ty: Callback<(), String>) -> AnyView {
                     }.into_any(),
                 }
             }))}
-            {hows}
+            {part(hows)}
             {part(move || value.get().map(|f| field_input(&ty.run(()), &f, c.value)))}
         </div>
     }

@@ -306,9 +306,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   view into the wasm (those two: 174 KB). Run it with `try_run` where it may come after
   its owner is gone (a write's answer): `run` panics then.
 - Web: Leptos copies 2 to 4 KB of drawing code for every closure and every type of view.
-  So a part that changes is `{part(move || …)}`, never `{move || …}` (a test counts them),
+  So a part that changes is `{part(move || …)}`, never `{move || …}` (a test refuses it),
   every file takes `crate::prelude` (`part`, `collect_view` over one type), and a small view
-  used in many places returns `AnyView`, not `impl IntoView`. Attributes stay closures.
+  used in many places returns `AnyView`, not `impl IntoView`. A closure with a name goes
+  through it too (`{part(title)}`). Attributes stay closures.
 - The web app reads results by name (`v["links"]`), which no compiler checks: after a field
   of a result or of the model's JSON is added, renamed or removed, run the web tests
   (`verify --web`). `names.rs` fails with the lines that may read it, and with the command

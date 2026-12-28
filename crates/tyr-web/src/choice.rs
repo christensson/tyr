@@ -285,7 +285,7 @@ pub fn combobox(b: Combo) -> AnyView {
                         start(String::new());
                     }
                 }>
-                {face}
+                {part(face)}
                 {icon(Icon::ChevronDown)}
             </button>
             {part(move || open.get().then(|| {

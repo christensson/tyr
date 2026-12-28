@@ -1211,10 +1211,10 @@ fn body() -> AnyView {
             }>
             {head}
             <div class="asked" inner_html=controls></div>
-            {far_rows}
+            {crate::effects::part(far_rows)}
             {is_new.then(|| view! { <div class="asked" inner_html=more></div> })}
             {(!is_new).then(|| view! { <div class="asked" inner_html=preview></div> })}
-            <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
+            <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{crate::effects::part(command)}</pre>
             {crate::effects::part(move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions"
             on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
@@ -2015,7 +2015,7 @@ mod tests {
         let at = |what: &str| code.find(what).unwrap_or_else(|| panic!("no {what}"));
         // The document reads a click on that attribute as one on a reference to an item.
         assert!(!code.contains(concat!("data-", "item=")));
-        assert!(at("{far_rows}\n") < at("inner_html=more>"));
+        assert!(at("{crate::effects::part(far_rows)}\n") < at("inner_html=more>"));
         let show = &code[at("fn show_answer(")..];
         assert!(show.find("closest(\"details\")") < show.find("keyboard::give(&e)"));
     }

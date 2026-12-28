@@ -84,8 +84,8 @@ pub struct Results {
 }
 
 impl Results {
-    /// Whether Search, opened again, asks anew: matches that are `old`, or a read whose
-    /// answer was dropped since another project was shown when it came, a first one too.
+    /// Whether to ask again: the matches are `old`, or a read, a first one too, has no
+    /// answer yet, which may have been dropped since another project was shown as it came.
     fn asked_again(&self, old: bool) -> bool {
         self.loading || (old && self.mode.is_some())
     }
@@ -1070,7 +1070,7 @@ pub fn search() -> AnyView {
     Effect::new(move |prev: Option<u64>| {
         let rev = s.index.with(|i| i.revision);
         if prev.is_some_and(|p| p != rev)
-            && st.results.with_untracked(|r| r.mode.is_some())
+            && st.results.with_untracked(|r| r.asked_again(true))
             && st.ran_at.get_value() != rev
         {
             run();
@@ -2171,7 +2171,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     None => name.clone(),
                 })}</span>
                 {marks(&id)}
-                {edit_button}
+                {part(edit_button)}
             </div>
             // While an editor is open the item's reading is not followed: the editor
             // follows changes itself (its banner), and is not built again.
@@ -2374,7 +2374,8 @@ mod tests {
         assert!(f("pub fn run() {").contains("for asked in [st.asks, st.keeps, st.every] {"));
         // One dropped while another project was shown is asked for again, also when it was
         // the first query, which has no matches yet to be old.
-        assert!(f("pub fn search() -> AnyView {").contains(".asked_again(old)"));
+        let opened = f("pub fn search() -> AnyView {");
+        assert!(opened.contains(".asked_again(old)") && opened.contains(".asked_again(true)"));
         let reads = |mode, loading| Results {
             mode,
             loading,

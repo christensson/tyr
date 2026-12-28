@@ -804,7 +804,7 @@ pub fn PinnedSection() -> impl IntoView {
                             on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); if m { crate::keyboard::to(&[".pins-menu button"]); } }>
                             {icon(Icon::Ellipsis)}
                         </button>
-                        {menu_view}
+                        {part(menu_view)}
                     </div>
                 </div>
                 <Show when=move || open.get()>

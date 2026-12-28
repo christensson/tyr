@@ -126,7 +126,7 @@ pub(super) fn OldBar() -> impl IntoView {
             {icon(Icon::Error)}
             <div class="old-text">
                 <p role="alert">{part(move || headline.get().map(|(what, then)| view! { <strong>{what}</strong>{then} }))}</p>
-                {why}
+                {part(why)}
             </div>
             {part(move || to_model.get().then(|| view! {
                 <button class="sm" on:click=move |_| crate::model::show_view(true)
@@ -315,7 +315,7 @@ pub(super) fn TopBar() -> impl IntoView {
             </select>
             {icon(Icon::ChevronDown)}
             </span>
-            <nav class="tabs" aria-label="Perspectives">{tabs}</nav>
+            <nav class="tabs" aria-label="Perspectives">{part(tabs)}</nav>
             <button class="search" on:click=move |_| s.palette.set(true) title="Go to an item, a document or a command (Ctrl+K or /)" aria-label="Go to">
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>

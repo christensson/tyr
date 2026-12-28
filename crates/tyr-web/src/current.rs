@@ -784,7 +784,7 @@ pub fn CurrentSection() -> impl IntoView {
                     on:click=fold>
                     {part(move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight }))}
                     <span>"Current"</span>
-                    <span class="cur-root">{head_name}</span>
+                    <span class="cur-root">{part(head_name)}</span>
                 </button>
                 {part(move || elsewhere().map(|n| {
                     let label = format!("Trace from {n} (.)");
@@ -817,7 +817,7 @@ pub fn CurrentSection() -> impl IntoView {
                             scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));
                         }
                     }>
-                    {body}
+                    {part(body)}
                 </div>
             </Show>
         </section>

@@ -45,9 +45,9 @@ pub trait CollectView {
     fn collect_view(self) -> Vec<AnyView>;
 }
 
-impl<I: IntoIterator<Item = V>, V: IntoAny> CollectView for I {
+impl<I: IntoIterator<Item = V>, V: Drawn> CollectView for I {
     fn collect_view(self) -> Vec<AnyView> {
-        self.into_iter().map(V::into_any).collect()
+        self.into_iter().map(V::drawn).collect()
     }
 }
 
@@ -428,20 +428,31 @@ mod tests {
     }
 
     /// <tyr-item id="54ea9417-bc53-4a41-87c4-f8cb6571da1e" type="unittest">
-    /// The browser app stays small to send: no view draws a part that changes by a closure of
-    /// its own (`{move || …}`), which Leptos copies its drawing for, but through `part`; and
-    /// every file takes the app's prelude, whose lists are drawn by one copy.
+    /// The browser app stays small to send: no view draws a part that changes by a closure
+    /// written in it (`{move || …}`), which Leptos copies its drawing for, but through `part`;
+    /// and every file takes the app's prelude, whose lists are drawn by one copy. A closure
+    /// with a name (`{title}`) is not seen here.
     /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
     /// </tyr-item>
     #[test]
     fn parts_are_drawn_by_one_copy() {
-        // In a view a closure stands alone between braces, after no `=` of an attribute.
+        // In a view a closure stands alone between braces, after no `=` of an attribute and
+        // no `|`, whose block gives a closure back.
         let own = |code: &str| {
-            let at = code.match_indices("{move ||").map(|(at, _)| &code[..at]);
-            at.filter(|before| !before.trim_end().ends_with('='))
-                .count()
+            let starts = code.match_indices('{').filter(|(at, _)| {
+                let inside = code[at + 1..].trim_start_matches([' ', '\n', '(']);
+                let line = code[..*at].rsplit('\n').next().unwrap_or_default();
+                (inside.starts_with("move ||") || inside.starts_with("||"))
+                    && !code[..*at].trim_end().ends_with(['=', '|'])
+                    && !line.trim_start().starts_with("//")
+            });
+            starts.count()
         };
         assert_eq!(own("<p class={move || a()}>{move || b()}</p>"), 1);
+        assert_eq!(
+            own("{ move || a()}{\n  (move || b())}{|| c()}{part(move || d())}"),
+            3
+        );
 
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let (mut left, mut found, mut files) = (vec![src.clone()], Vec::new(), 0);

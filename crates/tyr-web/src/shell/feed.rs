@@ -119,8 +119,8 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> AnyView {
             })}
             <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
             <a class="summary" href="#" on:click=|ev| ev.prevent_default()
-                aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{summary}</a>
-            <span class="time">{time}</span>
+                aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{part(summary)}</a>
+            <span class="time">{part(time)}</span>
         </li>
     }
     .into_any()

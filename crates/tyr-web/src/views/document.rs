@@ -1355,7 +1355,7 @@ fn doc_body(
                                     {tools}
                                     {unlist}
                                 </div>
-                                {body}
+                                {crate::effects::part(body)}
                             </div>
                         }.into_any()
                         })();
