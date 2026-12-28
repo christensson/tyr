@@ -39,6 +39,7 @@ pub fn judged_of(v: &Value) -> Option<Judged> {
             name: text(o, "name")?,
             title: text(o, "title")?,
             state: text(o, "state")?,
+            recorded: text(o, "recorded"),
         };
         Some((at, other))
     };
@@ -195,12 +196,20 @@ fn field_now(f: &FieldNow, plain: bool, id: &str) -> AnyView {
         .into_any()
 }
 
-/// The other links to the target, each leading to the item it is written in. The end of a
-/// row is free for more about the link.
+/// The other links to the target, each leading to the item it is written in; its state and the
+/// commit that recorded its review end the row.
 fn others_now(heading: String, links: &[usize], more: Option<String>, b: &Beside) -> AnyView {
     let rows = (links.iter())
         .filter_map(|k| b.others.iter().find(|(n, _)| n == k))
-        .map(|(_, o)| link_row(&o.link_type, other_chip(o), o.title.clone(), Some(&o.state)))
+        .map(|(_, o)| {
+            let end = o.recorded.as_deref().unwrap_or_default();
+            link_row(
+                &o.link_type,
+                other_chip(o),
+                o.title.clone(),
+                Some((&o.state, end)),
+            )
+        })
         .collect_view();
     view! {
         <section class="now">
@@ -232,10 +241,14 @@ fn other_chip(o: &Other) -> AnyView {
     chip_of(project, o.name.clone(), o.title.clone(), there)
 }
 
-/// A link of type `ty` to the target, from the item of `chip`.
-pub fn link_row(ty: &str, chip: AnyView, title: String, state: Option<&str>) -> AnyView {
-    let state =
-        state.map(|s| view! { <span class=format!("state {s}")>{s.to_string()}</span> }.into_any());
+/// A link of type `ty` to the target, from the item of `chip`, with its state and what is said
+/// of that.
+pub fn link_row(ty: &str, chip: AnyView, title: String, state: Option<(&str, &str)>) -> AnyView {
+    let state = state.map(|(s, more)| {
+        let class = format!("state {s}");
+        view! { <span class=class>{s.to_string()}</span><span class="muted">{more.to_string()}</span> }
+            .into_any()
+    });
     view! {
         <li class="link inert">
             <span class="ltype">{format!("{ty} ←")}</span>

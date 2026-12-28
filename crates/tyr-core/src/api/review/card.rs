@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{UNCHANGED, others};
 use crate::api::Workspace;
+use crate::api::history::{Mark, recorded};
 use crate::edit::Below;
 use crate::model::{FieldKind, Model, WebLink};
+use crate::review::LinkReview;
 use crate::scan::Item;
 
 /// How many of the other links to the target are named; the rest are counted.
@@ -292,6 +294,10 @@ pub struct Other {
     pub name: String,
     pub title: String,
     pub state: String,
+    /// Of a reviewed link, with version control: the commit that recorded the review
+    /// (`ReviewedIn::short`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<String>,
 }
 
 /// What is read of a link beside its two items.
@@ -334,8 +340,29 @@ pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Besi
     out.types = (links.iter().map(|e| w.link(e).link_type.clone())).collect();
     let types: Vec<&str> = out.types.iter().map(String::as_str).collect();
     let (named, _) = named(&types, link_type);
-    out.others = (named.into_iter())
-        .map(|k| {
+    let reviews: Vec<_> = (named.iter())
+        .map(|&k| crate::review::edge_review(&w, t, &links[k]))
+        .collect();
+    // Which commit recorded each current one: asked for all at once.
+    let mut current: Vec<Mark> = Vec::new();
+    for (&k, r) in named.iter().zip(&reviews) {
+        if *r == Some(LinkReview::Current) {
+            current.push(Mark {
+                item: links[k].other,
+                link: links[k].link,
+                target: t,
+            });
+        }
+    }
+    let versions = ws.project().model.vcs.is_some() && !current.is_empty();
+    // A history that cannot be read hides nothing else of the link.
+    let mut recorded = (versions
+        .then(|| recorded(ws, None, &current).ok())
+        .flatten())
+    .unwrap_or_default()
+    .into_iter();
+    out.others = (named.into_iter().zip(reviews))
+        .map(|(k, review)| {
             let e = &links[k];
             let s = ws.summary_ref(e.other);
             let gone = if s.obsolete { " (obsolete)" } else { "" };
@@ -347,7 +374,10 @@ pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Besi
                     None => name.clone(),
                 },
                 title: format!("{}{gone}", s.title),
-                state: state(crate::review::edge_review(&w, t, e)).to_string(),
+                state: state(review).to_string(),
+                recorded: (review == Some(LinkReview::Current))
+                    .then(|| recorded.next().map(|r| r.short()))
+                    .flatten(),
                 id: s.id,
                 project: s.project,
             };

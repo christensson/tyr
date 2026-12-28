@@ -344,7 +344,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   the item being reviewed (as Browse shows it, then `.code-below`: the code under a test's
   comment) and the changed target: its word diff, then the parts the core gives
   (`review::card::parts`, drawn by `target_whole`: `section.now` under a rule, short fields in a
-  wrapping row, the other links as `ul.links` rows whose end is free), read with the hash in
+  wrapping row, the other links as `ul.links` rows that end with the state and, muted, the commit that recorded a review), read with the hash in
   one answer (`ops/judged`). Its header has the version reviewed and `.answers`, which go to a line
   of their own before anything of them is cut: the core's question, **No… (x)** and
   **Mark reviewed (R)**; once marked, the link now in its

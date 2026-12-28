@@ -266,7 +266,9 @@ you judge:
   comment, at most 20 lines (`2` opens the whole file);
 - below it the target: what changed since the link was reviewed (with `vcs:`; else the target as
   it is now, with a note saying why), then the fields and the text that did not change, and the
-  other links to it with their state. A field with `suspect: false` says that it is
+  other links to it with their state, a reviewed one with the day and the
+  [commit that recorded it](review-and-history.md#when-a-link-was-reviewed) where the pane is wide
+  enough. A field with `suspect: false` says that it is
   `not part of the review`; a derived field stands apart, since it may have changed.
 
 What does not fit is counted at the pane's lower edge; `PgDn` scrolls the target from any pane.

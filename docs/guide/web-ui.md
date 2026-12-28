@@ -336,7 +336,9 @@ as `412 of 1000`. Beside the list stands what you judge, as in the terminal UI, 
 - the item the link is written in, as Browse shows it; for a test in a source file with the code
   below its comment, at most 20 lines, and a link to the whole file;
 - the linked item: what changed since the link was reviewed, word by word, then the fields and the
-  text that did not change, and the other links to it with their state. A field with
+  text that did not change, and the other links to it with their state, a reviewed one
+  with the day and the [commit that recorded it](review-and-history.md#when-a-link-was-reviewed).
+  A field with
   `suspect: false` says that it is `not part of the review`; a derived field stands apart, since
   it may have changed.
 

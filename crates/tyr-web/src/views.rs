@@ -1151,7 +1151,8 @@ mod tests {
                 project: Some("demo/c".into()),
                 name: "demo/c:T-2".into(),
                 title: "Second".into(),
-                state: "suspect".into(),
+                state: "reviewed".into(),
+                recorded: Some("recorded 2026-12-20 in 9aef1fec".into()),
             },
         )];
         whole.beside.code = Some(tyr_core::api::review::card::Code {

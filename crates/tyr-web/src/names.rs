@@ -543,6 +543,7 @@ fn core(app: &Source) -> Results {
                     name: String::new(),
                     title: String::new(),
                     state: String::new(),
+                    recorded: Some(String::new()),
                 },
             )],
             code: Some(Code {

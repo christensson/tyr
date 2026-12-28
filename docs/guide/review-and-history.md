@@ -156,8 +156,8 @@ the review can be of.
 
 `tyr review --list --all` lists them all, reading the history once however many there are; ITEM,
 `--to`, `--link` and `--query` narrow it. In JSON they are in `current`, each with `reviewed_in`.
-A
-[report with a run](#evidence-reports) shows it beside each test.
+Review in both UIs shows it beside the other links to the target, and a
+[report with a run](#evidence-reports) beside each test.
 
 ### Links from another project
 

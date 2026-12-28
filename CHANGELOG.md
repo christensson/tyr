@@ -530,8 +530,9 @@ pre-release and builds from source.
 ### Added
 
 - `tyr review --list --all` (MCP `all`) lists the reviewed links too, each with the commit that
-  recorded its review, how many it recorded at once, and why where that is not known. `tyr
-  report --events` shows the commit beside each test.
+  recorded its review, how many it recorded at once, and why where that is not known. Both UIs show
+  the commit in Review beside the other links to the target, and `tyr report --events` beside each
+  test.
 - A test that is gone from the code is told: mark an item type `test_function: true` in the model,
   and `tyr check` warns (`no-test-function`) of its items in source code that stand neither above a
   test function nor first in its body, with the commands that move or delete the item. Looked for

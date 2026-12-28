@@ -667,6 +667,16 @@ fn other_lines(rows: &[&card::Other], width: u16, out: &mut Vec<Line<'static>>) 
     let names = rows.iter().map(|o| count(&o.name)).max().unwrap_or(0);
     let state = rows.iter().map(|o| count(&o.state)).max().unwrap_or(0);
     let title = rows.iter().map(|o| count(&o.title)).max().unwrap_or(0);
+    // The commit that recorded a review stands after its state where the titles keep room.
+    let recorded = (rows.iter().filter_map(|o| o.recorded.as_deref()))
+        .map(|r| count(r) + 2)
+        .max()
+        .unwrap_or(0);
+    let recorded = match 7 + types + names + state + recorded + title.min(24) <= width as usize {
+        true => recorded,
+        false => 0,
+    };
+    let state = state + recorded;
     // Two spaces, the arrow with one on each side, and two before title and state.
     let taken = 2 + types + 3 + names + 2 + 2 + state;
     let title = title.min((width as usize).saturating_sub(taken).max(8));
@@ -687,6 +697,13 @@ fn other_lines(rows: &[&card::Other], width: u16, out: &mut Vec<Line<'static>>) 
             ),
             Span::raw(format!("{}  ", padded(&shown, title))),
             Span::styled(o.state.clone(), style),
+            Span::styled(
+                match &o.recorded {
+                    Some(r) if recorded > 0 => format!(", {r}"),
+                    _ => String::new(),
+                },
+                faint,
+            ),
         ]));
     }
 }

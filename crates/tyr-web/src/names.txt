@@ -352,6 +352,7 @@ LinkView.type
 Linking.changed
 Linking.id
 Linking.name
+Linking.review
 Linking.suspect
 ListItem.data
 ListItem.end_line
@@ -529,6 +530,7 @@ ReviewGroup.links
 ReviewGroup.targets
 ReviewGroup.words
 ReviewLink.changed
+ReviewLink.first
 ReviewLink.group
 ReviewLink.history
 ReviewLink.item
@@ -538,6 +540,7 @@ ReviewLink.target
 ReviewLink.type
 ReviewLink.was
 ReviewResult.count
+ReviewResult.current
 ReviewResult.elsewhere
 ReviewResult.findings
 ReviewResult.groups
@@ -545,10 +548,14 @@ ReviewResult.links
 ReviewResult.note
 ReviewResult.reviewed
 ReviewSkip.conflict
+ReviewSkip.first
 ReviewSkip.item
 ReviewSkip.reason
 ReviewSkip.target
 ReviewSkip.type
+ReviewedIn.author
+ReviewedIn.date
+ReviewedIn.project
 Revision.left_out
 RuleCoverage.any_of
 RuleCoverage.covered
@@ -840,6 +847,7 @@ model.others[][].id
 model.others[][].link_type
 model.others[][].name
 model.others[][].project
+model.others[][].recorded
 model.others[][].state
 model.others[][].title
 model.out_of_scope[].items

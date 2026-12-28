@@ -148,14 +148,15 @@ fn at(rows: &[String], what: &str) -> usize {
 /// comment, in C++ and Python, at most 20 lines and none below a blank line; its target with
 /// what changed, a changed list with the values it has now, then under "unchanged since the
 /// review" every other field whole, one that is no part of a review marked so and the key
-/// left to the title, then the other links with their titles and states, those of the type
-/// judged first. The footer asks whether it still holds.
+/// left to the title, then the other links with their titles and states, a reviewed one with
+/// the commit that recorded it where the titles keep room, those of the type judged first. The
+/// footer asks whether it still holds.
 /// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
 /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
 /// </tyr-item>
 #[test]
 fn both_sides_are_shown_whole() {
-    let Some((_d, mut app)) = kettle(true) else {
+    let Some((d, mut app)) = kettle(true) else {
         return;
     };
     press(&mut app, KeyCode::Char('5'));
@@ -193,7 +194,7 @@ fn both_sides_are_shown_whole() {
     }
     assert!(k7[at(&k7, "A whole profile")].ends_with("suspect"), "{s}");
     assert!(
-        k7[at(&k7, "after a power cut  ")].ends_with("reviewed"),
+        k7[at(&k7, "after a power cut  ")].ends_with("reviewed, not in a commit yet"),
         "{s}"
     );
     assert!(
@@ -216,6 +217,22 @@ fn both_sides_are_shown_whole() {
         ["  @slow", "  def test_whole():", "      assert step() == 3"]
     );
     assert!(!s.contains("not_shown"), "{s}");
+
+    // Committed, the row names the commit; a narrow pane keeps the title instead.
+    assert!(git(d.path(), &["commit", "-qam", "Second"]));
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+    let mut app = App::new(ws, Some(BOIL)).unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&app, 160, 80);
+    let k7 = pane(&s, " K-7 since ");
+    let row = &k7[at(&k7, "after a power cut  ")];
+    let (_, said) = row.split_once("reviewed, recorded ").expect(row);
+    let (day, commit) = said.split_once(" in ").unwrap();
+    assert_eq!((day.len(), commit.len()), (10, 8), "{row}");
+    let s = screen(&app, 80, 80);
+    let k7 = pane(&s, " K-7 since ");
+    let row = &k7[at(&k7, "after a power cut  ")];
+    assert!(row.ends_with("reviewed"), "{s}");
 }
 
 /// <tyr-item id="7ee3ff94-4708-4606-adfa-23e411a8d53d" type="unittest">
@@ -246,6 +263,10 @@ fn a_target_that_is_not_compared_is_whole() {
     let rows: Vec<usize> = order.iter().map(|o| at(&k7, o)).collect();
     assert!(rows.is_sorted(), "{rows:?}\n{s}");
     assert!(!s.contains("unchanged since"), "{s}");
+    assert!(
+        k7[at(&k7, "after a power cut  ")].ends_with(" reviewed"),
+        "{s}"
+    );
 
     // Twelve more tests, never reviewed; the last one is judged.
     let more: String = (10..22)
