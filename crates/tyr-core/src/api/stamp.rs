@@ -14,7 +14,7 @@ use super::Workspace;
 use super::version::named::NamedVersion;
 use crate::Result;
 use crate::model::Model;
-use crate::vcs::{Revision, VcsKind};
+use crate::vcs::{Reads, Revision, VcsKind};
 
 /// Which tyr, model and commit made a report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -102,7 +102,7 @@ fn tool() -> (String, Option<String>) {
 pub fn stamp(ws: &Workspace) -> Result<Stamp> {
     let (tyr, build) = tool();
     let model = &ws.project().model;
-    let (vcs, problem) = match revision(ws.home_vcs, model) {
+    let (vcs, problem) = match revision(ws.home_vcs, model, &ws.project().known_files) {
         Ok(v) => (v, None),
         Err(e) => (None, Some(e.message)),
     };
@@ -121,7 +121,7 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
                 });
             };
             let model = &m.project.model;
-            let (vcs, problem) = match revision(own, model) {
+            let (vcs, problem) = match revision(own, model, &m.project.known_files) {
                 Ok(v) => (v, None),
                 Err(e) => (None, Some(e.message)),
             };
@@ -157,14 +157,18 @@ fn model_stamp(model: &Model) -> ModelStamp {
     }
 }
 
-/// The revision of the project of `model`, seen from a project that uses `own`; `None`
+/// The revision of the project of `model`, which found tags in `files`, seen from a project that uses `own`; `None`
 /// without version control (ADR 0007).
-pub(super) fn revision(own: Option<VcsKind>, model: &Model) -> Result<Option<Revision>> {
+pub(super) fn revision(
+    own: Option<VcsKind>,
+    model: &Model,
+    files: &[String],
+) -> Result<Option<Revision>> {
     if model.vcs.is_none() && own.is_none() {
         return Ok(None);
     }
     crate::vcs::open_in(own, model)?
-        .map(|v| v.revision())
+        .map(|v| v.revision(&Reads::new(model, files)))
         .transpose()
 }
 
@@ -249,6 +253,7 @@ mod tests {
         let clean = Revision {
             commit: Some(head.clone()),
             dirty: false,
+            left_out: 0,
         };
         assert_eq!(s.vcs.as_ref(), Some(&clean));
         assert_eq!(s.build, None);

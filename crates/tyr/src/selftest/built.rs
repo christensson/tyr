@@ -1,6 +1,6 @@
 //! The cases `tyr self-test` builds at run time, since they cannot be committed: paths
-//! the scan cannot read, symbolic links, a tree of a thousand files, and a review of a text
-//! that changed after it was read. Each is an item
+//! the scan cannot read, symbolic links, a tree of a thousand files, a review of a text
+//! that changed after it was read, and a change that git was told not to look at. Each is an item
 //! `run-time/NAME` of `validation/cases.md`; a case a system cannot build (symbolic links
 //! on Windows, permissions that deny nothing to root) is not run there, and says why.
 
@@ -49,6 +49,11 @@ pub(super) fn all() -> Vec<Built> {
             name: "review-group-changed",
             build: review_group_changed,
             check: review_group_changed_reports,
+        },
+        Built {
+            name: "hidden-changes",
+            build: hidden_changes,
+            check: hidden_changes_reports,
         },
     ]
 }
@@ -355,6 +360,99 @@ fn review_group_changed(env: &Env, dir: &Path) -> Result<PathBuf, String> {
 /// The link whose target changed after the group was listed is suspect still.
 fn review_group_changed_reports(got: &Value, codes: &[i32]) -> Vec<String> {
     wanted(got, codes, 6, &["b.md:3:1 warning suspect-link"], [0, 0, 0])
+}
+
+/// What [`hidden_changes`] adds to [`MODEL`].
+const RUNS: &str = concat!(
+    "  - name: test\nlinks:\n  - {name: verifies, from: test, to: req}\n",
+    "event_sources:\n  - name: run\n    default_event: result\n",
+    "    fields: [{name: commit, type: string, role: commit}]\n",
+    "events:\n  - name: result\n    targets: [test]\n",
+    "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+    "    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}\n",
+);
+
+/// Two requirements with a test of each and a run on the first commit in which both passed;
+/// the first one's file marked `assume-unchanged`, a third requirement's left out of the work
+/// tree as a sparse checkout does it. Looked at so, and after the first one changed.
+fn hidden_changes(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        env.run(dir, &args).map_err(|e| format!("{e:#}"))
+    };
+    let git = |args: &[&str]| super::change::git(dir, args).map_err(|e| format!("{e:#}"));
+    git(&["init", "-q"])?;
+    write(
+        &dir.join("tyr-model.yaml"),
+        &format!("vcs: git\n{MODEL}{RUNS}"),
+    )?;
+    write(&dir.join(".gitignore"), "run.log\n")?;
+    for (n, file) in [(1, "a.md"), (2, "b.md"), (3, "c.md")] {
+        write(&dir.join(file), &item(n))?;
+        if n < 3 {
+            let link = format!(
+                "<tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-{n:012}\"/>\n</tyr-item>"
+            );
+            let test = item(n + 3).replace("type=\"req\"", "type=\"test\"");
+            let test = test.replace("</tyr-item>", &link);
+            write(&dir.join(format!("test-{n}.md")), &test)?;
+        }
+    }
+    let commit = |what: &str| git(&["add", "-A"]).and_then(|_| git(&["commit", "-qm", what]));
+    commit("tested")?;
+    let events: String = [4, 5]
+        .map(|n| {
+            format!("<tyr-event target=\"aaaaaaaa-0000-4000-8000-{n:012}\" status=\"passed\"/>\n")
+        })
+        .concat();
+    let first = git(&["rev-parse", "HEAD"])?;
+    let source = format!(
+        "<tyr-event-source type=\"run\" commit=\"{first}\">\n{events}</tyr-event-source>\n"
+    );
+    write(&dir.join("run.log"), &source)?;
+    write(&dir.join("notes.txt"), "No requirement.\n")?;
+    commit("later")?;
+    git(&["update-index", "--assume-unchanged", "a.md"])?;
+    git(&["update-index", "--skip-worktree", "c.md"])?;
+    std::fs::remove_file(dir.join("c.md")).map_err(|e| format!("cannot remove c.md: {e}"))?;
+
+    let left_out =
+        "1 file of the project is left out of this sparse checkout: its items are not judged";
+    for (status, changed) in [("pass", json!([])), ("outdated_pass", json!(["modified"]))] {
+        if status != "pass" {
+            write(&dir.join("a.md"), &item(1).replace("Text.", "Another."))?;
+        }
+        let events = run(&["events", "run.log"])?.value;
+        let through = &events["types"][0]["through"][0]["items"];
+        let of = [&through[0]["status"], &through[1]["status"]];
+        if of != [status, "pass"] {
+            return Err(format!("events: {of:?}, expected {status} and pass"));
+        }
+        let notes = events["notes"].as_array();
+        if !notes.is_some_and(|n| n.iter().any(|n| n == left_out)) {
+            return Err(format!(
+                "events: no note of the file left out: {}",
+                events["notes"]
+            ));
+        }
+        let report = run(&["report", "--base", "HEAD"])?.value;
+        let rows = report["changed"]["rows"].as_array();
+        let got: Vec<&Value> = rows.into_iter().flatten().map(|r| &r["change"]).collect();
+        if json!(got) != changed {
+            return Err(format!("report --base HEAD: {got:?}, expected {changed}"));
+        }
+        let vcs = &report["manifest"]["vcs"];
+        let dirty = status != "pass";
+        if vcs["dirty"].as_bool().unwrap_or(false) != dirty || vcs["left_out"] != 1 {
+            return Err(format!("report: the state of the project is {vcs}"));
+        }
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// The project itself is sound: what is there is counted.
+fn hidden_changes_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 4, &[], [0, 0, 0])
 }
 
 /// Make what a case made unreadable readable again, so that it can be removed.

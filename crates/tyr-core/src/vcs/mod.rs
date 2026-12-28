@@ -17,6 +17,70 @@ mod git;
 
 pub use git::{Git, parse_diff, parse_raw_log};
 
+/// Files that say what a scan leaves out.
+pub(crate) const IGNORE_FILES: [&str; 2] = [".gitignore", ".tyrignore"];
+
+/// What a project reads of its work tree. A work tree can hide a difference from version
+/// control (a file it was told to take as unchanged, or that a setting of the user's
+/// ignores): with this, a comparison looks at such a file itself where the project reads it,
+/// and leaves the others alone.
+#[derive(Clone, Copy)]
+pub struct Reads<'a> {
+    model: &'a Model,
+    /// The files it found tags in, sorted.
+    files: &'a [String],
+    /// The directory asked about, with a `/` after it: a repository nested in the project.
+    under: &'a str,
+}
+
+impl<'a> Reads<'a> {
+    /// The project of `model`, whose scan found tags in `files` (sorted, as
+    /// `Project::known_files` is; none when only what version control tracks matters).
+    pub fn new(model: &'a Model, files: &'a [String]) -> Reads<'a> {
+        Reads {
+            model,
+            files,
+            under: "",
+        }
+    }
+
+    /// The same for the repository nested at `under` (with a `/` after it).
+    pub(crate) fn under(self, under: &'a str) -> Reads<'a> {
+        Reads { under, ..self }
+    }
+
+    /// Whether the project reads a file at `path` by its name: a scanned one, its model, or
+    /// one that says what is scanned ([`Reads::rule`]).
+    pub(crate) fn by_name(&self, path: &str) -> bool {
+        self.scans(path) || self.rule(path) || self.is_model(path)
+    }
+
+    /// Whether a file at `path` may hold tags the project reads.
+    pub(crate) fn scans(&self, path: &str) -> bool {
+        !path.split('/').any(|p| p.starts_with('.'))
+            && self.model.file_type_for(Path::new(path)).is_some()
+    }
+
+    /// Whether `path` says what is scanned: an ignore file, or the model of a directory that
+    /// is a project of its own by it.
+    pub(crate) fn rule(&self, path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        IGNORE_FILES.contains(&name)
+            || (crate::model::MODEL_NAMES.contains(&name) && !self.is_model(path))
+    }
+
+    fn is_model(&self, path: &str) -> bool {
+        let model = self.model.rel_path(&self.model.model_path);
+        model.strip_prefix(self.under) == Some(path)
+    }
+
+    /// The files with tags, by their paths in the directory asked about.
+    fn found(&self) -> impl Iterator<Item = &'a str> {
+        let under = self.under;
+        self.files.iter().filter_map(move |f| f.strip_prefix(under))
+    }
+}
+
 /// The version control systems tyr can use, as named in the model's `vcs:` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VcsKind {
@@ -52,6 +116,11 @@ pub enum FileStatus {
     Added,
     Modified,
     Deleted,
+    /// Tracked, but version control leaves it out of the work tree (a sparse checkout): what
+    /// it would be there is not known, and nobody deleted it. `old` and `new` are its contents
+    /// in the base and as version control would put it there, the same when it is as in the
+    /// base.
+    LeftOut,
 }
 
 /// Lines that changed, as in a unified diff with no context: `old_len` lines from
@@ -82,14 +151,21 @@ impl Hunk {
 pub struct FileChange {
     pub path: String,
     pub status: FileStatus,
-    /// The changed lines, when the backend reported them (`changed` does; `history` need
-    /// not).
+    /// The changed lines, where the backend gives them: [`Vcs::changed`] against the working
+    /// tree, but not for every file (one marked as binary, say).
     pub hunks: Vec<Hunk>,
     /// Opaque handles for the file's content before and after the change, for
     /// [`Vcs::read_content`], when the backend has them. The same handle always names the
     /// same content, so callers may cache by it.
     pub old: Option<String>,
     pub new: Option<String>,
+}
+
+impl FileChange {
+    /// Whether it is left out of the work tree, though it differs from the base.
+    pub fn left_out(&self) -> bool {
+        self.status == FileStatus::LeftOut && self.old != self.new
+    }
 }
 
 /// A commit (or the equivalent unit of another VCS).
@@ -147,8 +223,17 @@ pub struct Revision {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     /// Files under the project's root differ from the last commit: changed, staged,
-    /// deleted, or not added yet (ignored files do not count, nested projects' do).
+    /// deleted, or not added yet. An ignored file counts only when the project reads tags in
+    /// it all the same; a nested project's files count.
     pub dirty: bool,
+    /// How many files the project would read are left out of the work tree (a sparse
+    /// checkout): what they hold is in no report.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_out: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// A commit and the files it changed against its parent.
@@ -171,18 +256,19 @@ pub trait Vcs {
     fn head(&self) -> &'static str;
     /// The last commit and whether the files under the project's root differ from it,
     /// for a report to name its source (`--stamp`).
-    fn revision(&self) -> Result<Revision>;
+    fn revision(&self, reads: &Reads) -> Result<Revision>;
     /// The last commit as people name it (git: its tag, the nearest tag before it with the
     /// distance, else its short id); `None` before the first commit.
     fn describe(&self) -> Result<Option<String>>;
 
     /// The last commit's id; `None` before the first one.
-    fn last_commit(&self) -> Result<Option<String>> {
-        Ok(self.revision()?.commit)
-    }
+    fn last_commit(&self) -> Result<Option<String>>;
     /// Files changed between `base` and `head`; `None` for `head` means the working tree,
-    /// with files not under version control yet counted as added.
-    fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
+    /// with files not under version control yet counted as added. Of the working tree, what
+    /// `reads` names is looked at whatever version control was told: a file it takes as
+    /// unchanged is compared, one it ignores that holds tags is added, and one it leaves out
+    /// is given as [`FileStatus::LeftOut`], also when it is as in the base.
+    fn changed(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>>;
     /// A file's text at a revision (`None` for the working tree); `None` when it did not
     /// exist there.
     fn read_at(&self, rev: Option<&str>, path: &str) -> Result<Option<String>>;
@@ -319,11 +405,8 @@ pub trait Vcs {
     /// What `name`, written in a model as the version of this project, names in its history.
     fn named(&self, name: &str) -> Result<Named>;
 
-    /// The files that may differ between revision `base` and `head` (the working tree when
-    /// `None`), as [`Vcs::changed`] but without their lines, and without the files version
-    /// control does not track. Those it was told not to look at in the working tree, such as
-    /// a sparse checkout's, are among them, as modified.
-    fn differing(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
+    /// The tracked files among those of [`Vcs::changed`], without their lines.
+    fn differing(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>>;
 
     /// The repositories nested at revision `rev` (git submodules), by path, with the commit
     /// recorded for each.

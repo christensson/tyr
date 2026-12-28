@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs};
 use super::from_text::{Found, Prose};
 use super::scope::Scope;
+use super::version::{Changes, changes};
 use super::{ItemSummary, Workspace};
 use crate::diff::Options;
 use crate::graph::{ItemRef, World};
@@ -406,11 +407,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let vcs = ws.vcs()?;
     let base = args.base.as_deref().unwrap_or(vcs.head());
     let head = args.head.as_deref();
-    let changes: Vec<FileChange> = vcs
-        .changed(base, head)?
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
+    let changes = changes(project, vcs.as_ref(), base, head)?;
 
     let head_at = head.map_or(At::WorkingTree, At::Rev);
     let v = versions(
@@ -418,13 +415,13 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         vcs.as_ref(),
         &mut ScanCache::default(),
         (At::Rev(base), head_at),
-        &changes,
+        &changes.files,
     )?;
     let mut changed = classify(ws, &v, head.is_none(), &scope, None);
     with_parts(ws, project, None, &v, &mut changed);
     let mut reviews = Reviews::new();
-    reviewed_since(model, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
-    let mut notes = Vec::new();
+    reviewed_since(project, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
+    let mut notes: Vec<String> = changes.note().into_iter().collect();
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     if scope.is_all() {
@@ -452,7 +449,10 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
                 head,
                 &mut reviews,
             ) {
-                Ok(c) => changed.extend(c),
+                Ok((c, note)) => {
+                    changed.extend(c);
+                    notes.extend(note.map(|n| format!("project '{pid}': {n}")));
+                }
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not counted: {}",
                     e.message
@@ -501,7 +501,7 @@ fn external_changes(
     base: Option<&str>,
     head: Option<&str>,
     reviews: &mut Reviews,
-) -> Result<Vec<ChangedItem>> {
+) -> Result<(Vec<ChangedItem>, Option<String>)> {
     let model = &project.model;
     let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
         bail!(
@@ -511,23 +511,19 @@ fn external_changes(
     };
     let revs = home.both(vcs.as_ref(), &model.root, ("impact", pid), (base, head))?;
     let (base, head) = (revs.0.as_deref().unwrap_or(vcs.head()), revs.1.as_deref());
-    let changes: Vec<FileChange> = vcs
-        .changed(base, head)?
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
+    let changes = changes(project, vcs.as_ref(), base, head)?;
     let head_at = head.map_or(At::WorkingTree, At::Rev);
     let v = versions(
         model,
         vcs.as_ref(),
         &mut ScanCache::default(),
         (At::Rev(base), head_at),
-        &changes,
+        &changes.files,
     )?;
     let mut changed = classify_external(ws, k, project, &v, head.is_none());
     with_parts(ws, project, Some(pid), &v, &mut changed);
-    reviewed_since(model, vcs.as_ref(), &v, (base, head), k, reviews)?;
-    Ok(changed)
+    reviewed_since(project, vcs.as_ref(), &v, (base, head), k, reviews)?;
+    Ok((changed, changes.left_out))
 }
 
 /// The links reviewed since the base: the project and id of the item that has the link, its
@@ -538,7 +534,7 @@ type Reviews = HashSet<(usize, String, String, String)>;
 /// one `base` has. `v` compares `base` with `head`; as the marks say how a link stands now,
 /// the working tree is read by itself when `head` is another version.
 fn reviewed_since(
-    model: &Model,
+    project: &crate::scan::Project,
     vcs: &dyn Vcs,
     v: &Versions,
     (base, head): (&str, Option<&str>),
@@ -549,10 +545,15 @@ fn reviewed_since(
     let v = match head {
         None => v,
         Some(_) => {
-            let mut changes = vcs.changed(base, None)?;
-            changes.retain(|c| in_project(model, &c.path));
+            let changes = changes(project, vcs, base, None)?;
             let at = (At::Rev(base), At::WorkingTree);
-            now = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
+            now = versions(
+                &project.model,
+                vcs,
+                &mut ScanCache::default(),
+                at,
+                &changes.files,
+            )?;
             &now
         }
     };
@@ -851,7 +852,8 @@ pub(super) fn reviewed_version(
     let paths = match there {
         true => vec![it.file.clone()],
         false => {
-            let changed = changed.get_or_init(|| vcs.changed(vcs.head(), None).ok());
+            let changed = changed
+                .get_or_init(|| (changes(m.project, vcs, vcs.head(), None).ok()).map(|c| c.files));
             committed(model, vcs, it, changed.as_deref().ok_or(()), versions)?.1
         }
     };
@@ -958,8 +960,9 @@ fn committed<E>(
     if change.status != FileStatus::Added
         && let Some((old, before)) = read(change, false)?
     {
-        // Line ends that git converts are no change: git tells which lines are.
-        let touched = change.hunks.iter().any(|h| h.touches(it.line, it.end_line));
+        // Line ends that git converts are no change: git tells which lines are, of most files.
+        let touched =
+            change.hunks.is_empty() || change.hunks.iter().any(|h| h.touches(it.line, it.end_line));
         let differs = touched
             && read(change, true)?
                 .is_none_or(|(new, now)| !item_lines(&before, &old).eq(item_lines(&now, &new)));
@@ -1052,6 +1055,9 @@ pub(super) fn versions(
     for c in changes {
         let mut new = None;
         let mut old = None;
+        if c.status == FileStatus::LeftOut {
+            continue;
+        }
         if c.status != FileStatus::Deleted
             && let Some(v) = version(model, vcs, cache, c.new.as_deref(), head, &c.path)?
         {
@@ -1574,7 +1580,7 @@ fn item_log_each(
         .map(|s| since_commit(vcs.as_ref(), s))
         .transpose()?;
 
-    let changes = vcs.changed(vcs.head(), None);
+    let changes = changes(ws.project(), vcs.as_ref(), vcs.head(), None).map(|c| c.files);
     let model = &ws.project().model;
     let (mut uncommitted, paths) = {
         let mut versions = UncommittedVersions::new();
@@ -1753,23 +1759,24 @@ pub fn project_log_each(
     // Without a first commit there is nothing to compare the working tree with; going on
     // from an earlier answer, the uncommitted changes came with it.
     let now = if from.is_some() {
-        Ok(Vec::new())
+        Ok(Changes::default())
     } else {
-        vcs.changed(vcs.head(), None)
+        changes(ws.project(), vcs.as_ref(), vcs.head(), None)
     };
     let repositories = Repositories::new(vcs.as_ref());
+    let mut left_out = None;
     let (working_tree, working_tree_diffs, working_tree_model) = match now {
-        Ok(changes) if from.is_some() && changes.is_empty() => Default::default(),
+        Ok(changes) if from.is_some() && changes.all.is_empty() => Default::default(),
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let model_lines = if with_model {
                 let between = Between::Versions(at.0, at.1);
-                model_diff(model, &repositories, between, &changes)?
+                model_diff(model, &repositories, between, &changes.all)?
             } else {
                 ModelDiff::default()
             };
-            let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
-            let (c, d) = changed_in(&mut cache, at, &changes)?;
+            left_out = changes.left_out;
+            let (c, d) = changed_in(&mut cache, at, &changes.files)?;
             (c, d, model_lines)
         }
         Err(e) if e.kind == crate::ErrorKind::NotFound => Default::default(),
@@ -1786,6 +1793,7 @@ pub fn project_log_each(
     if quiet {
         notes.retain(|n| !crate::model::shared::as_it_is_now(n));
     }
+    notes.extend(left_out);
     let snap = ws.snapshot();
     let w = snap.world();
     let mut opened: Vec<(usize, &crate::scan::Project, Box<dyn Vcs>)> = Vec::new();
@@ -2547,14 +2555,11 @@ fn external_working_tree(
     project: &crate::scan::Project,
     vcs: &dyn Vcs,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
-    match vcs.changed(vcs.head(), None) {
+    match changes(project, vcs, vcs.head(), None) {
         Ok(changes) => {
-            let changes: Vec<FileChange> = (changes.into_iter())
-                .filter(|c| in_project(&project.model, &c.path))
-                .collect();
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let mut cache = ScanCache::default();
-            external_changed_in(ws, args, (k, project, vcs), &mut cache, at, &changes)
+            external_changed_in(ws, args, (k, project, vcs), &mut cache, at, &changes.files)
         }
         Err(e) if e.kind == crate::ErrorKind::NotFound => Ok((Vec::new(), Vec::new())),
         Err(e) => Err(e),

@@ -3146,6 +3146,23 @@ Malfunction it reveals: An external project read as it is now when the base is m
 ```
 
 ```xml tyr
+<tyr-item id="e7ec0a16-3470-44a1-9868-85da815c3348" type="case">
+```
+
+### Requirements that leave the project without a change of their file
+
+Fault: since the base, the directory of `R-3` got a model of its own, so that the project no longer reads it, and `R-3`'s file is the same. Near miss: `R-2`'s directory got a file too, which is no model. Expected: the report on the change lists `R-3` as removed and nothing else.
+
+Malfunction it reveals: a requirement that is in no check and no count any more, in a report that lists no change.
+
+```xml tyr
+<tyr-field name="case">report-change-nested-model</tyr-field>
+<tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"/>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5298bee6-3736-484f-a59d-b43017258711" type="case">
 ```
 
@@ -3800,6 +3817,26 @@ Malfunction it reveals: a link confirmed with a group for a change of its target
 ```xml tyr
 <tyr-field name="case">run-time/review-group-changed</tyr-field>
 <tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="76bdf172-d9c7-422c-934e-d921394e86d3" type="case">
+```
+
+### A change that git was told not to look at, built at run time
+
+Fault: tyr self-test builds a project with version control, two requirements with a test of each and a run on its first commit in which both passed. Then it marks the file of the first requirement as `assume-unchanged`, leaves a third file out of the work tree as a sparse checkout does, and changes the text of the first requirement. Expected: `events` gives `outdated_pass` for that requirement and `pass` for the other, and says that a file is left out; `report --base HEAD` lists the first requirement as modified and nothing else; the stamp says that there are uncommitted changes and one file is left out. Built at run time, since git keeps such a mark for one work tree only.
+
+Near miss: the same project before the text is changed, with the marks in place: both pass, the report lists no change and the stamp is clean. The requirement in the file left out is not called removed.
+
+Malfunction it reveals: a pass of an earlier wording shown as a pass of the present one, or a change left out of a report, because git was told not to look.
+
+```xml tyr
+<tyr-field name="case">run-time/hidden-changes</tyr-field>
+<tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"/>
+<tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
 </tyr-item>
 ```
 

@@ -340,7 +340,6 @@ ListItem.data
 ListItem.end_line
 ListItem.fields
 ListItem.file
-ListItem.found_in
 ListItem.hash
 ListItem.id
 ListItem.key
@@ -527,6 +526,7 @@ ReviewSkip.item
 ReviewSkip.reason
 ReviewSkip.target
 ReviewSkip.type
+Revision.left_out
 RuleCoverage.any_of
 RuleCoverage.covered
 RuleCoverage.covered_from

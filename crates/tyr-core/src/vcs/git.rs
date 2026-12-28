@@ -9,12 +9,13 @@
 //! caller has enough. Content handles are blob ids.
 
 use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
-    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Ref,
+    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Reads, Ref,
     RefKind, Revision, Vcs, When,
 };
 use crate::{Result, bail, err};
@@ -194,6 +195,60 @@ pub(super) fn merging(root: &Path) -> bool {
             .all(|name| !has(name))
 }
 
+/// Settings by which git would take a changed file for unchanged: a file monitor's word
+/// (which is also a program to start), and a look at less than all it knows of a file. A file
+/// whose times are not as git remembers is compared by its content, which costs time only.
+/// The last one drops such a file from `git diff` when its content is the same.
+const LOOK_AT_ALL: [&str; 8] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.trustctime=true",
+    "-c",
+    "core.checkStat=default",
+    "-c",
+    "diff.autoRefreshIndex=true",
+];
+
+/// How a comparison is asked for: each file with its contents' ids, whatever the
+/// configuration and the attributes say.
+const DIFF: [&str; 6] = [
+    "--raw",
+    "--no-abbrev",
+    "--no-color",
+    "--no-renames",
+    "--no-ext-diff",
+    "--ignore-submodules=none",
+];
+
+/// With the changed lines too, for the files git shows them of.
+const LINES: [&str; 5] = [
+    "--patch",
+    "-U0",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
+/// What git's index says of the files a project reads ([`Git::look`]).
+#[derive(Default)]
+struct Look {
+    /// Files git was told to take as unchanged that are there, and the `.gitattributes`, by
+    /// which their line ends are read, as `MODE ID 0\tPATH`.
+    entries: Vec<String>,
+    /// The former.
+    unwatched: HashSet<String>,
+    /// Files it was told to take as unchanged that are gone, with their content's id.
+    gone: Vec<(String, String)>,
+    /// Files it leaves out of the work tree, likewise.
+    left_out: Vec<(String, String)>,
+    /// Files it does not track.
+    untracked: Vec<String>,
+    /// Files it does not track and does not name, since a setting ignores them, that the
+    /// project reads.
+    ignored: Vec<String>,
+}
+
 impl Git {
     /// Git for the project at `root`. Fails with `NotFound` when git cannot be run and with
     /// `NotAllowed` when `root` is not in a git work tree.
@@ -344,6 +399,7 @@ impl Git {
                 "-c",
                 "safe.bareRepository=explicit",
             ])
+            .args(LOOK_AT_ALL)
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("LC_ALL", "C");
@@ -369,6 +425,253 @@ impl Git {
                 "git {} failed: {}",
                 args.first().unwrap_or(&""),
                 msg.trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The tracked files that differ between `base` and `head`, the working tree when `None`
+    /// (then with what the index says of the files of `reads`), and with `lines` which ones.
+    fn compared(
+        &self,
+        base: &str,
+        head: Option<&str>,
+        reads: &Reads,
+        lines: bool,
+    ) -> Result<(Vec<FileChange>, Look)> {
+        let mut args = vec!["diff", "--relative"];
+        args.extend(DIFF);
+        args.extend(lines.then_some(LINES).into_iter().flatten());
+        args.push(base);
+        args.extend(head);
+        args.push("--");
+        let mut changes = parse_raw_diff(&self.run(&args)?);
+        if head.is_some() {
+            return Ok((changes, Look::default()));
+        }
+        let look = self.look(reads)?;
+        // What the diff says of a file it was told not to look at is of the index.
+        let mut told: HashMap<String, FileChange> = HashMap::new();
+        if !(look.unwatched.is_empty() && look.gone.is_empty() && look.left_out.is_empty()) {
+            let not_looked_at: HashSet<&str> = (look.unwatched.iter().map(String::as_str))
+                .chain(look.gone.iter().chain(&look.left_out).map(|(p, _)| &**p))
+                .collect();
+            let (of_index, seen) = (changes.into_iter())
+                .partition::<Vec<_>, _>(|c| not_looked_at.contains(c.path.as_str()));
+            changes = seen;
+            told = (of_index.into_iter())
+                .map(|c| (c.path.clone(), c))
+                .collect();
+        }
+        for (path, id) in &look.left_out {
+            let old = match told.remove(path) {
+                Some(c) => c.old,
+                None => Some(id.clone()),
+            };
+            changes.push(FileChange {
+                path: path.clone(),
+                status: FileStatus::LeftOut,
+                hunks: Vec::new(),
+                old,
+                new: Some(id.clone()),
+            });
+        }
+        let gone = look.gone.iter().map(|(path, id)| FileChange {
+            path: path.clone(),
+            status: FileStatus::Deleted,
+            hunks: Vec::new(),
+            old: Some(id.clone()),
+            new: None,
+        });
+        for mut c in self.unwatched(&look, lines)?.into_iter().chain(gone) {
+            // First from the base to the index, then from there to the file.
+            if let Some(before) = told.remove(&c.path) {
+                match (before.status, c.status) {
+                    (FileStatus::Added, FileStatus::Deleted) => continue,
+                    (FileStatus::Added, _) => c.status = FileStatus::Added,
+                    _ => {}
+                }
+                c.old = before.old;
+                // Its lines were compared with the index.
+                c.hunks.clear();
+            }
+            changes.push(c);
+        }
+        // As in the index, which differs from the base.
+        changes.extend(told.into_values());
+        // Read where it is, whatever git holds of it.
+        for c in changes
+            .iter_mut()
+            .filter(|c| c.status != FileStatus::LeftOut)
+        {
+            c.new = None;
+        }
+        Ok((changes, look))
+    }
+
+    /// What the index says of the files of `reads`, and which are there that it does not know:
+    /// one `git ls-files`, and a look at the files git was told not to look at and for the
+    /// files that say what is scanned, in each directory that has a file to scan.
+    fn look(&self, reads: &Reads) -> Result<Look> {
+        let all = self.run(&[
+            "ls-files",
+            "-v",
+            "--stage",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ])?;
+        let mut look = Look::default();
+        let mut attributes = Vec::new();
+        let mut unseen: BTreeSet<String> = reads.found().map(str::to_string).collect();
+        let mut rules: HashSet<&str> = HashSet::new();
+        let mut dirs: HashSet<&str> = HashSet::from([""]);
+        let mut nested: Vec<&str> = Vec::new();
+        let mut folders: HashMap<&str, bool> = HashMap::new();
+        for entry in all.split('\0') {
+            let Some((flag, rest)) = entry.split_once(' ') else {
+                continue;
+            };
+            if flag == "?" {
+                unseen.remove(rest);
+                if reads.rule(rest) {
+                    rules.insert(rest);
+                }
+                look.untracked.push(rest.to_string());
+                continue;
+            }
+            let Some((meta, path)) = rest.split_once('\t') else {
+                continue;
+            };
+            if meta.starts_with("160000 ") {
+                nested.push(path);
+                continue;
+            }
+            unseen.remove(path);
+            let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+            if name == ".gitattributes" {
+                attributes.push(rest);
+            }
+            if reads.rule(path) {
+                rules.insert(path);
+            } else if reads.scans(path) {
+                let mut dir = dir;
+                while dirs.insert(dir) {
+                    dir = dir.rsplit_once('/').map_or("", |(d, _)| d);
+                }
+            }
+            // `H` is a file git compares; `S` (skip-worktree) and a small letter
+            // (assume-unchanged) one it takes for unchanged.
+            let skipped = flag.eq_ignore_ascii_case("s");
+            if !(skipped || flag.starts_with(|c: char| c.is_ascii_lowercase()))
+                || !reads.by_name(path)
+            {
+                continue;
+            }
+            // A directory left out whole is looked at once.
+            let there = *(folders.entry(dir))
+                .or_insert_with(|| crate::store::is_dir(&self.root.join(dir)))
+                && crate::store::present(&self.root.join(path));
+            let id = meta.split(' ').nth(1).unwrap_or_default().to_string();
+            match (there, skipped) {
+                (true, _) => {
+                    look.unwatched.insert(path.to_string());
+                    look.entries.push(rest.to_string());
+                }
+                (false, true) => look.left_out.push((path.to_string(), id)),
+                (false, false) => look.gone.push((path.to_string(), id)),
+            }
+        }
+        if !look.entries.is_empty() {
+            (look.entries).extend(attributes.into_iter().map(str::to_string));
+        }
+        // A file in a submodule is that repository's.
+        let within = |f: &str, d: &str| f.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
+        look.ignored = (unseen.into_iter())
+            .filter(|f| !nested.iter().any(|d| within(f, d)))
+            .filter(|f| crate::store::present(&self.root.join(f)))
+            .collect();
+        for dir in dirs {
+            crate::stop::here();
+            let names = super::IGNORE_FILES.iter().chain(&crate::model::MODEL_NAMES);
+            for name in names {
+                let file = match dir {
+                    "" => name.to_string(),
+                    dir => format!("{dir}/{name}"),
+                };
+                if reads.rule(&file)
+                    && !rules.contains(file.as_str())
+                    && crate::store::present(&self.root.join(&file))
+                {
+                    look.ignored.push(file);
+                }
+            }
+        }
+        Ok(look)
+    }
+
+    /// Of the files that `look` found and git was told to take as unchanged, those that differ
+    /// from the index, as git tells it of any other file, line ends and filters included: it
+    /// is asked with an index of its own, which holds them without the mark. The user's index
+    /// stays as it is.
+    fn unwatched(&self, look: &Look, lines: bool) -> Result<Vec<FileChange>> {
+        if look.unwatched.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Paths of an index begin at the repository's top.
+        let prefix = self.run(&["rev-parse", "--show-prefix"])?;
+        let prefix = prefix.trim_end_matches(['\r', '\n']);
+        let mut entries = String::new();
+        for e in &look.entries {
+            if let Some((meta, path)) = e.split_once('\t') {
+                entries.push_str(&format!("{meta}\t{prefix}{path}\0"));
+            }
+        }
+        let dir = crate::store::Scratch::new("tyr-index")?;
+        let index = dir.path().join("index");
+        self.with_index(
+            &index,
+            &["update-index", "-z", "--index-info"],
+            Some(&entries),
+        )?;
+        let mut args = vec!["diff", "--relative"];
+        args.extend(DIFF);
+        args.extend(lines.then_some(LINES).into_iter().flatten());
+        args.push("--");
+        let mut changes = parse_raw_diff(&self.with_index(&index, &args, None)?);
+        changes.retain(|c| look.unwatched.contains(&c.path));
+        Ok(changes)
+    }
+
+    /// Run git with the index file `index` and `input` on its standard input; what it printed.
+    fn with_index(&self, index: &Path, args: &[&str], input: Option<&str>) -> Result<String> {
+        let mut c = self.command(args);
+        c.env("GIT_INDEX_FILE", index)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c
+            .spawn()
+            .map_err(|e| err!(NotFound, "cannot run git ({e})"))?;
+        if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| err!(Io, "cannot write to git: {e}"))?;
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|e| err!(Io, "cannot run git: {e}"))?;
+        if !out.status.success() {
+            bail!(
+                InvalidInput,
+                "git {} failed: {}",
+                args[0],
+                String::from_utf8_lossy(&out.stderr).trim()
             );
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -656,42 +959,8 @@ impl Vcs for Git {
         }
     }
 
-    fn differing(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {
-        let mut args = vec![
-            "diff",
-            "--relative",
-            "--raw",
-            "--no-abbrev",
-            "--no-color",
-            "--no-renames",
-            "--no-ext-diff",
-            "--ignore-submodules=none",
-        ];
-        args.push(base);
-        args.extend(head);
-        args.push("--");
-        let mut out: Vec<FileChange> = (self.run(&args)?.lines())
-            .filter_map(parse_raw_line)
-            .collect();
-        if head.is_none() {
-            // `H` is a file git compares; `S` (skip-worktree) and a small letter
-            // (assume-unchanged) one it takes for unchanged.
-            for f in self.run(&["ls-files", "-v", "-z"])?.split('\0') {
-                let Some((flag, path)) = f.split_once(' ') else {
-                    continue;
-                };
-                if flag.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()) {
-                    out.push(FileChange {
-                        path: path.to_string(),
-                        status: FileStatus::Modified,
-                        hunks: Vec::new(),
-                        old: None,
-                        new: None,
-                    });
-                }
-            }
-        }
-        Ok(out)
+    fn differing(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>> {
+        Ok(self.compared(base, head, reads, false)?.0)
     }
 
     fn nested(&self, rev: &str) -> Result<Vec<(String, String)>> {
@@ -796,7 +1065,7 @@ impl Vcs for Git {
         "HEAD"
     }
 
-    fn revision(&self) -> Result<Revision> {
+    fn revision(&self, reads: &Reads) -> Result<Revision> {
         let commit = self.start(None)?;
         // `.` is the project's root (`-C`): another project's changes in the repository
         // do not count. A file not added yet counts: the scan reads it.
@@ -807,9 +1076,16 @@ impl Vcs for Git {
             "--",
             ".",
         ])?;
+        let look = self.look(reads)?;
         Ok(Revision {
             commit,
-            dirty: !status.trim().is_empty(),
+            dirty: !status.trim().is_empty()
+                || !look.gone.is_empty()
+                || !look.ignored.is_empty()
+                || !self.unwatched(&look, false)?.is_empty(),
+            left_out: (look.left_out.iter())
+                .filter(|(p, _)| reads.scans(p))
+                .count(),
         })
     }
 
@@ -825,38 +1101,21 @@ impl Vcs for Git {
         Ok(Some(name.trim().to_string()).filter(|n| !n.is_empty()))
     }
 
-    fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {
+    fn changed(&self, base: &str, head: Option<&str>, reads: &Reads) -> Result<Vec<FileChange>> {
         self.check_rev(base)?;
-        let mut args = vec![
-            "diff",
-            "--relative",
-            "-U0",
-            "--no-color",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            base,
-        ];
         if let Some(h) = head {
             self.check_rev(h)?;
-            args.push(h);
         }
-        args.push("--");
-        let mut changes = parse_diff(&self.run(&args)?);
-        if head.is_none() {
-            // Files git does not track yet are new in the working tree.
-            let out = self.run(&["ls-files", "--others", "--exclude-standard", "-z"])?;
-            for p in out.split('\0').filter(|p| !p.is_empty()) {
-                changes.push(FileChange {
-                    path: p.to_string(),
-                    status: FileStatus::Added,
-                    hunks: Vec::new(),
-                    old: None,
-                    new: None,
-                });
-            }
+        let (mut changes, look) = self.compared(base, head, reads, head.is_none())?;
+        // Files git does not track yet are new in the working tree.
+        for path in look.untracked.into_iter().chain(look.ignored) {
+            changes.push(FileChange {
+                path,
+                status: FileStatus::Added,
+                hunks: Vec::new(),
+                old: None,
+                new: None,
+            });
         }
         Ok(changes)
     }
@@ -994,44 +1253,14 @@ impl Vcs for Git {
         // A temporary index of its own, in `dir` (hidden: no scan reads it): the
         // repository's index and work tree stay as they are.
         let index = dir.join(".tyr-export-index");
-        let with_index = |args: &[&str], input: Option<&str>| -> Result<()> {
-            let mut c = self.command(args);
-            c.env("GIT_INDEX_FILE", &index)
-                .stdin(if input.is_some() {
-                    Stdio::piped()
-                } else {
-                    Stdio::null()
-                })
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped());
-            let mut child = c
-                .spawn()
-                .map_err(|e| err!(NotFound, "cannot run git ({e})"))?;
-            if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
-                stdin
-                    .write_all(text.as_bytes())
-                    .map_err(|e| err!(Io, "cannot write to git: {e}"))?;
-            }
-            let out = child
-                .wait_with_output()
-                .map_err(|e| err!(Io, "cannot run git: {e}"))?;
-            if !out.status.success() {
-                bail!(
-                    InvalidInput,
-                    "git {} failed: {}",
-                    args[0],
-                    String::from_utf8_lossy(&out.stderr).trim()
-                );
-            }
-            Ok(())
-        };
         let mut to = dir.to_string_lossy().into_owned();
         if !to.ends_with(['/', '\\']) {
             to.push('/');
         }
-        with_index(&["read-tree", rev], None)?;
+        self.with_index(&index, &["read-tree", rev], None)?;
         let prefix_arg = format!("--prefix={to}");
-        with_index(
+        self.with_index(
+            &index,
             &["checkout-index", "-z", "--stdin", "-f", &prefix_arg],
             Some(&files),
         )?;
@@ -1221,11 +1450,34 @@ fn parse_raw_line(line: &str) -> Option<FileChange> {
     })
 }
 
+/// `git diff --raw`, with `--patch -U0` too the lines after the files: the files that differ,
+/// each with its lines where the patch has them. One whose mode alone differs is left out.
+fn parse_raw_diff(text: &str) -> Vec<FileChange> {
+    let mut files: Vec<FileChange> = (text.lines())
+        .take_while(|l| l.starts_with(':'))
+        .filter_map(parse_raw_line)
+        .filter(|c| c.old != c.new || c.old.is_none())
+        .collect();
+    let mut hunks: HashMap<String, Vec<Hunk>> = (parse_diff(text).into_iter())
+        .map(|c| (c.path, c.hunks))
+        .collect();
+    for f in &mut files {
+        f.hunks = hunks.remove(&f.path).unwrap_or_default();
+    }
+    files
+}
+
 /// The files and hunks of `git diff -U0` output.
 pub fn parse_diff(text: &str) -> Vec<FileChange> {
     let mut out: Vec<FileChange> = Vec::new();
     let mut old_path: Option<String> = None;
+    // The lines of a hunk still to come, which may read as anything.
+    let mut left = 0;
     for line in text.lines() {
+        if left > 0 && !line.starts_with('\\') {
+            left -= 1;
+            continue;
+        }
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.starts_with("diff --git ") {
             old_path = None;
@@ -1249,6 +1501,7 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
             && let Some(f) = out.last_mut()
             && let Some(hunk) = parse_hunk(h)
         {
+            left = hunk.old_len + hunk.new_len;
             f.hunks.push(hunk);
         }
     }
@@ -1322,6 +1575,248 @@ fn parse_hunk(h: &str) -> Option<Hunk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Model;
+    use crate::vcs::testing::has_git;
+
+    const MODEL: &str = "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n";
+
+    /// A repository with a project in its directory `p`: the project's root, its model and
+    /// its version control. `None` without git.
+    fn project(files: &[(&str, &str)]) -> Option<(tempfile::TempDir, PathBuf, Model, Git)> {
+        if !has_git() {
+            return None;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let p = crate::store::canonical(d.path()).unwrap().join("p");
+        for (file, text) in [("tyr-model.yaml", MODEL)].iter().chain(files) {
+            put(&p, file, text);
+        }
+        git(&p, &["init", "-q", ".."]);
+        git(&p, &["config", "core.autocrlf", "false"]);
+        git(&p, &["add", "-A"]);
+        git(&p, &["commit", "-qm", "one"]);
+        let model = Model::load(&p.join("tyr-model.yaml")).unwrap();
+        let g = Git::open(&p).unwrap();
+        Some((d, p, model, g))
+    }
+
+    fn put(p: &Path, file: &str, text: &str) {
+        std::fs::create_dir_all(p.join(file).parent().unwrap()).unwrap();
+        std::fs::write(p.join(file), text).unwrap();
+    }
+
+    /// What differs from `base` in the working tree: a letter for each file, by path; `L`
+    /// one left out as it is in the base, `l` one that differs.
+    fn differs(g: &Git, base: &str, model: &Model, found: &[&str]) -> Vec<String> {
+        let found: Vec<String> = found.iter().map(|f| f.to_string()).collect();
+        let changes = g.changed(base, None, &Reads::new(model, &found)).unwrap();
+        let mut out: Vec<String> = (changes.iter())
+            .map(|c| {
+                let status = match c.status {
+                    FileStatus::Added => "A",
+                    FileStatus::Modified => "M",
+                    FileStatus::Deleted => "D",
+                    FileStatus::LeftOut if c.left_out() => "l",
+                    FileStatus::LeftOut => "L",
+                };
+                format!("{status} {}", c.path)
+            })
+            .collect();
+        out.sort_by(|a, b| a[2..].cmp(&b[2..]));
+        out
+    }
+
+    /// <tyr-item id="7d0c5a10-3b7e-4f0a-9c55-0d1e8f2a6b01" type="unittest">
+    /// Files that git was told to take as unchanged are compared all the same, those the
+    /// project reads: changed, gone, new since the base, or as in the index that differs from
+    /// it; one that is back as it was, or whose line ends alone git converts, is no change. A
+    /// file left out of the work tree is given as that, not as deleted. The user's index stays
+    /// as it is, and without such a file no further git is started.
+    /// <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn files_taken_as_unchanged_are_compared() {
+        let files = ["a.md", "b.md", "c.md", "d.md", "e.md", "data.bin"].map(|f| (f, "one\ntwo\n"));
+        let Some((_d, p, model, g)) = project(&files) else {
+            return;
+        };
+        let _ = crate::vcs::take_runs();
+        put(&p, "a.md", "one\n2\n");
+        assert_eq!(differs(&g, "HEAD", &model, &[]), ["M a.md"]);
+        // The revision looked up, the diff, the index.
+        assert_eq!(crate::vcs::take_runs().len(), 3);
+        // Staged since the base: one new, one changed.
+        put(&p, "new.md", "one\n");
+        put(&p, "e.md", "staged\n");
+        git(&p, &["add", "new.md", "e.md"]);
+        let all = ["a.md", "b.md", "c.md", "d.md", "e.md", "data.bin", "new.md"];
+        for f in all {
+            git(&p, &["update-index", "--assume-unchanged", f]);
+        }
+        put(&p, "data.bin", "not read by the project\n");
+        std::fs::remove_file(p.join("d.md")).unwrap();
+        let index = std::fs::read(p.join("../.git/index")).unwrap();
+        assert_eq!(
+            differs(&g, "HEAD", &model, &[]),
+            ["M a.md", "D d.md", "M e.md", "A new.md"]
+        );
+        let reads = Reads::new(&model, &[]);
+        let changes = g.changed("HEAD", None, &reads).unwrap();
+        let a = changes.iter().find(|c| c.path == "a.md").unwrap();
+        let hunk = Hunk {
+            old_start: 2,
+            old_len: 1,
+            new_start: 2,
+            new_len: 1,
+        };
+        assert_eq!(a.hunks, [hunk]);
+        let old = g.read_content(a.old.as_deref().unwrap()).unwrap();
+        assert_eq!(old.as_deref(), Some("one\ntwo\n"));
+        assert!(g.revision(&reads).unwrap().dirty);
+        // Back to its text, and gone after it was staged.
+        put(&p, "a.md", "one\ntwo\n");
+        put(&p, "e.md", "one\ntwo\n");
+        std::fs::remove_file(p.join("new.md")).unwrap();
+        let now = differs(&g, "HEAD", &model, &[]);
+        assert_eq!(now[..1], ["D d.md"], "{now:?}");
+        assert!(!now.iter().any(|c| c.ends_with("new.md")), "{now:?}");
+        assert_eq!(std::fs::read(p.join("../.git/index")).unwrap(), index);
+
+        // An index of its own again, without a mark.
+        std::fs::remove_file(p.join("../.git/index")).unwrap();
+        git(&p, &["reset", "-q", "--hard"]);
+        git(
+            &p,
+            &["update-index", "--skip-worktree", "a.md", "b.md", "c.md"],
+        );
+        put(&p, "a.md", "one\n2\n");
+        std::fs::remove_file(p.join("b.md")).unwrap();
+        assert_eq!(differs(&g, "HEAD", &model, &[]), ["M a.md", "L b.md"]);
+        assert_eq!(g.revision(&reads).unwrap().left_out, 1);
+        std::fs::remove_file(p.join("a.md")).unwrap();
+        let r = g.revision(&reads).unwrap();
+        assert_eq!((r.dirty, r.left_out), (false, 2));
+        // Line ends that git converts.
+        git(&p, &["config", "core.autocrlf", "true"]);
+        put(&p, "c.md", "one\r\ntwo\r\n");
+        assert_eq!(differs(&g, "HEAD", &model, &[]), ["L a.md", "L b.md"]);
+        // One left out that is another in the base.
+        git(&p, &["update-index", "--no-skip-worktree", "b.md"]);
+        put(&p, "b.md", "three\n");
+        git(&p, &["commit", "-qm", "two", "b.md"]);
+        git(&p, &["update-index", "--skip-worktree", "b.md"]);
+        std::fs::remove_file(p.join("b.md")).unwrap();
+        assert_eq!(differs(&g, "HEAD~1", &model, &[]), ["L a.md", "l b.md"]);
+    }
+
+    /// <tyr-item id="7d0c5a10-3b7e-4f0a-9c55-0d1e8f2a6b02" type="unittest">
+    /// What a setting or an attribute hides is seen: a file with tags that the user's own
+    /// ignore rules leave out, an ignore file or a model that ignores itself, a text marked as
+    /// binary, a file of the same size and time where git is set to look at no more, and a file
+    /// monitor that says nothing changed. A submodule's file is not taken for a new one.
+    /// <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn settings_hide_no_change() {
+        let files = [("a.md", "one\n"), ("s/t/b.md", "one\n")];
+        let Some((_d, p, model, g)) = project(&files) else {
+            return;
+        };
+        put(&p, "../.git/info/exclude", "mine.md\nnotes.md\n");
+        put(&p, "mine.md", "with a tag\n");
+        put(&p, "notes.md", "without\n");
+        let reads_mine = ["a.md", "mine.md"];
+        assert_eq!(differs(&g, "HEAD", &model, &reads_mine), ["A mine.md"]);
+        let found = ["mine.md".to_string()];
+        assert!(g.revision(&Reads::new(&model, &found)).unwrap().dirty);
+        assert!(!g.revision(&Reads::new(&model, &[])).unwrap().dirty);
+        put(&p, "s/.gitignore", ".gitignore\ntyr-model.yaml\n");
+        put(&p, "s/t/tyr-model.yaml", "items: []\n");
+        assert_eq!(
+            differs(&g, "HEAD", &model, &[]),
+            ["A s/.gitignore", "A s/t/tyr-model.yaml"]
+        );
+        std::fs::remove_file(p.join("s/.gitignore")).unwrap();
+        std::fs::remove_file(p.join("s/t/tyr-model.yaml")).unwrap();
+
+        put(&p, ".gitattributes", "*.md -diff\n");
+        git(&p, &["add", "-A"]);
+        git(&p, &["commit", "-qm", "two"]);
+        put(&p, "a.md", "two\n");
+        assert_eq!(differs(&g, "HEAD", &model, &[]), ["M a.md"]);
+        git(&p, &["checkout", "-q", "a.md"]);
+
+        // The time as it was, the file another one.
+        let time = std::fs::metadata(p.join("a.md"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let old = time - std::time::Duration::from_secs(3600);
+        let at = |old| {
+            let f = std::fs::File::options().write(true).open(p.join("a.md"));
+            f.unwrap().set_modified(old).unwrap();
+        };
+        at(old);
+        git(&p, &["config", "core.checkStat", "minimal"]);
+        git(&p, &["config", "core.trustctime", "false"]);
+        git(&p, &["update-index", "--refresh"]);
+        // Another file in its place, as an editor or a tool that keeps times writes it.
+        put(&p, "other", "two\n");
+        std::fs::rename(p.join("other"), p.join("a.md")).unwrap();
+        at(old);
+        // Windows keeps no time that tells.
+        if cfg!(unix) {
+            assert_eq!(differs(&g, "HEAD", &model, &[]), ["M a.md"]);
+        }
+        git(&p, &["checkout", "-q", "-f", "HEAD", "--", "a.md"]);
+        git(&p, &["update-index", "--fsmonitor"]);
+        git(&p, &["update-index", "--fsmonitor-valid", "a.md"]);
+        git(&p, &["config", "core.fsmonitor", "true"]);
+        put(&p, "a.md", "three\n");
+        assert_eq!(differs(&g, "HEAD", &model, &[]), ["M a.md"]);
+        git(&p, &["config", "core.fsmonitor", "false"]);
+        git(&p, &["checkout", "-q", "-f", "HEAD", "--", "a.md"]);
+
+        put(&p, "lib/l.md", "one\n");
+        git(&p.join("lib"), &["init", "-q"]);
+        git(&p.join("lib"), &["add", "-A"]);
+        git(&p.join("lib"), &["commit", "-qm", "l"]);
+        git(&p, &["add", "lib"]);
+        git(&p, &["commit", "-qm", "three"]);
+        assert_eq!(differs(&g, "HEAD", &model, &["lib/l.md"]), [""; 0]);
+    }
+
+    /// <tyr-item id="7d0c5a10-3b7e-4f0a-9c55-0d1e8f2a6b03" type="unittest">
+    /// A comparison names each file git gives, its lines where the patch has them: also one
+    /// marked as binary, and beside a text whose lines read like the patch's own. One whose
+    /// mode alone changed in the index is none.
+    /// <tyr-link type="verifies" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn raw_diff_with_lines() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let none = "0".repeat(40);
+        let text = format!(
+            concat!(
+                ":100644 100644 {a} {none} M\tx.md\n:100644 100644 {a} {none} M\ty.md\n",
+                ":100644 100755 {b} {b} M\tz.md\n\n",
+                "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1,2 +1 @@\n",
+                "--- a/old.md\n-diff --git\n+++ b/new.md\n\\ No newline at end of file\n",
+                "@@ -9 +8 @@\n-p\n+q\n",
+                "diff --git a/y.md b/y.md\nBinary files a/y.md and b/y.md differ\n",
+            ),
+            a = a,
+            b = b,
+            none = none
+        );
+        let c = parse_raw_diff(&text);
+        let paths: Vec<&str> = c.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["x.md", "y.md"]);
+        let starts: Vec<usize> = c[0].hunks.iter().map(|h| h.old_start).collect();
+        assert_eq!(starts, [1, 9]);
+        assert!(c[1].hunks.is_empty());
+        assert_eq!(c[1].old.as_deref(), Some(a.as_str()));
+    }
 
     /// <tyr-item id="0224f2a7-0883-415b-861e-1b02f212c252" type="unittest">
     /// `git diff -U0` output gives added, modified and deleted files with their hunks,
@@ -1331,9 +1826,9 @@ mod tests {
     #[test]
     fn diff_parsing() {
         let text = "diff --git a/r.md b/r.md\r\nindex 1..2 100644\r\n--- a/r.md\r\n+++ b/r.md\r\n@@ -3 +3 @@ x\r\n-a\r\n+b\r\n@@ -10,2 +9,0 @@\r\n-c\r\n-d\r\n\
-diff --git a/n.md b/n.md\nnew file mode 100644\n--- /dev/null\n+++ b/n.md\n@@ -0,0 +1,4 @@\n+x\n\
-diff --git a/old.md b/old.md\ndeleted file mode 100644\n--- a/old.md\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n\
-diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n--- \"a/sp\\303\\244ce \\\"q\\\".md\"\n+++ \"b/sp\\303\\244ce \\\"q\\\".md\"\n@@ -1 +1 @@\n";
+diff --git a/n.md b/n.md\nnew file mode 100644\n--- /dev/null\n+++ b/n.md\n@@ -0,0 +1,2 @@\n+x\n+y\n\
+diff --git a/old.md b/old.md\ndeleted file mode 100644\n--- a/old.md\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n\
+diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n--- \"a/sp\\303\\244ce \\\"q\\\".md\"\n+++ \"b/sp\\303\\244ce \\\"q\\\".md\"\n@@ -1 +1 @@\n-x\n+y\n";
         let c = parse_diff(text);
         assert_eq!(c.len(), 4);
         assert_eq!(c[0].path, "r.md");
@@ -1985,7 +2480,7 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
                 .status()
                 .is_ok_and(|s| s.success());
             assert!(ok);
-            g.revision().unwrap().commit.unwrap()
+            g.last_commit().unwrap().unwrap()
         };
         let first = commit("one", 1);
         git(root, &["tag", "v1"]);

@@ -305,3 +305,26 @@ The version control layer shall list the tags and the branches of a repository, 
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a6e30435-a442-4df7-bac1-c90eb1ad3f0b" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### What git was told not to look at
+
+For a project with `vcs: git`, a difference between the work tree and a commit in a file the project reads (one it scans, its model, an ignore file or the model of a directory in it) shall be seen by whatever compares the two (`diff`, `impact`, `log`, `report --base` and `--since`, `events`, `review`, `--stamp`, the version of another project, both UIs), also where git was told not to look at the file or a setting hides it: marked `assume-unchanged` or `skip-worktree`, marked as binary by an attribute, ignored only by the user's own rules (`.git/info/exclude`, `core.excludesFile`) or by an ignore file that ignores itself, or of the same size and time where git is set to compare no more (`core.checkStat`, `core.trustctime`) or to ask a file monitor. A file whose line endings alone git converts shall be no change for it. Nothing git keeps for the user shall change. Where an ignore file or a model in a directory differs between the versions compared, the items of files that only one of them reads shall be listed as added or removed, though the files are the same.
+
+A file that git leaves out of the work tree (a sparse checkout) shall not be taken for deleted. Its items shall be in neither version of a comparison with the work tree, and one line shall say how many such files differ from the base, naming at most three; with `--head` they are compared as any other. `events` shall say how many files of the project are left out, since their items are not judged, and a stamp shall count them (`left_out`). A file git was told to take as unchanged that is gone, but not left out, is deleted.
+
+This shall take at most one more run of git for a comparison, and none for each file.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-22</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```

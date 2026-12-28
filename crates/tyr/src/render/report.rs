@@ -544,11 +544,12 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
 }
 
 /// Whether a project's files are those of its commit.
-fn state(r: &Revision) -> &'static str {
-    match r.dirty {
+fn state(r: &Revision) -> String {
+    let state = match r.dirty {
         true => "uncommitted changes",
         false => "clean",
-    }
+    };
+    format!("{state}{}", super::stamp::left_out(r))
 }
 
 /// `(2 errors, 1 warning)`.

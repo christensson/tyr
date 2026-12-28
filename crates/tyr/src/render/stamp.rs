@@ -20,9 +20,18 @@ fn revision_words(r: &Revision) -> String {
     } else {
         "clean"
     };
+    let left_out = left_out(r);
     match &r.commit {
-        Some(c) => format!("commit {} ({state})", short(c)),
+        Some(c) => format!("commit {} ({state}{left_out})", short(c)),
         None => "no commit yet".to_string(),
+    }
+}
+
+/// `, 3 files left out`, by a sparse checkout; nothing where the project has all its files.
+pub(super) fn left_out(r: &Revision) -> String {
+    match r.left_out {
+        0 => String::new(),
+        n => format!(", {} left out", count_of(n, "file")),
     }
 }
 

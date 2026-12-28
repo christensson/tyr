@@ -30,6 +30,19 @@ pre-release and builds from source.
   such as a closing tag below the test function, a move deleted it without a word, and the item
   went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of
   `check` or `coverage` changed, and no case.
+  KI-1 to KI-24, KI-26, KI-28 and KI-29, of which KI-4, KI-8, KI-12, KI-15 to KI-19, KI-21 to
+  KI-24, KI-26 and KI-28 are fixed in this version.
+- U5, U7: a change in a file that git was told not to look at is seen: one marked `assume-unchanged`
+  or `skip-worktree`, marked as binary by an attribute, or hidden by a setting of git
+  (KI-28, found and fixed in 0.2.0). A pass from before such a change was a `pass` and is an
+  `outdated_pass` now, and for a run on the last commit `tyr events` notes that there are
+  uncommitted changes; `tyr diff`, `impact`, `log` and `report --base` list the item, and a stamp says `uncommitted changes`, also for items
+  in a file that only your own ignore rules hide. Items that leave the project by a model or an
+  ignore file added in their directory are listed as removed. A file that a sparse checkout
+  leaves out is no longer listed as removed: one line says how many differ, `events` says that
+  their items are not judged, and a stamp counts them (`left_out` in JSON). In a clean, full
+  checkout nothing changes. New cases `report-change-nested-model` and `run-time/hidden-changes`; no other case
+  changed.
 - U5: `tyr report --base` and `--since` list a document whose own fields changed, such as `status:
   draft` to `approved`, as one changed item of type `tyr-doc`, with the old and new values and the
   derived fields of its items that read them. Such a change was in no report. It makes no link

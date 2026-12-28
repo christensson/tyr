@@ -230,6 +230,7 @@ impl AtVersion {
             Some(Revision {
                 commit: commit.clone(),
                 dirty: false,
+                left_out: 0,
             })
         };
         let mut s = stamp::stamp(&self.ws)?;

@@ -21,7 +21,7 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 use crate::review;
 use crate::scan::Item;
-use crate::vcs::{FileStatus, Vcs};
+use crate::vcs::{FileStatus, Reads, Vcs};
 
 /// The items of a project as one commit holds them, by id, with copies of one id.
 pub(crate) struct Then {
@@ -38,6 +38,8 @@ pub(super) struct Head {
     vcs: Box<dyn Vcs>,
     pub(super) commit: String,
     dirty: bool,
+    /// How many files of the project the work tree leaves out.
+    left_out: usize,
 }
 
 /// The version a source's events were made on.
@@ -182,13 +184,17 @@ impl Judged<'_> {
                 return Ok(Head {
                     commit,
                     dirty: false,
+                    left_out: 0,
                     vcs,
                 });
             }
-            let r = vcs.revision().map_err(|e| e.message)?;
+            let project = world.member(k).map_or(ws.project(), |m| m.project);
+            let reads = Reads::new(&project.model, &project.known_files);
+            let r = vcs.revision(&reads).map_err(|e| e.message)?;
             Ok(Head {
                 commit: r.commit.ok_or("it has no commit yet")?,
                 dirty: r.dirty,
+                left_out: r.left_out,
                 vcs,
             })
         })
@@ -462,11 +468,14 @@ impl Judged<'_> {
         *readable.entry(n).or_insert_with(|| {
             // Up to the version judged: the working tree, or the commit asked for.
             let to = self.at.map(|_| head.commit.as_str());
-            let Ok(changes) = head.vcs.changed(commit, to) else {
+            let Ok(changes) = head
+                .vcs
+                .changed(commit, to, &Reads::new(&m.project.model, &[]))
+            else {
                 return false;
             };
             (changes.iter())
-                .filter(|c| c.status != FileStatus::Added)
+                .filter(|c| c.status != FileStatus::Added && c.old != c.new)
                 .filter(|c| crate::api::history::in_project(&m.project.model, &c.path))
                 .all(|c| {
                     crate::stop::here();
@@ -630,6 +639,22 @@ impl Judged<'_> {
         if passed.is_empty() {
             return out;
         }
+        let mut left: Vec<(usize, usize)> = (self.heads.iter())
+            .filter_map(|(k, h)| Some((*k, h.as_ref().ok()?.left_out)))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        left.sort_unstable();
+        for (k, n) in left {
+            let (s, are, their) = match n {
+                1 => ("", "is", "its"),
+                _ => ("s", "are", "their"),
+            };
+            out.push(format!(
+                "{n} file{s} of {} {are} left out of this sparse checkout: {their} items are \
+                 not judged",
+                project(k)
+            ));
+        }
         let mut dirty: Vec<usize> = (self.heads.iter())
             .filter(|(_, h)| h.as_ref().is_ok_and(|h| h.dirty))
             .map(|(k, _)| *k)
@@ -638,10 +663,13 @@ impl Judged<'_> {
         for k in dirty {
             let Ok(h) = &self.heads[&k] else { continue };
             // The files of the run itself are no change of the project.
-            let changed = h
-                .vcs
-                .changed(&h.commit, None)
-                .is_ok_and(|c| c.iter().any(|c| k != 0 || !self.inside.contains(&c.path)));
+            let changed = self.world.member(k).is_none_or(|m| {
+                let reads = Reads::new(&m.project.model, &m.project.known_files);
+                h.vcs.changed(&h.commit, None, &reads).is_ok_and(|c| {
+                    (c.iter().filter(|c| c.status != FileStatus::LeftOut))
+                        .any(|c| k != 0 || !self.inside.contains(&c.path))
+                })
+            });
             if changed {
                 out.push(format!(
                     "{} has uncommitted changes; whether the runs saw them is not known",

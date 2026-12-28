@@ -257,8 +257,10 @@ mod tests {
             }
         }
         // Before the version, at its three files that differ (the logs are new), before its
-        // scan, and at each of the two items compared.
-        assert_eq!(looks[1] - looks[0], 7, "the version of a run: {looks:?}");
+        // scan, and at each of the two items compared; and at the one directory each time the
+        // work tree is compared: with the last commit, with the version, and for the changes
+        // not committed.
+        assert_eq!(looks[1] - looks[0], 10, "the version of a run: {looks:?}");
         let ws = open();
         let args = crate::api::wire::FindArgs {
             words: "version".into(),

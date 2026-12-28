@@ -11,17 +11,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::from_text::Prose;
-use super::history::{
-    At, Between, Derived, ItemsById, ScanCache, Versions, in_project, item_lines, versions,
-};
+use super::history::{At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, versions};
 use super::scope::Scope;
+use super::version::{Changes, changes, commit_changes};
 use super::{ItemSummary, Workspace};
 use crate::diff::{self, Hunk, Options};
 use crate::graph::item_key;
 use crate::model::shared::Repositories;
 use crate::scan::{Item, Link, RawFieldValue, canonical_id};
 use crate::vcs::across::{Across, Unknown};
-use crate::vcs::{self, Commit, FileChange, Vcs};
+use crate::vcs::{self, Commit, Vcs};
 use crate::{ErrorKind, Result, bail};
 
 /// A part of an item that can be compared on its own; `fields` holds its type and whether
@@ -384,22 +383,29 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     }
     let vcs = ws.vcs()?;
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
-    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
+    let (base, head, changes, at) = versions_named(project, vcs.as_ref(), args)?;
     let (model_lines, model_notes) = if args.item.is_none() && scope.is_all() && sel.everything() {
         let between = match &head.commit {
             Some(c) if args.commit.is_some() => Between::Commit(&c.id, 0),
             _ => Between::Versions(at.0, at.1),
         };
-        super::history::model_diff(model, &Repositories::new(vcs.as_ref()), between, &changes)?
-            .with_notes()
+        super::history::model_diff(
+            model,
+            &Repositories::new(vcs.as_ref()),
+            between,
+            &changes.all,
+        )?
+        .with_notes()
     } else {
         (Vec::new(), Vec::new())
     };
-    let changes: Vec<FileChange> = changes
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
-    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let v = versions(
+        model,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        at,
+        &changes.files,
+    )?;
     let (before, now) = (&v.before, &v.now);
 
     // The documents whose own fields changed; or the one named, where no item is.
@@ -453,6 +459,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     // The external projects' changes, each read through its own version control, as
     // `impact` counts them.
     let mut notes = model_notes;
+    notes.extend(changes.note());
     if args.item.is_none() && scope.is_all() {
         let home = Home::new(vcs.as_ref(), model);
         let w = ws.snapshot().world();
@@ -466,7 +473,10 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 continue;
             };
             match external_diffs(ws, &home, m.project, pid, args, &sel, &opts) {
-                Ok(d) => items.extend(d),
+                Ok((d, note)) => {
+                    items.extend(d);
+                    notes.extend(note.map(|n| format!("project '{pid}': {n}")));
+                }
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not compared: {}",
                     e.message
@@ -514,11 +524,15 @@ fn summarised(mut items: Vec<ItemDiff>, summary: bool) -> Vec<ItemDiff> {
 }
 
 /// Two versions: base and head, the files changed between them, and where each is read.
-type Named<'a> = (Version, Version, Vec<FileChange>, (At<'a>, At<'a>));
+type Named<'a> = (Version, Version, Changes, (At<'a>, At<'a>));
 
-/// The two versions `args` names in `vcs`'s history, the files changed between them,
-/// and where each version is read.
-fn versions_named<'a>(vcs: &dyn Vcs, args: &'a DiffArgs) -> Result<Named<'a>> {
+/// The two versions `args` names in the history of `project`, `vcs`, the files changed
+/// between them, and where each version is read.
+fn versions_named<'a>(
+    project: &crate::scan::Project,
+    vcs: &dyn Vcs,
+    args: &'a DiffArgs,
+) -> Result<Named<'a>> {
     Ok(match &args.commit {
         Some(rev) => {
             let cc = vcs.show(rev)?;
@@ -528,11 +542,16 @@ fn versions_named<'a>(vcs: &dyn Vcs, args: &'a DiffArgs) -> Result<Named<'a>> {
             };
             // Both versions come from the changes' content handles.
             let at = (At::Nowhere, At::Nowhere);
-            (base, Version::of(cc.commit), cc.files, at)
+            (
+                base,
+                Version::of(cc.commit),
+                commit_changes(project, cc.files),
+                at,
+            )
         }
         None => {
             let base_rev = args.base.as_deref().unwrap_or(vcs.head());
-            let changes = vcs.changed(base_rev, args.head.as_deref())?;
+            let changes = changes(project, vcs, base_rev, args.head.as_deref())?;
             let base = Version::of(vcs.show(base_rev)?.commit);
             let (head, head_at) = match args.head.as_deref() {
                 Some(h) => (Version::of(vcs.show(h)?.commit), At::Rev(h)),
@@ -561,14 +580,16 @@ fn external_item(
         .ok_or_else(|| crate::err!(NotFound, "the item's project is not available"))?;
     let pid = w.ids[t.project].unwrap_or_default();
     let name = crate::graph::key_or_short(m.project, &m.project.items[t.item]);
-    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)
+    let (base, head, changes, at) = versions_named(m.project, vcs.as_ref(), args)
         .map_err(|e| foreign_rev(ws, vcs.as_ref(), args, &name, pid, e))?;
     let model = &m.project.model;
-    let changes: Vec<FileChange> = changes
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
-    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let v = versions(
+        model,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        at,
+        &changes.files,
+    )?;
     let id = &m.project.items[t.item].id;
     let d = match (v.before.get(id), v.now.get(id)) {
         // Its file did not change: neither did the item.
@@ -592,7 +613,7 @@ fn external_item(
         items: summarised(vec![d], args.summary),
         last_change,
         model: Vec::new(),
-        notes: Vec::new(),
+        notes: changes.left_out.into_iter().collect(),
     })
 }
 
@@ -664,14 +685,16 @@ fn external_doc(
     let w = snap.world();
     let m = (w.member(k)).ok_or_else(|| crate::err!(NotFound, "the project is not available"))?;
     let pid = w.ids[k].unwrap_or_default();
-    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)
+    let (base, head, changes, at) = versions_named(m.project, vcs.as_ref(), args)
         .map_err(|e| foreign_rev(ws, vcs.as_ref(), args, name, pid, e))?;
     let model = &m.project.model;
-    let changes: Vec<FileChange> = changes
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
-    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let v = versions(
+        model,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        at,
+        &changes.files,
+    )?;
     let (id, path) = (canonical_id(name), name.trim_start_matches("./"));
     let here = (m.project.docs.iter()).position(|d| d.key == path || d.id == id);
     let Some(d) = one_document(m.project, Some(pid), &v, here, name, sel) else {
@@ -693,7 +716,7 @@ fn external_doc(
         items: summarised(vec![d], args.summary),
         last_change: None,
         model: Vec::new(),
-        notes: Vec::new(),
+        notes: changes.left_out.into_iter().collect(),
     })
 }
 
@@ -819,7 +842,7 @@ impl<'v> Home<'v> {
 }
 
 /// The changed items of an external project between the versions `args` names, read
-/// through its own version control.
+/// through its own version control, and what could not be compared.
 fn external_diffs(
     ws: &Workspace,
     home: &Home,
@@ -828,18 +851,21 @@ fn external_diffs(
     args: &DiffArgs,
     sel: &Selection,
     opts: &Options,
-) -> Result<Vec<ItemDiff>> {
+) -> Result<(Vec<ItemDiff>, Option<String>)> {
     let model = &project.model;
     let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
         // Without version control of its own, and not in this project's: no history.
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     let (then, now);
     let (changes, at) = match &args.commit {
         Some(rev) => {
             let there = home.there(vcs.as_ref(), &model.root, ("diff", pid), rev)?;
             if there == *rev {
-                (vcs.show(rev)?.files, (At::Nowhere, At::Nowhere))
+                (
+                    commit_changes(project, vcs.show(rev)?.files),
+                    (At::Nowhere, At::Nowhere),
+                )
             } else {
                 // A commit here is none there: what it changed is the version named.
                 let before = home.vcs.before(rev);
@@ -854,7 +880,7 @@ fn external_diffs(
                 now = Some(there);
                 let head = now.as_deref();
                 (
-                    vcs.changed(&then, head)?,
+                    changes(project, vcs.as_ref(), &then, head)?,
                     (At::Rev(&then), head.map_or(At::WorkingTree, At::Rev)),
                 )
             }
@@ -866,17 +892,20 @@ fn external_diffs(
             now = head;
             let (base, head) = (then.as_str(), now.as_deref());
             (
-                vcs.changed(base, head)?,
+                changes(project, vcs.as_ref(), base, head)?,
                 (At::Rev(base), head.map_or(At::WorkingTree, At::Rev)),
             )
         }
     };
-    let changes: Vec<FileChange> = changes
-        .into_iter()
-        .filter(|c| in_project(model, &c.path))
-        .collect();
-    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
-    Ok(external_item_diffs(ws, project, pid, &v, sel, opts))
+    let v = versions(
+        model,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        at,
+        &changes.files,
+    )?;
+    let items = external_item_diffs(ws, project, pid, &v, sel, opts);
+    Ok((items, changes.left_out))
 }
 
 /// The diffs of an external project's items between two versions of its changed files,

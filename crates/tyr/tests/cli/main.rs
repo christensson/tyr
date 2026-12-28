@@ -16,6 +16,7 @@ mod events;
 mod externals;
 mod fields;
 mod help;
+mod hidden;
 mod history;
 mod impact;
 mod info;

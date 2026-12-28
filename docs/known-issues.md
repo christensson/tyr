@@ -471,6 +471,43 @@ An item whose closing tag stands below code, such as `</tyr-item>` under the tes
 ```
 
 ```xml tyr
+<tyr-item id="8b8364fc-2df3-4cdb-8cc5-473fd15575db" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="malfunction"
+  uses="U5, U7">
+```
+
+### A change in a file that git was told not to look at was not seen
+
+tyr took git's word for which files differ from a commit. Git says nothing of a file marked `assume-unchanged` or `skip-worktree`, shows no lines of a text that an attribute marks as binary (`*.md -diff`), and with `core.checkStat = minimal`, `core.trustctime = false` or a file monitor can take a changed file for the same. An item reworded there was unchanged for `tyr diff`, `impact`, `log` and `report --base`; its pass from before the change stayed a `pass` where it is an `outdated pass`; the note that a run on the last commit may not have seen uncommitted changes was missing; and a stamp said `clean`. So did a stamp with items in a file that only the user's own ignore rules leave out. An item that left the project by a model or an ignore file added in its directory was in no such list either. The other way round, a file that a sparse checkout leaves out was listed as removed when it had changed since the base. `tyr events --head REV` and `tyr report --head REV` were right, and so are all of them in a fresh clone. Notice it by `git ls-files -v`: a line that starts with `S` or a small letter is such a file. Workaround: judge results and make reports in a clean, full checkout, as CI does. Fixed: tyr compares such a file itself, and says what a sparse checkout leaves out.
+
+```xml tyr
+<tyr-field name="key">KI-28</tyr-field>
+<tyr-link type="affects" target="a6e30435-a442-4df7-bac1-c90eb1ad3f0b"/>
+<tyr-link type="affects" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
+<tyr-link type="affects" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="15f9cdcb-96b3-41a9-be09-2616415d54f7" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U5">
+```
+
+### Items in a submodule's own files are not compared
+
+When a git submodule has no model of its own, the project around it reads its files as its own, but its history is in another repository. `tyr diff`, `impact` and `log` say nothing of a change to such an item, and `tyr report --base` lists every item there as added. `tyr events` says of its passes on an earlier commit that whether the item changed since is not known; and a submodule that is not checked out is not mentioned, though its items are in no count. Workaround: give the submodule a model of its own and list it under `externals` ([Several projects](guide/several-projects.md)), which compares it in its own history; or make the report with `--head REV`, without `--base`, which reads submodules at the commits recorded.
+
+```xml tyr
+<tyr-field name="key">KI-29</tyr-field>
+<tyr-link type="affects" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="3fb5eda2-3bd8-486b-b743-63d54adb35ba" type="known-issue"
   fixed_in="0.2.0"
   found_in="0.2.0"

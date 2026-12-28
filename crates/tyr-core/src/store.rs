@@ -225,6 +225,16 @@ impl Scratch {
     pub(crate) fn dir(dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)
     }
+
+    /// Remove the file `file`, one in a scratch directory, if it is there.
+    pub(crate) fn remove(file: &Path) -> Result<()> {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(crate::err!(Io, "cannot remove {}: {e}", file.display()))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 impl Drop for Scratch {

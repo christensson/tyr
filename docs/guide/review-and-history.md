@@ -199,6 +199,16 @@ links stand in the working tree, also with `--head`. tyr runs the `git` program 
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
+**What git was told not to look at** tyr looks at itself, in the files it reads: a file marked
+`assume-unchanged` or `skip-worktree`, a text marked as binary (`*.md -diff`), items in a file that
+only your own ignore rules hide (`.git/info/exclude`). Items whose directory got a model or an
+ignore file that takes them out of the project are listed as removed. In a **sparse checkout** a
+file that is left out is not taken for deleted: `diff`, `impact` and the reports on a change
+say in one line how many of them differ from the base, and `--head HEAD` compares the last commit
+with all its files. `check` and `coverage` count only what is there. What tyr cannot
+tell is a file written with another text of the same size, its time put back, on Windows
+or within the same second: git keeps nothing that shows it.
+
 A document whose [own fields](model.md#documents) changed, such as `status: draft` to
 `approved`, is listed too, by its path, in `tyr log`, `diff`, `impact` and the reports on a change:
 
@@ -441,7 +451,9 @@ In JSON it is `stamp`, with the hashes whole: `tyr` (the version), `build` (the 
 was built from, for the binaries of this repository's workflows; a local build has none),
 `model` (`file` and the `sha256` of its bytes), with `vcs: git` `vcs` (`commit`, and
 `dirty`: true when the files under the project's root differ from it, files not added yet
-and nested projects included, ignored files not; `(uncommitted changes)` in text) or the
+and nested projects included, ignored files only when tyr reads items in them;
+`(uncommitted changes)` in text; and `left_out`: how many of the project's files a sparse
+checkout leaves out, `(clean, 3 files left out)` in text, absent when there are none) or the
 `problem` that kept git from being read (the report is made all the same), and `externals`
 (each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there is no commit,
 and nothing says so. A stamp holds no date: the same binary, files and commit give the same

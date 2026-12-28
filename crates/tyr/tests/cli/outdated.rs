@@ -53,7 +53,7 @@ fn a_pass_over_a_suspect_link() {
 
 /// A project in git with two requirements and a test of each: what it returns writes them,
 /// given the texts of `R-1`, `R-2` and `T-1`; with `crlf`, in CRLF.
-fn versioned(p: &std::path::Path, crlf: bool) -> impl Fn(&str, &str, &str) {
+pub(super) fn versioned(p: &std::path::Path, crlf: bool) -> impl Fn(&str, &str, &str) {
     let model = concat!(
         "vcs: git\n",
         "files:\n  - {name: markdown, tags: hidden}\n",
@@ -92,13 +92,13 @@ fn versioned(p: &std::path::Path, crlf: bool) -> impl Fn(&str, &str, &str) {
 }
 
 /// Everything here in a commit, and its id.
-fn commit(p: &std::path::Path) -> String {
+pub(super) fn commit(p: &std::path::Path) -> String {
     assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "c"]));
     git_out(p, &["rev-parse", "HEAD"]).trim().to_string()
 }
 
 /// A run at commit `c` in which `tests` (`a`: T-1, `b`: T-2) passed, as `file`.
-fn passed(p: &std::path::Path, file: &str, c: &str, tests: &str) {
+pub(super) fn passed(p: &std::path::Path, file: &str, c: &str, tests: &str) {
     let mut log = match c {
         "" => "<tyr-event-source type=\"run\"/>\n".to_string(),
         c => format!("<tyr-event-source type=\"run\" commit=\"{c}\"/>\n"),
@@ -369,7 +369,10 @@ fn an_item_that_cannot_be_compared() {
         let r = tyr(p, &["events", "a.log"]);
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
         assert!(!r.stdout.contains("outdated"), "{}", r.stdout);
-        assert_eq!(r.stdout.matches("note: ").count(), 1, "{}", r.stdout);
+        // What git ignores is not committed either: the dirty line too.
+        let kept = p.join("kept.md").exists();
+        let notes = r.stdout.matches("note: ").count();
+        assert_eq!(notes, 1 + usize::from(kept), "{}", r.stdout);
     };
     // `R-1` in a file that git ignores.
     write_file(p, "r.md", rest);

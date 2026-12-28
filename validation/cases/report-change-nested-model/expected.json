@@ -1,0 +1,215 @@
+{
+  "args": [],
+  "codes": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 1,
+      "rows": [
+        {
+          "change": "removed",
+          "fields": [
+            {
+              "name": "key",
+              "old": "R-3"
+            }
+          ],
+          "item": {
+            "end_line": 3,
+            "file": "sub/s.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 1,
+            "short_id": "aaaaaaaa",
+            "title": "Requirement 3.",
+            "type": "req"
+          },
+          "text": {
+            "added": 0,
+            "removed": 2,
+            "words": [
+              {
+                "op": "delete",
+                "text": "Requirement 3."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "notes": [
+      "the models of its directories differ at HEAD: it was read whole from version control"
+    ],
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "own/o.md",
+          "hash": "fec8f2dbe720d2f6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "Requirement 2.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "018e66986af6e8ba",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Requirement 1.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 1,
+        "rows": [
+          {
+            "change": "removed",
+            "item": {
+              "end_line": 3,
+              "file": "sub/s.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "R-3",
+              "line": 1,
+              "short_id": "aaaaaaaa",
+              "title": "Requirement 3.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

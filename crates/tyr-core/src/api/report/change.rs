@@ -157,7 +157,7 @@ pub(super) fn change(
     let base_rev = args.base.as_deref().expect("a change report has a base");
     let vcs = ws.vcs()?;
     let base_commit = vcs.show(base_rev)?.commit.id;
-    let base_at = version::at(ws, &*vcs, base_rev)?;
+    let base_at = version::at(ws, &*vcs, base_rev, args.head.is_none())?;
     r.notes.extend(base_at.notes.iter().cloned());
     r.base = Some(version_info(base_rev, Some(base_commit), &base_at));
     // The changed version: the working tree, or a revision read as the base is.
@@ -165,7 +165,7 @@ pub(super) fn change(
     match &args.head {
         Some(h) => {
             let commit = vcs.show(h)?.commit.id;
-            let at = version::at(ws, &*vcs, h)?;
+            let at = version::at(ws, &*vcs, h, false)?;
             for n in &at.notes {
                 // What the base's notes say too is said once, of both.
                 let of = n.strip_suffix(h.as_str());

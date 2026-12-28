@@ -19,7 +19,7 @@ use crate::api::External;
 use crate::api::shared::Round;
 use crate::model::Model;
 use crate::scan::Project;
-use crate::vcs::{FileStatus, Named, Vcs, VcsKind};
+use crate::vcs::{FileStatus, IGNORE_FILES, Named, Reads, Vcs, VcsKind};
 
 /// What the copy of a project is against the version named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -285,9 +285,6 @@ enum Texts {
     Unknown(String),
 }
 
-/// Files that say what a scan leaves out.
-const IGNORE_FILES: [&str; 2] = [".gitignore", ".tyrignore"];
-
 /// The project compared, or the part of it in a repository nested there (a submodule).
 struct Side<'a> {
     project: &'a Project,
@@ -333,9 +330,10 @@ impl Side<'_> {
         let tagged = |t: &Option<String>| t.as_deref().is_some_and(|t| t.contains("<tyr-"));
         let lines = |t: Option<String>| t.map(|t| t.replace("\r\n", "\n"));
         let nested = vcs.nested(version)?;
+        let reads = Reads::new(model, &self.project.known_files).under(&self.part);
         // Other rules of what a scan leaves out; a file that these may leave out.
         let (mut ignores, mut unsure) = (false, false);
-        for c in vcs.differing(version, at)? {
+        for c in vcs.differing(version, at, &reads)? {
             crate::stop::here();
             if nested.iter().any(|(p, _)| *p == c.path) {
                 continue;
@@ -358,6 +356,13 @@ impl Side<'_> {
             if !looked && !tagged(&then) {
                 continue;
             }
+            // What a copy leaves out it lacks.
+            if c.status == FileStatus::LeftOut {
+                match then {
+                    Some(_) => return Ok(Texts::Differ),
+                    None => continue,
+                }
+            }
             let now = read(FileStatus::Deleted, at)?;
             // With tags here and not known, it is left out here; there too, as the rules
             // are the same.
@@ -365,9 +370,7 @@ impl Side<'_> {
                 continue;
             }
             if lines(then) != lines(now) {
-                // One git was told not to look at is not read at the version below either.
-                let hidden = c.status == FileStatus::Modified && c.old.is_none();
-                if looked || hidden {
+                if looked {
                     return Ok(Texts::Differ);
                 }
                 unsure = true;

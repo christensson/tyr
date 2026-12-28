@@ -144,9 +144,9 @@ impl ProjectInfo {
     }
 
     /// With the version of the copy at the root of `model`, seen from a project that uses
-    /// `own`.
-    fn at(mut self, own: Option<VcsKind>, model: &Model) -> ProjectInfo {
-        self.vcs = super::stamp::revision(own, model).ok().flatten();
+    /// `own` and found tags there in `files`.
+    fn at(mut self, own: Option<VcsKind>, model: &Model, files: &[String]) -> ProjectInfo {
+        self.vcs = super::stamp::revision(own, model, files).ok().flatten();
         if self.vcs.as_ref().is_some_and(|v| v.commit.is_some()) {
             self.describe = (crate::vcs::open_in(own, model).ok().flatten())
                 .and_then(|v| v.describe().ok().flatten());
@@ -171,7 +171,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
         items: Some(snap.project.items.len()),
         ..ProjectInfo::new(model.id.clone(), Role::This)
     };
-    let mut projects = vec![this.at(ws.home_vcs, model)];
+    let mut projects = vec![this.at(ws.home_vcs, model, &ws.project().known_files)];
     let loaded = || snap.externals.iter().filter_map(|e| e.loaded());
     let url = |id: &str| {
         (std::iter::once(model).chain(loaded().map(|l| &l.project.model)))
@@ -204,7 +204,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             ..ProjectInfo::new(Some(e.id.clone()), role)
         };
         projects.push(match loaded {
-            Some(l) => info.at(own, &l.project.model),
+            Some(l) => info.at(own, &l.project.model, &l.project.known_files),
             None => info,
         });
     }
@@ -265,7 +265,7 @@ fn read(
             available: true,
             ..info
         }
-        .at(own, m),
+        .at(own, m, &[]),
         Err(why) => ProjectInfo {
             problem: Some(why.clone()),
             ..info

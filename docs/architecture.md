@@ -304,7 +304,9 @@ model's `vcs:` setting (`git` or `none`; absent means none) through `tyr_core::v
 
 - Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
   Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and the
-  commits that touched some files.
+  commits that touched some files. What they ask of the work tree names what the project
+  reads (`vcs::Reads`): in those files a change is seen that git was told not to look at, and a
+  file left out of a sparse checkout is given as that ([ADR 0061](adr/0061-what-git-was-told-not-to-look-at.md)).
 - `tyr init` writes `vcs: git` when the directory is inside a git repository (a `.git`
   directory or file above it), else `vcs: none`. Detection runs no program.
 - The git backend runs `git` (`git.exe` on Windows, from `PATH`) with `-C <project root>`,
