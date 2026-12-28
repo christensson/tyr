@@ -1359,7 +1359,8 @@ fn the_report_says_in_short_what_is_open() {
 /// <tyr-item id="0c7e4d19-5ab8-4e63-8d21-b9f6a03c5e74" type="integrationtest">
 /// A result file outside the project is named as it was given, on its own, by a pattern and
 /// with `./`, an absolute one by its whole path, and one inside from the project's root; of two
-/// that would share a name the one outside has its whole path. In the report a test's results
+/// that would share a name the one outside has its whole path, on Windows without `\\?\`. In
+/// the report a test's results
 /// that only pass are counted with the numbers of their sources, one that fails or says more
 /// has a line of its own, and a single one too.
 /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
@@ -1426,6 +1427,9 @@ fn result_files_as_given() {
     assert_eq!(names(p, &["out/a.log"]), ["out/a.log"]);
     assert_eq!(names(p, &["./out/a.log"]), ["out/a.log"]);
     assert_eq!(names(p, &[given]), [whole.as_str()]);
+    // On Windows with `\\?\` before it, as a script that resolves its paths may give it.
+    let real = top.join("out/a.log").canonicalize().unwrap();
+    assert_eq!(names(p, &[real.to_str().unwrap()]), [whole.as_str()]);
     assert_eq!(
         names(p, &["../out/[ab].log", "out.log"]),
         ["../out/a.log", "../out/b.log", "out.log"]

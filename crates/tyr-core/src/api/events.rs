@@ -854,6 +854,8 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
         }
     };
     for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        // The `?` of `\\?\C:\…` is no pattern.
+        let raw = &plain(Path::new(raw));
         if raw.contains(['*', '?', '[', '{']) {
             let fixed = &raw[..raw.find(['*', '?', '[', '{']).unwrap_or(raw.len())];
             let dir = &fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)];
@@ -898,12 +900,28 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
     Ok(out)
 }
 
+/// `path` as text, on Windows without the `\\?\` that `canonicalize` puts before it, where it
+/// means the same without.
+fn plain(path: &Path) -> String {
+    match cfg!(windows) {
+        true => crate::store::shown_dir(path),
+        false => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// [`plain`], with `/` between its parts; not where `\\?\` stays, after which `/` separates
+/// nothing.
+fn shown(path: &Path) -> String {
+    let path = plain(path);
+    match cfg!(windows) && !path.starts_with(r"\\?\") {
+        true => path.replace('\\', "/"),
+        false => path,
+    }
+}
+
 /// A path as it was given, with `/` between its parts and no `./` before it.
 fn as_given(raw: &str) -> String {
-    let path = match cfg!(windows) {
-        true => raw.replace('\\', "/"),
-        false => raw.to_string(),
-    };
+    let path = shown(Path::new(raw));
     let mut rest = path.as_str();
     while let Some(r) = rest.strip_prefix("./") {
         rest = r.trim_start_matches('/');
@@ -923,7 +941,7 @@ fn labels(ws: &Workspace, paths: &[(PathBuf, String)]) -> Vec<(String, bool)> {
             let path = real(path);
             match path.strip_prefix(&root) {
                 Ok(rel) => (slashed(rel), None),
-                Err(_) => (given.clone(), Some(slashed(&path))),
+                Err(_) => (given.clone(), Some(shown(&path))),
             }
         })
         .collect();

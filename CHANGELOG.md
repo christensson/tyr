@@ -442,7 +442,9 @@ pre-release and builds from source.
   case changed.
 - U5, U7: a result file outside the project is named as it was given (`../results/a.log`), in text
   and in the `file` fields of JSON, where it had its whole path, which in an archived report was
-  that of the build machine. Two files that would share a name keep it. No case changed.
+  that of the build machine. Two files that would share a name keep it, on Windows as
+  `C:/out/a.log`, without the `\\?\` of a resolved path; a file given with it is found. No case
+  changed.
 - U7: words only. When every target of a wrong type (`event-target-type`) is of one listed
   project whose own model judges it, a line after the errors names that project and the command
   that judges the files there. No case changed.
