@@ -188,11 +188,17 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
     app.hits.borrow_mut().left = Some((area, state.offset()));
 }
 
-/// Draw `text`, wrapped, at the top of a list's `area`, at most half of it; the area left.
+/// Draw `text`, wrapped, at the top of a list's `area`, in at most half of it and never in its
+/// last three rows, which stay the list's; the area left.
 fn above_rows(f: &mut Frame, text: &str, color: Color, area: Rect) -> Rect {
     let style = Style::new().fg(color);
-    let mut lines = crate::tui::document::plain_lines(text, area.width as usize, style);
-    lines.truncate((area.height as usize / 2).max(1));
+    let (width, height) = (area.width as usize, area.height as usize);
+    let mut lines = crate::tui::document::plain_lines(text, width, style);
+    cut_lines(
+        &mut lines,
+        (height / 2).min(height.saturating_sub(3)),
+        width,
+    );
     let h = lines.len() as u16;
     let [head, rest] = Layout::vertical([Constraint::Length(h), Constraint::Min(0)]).areas(area);
     f.render_widget(Paragraph::new(lines), head);

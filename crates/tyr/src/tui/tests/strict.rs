@@ -272,7 +272,6 @@ fn a_write_cut_off_stands_above_check() {
     assert!(app.look_at_cut_off());
     assert!(app.status.contains("was cut off"), "{}", app.status);
     let left = app.cut_off.clone().unwrap();
-    app.status.clear();
     for coverage in [false, true] {
         for w in [160, 100, 70] {
             app.fit(w);
@@ -288,6 +287,13 @@ fn a_write_cut_off_stands_above_check() {
         assert_eq!(app.check.options.coverage, coverage);
         view(&mut app, 'c');
     }
+    // A small window keeps rows to choose among, and says that the note goes on.
+    let (_d, mut small) = doors(RULES);
+    press(&mut small, KeyCode::Char('4'));
+    small.cut_off = Some(left.clone());
+    small.fit(70);
+    let s = screen(&small, 70, 10);
+    assert!(s.contains('…') && s.contains("▶  R-1"), "{s}");
     // Under way: what was found stays.
     let root = d.path().canonicalize().unwrap();
     let wait = std::time::Duration::from_secs(5);
@@ -295,7 +301,8 @@ fn a_write_cut_off_stands_above_check() {
     assert!(!app.look_at_cut_off());
     assert_eq!(app.cut_off.as_ref(), Some(&left));
     drop(held);
-    // As it was before the write: nothing is left of it.
+    // As it was before the write: nothing is left of it, nor in the status line.
+    app.status = left.clone();
     std::fs::write(&note, text.replace("\"was\":\"00\"", "\"was\":null")).unwrap();
     // A process another test starts holds the lock's file for a moment more.
     let start = std::time::Instant::now();
@@ -304,5 +311,6 @@ fn a_write_cut_off_stands_above_check() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(app.cut_off, None);
+    assert_eq!(app.status, "");
     assert!(!screen(&app, 160, 40).contains("cut off"));
 }

@@ -795,7 +795,7 @@ mod tests {
         let check = include_str!("views/check.rs");
         at(
             check,
-            "{none}{groups}{section(shown::HEADING, n, only_strict, about)}{more}",
+            "{none}{groups}{section(shown::HEADING, n, only_strict, about, more)}",
         );
         at(
             check,
@@ -803,6 +803,15 @@ mod tests {
         );
         at(check, "{(!only_strict).then(|| icon(");
         at(check, "only_strict.truncate(STRICT_DRAWN)");
+        // Of the project shown, not of the one left.
+        at(
+            check,
+            "all_strict.get().as_deref() != Some(s.project().as_str())",
+        );
+        at(
+            check,
+            "s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done))",
+        );
         assert!(at(check, "s.cut_off.get()") < at(check, "if tab.get()"));
         let pane = include_str!("shell/inspector.rs");
         at(

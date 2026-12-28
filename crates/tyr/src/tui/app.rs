@@ -2862,8 +2862,11 @@ impl App {
         if now == self.cut_off {
             return false;
         }
-        if let Some(left) = &now {
-            self.status = left.clone();
+        match &now {
+            Some(left) => self.status = left.clone(),
+            // Whole again: the line does not go on saying it.
+            None if self.cut_off.as_ref() == Some(&self.status) => self.status.clear(),
+            None => {}
         }
         self.cut_off = now;
         true

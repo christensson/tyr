@@ -6,7 +6,8 @@ pub(super) fn check() -> AnyView {
     // Not the route: a row chosen does not draw the list again.
     let wait = crate::effects::memo(move || s.check_wait());
     let tab = RwSignal::new(false);
-    let all_strict = RwSignal::new(false);
+    // The project whose findings of the strict check are all drawn.
+    let all_strict = RwSignal::new(None::<String>);
     let broken = crate::effects::memo(move || s.broken().is_some());
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
     let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
@@ -47,7 +48,8 @@ pub(super) fn check() -> AnyView {
                     }
                 })}
             </div>
-            {move || s.cut_off.get().map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> })}
+            // Not of the project left, while this one's check is read.
+            {move || s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done)).map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> })}
             {move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
                 <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
@@ -97,16 +99,20 @@ pub(super) fn check() -> AnyView {
                         of.push(x);
                     }
                 }
-                let groups = groups.into_iter().map(|(label, list)| section(label, list.len(), list, None)).collect_view();
+                let groups = groups.into_iter().map(|(label, list)| section(label, list.len(), list, None, None)).collect_view();
                 // An old project given wording rules has thousands: drawn when asked for.
                 let n = only_strict.len();
-                if !all_strict.get() {
+                if all_strict.get().as_deref() != Some(s.project().as_str()) {
                     only_strict.truncate(STRICT_DRAWN);
                 }
                 let more = (n > only_strict.len()).then(|| view! {
-                    <button class="mini" on:click=move |_| all_strict.set(true)>{format!("Show all {n}")}</button>
-                });
-                view! { {none}{groups}{section(shown::HEADING, n, only_strict, about)}{more} }.into_any()
+                    <button class="mini" on:click=move |_| {
+                        all_strict.set(Some(s.project()));
+                        // This button goes: the keyboard stays in Check.
+                        crate::keyboard::after(&["#main"]);
+                    }>{format!("Show all {n}")}</button>
+                }.into_any());
+                view! { {none}{groups}{section(shown::HEADING, n, only_strict, about, more)} }.into_any()
             }}
         </div>
     }
@@ -118,12 +124,14 @@ pub(super) fn check() -> AnyView {
 const STRICT_DRAWN: usize = 200;
 
 /// The problems `list`, of `n`, under their heading, with nothing where there are none. `about`: they
-/// are what only the strict check finds, no problems, and it says so.
+/// are what only the strict check finds, no problems, and it says so. `more`: the button for
+/// those not in `list`, before the rows, each of which Tab stops at.
 fn section(
     label: &'static str,
     n: usize,
     list: Vec<crate::state::Diag>,
     about: Option<String>,
+    more: Option<AnyView>,
 ) -> AnyView {
     let s = store();
     let only_strict = about.is_some();
@@ -131,6 +139,7 @@ fn section(
         <section class:only-strict=only_strict>
             <h2>{label}<span class="count">{n}</span></h2>
             {about.map(|t| view! { <p class="muted">{crate::shell::said(&t)}</p> })}
+            {more}
             <ul class="diags">{list.into_iter().map(|x| {
                 let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
                 let target = item.as_ref().map(|r| r.name());

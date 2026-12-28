@@ -251,6 +251,32 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         tabs.push((Perspective::Log, "7 Log".to_string()));
     }
     tabs.push((Perspective::Model, "8 Model".to_string()));
+    // The state of the project: errors and gaps, or that there are none.
+    let mut state: Vec<Span> = Vec::new();
+    let errors = app.check.count(check::Kind::Error);
+    let gaps = app.check.count(check::Kind::Gap);
+    let warnings = app.check.count(check::Kind::Warning);
+    if errors + gaps + warnings == 0 {
+        state.push(Span::styled(
+            "✓ no problems  ",
+            Style::new().fg(Color::Green),
+        ));
+    } else {
+        let mut add = |n: usize, one: &str, many: &str, color: Color| {
+            if n > 0 {
+                state.push(Span::styled(
+                    format!("{n} {}  ", if n == 1 { one } else { many }),
+                    Style::new().fg(color),
+                ));
+            }
+        };
+        add(errors, "error", "errors", Color::Red);
+        add(gaps, "gap", "gaps", Color::Yellow);
+        add(warnings, "warning", "warnings", Color::Yellow);
+    }
+    // No problems, so not among the counts: a gate with `--strict` fails on them.
+    let only_strict = app.check.only_strict.len();
+    let strict = tyr_core::api::check::shown::counted(only_strict);
     // Too narrow for every name and the project's: the other tabs keep their number (and
     // count), so that no key is cut and the project stays named.
     let wide: usize = 6
@@ -259,7 +285,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             .map(|(_, l)| l.chars().count() + 2)
             .sum::<usize>()
         + 3
-        + name.chars().count();
+        + name.chars().count()
+        // The words on the strict check too, with the counts before them.
+        + match only_strict {
+            0 => 0,
+            _ => 2 + state.iter().map(Span::width).sum::<usize>() + strict.len(),
+        };
     if wide > area.width as usize {
         for (p, label) in &mut tabs {
             if *p != app.perspective {
@@ -324,32 +355,14 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     }
-    // The state of the project: errors and gaps, or that there are none.
-    let errors = app.check.count(check::Kind::Error);
-    let gaps = app.check.count(check::Kind::Gap);
-    let warnings = app.check.count(check::Kind::Warning);
-    if errors + gaps + warnings == 0 {
-        spans.push(Span::styled(
-            "✓ no problems  ",
-            Style::new().fg(Color::Green),
-        ));
-    } else {
-        let mut add = |n: usize, one: &str, many: &str, color: Color| {
-            if n > 0 {
-                spans.push(Span::styled(
-                    format!("{n} {}  ", if n == 1 { one } else { many }),
-                    Style::new().fg(color),
-                ));
-            }
-        };
-        add(errors, "error", "errors", Color::Red);
-        add(gaps, "gap", "gaps", Color::Yellow);
-        add(warnings, "warning", "warnings", Color::Yellow);
-    }
-    // No problems, so not among the counts: a gate with `--strict` fails on them.
-    let only_strict = app.check.only_strict.len();
+    spans.extend(state);
     if only_strict > 0 {
-        let said = tyr_core::api::check::shown::counted(only_strict);
+        // Outside Check nothing else says it: shorter before it is cut.
+        let used: usize = spans.iter().map(Span::width).sum();
+        let said = match used + strict.len() > area.width as usize {
+            true => format!("{only_strict} --strict"),
+            false => strict,
+        };
         spans.push(Span::styled(format!("{said}  "), faint));
     }
     spans.push(Span::styled(
@@ -1909,20 +1922,28 @@ fn below_rows(f: &mut Frame, lines: Vec<String>, rows: usize, area: Rect) -> Rec
         .collect();
     let height = area.height as usize;
     let room = (height / 2).max(height.saturating_sub(rows));
-    if lines.len() > room {
-        lines.truncate(room);
-        if let Some(last) = lines.last_mut() {
-            let mut text: String = last.to_string();
-            if text.chars().count() >= width {
-                text = text.chars().take(width.saturating_sub(1)).collect();
-            }
-            *last = Line::styled(text + "…", dim);
-        }
-    }
+    cut_lines(&mut lines, room, width);
     let h = lines.len() as u16;
     let [list, foot] = Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(area);
     f.render_widget(Paragraph::new(lines), foot);
     list
+}
+
+/// Keep `room` of the lines, the last one ending in `…` where some are left out.
+fn cut_lines(lines: &mut Vec<Line>, room: usize, width: usize) {
+    if lines.len() <= room {
+        return;
+    }
+    lines.truncate(room);
+    if let Some(last) = lines.last_mut() {
+        let mut text: String = last.to_string();
+        if text.chars().count() >= width {
+            text = text.chars().take(width.saturating_sub(1)).collect();
+        }
+        // A line holds its style itself or in its words.
+        let style = (last.spans.first()).map_or(last.style, |s| last.style.patch(s.style));
+        *last = Line::styled(text + "…", style);
+    }
 }
 
 /// The commits, newest first, the selected one and the marked one standing out.

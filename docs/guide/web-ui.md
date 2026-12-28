@@ -243,8 +243,8 @@ Last, muted, comes **Only with --strict**: what the gate `tyr check --strict` re
 items without a title and texts that break their type's [wording
 rules](commands.md#tyr-check). They are no problems, so they mark no item and are not counted
 among them; the top bar says beside its counts how many there are (`2 only with --strict`, in the
-tooltip where room is short). `--strict` also fails on every warning. Without such findings the
-group is not there.
+tooltip where room is short). `--strict` also fails on every warning. Of more than 200 the first are
+listed, and **Show all** lists the rest. Without such findings the group is not there.
 
 After a write that was cut off (tyr killed between two files), Check says [what it
 left](configuration.md#editing-behaviour) above both views, until the files are whole again.

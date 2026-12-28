@@ -148,7 +148,7 @@ mod tests {
                 continue;
             };
             let file = ws.project().items.first().map(|it| it.file.clone());
-            for paths in [None, file].into_iter().map(|f| Vec::from_iter(f)) {
+            for paths in [None, file].into_iter().map(Vec::from_iter) {
                 let scope = Scope::resolve(&ws, &paths).unwrap();
                 let check = |strict| crate::api::check::diagnostics(&ws, &scope, strict, false);
                 let (plain, only) = (check(false), only_strict(&ws, &scope));
