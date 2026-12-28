@@ -1,5 +1,5 @@
 //! The project's first page: how far it is, in the lines of `tyr info` (the core's
-//! `api/how_far.rs`), and what it holds.
+//! `api/how_far.rs`), what it holds, and the projects that use it (`using`).
 
 use std::time::Duration;
 
@@ -10,6 +10,8 @@ use super::*;
 use crate::effects::{memo, part};
 use crate::shell::opens_elsewhere;
 use crate::state::{COVERAGE, RESULTS, Route};
+
+mod using;
 
 /// Where what a number counts is shown.
 fn opens(open: &Open, project: &str) -> Route {
@@ -119,6 +121,8 @@ pub(super) fn overview() -> AnyView {
         })
     });
     let info = memo(move || answer.with(|a| Some(a.as_ref()?.as_ref().ok()?.1.info.clone())));
+    // The projects are asked for once this page has its own numbers.
+    let ready = memo(move || answer.with(|a| matches!(a, Some(Ok(_)))));
     let failed = memo(move || answer.with(|a| a.as_ref()?.as_ref().err().cloned()));
     view! {
         <div class="pad overview">
@@ -130,6 +134,7 @@ pub(super) fn overview() -> AnyView {
             {crate::itemize::start()}
             <p class="muted lead">"Choose an item in the tree, go to one with Ctrl K, or find several in Search (3). Changes by agents (MCP), on disk or here show up live, and the items changed since you looked are marked."</p>
             {part(move || info.get().map(holds))}
+            {using::using(ready.into())}
         </div>
     }
     .into_any()

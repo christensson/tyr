@@ -734,6 +734,8 @@ pre-release and builds from source.
 - The web UI's first page starts with how far the project is: the lines of `tyr info`, each number a
   link to what it counts, such as `4 without a status` to those in Search. `Tested` is there once the
   browser tab has the files of a run, with when they were judged and what may be out of date.
+- Below that it lists the projects that use this one, such as a product's variants, one row each: `38
+  of 41 linked, 2 to review, 1 error`. One that is not available is there too, with why.
 - Coverage in the web UI's Check has an address (`?view=coverage`): a reload stays on it.
 
 ### Changed

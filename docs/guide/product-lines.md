@@ -206,6 +206,9 @@ is the product's to say: it holds in every project that takes the type, and `tyr
 there names it when the product counts more as done, if the product is in the same repository or
 the model names its [version](several-projects.md#which-version-of-it).
 
+A product whose model lists its variants under `externals` shows on its [first
+page](web-ui.md#the-first-page) in the web UI how far each of them is.
+
 ## In CI and in an assessment
 
 Pin the product's version where versions belong (a submodule, or a checkout of a tag): every

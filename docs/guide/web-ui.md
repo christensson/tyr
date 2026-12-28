@@ -164,6 +164,11 @@ To repair   2 errors, 3 warnings
   `may be out of date` with why once a file or the project has changed. A link is no test result: only this line
   says that something passed.
 
+**Projects that use this one** follow below, one row each with its links, reviews and errors in short, such as
+the variants of a [product](product-lines.md). They are projects this one's model lists which link to its
+items or take definitions from it. The numbers are each project's own; a click on its name opens it. One
+that is not available stands there with why, and without numbers. Ten rows show at first, **Show all** lists the rest.
+
 ## Perspectives
 
 ### Browse

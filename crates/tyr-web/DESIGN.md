@@ -1016,8 +1016,9 @@ shows its error and a link to the Source.
   only between two parts and gives each number the address its `Open` names. Nothing is
   green, as in Results. A link there is text underlined in `--control`, so that a block of numbers
   is no block of accent. Asked again on a revision and on the `results` event of this window, the older lines
-  stay meanwhile, with the doubt that Results has (`results::doubt`). It never waits
-  for a judgement (`judging…`).
+  stay meanwhile, with the doubt that Results has (`results::doubt`). It never waits: neither for a judgement
+  (`judging…`) nor for the projects below it (`overview/using.rs`), which are asked for ten
+  at a time once its own numbers are there, and change their order only when all are counted.
 - **A change read does not move the view.** Document scrolls to the focused item when
   another file or item is shown (`views::should_scroll` on the `DocPlace` scrolled to
   last), never when the same document is read again after a change on disk, by an agent or

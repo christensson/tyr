@@ -396,6 +396,7 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!("views/review.rs"),
     include_str!("views/log.rs"),
     include_str!("views/overview.rs"),
+    include_str!("views/overview/using.rs"),
     include_str!("views.rs"),
 );
 

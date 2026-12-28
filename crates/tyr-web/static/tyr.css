@@ -567,10 +567,15 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .overview .part > a { color: var(--text); text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 3px; }
 .overview .part > a:hover { color: var(--accent); text-decoration-color: currentColor; }
 .overview .part > .muted { color: var(--muted); }
-.overview .part > .warn { color: var(--warn); }
+.overview .part > .warn, .using .warn { color: var(--warn); }
 .overview .part > .failed { color: var(--err); font-weight: 600; }
+.using ul { list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.using li { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 0 var(--s4); padding: var(--s1) 0; border-bottom: 1px solid var(--border); line-height: 1.6; }
+.using .name { display: flex; flex-wrap: wrap; gap: 0 var(--s2); align-items: baseline; overflow-wrap: anywhere; }
+.using .name > a { font-weight: 600; min-width: 0; }
+.using .name > .mono { font-size: var(--t-sm); min-width: 0; }
 @media (max-width: 759.98px) {
-  .how-far { grid-template-columns: minmax(0, 1fr); }
+  .how-far, .using li { grid-template-columns: minmax(0, 1fr); }
   .how-far dt, .how-far dd { grid-column: 1; }
   .how-far dt:not(:first-child) + dd { margin-top: 0; }
 }

@@ -134,7 +134,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`,
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
-  `overview.rs` (the first page: how far the project is) `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says; `results/files.rs` the files this tab named, `results/item.rs` the item pane's part) `diff.rs` (the diff panel) `impact.rs`
+  `overview.rs` (the first page: how far the project is; `overview/using.rs` the projects that use it) `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says; `results/files.rs` the files this tab named, `results/item.rs` the item pane's part) `diff.rs` (the diff panel) `impact.rs`
   `review.rs` (`review/card.rs` its cards, `review/rows.rs` the list's rows, what is chosen, only those in sight drawn,
   `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
   `review/no.rs` No…) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),

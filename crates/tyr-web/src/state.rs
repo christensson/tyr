@@ -50,6 +50,8 @@ pub struct Store {
     pub run_files: crate::views::results::files::Files,
     /// How many changes of the project shown the server told of, those not read yet included.
     pub changes_told: RwSignal<u64>,
+    /// How often the server told of a change of any project it serves, or of which it serves.
+    pub served_told: RwSignal<u64>,
     /// The project whose results Check showed last, unless it shows another view since.
     pub left_results: StoredValue<Option<String>>,
     /// What `show` gave for the focused item, as the item pane read it: Browse takes
@@ -385,6 +387,7 @@ impl Store {
             results_told: RwSignal::new((0, None)),
             run_files: Default::default(),
             changes_told: RwSignal::new(0),
+            served_told: RwSignal::new(0),
             left_results: StoredValue::new(None),
             shown: RwSignal::new(None),
             index,
@@ -1444,6 +1447,12 @@ impl Store {
     }
 
     pub fn on_event(&self, e: Event) {
+        if matches!(
+            e,
+            Event::Hello(_) | Event::Changed { .. } | Event::Projects { .. }
+        ) {
+            self.served_told.update(|n| *n += 1);
+        }
         match e {
             Event::Hello(h) => {
                 let new_instance = self
