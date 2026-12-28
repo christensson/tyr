@@ -1288,9 +1288,10 @@ pub struct SetCli {
     /// ones are left out and counted, unless the query uses `obsolete`.
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
-    /// Write nothing: say which fields would change, in how many files, how many reviewed
-    /// links would turn suspect, and for a key which references would be rewritten.
-    #[arg(long, conflicts_with_all = ["title", "replace", "text", "from"])]
+    /// Write nothing: say what would change, in how many files, how many reviewed links
+    /// would turn suspect, and for a key which references would be rewritten; for a title or
+    /// text also what `tyr check` would then report.
+    #[arg(long)]
     pub check: bool,
     /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::set_args))]

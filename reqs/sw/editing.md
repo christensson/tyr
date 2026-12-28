@@ -571,9 +571,9 @@ A write that changes several items (`tyr review`, `tyr check --fix` where it wri
 <tyr-item id="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7" type="sw-req" status="implemented">
 ```
 
-### Look at a change of many items first
+### Look at a change first
 
-`tyr set` with `--check` (MCP `check`) shall write nothing, take no write lock, run on a read-only project, and answer what the same call without it would do: the items, files and changes, and how many reviewed links would turn suspect, those of other loaded projects included. The call shall refuse what the write would refuse. For one item it shall also say the number that a value ending in `#` takes.
+`tyr set` with `--check` (MCP `check`) shall write nothing, take no write lock, run on a read-only project, and answer what the same call without it would do: the items, files and changes, and how many reviewed links would turn suspect, those of other loaded projects included. The call shall refuse what the write would refuse. For one item it shall also say the number that a value ending in `#` takes, and take a new title or text: then it shall answer the changed lines and what `tyr check` would report after the write.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-26</tyr-field>

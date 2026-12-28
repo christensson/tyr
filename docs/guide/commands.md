@@ -382,7 +382,8 @@ is before the command, and a key the list may not hold is refused.
   `key=PREFIX-#` counts up from item to item. Titles, texts and fields of several lines are
   changed one item at a time.
 - `--check` writes nothing and says what would change, in how many files, and how many
-  reviewed links would turn suspect. There is no undo, so look before a change of many.
+  reviewed links would turn suspect; of a new title or text also what `tyr check` would then
+  report. There is no undo, so look before a change of many.
 - When a key changes, the references that show it change with it, and the answer says where
   the old one stays ([Changing a key](items.md#changing-a-key)).
 

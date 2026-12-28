@@ -54,7 +54,12 @@ impl Text for SetResult {
             out.push_str(&names_text(n, s, self.checked));
         }
         if self.checked {
+            if !self.findings.is_empty() {
+                out.push_str("  written, `tyr check` would then say:\n");
+                out.push_str(&findings_text(s, &self.findings));
+            }
             out.push_str("  nothing written\n");
+            return out;
         }
         out.push_str(&findings_text(s, &self.findings));
         out

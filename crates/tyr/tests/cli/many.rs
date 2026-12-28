@@ -269,7 +269,7 @@ fn set_many_all_or_nothing() {
 /// `tyr set --check` writes nothing and answers what the same call without it then does:
 /// the items, files, values and the number of reviewed links that turn suspect, which is
 /// the number `tyr review --list` then has more; for one item too, with the number `#`
-/// takes.
+/// takes, and for its title or text with the changed lines and what the check then says.
 /// <tyr-link type="verifies" target="146c16b3-6d2c-460f-bfcd-e78b6d3a04b7"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -312,8 +312,66 @@ fn check_says_what_set_does() {
         "{}",
         r.stdout
     );
-    let r = tyr(p, &["set", "N-9", "--title", "T", "--check"]);
-    assert_eq!(r.code, 2, "{}", r.stdout);
+    // A title or text, also with a key: what the check would say too.
+    let d = lamps(3);
+    let p = d.path();
+    for args in [
+        &["set", "SYS-1", "--title", "A lamp"][..],
+        &[
+            "set",
+            "SYS-2",
+            "--replace",
+            "shall light",
+            "--with",
+            "shall TBD",
+        ],
+        &[
+            "set",
+            "SYS-3",
+            "key=SYS-9",
+            "--text",
+            "New.",
+            "--title",
+            "Third",
+        ],
+        &["set", "SW-1", "--title", "Light 1"],
+    ] {
+        let (was, reviews) = (files(p), suspect(p));
+        let json = [args, &["--format", "json"]].concat();
+        let looked = tyr(p, &[&json[..], &["--check"]].concat());
+        assert_eq!(looked.code, 0, "{args:?}: {}", looked.stderr);
+        assert_eq!(files(p), was, "{args:?}: --check wrote");
+        let (looked, did) = (looked.json(), tyr(p, &json).json());
+        assert_eq!(looked["checked"], true, "{looked}");
+        for k in ["changed", "lines", "suspect", "names", "findings"] {
+            assert_eq!(looked[k], did[k], "{args:?}: {k}");
+        }
+        let more = suspect(p) - reviews;
+        assert_eq!(
+            did["suspect"].as_i64().unwrap_or(0),
+            more,
+            "{args:?}: {did}"
+        );
+    }
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SW-2",
+            "--title",
+            "T",
+            "--replace",
+            "x",
+            "--with",
+            "y",
+            "--check",
+        ],
+    );
+    assert!(
+        r.code == 2 && r.stderr.contains("replacing that text"),
+        "{}",
+        r.stderr
+    );
 }
 
 /// <tyr-item id="0514e025-18db-4494-a5d5-fb28827a987b" type="integrationtest">

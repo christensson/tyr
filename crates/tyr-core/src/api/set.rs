@@ -35,7 +35,7 @@ pub struct SetArgs {
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// Write nothing; say which fields would change.
+    /// Write nothing; say what would change.
     #[serde(default)]
     pub check: bool,
     /// One item's new title (Markdown), replaced where it stands.
@@ -75,6 +75,19 @@ pub struct SetOne {
     pub edits: Vec<TextEdit>,
     pub text: Option<String>,
     pub expected: Option<String>,
+    /// Written in memory only, to answer what the write would do: lines are as they are.
+    pub trial: bool,
+}
+
+impl SetOne {
+    /// Whether it changes the title or the text.
+    fn words(&self) -> bool {
+        self.title.is_some()
+            || self.text.is_some()
+            || self.replace.is_some()
+            || self.with.is_some()
+            || !self.edits.is_empty()
+    }
 }
 
 /// One replacement in the item's text.
@@ -105,7 +118,7 @@ pub struct FieldChange {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct SetResult {
-    /// The item as it is now.
+    /// The item as it is now (with `check` too: `changed` says what would be).
     pub item: ItemSummary,
     /// The fields that changed; a field given its current value is not listed. A changed
     /// title is listed as `title`, a changed text as `text` (without old and new: `lines`
@@ -118,7 +131,7 @@ pub struct SetResult {
     /// Only looked at, as `check` asked: nothing was written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checked: bool,
-    /// How many reviewed links to the item turn suspect by the fields changed.
+    /// How many reviewed links to the item turn suspect by the change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub suspect: usize,
     /// When its key changes: where the old one is named. Links stay.
@@ -128,7 +141,8 @@ pub struct SetResult {
     /// one, so that the change can be seen without reading the item again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
-    /// What `check --strict` now reports about the item (`code: message`), and the links
+    /// What `check --strict` now reports about the item (`code: message`; with `check`, what
+    /// it would, told only of a title or text), and the links
     /// to it that are suspect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
@@ -207,6 +221,7 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetOutput> {
                 edits: args.edits,
                 text: args.text,
                 expected: args.expected.into_iter().next(),
+                trial: false,
             };
             Ok(SetOutput::One(run_one(ws, &one)?))
         }
@@ -218,16 +233,6 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetOutput> {
 pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if !args.check {
         ws.require_write("change fields")?;
-    } else if args.title.is_some()
-        || args.text.is_some()
-        || args.replace.is_some()
-        || args.with.is_some()
-        || !args.edits.is_empty()
-    {
-        bail!(
-            InvalidInput,
-            "`check` says which fields would change; a title or text is not looked at first"
-        );
     }
     // A document, by its path or the id its `<tyr-doc>` gives, where no item matches.
     if ws.resolve(&args.item).is_err() {
@@ -243,7 +248,21 @@ pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     let i = ws.resolve_own(&args.item, "change")?;
     ws.check_expected(i, args.expected.as_deref())?;
     if args.check {
-        return apply(ws, args);
+        if !args.words() {
+            return apply(ws, args);
+        }
+        // Made in memory: how a text reads as an item is known only once it stands.
+        let one = SetOne {
+            check: false,
+            trial: true,
+            ..args.clone()
+        };
+        let r = ws.tried(|ws| write_one(ws, &one, i))?;
+        return Ok(SetResult {
+            item: ws.summary(i),
+            checked: true,
+            ..r
+        });
     }
     // A plan refused is refused below, after what is refused before it.
     let plan = plan_fields(ws, i, &args.fields, &mut Batch::default()).unwrap_or_default();
@@ -258,6 +277,7 @@ pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
 fn write_one(ws: &mut Workspace, args: &SetOne, i: usize) -> Result<SetResult> {
     let id = ws.item(i).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
+    let before = args.words().then(|| ws.clone());
     let mut r = match (&args.title, &args.text) {
         (Some(title), Some(text)) => title_then_text(ws, args, &id, Some(title), text)?,
         (None, Some(text)) if keeps_title(ws, &id, text)? => {
@@ -267,6 +287,10 @@ fn write_one(ws: &mut Workspace, args: &SetOne, i: usize) -> Result<SetResult> {
     };
     if !r.changed.is_empty() || r.text_changed {
         r.findings = super::new_findings(&checked, ws.findings(&[id.as_str()], true, true)?);
+        if let Some(before) = before {
+            let now = ws.item(ws.resolve(&id)?);
+            r.suspect = many::suspect_when(&before, i, || now.clone());
+        }
     }
     Ok(r)
 }
@@ -727,7 +751,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     if !rekeyed.is_empty() {
         let names = names::of(ws, &rekeyed);
         let rewritten = write_key(ws).map_err(|e| crate::edit::nothing_changed("", e))?;
-        named = Some(names.after(&rewritten, false));
+        named = Some(names.after(&rewritten, args.trial));
         written = rekeyed.into_iter().flat_map(|c| c.fields).collect();
         // Its own text may have shown the key.
         it = ws.item(ws.resolve(&it.id)?).clone();

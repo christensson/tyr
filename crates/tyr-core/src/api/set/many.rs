@@ -312,9 +312,29 @@ fn one_line_only(plan: Vec<Planned>) -> Result<Vec<Planned>> {
 /// How many links to item `i` that are reviewed and current turn suspect once `plan` is
 /// written: those of this project and of the others loaded with it.
 pub(super) fn turning_suspect(ws: &Workspace, i: usize, plan: &[Planned]) -> usize {
+    suspect_when(ws, i, || {
+        let mut it = ws.item(i).clone();
+        for p in plan {
+            it.raw_fields.retain(|f| f.name != p.name);
+            match &p.typed {
+                Some(v) => it.fields.insert(p.name.clone(), v.clone()),
+                None => it.fields.remove(&p.name),
+            };
+        }
+        it
+    })
+}
+
+/// How many links to item `i` that are reviewed and current are suspect once it is what
+/// `after` gives, asked only when there is such a link.
+pub(super) fn suspect_when(
+    ws: &Workspace,
+    i: usize,
+    after: impl Fn() -> crate::scan::Item,
+) -> usize {
     let w = ws.snapshot().world();
     let me = ItemRef::local(i);
-    let mut after: Option<crate::scan::Item> = None;
+    let mut now: Option<crate::scan::Item> = None;
     let mut seen = std::collections::HashSet::new();
     let mut n = 0;
     for e in w.edges(me).iter().filter(|e| !e.outgoing) {
@@ -335,18 +355,8 @@ pub(super) fn turning_suspect(ws: &Workspace, i: usize, plan: &[Planned]) -> usi
         {
             continue;
         }
-        let after = after.get_or_insert_with(|| {
-            let mut it = ws.item(i).clone();
-            for p in plan {
-                it.raw_fields.retain(|f| f.name != p.name);
-                match &p.typed {
-                    Some(v) => it.fields.insert(p.name.clone(), v.clone()),
-                    None => it.fields.remove(&p.name),
-                };
-            }
-            it
-        });
-        n += usize::from(state(after) == Some(crate::review::LinkReview::Suspect));
+        let now = now.get_or_insert_with(&after);
+        n += usize::from(state(now) == Some(crate::review::LinkReview::Suspect));
     }
     n
 }
