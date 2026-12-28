@@ -1119,10 +1119,15 @@ fn written<'a>(
             "the item's text holds a <tyr-link> tag; give links with `link`, or write the tag as code, between backticks"
         );
     }
-    // Each attribute tyr does not know that came with the item, and is read, is one more.
-    let unknown = |n: usize, attrs: &Vec<_>| n + attrs.len();
-    let before = it.fields.iter().map(|f| &f.unknown).fold(before, unknown);
-    let before = it.links.iter().map(|l| &l.unknown).fold(before, unknown);
+    // Each attribute tyr does not know that the item came with, not one of a tag in its text,
+    // is one more where it is read.
+    let read: Vec<_> = (it.fields.iter().map(|f| &f.unknown))
+        .chain(it.links.iter().map(|l| &l.unknown))
+        .collect();
+    let before = (item.node_fields.iter().map(|f| &f.unknown))
+        .chain(item.links.iter().map(|l| &l.unknown))
+        .filter(|u| read.contains(u))
+        .fold(before, |n, u| n + u.len());
     if parse_problems(check) > before
         && let Some(message) = crate::parse::unknown_in_text(&item.body)
     {

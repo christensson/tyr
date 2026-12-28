@@ -466,12 +466,11 @@ fn differences(
         (first.links.iter()).any(|l| has(it, l).is_some_and(|o| changed(l, &o))),
         "the review of a link",
     );
-    let unknown = |x: &Item| -> Vec<(String, String)> {
-        let fields = x.raw_fields.iter().flat_map(|f| &f.unknown);
-        (fields
-            .chain(x.links.iter().flat_map(|l| &l.unknown))
-            .cloned())
-        .collect()
+    // Each with the field or link it is on.
+    let unknown = |x: &Item| -> Vec<(String, Vec<(String, String)>)> {
+        let fields = (x.raw_fields.iter()).map(|f| (f.name.clone(), f.unknown.clone()));
+        let links = (x.links.iter()).map(|l| (l.target.clone(), l.unknown.clone()));
+        fields.chain(links).filter(|(_, u)| !u.is_empty()).collect()
     };
     add(
         unknown(first) != unknown(it),

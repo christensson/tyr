@@ -491,24 +491,46 @@ fn name_in(model: &Model, doc: &Doc, raw: &RawItem) -> String {
         .unwrap_or_else(|| crate::scan::short_id(id).to_string())
 }
 
-/// Why the source file at `to` did not take the item `name`, when a value in its tags is why: it is of several lines, of which only the first would get the comment's marker,
-/// or it holds what opens or closes a comment there. The value is named by its tag.
-fn cannot_hold(model: &Model, to: &Path, name: &str, item: &NewItem) -> Option<crate::Error> {
+/// Why the source file at `to` did not take the item `name` at `place`, when what it holds
+/// is why: in line comments a value of several lines, of which only the first would get the
+/// marker, in a block comment what ends one. The value is named by its tag.
+fn cannot_hold(
+    model: &Model,
+    to: &Path,
+    name: &str,
+    item: &NewItem,
+    place: &Placement,
+) -> Option<crate::Error> {
     let ft = model.file_type_for(to).filter(|ft| !ft.is_markdown())?;
-    // An item there without an end takes any new one for a part of itself.
-    let open_there = |d: &Doc| d.parsed.raw.iter().any(|r| r.close.is_none());
-    if crate::store::exists(to) && Doc::load(model, to).is_ok_and(|d| open_there(&d)) {
+    if crate::parse::unknown_in_text(&item.body).is_some() {
         return None;
     }
-    let mut marks: Vec<String> = Vec::new();
-    for style in ft.format.comment_styles() {
-        if let CommentStyle::Block { open, close, .. } = style {
-            marks.extend([close, open]);
+    // The style of the comment it goes to, as `insert_item` takes it.
+    let mut style = ft.comment.clone().or(ft.layout().comment);
+    if crate::store::exists(to) {
+        let doc = Doc::load(model, to).ok()?;
+        // An item there without an end takes any new one for a part of itself.
+        if doc.parsed.raw.iter().any(|r| r.close.is_none()) {
+            return None;
         }
+        let near = match place {
+            Placement::After { id, .. } => doc.item(id).ok(),
+            _ => doc.parsed.raw.last(),
+        };
+        style = doc.new_style(near.map(|r| r.open.start));
     }
-    let why = |v: &str| match v.contains('\n') {
-        true => Some("several lines".to_string()),
-        false => (marks.iter().find(|m| v.contains(m.as_str()))).map(|m| format!("`{m}` in it")),
+    let nested = |open: &str| ft.format.name() == "rust" && open.starts_with("/*");
+    let marks: Vec<String> = match style? {
+        CommentStyle::Line { .. } => vec!["\n".into()],
+        CommentStyle::Block { open, close, .. } if nested(&open) => vec![close, "/*".into()],
+        CommentStyle::Block { close, .. } => vec![close],
+    };
+    let why = |v: &str| {
+        let mark = marks.iter().find(|m| v.contains(m.as_str()))?;
+        Some(match mark.as_str() {
+            "\n" => "several lines".to_string(),
+            m => format!("`{m}` in it"),
+        })
     };
     let mut values: Vec<(String, &str)> = Vec::new();
     for (k, v) in &item.attr_fields {
@@ -532,6 +554,10 @@ fn cannot_hold(model: &Model, to: &Path, name: &str, item: &NewItem) -> Option<c
         for (k, v) in &l.unknown {
             values.push((format!("the attribute `{k}` of the {link}"), v));
         }
+    }
+    // Each line of the text gets the marker.
+    if !marks.iter().any(|m| m == "\n") {
+        values.push(("the text".to_string(), &item.body));
     }
     let (what, why) = (values.into_iter()).find_map(|(what, v)| Some((what, why(v)?)))?;
     Some(err!(
@@ -839,7 +865,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let name = || name_in(model, &src, &raw);
         insert_item(model, placement, &item).map_err(|e| match e.kind {
             crate::ErrorKind::NotAllowed | crate::ErrorKind::InvalidInput => {
-                cannot_hold(model, to, &name(), &item).unwrap_or(e)
+                cannot_hold(model, to, &name(), &item, placement).unwrap_or(e)
             }
             _ => e,
         })

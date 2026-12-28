@@ -1657,3 +1657,50 @@ fn projects_with_a_broken_file_of_places() {
         );
     }
 }
+
+/// <tyr-item id="9ee3be43-d65e-4796-9b2e-e47fc0ecf251" type="integrationtest">
+/// A new item's links into other projects stand after those into its own, whatever order
+/// they are given in.
+/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_items_own_links_come_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    write_file(
+        &top,
+        "app/tyr-model.yaml",
+        "id: demo/app\nexternals:\n  - {id: demo/lib, path: ../lib}\nitems:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\nlinks:\n  - {name: refines, from: req, to: [req, demo/lib:req]}\n",
+    );
+    write_file(
+        &top,
+        "lib/tyr-model.yaml",
+        "id: demo/lib\nitems:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+    );
+    let item = |n: u8, key: &str| {
+        format!(
+            "<tyr-item id=\"{n:08}-0000-4000-8000-000000000000\" type=\"req\" key=\"{key}\">\n\nText.\n\n</tyr-item>\n"
+        )
+    };
+    write_file(&top, "app/a.md", &item(1, "R-1"));
+    write_file(&top, "lib/l.md", &item(2, "L-1"));
+    let app = top.join("app");
+    let r = tyr(
+        &app,
+        &[
+            "create",
+            "req",
+            "n.md",
+            "--title",
+            "New",
+            "--link",
+            "demo/lib:L-1",
+            "--link",
+            "R-1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(&app, "n.md");
+    let at = |id: &str| text.find(id).unwrap_or_else(|| panic!("{id}\n{text}"));
+    assert!(at("00000001-") < at("00000002-"), "{text}");
+}

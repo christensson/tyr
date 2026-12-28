@@ -110,7 +110,8 @@ fn a_move_into_source_and_back_keeps_every_part() {
 /// A move into a source file that cannot hold a part of an item is refused and names it,
 /// with every file as it was: a value of several lines in line comments, one with the
 /// comment's end in it, a link without a target, a field without a name, and a field with
-/// both a value and text. A `/* */` comment holds a value of several lines.
+/// both a value and text. A `/* */` comment holds a value of several lines. Another cause is
+/// not blamed on such a value, and a value with blanks around it moves.
 /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
 /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
 /// </tyr-item>
@@ -180,6 +181,39 @@ fn a_move_names_what_the_file_cannot_hold() {
         assert_eq!(read(d.path(), "a.md"), text, "{nodes}");
         assert!(!d.path().join(file).exists(), "{nodes}");
     }
+    // Only what the comment there cannot hold is named: here the text, not the field before it.
+    let (d, text) = project(
+        "",
+        &format!("{KEY}<tyr-field name=\"more\">\nOne.\n\nTwo.\n</tyr-field>\n"),
+    );
+    std::fs::write(d.path().join("a.md"), text.replace("Text.", "Any */ text.")).unwrap();
+    let r = tyr(d.path(), &["move", "A-1", "--to", "x.c"]);
+    assert!(r.stderr.contains("the text has `*/` in it"), "{}", r.stderr);
+    let nodes = format!("{KEY}<tyr-field name=\"note\">a */ b</tyr-field>\n");
+    let (d, text) = project("", &nodes);
+    std::fs::write(
+        d.path().join("a.md"),
+        text.replace("Text.", "Text.\n\n<tyr-comment>x</tyr-comment>"),
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["move", "A-1", "--to", "x.rs"]);
+    assert!(
+        r.stderr.contains("`<tyr-comment>` is no tag"),
+        "{}",
+        r.stderr
+    );
+    // A value with blanks around it reads the same as text.
+    let (d, _) = project(
+        "",
+        &format!("{KEY}<tyr-field name=\"note\" value=\" pad \"/>\n"),
+    );
+    let r = tyr(d.path(), &["move", "A-1", "--to", "x.rs"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    // A tag in a new item's text is refused with an attribute tyr does not know, too.
+    let text = "Hello.\n\n<tyr-field name=\"note\" valeu=\"v\"/>";
+    let r = tyr(d.path(), &["create", "req", "n.rs", "--text", text]);
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    assert!(!d.path().join("n.rs").exists());
     let (d, text) = project(cases[0].0, &cases[0].1);
     assert_eq!(tyr(d.path(), &["move", "A-1", "--to", "x.c"]).code, 0);
     assert!(read(d.path(), "x.c").contains("x-note=\"a\nb\"/>\n"));
@@ -217,4 +251,25 @@ fn a_move_between_documents_keeps_the_tags() {
         );
         assert!(!read(d.path(), "a.md").contains("x-seen"));
     }
+}
+
+/// <tyr-item id="cd929ad9-3570-4cae-98a0-8c7f8538c5ef" type="integrationtest">
+/// Two copies of an id that differ only in an attribute tyr does not know are said to
+/// differ in it, so that neither is deleted as the same.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn copies_that_differ_in_an_unknown_attribute() {
+    let (d, text) = project("", KEY);
+    let says = || tyr(d.path(), &["check"]).stdout;
+    std::fs::write(d.path().join("b.md"), &text).unwrap();
+    let r = says();
+    assert!(r.contains("duplicate-id") && !r.contains("differ"), "{r}");
+    let other = text.replace("name=\"key\">A-1", "name=\"key\" x-by=\"tool\">A-1");
+    std::fs::write(d.path().join("b.md"), other).unwrap();
+    let r = says();
+    assert!(
+        r.contains(", and the two differ in an attribute tyr does not know"),
+        "{r}"
+    );
 }

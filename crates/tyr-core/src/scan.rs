@@ -255,8 +255,14 @@ impl Item {
         };
         put(item_type);
         put(if *obsolete { "obsolete" } else { "" });
-        // Of which field or link, by its place, and each attribute.
-        let mut unknowns: Vec<(&str, usize, &[(String, String)])> = Vec::new();
+        // For each that has some: which field or link it is, how many, and each of them.
+        let mut last: Vec<String> = Vec::new();
+        let mut keep = |what: &str, n: usize, unknown: &[(String, String)]| {
+            if !unknown.is_empty() {
+                last.extend([what.to_string(), n.to_string(), unknown.len().to_string()]);
+                last.extend(unknown.iter().flat_map(|(k, v)| [k.clone(), v.clone()]));
+            }
+        };
         for (n, f) in raw_fields.iter().enumerate() {
             let RawFieldValue {
                 name,
@@ -268,9 +274,7 @@ impl Item {
             } = f;
             put(name);
             put(value);
-            if !unknown.is_empty() {
-                unknowns.push(("field", n, unknown));
-            }
+            keep("field", n, unknown);
         }
         for (n, l) in links.iter().enumerate() {
             let Link {
@@ -289,20 +293,10 @@ impl Item {
             put(project.as_deref().unwrap_or(""));
             put(reviewed.as_deref().unwrap_or(""));
             put(text.as_deref().unwrap_or(""));
-            if !unknown.is_empty() {
-                unknowns.push(("link", n, unknown));
-            }
+            keep("link", n, unknown);
         }
         put(data);
-        for (what, n, unknown) in unknowns {
-            put(what);
-            put(&n.to_string());
-            put(&unknown.len().to_string());
-            for (name, value) in unknown {
-                put(name);
-                put(value);
-            }
-        }
+        last.iter().for_each(|s| put(s));
         h.finalize()
             .iter()
             .take(8)

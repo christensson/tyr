@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::place::{self, At, Place};
 use super::{ItemSummary, Workspace};
 use crate::edit::MoveTo;
+use crate::formats::clean_block;
 use crate::scan::{Link, RawFieldValue};
 use crate::{Result, bail};
 
@@ -544,7 +545,12 @@ impl Shape {
                 line: _,
                 col: _,
             } = f;
-            (name.clone(), value.clone(), unknown.clone())
+            // Text is read without the blanks around it.
+            (
+                name.clone(),
+                clean_block(value).trim().to_string(),
+                unknown.clone(),
+            )
         };
         let link = |l: &Link| {
             let Link {
