@@ -2,7 +2,7 @@ use super::*;
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
 /// `check`, `info` and `coverage` on the example project, as text and JSON: `info` names
-/// the project, gives the check's result, documents per file type, items, links, review
+/// the project, says how far it is with the command that lists each number, gives the check's result, documents per file type, items, links, review
 /// counts, external projects with the links and references into them, and coverage in
 /// numbers; `coverage` (and `cov`) lists the rules, narrowed by `--rule` and `--type`,
 /// refuses an unknown link name or type, and without `--strict` succeeds whatever the
@@ -28,8 +28,19 @@ fn check_info_and_coverage_on_example() {
     let s = tyr(p, &["info"]).stdout;
     assert!(s.starts_with("Project     tyr/brake-example  "), "{s}");
     assert!(s.contains(", model tyr-model.yaml\n"), "{s}");
+    // How far it is comes first, before what it holds.
     assert!(
-        s.contains("\nCheck       ok: 0 errors, 0 warnings  (`tyr check`)\n"),
+        s.contains(concat!(
+            ", model tyr-model.yaml\n",
+            "Decided     sys_req: 2, 1 review, 1 approved\n",
+            "            sw_req: 2, 1 draft, 1 approved\n",
+            "Linked      3 of 3 tyr/brake-customer-reqs:customer_req have a sys_req  (`tyr coverage`)\n",
+            "            2 of 2 sw_req have a refines link to sys_req\n",
+            "            4 of 4 sw_req and sys_req have a test\n",
+            "To review   0 links changed since their review, 0 never reviewed\n",
+            "To repair   0 errors, 0 warnings  (`tyr check`)\n",
+            "Documents   ",
+        )),
         "{s}"
     );
     assert!(
@@ -40,7 +51,6 @@ fn check_info_and_coverage_on_example() {
         )),
         "{s}"
     );
-    assert!(s.contains("\nReview      0 suspect, 0 unreviewed\n"), "{s}");
     assert!(
         s.contains("\nExternals   1  (`tyr projects`)\n  tyr/brake-customer-reqs  3 items; from here 3 links, 1 reference\n"),
         "{s}"
@@ -60,6 +70,11 @@ fn check_info_and_coverage_on_example() {
     assert_eq!(j["check"], json!({"errors": 0, "warnings": 0}));
     assert_eq!(j["documents"]["by_file_type"]["markdown"], 3);
     assert_eq!(j["items_by_type"]["test"], 3);
+    assert_eq!(j["progress"][1]["type"], "sw_req");
+    assert_eq!(
+        (&j["progress"][1]["total"], &j["progress"][1]["done"]),
+        (&json!(2), &json!(1))
+    );
     assert_eq!(j["externals"][0]["links"], 3);
     assert_eq!(j["coverage"][2]["total"], 4);
 

@@ -161,7 +161,11 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
     let as_value = |r: crate::Result<Value>| r.unwrap_or_else(|e| json!({"error": e.to_string()}));
     let checked = as_value(super::check::run(&mut ws, &check).map(|r| json!(r)));
     let covered = as_value(super::coverage::run(&ws, &coverage).map(|r| json!(r)));
-    let mut info = as_value(super::info::run(&ws, &info).map(|r| json!(r)));
+    let counted = super::info::run(&ws, &info);
+    if let Ok(r) = &counted {
+        assert_same_numbers(&mut ws, &check.paths, r);
+    }
+    let mut info = as_value(counted.map(|r| json!(r)));
     if let Some(o) = info.as_object_mut() {
         // The time it took, the root (above) and the coverage (in full beside it) aside.
         for k in ["timing", "project", "coverage"] {
@@ -169,9 +173,6 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         }
     }
     let mut v = json!({"check": checked, "coverage": covered, "info": info});
-    if v["info"].get("error").is_none() {
-        assert_same_numbers(&mut ws, &check.paths, &v["info"]);
-    }
     // A run's files: what `events` says of them (ADR 0044).
     let events = event_paths(args);
     if !events.is_empty() {
@@ -200,7 +201,9 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
 
 /// `info`'s numbers are those of the commands that show each on its own, on the same paths:
 /// a number that differed would be a second truth (SW-CHECK-13).
-fn assert_same_numbers(ws: &mut Workspace, paths: &[String], info: &Value) {
+fn assert_same_numbers(ws: &mut Workspace, paths: &[String], r: &super::info::InfoResult) {
+    assert_progress(ws, paths, r);
+    let info = &json!(r);
     let scope = super::scope::Scope::resolve(ws, paths).unwrap();
     let check = CheckArgs {
         paths: paths.to_vec(),
@@ -231,6 +234,43 @@ fn assert_same_numbers(ws: &mut Workspace, paths: &[String], info: &Value) {
         json!({"suspect": count("suspect"), "unreviewed": count("unreviewed")}),
         "info and review --list in {paths:?}"
     );
+}
+
+/// The items counted as decided are those `tyr list` finds: each number of the `Decided` line
+/// is as many as the query it opens Search with lists on the same paths, and an entry's counts
+/// add up to its total (SW-CHECK-35). The `Linked` line's are `coverage`'s.
+fn assert_progress(ws: &Workspace, paths: &[String], r: &super::info::InfoResult) {
+    use super::how_far::{Kind, Open};
+    for p in &r.progress {
+        let values: usize = p.values.iter().map(|v| v.count).sum();
+        assert_eq!(values + p.unset + p.invalid, p.total, "{p:?}");
+        let done = p.values.iter().filter(|v| v.done).map(|v| v.count);
+        assert_eq!(done.sum::<usize>(), p.done, "{p:?}");
+    }
+    for line in r.how_far.lines.iter().filter(|l| l.kind == Kind::Decided) {
+        for part in line.rows.iter().flat_map(|r| &r.parts) {
+            let Some(Open::Search(query)) = &part.open else {
+                assert!(part.text.starts_with("0 "), "{part:?}");
+                continue;
+            };
+            let list = super::list::ListArgs {
+                query: Some(query.clone()),
+                paths: paths.to_vec(),
+                count: true,
+                ..Default::default()
+            };
+            let n = super::list::list(ws, &list).unwrap().count.unwrap();
+            let said = (part.text.split([' ', ':'])).find_map(|w| w.parse::<usize>().ok());
+            assert_eq!(said, Some(n), "{part:?}");
+        }
+    }
+    let coverage = CoverageArgs {
+        paths: paths.to_vec(),
+        summary: true,
+        ..Default::default()
+    };
+    let coverage = super::coverage::run(ws, &coverage).unwrap();
+    assert_eq!(json!(r.coverage), json!(coverage.rules), "in {paths:?}");
 }
 
 /// The report's arguments from a case's `args`: `--strict` and the paths; the others are

@@ -62,7 +62,7 @@ The coverage of each rule (`coverage`, `info`) shall also give the rule as a sen
 
 ### Project information
 
-`tyr info` (MCP `info`) shall show what the project holds: its id, root, model file and version control, and the `tyr-index.yaml` that opened it, if one did (text: `via tyr-index.yaml (DIR)`; JSON: `project.index`); the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.
+`tyr info` (MCP `info`) shall begin with how far the project is (SW-CHECK-37) and show what it holds: its id, root, model file and version control, and the `tyr-index.yaml` that opened it, if one did (text: `via tyr-index.yaml (DIR)`; JSON: `project.index`); the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-13</tyr-field>
@@ -184,6 +184,34 @@ Check in the terminal UI and in the web UI shall list what `tyr check --strict` 
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 <tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6" type="sw-req" status="implemented" uses="U5">
+```
+
+### How many items are decided
+
+For every item type and each of its fields that holds one value of a type with `done` (SW-MODEL-31), `tyr info` shall give this project's items that are not obsolete: in all, done, per value, without a value and with a value the type does not have, which add up to all. Where no field is counted it shall say nothing of it.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-35</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b7db494a-6c49-43a6-a53b-d7472e08b1c4" type="sw-req" status="implemented">
+```
+
+### How far the project is
+
+The core shall put how far a project is into lines, one source for every front end, in this order: Decided, how many items have which value (SW-CHECK-35); Linked, how many of each coverage rule's items have the link it asks for; To review, the links changed since their review and those never reviewed, where the model reviews a link type; To repair, the errors and warnings, there also with none. Each number shall come with the place where a UI opens what it counts: Search with a query that finds as many items, or Check's coverage, Check's problems or Review. Values, names and what a rule asks for shall read as the model names them. A line shall not call an item covered, and shall mark only what is wrong, never a full count as good. Of more than four coverage rules, those that every item meets may share a row.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-37</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
 </tyr-item>
 ```
 

@@ -1,5 +1,6 @@
-//! `tyr info`: what the project holds, at a glance: its files and documents, items and links
-//! per type, references, external projects, the check's result and coverage in numbers.
+//! `tyr info`: how far the project is (`how_far.rs`), and what it holds, at a glance: its files
+//! and documents, items and links per type, references, external projects, the check's result
+//! and coverage in numbers.
 
 use std::collections::BTreeMap;
 
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Workspace;
 use super::coverage::RuleCoverage;
+use super::how_far::{HowFar, Progress};
 use super::scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -121,6 +123,14 @@ pub struct InfoResult {
     /// The projects listed under `externals`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub externals: Vec<ExternalInfo>,
+    /// How many items are decided, per item type and field whose type names with `done` the
+    /// values that mean so; left out when no field is counted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub progress: Vec<Progress>,
+    /// The same numbers and those of `coverage`, `review` and `check` in the words every front
+    /// end shows, for text output.
+    #[serde(skip)]
+    pub how_far: HowFar,
     /// Each rule's numbers; `coverage` lists the items without the link.
     pub coverage: Vec<RuleCoverage>,
     /// How long reading and indexing the project took for this result.
@@ -283,7 +293,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
 
     let coverage = super::coverage::rules(ws, &scope, &[], &[], false);
     let refs = ref_stats(&world, &scope);
-    Ok(InfoResult {
+    let mut result = InfoResult {
         project: ProjectInfo {
             id: model.id.clone(),
             root: model.root.display().to_string(),
@@ -305,6 +315,8 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         items_by_type,
         links: links_by_type.values().sum(),
         links_by_type,
+        progress: super::how_far::progress(p, &scope),
+        how_far: HowFar::default(),
         coverage,
         timing: Timing::new(&ws.snapshot().timing, p.bytes_scanned),
         scope: (!scope.is_all()).then(|| ScopeInfo {
@@ -313,7 +325,9 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
             items_total: p.items.iter().filter(|it| !it.obsolete).count(),
         }),
         stamp: super::stamp::if_asked(ws, args.stamp)?,
-    })
+    };
+    result.how_far = super::how_far::lines(ws, &result);
+    Ok(result)
 }
 
 /// The references and lists of the files in `scope`; `None` when there are none.

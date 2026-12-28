@@ -485,6 +485,10 @@ pre-release and builds from source.
   the changes of the model in `tyr report --base` and `--since` name it as weaker when more values
   do, or items are no longer counted, also of a type taken from another project. A model without
   `done` reads and reports as before. New case `report-change-done`; no other case changed.
+- U5: `tyr info` counts the items per value of each field whose enum type says with `done` which
+  values mean that an item is decided; obsolete items and those of other projects are not counted, and
+  a missing or unknown value never counts as done. Without `done` nothing changes. New cases
+  `info-done` and `info-done-shared`; no other case changed.
 
 ### Added
 
@@ -688,6 +692,10 @@ pre-release and builds from source.
   `tyr model` and the Model view of both UIs show it, and say why a field with such a type is not
   counted. A tyr that does not know `done` refuses a model with it, and every project that takes
   definitions from it: update tyr there first.
+- `tyr info` starts with how far the project is: `Decided` (`sw_req: 41, 25 draft, 12 approved, 4
+  without a status`), `Linked` (`38 of 41 sw_req have a test`), `To review` and `To repair`. The last
+  two take the place of its lines `Review` and `Check`; in JSON those stay as they are, and `progress`
+  is new.
 
 ### Changed
 

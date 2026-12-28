@@ -835,7 +835,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "info",
             title: "Project information",
-            description: "The project in numbers: check result, documents, items and links per type, suspect links, references, external projects, coverage per rule, load time.",
+            description: "How far the project is, then its numbers: items and links per type, documents, references, external projects, coverage.",
             kind: Kind::Read,
             args_schema: schema::<InfoArgs>,
             result_schema: schema::<InfoResult>,

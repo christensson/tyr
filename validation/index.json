@@ -1135,6 +1135,25 @@
       ]
     },
     {
+      "case": "info-done",
+      "hash": "85fbefb9ff25fedb",
+      "id": "31876cb6-2bd1-4cd5-b6be-1303211c432b",
+      "title": "Items decided, and items that are not",
+      "verifies": [
+        "SW-CHECK-35"
+      ]
+    },
+    {
+      "case": "info-done-shared",
+      "hash": "f32e2d14302db0a1",
+      "id": "5ffa4a7c-a0f8-4677-b803-b173fddf8199",
+      "title": "Items decided by another project's type",
+      "verifies": [
+        "SW-CHECK-35",
+        "SW-MODEL-31"
+      ]
+    },
+    {
       "case": "invalid-exception",
       "hash": "369182e826da6cc1",
       "id": "3368fe2f-ddb4-4d02-9d28-31a920aa71dc",
@@ -2673,7 +2692,7 @@
       "cases": [
         "*"
       ],
-      "hash": "e83bcbe92827f61b",
+      "hash": "89103970c8d1ca89",
       "id": "eea2e843-2d28-4208-836c-5250d4fcc6df",
       "key": "SW-CHECK-13",
       "title": "Project information",
@@ -2737,6 +2756,19 @@
       "title": "Strict check fails on warnings",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "info-done",
+        "info-done-shared"
+      ],
+      "hash": "e460cb348428e09e",
+      "id": "d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6",
+      "key": "SW-CHECK-35",
+      "title": "How many items are decided",
+      "uses": [
+        "U5"
       ]
     },
     {
@@ -3495,6 +3527,7 @@
     },
     {
       "cases": [
+        "info-done-shared",
         "report-change-done"
       ],
       "hash": "d8b1589512c15ab0",
@@ -4149,6 +4182,7 @@
       "requirements": [
         "SW-ARCH-6",
         "SW-CHECK-13",
+        "SW-CHECK-35",
         "SW-CLI-1",
         "SW-EVT-14",
         "SW-EVT-19",

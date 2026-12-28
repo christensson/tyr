@@ -79,7 +79,7 @@ may come next. The terminal UI's status line shows the first of them.
 
 | Command | Does |
 |---|---|
-| `tyr info [--stamp] [PATH]…` | Show what the project holds, at a glance: its items, links and documents, the check's result, the coverage and the load time ([more](#tyr-info)). |
+| `tyr info [--stamp] [PATH]…` | Show how far the project is, then what it holds: how many items are decided and linked, what is left to review and to repair; its documents, items, links, coverage and load time ([more](#tyr-info)). |
 | `tyr projects [--all]` | Show this project and the projects it links into, with where each was found, at which version (its tag or commit), or why it is unavailable; also where this project cannot be read without one that is missing. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](several-projects.md). |
 
 **For tools**
@@ -611,10 +611,29 @@ compared with `--base`, the tree limited to the paths (not with `--head`).
 
 ### `tyr info`
 
-It names the project (id, root, model file, version control) and gives the check's result in
-numbers, documents per file type (with items, and with only
-[references](items.md#references-in-text), lists or tables), items and links per type, suspect
-and unreviewed links (with `review: true`), references, lists, tables and queries with the
+It starts with how far the project is, each line with the command that lists what it counts:
+
+```text
+$ tyr info
+Project     demo/brake  ~/brake, model tyr-model.yaml, vcs git
+Decided     sw_req: 41, 25 review, 12 approved, 4 without a status
+Linked      38 of 41 sw_req have a test  (`tyr coverage`)
+To review   3 links changed since their review, 2 never reviewed  (`tyr review`)
+To repair   2 errors, 3 warnings  (`tyr check`)
+```
+
+- **Decided**: the items per value of each field whose type says with `done` which values mean that
+  an item is decided ([Which values mean done](model.md#which-values-mean-done)); no line without
+  one. An item without a value, or with one the model doesn't have, stands apart.
+- **Linked**: each coverage rule, in numbers. A link is no test result: `38 of 41 have a test` says
+  that somebody wrote one. Of more than four rules, those every item meets share a line.
+- **To review**: with `review: true`, the links whose target changed since their review (suspect),
+  and those never reviewed.
+- **To repair**: what `tyr check` finds for the same paths; there also with nothing to repair.
+
+Below that stands what the project holds: its id, root, model file and version control,
+documents per file type (with items, and with only
+[references](items.md#references-in-text), lists or tables), items and links per type, references, lists, tables and queries with the
 stale and invalid ones, external projects with the links and references written into them,
 each coverage rule as a sentence with its numbers, and the load time per phase (model, scan,
 index) with the bytes scanned. `--stamp` names the report's source, as `check` does.

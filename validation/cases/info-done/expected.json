@@ -1,0 +1,305 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-5",
+        "line": 17,
+        "message": "field 'status': 'Approved' is not one of the allowed values: draft, approved, implemented; did you mean 'approved'?",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 11,
+    "links": 0,
+    "obsolete": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 10,
+    "items_by_type": {
+      "need": 2,
+      "note": 1,
+      "req": 5,
+      "review": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 1,
+    "progress": [
+      {
+        "done": 2,
+        "field": "status",
+        "invalid": 1,
+        "total": 5,
+        "type": "req",
+        "unset": 1,
+        "values": [
+          {
+            "count": 1,
+            "done": false,
+            "value": "draft"
+          },
+          {
+            "count": 1,
+            "done": true,
+            "value": "approved"
+          },
+          {
+            "count": 1,
+            "done": true,
+            "value": "implemented"
+          }
+        ]
+      },
+      {
+        "done": 1,
+        "field": "outcome",
+        "invalid": 0,
+        "total": 2,
+        "type": "review",
+        "unset": 0,
+        "values": [
+          {
+            "count": 1,
+            "done": false,
+            "value": "open"
+          },
+          {
+            "count": 1,
+            "done": true,
+            "value": "agreed"
+          }
+        ]
+      },
+      {
+        "done": 1,
+        "field": "state",
+        "invalid": 0,
+        "total": 2,
+        "type": "need",
+        "unset": 0,
+        "values": [
+          {
+            "count": 1,
+            "done": false,
+            "value": "draft"
+          },
+          {
+            "count": 1,
+            "done": true,
+            "value": "approved"
+          },
+          {
+            "count": 0,
+            "done": true,
+            "value": "implemented"
+          }
+        ]
+      },
+      {
+        "done": 0,
+        "field": "agreed",
+        "invalid": 0,
+        "total": 2,
+        "type": "need",
+        "unset": 1,
+        "values": [
+          {
+            "count": 1,
+            "done": false,
+            "value": "open"
+          },
+          {
+            "count": 0,
+            "done": true,
+            "value": "agreed"
+          }
+        ]
+      }
+    ]
+  },
+  "report": {
+    "items": {
+      "count": 11,
+      "rows": [
+        {
+          "fields": {
+            "status": "approved"
+          },
+          "file": "r.md",
+          "hash": "5116b6c67bad31f9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Approved.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "implemented"
+          },
+          "file": "r.md",
+          "hash": "04969950d58ec039",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Implemented.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "draft"
+          },
+          "file": "r.md",
+          "hash": "e70523882e2a83e3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "A draft.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "12fa22736e972879",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Without a status.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "Approved"
+          },
+          "file": "r.md",
+          "hash": "91362dac544beaff",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "With a status the model does not have.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "approved"
+          },
+          "file": "r.md",
+          "hash": "314a51ae0c2b91a7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 21,
+          "obsolete": true,
+          "title": "Approved, and obsolete.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "a3be86c808e65785",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "V-1",
+          "line": 25,
+          "title": "Agreed.",
+          "type": "review"
+        },
+        {
+          "file": "r.md",
+          "hash": "8c188455c5db837f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "V-2",
+          "line": 29,
+          "title": "Open.",
+          "type": "review"
+        },
+        {
+          "file": "r.md",
+          "hash": "f10d9f9969eb292b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "N-1",
+          "line": 33,
+          "title": "Approved, not agreed.",
+          "type": "need"
+        },
+        {
+          "file": "r.md",
+          "hash": "692b1b8e09eafca1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000010",
+          "key": "N-2",
+          "line": 37,
+          "title": "A draft, approved for a market.",
+          "type": "need"
+        },
+        {
+          "file": "r.md",
+          "hash": "b853e529be448687",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 42,
+          "title": "Late, which nobody calls done.",
+          "type": "note"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "370c999bd3170099a25023c7f1ccb4be5bb4f416afa1058f4adfe3a3b4cf1cc4"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "invalid-field-value",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 17,
+            "message": "field 'status': 'Approved' is not one of the allowed values: draft, approved, implemented; did you mean 'approved'?",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

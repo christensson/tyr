@@ -238,7 +238,7 @@ product's test results for that part ([Product lines](docs/guide/product-lines.m
 tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
 root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
 requirements in [reqs/sw](reqs/sw/), and a `unittest` or `integrationtest` item in a `///`
-comment above every test. Run `tyr info`, `tyr coverage` or `tyr trace STK-4 --down` in a checkout.
+comment above every test. Run `tyr info` (how far it is), `tyr coverage` or `tyr trace STK-4 --down` in a checkout.
 
 Next: the [user guide](docs/guide/README.md).
 

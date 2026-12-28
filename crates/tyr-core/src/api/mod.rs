@@ -25,6 +25,7 @@ pub mod events;
 pub mod find;
 pub mod from_text;
 pub mod history;
+pub mod how_far;
 pub mod info;
 pub mod init;
 pub mod left;

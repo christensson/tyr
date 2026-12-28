@@ -60,6 +60,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
+  `how_far.rs` how far a project is, in lines for every front end, each number with the place that
+  lists it (ADR 0063; `model/done.rs` which values mean done and which fields count);
   `version.rs` a project at a revision (`version/whole.rs` one judged in place of the working
   tree, `--head` of events and report, ADR 0059; `version/named.rs` the `version` a model names of
   another project and what the copy is against it, ADR 0058);

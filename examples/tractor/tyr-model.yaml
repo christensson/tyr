@@ -34,6 +34,7 @@ field_types:
   - name: status
     type: enum
     values: [draft, reviewed, approved]   # retire with `tyr obsolete`, not with a status
+    done: [approved]
   - name: priority
     type: enum
     values: [must, should, could]

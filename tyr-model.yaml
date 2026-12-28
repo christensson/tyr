@@ -23,6 +23,7 @@ field_types:
   - name: status
     type: enum
     values: [draft, approved, implemented]
+    done: [implemented]
   # The systems a test is compiled on, as its fn's `#[cfg(…)]` says (`cargo xtask
   # test-events --check` holds the two together); unset: every system.
   - name: system

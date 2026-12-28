@@ -277,7 +277,9 @@ fn review_checks() {
         "{m}"
     );
     assert!(
-        m.contains("status: enum [draft, review, approved] (not in review fingerprints)"),
+        m.contains(
+            "status: enum [draft, review, approved] (not in review fingerprints, done approved)"
+        ),
         "{m}"
     );
     let j = tyr(p, &["model", "--format", "json"]).json();

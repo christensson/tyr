@@ -1,4 +1,6 @@
 use super::*;
+use tyr_core::api::events::results::Tone;
+use tyr_core::api::how_far::{Kind, Part};
 
 /// The heading of a section of `info`, padded so that the values line up.
 fn heading(s: &Styles, h: &str) -> String {
@@ -25,6 +27,17 @@ fn count_rows(rows: &[(String, usize)], name: impl Fn(&str) -> String) -> String
             )
         })
         .collect()
+}
+
+/// A part of a line of how far the project is, in its tone.
+fn in_tone(s: &Styles, p: &Part) -> String {
+    match p.tone {
+        Tone::Plain => p.text.clone(),
+        Tone::Muted => s.dim(&p.text),
+        Tone::Strong => s.bold(&p.text),
+        Tone::Warn => s.warn(&p.text),
+        Tone::Failed => s.err(&p.text),
+    }
 }
 
 impl Text for InfoResult {
@@ -60,19 +73,28 @@ impl Text for InfoResult {
                 plural(sc.items_total)
             ));
         }
-        let c = &self.check;
-        out.push_str(&format!(
-            "{}{}: {}, {}  {}\n",
-            heading(s, "Check"),
-            if c.errors == 0 {
-                s.ok("ok")
-            } else {
-                s.err("failed")
-            },
-            count_of(c.errors, "error"),
-            count_of(c.warnings, "warning"),
-            s.dim(&s.cmd("(`tyr check`)"))
-        ));
+        let waits = (self.review.as_ref()).is_some_and(|r| r.suspect + r.unreviewed > 0);
+        for line in &self.how_far.lines {
+            // The command that lists what the line counts.
+            let command = match line.kind {
+                Kind::Decided => None,
+                Kind::Linked => Some("(`tyr coverage`)"),
+                Kind::ToReview => Some("(`tyr review`)").filter(|_| waits),
+                Kind::ToRepair => Some("(`tyr check`)"),
+            };
+            for (k, row) in line.rows.iter().enumerate() {
+                out.push_str(&match k {
+                    0 => heading(s, line.kind.name()),
+                    _ => " ".repeat(12),
+                });
+                let parts: Vec<String> = (row.parts.iter()).map(|p| in_tone(s, p)).collect();
+                out.push_str(&parts.join(", "));
+                if let Some(c) = command.filter(|_| k == 0) {
+                    out.push_str(&format!("  {}", s.dim(&s.cmd(c))));
+                }
+                out.push('\n');
+            }
+        }
 
         let d = &self.documents;
         let mut kinds = vec![format!("{} with items", d.with_items)];
@@ -119,24 +141,6 @@ impl Text for InfoResult {
             .map(|(k, n)| (k.clone(), *n))
             .collect();
         out.push_str(&count_rows(&rows, |k| s.link(k)));
-        if let Some(r) = &self.review {
-            let suspect = format!("{} suspect", r.suspect);
-            out.push_str(&format!(
-                "{}{}, {} unreviewed{}\n",
-                heading(s, "Review"),
-                if r.suspect > 0 {
-                    s.warn(&suspect)
-                } else {
-                    suspect
-                },
-                r.unreviewed,
-                if r.suspect + r.unreviewed > 0 {
-                    format!("  {}", s.dim(&s.cmd("(`tyr review`)")))
-                } else {
-                    String::new()
-                }
-            ));
-        }
 
         if let Some(r) = &self.refs {
             let mut problems = Vec::new();

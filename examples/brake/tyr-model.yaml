@@ -17,6 +17,7 @@ field_types:
   - name: status
     type: enum
     values: [draft, review, approved]
+    done: [approved]                 # what `tyr info` counts as decided
   - name: sys_key
     type: pattern
     regex: 'SYS-[A-Z]+-\d+'

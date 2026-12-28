@@ -2,6 +2,7 @@
 
 Status: accepted (2026-12). Extends ADR 0044 (events), whose rule stands: events are read only
 from files a person names. Uses the rows of `tyr events --summary` and the version of ADR 0059.
+ADR 0063 amends it: a named run's counts may also stand where a UI says how far the project is.
 
 ## Context
 

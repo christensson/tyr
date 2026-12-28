@@ -462,6 +462,47 @@ Malfunction it reveals: A rule over nothing reported as 100 % covered, or an emp
 ```
 
 ```xml tyr
+<tyr-item id="31876cb6-2bd1-4cd5-b6be-1303211c432b" type="case">
+```
+
+### Items decided, and items that are not
+
+Fault: `R-4` has no `status`, and `R-5` has `Approved`, which the model does not have.
+
+Near miss: `R-6` is approved and obsolete; `N-2` holds `approved` in `markets`, a field of several values; `T-1` has `late`, a value of a type without `done`: none of them is counted as done.
+
+Expected: `info` counts `req` by `status` (5 items, 2 done, 1 without a value, 1 with an unknown one), `review` by `outcome` (2, 1 done), and `need` by `state` (2, 1 done) and by `agreed` (2, none done, 1 without a value); `note` is not counted.
+
+Malfunction it reveals: A requirement counted as approved that nobody approved.
+
+```xml tyr
+<tyr-field name="case">info-done</tyr-field>
+<tyr-link type="verifies" target="d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5ffa4a7c-a0f8-4677-b803-b173fddf8199" type="case">
+```
+
+### Items decided by another project's type
+
+Fault: `N-1`, of an item type taken from the project `up`, is a draft that nobody has seen.
+
+Near miss: `UP-1`, the item of that type in `up`, is approved and seen: an item of another project, which this one does not count.
+
+Expected: `info` counts `req` by `state`, whose type is taken from `up` (2 items, 1 done), and `need` by `status` and by `seen`, whose type stands on the field (1 item, 0 done in both).
+
+Malfunction it reveals: A project's requirements counted as decided by the items of the project it takes the type from, or not counted because the type is not its own.
+
+```xml tyr
+<tyr-field name="case">info-done-shared</tyr-field>
+<tyr-link type="verifies" target="d88f9bd1-d18d-49e6-b86b-3d81f88ff1c6"/>
+<tyr-link type="verifies" target="217008b4-5411-4dc7-8bd6-ad4f50e3b618"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="d6865715-c7c7-4d2e-acfc-219d2d8a8b28" type="case">
 ```
 

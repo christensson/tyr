@@ -199,7 +199,8 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | What would a change of this item reach? | `tyr_trace {item, down: true}`; then search the texts for the number or word that changes. `tyr_impact` follows changes already made |
 | Coverage per rule | `tyr_coverage {summary: true}` (numbers only); `rules`, `types` narrow it |
 | Which items lack a link? | `tyr_coverage {rules: ["verifies"]}` |
-| What does the project hold? | `tyr_info`: documents, items, links, references, externals, check and coverage in numbers |
+| How far are we? | `tyr_info`: how many items are decided (`progress`: by the values the model calls `done`), linked (`coverage`), to review and to repair. No errors is not finished |
+| What does the project hold? | `tyr_info`: documents, items, links, references, externals in numbers |
 | What does check report, in short? | `tyr_check {summary: true}` (counts per code and link rule, three examples and up to 20 keys) |
 
 `matches` takes a regex over the text, so one call finds several words:

@@ -315,13 +315,15 @@ pub enum Command {
     /// there are errors, and with --strict when there are warnings too.
     Check(CheckCli),
 
-    /// Show what the project holds, at a glance.
+    /// Show how far the project is, then what it holds.
     ///
-    /// The project (id, root, model file, version control), the check's result in numbers,
-    /// documents per file type, items and links per type, suspect and unreviewed links
-    /// (when the model reviews links), references, lists, tables and queries, external projects with the
-    /// links and references written into them, each coverage rule in numbers (`tyr
-    /// coverage` lists the items without the link), and the load time per phase.
+    /// How far: the items per value of each field whose type says with `done` which values
+    /// mean that an item is decided, how many items have the link each coverage rule asks
+    /// for, what is left to review (when the model reviews links) and what to repair. Then
+    /// the documents per file type, items and links per type, references, lists, tables and
+    /// queries, external projects with the links and references written into them, each
+    /// coverage rule in numbers (`tyr coverage` lists the items without the link), and the
+    /// load time per phase.
     Info(InfoCli),
 
     /// Show coverage per link rule, and the items that miss it.
