@@ -87,6 +87,16 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   wait only for that write to let the gate go and look again, not for the writes queued
   behind it (added 2026-12: such reads took ~0.9 s on the project above, against 12 ms
   alone).
+- **A look starts no program** (added 2026-12, SW-VCS-24). To notice a commit, the front ends look
+  at the times of the files git writes then. Where these are was asked of git at every look, twice for
+  each project every 2 s. It is asked once now (`vcs::Watched`), and again when the repository may be
+  another: the nearest `.git` that git can use, a folder or a file with its text, differs, or the
+  model's `vcs:`. The time of the `.git` folder does not count, as every commit changes it. Where
+  git gave no answer (no repository, one it does not trust), a walk asks again. The folders of
+  tags and branches (`refs/tags`, `refs/heads`, `refs/remotes`, below the directory the work trees
+  share) count with every folder below them, which are listed again when the time of one
+  changed or lay within 2 s of the listing. A front end notes these times before it reads the
+  history, never after: a commit landing meanwhile then shows at the next look.
 
 ## Consequences
 

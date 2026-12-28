@@ -1024,12 +1024,11 @@ pub struct App {
     pub on_screen: bool,
     /// Something was written on the screen past the last draw: the next one repaints all.
     pub repaint: bool,
-    /// The files version control changes on a commit, checkout or pull, for this project
-    /// and each external one with `vcs:` ([`tyr_core::vcs::watch_paths_of`]); found at
-    /// each scan, since finding them runs the version control program.
-    vcs_paths: Vec<PathBuf>,
-    /// When each of `vcs_paths` last changed (see [`App::files_changed`]).
-    vcs_disk: Vec<(PathBuf, Option<std::time::SystemTime>)>,
+    /// Where the histories of this project and of each external one with `vcs:` are.
+    watched: tyr_core::vcs::Watched,
+    /// When each file that a commit, checkout, fetch or tag changes there last changed, from
+    /// before what is shown of the history was read (see [`App::files_changed`]).
+    vcs_disk: tyr_core::vcs::State,
     /// How far the text pane can scroll, as last drawn.
     pub text_max: std::cell::Cell<u16>,
     /// The layout for the terminal's width has been chosen (see [`App::fit`]).
@@ -1309,7 +1308,7 @@ impl App {
             cut_off: None,
             on_screen: false,
             repaint: false,
-            vcs_paths: Vec::new(),
+            watched: Default::default(),
             vcs_disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
             fitted: false,
@@ -2897,21 +2896,23 @@ impl App {
         (!now.same(&self.disk)).then_some(now)
     }
 
-    /// Find the files version control changes on a commit, and note when each last
+    /// When each file that version control changes with the history of a project loaded last
     /// changed. The model may have gained or lost its version control since the last scan.
+    /// `walk`: also ask again where version control could not say so far.
+    fn history_now(&mut self, walk: bool) -> tyr_core::vcs::State {
+        let world = self.ws.snapshot().world();
+        let models = (world.members.iter().flatten()).map(|m| &m.project.model);
+        self.watched.look(models, walk)
+    }
+
+    /// Note the state of the history, before anything is read of it.
     fn watch_history(&mut self) {
-        let snap = self.ws.snapshot();
-        let mut paths: Vec<PathBuf> = snap
-            .world()
-            .members
-            .iter()
-            .flatten()
-            .flat_map(|m| tyr_core::vcs::watch_paths_of(&m.project.model))
-            .collect();
-        paths.sort();
-        paths.dedup();
-        self.vcs_disk = tyr_core::vcs::watch_state(&paths);
-        self.vcs_paths = paths;
+        self.vcs_disk = self.history_now(true);
+    }
+
+    /// Whether the history is another than when it was last read.
+    pub(super) fn history_moved(&mut self) -> bool {
+        self.history_now(false) != self.vcs_disk
     }
 
     /// The log and its diff are read again; those of an item that is gone stay as they were
@@ -2931,10 +2932,14 @@ impl App {
     /// the Log, its diff and the links to review are read again. Unless a dialog is open
     /// or nothing has version control; true when it read them.
     pub fn history_changed(&mut self) -> bool {
-        if !self.may_rescan() || self.vcs_paths.is_empty() {
+        if !self.may_rescan() {
             return false;
         }
-        self.vcs_disk = tyr_core::vcs::watch_state(&self.vcs_paths);
+        let now = self.history_now(false);
+        if now.is_empty() && self.vcs_disk.is_empty() {
+            return false;
+        }
+        self.vcs_disk = now;
         self.recompute_impact();
         if matches!(self.quick, Some(Quick::Changed)) {
             let _ = self.refilter();
@@ -3095,8 +3100,7 @@ impl App {
             if self.reread_open_doc() {
                 return true;
             }
-            return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
-                && self.history_changed();
+            return self.history_moved() && self.history_changed();
         };
         let changes = self.disk.changes(&now);
         match self.reread(true, Reread::Changed(now, changes)) {

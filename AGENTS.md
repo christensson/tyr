@@ -121,7 +121,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
   `diff.rs`, `resolver.rs` (externals), `vcs/` (`Reads`: the files looked at past git's word, ADR
-  0061; `vcs/across.rs` which version of
+  0061; `vcs/watched.rs` what the UIs look at to notice a commit or a moved tag, without git; `vcs/across.rs` which version of
   another project stands for a revision of this one). No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,

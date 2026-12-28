@@ -112,7 +112,7 @@ gives a small CLI.
 | `crates/tyr-core/src/edit/places.rs`, `api/place.rs` | A document as the places an item can go to, and their words, for `create`, `move` and both UIs ([ADR 0051](adr/0051-items-under-a-heading.md)). |
 | `crates/tyr-core/src/api/current.rs` | Current: the focused item's trace as rows, for both UIs. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`; the server and the TUI watch the files that show a change of the history (`watch_paths`). |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`; the server and the TUI watch the files that show a change of the history (`vcs::Watched`). |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (in `render/`, files named as in `api/`) and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |

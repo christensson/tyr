@@ -15,6 +15,7 @@ use tyr_core::api::events::results::{
 use tyr_core::api::how_far::{Page, Run as HowFarRun};
 use tyr_core::api::wire::Event;
 use tyr_core::api::{AsOpened, Snapshot, Workspace};
+use tyr_core::vcs::Watched;
 
 use crate::Hub;
 use crate::hub::{Project, VcsState};
@@ -239,6 +240,8 @@ pub(crate) struct Run {
     /// Held by who looks or judges, until that is done.
     pub(crate) turn: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
+    /// Where the histories are that it is judged by, found once.
+    history: Mutex<Watched>,
     kept: Kept,
     /// Held by an answer that looks and does not judge: two of them must not take each other
     /// for a judgement, which would be waited for and told, and so asked after again.
@@ -335,6 +338,7 @@ impl Run {
             named,
             turn: Default::default(),
             state: Default::default(),
+            history: Default::default(),
             kept,
             peeks: Default::default(),
             beside: Default::default(),
@@ -362,7 +366,7 @@ impl Run {
         std::thread::sleep(*self.slow.lock().unwrap());
         let args = &self.named.args;
         // Before it is judged by it: a commit made meanwhile has the next question judge again.
-        let history = history(ws);
+        let history = self.history(ws);
         let was = self.state().watch.files().cloned();
         let files = match was {
             Some(f) => f.again(ws, args, find),
@@ -403,6 +407,15 @@ impl Run {
         None
     }
 
+    /// When the history of each project loaded last changed: a pass may be out of date by a commit
+    /// in a library too, while no file of its items changes.
+    fn history(&self, ws: &Workspace) -> VcsState {
+        let world = ws.snapshot().world();
+        let models = (world.members.iter().flatten()).map(|m| &m.project.model);
+        let mut w = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        w.look(models, true)
+    }
+
     /// What the results are now: judged when they are out of date, unless the files are
     /// written still or the project on disk does not load (`unread`). The windows that are to
     /// ask again are told through `tell`.
@@ -436,7 +449,7 @@ impl Run {
             // Another one looks at them or judges them: asked again after that.
             _ => {
                 let s = self.state();
-                let other = s.is_of_another(&ws, &history(&ws));
+                let other = s.is_of_another(&ws, &self.history(&ws));
                 (!unread, s.stale(other, unread))
             }
         };
@@ -460,18 +473,6 @@ fn refused(why: String) -> Shown {
         results: Results::refusal(why, String::new()),
         ..Shown::default()
     }
-}
-
-/// When the history of each project loaded last changed: a pass may be out of date by a commit
-/// in a library too, while no file of its items changes.
-fn history(ws: &Workspace) -> VcsState {
-    let world = ws.snapshot().world();
-    let mut paths: Vec<_> = (world.members.iter().flatten())
-        .flat_map(|m| tyr_core::vcs::watch_paths_of(&m.project.model))
-        .collect();
-    paths.sort();
-    paths.dedup();
-    tyr_core::vcs::watch_state(&paths)
 }
 
 impl Hub {

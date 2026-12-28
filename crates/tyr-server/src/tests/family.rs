@@ -2,7 +2,7 @@
 //! 0056), and the answers of a fresh load.
 
 use super::*;
-use crate::hub::check_counts;
+use crate::hub::{Scan, check_counts};
 use serde_json::{Value, json};
 use std::sync::Weak;
 use tyr_core::api::how_far::{Row, Using, short};
@@ -1291,4 +1291,64 @@ async fn a_project_that_is_not_known_has_no_numbers() {
     let u = using(&hub, "x/product", 0).await;
     assert_eq!(ids(&u), ["x/v1", "x/v2", "x/v3"]);
     assert!(u.rows.iter().all(|r| r.said == Ok(fresh_row(&hub, &r.id))));
+}
+
+/// How often git was asked where the histories of the projects of `hub` are.
+fn asked(hub: &Hub) -> usize {
+    let of = |p: &Arc<crate::hub::Project>| p.history.lock().unwrap().asked();
+    hub.projects().iter().map(of).sum()
+}
+
+/// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a09" type="unittest">
+/// A server that serves few projects or many, idle over five looks and a walk, asks git nothing and
+/// tells the windows nothing. Each of a commit, a switched branch, a fetch and a moved tag, also in
+/// a further work tree, is still told for every project at the next look, and git is not asked
+/// again where the repository is.
+/// <tyr-link type="verifies" target="54fe6f2f-6a55-4bef-a6f7-04de25662adb"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_server_asks_git_nothing() {
+    for (n, further) in [(1, false), (5, false), (1, true)] {
+        let mut f = Family::new(n);
+        f.git(&["tag", "v1"]);
+        f.git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        f.git(&["clone", "-q", ".", "origin"]);
+        // As seen from the work tree the fetch runs in.
+        let from = if further { "../origin" } else { "./origin" };
+        f.git(&["remote", "add", "origin", from]);
+        if further {
+            f.git(&["worktree", "add", "-q", "-b", "side", "further"]);
+            f.top = f.top.join("further");
+        }
+        let hub = f.serve().await;
+        let served = hub.projects().len();
+        assert!(served > n && asked(&hub) == served);
+        let mut rx = hub.subscribe(&Principal::local());
+        let look = || hub.rescan_by(Source::Disk, "", Scan::Look(Default::default()));
+        for _ in 0..5 {
+            look().await;
+        }
+        hub.rescan(Source::Disk).await;
+        assert!(rx.try_recv().is_err(), "nothing changed");
+        assert_eq!(asked(&hub), served);
+        for (what, args) in [
+            (
+                "a commit",
+                &["commit", "-q", "--allow-empty", "-m", "three"][..],
+            ),
+            ("a branch", &["checkout", "-q", "-b", "next"]),
+            ("a fetch", &["fetch", "-q", "origin"]),
+            ("a tag moved", &["tag", "-f", "v1"]),
+        ] {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            f.git(args);
+            look().await;
+            let mut told = 0;
+            while let Ok(e) = rx.try_recv() {
+                told += usize::from(matches!(e, Event::Vcs { .. }));
+            }
+            assert_eq!(told, served, "{what}, further work tree: {further}");
+        }
+        assert_eq!(asked(&hub), served);
+    }
 }

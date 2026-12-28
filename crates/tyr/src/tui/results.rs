@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use tyr_core::api::events::OpenRow;
 use tyr_core::api::events::results::{
@@ -17,7 +17,7 @@ use tyr_core::api::events::results::{
 use tyr_core::api::{Snapshot, Workspace};
 
 /// When each file version control writes at a commit last changed ([`tyr_core::vcs`]).
-pub type History = Vec<(std::path::PathBuf, Option<SystemTime>)>;
+pub type History = tyr_core::vcs::State;
 
 /// The files named, and what they were last judged as.
 #[derive(Default)]

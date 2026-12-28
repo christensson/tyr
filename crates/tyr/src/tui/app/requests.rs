@@ -41,7 +41,7 @@ impl App {
             }
             // The server watches each project it serves; read again only once.
             crate::tui::Incoming::History => {
-                if tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk {
+                if self.history_moved() {
                     self.history_changed();
                 }
             }

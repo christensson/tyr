@@ -674,7 +674,8 @@ file without items that gains its first one in place is found at the next walk t
 whole tree, every 15 s (`watch.walk_every` in [your
 configuration](configuration.md#your-configuration-tyr-configyml)), at once on `r`, and
 before every write, so that a key written there is not given again. With version control it
-notices a commit, checkout or pull too, and reads the Log, Impact and Review again.
+notices a commit, checkout, fetch or pull and a tag or branch that was moved too, and reads the
+Log, Impact and Review again.
 
 When the focused item is gone (a branch switched for a moment, a file half saved), the next
 item of its document is focused and the status line says so; when the item comes back, it

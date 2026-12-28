@@ -262,7 +262,7 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
     an empty delta.
   - Fallback: poll every 2 s (as the TUI does) when the watcher fails (WSL `/mnt/c`, network
     drives), or when `TYR_WATCH=poll` is set.
-  - VCS: `Vcs::watch_paths()` (git: HEAD, the index, the refs) leads to `vcs` events. Nothing
+  - VCS: `Vcs::watch_paths()` (git: HEAD, the index, the refs; `vcs::Watched`) leads to `vcs` events. Nothing
     outside `vcs/` knows about git.
 - **Security, local.**
   - Binds to loopback, random port (`--port`).

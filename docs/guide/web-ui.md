@@ -784,7 +784,8 @@ with `--port` or [`webui.port`](configuration.md).
 
 ## Changes by others and an agent's requests
 
-A change by an agent, on disk or in another window shows as it happens; **Activity** (`A`)
+A change by an agent, on disk or in another window shows as it happens, and so does a commit, a
+fetch or a moved tag in Impact, the Log and Review; **Activity** (`A`)
 lists the last 100, with who made each and which items it changed, or how many when there are more
 than three (point at the row to see which), a changed model first; one in
 [another project](several-projects.md#how-many-projects) names that project and its files, and

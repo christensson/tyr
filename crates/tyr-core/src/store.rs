@@ -487,6 +487,15 @@ pub(crate) fn list_dir(dir: &Path) -> io::Result<std::fs::ReadDir> {
     std::fs::read_dir(dir)
 }
 
+/// The folders in the directory `dir`, not those that links lead to; none where it cannot be
+/// read.
+pub(crate) fn folders_in(dir: &Path) -> Vec<PathBuf> {
+    (list_dir(dir).into_iter().flatten().flatten())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect()
+}
+
 // Walks
 
 #[cfg(test)]

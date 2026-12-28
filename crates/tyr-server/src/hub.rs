@@ -34,9 +34,10 @@ use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
 use tyr_core::model::Model;
 use tyr_core::resolver::Locations;
+use tyr_core::vcs::Watched;
 
 /// The version control's files with their times ([`tyr_core::vcs::watch_state`]).
-pub(crate) type VcsState = Vec<(PathBuf, Option<SystemTime>)>;
+pub(crate) use tyr_core::vcs::State as VcsState;
 
 /// How a rescan finds what changed (ADR 0030).
 pub(crate) enum Scan {
@@ -67,6 +68,8 @@ pub struct Project {
     cut_off: Mutex<Option<String>>,
     /// How far it is, for the first page of a project it uses.
     pub(crate) counted: crate::using::Counted,
+    /// Where its history is, found once.
+    pub(crate) history: Mutex<Watched>,
 }
 
 struct State {
@@ -85,6 +88,14 @@ struct State {
 }
 
 impl Project {
+    /// The times of the files that the project's version control changes with the history;
+    /// `walk`: also where it is asked again when it could not say so far. Else a program runs
+    /// only when the repository may be another.
+    fn vcs_state(&self, ws: &Workspace, walk: bool) -> VcsState {
+        let mut w = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        w.look([&ws.project().model], walk)
+    }
+
     /// A clone of the workspace as last published, and its revision.
     pub fn workspace(&self) -> tyr_core::Result<(Workspace, u64)> {
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -283,12 +294,6 @@ pub struct Hub {
     /// The projects counted for the first page of one they use, each time.
     #[cfg(test)]
     pub(crate) counts: Mutex<Vec<String>>,
-}
-
-/// The files the version control of the project changes with the history, with their times.
-fn vcs_state(ws: &Workspace) -> VcsState {
-    let paths = tyr_core::vcs::watch_paths_of(&ws.project().model);
-    tyr_core::vcs::watch_state(&paths)
 }
 
 pub(crate) fn check_counts(ws: &Workspace) -> CheckCounts {
@@ -960,7 +965,7 @@ impl Hub {
                         // Not read again (its model is being written): the next walk finds
                         // every file new.
                         s.disk = Arc::new(read_as_walked(ws, round).unwrap_or_default());
-                        s.vcs_disk = vcs_state(ws);
+                        s.vcs_disk = p.vcs_state(ws, true);
                     }
                 }
                 (at, p)
@@ -1144,7 +1149,7 @@ impl Hub {
             }
             return;
         };
-        let vcs_now = vcs_state(&ws);
+        let vcs_now = p.vcs_state(&ws, matches!(scan, Scan::Walk));
         if vcs_now != vcs_disk {
             let listed = !same_vcs_paths(&vcs_now, &vcs_disk);
             p.state.lock().unwrap_or_else(|e| e.into_inner()).vcs_disk = vcs_now;
@@ -1251,7 +1256,7 @@ impl Hub {
                     };
                 }
                 s.disk = Arc::new(disk);
-                s.vcs_disk = vcs_state(ws);
+                s.vcs_disk = p.vcs_state(ws, true);
             }
         }
         self.relist();
@@ -1322,6 +1327,7 @@ impl Project {
             pins: Mutex::new(pins),
             cut_off: Mutex::default(),
             counted: Default::default(),
+            history: Mutex::default(),
             state: Mutex::new(State {
                 ws,
                 unavailable,

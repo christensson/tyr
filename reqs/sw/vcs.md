@@ -328,3 +328,20 @@ This shall take at most one more run of git for a comparison, and none for each 
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="54fe6f2f-6a55-4bef-a6f7-04de25662adb" type="sw-req" status="implemented">
+```
+
+### Follow a history without asking
+
+Both UIs and `tyr mcp --port` shall notice within a few seconds that the history of a project they read changed, one with a `vcs:` of its own, in its work tree or in a further one of its repository: a commit, a switched branch, a file added to the index, a fetch, and a tag or branch set, moved or removed, also one in a folder (`release/v1`). What they show of the history is then read again. A change made while something is computed from the history shall be noticed after it, never lost.
+
+While nothing changes, they shall start no program for it: git is asked where the repository is once, and again only when it may be another (`git init` in a folder nearer to the project, a `.git` that became a file or leads elsewhere, another `vcs:` in the model), or, where git could not say, when the files are next walked or read again.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-24</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

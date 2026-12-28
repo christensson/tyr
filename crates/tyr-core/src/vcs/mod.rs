@@ -14,8 +14,10 @@ use crate::{Result, bail};
 
 pub mod across;
 mod git;
+mod watched;
 
 pub use git::{Git, parse_diff, parse_raw_log};
+pub use watched::{State, Watched};
 
 /// Files that say what a scan leaves out.
 pub(crate) const IGNORE_FILES: [&str; 2] = [".gitignore", ".tyrignore"];
@@ -449,11 +451,19 @@ pub trait Vcs {
     fn naming_paths(&self, name: &str) -> Vec<std::path::PathBuf>;
 
     /// The files and directories whose change means the history or the last commit
-    /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch.
-    /// Nothing outside this module knows what they are.
-    fn watch_paths(&self) -> Vec<std::path::PathBuf> {
-        Vec::new()
+    /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch
+    /// ([`Watched`]). Nothing outside this module knows what they are.
+    fn watch_paths(&self) -> WatchPaths {
+        WatchPaths::default()
     }
+}
+
+/// What [`Vcs::watch_paths`] gives; empty when it cannot be told.
+#[derive(Debug, Clone, Default)]
+pub struct WatchPaths {
+    pub files: Vec<std::path::PathBuf>,
+    /// Folders that count with every folder below them.
+    pub trees: Vec<std::path::PathBuf>,
 }
 
 /// A time in words every backend reads the same ([`When::read`]).
@@ -580,17 +590,6 @@ pub fn open(model: &Model, root: &Path) -> Result<Box<dyn Vcs>> {
         ),
         Some(VcsKind::Git) => Ok(Box::new(Git::open(root)?)),
     }
-}
-
-/// What a long-running front end watches to notice that the history of the project of
-/// `model` changed ([`Vcs::watch_paths`]); nothing without version control.
-pub fn watch_paths_of(model: &Model) -> Vec<std::path::PathBuf> {
-    if model.vcs.is_none() {
-        return Vec::new();
-    }
-    open(model, &model.root)
-        .map(|v| v.watch_paths())
-        .unwrap_or_default()
 }
 
 /// When each of `paths` last changed (`None`: it does not exist): compared with an earlier

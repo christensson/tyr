@@ -16,7 +16,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
     Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Reads, Ref,
-    RefKind, Revision, Vcs, When,
+    RefKind, Revision, Vcs, WatchPaths, When,
 };
 use crate::{Result, bail, err};
 
@@ -193,6 +193,49 @@ pub(super) fn merging(root: &Path) -> bool {
         && ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"]
             .iter()
             .all(|name| !has(name))
+}
+
+/// What on the disk says which repository a folder is in: each `.git` from the folder upwards,
+/// up to the first that git can use.
+pub(super) type Place = Vec<(PathBuf, DotGit)>;
+
+/// A `.git`, as far as it says which repository it is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DotGit {
+    /// A further work tree or a submodule: where the repository is.
+    File(String),
+    /// The folder it leads to, and whether it has what git asks for: while it is being made, git
+    /// looks further up.
+    Folder(PathBuf, bool),
+}
+
+/// The [`Place`] of `root`, without running git; equal for as long as git would find the same
+/// repository. A commit does not change it.
+pub(super) fn place(root: &Path) -> Place {
+    // Git goes upwards from where a link leads.
+    let root = crate::store::canonical(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut found = Place::new();
+    for git in root.ancestors().map(|d| d.join(".git")) {
+        let (dot, last) = if crate::store::is_dir(&git) {
+            let whole = crate::store::present(&git.join("HEAD"))
+                && ["objects", "refs"]
+                    .iter()
+                    .all(|d| crate::store::is_dir(&git.join(d)));
+            let real = crate::store::canonical(&git).unwrap_or_else(|_| git.clone());
+            (DotGit::Folder(real, whole), whole)
+        } else if crate::store::is_file(&git) {
+            let text = crate::store::read_string(&git).unwrap_or_default();
+            let whole = text.starts_with("gitdir: ");
+            (DotGit::File(text), whole)
+        } else {
+            continue;
+        };
+        found.push((git, dot));
+        if last {
+            break;
+        }
+    }
+    found
 }
 
 /// Settings by which git would take a changed file for unchanged: a file monitor's word
@@ -900,21 +943,41 @@ impl Vcs for Git {
         Ok(found)
     }
 
-    fn watch_paths(&self) -> Vec<PathBuf> {
-        match self.run(&["rev-parse", "--absolute-git-dir"]) {
-            Ok(dir) => {
-                let dir = PathBuf::from(dir.trim());
-                vec![
-                    dir.join("HEAD"),
-                    dir.join("index"),
-                    dir.join("refs/heads"),
-                    dir.join("packed-refs"),
-                    // Written on every commit, checkout or reset, also of a branch in a
-                    // directory of refs/heads (feature/x), whose time refs/heads keeps.
-                    dir.join("logs/HEAD"),
-                ]
-            }
-            Err(_) => Vec::new(),
+    fn watch_paths(&self) -> WatchPaths {
+        let said = |what: &[&str]| {
+            self.run(&[&["rev-parse"], what].concat())
+                .unwrap_or_default()
+        };
+        let (own, shared) = ("--absolute-git-dir", "--git-common-dir");
+        let both = said(&[own, shared]);
+        let dirs: Vec<PathBuf> = match both.lines().collect::<Vec<_>>()[..] {
+            [] => return WatchPaths::default(),
+            [own, shared] => vec![own.into(), shared.into()],
+            // A line break in a path.
+            _ => [own, shared]
+                .map(|d| said(&[d]).trim_end_matches(['\r', '\n']).into())
+                .to_vec(),
+        };
+        // The refs are shared by the work trees of a repository; a further one has a HEAD and an
+        // index of its own.
+        let (own, shared) = (self.root.join(&dirs[0]), self.root.join(&dirs[1]));
+        WatchPaths {
+            files: vec![
+                own.join("HEAD"),
+                own.join("index"),
+                // Written on every commit, checkout or reset.
+                own.join("logs/HEAD"),
+                own.join("reftable"),
+                shared.join("reftable"),
+                shared.join("packed-refs"),
+                // Where a part of the history begins: moved by a fetch of more of it.
+                shared.join("shallow"),
+            ],
+            // A tag or branch set or moved is written in its folder, which may be below these
+            // (`release/v1`).
+            trees: ["refs/heads", "refs/tags", "refs/remotes"]
+                .map(|d| shared.join(d))
+                .to_vec(),
         }
     }
 
