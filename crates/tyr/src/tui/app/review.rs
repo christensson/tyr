@@ -9,8 +9,6 @@ impl App {
             return Action::None;
         }
         self.perspective = Perspective::Review;
-        // As the Log: the list stays hidden where the tree is (under 120 columns at start).
-        let list = self.tree.visible;
         // The focused item's link (SW-TUI-15).
         let want = self.focused_id();
         match &mut self.rev {
@@ -20,7 +18,7 @@ impl App {
                 } else if let Some(id) = want {
                     r.select_item(&id);
                 }
-                r.pane = if list {
+                r.pane = if r.list {
                     super::review::Pane::List
                 } else {
                     super::review::Pane::Item
@@ -34,9 +32,6 @@ impl App {
             None => {
                 let mut r = ReviewView::new();
                 r.want = want;
-                if !list {
-                    r.pane = super::review::Pane::Item;
-                }
                 self.rev = Some(r);
                 self.status = "reading links to review…".into();
                 Action::Load
@@ -47,8 +42,8 @@ impl App {
     /// Keys of the Review perspective: `None` for keys it leaves to browsing.
     pub(super) fn review_key(&mut self, key: KeyEvent) -> Option<Action> {
         use super::review::Pane as RevPane;
-        let visible = self.tree.visible;
         let r = self.rev.as_mut()?;
+        let visible = r.list;
         let page = 10;
         match key.code {
             KeyCode::Tab | KeyCode::BackTab => {
@@ -67,7 +62,7 @@ impl App {
                 return Some(Action::None);
             }
             KeyCode::Char('t') => {
-                self.tree.visible = !visible;
+                r.list = !visible;
                 r.pane = match (visible, r.pane) {
                     (true, RevPane::List) => RevPane::Item,
                     (true, pane) => pane,

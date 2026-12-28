@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 
 use tyr_core::api::Workspace;
+use tyr_core::api::review::card;
 use tyr_core::api::review::{self, Listed, ReviewArgs, ReviewElsewhere, ReviewLink};
 
 use super::diff::{DiffView, Versions};
@@ -29,6 +30,27 @@ pub enum Row {
     Link(usize),
 }
 
+/// What is read of the selected link beside its two items, once for a selection.
+#[derive(Debug, Default)]
+pub struct Beside {
+    /// The type of each other link to the target.
+    pub types: Vec<String>,
+    /// Those of them that are named, by their place in `types`.
+    pub others: Vec<(usize, Other)>,
+    /// The code below the comment the link is written in.
+    pub code: Option<card::Code>,
+}
+
+/// Another link to the target: the item it is written in, and its state
+/// ([`card::state`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Other {
+    pub link_type: String,
+    pub name: String,
+    pub title: String,
+    pub state: &'static str,
+}
+
 #[derive(Debug)]
 pub struct ReviewView {
     pub links: Vec<ReviewLink>,
@@ -36,6 +58,12 @@ pub struct ReviewView {
     /// The selected row: always a link while there is one.
     pub sel: usize,
     pub pane: Pane,
+    /// The list is shown (`t`).
+    pub list: bool,
+    /// The first row in sight when the list was last drawn.
+    pub first: Cell<usize>,
+    /// The other links to the target and the code below the item; `None` until read.
+    pub beside: Option<Beside>,
     /// What changed in the selected link's target, when its reviewed version is known.
     pub diff: Option<DiffView>,
     /// The scroll of the item pane, and how far it can scroll (set when drawn).
@@ -83,6 +111,9 @@ impl ReviewView {
             rows: Vec::new(),
             sel: 0,
             pane: Pane::List,
+            list: true,
+            first: Cell::new(0),
+            beside: None,
             diff: None,
             item_scroll: 0,
             item_max: Cell::new(0),
@@ -289,6 +320,7 @@ impl ReviewView {
         self.target_scroll = 0;
         self.version_error = None;
         self.target_hash = None;
+        self.beside = None;
         self.diff_error = None;
         self.version_pending = self.current().is_some_and(|l| {
             l.state == "suspect"
@@ -306,6 +338,7 @@ impl ReviewView {
                     head: None,
                 },
             );
+            d.in_review = true;
             if let Some(o) = &old {
                 d.side_by_side = o.side_by_side;
                 d.words = o.words;
@@ -332,6 +365,16 @@ impl ReviewView {
         }
     }
 
+    /// Read the other links to the selected link's target and the code below the item it is
+    /// written in, once for a selection.
+    pub fn read_beside(&mut self, ws: &Workspace) {
+        if self.beside.is_none()
+            && let Some(l) = self.current()
+        {
+            self.beside = Some(beside(ws, l));
+        }
+    }
+
     /// Why the target is shown as it is now, when it is: `None` when its change is shown,
     /// and while its reviewed version is looked for.
     pub fn no_diff_reason(&self) -> Option<&'static str> {
@@ -345,9 +388,71 @@ impl ReviewView {
     pub fn pending(&self) -> bool {
         self.loading
             || self.version_pending
-            || (self.target_hash.is_none() && self.current().is_some())
+            || (self.current().is_some() && (self.target_hash.is_none() || self.beside.is_none()))
             || self.diff.as_ref().is_some_and(|d| d.loading)
     }
+}
+
+/// What is read beside the two items of link `l`. The state is worked out for the links
+/// that are named alone: each takes the target's fingerprint again.
+fn beside(ws: &Workspace, l: &ReviewLink) -> Beside {
+    let mut out = Beside::default();
+    if let Ok(i) = ws.resolve_any(&l.item.id) {
+        let it = ws.item_ref(i);
+        // A file that cannot be read has no code to show; what is judged is the item.
+        let below = tyr_core::edit::text_below(&ws.project().model, &it.path, &it.id);
+        out.code = (below.ok().flatten()).and_then(|(line, text)| card::code(&text, line));
+    }
+    let Ok(t) = ws.resolve_any(&target(l)) else {
+        return out;
+    };
+    let w = ws.snapshot().world();
+    let mut links: Vec<_> = (w.edges(t).into_iter())
+        .filter(|e| !e.outgoing)
+        .filter(|e| !(w.item(e.other).id == l.item.id && w.link(e).link_type == l.link_type))
+        .collect();
+    links.sort_by_key(|e| {
+        let it = w.item(e.other);
+        let ty = w.link(e).link_type.as_str();
+        (ty, e.other.project, it.file.as_str(), it.line)
+    });
+    links.dedup_by(|a, b| a.other == b.other && w.link(a).link_type == w.link(b).link_type);
+    out.types = (links.iter().map(|e| w.link(e).link_type.clone())).collect();
+    let types: Vec<&str> = out.types.iter().map(String::as_str).collect();
+    let named = card::Target {
+        name: "",
+        changed: None,
+        text: false,
+        fields: &[],
+        others: &types,
+    };
+    for part in card::parts(&named, &l.link_type) {
+        let card::Part::Others { links: shown, .. } = part else {
+            continue;
+        };
+        for k in shown {
+            let e = &links[k];
+            let s = ws.summary_ref(e.other);
+            let gone = if w.item(e.other).obsolete {
+                " (obsolete)"
+            } else {
+                ""
+            };
+            out.others.push((
+                k,
+                Other {
+                    link_type: types[k].to_string(),
+                    name: match &s.project {
+                        Some(p) => format!("{p}:{}", name(&s)),
+                        None => name(&s),
+                    },
+                    title: format!("{}{gone}", s.title),
+                    state: card::state(tyr_core::review::edge_review(&w, t, e)),
+                },
+            ));
+        }
+    }
+    out
 }
 
 /// A link, by the item it is written in, its type and its target.

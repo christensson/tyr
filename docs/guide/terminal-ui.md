@@ -208,10 +208,20 @@ With paths, Check and Review show only what the paths hold.
 ### Review
 
 The links to review, one decision at a time; only with `review: true` on a link type (see
-[Reviewed links](review-and-history.md#reviewed-links)). The left pane groups the suspect
-links under the target that changed, the unreviewed ones last; top right is the item the
-selected link is written in; below it, what changed in the target since the link was
-reviewed (with `vcs:`; else the target as it is now, with a note saying why).
+[Reviewed links](review-and-history.md#reviewed-links)). The list groups the suspect links
+under the target that changed, the unreviewed ones last, each by its item and title. Where not
+all fit, its lower edge says where you are: `412 of 1000  ▼ 580 more`. Beside it stands what
+you judge:
+
+- the item the selected link is written in; for a test in a source file with the code below its
+  comment, at most 20 lines (`2` opens the whole file);
+- below it the target: what changed since the link was reviewed (with `vcs:`; else the target as
+  it is now, with a note saying why), then the fields and the text that did not change, and the
+  other links to it with their state. A field with `suspect: false` says that it is
+  `not part of the review`.
+
+What does not fit is counted at the pane's lower edge; `PgDn` scrolls the target from any pane.
+On a terminal under 90 columns the list stands above the panes; `t` hides it.
 
 `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET --link TYPE` does, and
 moves to the next one. It marks only what you were shown: if the target changed meanwhile,

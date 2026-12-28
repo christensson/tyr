@@ -2448,6 +2448,7 @@ impl App {
         }
         if let Some(r) = &mut self.rev {
             r.read_target(&self.ws);
+            r.read_beside(&self.ws);
         }
         let Some(r) = &mut self.rev else { return };
         if let Some(d) = r.diff.as_mut().filter(|d| d.loading)

@@ -54,6 +54,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
+  `review/card.rs` what Review shows beside its list, in which order, for both UIs,
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -154,7 +155,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `place.rs` (where `n` and
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
-  drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
+  drawing and help (`ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
   (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff, model;

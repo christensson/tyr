@@ -591,6 +591,11 @@ pre-release and builds from source.
   of their number: 20 projects of 1,000 items took 1.5 GB at the start and over 3 GB after a few
   writes, and now take 170 MB and 200 MB; 50 needed more than 5.8 GB, and now take 500 MB. The
   command line and the terminal UI are as before.
+- The terminal UI's Review shows both sides of a link whole: the item, a test with the code below
+  its comment, and the target with what changed since the review, what did not (its acceptance, for
+  one) and the other links to it with their state. The rows name the items by title, the edges say how
+  much is out of sight and where in the list you are, and under 90 columns the list stands above.
+  The list is shown at first at every width; it started hidden under 120 columns.
 - `tyr projects` (MCP `tyr_projects`) answers also where the project cannot be read since one it takes
   definitions from is missing: each project with its place, and for the missing one what is taken
   from it and what to run. `tyr projects add` records a project that needs a missing one itself, so

@@ -6,6 +6,7 @@ mod chapter;
 mod heading;
 mod many;
 mod questions;
+mod review;
 mod seen;
 mod shown;
 
@@ -949,7 +950,7 @@ fn review_counts_an_externals_links_here() {
         .join("\n");
     assert!(flat(left.replace('│', " ")).contains(words), "{s}");
     // The list hidden (under 120 columns at start): below the panes.
-    app.tree.visible = false;
+    press(&mut app, KeyCode::Char('t'));
     let s = screen(&app, 100, 30);
     assert!(s.contains("SW-BRK-1"), "{s}");
     assert!(flat(s.clone()).contains(words), "{s}");
@@ -987,7 +988,7 @@ fn review_external_target_diffed() {
     app.load();
     let s = screen(&app, 160, 40);
     assert!(s.contains("CUS-BRK-2 changed (suspect)"), "{s}");
-    assert!(s.contains("Diff: CUS-BRK-2 since"), "{s}");
+    assert!(s.contains("╭ CUS-BRK-2 since"), "{s}");
     assert!(s.contains("150 ms") && s.contains("120 ms"), "{s}");
 }
 
@@ -1015,7 +1016,7 @@ fn review_external_target_without_history() {
     press(&mut app, KeyCode::Char('G'));
     app.load();
     let s = screen(&app, 160, 40);
-    assert!(s.contains("Target: CUS-BRK-2"), "{s}");
+    assert!(s.contains("╭ CUS-BRK-2  rendered"), "{s}");
     assert!(s.contains(NO_VCS) && !s.contains(NOT_IN_HISTORY), "{s}");
     assert!(s.contains("120 ms"), "{s}");
 }
@@ -3695,7 +3696,10 @@ fn review_perspective() {
     assert!(screen(&app, 160, 30).contains("5 Review (2)"));
     press(&mut app, KeyCode::Char('5'));
     let s = screen(&app, 160, 40);
-    assert!(s.contains(NO_VCS) && s.contains("Target: SYS-BRK-1"), "{s}");
+    assert!(
+        s.contains(NO_VCS) && s.contains("╭ SYS-BRK-1  rendered"),
+        "{s}"
+    );
     assert!(s.contains("once the driver presses"), "{s}");
     press(&mut app, KeyCode::Char('s'));
     assert!(
@@ -3773,7 +3777,7 @@ fn review_perspective() {
     assert!(s.contains("Pedal to actuator latency"), "{s}");
     assert!(
         s.contains(&format!(
-            "Diff: SYS-BRK-1 since {}, the reviewed version",
+            "╭ SYS-BRK-1 since {}, the reviewed version",
             &first.id[..8]
         )),
         "{s}"

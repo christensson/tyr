@@ -97,6 +97,9 @@ pub struct DiffView {
     pub seen: Cell<(u16, u16)>,
     /// The external project to compare in, for a commit of its own repository.
     pub project: Option<String>,
+    /// Shown in Review, whose pane names the versions: the item by its type and title alone,
+    /// and a list that changed with all its values, since a review judges the whole item.
+    pub in_review: bool,
 }
 
 impl DiffView {
@@ -118,6 +121,7 @@ impl DiffView {
             loading: true,
             seen: Cell::new((0, 0)),
             project: None,
+            in_review: false,
         }
     }
 
@@ -270,7 +274,7 @@ fn spans(op: Op, row: &[(bool, String)]) -> Vec<Span<'static>> {
         .collect()
 }
 
-fn heading(text: &str) -> Line<'static> {
+pub fn heading(text: &str) -> Line<'static> {
     Line::styled(text.to_string(), Style::new().add_modifier(Modifier::BOLD))
 }
 
@@ -291,10 +295,12 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
             starts,
         };
     };
-    out.push(Line::styled(
-        format!("{}  →  {}", version(&r.base), version(&r.head)),
-        dim(),
-    ));
+    if !v.in_review {
+        out.push(Line::styled(
+            format!("{}  →  {}", version(&r.base), version(&r.head)),
+            dim(),
+        ));
+    }
     if !v.note.is_empty() {
         out.push(Line::styled(v.note.clone(), Style::new().fg(Color::Yellow)));
     }
@@ -330,6 +336,24 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     }
 }
 
+/// An item by its type, title and project, as Review heads the target.
+pub fn typed_title(item: &tyr_core::api::ItemSummary) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled(
+            format!("{}  ", item.item_type),
+            Style::new().fg(Color::Magenta),
+        ),
+        Span::styled(
+            item.title.clone(),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if let Some(p) = &item.project {
+        spans.push(Span::styled(format!("  [{p}]"), dim()));
+    }
+    Line::from(spans)
+}
+
 /// The lines of one item compared: a heading, then its text, long fields, short
 /// fields and links.
 fn item_lines(
@@ -345,18 +369,22 @@ fn item_lines(
         ItemChange::Removed => ("removed", Color::Red),
         ItemChange::Unchanged => ("unchanged", Color::DarkGray),
     };
-    out.push(Line::from(vec![
-        Span::styled(format!("{what}  "), Style::new().fg(color)),
-        Span::styled(
-            format!("{}  ", d.item.key.as_deref().unwrap_or(&d.item.short_id)),
-            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("{}  ", d.item.item_type),
-            Style::new().fg(Color::Magenta),
-        ),
-        Span::raw(d.item.title.clone()),
-    ]));
+    if v.in_review {
+        out.push(typed_title(&d.item));
+    } else {
+        out.push(Line::from(vec![
+            Span::styled(format!("{what}  "), Style::new().fg(color)),
+            Span::styled(
+                format!("{}  ", d.item.key.as_deref().unwrap_or(&d.item.short_id)),
+                Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{}  ", d.item.item_type),
+                Style::new().fg(Color::Magenta),
+            ),
+            Span::raw(d.item.title.clone()),
+        ]));
+    }
     if let Some(m) = &d.moved {
         out.push(Line::raw(format!("moved from {} to {}", m.from, m.to)));
     }
@@ -409,11 +437,15 @@ fn item_lines(
                 // A multiple field: the values it gained and lost.
                 (Some(_), Some(_)) if !f.added.is_empty() || !f.removed.is_empty() => {
                     let mut spans = vec![Span::raw(format!("~ {}:", f.name))];
-                    for v in &f.added {
-                        spans.push(Span::styled(format!(" +{v}"), add()));
+                    for a in &f.added {
+                        spans.push(Span::styled(format!(" +{a}"), add()));
                     }
-                    for v in &f.removed {
-                        spans.push(Span::styled(format!(" -{v}"), del()));
+                    for r in &f.removed {
+                        spans.push(Span::styled(format!(" -{r}"), del()));
+                    }
+                    if v.in_review {
+                        let now = f.new.as_deref().unwrap_or_default();
+                        spans.push(Span::styled(format!("  (now: {})", one(now)), dim()));
                     }
                     Line::from(spans)
                 }

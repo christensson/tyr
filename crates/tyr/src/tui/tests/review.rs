@@ -1,0 +1,356 @@
+//! Tests of what Review shows beside its list (`ui/review.rs`) and of its second answer.
+
+use super::*;
+
+const MODEL: &str = "\
+version: 1
+name: Kettle
+id: kettle
+field_types:
+  - {name: prio, type: enum, values: [must, should]}
+items:
+  - name: requirement
+    files: [markdown]
+    fields:
+      - {name: key, type: string, required: true, unique: true, show: true}
+      - {name: priority, type: prio}
+      - {name: tags, type: string, multiple: true}
+      - {name: acceptance, type: markdown}
+      - {name: rationale, type: text}
+      - {name: status, type: string, suspect: false}
+  - {name: unittest, files: [cpp, py]}
+  - {name: decision, files: [markdown]}
+links:
+  - {name: verifies, from: unittest, to: requirement, direction: up, review: true}
+  - {name: concerns, from: decision, to: requirement, direction: up}
+";
+
+const K7: &str = "77777777-7777-4777-8777-777777777777";
+const BOIL: &str = "b0110001-0000-4000-8000-000000000000";
+const PROFILE: &str = "b0110002-0000-4000-8000-000000000000";
+const POWER: &str = "b0110003-0000-4000-8000-000000000000";
+
+/// A test in a comment of `mark`, linked to K-7.
+fn test_item(mark: &str, id: &str, title: &str) -> String {
+    format!(
+        "{mark} <tyr-item id=\"{id}\" type=\"unittest\">\n{mark} {title}\n\
+         {mark} <tyr-link type=\"verifies\" target=\"{K7}\"/>\n{mark} </tyr-item>\n"
+    )
+}
+
+/// A project whose requirement K-7 three tests verify and a decision concerns, all reviewed
+/// and, with `vcs`, committed; then K-7's text, acceptance and priority change, and
+/// `POWER`'s link is reviewed again. `None` without git where it is asked for.
+fn kettle(vcs: bool) -> Option<(tempfile::TempDir, App)> {
+    let d = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(d.path().join(file), text).unwrap();
+    let vcs_line = if vcs { "vcs: git\n" } else { "" };
+    write("tyr-model.yaml", &format!("{MODEL}{vcs_line}"));
+    let requirement = format!(
+        "```xml tyr\n<tyr-item id=\"{K7}\" type=\"requirement\" priority=\"should\" \
+         tags=\"a, b\" status=\"draft\">\n```\n\n### Hold a profile\n\n\
+         The kettle shall hold up to 8 steps.\n\n\
+         After a power cut it shall go on with the step it was in.\n\n```xml tyr\n\
+         <tyr-field name=\"key\">K-7</tyr-field>\n\
+         <tyr-field name=\"acceptance\">\n- 8 steps: each within 2 °C.\n- Power off for 9 s.\n</tyr-field>\n\
+         <tyr-field name=\"rationale\">\nTea and baby food need steps held very close.\n</tyr-field>\n\
+         </tyr-item>\n```\n\n\
+         ```xml tyr\n<tyr-item id=\"dec10000-0000-4000-8000-000000000001\" type=\"decision\">\n```\n\n\
+         ### Eight steps are enough\n\nSee above.\n\n```xml tyr\n\
+         <tyr-link type=\"concerns\" target=\"{K7}\"/>\n</tyr-item>\n```\n"
+    );
+    write("kettle.md", &requirement);
+    let steps: String = (0..30).map(|i| format!("  step({i});\n")).collect();
+    let cpp = test_item("//", BOIL, "Holds each step")
+        + "TEST(Profile, HoldsEachStep) {\n"
+        + &steps
+        + "}\n\nTEST(Other, NotShown) {}\n";
+    write("boil.cpp", &cpp);
+    let py = test_item("#", PROFILE, "A whole profile")
+        + "@slow\ndef test_whole():\n    assert step() == 3\n\ndef not_shown():\n    pass\n\n"
+        + &test_item("#", POWER, "Goes on after a power cut")
+        + "\ndef test_power():\n    pass\n";
+    write("power.py", &py);
+    let review = |item: &str| {
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let args = tyr_core::api::review::ReviewArgs {
+            items: vec![item.into()],
+            ..Default::default()
+        };
+        tyr_core::api::review::run(&mut ws, &args).unwrap();
+    };
+    review(".");
+    if vcs {
+        if !git(d.path(), &["init", "-q"]) {
+            eprintln!("git is not installed: skipped");
+            return None;
+        }
+        assert!(git(d.path(), &["add", "-A"]));
+        assert!(git(d.path(), &["commit", "-qm", "First"]));
+    }
+    let mut text = std::fs::read_to_string(d.path().join("kettle.md")).unwrap();
+    for (from, to) in [
+        ("up to 8 steps", "up to 12 steps"),
+        (
+            "- 8 steps: each within 2 °C.",
+            "- 12 steps: each within 1 °C.",
+        ),
+        ("priority=\"should\"", "priority=\"must\""),
+        ("tags=\"a, b\"", "tags=\"a, c\""),
+    ] {
+        assert!(text.contains(from), "no '{from}'");
+        text = text.replacen(from, to, 1);
+    }
+    write("kettle.md", &text);
+    review(POWER);
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let app = App::new(ws, Some(BOIL)).unwrap();
+    Some((d, app))
+}
+
+/// The text of the pane whose title holds `title`, its rows without the edges.
+fn pane(s: &str, title: &str) -> Vec<String> {
+    let rows: Vec<Vec<char>> = s.lines().map(|l| l.chars().collect()).collect();
+    let (top, left) = (rows.iter().enumerate())
+        .find_map(|(y, row)| {
+            let line: String = row.iter().collect();
+            let at = line.find(title)?;
+            let before = line[..at].chars().count();
+            Some((y, row[..before].iter().rposition(|c| *c == '╭')?))
+        })
+        .unwrap_or_else(|| panic!("no pane '{title}':\n{s}"));
+    (rows[top + 1..].iter())
+        .take_while(|r| r.get(left) == Some(&'│'))
+        .map(|r| {
+            let rest = &r[left + 1..];
+            let end = rest.iter().position(|c| *c == '│').unwrap_or(rest.len());
+            // The bar between two versions side by side is no edge.
+            let end = match rest.iter().rposition(|c| *c == '│') {
+                Some(last) if last > end => last,
+                _ => end,
+            };
+            rest[..end]
+                .iter()
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+fn at(rows: &[String], what: &str) -> usize {
+    (rows.iter().position(|r| r.contains(what)))
+        .unwrap_or_else(|| panic!("no '{what}' in\n{}", rows.join("\n")))
+}
+
+/// <tyr-item id="3cb80899-950f-4cd0-8547-9dff14c2be39" type="unittest">
+/// Review shows what is judged on one screen: the item with its file and the code below its
+/// comment, in C++ and Python, at most 20 lines and none below a blank line; its target with
+/// what changed, a changed list with the values it has now, then under "unchanged since the
+/// review" every other field whole, one that is no part of a review marked so and the key
+/// left to the title, then the other links with their titles and states, those of the type
+/// judged first. The footer asks whether it still holds.
+/// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn both_sides_are_shown_whole() {
+    let Some((_d, mut app)) = kettle(true) else {
+        return;
+    };
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&app, 160, 80);
+    let item = pane(&s, " b0110001  verifies → K-7 ");
+    assert_eq!(item[0], "unittest  boil.cpp", "{s}");
+    assert_eq!(item[1], "Holds each step");
+    assert_eq!(item[3], "Below the comment (boil.cpp:5):", "{s}");
+    assert_eq!(item[4], "  TEST(Profile, HoldsEachStep) {");
+    assert_eq!(at(&item, "step(18);"), 23, "{s}");
+    assert_eq!(item[24], "  … 12 more lines (2: the whole file)");
+    let k7 = pane(&s, " K-7 since ");
+    assert_eq!(k7[0], "requirement  Hold a profile", "{s}");
+    let order = [
+        "Text",
+        "up to 12 steps",
+        "acceptance",
+        "each within 1 °C",
+        "Fields",
+        "~ priority: should → must",
+        "~ tags: +c -b  (now: a, c)",
+        "As it is now, unchanged since the review",
+        "  rationale:",
+        "    Tea and baby food need steps held very close.",
+        "  status: draft (not part of the review)",
+        "Other links to K-7 (3)",
+        "  verifies ← b0110002  A whole profile",
+        "  concerns ← dec10000  Eight steps are enough",
+    ];
+    let rows: Vec<usize> = order.iter().map(|o| at(&k7, o)).collect();
+    assert!(rows.is_sorted(), "{rows:?}\n{s}");
+    let unchanged = &k7[at(&k7, "As it is now")..];
+    for shown in ["priority", "acceptance", "K-7</", "key"] {
+        assert!(!unchanged.iter().any(|l| l.contains(shown)), "{shown}: {s}");
+    }
+    assert!(k7[at(&k7, "A whole profile")].ends_with("suspect"), "{s}");
+    assert!(
+        k7[at(&k7, "after a power cut  ")].ends_with("reviewed"),
+        "{s}"
+    );
+    assert!(
+        k7[at(&k7, "Eight steps")].trim_end().ends_with("enough"),
+        "{s}"
+    );
+    let foot = s.lines().last().unwrap();
+    assert!(
+        foot.starts_with(" Does it still hold?  R mark reviewed"),
+        "{foot}"
+    );
+
+    // The Python test: its decorator and body, nothing of the next function.
+    press(&mut app, KeyCode::Down);
+    let s = screen(&app, 160, 80);
+    let item = pane(&s, " b0110002  verifies → K-7 ");
+    let code = at(&item, "Below the comment (power.py:5):");
+    assert_eq!(
+        item[code + 1..code + 4],
+        ["  @slow", "  def test_whole():", "      assert step() == 3"]
+    );
+    assert!(!s.contains("not_shown"), "{s}");
+}
+
+/// <tyr-item id="7ee3ff94-4708-4606-adfa-23e411a8d53d" type="unittest">
+/// Without version control, and for a link never reviewed, Review shows the whole target as
+/// it is now under the reason, claiming nothing of what changed, with the other links to it;
+/// a test above a blank line shows no code. Of more than ten other links ten are named and
+/// the rest counted.
+/// <tyr-link type="verifies" target="8c7cc733-6577-44b2-829e-c58c93ba566a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_target_that_is_not_compared_is_whole() {
+    use tyr_core::api::review::{NEVER, NO_VCS};
+    let (d, mut app) = kettle(false).unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&app, 160, 80);
+    let k7 = pane(&s, " K-7  rendered (v)");
+    assert_eq!(k7[1], NO_VCS, "{s}");
+    let order = [
+        "As it is now",
+        "up to 12 steps",
+        "Acceptance:",
+        "12 steps: each within 1 °C.",
+        "Rationale:",
+        "Priority: must",
+        "Status: draft (not part of the review)",
+        "Other links to K-7 (3)",
+    ];
+    let rows: Vec<usize> = order.iter().map(|o| at(&k7, o)).collect();
+    assert!(rows.is_sorted(), "{rows:?}\n{s}");
+    assert!(!s.contains("unchanged since"), "{s}");
+
+    // Twelve more tests, never reviewed; the last one is judged.
+    let more: String = (10..22)
+        .map(|i| {
+            let id = format!("c01100{i}-0000-4000-8000-000000000000");
+            test_item("#", &id, &format!("More {i}")) + "\n"
+        })
+        .collect();
+    std::fs::write(d.path().join("more.py"), more).unwrap();
+    app.reload().unwrap();
+    app.load();
+    press(&mut app, KeyCode::End);
+    let s = screen(&app, 160, 80);
+    let item = pane(&s, " c0110021  verifies → K-7 ");
+    assert_eq!(item[1], "More 21", "{s}");
+    assert!(!s.contains("Below the comment"), "{s}");
+    let k7 = pane(&s, " K-7  rendered (v)");
+    assert_eq!(k7[1], NEVER, "{s}");
+    let from = at(&k7, "Other links to K-7 (15)");
+    assert_eq!(k7[from + 11], "  and 5 more", "{s}");
+    assert!(
+        s.contains("Does it hold?") && !s.contains("still hold"),
+        "{s}"
+    );
+}
+
+/// <tyr-item id="9db64b2d-2bf9-4283-978a-3cdf670dc3db" type="unittest">
+/// Review on narrow screens: at 100 columns the list stands beside the panes, at 70 above
+/// them in full width and five rows high; a row names the item and its title, the link's type
+/// gives way first; what is out of sight is counted at each pane's lower edge, with the place
+/// in the list, and PgDn brings the target's rest. No line is cut without `…`, and t hides the
+/// list.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_on_narrow_screens() {
+    let Some((d, mut app)) = kettle(true) else {
+        return;
+    };
+    let more: String = (10..50)
+        .map(|i| {
+            let id = format!("c01100{i}-0000-4000-8000-000000000000");
+            let title = format!("More {i} about what the kettle does when it is told to hold");
+            test_item("#", &id, &title) + "\n"
+        })
+        .collect();
+    std::fs::write(d.path().join("more.py"), more).unwrap();
+    app.reload().unwrap();
+    app.fit(70);
+    press(&mut app, KeyCode::Char('5'));
+    let lines = |s: &str| s.lines().map(str::to_string).collect::<Vec<_>>();
+
+    let s = screen(&app, 100, 30);
+    let list = lines(&s);
+    assert!(list[1].starts_with("╭ 42 links to review ───────"), "{s}");
+    assert!(list[3].starts_with("│▶ b0110001 Holds each step"), "{s}");
+    assert!(list[1].contains("╮╭ b0110001  verifies → K-7"), "{s}");
+    assert!(
+        s.contains("K-7 since ") && !s.contains("the reviewed version"),
+        "{s}"
+    );
+    assert!(s.contains("lines (z W)"), "{s}");
+
+    let s = screen(&app, 70, 40);
+    let rows = lines(&s);
+    assert!(rows[3].starts_with("│▶ b0110001 Holds each step"), "{s}");
+    assert!(rows[3].ends_with("verifies│"), "{s}");
+    assert!(rows[5].ends_with(" 1 of 42  ▼ 40 more ╯"), "{s}");
+    assert!(rows[6].starts_with("╭ b0110001  verifies → K-7 ─"), "{s}");
+    assert!(s.contains(" more lines (tab) ╯"), "{s}");
+    assert!(s.contains(" more lines (PgDn) ╯"), "{s}");
+    assert!(rows.iter().all(|r| r.chars().count() <= 70), "{s}");
+    let foot = rows.last().unwrap();
+    assert!(foot.starts_with(" Still holds?  R mark reviewed"), "{foot}");
+    assert!(
+        foot.contains("tab item") && foot.ends_with("? help"),
+        "{foot}"
+    );
+    // To the target's end.
+    for _ in 0..10 {
+        press(&mut app, KeyCode::PageDown);
+        screen(&app, 70, 40);
+    }
+    let s = screen(&app, 70, 40);
+    assert!(s.contains("  and 33 more"), "{s}");
+    assert!(s.contains(" ▲ "), "{s}");
+
+    // In the middle of the list a row on each side is seen, at its end none is below.
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Down);
+        screen(&app, 70, 40);
+    }
+    let s = screen(&app, 70, 40);
+    let rows = lines(&s);
+    assert!(rows[3].starts_with("│▶ "), "{s}");
+    assert!(
+        rows[2].contains(" → K-7 More ") && rows[2].ends_with("…│"),
+        "{s}"
+    );
+    assert!(rows[5].contains(" 21 of 42  ▼ 20 more "), "{s}");
+    press(&mut app, KeyCode::End);
+    let s = screen(&app, 70, 40);
+    let rows = lines(&s);
+    assert!(rows[4].starts_with("│▶ "), "{s}");
+    assert!(rows[5].contains(" 42 of 42  ▲ 39 more "), "{s}");
+    press(&mut app, KeyCode::Char('t'));
+    assert!(!screen(&app, 70, 40).contains("links to review"));
+}

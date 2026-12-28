@@ -23,6 +23,8 @@ impl App {
         };
         let shown = if self.perspective == Perspective::Model {
             self.model.outline_shown()
+        } else if let Some(r) = self.review() {
+            r.list
         } else {
             self.tree.visible
         };
