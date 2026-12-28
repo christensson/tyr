@@ -635,3 +635,53 @@ fn derived_fields_wide_characters_and_long_titles() {
     let first = &pane(&s, " K-7 since ")[0];
     assert!(first.starts_with("- Hold a profile"), "{s}");
 }
+
+/// <tyr-item id="d901e68c-f042-48c3-8eae-3e152b5da9ef" type="unittest">
+/// At a link into another project whose copy is not the version the model names, Review asks to
+/// get that version, and not whether the link still holds.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_into_another_version_asks_for_it() {
+    let top = tempfile::tempdir().unwrap();
+    let (lib, app) = (top.path().join("lib"), top.path().join("app"));
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::create_dir_all(&app).unwrap();
+    let markdown = "files:\n  - {name: markdown, tags: hidden}\n";
+    let model = format!("id: x/lib\nvcs: git\n{markdown}items:\n  - {{name: need}}\n");
+    std::fs::write(lib.join("tyr-model.yaml"), model).unwrap();
+    let need = format!("<tyr-item id=\"{K7}\" type=\"need\">\nStop.\n</tyr-item>\n");
+    std::fs::write(lib.join("n.md"), &need).unwrap();
+    if !git(&lib, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "First"]));
+    assert!(git(&lib, &["tag", "v1"]));
+    std::fs::write(lib.join("n.md"), "Empty.\n").unwrap();
+    std::fs::write(lib.join("m.md"), &need).unwrap();
+    let test = format!(
+        "<tyr-item id=\"{BOIL}\" type=\"test\">\nTry.\n<tyr-link type=\"verifies\" target=\"{K7}\" project=\"x/lib\"/>\n</tyr-item>\n"
+    );
+    std::fs::write(app.join("t.md"), test).unwrap();
+    for (version, asks) in [
+        (
+            ", version: v1",
+            "First get the version of its project that the model names",
+        ),
+        ("", "Does it hold?"),
+    ] {
+        let model = format!(
+            "id: x/app\nexternals:\n  - {{id: x/lib, path: ../lib{version}}}\n{markdown}\
+             items:\n  - {{name: test}}\nlinks:\n  \
+             - {{name: verifies, from: test, to: 'x/lib:need', review: true}}\n"
+        );
+        std::fs::write(app.join("tyr-model.yaml"), model).unwrap();
+        let ws = Workspace::open(&app, tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some(BOIL)).unwrap();
+        press(&mut app, KeyCode::Char('5'));
+        let s = screen(&app, 160, 30);
+        let foot = s.lines().last().unwrap();
+        assert!(foot.contains(asks), "{version}: {s}");
+    }
+}

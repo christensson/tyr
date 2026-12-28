@@ -2471,7 +2471,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             keys.push(("v", if app.rendered { "plain" } else { "rendered" }));
         }
         let asked = match (r.current(), group) {
-            (Some(l), _) => Some(tyr_core::api::review::holds(l.state == "suspect", narrow)),
+            (Some(l), _) => Some(tyr_core::api::review::holds(
+                l.first.is_some(),
+                l.state == "suspect",
+                narrow,
+            )),
             (None, Some(_)) => Some(tyr_core::api::review::all_hold(narrow)),
             (None, None) => None,
         };

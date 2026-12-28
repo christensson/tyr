@@ -65,7 +65,8 @@ fn groups_text(s: &Styles, groups: &[ReviewGroup]) -> String {
 /// The links whose review is current, each with the commit that recorded it.
 fn current_text(s: &Styles, r: &ReviewResult) -> String {
     let mut out = String::new();
-    if !r.current.is_empty() && !(r.links.is_empty() && r.groups.is_empty()) {
+    let waiting = !r.links.is_empty() || !r.groups.is_empty();
+    if waiting && !r.current.is_empty() {
         out.push_str("\nReviewed\n");
     }
     let mut last: Option<&str> = None;

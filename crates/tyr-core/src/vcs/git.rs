@@ -396,6 +396,7 @@ impl Git {
         after: Option<&str>,
         options: &[&str],
         every_side: bool,
+        whole: bool,
     ) -> Result<(CommitStream<'static>, String)> {
         let Some(start) = self.start(from)? else {
             return Ok((Box::new(std::iter::empty()), String::new()));
@@ -409,17 +410,18 @@ impl Git {
             // A merge comes once for each commit it joined and differs from.
             "-m",
             "--root",
-            "--relative",
             "--raw",
             "--no-abbrev",
             "--no-renames",
             "--format=%x1e%P%x1f%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
         ]);
         args.extend(options);
+        // The whole repository, its paths from its top.
+        args.extend((!whole).then_some("--relative"));
         args.push("--");
         let paths: Vec<String> = paths.iter().map(|p| format!("./{p}")).collect();
         if paths.is_empty() {
-            args.push(".");
+            args.push(if whole { ":/" } else { "." });
         }
         args.extend(paths.iter().map(String::as_str));
         let mut child = self
@@ -1516,7 +1518,7 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)> {
         // All a commit changed, not only what is under `paths`.
-        self.log(paths, from, after, &["--full-diff"], false)
+        self.log(paths, from, after, &["--full-diff"], false, false)
     }
 
     fn touching(
@@ -1526,7 +1528,7 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'static>, String)> {
         // Each side of a merge is read, also one whose version of a file it did not keep.
-        self.log(paths, from, after, &["--full-history"], true)
+        self.log(paths, from, after, &["--full-history"], true, false)
     }
 
     fn every(&self, start: &str) -> Result<CommitStream<'static>> {
@@ -1536,7 +1538,25 @@ impl Vcs for Git {
         };
         // `--sparse`: none is left out for changing nothing here, so each parent is listed.
         let options = ["--full-history", "--sparse"];
-        Ok(self.log(&[], Some(&from), None, &options, true)?.0)
+        let prefix = self.run(&["rev-parse", "--show-prefix"])?;
+        let prefix = prefix.trim_end_matches(['\r', '\n']).to_string();
+        let whole = !prefix.is_empty();
+        let log = self.log(&[], Some(&from), None, &options, true, whole)?.0;
+        if !whole {
+            return Ok(log);
+        }
+        let up = "../".repeat(prefix.matches('/').count());
+        Ok(Box::new(log.map(move |c| {
+            c.map(|mut c| {
+                for f in (c.files.iter_mut()).chain(c.other_sides.iter_mut().flatten()) {
+                    f.path = match f.path.strip_prefix(&prefix) {
+                        Some(p) => p.to_string(),
+                        None => format!("{up}{}", f.path),
+                    };
+                }
+                c
+            })
+        })))
     }
 }
 

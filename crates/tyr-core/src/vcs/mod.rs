@@ -418,6 +418,8 @@ pub trait Vcs {
     ) -> Result<(CommitStream<'static>, String)>;
     /// The history of commit `start`: every commit, newest first, also those that changed
     /// nothing in the project, as [`Vcs::touching`] gives them. With
+    /// Changes outside the project's folder are given too, each with a path that starts with
+    /// `../`. With
     /// [`CommitChanges::parents`] each line of it can be followed; of a merge that is the same
     /// as some of those it joined, which these are is not told.
     fn every(&self, start: &str) -> Result<CommitStream<'static>>;

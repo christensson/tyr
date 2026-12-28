@@ -506,7 +506,8 @@ is, when marking a file's or a directory's links, one to an item whose file hold
 merge conflict; a review of ITEM itself is then refused (exit status 2).
 
 While the copy of another project isn't the version the model names, a link into it says to get
-that version first, with no command: what changed may only be the wrong copy.
+that version first, with no command: what changed may only be the wrong copy. Review in both UIs asks
+for it too.
 
 With version control, links whose targets have only the same small change since their review (a
 value renamed in the model, the key, the heading level, line breaks) are listed as a group, and

@@ -623,14 +623,15 @@ pub(super) fn review() -> AnyView {
                         let target = name_of(&l["target"]);
                         let heading = move || shown.with(|v| v.as_ref().map(review_heading)).unwrap_or_else(|| target.clone());
                         let at = move || shown.with(|v| v.as_ref().and_then(|v| v["reviewed_version"]["summary"].as_str().map(str::to_string)));
-                        let holds = tyr_core::api::review::holds(l["state"] == "suspect", false);
+                        let first = l["first"].as_str().map(str::to_string);
+                        let holds = tyr_core::api::review::holds(first.is_some(), l["state"] == "suspect", false);
                         view! {
                             <div class="rcard-head">
                                 <h3 class="rcard-what">{words(heading)}</h3>
                                 {part(move || at().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> }.into_any()))}
                                 <div class="answers">
                                 {(!writable).then(crate::edit::read_only_badge)}
-                                <span class="muted holds">{holds}</span>
+                                <span class="muted holds" title=first>{holds}</span>
                                 {no.button()}
                                 {writable.then(|| groups::mark_button(marks, busy, "The link still holds: tyr review ITEM --to TARGET (R)", "Mark reviewed (R)".into_any(), Callback::new(move |()| {
                                         if rows.another("R") { return; }

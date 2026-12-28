@@ -3064,7 +3064,7 @@
         "review-renamed-value",
         "run-time/review-as-read"
       ],
-      "hash": "361519e2a7609e34",
+      "hash": "c7a2c2f0fa7910bc",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",
@@ -3102,7 +3102,7 @@
       "cases": [
         "events-change-recorded"
       ],
-      "hash": "87aaa0f043a2ca86",
+      "hash": "7b88a93f37f8d493",
       "id": "c0092e11-3088-47d4-8f2b-bc1191d8991b",
       "key": "SW-CLI-29",
       "title": "The commit that recorded a review",

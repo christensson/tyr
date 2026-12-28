@@ -19,7 +19,7 @@ use crate::Result;
 use crate::api::Workspace;
 use crate::api::review::kept::{AsOf, Review};
 use crate::api::version::AtVersion;
-use crate::graph::{ItemRef, key_in};
+use crate::graph::{ItemRef, Member, key_in};
 use crate::model::Model;
 use crate::review;
 use crate::scan::{Item, Link, canonical_id};
@@ -42,7 +42,8 @@ pub struct ReviewedIn {
     /// The commit's author, who need not be who judged; not in a report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
-    /// How many links' reviews the commit recorded in that project, this one among them.
+    /// How many links' reviews the commit recorded in that project, this one among them; left
+    /// out when it also wrote fingerprints of an earlier tyr anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub together: Option<usize>,
     /// The commit added the item too: the mark came with it, as a copied one does.
@@ -234,6 +235,13 @@ struct Asked<'a> {
 }
 
 impl Asked<'_> {
+    /// Whether `l`, a link of a version of the item, leads to the same target.
+    fn to_target(&self, l: &Link) -> bool {
+        l.target == self.link.target
+            || canonical_id(&l.target) == self.target.id
+            || self.key.as_deref() == Some(l.target.trim())
+    }
+
     /// Whether `l`, a link of a version of the item, records the same review of the same
     /// target: also in the form of an earlier tyr, which `check --fix` rewrites where it still
     /// matches.
@@ -241,9 +249,7 @@ impl Asked<'_> {
         let (Some(then), Some(now)) = (&l.reviewed, &self.link.reviewed) else {
             return false;
         };
-        (l.target == self.link.target
-            || canonical_id(&l.target) == self.target.id
-            || self.key.as_deref() == Some(l.target.trim()))
+        self.to_target(l)
             && (then == now
                 || (review::is_fingerprint(then)
                     && (then.starts_with(now.as_str())
@@ -262,13 +268,21 @@ impl Asked<'_> {
     }
 
     /// The type under which `old`, the item before `new`, had the review when the link's type
-    /// was renamed between them: another link, that `new` has too, is not this one.
-    fn renamed_from(&self, old: &Item, new: &[&Item]) -> Option<String> {
+    /// was renamed between them: one that the model does not have any more. Another link to
+    /// the target, that either of them has too, is not this one.
+    fn renamed_from(&self, model: &Model, old: &Item, new: &[&Item]) -> Option<String> {
+        if (old.links.iter()).any(|l| self.typed(&l.link_type) && self.to_target(l)) {
+            return None;
+        }
         let kept = |ty: &str| {
             (new.iter().flat_map(|n| &n.links)).any(|l| l.link_type == ty && self.same(l))
         };
         (old.links.iter())
-            .find(|l| self.same(l) && !kept(&l.link_type))
+            .find(|l| {
+                self.same(l)
+                    && !kept(&l.link_type)
+                    && !model.links.iter().any(|d| d.name == l.link_type)
+            })
             .map(|l| l.link_type.clone())
     }
 }
@@ -323,8 +337,13 @@ impl History {
             let mark = l.reviewed.clone().unwrap_or_default();
             (it.id.clone(), l.link_type.clone(), target, mark)
         };
+        // An item whose id another one has now is not looked up: the files decide that.
         let mut out: Vec<Option<ReviewedIn>> = (these.iter())
-            .map(|&n| kept.recorded(root, &as_of, &review(n)))
+            .map(|&n| {
+                has_own_id(&m, marks[n].item, w.item(marks[n].item))
+                    .then(|| kept.recorded(root, &as_of, &review(n)))
+                    .flatten()
+            })
             .collect();
         let left: Vec<usize> = (0..these.len()).filter(|&i| out[i].is_none()).collect();
         let ask: Vec<usize> = left.iter().map(|&i| these[i]).collect();
@@ -376,10 +395,7 @@ impl History {
                 types: vec![item.links[mark.link].link_type.clone()],
             });
             let i = walk.asked.len() - 1;
-            if item.raw_id.is_none()
-                || item.id.is_empty()
-                || (m.graph.shared_id(&m.project.items, mark.item.item)).is_some()
-            {
+            if !has_own_id(&m, mark.item, item) {
                 walk.answers[i] = Some(ReviewedIn::unknown("its item has no id of its own"));
             }
         }
@@ -400,15 +416,50 @@ impl History {
             Some(_) => "it is not found in the version read",
             None => NOT_YET,
         };
-        walk.begin(&start, elsewhere, missing)?;
-        if !walk.left.is_empty() {
-            walk.begins = (vcs.begins()?.unwrap_or_default().lines())
-                .map(|l| l.trim().to_string())
-                .collect();
-            walk.back(&start)?;
-        }
-        Ok(walk.finish("it is not found in the history"))
+        let mut read = || -> Result<()> {
+            walk.begin(&start, elsewhere, missing)?;
+            if !walk.left.is_empty() {
+                walk.begins = (vcs.begins()?.unwrap_or_default().lines())
+                    .map(|l| l.trim().to_string())
+                    .collect();
+                walk.back(&start)?;
+            }
+            Ok(())
+        };
+        // A history that cannot be read whole, as in a partial clone away from its server,
+        // fails no list and no report: what it does not tell is said.
+        let otherwise = match read() {
+            Ok(()) => "it is not found in the history".to_string(),
+            Err(e) => format!("the history cannot be read: {}", e.message),
+        };
+        Ok(walk.finish(&otherwise))
     }
+}
+
+/// Whether `item`, `r` of the project `m`, has an id that no other item has.
+fn has_own_id(m: &Member, r: ItemRef, item: &Item) -> bool {
+    item.raw_id.is_some()
+        && !item.id.is_empty()
+        && (m.graph.shared_id(&m.project.items, r.item)).is_none()
+}
+
+/// Whether `text` has a tag with the id `id`: the tag of the item, not a link to it.
+fn has_id(text: &str, id: &str) -> bool {
+    text.match_indices(id).any(|(at, _)| {
+        let before = text[..at].trim_end_matches(['"', '\'', ' ', '=']);
+        before.len() < at && before.ends_with("id") && !before.ends_with("-id")
+    })
+}
+
+/// Whether `v` holds the fingerprint `mark` in the lines of `it` more often than its links do:
+/// in a tag that could not be read.
+fn holds_unread(v: &Scanned, it: &Item, mark: &str) -> bool {
+    let lines = v.text.lines().skip(it.line.saturating_sub(1));
+    let there: usize = (lines.take(it.end_line + 1 - it.line.min(it.end_line)))
+        .map(|l| l.matches(mark).count())
+        .sum();
+    let read = |l: &&Link| l.reviewed.as_deref().is_some_and(|r| r.contains(mark));
+    there > it.links.iter().filter(read).count()
 }
 
 impl<'a> Walk<'a> {
@@ -437,17 +488,15 @@ impl<'a> Walk<'a> {
         for (file, these) in by_file {
             crate::stop::here();
             let text = self.vcs.read_at_with_handle(start, file)?.map(|(_, t)| t);
-            if text.as_deref().is_some_and(review::stands_for_a_file) {
-                for n in these {
-                    self.answers[n] = Some(ReviewedIn::unknown(STANDS_FOR));
-                }
-                continue;
-            }
+            let stands_for = text.as_deref().is_some_and(review::stands_for_a_file);
             let v = text.map(|t| super::scan_version(self.model, file, t));
             let items = v.as_ref().map(by_id).unwrap_or_default();
             for n in these {
                 match items.get(self.asked[n].item.id.as_str()) {
                     Some(its) => self.stands(n, file, its, missing),
+                    None if stands_for => {
+                        self.answers[n] = Some(ReviewedIn::unknown(STANDS_FOR));
+                    }
                     None => moved.push(n),
                 }
             }
@@ -484,7 +533,10 @@ impl<'a> Walk<'a> {
         let a = &mut self.asked[n];
         if !its.iter().any(|it| a.is_in(it)) {
             // Its link's type renamed since the commit.
-            let Some(ty) = its.iter().find_map(|it| a.renamed_from(it, &[a.item])) else {
+            let Some(ty) = its
+                .iter()
+                .find_map(|it| a.renamed_from(self.model, it, &[a.item]))
+            else {
                 self.answers[n] = Some(ReviewedIn::unknown(missing));
                 return;
             };
@@ -617,7 +669,9 @@ impl<'a> Walk<'a> {
         let Some(ft) = self.model.file_type_for(&self.model.root.join(path)) else {
             return Ok(Rc::default());
         };
-        let text = self.vcs.read_content(handle)?.unwrap_or_default();
+        let Some(text) = self.vcs.read_content(handle)? else {
+            return Err(gone(path));
+        };
         Ok(Rc::new(slices_of(ft, &text, None)))
     }
 
@@ -661,7 +715,16 @@ impl<'a> Walk<'a> {
 
     fn version(&mut self, handle: Option<&str>, path: &str) -> Result<Option<Rc<Scanned>>> {
         match handle {
-            Some(h) => self.reads.parsed(self.model, self.vcs, h, path),
+            Some(h) => match self.reads.parsed(self.model, self.vcs, h, path)? {
+                None if self
+                    .model
+                    .file_type_for(&self.model.root.join(path))
+                    .is_some() =>
+                {
+                    Err(gone(path))
+                }
+                v => Ok(v),
+            },
             None => Ok(None),
         }
     }
@@ -681,6 +744,7 @@ impl<'a> Walk<'a> {
         let mut written: Option<Counts> = None;
         let mut had_item: HashSet<usize> = HashSet::new();
         let mut unread: HashMap<usize, String> = HashMap::new();
+        let mut broken: HashMap<usize, String> = HashMap::new();
         for ((_, files), new) in sides.iter().zip(lacks.iter_mut()) {
             let mut counts = Counts::new();
             let mut now = Vec::new();
@@ -689,17 +753,6 @@ impl<'a> Walk<'a> {
                 crate::stop::here();
                 let (old, after) = (item::handle(f, false), item::handle(f, true));
                 if !in_project(self.model, &f.path) {
-                    // Read by the model of then, or by another project's.
-                    if let Some(h) = old {
-                        let text = self.vcs.read_content(h)?.unwrap_or_default();
-                        for &n in new.iter() {
-                            if text.contains(&self.asked[n].item.id) {
-                                unread.entry(n).or_insert_with(|| {
-                                    format!("it came from {}, which tyr does not read here", f.path)
-                                });
-                            }
-                        }
-                    }
                     continue;
                 }
                 now.extend(self.version(after, &f.path)?);
@@ -723,6 +776,9 @@ impl<'a> Walk<'a> {
                     let a = &mut self.asked[n];
                     let id = a.item.id.as_str();
                     let Some(its) = items.get(id) else {
+                        if has_id(&v.text, id) {
+                            unread.entry(n).or_insert_with(|| cannot_read(path));
+                        }
                         return true;
                     };
                     had_item.insert(n);
@@ -731,9 +787,15 @@ impl<'a> Walk<'a> {
                         let now: Vec<&Item> = (after.iter())
                             .flat_map(|v| v.get(id).into_iter().flatten().copied())
                             .collect();
-                        let from = its.iter().find_map(|it| a.renamed_from(it, &now));
+                        let from = its
+                            .iter()
+                            .find_map(|it| a.renamed_from(self.model, it, &now));
                         had = from.is_some();
                         a.types.extend(from);
+                    }
+                    let mark = a.link.reviewed.as_deref().unwrap_or_default();
+                    if !had && its.iter().any(|it| holds_unread(v, it, mark)) {
+                        broken.insert(n, cannot_read(path));
                     }
                     if had {
                         self.paths.insert(path.clone());
@@ -757,10 +819,41 @@ impl<'a> Walk<'a> {
         if new.is_empty() {
             return Ok(());
         }
-        let written: i64 = (written.unwrap_or_default().values())
-            .filter(|n| **n > 0)
-            .sum();
-        let together = usize::try_from(written).unwrap_or(0).max(new.len());
+        // Where no version had the item it may stand in one that is not read here.
+        for (_, files) in sides {
+            let lone = |n: &&usize| !had_item.contains(*n) && !unread.contains_key(*n);
+            let lone: Vec<usize> = new.iter().filter(lone).copied().collect();
+            if lone.is_empty() {
+                break;
+            }
+            for f in *files {
+                let Some(h) = item::handle(f, false).filter(|_| !in_project(self.model, &f.path))
+                else {
+                    continue;
+                };
+                crate::stop::here();
+                let text = self.vcs.read_content(h)?.unwrap_or_default();
+                for &n in &lone {
+                    if has_id(&text, &self.asked[n].item.id) {
+                        unread.entry(n).or_insert_with(|| {
+                            format!("it came from {}, which tyr does not read here", f.path)
+                        });
+                    }
+                }
+            }
+        }
+        let written = written.unwrap_or_default();
+        // A fingerprint of an earlier tyr written anew is no review, and which of them are is not
+        // told without the targets as they were: then no number is given.
+        let of = |new: bool| -> HashSet<(&str, &str)> {
+            (written.iter())
+                .filter(|((_, _, r), n)| review::is_old_form(r) != new && (**n > 0) == new)
+                .map(|((id, target, _), _)| (id.as_str(), target.as_str()))
+                .collect()
+        };
+        let anew = !of(true).is_disjoint(&of(false));
+        let sum: i64 = written.values().filter(|n| **n > 0).sum();
+        let together = (!anew).then(|| usize::try_from(sum).unwrap_or(0).max(new.len()));
         for n in new {
             let answer = if self.begins.contains(&c.commit.id) {
                 ReviewedIn::unknown(format!(
@@ -768,6 +861,8 @@ impl<'a> Walk<'a> {
                     c.commit.id.get(..8).unwrap_or(&c.commit.id),
                     day(&c.commit.date)
                 ))
+            } else if let Some(why) = broken.remove(&n) {
+                ReviewedIn::unknown(why)
             } else if let Some(why) = unread.remove(&n).filter(|_| !had_item.contains(&n)) {
                 ReviewedIn::unknown(why)
             } else {
@@ -787,13 +882,22 @@ impl<'a> Walk<'a> {
     }
 }
 
-fn named(c: &Commit, together: usize, with_item: bool) -> ReviewedIn {
+/// A version that git lists and does not have, as in a partial clone.
+fn gone(path: &str) -> crate::Error {
+    crate::err!(NotFound, "git does not have an earlier version of {path}")
+}
+
+fn cannot_read(path: &str) -> String {
+    format!("the version before it, in {path}, has a tag that cannot be read")
+}
+
+fn named(c: &Commit, together: Option<usize>, with_item: bool) -> ReviewedIn {
     ReviewedIn {
         commit: Some(c.id.clone()),
         date: Some(c.date.clone()),
         committed: (day(&c.date) != day(&c.committed)).then(|| c.committed.clone()),
         author: Some(c.author.clone()),
-        together: Some(together),
+        together,
         with_item,
         project: None,
         not_known: None,
@@ -1173,6 +1277,76 @@ links:
             "it came from t.txt, which tyr does not read here"
         );
 
+        // Its tag, or that of its link, was broken for a while.
+        for (of, to) in [
+            ("type=\"test\"", "type=\"test"),
+            ("type=\"verifies\"", "type=\"verifies"),
+        ] {
+            let broken = tests(1, 1, f).replace(of, to);
+            let d = project(
+                MODEL,
+                &[
+                    ("made", &[], 1, vec![("t.md", tests(1, 1, f))]),
+                    ("broken", &[0], 2, vec![("t.md", broken)]),
+                    ("mended", &[1], 3, vec![("t.md", tests(1, 1, f))]),
+                ],
+            );
+            let why = "the version before it, in t.md, has a tag that cannot be read";
+            assert_eq!(not(d.path()), why);
+        }
+
+        // The project's folder was renamed in its repository; the text of a file that names the
+        // item without holding it says nothing.
+        let d = tempfile::tempdir().unwrap();
+        git(d.path(), &["init", "-q", "-b", "main"]);
+        let put = |to: &str| {
+            let to = d.path().join(to);
+            std::fs::create_dir_all(&to).unwrap();
+            std::fs::write(to.join("tyr-model.yaml"), MODEL).unwrap();
+            std::fs::write(to.join("r.md"), req(1)).unwrap();
+            std::fs::write(to.join("t.md"), tests(1, 1, f)).unwrap();
+        };
+        let name = |s: &str| {
+            git(d.path(), &["add", "-A"]);
+            git(d.path(), &["commit", "-qm", s]);
+        };
+        put("a/p");
+        name("made");
+        std::fs::rename(d.path().join("a/p"), d.path().join("a/q")).unwrap();
+        name("folder");
+        assert_eq!(
+            not(&d.path().join("a/q")),
+            "it came from ../../a/p/t.md, which tyr does not read here"
+        );
+        std::fs::remove_dir_all(d.path().join("a/q")).unwrap();
+        std::fs::write(d.path().join("plan.txt"), format!("Do {}.\n", id(0x101))).unwrap();
+        name("gone");
+        put("a/r");
+        std::fs::write(d.path().join("plan.txt"), "Done.\n").unwrap();
+        name("back");
+        let r = list(&d.path().join("a/r")).remove(0).1;
+        assert!(r.with_item && r.commit.is_some(), "{r:?}");
+
+        // A version that git lists and does not have, as in a partial clone.
+        let d = project(
+            MODEL,
+            &[
+                ("made", &[], 1, vec![("t.md", tests(1, 1, ""))]),
+                ("first", &[0], 2, vec![("t.md", tests(1, 1, f))]),
+                ("text", &[1], 3, vec![("t.md", tests(1, 1, f) + "More.\n")]),
+            ],
+        );
+        git(d.path(), &["config", "uploadpack.allowFilter", "true"]);
+        let part = top.path().join("part");
+        let (from, to) = (file_url(d.path()), part.to_str().unwrap());
+        git(
+            top.path(),
+            &["clone", "-q", "--filter=blob:none", &from, to],
+        );
+        drop(d);
+        let why = not(&part);
+        assert!(why.starts_with("the history cannot be read: "), "{why}");
+
         let bare = MODEL.replace("vcs: git\n", "");
         let d = project(&bare, &[("made", &[], 1, vec![("t.md", tests(1, 1, f))])]);
         assert_eq!(not(d.path()), "no version control");
@@ -1194,9 +1368,10 @@ links:
             "links:\n",
             "links:\n  - {name: tests, from: test, to: [req], review: true}\n",
         );
+        let now = MODEL.replace("name: verifies", "name: tests");
         let renamed = |m: &str| tests(1, 1, m).replace("\"verifies\"", "\"tests\"");
         let d = project(
-            &model,
+            &now,
             &[
                 ("made", &[], 1, vec![("t.md", tests(1, 1, ""))]),
                 ("first", &[0], 2, vec![("t.md", tests(1, 1, f))]),
@@ -1228,6 +1403,30 @@ links:
             found(d.path()),
             ["Test 1. made, with the item", "Test 1. second"]
         );
+        // One link removed and the other reviewed since: that is not the first one's review.
+        let gone = |t: &str| {
+            let at = t.find("<tyr-link type=\"verifies\"").unwrap();
+            let end = at + t[at..].find("/>").unwrap() + 2;
+            format!("{}{}", &t[..at], &t[end..])
+        };
+        let last = gone(&both(&format!(" reviewed=\"{f}\"")));
+        let d = project(
+            &model,
+            &[
+                ("made", &[], 1, vec![("t.md", both(""))]),
+                ("other", &[0], 2, vec![("t.md", gone(&both("")))]),
+                ("judged", &[1], 3, vec![("t.md", last.clone())]),
+            ],
+        );
+        assert_eq!(found(d.path()), ["Test 1. judged"]);
+        let d = project(
+            &model,
+            &[
+                ("made", &[], 1, vec![("t.md", both(""))]),
+                ("judged", &[0], 3, vec![("t.md", last)]),
+            ],
+        );
+        assert_eq!(found(d.path()), ["Test 1. judged"]);
         let m = Model::from_str(MODEL, Path::new("p"), Path::new("p/tyr-model.yaml")).unwrap();
         let v = super::super::scan_version(&m, "r.md", req(1));
         let old = review::older_fingerprint(&m, &v.items[0]);
@@ -1241,6 +1440,19 @@ links:
             ],
         );
         assert_eq!(found(d.path()), ["Test 1. first"]);
+        // Another one reviewed in the commit that wrote it anew: how many, is not told.
+        let two = |a: &str, b: &str| vec![("t.md", tests(1, 1, a) + &tests(2, 1, b))];
+        let d = project(
+            MODEL,
+            &[
+                ("first", &[], 1, two(&old, "")),
+                ("second", &[0], 2, two(f, f)),
+            ],
+        );
+        assert_eq!(
+            found(d.path()),
+            ["Test 1. first, with the item", "Test 2. second"]
+        );
     }
 
     /// <tyr-item id="3421f58a-2105-4bb9-aa56-a6d78a3e1431" type="unittest">
@@ -1307,6 +1519,15 @@ links:
             assert_eq!(a.reviewed_in, b.reviewed_in);
             assert!(a.reviewed_in.as_ref().unwrap().commit.is_some());
         }
+        // A copy of an item takes its id from it, also where the answer was kept.
+        std::fs::write(d.path().join("copy.md"), tests(0, 1, f)).unwrap();
+        ws.refresh().unwrap();
+        let copied = run(&mut ws, &args).unwrap().current;
+        let of = (copied.iter()).find(|l| l.item.title == "Test 0.").unwrap();
+        assert_eq!(
+            of.reviewed_in.as_ref().unwrap().not_known.as_deref(),
+            Some("its item has no id of its own")
+        );
     }
 
     /// <tyr-item id="29388853-9d4a-479b-b0ef-5c9596d4ce38" type="unittest">

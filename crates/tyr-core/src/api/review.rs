@@ -516,12 +516,14 @@ pub const UNCHANGED: &str = "As it is now, unchanged since the review";
 pub const NOT_COUNTED: &str = "not part of the review";
 
 /// What Review asks of the link chosen, a `suspect` one or one never reviewed; `narrow`:
-/// in few words.
-pub fn holds(suspect: bool, narrow: bool) -> &'static str {
-    match (suspect, narrow) {
-        (true, false) => "Does it still hold?",
-        (true, true) => "Still holds?",
-        (false, _) => "Does it hold?",
+/// in few words. With something to do before that (`first`, [`ReviewLink::first`]), what.
+pub fn holds(first: bool, suspect: bool, narrow: bool) -> &'static str {
+    match (first, suspect, narrow) {
+        (true, _, false) => "First get the version of its project that the model names",
+        (true, _, true) => "Another version: see check",
+        (_, true, false) => "Does it still hold?",
+        (_, true, true) => "Still holds?",
+        (_, false, _) => "Does it hold?",
     }
 }
 

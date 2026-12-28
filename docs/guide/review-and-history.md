@@ -151,11 +151,11 @@ removed and recorded again. Read it for what it is:
 - `committed 2026-12-22` follows when the commit was rebased or amended on a later day.
 
 Where tyr doesn't know, it names no commit and says why, such as `when is not known: it is not in
-the last commit yet`. In a shallow clone it gives the commit where the history begins as the latest
+the last commit yet`. It doesn't look past a rename of the project's own folder in its repository. In a shallow clone it gives the commit where the history begins as the latest
 the review can be of.
 
 `tyr review --list --all` lists them all, reading the history once however many there are; ITEM,
-`--to`, `--link` and `--query` narrow it. In JSON they are in `current`, each with `reviewed_in`.
+`--to`, `--link` and `--query` narrow it. `SW-7 --list --all` lists the links written in SW-7, `--to SW-7` those to it. In JSON they are in `current`, each with `reviewed_in`.
 Review in both UIs shows it beside the other links to the target, and a
 [report with a run](#evidence-reports) beside each test.
 
