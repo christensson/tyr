@@ -70,7 +70,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   groups and choices of a browser, in the core's words (`ops/groups`, `ops/narrow`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end;
   `events/results.rs` a run as a UI shows it, its words above the rows, what stands out, and when to judge it again; `Shown` is how it goes to the browser; `results/by_item.rs` what it says of one item, `results/naming.rs` the line that names files; ADR 0060),
-  `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
+  `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`
+  (`describe/events.rs` the words about events, from the model or its JSON, for both UIs),
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
   (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `trace.rs` the trace schema
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR

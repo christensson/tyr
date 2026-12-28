@@ -84,7 +84,7 @@ fn strictest(a: Option<Severity>, b: Option<Severity>) -> Option<Severity> {
 
 /// Whether a rule's side (`from` or `to`) names type `t`; an empty side names every type
 /// of this project (as [`LinkRule::allows_to`]), none of another.
-fn names(side: &[String], t: &str) -> bool {
+pub(super) fn names(side: &[String], t: &str) -> bool {
     (side.is_empty() && split_qualified(t).is_none())
         || side.iter().any(|s| {
             s == t

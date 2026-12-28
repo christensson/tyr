@@ -512,6 +512,11 @@ pre-release and builds from source.
 
 ### Added
 
+- The Model in both UIs shows the model's event types and event sources, in the words of `tyr
+  model`: what is judged, which values pass and fail, where a result counts and what is out of
+  scope. In the web UI the diagram has a rounded box for each event type, with dotted lines to the
+  types it judges, and the matrix a table under it; in the terminal UI a type in the trace says
+  `judged by Test results`. They show the rules, no results. A project without events sees nothing new.
 - `tyr log`, `diff`, `impact` and the reports on a change list a document whose own fields changed,
   with the old and new values and which derived fields of its items change; both UIs' Log and
   Impact show it and open the document. `tyr diff --exit-code` exits 1 for such a change too. In

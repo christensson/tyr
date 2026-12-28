@@ -441,6 +441,13 @@ pointer, a tap or with its box focused, the rest fainter; at first in a window o
 more) or a **Matrix** (a table, the diagram's text alternative), the choice kept in the
 browser.
 
+Where the model has [event types](events.md), such as test results, the diagram shows each as
+a rounded box at the bottom, with dotted lines to the types it judges and, under its name, the
+links its results follow (`through verifies`), or `annotates` where it judges nothing. Point at
+the box to light the whole way, from the tests to the requirements their results count for; a
+click leads to its card. Under the Matrix a table says the same. Both show the rule, never a
+result: those are in Check, under **Results**, and beside each item.
+
 Under **Coverage and review** each coverage rule reads as a sentence, such as "Every sw_req
 and every sys_req needs a verifies link from test", with how many items meet it ("none
 written yet" when there are none) and **N not linked**, which opens Search with a query
@@ -457,7 +464,10 @@ A card per item type follows: its items (**N items** opens Search with them), wh
 written, the key pattern, the links it makes and receives, its template and wording rules,
 and its fields with their values and marks as the terminal UI words them (`required`,
 `unique`, `shown`, `several`, `not in review fingerprints`, `derived` with its template).
-Then the link types with their direction, coverage, review and number of links, the external
+Then the link types with their direction, coverage, review and number of links, the event types
+(what they judge, which values pass and fail, where a result counts, and what is out of scope of
+a run and why), the event sources (their fields, the one with the commit, and the runs a result
+is expected in), the external
 projects with their items and the links from here, the documents' fields, autolinks and
 layouts.
 

@@ -394,8 +394,13 @@ and the types no rule traces; each coverage rule as its sentence with how many i
 the link, a gauge, `none written yet` or `not checked`, and how many are not linked, with
 what its exceptions excuse and why; each item type with its number of items, where it is
 written, its links and its fields in columns (marks such as `several` after the values,
-under them when the row does not fit); then the link types, external projects, documents,
-layouts and autolinks.
+under them when the row does not fit); then the link types, [event types and
+sources](events.md), external projects, documents, layouts and autolinks.
+
+A type that events are about says so in the trace, such as `judged by Test results`: the
+rule, no result. Each event type stands with its targets, sources and outcome, the types its
+results count for, its fields, and what is out of scope of a run with the reasons; each event
+source with its fields and the runs a result is expected in.
 
 What the model takes [from another project](several-projects.md) says so, with the fields
 added here and what was left out of a taken link type.

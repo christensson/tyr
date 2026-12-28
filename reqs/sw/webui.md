@@ -201,6 +201,22 @@ The Model perspective's Summary shall draw the trace schema (SW-WEB-43) as a dia
 ```
 
 ```xml tyr
+<tyr-item id="357ce465-e96d-44fd-a180-384d08801101" type="sw-req" status="implemented">
+```
+
+### The model's events in the Model perspective
+
+The model's event types and sources (SW-EVT-2) shall stand in the Model perspective, in the words of `tyr model`. The Summary shall have a section for each, after the link types and in the contents row: each event type with its label, the types it targets, the sources it comes from, its outcome, the types its results count for and by which links, what is out of scope of a run with the reasons, and its fields; each event source with its default event, the field that holds the commit, the runs a result is expected in, and its fields. The diagram (SW-WEB-44) shall have a rounded box per event type in a row of its own at the bottom, with the links its results follow under its label (`through verifies`), or what its events do where they follow none, and no number, joined by thin dotted lines without a label to each type it is about, another project's in its dashed box; the box shall lead to its section, and its tooltip and its name for a screen reader shall say what it judges and what it counts for. Pointing at the box or focusing it shall also light the links its results follow and the types those lead to. A line of an event type shall cross no box and no label. An event type without an outcome shall say that it annotates, not that it judges. Under the matrix a table shall say the same: what each event type judges, what it counts for and which sources it comes from. All of it is the rule and no result: it shall show no counts of results and no colour of a verdict, and the legend shall say so. A model without event types and sources shall show nothing of it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-70</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5" type="sw-req" status="implemented">
 ```
 

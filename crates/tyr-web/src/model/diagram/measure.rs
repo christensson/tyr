@@ -29,12 +29,12 @@ pub fn schema(types: &[&str], links: &[(&str, &str, &str)]) -> Schema {
     Schema::new(&types, &rules)
 }
 
-/// The trace schema of a project in this repository (`.` for tyr's own).
-pub fn project(dir: &str) -> Schema {
+/// The model of a project in this repository (`.` for tyr's own).
+pub fn model(dir: &str) -> Model {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(dir);
-    Model::load(&root.join("tyr-model.yaml")).unwrap().trace()
+    Model::load(&root.join("tyr-model.yaml")).unwrap()
 }
 
 /// Seven types of this project, one of another, a cycle of two and one of three through
@@ -187,7 +187,7 @@ fn meet(a: Rect, b: Rect) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
-/// Measures the diagram `svg`: its boxes are the rectangles with `rx="6"`, its labels those
+/// Measures the diagram `svg`: its boxes are the rectangles with `rx="6"` and `rx="22"`, its labels those
 /// with `rx="3"`, its lines the paths of class `e` (self loops left out).
 pub fn measure(svg: &str) -> Measured {
     let tags: Vec<&str> = svg.split('<').collect();
@@ -197,7 +197,7 @@ pub fn measure(svg: &str) -> Measured {
             .map(|t| (num(t, "x"), num(t, "y"), num(t, "width"), num(t, "height")))
             .collect()
     };
-    let boxes = rects("6");
+    let boxes = [rects("6"), rects("22")].concat();
     let labels = rects("3");
     let lines: Vec<Vec<Pt>> = (tags.iter())
         .filter(|t| t.starts_with("path class=\"e "))

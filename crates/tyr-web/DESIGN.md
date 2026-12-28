@@ -582,7 +582,17 @@ rectangle, an `--ok` dot before it when reviewed) sits on the odd rank nearest i
 lines into one box with the same label and look join under it, where their label is, and
 go on as one trunk with one arrow (`data-j`). Arrows are in user units, so a wider line
 keeps them. A legend (`.mt-legend`) and a note with a
-link to the Matrix follow. The svg is a `role="group"` named by its `<title>` and described
+link to the Matrix follow. **The model's event types** (`describe::events`, the core's words) stand
+in a last row of their own, joined to every type they are about: `.n.ev`, corners of 22 px, the
+label in the sans, under it the links its results follow ("through verifies"), "annotates" without
+an outcome, no number; lines `.e.judge`, 1.25 px dotted in `--muted`, with neither arrow nor label
+(the tooltip says "unittest: judged by Test results"), laid out as the others, so that none passes a
+box or a label; the untraced types then have a rank too. A type only an event type names gets its
+box in that row. The box leads to its card, its tooltip and name say the rule; under the pointer or
+focused it also lights the lines its results follow (`data-way`, the `data-l` of each) and
+their boxes. No colour of a verdict, no count, and the legend says "the rule, not a result": the
+drawing must never read as "tested". Under the Matrix `.mt-judged` says the same (Event type |
+Judges | Counts for | From runs). The svg is a `role="group"` named by its `<title>` and described
 by a `<desc>` listing every edge in words; this project's boxes are `<a href="#type-NAME">`
 (Tab, a focus ring on the box, the Summary's delegated click), another project's are not
 links; each box's name adds its lines ("sw_req, 12 items: refines sys_req; verifies from
@@ -615,7 +625,9 @@ the marks as pills in tyr-core's order and the terminal UI's words (`describe::F
 "multiple: true") plain, `not in review fingerprints` outlined, then `derived` (outlined on
 `--panel-2`) and `autolinks: …` outlined. In a pane under 760 px a field's name, values and
 marks stack and the column heads hide. Then tables: link types (direction `↑ up` / `↓
-down`, a repeated name "″ same", coverage pills, `reviewed`, the number of links), external
+down`, a repeated name "″ same", coverage pills, `reviewed`, the number of links), then the event
+types and sources as cards (`#event-type-NAME`, `#event-source-NAME`; facts Targets, From, Outcome,
+Counts for, Out of scope; Default event, Commit in, Expected), then tables again: external
 projects (path, items, links from here, `read-only`, `unavailable` in `--warn`), the
 documents' fields (a card's field table), autolinks and layouts. The cards and these tables
 are HTML text set at once (`model/cards.rs`, every name escaped), not a view per element,

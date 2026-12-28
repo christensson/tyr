@@ -295,6 +295,12 @@ pub fn contents(m: &Value) -> Vec<(String, String, bool)> {
     );
     out.push(("links".into(), "Link types".into(), false));
     let some = |k: &str| m[k].as_array().is_some_and(|a| !a.is_empty());
+    if some("events") {
+        out.push(("events".into(), "Event types".into(), false));
+    }
+    if some("event_sources") {
+        out.push(("event-sources".into(), "Event sources".into(), false));
+    }
     if some("externals") {
         out.push(("externals".into(), "External projects".into(), false));
     }

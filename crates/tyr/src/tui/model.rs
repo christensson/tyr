@@ -1,7 +1,7 @@
 //! The Model perspective (8): the model as a reading view, in the words of `tyr model` and
 //! `tyr coverage` (ADR 0003). The trace of the item types, the most upstream first, each
 //! with the links into it; the coverage rules as sentences with their counts; each item
-//! type with its fields; then the link types, external projects, documents, layouts and
+//! type with its fields; then the link types, event types and sources, external projects, documents, layouts and
 //! autolinks. `v` shows tyr-model.yaml as written. Nothing is written here: the model is
 //! changed with `tyr model --replace` or in the web UI.
 
@@ -18,6 +18,7 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::diagnostic::Severity;
+use tyr_core::model::describe::events::{EventWords, OUT_OF_SCOPE, SourceWords, judged_by};
 use tyr_core::model::describe::{FieldMark, field_marks, wording};
 use tyr_core::model::done::done_marks;
 use tyr_core::model::shared::Kind;
@@ -257,6 +258,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
     let p = ws.project();
     let m = &p.model;
     let schema = m.trace();
+    let events = EventWords::of(m);
     let mut d = Data {
         sections: Vec::new(),
         entries: Vec::new(),
@@ -354,7 +356,8 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                 }
             }
         }
-        let n = into.len();
+        let judged = judged_by(&events, t);
+        let n = into.len() + judged.iter().len();
         for (k, (name, marks, from)) in into.into_iter().enumerate() {
             let mut spans = vec![
                 Span::styled(if k + 1 == n { "  └ " } else { "  ├ " }, dim()),
@@ -370,6 +373,11 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             if !marks.is_empty() {
                 spans.push(Span::styled(format!("   {marks}"), dim()));
             }
+            push(&mut d, s, Block::Text { spans, hang: 6 });
+        }
+        // The rule, no result: Check's Results has those.
+        if let Some(by) = judged {
+            let spans = vec![Span::styled("  └ ", dim()), text(by)];
             push(&mut d, s, Block::Text { spans, hang: 6 });
         }
     }
@@ -640,6 +648,54 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         })
         .collect();
     push(&mut d, s, Block::Grid(2, rows));
+
+    // What the model says of events, as `tyr model` does.
+    let named = |name: &str, head: String| {
+        let rest = head.strip_prefix(name).unwrap_or_default().to_string();
+        let bold = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
+        hang(vec![
+            text("  "),
+            Span::styled(name.to_string(), bold),
+            Span::styled(rest, dim()),
+        ])
+    };
+    let detail = |line: String, by: usize| Block::Text {
+        spans: vec![Span::styled(format!("{}{line}", " ".repeat(by)), dim())],
+        hang: by + 2,
+    };
+    if !events.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "Event types", 0);
+        push(&mut d, s, Block::Heading("Event types".into()));
+        for (e, def) in events.iter().zip(&m.events) {
+            push(&mut d, s, named(&e.name, e.head()));
+            if let Some(o) = e.outcome_words() {
+                push(&mut d, s, detail(format!("outcome {o}"), 4));
+            }
+            if let Some(c) = e.counts() {
+                push(&mut d, s, detail(c, 4));
+            }
+            push(&mut d, s, Block::Grid(4, field_rows(&def.fields, m, false)));
+            if !e.out_of_scope.is_empty() {
+                push(&mut d, s, detail(format!("{OUT_OF_SCOPE}:"), 4));
+            }
+            for l in e.scope_lines() {
+                push(&mut d, s, detail(l, 6));
+            }
+        }
+    }
+    if !m.event_sources.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "Event sources", 0);
+        push(&mut d, s, Block::Heading("Event sources".into()));
+        for (e, def) in SourceWords::of(m).iter().zip(&m.event_sources) {
+            push(&mut d, s, named(&e.name, e.head()));
+            if let Some(x) = e.expected() {
+                push(&mut d, s, detail(x, 4));
+            }
+            push(&mut d, s, Block::Grid(4, field_rows(&def.fields, m, false)));
+        }
+    }
 
     if !m.externals.is_empty() {
         push(&mut d, s, Block::Blank);

@@ -7,6 +7,10 @@ use super::done::{done_marks, not_counted};
 use super::shared::Kind;
 use super::*;
 
+pub mod events;
+
+use events::{EventWords, SourceWords};
+
 impl Model {
     /// Human-readable summary of the model.
     pub fn describe(&self) -> String {
@@ -207,73 +211,27 @@ impl Model {
         }
         if !m.event_sources.is_empty() {
             s.push_str("event sources:\n");
-            for e in &m.event_sources {
-                s.push_str(&format!("  {}", e.name));
-                if let Some(d) = &e.default_event {
-                    s.push_str(&format!("  default event {d}"));
-                }
-                if let Some(c) = &e.commit {
-                    s.push_str(&format!("  commit in {c}"));
-                }
-                if let Some(t) = m.taken_words(Kind::EventSource, &e.name) {
-                    s.push_str(&format!("  {t}"));
-                }
-                s.push('\n');
+            for (e, words) in m.event_sources.iter().zip(SourceWords::of(m)) {
+                s.push_str(&format!("  {}\n", words.head()));
                 describe_fields(&mut s, &e.fields, m, false);
-                if !e.expect_each.is_empty() {
-                    s.push_str(&format!(
-                        "    a result is expected in each {} ({} runs), but for what an out_of_scope rule excuses\n",
-                        e.expect_each.join(", "),
-                        e.expected_runs().len()
-                    ));
+                if let Some(x) = words.expected() {
+                    s.push_str(&format!("    {x}\n"));
                 }
             }
         }
         if !m.events.is_empty() {
             s.push_str("events:\n");
-            for e in &m.events {
-                s.push_str(&format!(
-                    "  {} ({}): targets {}",
-                    e.name,
-                    e.label,
-                    e.targets.join(", ")
-                ));
-                if !e.sources.is_empty() {
-                    s.push_str(&format!("  from {}", e.sources.join(", ")));
-                }
-                if let Some(t) = m.taken_words(Kind::Event, &e.name) {
-                    s.push_str(&format!("  {t}"));
-                }
-                s.push('\n');
+            for (e, words) in m.events.iter().zip(EventWords::of(m)) {
+                s.push_str(&format!("  {}\n", words.head()));
                 describe_fields(&mut s, &e.fields, m, false);
-                if let Some(o) = &e.outcome {
-                    s.push_str(&format!(
-                        "    outcome by {}: pass {}; fail {}",
-                        o.field,
-                        o.pass.join(", "),
-                        if o.fail.is_empty() {
-                            "none".to_string()
-                        } else {
-                            o.fail.join(", ")
-                        }
-                    ));
-                    if !o.through.is_empty() {
-                        s.push_str(&format!("; through {}", o.through.join(", ")));
-                    }
-                    s.push('\n');
+                if let Some(o) = words.outcome_words() {
+                    s.push_str(&format!("    outcome {o}\n"));
                 }
                 if !e.out_of_scope.is_empty() {
-                    s.push_str(
-                        "    out of scope in a run when a rule holds for every source; a rule matching tests also excuses the items only they verify:\n",
-                    );
+                    s.push_str(&format!("    {}:\n", events::OUT_OF_SCOPE));
                 }
-                for (k, r) in e.out_of_scope.iter().enumerate() {
-                    s.push_str(&format!(
-                        "      ({}) {}: {}\n",
-                        crate::api::events::letter(k),
-                        crate::api::events::rule_words(&r.items, r.sources.as_deref()),
-                        r.reason
-                    ));
+                for l in words.scope_lines() {
+                    s.push_str(&format!("      {l}\n"));
                 }
             }
         }

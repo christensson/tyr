@@ -9838,6 +9838,67 @@ fn model_says_what_is_taken() {
     assert!(s.contains(&format!("takes {want}")), "{s}");
 }
 
+/// <tyr-item id="60dffe62-9895-4226-8e2a-546a2f6593b7" type="unittest">
+/// The Model shows the model's event types and sources in sections of their own, also in the
+/// outline, each in the lines of `tyr model`, with the types a result counts for; the trace
+/// says of a type which events judge it, and of nothing whether it passed; another project's
+/// judged type stands in its event type's line; without events there is none of it.
+/// <tyr-link type="verifies" target="1e87b40a-60f2-4a1a-9483-8471748af07c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_shows_events() {
+    let (_d, mut app) = example();
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 160, 110);
+    for want in [
+        "  └ judged by Test results",
+        "testrun (Test results): targets test  from ci-run",
+        "outcome by status: pass passed; fail failed, error; through verifies",
+        "counts for sw_req",
+        "ci-run  default event testrun  commit in commit",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+    // In the outline, at the screen's left edge.
+    for section in ["│ Event types ", "│ Event sources "] {
+        assert!(s.lines().any(|l| l.starts_with(section)), "{section}\n{s}");
+    }
+    let said = app.ws.project().model.describe();
+    for line in ["testrun (Test results): targets", "outcome by status: pass"] {
+        assert!(said.contains(line), "{line}\n{said}");
+    }
+    let at = |s: &str, w: &str| s.find(w).unwrap_or_else(|| panic!("{w}\n{s}"));
+    assert!(at(&s, "relates    any → any") < at(&s, "testrun (Test results)"));
+
+    // Another project's type, judged with that project's event type.
+    let tmp = tempfile::tempdir().unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["wiper-vehicle", "wiper-platform"] {
+        copy_dir(&examples.join(name), &tmp.path().join(name));
+    }
+    let open = |dir: &Path| {
+        let ws = Workspace::open(dir, tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, None).unwrap();
+        app.handle_key(key(KeyCode::Char('8')));
+        screen(&app, 200, 110)
+    };
+    let s = open(&tmp.path().join("wiper-vehicle"));
+    for want in [
+        "testrun (Test results): targets tyr/wiper-platform:test",
+        "counts through tyr/wiper-platform:verifies",
+        "taken from tyr/wiper-platform",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+
+    let none = tmp.path().join("none");
+    std::fs::create_dir_all(&none).unwrap();
+    std::fs::write(none.join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let s = open(&none);
+    assert!(s.contains("Item types"), "{s}");
+    assert!(!s.contains("vent") && !s.contains("judged"), "{s}");
+}
+
 /// <tyr-item id="97f55374-b3e4-4612-bc6d-8d385751b7fe" type="unittest">
 /// The Model perspective says which project an item type and a link rule are taken from,
 /// marks the field added here and the key whose type is given here, says which values mean

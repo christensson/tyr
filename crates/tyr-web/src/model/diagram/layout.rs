@@ -19,7 +19,7 @@ const GAP_LINE: f32 = 12.0;
 /// A type's box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
-    /// Index into the schema's types.
+    /// Index into the schema's types, then into the event types.
     pub ty: usize,
     pub x: f32,
     pub y: f32,
@@ -31,7 +31,16 @@ pub struct Node {
 /// A point of a line, from its lower end up.
 pub type Pt = (f32, f32);
 
-/// The links between one pair of types, both directions: one line.
+/// An event type's box: its two lines of text and the types (of the schema) it is about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventBox {
+    pub label: String,
+    pub caption: String,
+    pub targets: Vec<usize>,
+}
+
+/// The links between one pair of types, both directions: one line. Or, without `edges`, an
+/// event type (`bottom`) and a type it is about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     /// The types at its upper and lower ends.
@@ -42,7 +51,8 @@ pub struct Line {
     /// Its link names, each once.
     pub label: String,
     pub review: bool,
-    /// `e req`, `e warn` or `e plain`: the strictest coverage rule of its links.
+    /// `e req`, `e warn` or `e plain`: the strictest coverage rule of its links; `e judge`
+    /// for an event type's.
     pub class: &'static str,
     /// An arrow at the upper end (a link to the upper type), at the lower end.
     pub arrow_top: bool,
@@ -53,6 +63,24 @@ pub struct Line {
     pub junction: Option<usize>,
     /// The centre of its label, when it has its own.
     pub label_at: Option<Pt>,
+}
+
+impl Line {
+    fn between(top: usize, bottom: usize) -> Line {
+        Line {
+            top,
+            bottom,
+            edges: Vec::new(),
+            label: String::new(),
+            review: false,
+            class: "e plain",
+            arrow_top: false,
+            arrow_bottom: false,
+            points: Vec::new(),
+            junction: None,
+            label_at: None,
+        }
+    }
 }
 
 /// Where lines into one box with the same label and look join, under that box: the label
@@ -377,19 +405,7 @@ fn lines(s: &Schema, rank: &[Option<usize>]) -> (Vec<Line>, Vec<Loop>) {
         {
             Some(k) => k,
             None => {
-                lines.push(Line {
-                    top,
-                    bottom,
-                    edges: Vec::new(),
-                    label: String::new(),
-                    review: false,
-                    class: "e plain",
-                    arrow_top: false,
-                    arrow_bottom: false,
-                    points: Vec::new(),
-                    junction: None,
-                    label_at: None,
-                });
+                lines.push(Line::between(top, bottom));
                 lines.len() - 1
             }
         };
@@ -418,21 +434,41 @@ fn lines(s: &Schema, rank: &[Option<usize>]) -> (Vec<Line>, Vec<Loop>) {
 }
 
 /// The boxes, lines and junctions of schema `s`; the types no rule traces in a last row.
-/// `count` gives a type's number of items.
-pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
-    let n = s.types.len();
-    let width_of = |t: usize| {
-        let name = &s.types[t];
-        box_width(name, &caption(name, count(name)))
+/// `count` gives a type's number of items. The event types `events` stand in a row below them
+/// all, each with a line without a label up to every type it is about; event type `k` is the
+/// box `s.types.len() + k`. The untraced types are then a row like the others, so that those
+/// lines pass between its boxes.
+pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>, events: &[EventBox]) -> Layout {
+    let types = s.types.len();
+    let n = types + events.len();
+    let width_of = |t: usize| match t.checked_sub(types) {
+        Some(k) => box_width(&events[k].label, &events[k].caption),
+        None => {
+            let name = &s.types[t];
+            box_width(name, &caption(name, count(name)))
+        }
     };
+    let mut layers = s.layers.layers.clone();
+    if !events.is_empty() {
+        if !s.layers.untraced.is_empty() {
+            layers.push(s.layers.untraced.clone());
+        }
+        layers.push((types..n).collect());
+    }
     let mut layer = vec![None; n];
-    for (l, row) in s.layers.layers.iter().enumerate() {
+    for (l, row) in layers.iter().enumerate() {
         for &t in row {
             layer[t] = Some(l);
         }
     }
     let (mut lines, loops) = lines(s, &layer);
-    let ranks = (2 * s.layers.layers.len()).saturating_sub(1);
+    for (k, e) in events.iter().enumerate() {
+        lines.extend(e.targets.iter().map(|&t| Line {
+            class: "e judge",
+            ..Line::between(t, types + k)
+        }));
+    }
+    let ranks = (2 * layers.len()).saturating_sub(1);
     let mut g = Graph {
         kind: Vec::new(),
         rank: Vec::new(),
@@ -443,10 +479,11 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
     };
     let mut rows: Vec<Vec<usize>> = vec![Vec::new(); ranks];
     let mut box_at = vec![usize::MAX; n];
-    for (l, row) in s.layers.layers.iter().enumerate() {
+    for (l, row) in layers.iter().enumerate() {
         for &t in row {
             let w = width_of(t);
-            let id = g.add(Kind::Box(t), 2 * l, w / 2.0, w / 2.0 + loop_room(s, t));
+            let room = if t < types { loop_room(s, t) } else { 0.0 };
+            let id = g.add(Kind::Box(t), 2 * l, w / 2.0, w / 2.0 + room);
             box_at[t] = id;
             rows[2 * l].push(id);
         }
@@ -511,7 +548,7 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
         let mid = (t + b) / 2;
         let label_rank = if mid.is_multiple_of(2) { mid - 1 } else { mid };
         for (r, row) in rows.iter_mut().enumerate().take(b).skip(first) {
-            let id = if l.junction.is_none() && r == label_rank {
+            let id = if l.junction.is_none() && r == label_rank && !l.label.is_empty() {
                 let w = label_width(&l.label, l.review) / 2.0;
                 g.add(Kind::Label, r, w, w)
             } else {
@@ -590,16 +627,16 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
                         x: x[v] - g.left[v],
                         y: y_of(r),
                         w: 2.0 * g.left[v],
-                        untraced: false,
+                        untraced: s.layers.untraced.contains(&t),
                     }),
                     _ => None,
                 })
                 .collect(),
         );
     }
-    // The untraced types in a last row, centred.
+    // The untraced types in a last row, centred; with events they have their rank.
     let traced_rows = out_rows.len();
-    if !s.layers.untraced.is_empty() {
+    if events.is_empty() && !s.layers.untraced.is_empty() {
         let ws: Vec<f32> = s.layers.untraced.iter().map(|&t| width_of(t)).collect();
         let span = ws.iter().sum::<f32>() + GAP_X * ws.len().saturating_sub(1) as f32;
         let inner = (inner_right - MARGIN).max(span);
@@ -667,6 +704,9 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
                     if g.kind[c[m - 1]] == Kind::Pass
                         && g.kind[c[m + 1]] == Kind::Pass
                         && (vx - (x[c[m - 1]] + x[c[m + 1]]) / 2.0).abs() < 2.0 => {}
+                // Above the event types only their lines run, in the order of their ends:
+                // one curve, without a bend half way.
+                Kind::Pass if lines[i].label.is_empty() && g.rank[v] + 2 == ranks => {}
                 _ => p.push((vx, vy)),
             }
             if g.kind[v] == Kind::Label {

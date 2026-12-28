@@ -1,10 +1,11 @@
-//! The Summary's item type cards and the tables after them (link types, external
+//! The Summary's item type cards and what follows them (link types, events, external
 //! projects, documents, autolinks, layouts) as HTML text, set with `inner_html`: static
 //! once read, so no view per element (which would cost the wasm dearly). Every text taken
 //! from the model is escaped; links are `href`s that the Summary's one delegated click
 //! follows (`#type-…` anchors, `data-q` for Search).
 
 use serde_json::Value;
+use tyr_core::model::describe::events::{EventWords, OUT_OF_SCOPE, SourceWords};
 use tyr_core::model::split_qualified;
 
 use super::rows::{self, FieldRow, FieldValue, Reach, TypeCard};
@@ -277,6 +278,163 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
     o.push_str(TABLE_END);
 }
 
+/// Type names one after the other: `a, b`.
+fn types_in_row(o: &mut String, ts: &[String]) {
+    for (i, t) in ts.iter().enumerate() {
+        if i > 0 {
+            o.push_str(", ");
+        }
+        type_name(o, t);
+    }
+}
+
+/// Event sources, each a link to its card.
+fn sources_in_row(o: &mut String, names: &[String]) {
+    if names.is_empty() {
+        o.push_str("<span class=\"muted\">any source</span>");
+    }
+    for (i, n) in names.iter().enumerate() {
+        o.push_str(&format!(
+            "{}<a class=\"mt-type\" href=\"#event-source-{1}\">{1}</a>",
+            if i > 0 { ", " } else { "" },
+            escape(n)
+        ));
+    }
+}
+
+/// Where the results of an event type count: `sw-req, through verifies`.
+fn counts_for(o: &mut String, e: &EventWords) {
+    for (i, (link, types)) in e.counts_for.iter().enumerate() {
+        if i > 0 {
+            o.push_str("; ");
+        }
+        types_in_row(o, types);
+        o.push_str(if types.is_empty() {
+            "through "
+        } else {
+            ", through "
+        });
+        code(o, "", link);
+    }
+}
+
+/// Under the Matrix, what the diagram's event types say: a row each. Empty without events.
+pub fn judged(events: &[EventWords]) -> String {
+    let mut o = String::new();
+    if events.is_empty() {
+        return o;
+    }
+    o.push_str("<p class=\"muted mt-note\">What each event type is about: the rules, not results.</p><div class=\"mt-scroll\"><table class=\"grid mt-judged\"><thead><tr><th scope=\"col\">Event type</th><th scope=\"col\">Judges</th><th scope=\"col\">Counts for</th><th scope=\"col\">From runs</th></tr></thead><tbody>");
+    for e in events {
+        o.push_str(&format!(
+            "<tr><th scope=\"row\"><a href=\"#event-type-{}\">{}</a></th><td>",
+            escape(&e.name),
+            escape(&e.label)
+        ));
+        if e.outcome.is_none() {
+            o.push_str("<span class=\"muted\">annotates </span>");
+        }
+        types_in_row(&mut o, &e.targets);
+        o.push_str("</td><td>");
+        if e.counts_for.is_empty() {
+            o.push_str("<span class=\"muted\">—</span>");
+        }
+        counts_for(&mut o, e);
+        o.push_str("</td><td>");
+        sources_in_row(&mut o, &e.sources);
+        o.push_str("</td></tr>");
+    }
+    o.push_str("</tbody></table></div>");
+    o
+}
+
+/// A card of an event type or source: its head, its facts and its fields.
+fn event_card(o: &mut String, id: &str, head: &str, facts: &[(&str, String)], fs: &[FieldRow]) {
+    o.push_str(&format!(
+        "<article class=\"mt-card\" id=\"{}\"><header class=\"mt-card-head\"><h4>{head}</h4></header>",
+        escape(id)
+    ));
+    let facts: String = (facts.iter())
+        .map(|(k, v)| format!("<dt>{k}</dt><dd>{v}</dd>"))
+        .collect();
+    if !facts.is_empty() {
+        o.push_str(&format!("<dl class=\"mt-facts\">{facts}</dl>"));
+    }
+    if !fs.is_empty() {
+        fields(o, fs);
+    }
+    o.push_str("</article>");
+}
+
+/// The event types and the event sources, in the words of `tyr model`.
+fn events(o: &mut String, m: &Value) {
+    let display = tyr_core::display::ModelDisplay::from_model_json(m).display;
+    let html = |f: &dyn Fn(&mut String)| {
+        let mut o = String::new();
+        f(&mut o);
+        o
+    };
+    let types = EventWords::from_model_json(m);
+    if !types.is_empty() {
+        o.push_str("<section id=\"events\"><h3>Event types</h3>");
+    }
+    for (k, e) in types.iter().enumerate() {
+        let mut facts = vec![("Targets", html(&|o| types_in_row(o, &e.targets)))];
+        facts.push(("From", html(&|o| sources_in_row(o, &e.sources))));
+        if let Some(w) = e.outcome_words() {
+            facts.push(("Outcome", escape(&w)));
+        }
+        if !e.counts_for.is_empty() {
+            facts.push(("Counts for", html(&|o| counts_for(o, e))));
+        }
+        if !e.out_of_scope.is_empty() {
+            let mut lines = format!("<div class=\"muted\">{}:</div>", escape(OUT_OF_SCOPE));
+            for l in e.scope_lines() {
+                lines.push_str(&format!("<div>{}</div>", crate::md::code_spans(&l)));
+            }
+            facts.push(("Out of scope", lines));
+        }
+        if let Some(t) = &e.taken {
+            facts.push(("Taken", escape(t)));
+        }
+        let head = format!(
+            "<code>{}</code> <span class=\"mt-label\">({})</span>",
+            escape(&e.name),
+            escape(&e.label)
+        );
+        let fs = rows::field_rows(&m["events"][k]["fields"], &display);
+        event_card(o, &format!("event-type-{}", e.name), &head, &facts, &fs);
+    }
+    if !types.is_empty() {
+        o.push_str("</section>");
+    }
+    let sources = SourceWords::from_model_json(m);
+    if !sources.is_empty() {
+        o.push_str("<section id=\"event-sources\"><h3>Event sources</h3>");
+    }
+    for (k, e) in sources.iter().enumerate() {
+        let mut facts = Vec::new();
+        if let Some(d) = &e.default_event {
+            facts.push(("Default event", html(&|o| code(o, "", d))));
+        }
+        if let Some(c) = &e.commit {
+            facts.push(("Commit in", html(&|o| code(o, "", c))));
+        }
+        if let Some(x) = e.expected() {
+            facts.push(("Expected", escape(&x)));
+        }
+        if let Some(t) = &e.taken {
+            facts.push(("Taken", escape(t)));
+        }
+        let fs = rows::field_rows(&m["event_sources"][k]["fields"], &display);
+        let head = format!("<code>{}</code>", escape(&e.name));
+        event_card(o, &format!("event-source-{}", e.name), &head, &facts, &fs);
+    }
+    if !sources.is_empty() {
+        o.push_str("</section>");
+    }
+}
+
 fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
     let rows = rows::external_rows(m, info);
     if rows.is_empty() {
@@ -416,7 +574,7 @@ fn layouts(o: &mut String, m: &Value) {
     o.push_str(TABLE_END);
 }
 
-/// The item types as cards, then the link types, external projects, documents, autolinks
+/// The item types as cards, then the link types, events, external projects, documents, autolinks
 /// and layouts, of model `m` with `info`'s counts (none while it is read).
 pub fn html(m: &Value, info: Option<&Value>, search: SearchHref) -> String {
     let mut o = String::with_capacity(8192);
@@ -427,6 +585,7 @@ pub fn html(m: &Value, info: Option<&Value>, search: SearchHref) -> String {
     }
     o.push_str("</section>");
     link_types(&mut o, m, info);
+    events(&mut o, m);
     externals(&mut o, m, info);
     documents(&mut o, m);
     autolinks(&mut o, m);
@@ -503,6 +662,72 @@ mod tests {
         // Before `info` is read: no counts yet.
         let h = html(&m, None, &search);
         assert!(!h.contains("no items yet") && !h.contains("items</a>"));
+    }
+
+    /// <tyr-item id="ac1e865f-4621-4614-a996-f0173017d4d4" type="unittest">
+    /// The model's event types and sources have a section each, in the contents row too, in
+    /// `tyr model`'s words: targets, sources, outcome, where a result counts, what is out of
+    /// scope with its reason, the runs a result is expected in, and the fields; the table under
+    /// the matrix says the same of each event type, one without an outcome that it annotates.
+    /// Every text of the model is escaped, and a model without events has none of it.
+    /// <tyr-link type="verifies" target="357ce465-e96d-44fd-a180-384d08801101"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn events_in_cards_and_table() {
+        let m = json!({
+            "items": [{"name": "req"}, {"name": "test"}],
+            "links": [{"name": "verifies", "from": ["test"], "to": ["req"]}],
+            "event_sources": [{"name": "run", "default_event": "result", "commit": "sha",
+                "expect_each": ["rig"], "taken_from": ["a/b"],
+                "fields": [{"name": "rig", "type": "enum", "values": ["x", "y", "z"]}]}],
+            "events": [
+                {"name": "result", "label": "Test <i>results</i>", "sources": ["run"],
+                 "targets": ["test", "a/b:case"], "fields": [{"name": "status", "type": "string"}],
+                 "outcome": {"field": "status", "pass": ["ok"], "fail": ["<bad>"], "through": ["verifies"]},
+                 "out_of_scope": [{"items": "type == \"req\"", "sources": null, "reason": "Not <here>."}]},
+                {"name": "size", "label": "Sizes", "targets": ["req"]}]
+        });
+        let h = html(&m, None, &|q: &str| q.to_string());
+        for want in [
+            "<section id=\"events\"><h3>Event types</h3>",
+            "id=\"event-type-result\"",
+            "<code>result</code> <span class=\"mt-label\">(Test &lt;i&gt;results&lt;/i&gt;)</span>",
+            "href=\"#event-source-run\">run</a>",
+            "<dt>Outcome</dt><dd>by status: pass ok; fail &lt;bad&gt;; through verifies</dd>",
+            "<dt>Counts for</dt><dd><a class=\"mt-type\" href=\"#type-req\">req</a>, through <code>verifies</code></dd>",
+            "(a) items <code>type == &quot;req&quot;</code> in every run: Not &lt;here&gt;.",
+            "<code>status</code>",
+            "<section id=\"event-sources\"><h3>Event sources</h3>",
+            "id=\"event-source-run\"",
+            "<dt>Commit in</dt><dd><code>sha</code></dd>",
+            "a result is expected in each rig (3 runs)",
+            "<dt>Taken</dt><dd>taken from a/b</dd>",
+        ] {
+            assert!(h.contains(want), "{want}\n{h}");
+        }
+        assert!(!h.contains("<i>") && !h.contains("<bad>") && !h.contains("<here>"));
+        let toc: Vec<String> = rows::contents(&m).into_iter().map(|c| c.0).collect();
+        let at = |x: &str| toc.iter().position(|t| t == x).unwrap();
+        assert!(at("links") < at("events") && at("events") < at("event-sources"));
+        let t = judged(&EventWords::from_model_json(&m));
+        for want in [
+            "<th scope=\"row\"><a href=\"#event-type-result\">Test &lt;i&gt;results&lt;/i&gt;</a></th>",
+            "<span class=\"mt-ext\">a/b:</span>case",
+            ", through <code>verifies</code></td><td><a class=\"mt-type\" href=\"#event-source-run\">run</a></td>",
+            "<td><span class=\"muted\">annotates </span><a class=\"mt-type\" href=\"#type-req\">req</a></td><td><span class=\"muted\">—</span></td><td><span class=\"muted\">any source</span></td>",
+            "the rules, not results",
+        ] {
+            assert!(t.contains(want), "{want}\n{t}");
+        }
+        assert!(!t.contains("<i>"));
+        let mut m = m;
+        m.as_object_mut()
+            .unwrap()
+            .retain(|k, _| !k.starts_with("event"));
+        let h = html(&m, None, &|q: &str| q.to_string());
+        assert!(!h.to_lowercase().contains("event"), "{h}");
+        assert!(judged(&EventWords::from_model_json(&m)).is_empty());
+        assert!(rows::contents(&m).iter().all(|c| !c.0.starts_with("event")));
     }
 
     /// <tyr-item id="d7b3f9e2-6a4c-4b1d-8e5f-2c9a7d3b6e41" type="unittest">

@@ -876,6 +876,21 @@ The TUI shall show the model in a perspective of its own (Model, key `8`, also `
 ```
 
 ```xml tyr
+<tyr-item id="1e87b40a-60f2-4a1a-9483-8471748af07c" type="sw-req" status="implemented">
+```
+
+### The model's events in the Model perspective of the terminal
+
+The terminal UI's Model perspective shall show the model's event types and event sources (SW-EVT-2) in sections of their own after the link types, also in the outline, in the lines of `tyr model`: targets, sources, outcome, what is out of scope with the reasons, the runs a result is expected in, and the fields; and for each event type the types its results count for. In the trace, a type that events are about shall say so under its links (`judged by Test results`, `annotated by` for an event type without an outcome), without any result. A model without events shall show nothing of it.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-65</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="9d5a24b8-bf05-4fac-8227-4e0fe647b39f" type="sw-req" status="implemented">
 ```
 

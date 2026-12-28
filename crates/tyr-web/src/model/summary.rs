@@ -4,6 +4,7 @@
 
 use crate::prelude::*;
 use serde_json::Value;
+use tyr_core::model::describe::events::EventWords;
 use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Part, Schema};
 use wasm_bindgen::JsCast;
@@ -166,6 +167,8 @@ fn trace(m: &Value, info: Counts) -> AnyView {
     let traced = !s.sources().is_empty();
     let open = rows::open_rules(m);
     let untraced: Vec<String> = s.untraced().into_iter().map(str::to_string).collect();
+    let events = EventWords::from_model_json(m);
+    let judged = super::cards::judged(&events);
     let diagram = RwSignal::new(diagram_first());
     let choose = move |d: bool| {
         diagram.set(d);
@@ -173,14 +176,15 @@ fn trace(m: &Value, info: Counts) -> AnyView {
     };
     let m = m.clone();
     let shown = move || {
+        let judged = view! { <div class="mt-types" inner_html=judged.clone()></div> };
         if !traced {
-            return None;
+            return Some(judged.into_any());
         }
         Some(if diagram.get() {
             let counts = info.get().flatten().and_then(Result::ok);
             let count =
                 |t: &str| (counts.as_ref()).map(|v| v["items_by_type"][t].as_u64().unwrap_or(0));
-            let svg = super::diagram::svg(&rows::schema(&m), &count);
+            let svg = super::diagram::svg(&rows::schema(&m), &count, &events);
             view! {
                 <div class="mt-scroll mt-diagram" inner_html=svg
                     on:pointerover=|e| super::diagram::light(e.into())
@@ -193,6 +197,9 @@ fn trace(m: &Value, info: Counts) -> AnyView {
                     <span class="mt-key warn"></span>"wanted "
                     <span class="mt-key plain"></span>"no coverage rule "
                     <span class="mt-key rev"></span>"reviewed"
+                    {(!events.is_empty()).then(|| view! {
+                        <span class="mt-key judge"></span>"what an event type is about: the rule, not a result"
+                    })}
                 </p>
                 <p class="muted mt-note">"Each box leads to its type's card. The "
                     <button class="link" on:click=move |_| choose(false)>"Matrix"</button>
@@ -200,7 +207,7 @@ fn trace(m: &Value, info: Counts) -> AnyView {
             }
             .into_any()
         } else {
-            matrix(&m)
+            view! { {matrix(&m)}{judged} }.into_any()
         })
     };
     view! {

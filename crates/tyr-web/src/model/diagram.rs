@@ -3,9 +3,11 @@
 //! link names, laid out in `layout`. Drawn as SVG text (set with `inner_html`): no view per
 //! element, so it costs little of the wasm. Every name is escaped; colours come from
 //! classes, never `style=`. A line under the pointer, or the lines of a focused box, are lit
-//! by `light`. The Matrix is its text alternative.
+//! by `light`. The model's event types stand below, each with dotted lines to the types it is
+//! about: the rule, never a result. The Matrix is its text alternative.
 
 use tyr_core::diagnostic::Severity;
+use tyr_core::model::describe::events::{EventWords, judged_by};
 use tyr_core::model::split_qualified;
 use tyr_core::model::trace::Schema;
 use wasm_bindgen::JsCast;
@@ -17,7 +19,7 @@ mod layout;
 mod measure;
 
 pub use layout::layout;
-use layout::{Line, Pt};
+use layout::{EventBox, Line, Pt};
 
 /// Width of a character of the 12 px mono (IBM Plex Mono: 0.6 em, rounded up).
 const CHAR: f32 = 7.3;
@@ -185,10 +187,84 @@ fn box_lines(s: &Schema, t: &str) -> String {
         .join("; ")
 }
 
+/// What an event type's box says under its label: `through verifies` (another project's link
+/// without the project, which the tooltip names), else what its events do.
+fn event_caption(e: &EventWords) -> String {
+    let links: Vec<&str> = e.counts_for.iter().map(|c| shown(&c.0)).collect();
+    match links.is_empty() {
+        true => e.verb().to_string(),
+        false => format!("through {}", links.join(", ")),
+    }
+}
+
+/// A box's rectangle and its two lines of text.
+fn box_inner(n: &layout::Node, rx: &str, name: &str, cap: &str) -> String {
+    let mid = f(n.x + n.w / 2.0);
+    format!(
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{rx}\"/><text class=\"name\" x=\"{mid}\" y=\"{}\">{}</text><text class=\"cap\" x=\"{mid}\" y=\"{}\">{}</text>",
+        f(n.x),
+        f(n.y),
+        f(n.w),
+        f(BOX_H),
+        f(n.y + 19.0),
+        escape(name),
+        f(n.y + 35.0),
+        escape(cap)
+    )
+}
+
+/// The box of an event type, a link to its card: rounded, without a count. `data-way` names
+/// the lines its results follow, lit with it.
+fn event_box(
+    o: &mut String,
+    s: &Schema,
+    lay: &layout::Layout,
+    n: &layout::Node,
+    e: &EventWords,
+    cap: &str,
+) {
+    let follows = |i: usize| {
+        let edge = &s.edges[i];
+        e.targets.contains(&edge.from)
+            && (edge.links.iter()).any(|l| e.counts_for.iter().any(|c| c.0 == l.name))
+    };
+    let way: Vec<String> = (lay.lines.iter().enumerate())
+        .filter(|(_, l)| l.edges.iter().any(|&i| follows(i)))
+        .map(|(i, _)| i.to_string())
+        .collect();
+    let said = escape(&format!("{}: {}", e.label, e.sentence()));
+    o.push_str(&format!(
+        "<a class=\"n ev\" data-t=\"{}\" data-way=\"{}\" href=\"#event-type-{}\" aria-label=\"{said}; its card\"><title>{said}</title>{}</a>",
+        n.ty,
+        way.join(","),
+        escape(&e.name),
+        box_inner(n, "22", &e.label, cap)
+    ));
+}
+
 /// The diagram of schema `s` as an SVG element, with a title and a description listing
-/// every edge in words; `count` gives a type's number of items.
-pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
-    let lay = layout(s, count);
+/// every edge in words; `count` gives a type's number of items, `events` what the model says
+/// of its event types.
+pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>, events: &[EventWords]) -> String {
+    // A type only events name (another project's) has its box too.
+    let mut s = s.clone();
+    for t in events.iter().flat_map(|e| &e.targets) {
+        if !s.types.contains(t) {
+            s.layers.untraced.push(s.types.len());
+            s.types.push(t.clone());
+        }
+    }
+    let s = &s;
+    let boxes: Vec<EventBox> = (events.iter())
+        .map(|e| EventBox {
+            label: e.label.clone(),
+            caption: event_caption(e),
+            targets: (0..s.types.len())
+                .filter(|&t| e.targets.contains(&s.types[t]))
+                .collect(),
+        })
+        .collect();
+    let lay = layout(s, count, &boxes);
     let mut desc: Vec<String> = Vec::new();
     for (i, e) in s.edges.iter().enumerate() {
         let at = |t: &str| s.types.iter().position(|x| x == t);
@@ -199,13 +275,24 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
             desc.extend(words(s, i));
         }
     }
+    desc.extend((events.iter()).map(|e| format!("{}: {}", e.label, e.sentence())));
     let tip = |l: &Line| {
+        if let Some(e) = l.bottom.checked_sub(s.types.len()) {
+            let t = &s.types[l.top];
+            let by = judged_by(&events[e..=e], t).unwrap_or_default();
+            return format!("{t}: {by}");
+        }
         (l.edges.iter())
             .flat_map(|&i| words(s, i))
             .collect::<Vec<_>>()
             .join("; ")
     };
-    let types = lay.rows.iter().flatten().count();
+    let types = s.types.len();
+    let and = match events.len() {
+        0 => String::new(),
+        1 => " and 1 event type".to_string(),
+        n => format!(" and {n} event types"),
+    };
     let mut o = String::with_capacity(4096);
     o.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"mt-svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" role=\"group\" aria-labelledby=\"mt-dt\" aria-describedby=\"mt-dd\">",
@@ -213,7 +300,7 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
         h = f(lay.height)
     ));
     o.push_str(&format!(
-        "<title id=\"mt-dt\">Trace diagram of {types} item types</title><desc id=\"mt-dd\">{}</desc>",
+        "<title id=\"mt-dt\">Trace diagram of {types} item types{and}</title><desc id=\"mt-dd\">{}</desc>",
         escape(&if desc.is_empty() {
             "No links between item types.".to_string()
         } else {
@@ -230,13 +317,18 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
     o.push_str("</defs>");
     // Lines under the boxes; each points at its links' targets. A path runs from the lower
     // box up: an arrow at its end for a link to the upper type, at its start for one down.
-    for l in &lay.lines {
+    for (i, l) in lay.lines.iter().enumerate() {
+        // Its number, by which an event type's box names the lines its results follow.
+        let at = match events.is_empty() {
+            true => String::new(),
+            false => format!(" data-l=\"{i}\""),
+        };
         let join = l
             .junction
             .map_or(String::new(), |j| format!(" data-j=\"{j}\""));
         line_group(
             &mut o,
-            &format!(" data-a=\"{}\" data-b=\"{}\"{join}", l.bottom, l.top),
+            &format!(" data-a=\"{}\" data-b=\"{}\"{join}{at}", l.bottom, l.top),
             &tip(l),
             &path(&l.points),
             l.class,
@@ -292,6 +384,10 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
         );
     }
     for n in lay.rows.iter().flatten() {
+        if let Some(k) = n.ty.checked_sub(s.types.len()) {
+            event_box(&mut o, s, &lay, n, &events[k], &boxes[k].caption);
+            continue;
+        }
         let name = &s.types[n.ty];
         let ext = split_qualified(name).is_some();
         let class = match (ext, n.untraced) {
@@ -300,19 +396,7 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
             _ => "n",
         };
         let cap = caption(name, count(name));
-        let inner = format!(
-            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"6\"/><text class=\"name\" x=\"{}\" y=\"{}\">{}</text><text class=\"cap\" x=\"{}\" y=\"{}\">{}</text>",
-            f(n.x),
-            f(n.y),
-            f(n.w),
-            f(BOX_H),
-            f(n.x + n.w / 2.0),
-            f(n.y + 19.0),
-            escape(shown(name)),
-            f(n.x + n.w / 2.0),
-            f(n.y + 35.0),
-            escape(&cap)
-        );
+        let inner = box_inner(n, "6", shown(name), &cap);
         let lines = box_lines(s, name);
         let lines = if lines.is_empty() {
             String::new()
@@ -349,7 +433,8 @@ fn all(root: &web_sys::Element, selector: &str) -> Vec<web_sys::Element> {
 }
 
 /// Lights `el` in the diagram `svg` (a line: it, its boxes and its junction's trunk; a
-/// box: it, its lines and the boxes at their other ends) and fades the rest; `None` clears.
+/// box: it, its lines and the boxes at their other ends, an event type's also those its
+/// results follow) and fades the rest; `None` clears.
 fn lit(svg: &web_sys::Element, el: Option<&web_sys::Element>) {
     for on in all(svg, ".on") {
         let _ = on.class_list().remove_1("on");
@@ -362,7 +447,12 @@ fn lit(svg: &web_sys::Element, el: Option<&web_sys::Element>) {
     let mut lines = if el.class_list().contains("n") {
         let t = attr(el, "data-t").unwrap_or_default();
         let _ = el.class_list().add_1("on");
-        all(svg, &format!(".ed[data-a=\"{t}\"], .ed[data-b=\"{t}\"]"))
+        let mut lines = all(svg, &format!(".ed[data-a=\"{t}\"], .ed[data-b=\"{t}\"]"));
+        // An event type: also the links its results follow, to where they count.
+        for l in attr(el, "data-way").iter().flat_map(|w| w.split(',')) {
+            lines.extend(all(svg, &format!(".ed[data-l=\"{l}\"]")));
+        }
+        lines
     } else {
         vec![el.clone()]
     };
@@ -489,7 +579,7 @@ mod tests {
             ],
         );
         let count = |_: &str| Some(2);
-        let l = layout(&s, &count);
+        let l = layout(&s, &count, &[]);
         let ys: Vec<(String, f32, bool)> = (l.rows.iter().flatten())
             .map(|n| (s.types[n.ty].clone(), n.y, n.untraced))
             .collect();
@@ -509,14 +599,14 @@ mod tests {
                 ("x", "b", "up", None, false),
             ],
         );
-        let l = layout(&s, &count);
+        let l = layout(&s, &count, &[]);
         let (a, b) = (&l.rows[1][0], &l.rows[1][1]);
         assert!(
             b.x >= a.x + a.w + 30.0 + label_width("refines", false),
             "{l:?}"
         );
         // No label left of the drawing: the view box starts where the leftmost does.
-        let out = svg(&s, &count);
+        let out = svg(&s, &count, &[]);
         assert!(out.contains("viewBox=\"0 0 "));
         for x in out.split("<rect x=\"").skip(1) {
             assert!(x[..x.find('"').unwrap()].parse::<f32>().unwrap() >= 0.0);
@@ -535,7 +625,7 @@ mod tests {
                 ("y", "a2", "top", None, false),
             ],
         );
-        assert_eq!(measure::measure(&svg(&s, &count)).crossings, 0);
+        assert_eq!(measure::measure(&svg(&s, &count, &[])).crossings, 0);
 
         // A line from the top to the bottom layer passes the middle one between its boxes,
         // straight past them.
@@ -549,7 +639,7 @@ mod tests {
                 ("far", "low", "top", None, false),
             ],
         );
-        let l = layout(&s, &count);
+        let l = layout(&s, &count, &[]);
         let far = l.lines.iter().find(|x| x.label == "far").unwrap();
         let mid = &l.rows[1];
         let band: Vec<&Pt> = (far.points.iter())
@@ -560,27 +650,164 @@ mod tests {
         assert!(mid.iter().all(|n| band[0].0 < n.x || band[0].0 > n.x + n.w));
     }
 
+    /// What a model says of an event type: with an outcome when it follows `through` links.
+    fn event(label: &str, targets: &[&str], through: &[&str], to: &[&str]) -> EventWords {
+        let v = |x: &[&str]| x.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        EventWords {
+            name: label.to_lowercase(),
+            label: label.into(),
+            targets: v(targets),
+            sources: Vec::new(),
+            outcome: (!through.is_empty()).then(|| tyr_core::model::Outcome {
+                field: "status".into(),
+                pass: v(&["ok"]),
+                fail: Vec::new(),
+                through: v(through),
+            }),
+            out_of_scope: Vec::new(),
+            taken: None,
+            counts_for: through.iter().map(|l| (l.to_string(), v(to))).collect(),
+        }
+    }
+
+    /// <tyr-item id="08c316a8-8c1a-44ed-ba1c-fcd117b11225" type="unittest">
+    /// The model's event types stand in a row of their own under every other box, rounded,
+    /// without a number, with the links their results follow or what they do, each a link to
+    /// its card with its rule as tooltip and name; its lines are dotted, without label or
+    /// arrow, one per type it is about, the other project's type in a dashed box; it names the
+    /// lines its results follow and no others; its label is escaped, and nothing says that
+    /// anything passed. Without events the drawing is what it was.
+    /// <tyr-link type="verifies" target="357ce465-e96d-44fd-a180-384d08801101"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn diagram_shows_events() {
+        let s = schema(
+            &["sys", "sw", "test", "memo"],
+            &[
+                ("refines", "sw", "sys", Some(Severity::Error), true),
+                ("verifies", "test", "sw", None, false),
+                ("notes", "test", "sys", None, false),
+            ],
+        );
+        let count = |_: &str| Some(3);
+        let events = [
+            event(
+                "Test <results>",
+                &["test", "a/b:rig"],
+                &["verifies"],
+                &["sw"],
+            ),
+            event("Sizes", &["memo"], &[], &[]),
+        ];
+        let out = svg(&s, &count, &events);
+        let boxes: Vec<&str> = out.split("<a class=\"n ev\"").skip(1).collect();
+        let boxes: Vec<&str> = boxes
+            .iter()
+            .map(|b| &b[..b.find("</a>").unwrap()])
+            .collect();
+        assert_eq!(boxes.len(), 2, "{out}");
+        let boxes = match boxes[0].contains("Sizes") {
+            true => [boxes[1], boxes[0]],
+            false => [boxes[0], boxes[1]],
+        };
+        let said = "Test &lt;results&gt;: judges test, a/b:rig; counts for sw, through verifies";
+        for want in [
+            "href=\"#event-type-test &lt;results&gt;\"".to_string(),
+            format!("aria-label=\"{said}; its card\"><title>{said}</title>"),
+            "rx=\"22\"".to_string(),
+            ">Test &lt;results&gt;</text>".to_string(),
+            ">through verifies</text>".to_string(),
+        ] {
+            assert!(boxes[0].contains(&want), "{want}\n{}", boxes[0]);
+        }
+        assert!(boxes[1].contains(">annotates</text>") && !boxes[1].contains("judges"));
+        assert!(!out.contains("<results>") && !out.contains("pass"), "{out}");
+        assert!(boxes.iter().all(|b| !b.contains("item")), "{boxes:?}");
+        // The way of the results: the line test to sw, not test to sys.
+        let line = |a: &str, b: &str| {
+            let at = out.find(&format!("data-a=\"{a}\" data-b=\"{b}\"")).unwrap();
+            let rest = &out[at..];
+            let i = rest.find("data-l=\"").unwrap() + 8;
+            rest[i..i + rest[i..].find('"').unwrap()].to_string()
+        };
+        let way = format!("data-way=\"{}\"", line("2", "1"));
+        assert!(boxes[0].contains(&way), "{way} {}", boxes[0]);
+        assert!(boxes[1].contains("data-way=\"\""));
+        // Three dotted lines, no label and no arrow of their own.
+        let judged: Vec<&str> = (out.split("<g class=\"ed\""))
+            .filter(|g| g.contains("class=\"e judge\""))
+            .map(|g| &g[..g.find("</g>").unwrap()])
+            .collect();
+        assert_eq!(judged.len(), 3);
+        for g in &judged {
+            assert!(!g.contains("<text") && !g.contains("marker"), "{g}");
+        }
+        assert!(out.contains("<title>test: judged by Test &lt;results&gt;</title>"));
+        assert!(out.contains("<title>memo: annotated by Sizes</title>"));
+        assert!(out.contains("<g class=\"n ext\""), "{out}");
+        assert!(out.contains("Trace diagram of 5 item types and 2 event types</title>"));
+        let y = |b: &str| -> f32 {
+            let i = b.find(" y=\"").unwrap() + 4;
+            b[i..i + b[i..].find('"').unwrap()].parse().unwrap()
+        };
+        let types: Vec<&str> = out
+            .split("data-t=\"")
+            .skip(1)
+            .filter(|b| b.contains("rx=\"6\""))
+            .collect();
+        assert!(types.iter().all(|b| y(b) < y(boxes[0])), "{out}");
+        assert_eq!(y(boxes[0]), y(boxes[1]));
+        let plain = svg(&s, &count, &[]);
+        for none in ["data-l", "data-way", "judge", "event"] {
+            assert!(!plain.contains(none), "{none}\n{plain}");
+        }
+        // Dotted, and no colour of a verdict.
+        let css = include_str!("../../static/tyr.css");
+        let rule = css
+            .lines()
+            .find(|l| l.starts_with(".mt-diagram .e.judge {"))
+            .unwrap();
+        assert!(rule.contains("stroke: var(--muted)") && rule.contains("stroke-dasharray"));
+    }
+
     /// <tyr-item id="3ecbf60e-8edd-4505-b833-41d8e83cdaab" type="unittest">
-    /// Over a model like brake, one like tractor, tyr's own, a model with cycles and a
-    /// dense one, the diagram's lines cross no more than measured, pass no box and no other
+    /// Over a model like brake, one like tractor, tyr's own, one that judges another
+    /// project's items, a model with cycles, also with event types about types of several
+    /// rows, and a dense one, the diagram's lines cross no more than measured, pass no box and no other
     /// line's label, no label meets a box or another label, and only a link turned to break
-    /// a cycle points down; it draws the same bytes twice, the model with cycles crosses as
+    /// a cycle and one to a downstream type point down; it draws the same bytes twice, the model with cycles crosses as
     /// often with its types listed the other way round, and the dense one is laid out with
     /// fewer than 30,000 comparisons of two arcs.
     /// <tyr-link type="verifies" target="7ef9c381-2dec-4e25-8917-f25a2838e3d2"></tyr-link>
+    /// <tyr-link type="verifies" target="357ce465-e96d-44fd-a180-384d08801101"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diagram_routes_clear() {
         use measure::*;
         let count = |_: &str| Some(12);
-        for (name, s, most) in [
-            ("brake", project("examples/brake"), 0),
-            ("tractor", project("examples/tractor"), 8),
-            ("tyr", project("."), 0),
-            ("cycles", measure::schema(&CYCLES_TYPES, &CYCLES), 2),
-            ("dense", stress(), 20),
+        let of = |dir: &str| {
+            let m = model(dir);
+            (m.trace(), EventWords::of(&m))
+        };
+        let cycles = measure::schema(&CYCLES_TYPES, &CYCLES);
+        // Events about types of several rows, one no link traces and another project's.
+        let about = |label: &str, targets: &[&str]| event(label, targets, &["covers"], &[]);
+        let some = [
+            about("Results", &["part", "control", "memo"]),
+            about("Reviews", &["goal", "spec", "lib/norms:clause"]),
+            about("Findings", &["design", "far/lib:test"]),
+        ];
+        for (name, (s, events), most) in [
+            ("brake", of("examples/brake"), 0),
+            ("tractor", of("examples/tractor"), 8),
+            ("tyr", of("."), 0),
+            ("wiper", of("examples/wiper-vehicle"), 0),
+            ("platform", of("examples/wiper-platform"), 0),
+            ("cycles", (cycles.clone(), Vec::new()), 2),
+            ("cycles with events", (cycles, some.to_vec()), 2),
+            ("dense", (stress(), Vec::new()), 20),
         ] {
-            let out = svg(&s, &count);
+            let out = svg(&s, &count, &events);
             let m = measure(&out);
             assert!(m.crossing_pairs <= most, "{name}: {m:?}");
             assert_eq!(
@@ -588,23 +815,27 @@ mod tests {
                 (0, 0, 0),
                 "{name}: {m:?}"
             );
-            for l in &layout(&s, &count).lines {
+            for l in &layout(&s, &count, &[]).lines {
                 assert!(
-                    !l.arrow_bottom || s.layers.turned.contains(&(l.top, l.bottom)),
+                    !l.arrow_bottom
+                        || s.layers.turned.contains(&(l.top, l.bottom))
+                        || l.edges
+                            .iter()
+                            .any(|&i| s.edges[i].links.iter().any(|k| !k.up)),
                     "{name}: {l:?}"
                 );
             }
-            assert_eq!(out, svg(&s, &count), "{name}");
+            assert_eq!(out, svg(&s, &count, &events), "{name}");
         }
         let mut back = CYCLES_TYPES;
         back.reverse();
-        let one = measure(&svg(&measure::schema(&CYCLES_TYPES, &CYCLES), &count));
-        let other = measure(&svg(&measure::schema(&back, &CYCLES), &count));
+        let one = measure(&svg(&measure::schema(&CYCLES_TYPES, &CYCLES), &count, &[]));
+        let other = measure(&svg(&measure::schema(&back, &CYCLES), &count, &[]));
         assert_eq!(one.crossings, other.crossings);
 
         let s = stress();
         super::layout::COMPARED.set(0);
-        layout(&s, &count);
+        layout(&s, &count, &[]);
         let compared = super::layout::COMPARED.get();
         assert!((1..30_000).contains(&compared), "{compared}");
     }
@@ -633,7 +864,7 @@ mod tests {
                 ),
             ],
         );
-        let out = svg(&s, &|t| (t == "sw").then_some(1));
+        let out = svg(&s, &|t| (t == "sw").then_some(1), &[]);
         assert!(
             out.contains("sys&lt;a&gt;") && !out.contains("sys<a>"),
             "{out}"
@@ -664,7 +895,7 @@ mod tests {
             &["up", "a", "b"],
             &[("x", "a", "up", None, false), ("x", "b", "up", None, false)],
         );
-        let out = svg(&s, &|_| Some(1));
+        let out = svg(&s, &|_| Some(1), &[]);
         assert_eq!(out.matches("data-j=\"0\"").count(), 3, "{out}");
         assert!(
             out.contains(
