@@ -158,6 +158,10 @@ pub(super) struct RawExternal {
     /// Where to get a copy of the project, such as the address of its repository: shown when
     /// it is missing. tyr never opens it.
     pub(super) url: Option<String>,
+    /// The version of the project this one needs: a tag or a commit of the project's own
+    /// repository, such as `v2.0`. `tyr check` warns when the copy found is another one.
+    /// Counts only in the opened project's model.
+    pub(super) version: Option<String>,
     /// tyr does not change the project from here, in any front end: it is maintained
     /// elsewhere and changed in its own directory (`tyr -C DIR …`). Counts only in the
     /// opened project's model.

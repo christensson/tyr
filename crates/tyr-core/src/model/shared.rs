@@ -299,6 +299,16 @@ impl Project {
     }
 }
 
+/// Whether `v` can be the name of a tag or a commit: one word without what git reads as more
+/// than a name (`v1.0~2`, `main..x`, `HEAD@{1}`).
+pub(crate) fn is_version(v: &str) -> bool {
+    !v.is_empty()
+        && !v.starts_with('-')
+        && !v.contains("..")
+        && !v.contains("@{")
+        && !v.contains(|c: char| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
+}
+
 fn decl_of(e: &RawExternal) -> (ExternalDecl, Option<super::raw::RawUses>) {
     (
         ExternalDecl {
@@ -308,6 +318,9 @@ fn decl_of(e: &RawExternal) -> (ExternalDecl, Option<super::raw::RawUses>) {
             url: (e.url.as_ref())
                 .map(|u| u.trim().replace(char::is_control, " "))
                 .filter(|u| !u.is_empty()),
+            version: (e.version.as_ref())
+                .map(|v| v.trim().to_string())
+                .filter(|v| is_version(v)),
             readonly: e.readonly,
         },
         e.uses.clone(),
@@ -1195,6 +1208,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                         id: from.clone(),
                         path: None,
                         url: None,
+                        version: None,
                         readonly: false,
                     });
                 way.push(Step {

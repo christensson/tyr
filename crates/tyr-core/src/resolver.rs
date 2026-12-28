@@ -361,6 +361,7 @@ mod tests {
             id: id.into(),
             path: path.map(str::to_string),
             url: None,
+            version: None,
             readonly: false,
         }
     }

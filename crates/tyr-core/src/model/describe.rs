@@ -50,6 +50,9 @@ impl Model {
                 if let Some(u) = &e.url {
                     s.push_str(&format!("  from {u}"));
                 }
+                if let Some(v) = &e.version {
+                    s.push_str(&format!("  at version {v}"));
+                }
                 if e.readonly {
                     s.push_str("  read-only from here");
                 }
@@ -480,6 +483,9 @@ impl Model {
                 let mut x = json!({"id": e.id, "path": e.path, "readonly": e.readonly});
                 if let Some(u) = &e.url {
                     x["url"] = json!(u);
+                }
+                if let Some(v) = &e.version {
+                    x["version"] = json!(v);
                 }
                 let takes = self.takes(&e.id);
                 if !takes.is_empty() {

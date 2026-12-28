@@ -166,10 +166,7 @@ fn diff_of_a_commit_shows_taken_definitions() {
     let moved = r.commit("", "move");
     let v = r.json(&["diff", "-c", &moved]);
     let lines = strings(&v["model"]);
-    assert!(
-        matches!(lines[..], [l] if l.starts_with("externals: ")),
-        "{lines:?}"
-    );
+    assert_eq!(lines, ["externals[t/p].path: ../p → ../q"]);
     let notes = strings(&v["notes"]);
     assert_eq!(notes.len(), 1, "{v}");
     let before = format!("the commit before {}", &moved[..8]);

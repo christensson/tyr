@@ -4,9 +4,8 @@ use serde_json::Value;
 
 /// The changes between two versions of `tyr-model.yaml`, one line each, such as
 /// `links[satisfies].review: (none) → true` or `items[sys_req]: added`. A list whose entries
-/// all have a `name` is compared by name, several of one name (link rules) one by one, as
-/// `links[verifies#2]`. Empty when nothing but comments or layout
-/// changed. A version that does not parse gives one line saying so.
+/// all have a `name` (externals: an `id`) is compared by it, several of one name (link rules)
+/// one by one, as `links[verifies#2]`. Empty when nothing but comments or layout changed. A version that does not parse gives one line saying so.
 pub fn model_changes(old: Option<&str>, new: Option<&str>) -> Vec<String> {
     match (old, new) {
         (None, None) => return Vec::new(),
@@ -53,7 +52,7 @@ pub(super) fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
         }
         (Value::Array(x), Value::Array(y)) if named(x) || named(y) => {
             // Entries with a name by name; any without one by their place among those.
-            let name = |v: &Value| v["name"].as_str().map(str::to_string);
+            let name = |v: &Value| name_of(v).map(str::to_string);
             let mut names: Vec<String> = Vec::new();
             for n in x.iter().chain(y).filter_map(name) {
                 if !names.contains(&n) {
@@ -142,9 +141,14 @@ pub(super) fn entries(
     }
 }
 
-/// A list with named entries (item types, fields, link rules, file types).
+/// A list with named entries (item types, fields, link rules, file types, externals).
 fn named(list: &[Value]) -> bool {
-    list.iter().any(|v| v["name"].is_string())
+    list.iter().any(|v| name_of(v).is_some())
+}
+
+/// What an entry of a list is called: its name, else its id (an external project).
+fn name_of(v: &Value) -> Option<&str> {
+    v["name"].as_str().or_else(|| v["id"].as_str())
 }
 
 /// A value as a line shows it: plain scalars, compact JSON for the rest, cut at 60
@@ -167,8 +171,8 @@ mod tests {
     use super::*;
 
     /// <tyr-item id="0a6e4b8c-3f2d-4e7a-9b1c-5d8f2e6a4c13" type="unittest">
-    /// Model changes are listed one per line, named entries by name; comments alone are
-    /// no change, and a version that does not parse is said to.
+    /// Model changes are listed one per line, named entries by name and external projects by
+    /// id; comments alone are no change, and a version that does not parse is said to.
     /// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -214,6 +218,14 @@ mod tests {
                 "items[a].title: (none) → x",
                 "items[#1].fields: [] → [\"k\"]"
             ]
+        );
+        // An external project is named by its id.
+        let of = |v: &str| {
+            format!("externals:\n  - {{id: demo/lib, version: {v}}}\n  - {{id: demo/x}}\n")
+        };
+        assert_eq!(
+            model_changes(Some(&of("v1.0")), Some(&of("v2.0"))),
+            vec!["externals[demo/lib].version: v1.0 → v2.0"]
         );
         assert_eq!(
             model_changes(None, Some(old)),

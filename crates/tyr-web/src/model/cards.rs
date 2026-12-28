@@ -306,6 +306,12 @@ fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
                 escape(&e.url)
             ));
         }
+        if !e.version.is_empty() {
+            o.push_str(&format!(
+                "<div class=\"mt-takes\">at version {}</div>",
+                escape(&e.version)
+            ));
+        }
         if !e.takes.is_empty() {
             o.push_str(&format!(
                 "<div class=\"mt-takes\">takes {}</div>",
@@ -455,7 +461,7 @@ mod tests {
     /// <tyr-item id="6e2f4b9a-3c71-4d08-8a5e-0b9d1c7f2e64" type="unittest">
     /// The item type cards and the tables after them escape every name the model gives,
     /// link each type to its card and its items to Search with their query (with "no
-    /// items yet" for none), and show an external project's counts and state.
+    /// items yet" for none), and show an external project's counts, state and version named.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -465,7 +471,7 @@ mod tests {
                 {"name": "state", "type": "enum", "values": ["<b>", "ok"]}]},
                 {"name": "test"}],
             "links": [{"name": "verifies", "from": ["test"], "to": ["req", "tyr/x:cus"], "require_incoming": true, "review": true}],
-            "externals": [{"id": "tyr/x", "path": "../x", "readonly": true}],
+            "externals": [{"id": "tyr/x", "path": "../x", "readonly": true, "version": "v<2>"}],
             "autolinks": [{"name": "bug", "match": "B-(\\d+)", "url": "https://b.example.com/\"$1"}]
         });
         let info = json!({"items_by_type": {"req": 2}, "links_by_type": {"verifies": 5},
@@ -493,6 +499,7 @@ mod tests {
         assert!(h.contains("<td class=\"num mt-num\">5</td>"));
         assert!(h.contains("<td class=\"num mt-num\">4</td><td class=\"num mt-num\">1</td>"));
         assert!(h.contains(">read-only</span>"));
+        assert!(h.contains(">at version v&lt;2&gt;</div>"), "{h}");
         // Before `info` is read: no counts yet.
         let h = html(&m, None, &search);
         assert!(!h.contains("no items yet") && !h.contains("items</a>"));

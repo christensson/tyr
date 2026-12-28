@@ -654,6 +654,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     if let Some(u) = &e.url {
                         marks.push(format!("from {u}"));
                     }
+                    if let Some(v) = &e.version {
+                        marks.push(format!("at version {v}"));
+                    }
                     let takes = m.takes_words(&e.id);
                     if !takes.is_empty() {
                         marks.push(format!("takes {takes}"));

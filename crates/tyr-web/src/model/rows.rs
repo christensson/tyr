@@ -706,6 +706,8 @@ pub struct ExternalRow {
     pub path: String,
     /// Where to get it, as the model says; empty when it does not.
     pub url: String,
+    /// The version of it the model names; empty when it names none.
+    pub version: String,
     pub readonly: bool,
     pub available: bool,
     pub items: Option<u64>,
@@ -746,6 +748,7 @@ pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
             ExternalRow {
                 path: e["path"].as_str().unwrap_or("").to_string(),
                 url: e["url"].as_str().unwrap_or("").to_string(),
+                version: e["version"].as_str().unwrap_or("").to_string(),
                 readonly: e["readonly"] == true,
                 available: i.is_none_or(|i| i["available"] != false),
                 items: i.and_then(|i| i["items"].as_u64()),

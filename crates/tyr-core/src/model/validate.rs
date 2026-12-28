@@ -1017,10 +1017,21 @@ impl Model {
                         "externals '{eid}': 'url' must be one line that says where to get the project"
                     );
                 }
+                let version = e.version.map(|v| v.trim().to_string());
+                if let Some(v) = &version
+                    && !super::shared::is_version(v)
+                {
+                    bail!(
+                        Model,
+                        "externals '{eid}': 'version' must name a tag or a commit of that project's repository, such as v2.0, not '{}'",
+                        v.replace(char::is_control, " ")
+                    );
+                }
                 externals.push(ExternalDecl {
                     id: eid,
                     path,
                     url,
+                    version,
                     readonly: e.readonly,
                 });
                 Ok(())

@@ -922,6 +922,8 @@ pub struct ExternalDecl {
     pub path: Option<String>,
     /// Where to get a copy of it, for people: tyr never opens it.
     pub url: Option<String>,
+    /// The tag or commit of its own repository this project needs, when the model names one.
+    pub version: Option<String>,
     /// `readonly: true`: not changed from this project, only in its own directory.
     pub readonly: bool,
 }
@@ -2168,7 +2170,7 @@ items:
     }
 
     /// <tyr-item id="b274ea28-7e81-4368-87e3-c3da071f4078" type="unittest">
-    /// `id` and `externals`: read and shown, `readonly` too; invalid or repeated ids, the
+    /// `id` and `externals`: read and shown, `readonly`, `url` and `version` too; invalid or repeated ids, the
     /// project itself as an external, externals without an own id and a `readonly` that is
     /// no boolean are rejected; the starter model proposes the directory's name.
     /// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"></tyr-link>
@@ -2179,7 +2181,7 @@ items:
         let m = load("items:\n  - name: a\n").unwrap();
         assert_eq!((m.id.as_deref(), m.externals.len()), (None, 0));
         let m = load(
-            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n    url: https://example.com/cust.git\n  - {id: other.one, readonly: true}\nitems:\n  - name: a\n",
+            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n    url: https://example.com/cust.git\n    version: v2.0\n  - {id: other.one, readonly: true}\nitems:\n  - name: a\n",
         )
         .unwrap();
         assert_eq!(m.id.as_deref(), Some("org/prod"));
@@ -2190,12 +2192,14 @@ items:
                     id: "org/cust-reqs".into(),
                     path: Some("../cust".into()),
                     url: Some("https://example.com/cust.git".into()),
+                    version: Some("v2.0".into()),
                     readonly: false,
                 },
                 ExternalDecl {
                     id: "other.one".into(),
                     path: None,
                     url: None,
+                    version: None,
                     readonly: true,
                 },
             ]
@@ -2208,6 +2212,35 @@ items:
             "https://example.com/cust.git"
         );
         assert!(m.to_json()["externals"][1].get("url").is_none());
+        assert_eq!(m.to_json()["externals"][0]["version"], "v2.0");
+        assert!(m.to_json()["externals"][1].get("version").is_none());
+        // As written, also where YAML reads a number; one word that names no more than it says.
+        for (given, want) in [
+            ("2.0", Some("2.0")),
+            ("1234567", Some("1234567")),
+            ("12e4567", Some("12e4567")),
+            ("rel/2.0-rc1", Some("rel/2.0-rc1")),
+            ("''", None),
+            ("'-v2'", None),
+            ("'v2 0'", None),
+            ("'v2~1'", None),
+            ("'HEAD@{1}'", None),
+            ("'v1..v2'", None),
+        ] {
+            let r = load(&format!(
+                "id: a\nexternals:\n  - {{id: b, version: {given}}}\nitems:\n  - name: a\n"
+            ));
+            match (r, want) {
+                (Ok(m), Some(w)) => assert_eq!(m.externals[0].version.as_deref(), Some(w)),
+                (Err(e), None) => assert!(
+                    e.message
+                        .contains("externals 'b': 'version' must name a tag or a commit"),
+                    "{}",
+                    e.message
+                ),
+                (r, _) => panic!("{given}: {:?}", r.map(|m| m.externals)),
+            }
+        }
         for bad in ["''", "'two\\nlines'", "\"two\\nlines\""] {
             let r = load(&format!(
                 "id: a\nexternals:\n  - {{id: b, url: {bad}}}\nitems:\n  - name: a\n"
@@ -2219,7 +2252,7 @@ items:
         let d = m.describe();
         assert!(
             d.contains("id: org/prod")
-                && d.contains("org/cust-reqs  at ../cust  from https://example.com/cust.git\n")
+                && d.contains("org/cust-reqs  at ../cust  from https://example.com/cust.git  at version v2.0\n")
                 && d.contains("other.one  read-only from here\n"),
             "{d}"
         );
