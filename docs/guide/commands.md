@@ -233,7 +233,9 @@ reference](../diagnostics.md) explains each code. With suspect links, a last lin
 PATHs given, hold no item, a `no-items` warning says so, so that `--strict` fails rather
 than passing over nothing. With PATHs, only problems there are reported (and fixed). During a
 git merge that is resolved and not committed yet, a line on standard error names the two
-`tyr diff` commands that show [what the merge dropped](review-and-history.md#after-a-merge).
+`tyr diff` commands that show [what the merge dropped](review-and-history.md#after-a-merge). After a write that was cut off
+(tyr killed between two files), a line there says [what it
+left](configuration.md#editing-behaviour).
 
 **`--fix`** writes what tyr keeps up to date:
 

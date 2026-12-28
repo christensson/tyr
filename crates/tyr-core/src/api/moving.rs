@@ -371,6 +371,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                 prev = Some(id.clone());
             }
         }
+        crate::edit::written();
         ws.refresh_written()?;
         // Each item reads where it lands as it did: text, fields, links, fingerprint.
         for (id, was) in ids.iter().zip(&before) {

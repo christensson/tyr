@@ -84,6 +84,9 @@ impl LinkText for LinkManyResult {
                 count_of(self.unreviewed, "link")
             ));
         }
+        if let Some(note) = &self.note {
+            out.push_str(&format!("{note}\n"));
+        }
         out.push_str(&counts_text(s, &self.findings));
         out
     }

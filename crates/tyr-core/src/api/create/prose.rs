@@ -233,6 +233,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                     .map_err(|e| numbered(k, e))?;
             }
         }
+        edit::written();
         let mut created: Vec<CreateResult> = (0..n)
             .map(|k| CreateResult {
                 id: ids[k].clone(),

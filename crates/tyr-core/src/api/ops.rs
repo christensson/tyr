@@ -105,7 +105,8 @@ impl Operation {
             self.allowed(ws.access(), ws.read_only_why())?;
         }
         let root = ws.project().model.root.clone();
-        let _lock = if !writes {
+        let _doing = crate::lock::cut_off::doing(self.name);
+        let lock = if !writes {
             None
         } else {
             let lock = crate::lock::WriteLock::acquire(&root)?;
@@ -141,7 +142,7 @@ impl Operation {
             };
             crate::edit::drop_handed();
         }
-        out
+        telling(out, lock.as_ref())
     }
 
     /// [`Operation::run`] for a front end that keeps its workspace with the disk state
@@ -179,7 +180,8 @@ impl Operation {
             return (Err(e), disk.clone());
         }
         let root = ws.project().model.root.clone();
-        let _lock = match crate::lock::WriteLock::wait(
+        let _doing = crate::lock::cut_off::doing(self.name);
+        let lock = match crate::lock::WriteLock::wait(
             &root,
             crate::lock::limit(crate::lock::WAIT),
             waiting,
@@ -187,6 +189,7 @@ impl Operation {
             Ok(l) => l,
             Err(e) => return (Err(e), disk.clone()),
         };
+        let lock = Some(&lock);
         let walk = crate::lock::span("walk");
         let mut now = DiskState::walk(ws.snapshot());
         drop(walk);
@@ -196,7 +199,7 @@ impl Operation {
         let changes = disk.changes_for_write(&now);
         let mut unread = false;
         match (ws.refresh_files(&now, &changes), self.run) {
-            (Err(e), Runner::Project(_)) => return (Err(e), disk.clone()),
+            (Err(e), Runner::Project(_)) => return (telling(Err(e), lock), disk.clone()),
             // Works from the files alone (`edit_model`), to repair a broken model.
             (Err(_), Runner::Dir(_)) => unread = true,
             // Walked again after the read, for what the new model walks: what differs
@@ -241,10 +244,10 @@ impl Operation {
         if unread && read.is_err() {
             // Broken before it, and after: nothing was read since `disk`, so the next look
             // is to find the model changed.
-            return (out, disk.clone());
+            return (telling(out, lock), disk.clone());
         }
         state.know_since(&known, ws.snapshot());
-        (out, state)
+        (telling(out, lock), state)
     }
 
     /// Run the operation for the project at or above `dir`, opening it only when the
@@ -283,6 +286,7 @@ impl Operation {
         if writes {
             self.allowed(access, why.as_deref())?;
         }
+        let _doing = crate::lock::cut_off::doing(self.name);
         let lock = if !writes {
             None
         } else {
@@ -295,7 +299,7 @@ impl Operation {
             };
             Some(crate::lock::WriteLock::acquire(&root)?)
         };
-        match self.run {
+        let out = match self.run {
             Runner::Project(f) => {
                 let open = lock.as_ref().map(|_| crate::lock::span("open"));
                 // A write keeps the parses for its edits.
@@ -330,7 +334,8 @@ impl Operation {
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
                 f(dir, &locations, args)
             }
-        }
+        };
+        telling(out, lock.as_ref())
     }
 
     /// Whether the operation needs a project to run in.
@@ -394,6 +399,21 @@ impl Operation {
     }
 }
 
+/// `out` with what the write before this one left when it was cut off
+/// ([`crate::lock::WriteLock::left`]): first in the result, or at the end of the error.
+fn telling(out: Result<Output>, lock: Option<&crate::lock::WriteLock>) -> Result<Output> {
+    let Some(left) = lock.and_then(|l| l.left()) else {
+        return out;
+    };
+    match out {
+        Ok(mut out) => {
+            out.tell_first(left);
+            Ok(out)
+        }
+        Err(e) => Err(crate::Error::new(e.kind, format!("{}\n{left}", e.message))),
+    }
+}
+
 /// The result of an operation, typed, so that a frontend can also render it as text.
 pub enum Output {
     Init(InitResult),
@@ -428,6 +448,54 @@ pub enum Output {
 }
 
 impl Output {
+    /// Say `line` before what else the write says: as the first of its findings, or in its
+    /// `note` where these are counts, or it has none.
+    fn tell_first(&mut self, line: &str) {
+        let line = line.to_string();
+        match self {
+            Output::Set(SetOutput::One(r)) => r.findings.insert(0, line),
+            Output::Set(SetOutput::Many(r)) => r.note = Some(line),
+            Output::Create(CreateOutput::One(r)) => r.findings.insert(0, line),
+            Output::Create(CreateOutput::Many(r)) => {
+                if let Some(first) = r.created.first_mut() {
+                    first.findings.insert(0, line);
+                }
+            }
+            Output::Link(LinkOutput::One(r)) | Output::Unlink(LinkOutput::One(r)) => {
+                r.findings.insert(0, line)
+            }
+            Output::Link(LinkOutput::Many(r)) | Output::Unlink(LinkOutput::Many(r)) => {
+                r.note = Some(line)
+            }
+            Output::Ref(r) => r.findings.insert(0, line),
+            Output::Obsolete(r) => r.findings.insert(0, line),
+            Output::Review(r) => r.findings.insert(0, line),
+            Output::EditDoc(r) => r.findings.insert(0, line),
+            Output::Delete(r) => r.findings.insert(0, line),
+            Output::Move(r) => r.findings.insert(0, line),
+            Output::EditModel(r) => r.note = Some(line),
+            Output::Check(r) => r.notes.insert(0, line),
+            // `init` makes the project; the others write none of its files.
+            Output::Init(_)
+            | Output::Model { .. }
+            | Output::Info(_)
+            | Output::Coverage(_)
+            | Output::Events(_)
+            | Output::Projects(_)
+            | Output::List(_)
+            | Output::Show(_)
+            | Output::Trace(_)
+            | Output::Impact(_)
+            | Output::Report(_)
+            | Output::Log(_)
+            | Output::Diff(_)
+            | Output::Doc(_)
+            | Output::Pins(_)
+            | Output::Pin(_)
+            | Output::Unpin(_) => {}
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         let j = |v: &dyn erased::Ser| v.json();
         match self {

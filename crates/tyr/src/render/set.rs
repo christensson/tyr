@@ -110,6 +110,9 @@ impl Text for SetManyResult {
         if let Some(n) = &self.names {
             out.push_str(&names_text(n, s, self.checked));
         }
+        if let Some(note) = &self.note {
+            out.push_str(&format!("{note}\n"));
+        }
         out.push_str(&counts_text(s, &self.findings));
         out
     }

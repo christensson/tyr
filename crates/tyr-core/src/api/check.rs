@@ -616,6 +616,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     };
     if args.fix {
         ws.require_write("assign ids")?;
+        // Each file on its own: one that fails leaves those before it written.
+        let _change = crate::edit::change();
         left.conflicts = in_conflict(ws.project());
         let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
         for i in crate::check::items_without_id(ws.project()) {

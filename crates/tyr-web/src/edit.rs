@@ -187,7 +187,9 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         ))
     });
     let item = link.as_deref().unwrap_or(item);
-    let findings: Vec<String> = v["findings"]
+    // What a write cut off before this one left; one item's answer has it among its findings.
+    let note = v["note"].as_str().map(str::to_string);
+    let mut findings: Vec<String> = v["findings"]
         .as_array()
         .map(|a| {
             a.iter()
@@ -201,6 +203,7 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
                 .collect()
         })
         .unwrap_or_default();
+    findings.splice(0..0, note);
     // The link was there before: nothing was written.
     let there = v["link_types"].is_array() && v["changed"] == false;
     let several = v["moved"].as_array().filter(|m| m.len() > 1);
@@ -2783,6 +2786,12 @@ mod tests {
         assert_eq!(
             told(&set, "Saved", None),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
+        );
+        let cut = json!({"items": 2, "changed": [], "note": "warning: cut off: a.md",
+            "findings": [{"code": "stale-ref", "message": "…", "count": 1}]});
+        assert_eq!(
+            told(&cut, "Changed", None).0,
+            "Changed 2 items — check: warning: cut off: a.md (+1 more: Check)"
         );
         // Every write the same way: the first finding, and how many more.
         let deleted = json!({"deleted": [{"key": "SW-2"}],

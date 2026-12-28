@@ -18,6 +18,8 @@
 //! acquired and released, and per phase of a write ([`span`]): where writers wait and
 //! what they hold the lock for ([`trace`]).
 
+pub mod cut_off;
+
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -39,13 +41,24 @@ use crate::{Context, Result, err};
 /// A relative path is refused: it would name another directory, and so another lock, in
 /// each directory tyr starts in.
 pub fn runtime_dir() -> Result<PathBuf> {
+    let dir = runtime_place()?;
+    private_dir(&dir)?;
+    Ok(dir)
+}
+
+/// Where [`runtime_dir`] is, whether or not it is there.
+fn runtime_place() -> Result<PathBuf> {
     let env = |k: &str| std::env::var_os(k);
     let dir = runtime_dir_of(Platform::this(), &env)?
         .unwrap_or_else(|| std::env::temp_dir().join(shared_name(&env, account())));
     // The temporary directory's own variable may name a relative one too.
     absolute_runtime(Platform::this(), &dir)?;
-    private_dir(&dir)?;
     Ok(dir)
+}
+
+/// The lock file of the project at `root` (its real path) in the runtime directory `dir`.
+fn lock_file(dir: &Path, root: &Path) -> PathBuf {
+    dir.join(format!("{}.lock", root_key(root)))
 }
 
 /// [`runtime_dir`] for the platform `os`, with the environment variables `env` gives;
@@ -609,6 +622,8 @@ pub struct WriteLock {
     file: Option<File>,
     /// When it was acquired, and the project's key, while the trace is on.
     traced: Option<(Instant, String)>,
+    /// What the write before this one left, when it was cut off ([`cut_off`]).
+    left: Option<String>,
 }
 
 impl WriteLock {
@@ -640,12 +655,9 @@ impl WriteLock {
             trace("requested", k);
         }
         let (path, holder_file) = {
-            let dir = runtime_dir().map_err(no_lock)?;
-            let key = root_key(&root);
-            (
-                dir.join(format!("{key}.lock")),
-                dir.join(format!("{key}.holder")),
-            )
+            let lock = lock_file(&runtime_dir().map_err(no_lock)?, &root);
+            let holder = lock.with_extension("holder");
+            (lock, holder)
         };
         let start = Instant::now();
         let told = std::cell::Cell::new(false);
@@ -703,6 +715,7 @@ impl WriteLock {
             holder: None,
             file: None,
             traced: None,
+            left: None,
         };
         let file = open_lock_file(&path).map_err(no_lock)?;
         let file = match file.try_lock() {
@@ -724,7 +737,14 @@ impl WriteLock {
             trace("acquired", &format!("{} {k}", ms(start.elapsed())));
             lock.traced = Some((Instant::now(), k));
         }
+        lock.left = cut_off::held(&lock.root, &path, lock.ticket);
         Ok(lock)
+    }
+
+    /// What the write before this one left when it was cut off, in words: every front end that
+    /// writes says it ([`cut_off`]).
+    pub fn left(&self) -> Option<&str> {
+        self.left.as_deref()
     }
 }
 
@@ -810,7 +830,11 @@ pub(crate) fn open_lock_file(path: &Path) -> Result<File> {
 
 /// Write `text` into the file at `path`, for its owner only.
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
+    std::io::Write::write_all(&mut create_private(path)?, text.as_bytes())
+}
+
+/// The file at `path`, new or emptied, for its owner only.
+fn create_private(path: &Path) -> std::io::Result<File> {
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(std::io::Error::other("a link"));
     }
@@ -821,7 +845,7 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    options.open(path)
 }
 
 impl Drop for WriteLock {
@@ -829,6 +853,7 @@ impl Drop for WriteLock {
         if let Some((since, k)) = &self.traced {
             trace("released", &format!("{} {k}", ms(since.elapsed())));
         }
+        cut_off::released(self.ticket);
         // Removed while the lock is held: the next holder writes its own.
         if let Some(h) = &self.holder {
             let _ = std::fs::remove_file(h);

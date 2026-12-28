@@ -12,7 +12,7 @@ read after a write (`Workspace::refresh_after_write`). The rest were around them
 reads, writes and `create_dir_all` calls (rollback copies before a write, the model, the
 index, templates, the projects file, `init`'s writes, four copies of creating a file's
 directory), 36 path looks (`exists`, `is_file`, `is_dir`, `canonicalize`,
-`symlink_metadata`) and two `ignore` walk builders. `lock.rs` and `pins.rs` have their
+`symlink_metadata`) and two `ignore` walk builders. `lock.rs` (`lock/cut_off.rs`) and `pins.rs` have their
 own files, in the user's runtime and state directories. Storing a project anywhere but
 on a local disk would have to find all of them, and a new write outside `edit::io` would
 silently not be read back.

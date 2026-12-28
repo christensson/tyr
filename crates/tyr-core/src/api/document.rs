@@ -1153,6 +1153,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 }
             }
         }
+        crate::edit::written();
         Ok(())
     })?;
     let links = super::chapter::lost_links(ws, &steps, true);

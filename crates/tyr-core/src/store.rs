@@ -225,15 +225,7 @@ pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) ->
     if keep(path, text)? {
         return Ok(());
     }
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let name = path
-        .file_name()
-        .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
-        .to_string_lossy();
-    let tmp = dir.join(format!(".{name}.tyr-{}.tmp", std::process::id()));
+    let tmp = temporary(path, std::process::id())?;
     if let Err(e) = std::fs::write(&tmp, text) {
         // The disk is full, say: what was written of it goes again.
         let _ = std::fs::remove_file(&tmp);
@@ -266,6 +258,19 @@ pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) ->
             }
         }
     }
+}
+
+/// The temporary file the process `pid` writes before it replaces `path` ([`replace_atomic`]).
+pub(crate) fn temporary(path: &Path, pid: u32) -> Result<PathBuf> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
+        .to_string_lossy();
+    Ok(dir.join(format!(".{name}.tyr-{pid}.tmp")))
 }
 
 /// Remove the file `path`, without recording it ([`crate::edit::remove_file`] records it).

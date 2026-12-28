@@ -13,6 +13,9 @@ impl Text for tyr_core::api::edit_model::EditModelResult {
             "{what}: {} ({} item types, {} link rules)\n",
             self.path, self.item_types, self.link_rules
         );
+        if let Some(note) = &self.note {
+            msg.push_str(&format!("{note}\n"));
+        }
         for x in &self.externals {
             msg.push_str(&format!("{}\n", s.cmd(x)));
         }

@@ -284,6 +284,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
                 files_removed.push(file.clone());
             }
         }
+        crate::edit::written();
         ws.refresh_written()
     })?;
     // A document the deletion removed has nothing left to report.

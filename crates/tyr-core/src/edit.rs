@@ -28,6 +28,7 @@ mod prose;
 mod refs;
 mod tags;
 
+pub(crate) use crate::lock::cut_off::{change, written};
 pub use chapters::*;
 pub use fields::*;
 pub use io::*;

@@ -7,6 +7,7 @@ use super::moving::{
     blank, in_own_blocks, overlaps, ready_beside, shares_lines, with_line_endings,
 };
 use super::*;
+use crate::lock::cut_off::{self, Planned};
 use crate::parse::RawItem as Raw;
 
 /// On which side of a heading text goes.
@@ -260,6 +261,25 @@ impl ChapterPlan {
 
     fn write_both(&self, model: &Model) -> Result<()> {
         let was_to = Was::of(self.was_to.as_deref());
+        if self.from != self.to {
+            cut_off::planned(
+                &model.root,
+                [
+                    Planned {
+                        path: &self.to,
+                        was: was_to.bytes(),
+                        now: Some(Some(self.now_to.as_bytes())),
+                        source: false,
+                    },
+                    Planned {
+                        path: &self.from,
+                        was: Some(self.was_from.as_bytes()),
+                        now: Some(self.now_from.as_ref().map(|t| t.as_bytes())),
+                        source: true,
+                    },
+                ],
+            );
+        }
         self.save(model, &self.to, was_to, &self.now_to)?;
         if self.from != self.to {
             let was_from = self.was_from.as_bytes();

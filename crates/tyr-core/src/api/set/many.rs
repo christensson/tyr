@@ -65,6 +65,9 @@ pub struct SetManyResult {
     /// code; not known before the write (with `checked`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<CodeCount>,
+    /// What the write before this one left when it was cut off (tyr killed, the computer off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// What `set` with `args` would change, with `checked` set; the project stays as it is.
@@ -228,6 +231,7 @@ fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, Change)> {
     let files: std::collections::HashSet<_> =
         (plans.iter()).map(|(i, _)| &ws.item(*i).path).collect();
     let out = SetManyResult {
+        note: None,
         items: plans.len(),
         files: files.len(),
         unchanged: chosen.items.len() - plans.len(),
@@ -287,6 +291,7 @@ pub(crate) fn write_all(ws: &mut Workspace, files: FilesPlan) -> Result<Vec<Code
     let before = Findings::now(ws)?;
     let now = ws.together(|ws| {
         files.write(&ws.project().model)?;
+        crate::edit::written();
         ws.refresh_written()?;
         Findings::now(ws)
     })?;

@@ -793,6 +793,11 @@ pre-release and builds from source.
 - The web UI followed a change of a definition that the project shown takes from another project's
   model only after a reload of the page: its forms offered the values from before. A document that
   shows a linked project's items stayed as it was read, too.
+- A write of several files that is cut off in the middle (tyr killed, the computer off) no longer
+  goes without a word: `tyr check`, a check over MCP, the UIs and servers when they start and the
+  next write say what was being written, which files are written and which are not, by what they
+  hold now, and what to do. Nothing is repaired; the killed process's temporary files are removed
+  by the next write. The report and the exit status of `check` are the same.
 - A linked project that was missing when it was needed, its directory gone or its model invalid,
   is joined in the web UI and in MCP over HTTP within a few seconds once it is there. The projects using it
   went on without it, their check included, until another of their files changed. While one is

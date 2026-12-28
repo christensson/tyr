@@ -126,3 +126,20 @@ With `TYR_LOCK_TRACE` set to a file, every tyr process shall append to it one li
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6efbed66-22f5-4283-9184-1008b64c4937" type="sw-req" status="implemented">
+```
+
+### A write cut off is told
+
+When the process that writes a project ends between two of the files it changes (killed, or the computer goes off), tyr shall say so the next time: `tyr check` on standard error, with its report and exit status unchanged; a check over MCP; `tyr mcp`, `tyr webui` and the terminal UI when they start; and the next write, by any front end, with its answer or its error. It shall say what was being written, which of the files are written, which are not and which have changed since, by what they hold now and not by its record alone, so that a change undone or finished meanwhile is not told of, and what to do; of a move, that what it moved is in both files. It shall repair nothing and write no project file for it; the next write shall remove the temporary files of that process beside the files it was writing, and no others.
+
+The record shall be one small file outside the project, in the state directory, there only while a write is under way: the command (of a server the operation, without its options), paths and hashes, never what the files hold. One of another computer, of another runtime directory or of a copied project, and one of a write under way, shall not be told of. Where it cannot be written, writes shall go on without it and without a word. A project without a cut-off write shall be read as before but for the look for one file.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-10</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

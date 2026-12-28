@@ -211,6 +211,7 @@ pub fn prepare(
 pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     app.mcp = link.as_ref().map(|l| l.about.clone());
     app.on_screen = true;
+    app.say_cut_off();
     let root = app.ws.project().model.root.clone();
     // Before the terminal is the UI's: from here SIGTERM gives it back.
     let stop = stop_on_sigterm();

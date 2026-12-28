@@ -2838,6 +2838,13 @@ impl App {
         true
     }
 
+    /// Say in the status line what the last write left when it was cut off: at the start.
+    pub fn say_cut_off(&mut self) {
+        if let Some(left) = tyr_core::lock::cut_off::left(&self.ws.project().model.root) {
+            self.status = left;
+        }
+    }
+
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another
     /// program changed files since the last scan, so the write sees them: after a walk,
     /// not a look, so that a file without tags rewritten in place to hold a key is read
@@ -2863,6 +2870,7 @@ impl App {
         });
         self.repaint |= told.get();
         let lock = lock?;
+        self.said = lock.left().map(str::to_string);
         self.walked = std::time::Instant::now();
         let now = self.disk_state();
         let changes = self.disk.changes_for_write(&now);
@@ -2870,7 +2878,10 @@ impl App {
             && let Some(said) = self.reread(true, Reread::Changed(now, changes))?
         {
             self.status = said.clone();
-            self.said = Some(said);
+            self.said = Some(match self.said.take() {
+                Some(left) => format!("{left} · {said}"),
+                None => said,
+            });
         }
         // Read again after the write: what it writes from here.
         self.ws.writes_from_here();

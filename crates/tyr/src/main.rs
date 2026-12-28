@@ -33,6 +33,7 @@ use crate::cli::{
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
 use tyr_core::graph::ItemRef;
+use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
 
 /// Standard input as a command read it before taking the write lock ([`stdin_first`]),
@@ -92,11 +93,25 @@ fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
 const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Take the write lock of the project at `root` for a command, saying on standard error
-/// whom it waits for.
+/// whom it waits for, and what the write before it left when that was cut off.
 fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
-    tyr_core::lock::WriteLock::wait(root, tyr_core::lock::limit(WAIT), &|h| {
+    let lock = tyr_core::lock::WriteLock::wait(root, tyr_core::lock::limit(WAIT), &|h| {
         eprintln!("{}", h.waiting())
-    })
+    })?;
+    if let Some(left) = lock.left() {
+        eprintln!("{left}");
+    }
+    Ok(lock)
+}
+
+/// Say on standard error what the last write to the project `dir` is in left when it was cut
+/// off: for a server, whose first write may come late.
+#[cfg(any(feature = "mcp", feature = "webui"))]
+fn say_cut_off(dir: &Path) {
+    let model = Model::find_plain(dir).ok();
+    if let Some(left) = (model.as_deref().and_then(Path::parent)).and_then(cut_off::left) {
+        eprintln!("{left}");
+    }
 }
 
 /// What `projects add --local` in `dir` locks: the project `dir` is part of, else `dir`
@@ -531,6 +546,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             ..
         }) => {
             let readonly = served_read_only(&read_only) || readonly;
+            say_cut_off(&dir);
             crate::mcp::run(&dir, readonly, write_externals && !readonly, files)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -539,6 +555,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if served_read_only(&read_only) {
                 (a.readonly, a.write_externals, a.files) = (true, false, false);
             }
+            say_cut_off(&dir);
             crate::webui::mcp_http(&dir, a)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -551,6 +568,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if served_read_only(&read_only) {
                 (a.readonly, a.write_externals) = (true, false);
             }
+            say_cut_off(&dir);
             crate::webui::run(&dir, a)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -1724,11 +1742,15 @@ fn start_tui_linked(
 
 /// What `tyr check` says on standard error after its report, a line for each thing: of the
 /// state the project is in, not of its files, so that the report stays the same for the same
-/// files.
-fn beside_a_check(ws: &Workspace) -> Vec<String> {
+/// files. Of a merge only below a report as text (`f`).
+fn beside_a_check(ws: &Workspace, f: Format) -> Vec<String> {
     let mut out = Vec::new();
     let project = ws.project();
-    if project.open_conflicts().is_empty() && tyr_core::vcs::merging(&project.model) {
+    out.extend(cut_off::left(&project.model.root));
+    if f == Format::Text
+        && project.open_conflicts().is_empty()
+        && tyr_core::vcs::merging(&project.model)
+    {
         out.push(
             "hint: before you commit this merge: `tyr diff --base HEAD` shows what it changes in \
              this branch, `tyr diff --base MERGE_HEAD` in the other one; look for values, links \
@@ -1779,10 +1801,8 @@ fn run_project(
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
-            if f == Format::Text {
-                for line in beside_a_check(ws) {
-                    eprintln!("{line}");
-                }
+            for line in beside_a_check(ws, f) {
+                eprintln!("{line}");
             }
             return Ok(if r.ok {
                 ExitCode::SUCCESS

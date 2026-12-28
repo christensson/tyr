@@ -904,6 +904,7 @@ impl Workspace {
         let done = done?;
         self.together(|ws| {
             crate::edit::write_changes(&ws.project().model, &files)?;
+            crate::edit::written();
             (ws.refresh_written()).map_err(|e| crate::edit::nothing_changed("", e))
         })?;
         Ok(done)

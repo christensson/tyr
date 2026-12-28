@@ -759,6 +759,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     // When the read after the writes fails, every file is put back too.
     let after = ws.together(|ws| {
         crate::edit::change_files(&ws.project().model, changes)?;
+        crate::edit::written();
         ws.refresh_written()?;
         ws.findings_around(&ids, &[])
     })?;

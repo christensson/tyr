@@ -172,6 +172,7 @@ fn run_all(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         }
         write(ws, args)?
     };
+    crate::edit::written();
     if out.changed {
         out.findings = super::new_findings(&before, findings_of(ws, host.as_deref(), &host_file)?);
     }

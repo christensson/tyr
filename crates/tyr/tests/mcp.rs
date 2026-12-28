@@ -3070,3 +3070,52 @@ fn a_group_of_links_over_mcp() {
     assert_eq!(r["structuredContent"]["error"]["kind"], "conflict", "{r}");
     assert!(r.to_string().contains("`tyr_review (list: true)`"), "{r}");
 }
+
+/// <tyr-item id="e4e8e164-9d89-480d-a11f-a20f7fa3bbb0" type="integrationtest">
+/// After a write cut off, `tyr_check` says so in its text and as `note`, the rest of its
+/// report as without it; the next write has it first of its findings, or, of several items,
+/// as `note`; then nothing says it. A refused write has it at the end of its error.
+/// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_cut_off_is_said_over_mcp() {
+    let d = common::example();
+    let p = d.path();
+    let files = [
+        ("requirements/overview.md", true),
+        ("requirements/software/brake-sw.md", false),
+    ];
+    let mut c = Client::start(p, false);
+    let whole = c.call("tyr_check", json!({}));
+    common::cut_off(p, &files);
+    let mut r = c.call("tyr_check", json!({}));
+    let text = r["content"][0]["text"].as_str().unwrap().to_string();
+    let note = r["structuredContent"]["note"].take();
+    let note = note.as_str().unwrap();
+    assert!(
+        note.contains("was cut off: requirements/overview.md is written, "),
+        "{note}"
+    );
+    let before = whole["content"][0]["text"].as_str().unwrap();
+    assert_eq!(text, format!("{before}{note}\n"));
+    r["structuredContent"]
+        .as_object_mut()
+        .unwrap()
+        .remove("note");
+    assert_eq!(r["structuredContent"], whole["structuredContent"]);
+
+    let set = |item: Value, status: &str| json!({"item": item, "fields": {"status": status}});
+    let r = c.call("tyr_set", set("SW-BRK-1".into(), "nonsense"));
+    assert_eq!(r["isError"], true);
+    let error = r["content"][0]["text"].as_str().unwrap();
+    assert!(error.trim_end().ends_with(note), "{error}");
+    let r = c.call("tyr_set", set("SW-BRK-1".into(), "draft"));
+    assert_eq!(r["structuredContent"]["findings"][0], note, "{r}");
+    let r = c.call("tyr_set", set("SW-BRK-1".into(), "approved"));
+    assert!(!r.to_string().contains("cut off"), "{r}");
+    common::cut_off(p, &files);
+    let both = json!({"items": ["SW-BRK-1", "SW-BRK-2"], "fields": {"status": "review"}});
+    let r = c.call("tyr_set", both);
+    assert_eq!(r["structuredContent"]["note"], note, "{r}");
+    assert!(r["content"][0]["text"].as_str().unwrap().contains(note));
+}

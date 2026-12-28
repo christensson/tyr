@@ -57,6 +57,9 @@ pub struct LinkManyResult {
     /// code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<CodeCount>,
+    /// What the write before this one left when it was cut off (tyr killed, the computer off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// What a call of many items is about.
@@ -117,6 +120,7 @@ impl Plan {
     ) -> Result<(LinkManyResult, FilesPlan)> {
         let files: HashSet<_> = self.out.iter().map(|(i, _)| &ws.item(*i).path).collect();
         let done = LinkManyResult {
+            note: None,
             links: self.links,
             items: self.out.len(),
             files: files.len(),

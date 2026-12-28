@@ -56,6 +56,9 @@ pub struct EditModelResult {
     /// project are checked once it exists.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub externals: Vec<String>,
+    /// What the write before this one left when it was cut off (tyr killed, the computer off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// `tyr-model.yaml` as written, with its comments.
@@ -162,6 +165,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
         crate::edit::write_atomic(&model, &path, Was::Text(old.as_bytes()), new.as_bytes())?;
     }
     Ok(EditModelResult {
+        note: None,
         path: model.rel_path(&path),
         changed,
         written,

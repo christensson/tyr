@@ -3426,3 +3426,38 @@ fn a_broken_model_keeps_the_directories_of_a_command() {
         format!("invalid model m.yaml: `x` in p2: {command}")
     );
 }
+
+/// <tyr-item id="30799480-f502-4c45-b57e-0c94d3ecfb1f" type="unittest">
+/// The first write through a server after one cut off has what that left first of its
+/// findings; the second has it no more.
+/// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_cut_off_is_said_by_the_next_through_a_server() {
+    let (_d, root) = example();
+    let (_, _, _, hub) = serve(&root).await;
+    let home = hub.home();
+    let note = tyr_core::lock::cut_off::note_of(&root).unwrap();
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    let text = concat!(
+        "{\"write\":1,\"pid\":1,\"what\":\"tyr move A-1 --to b.md\"}\n",
+        "{\"path\":\"requirements/new.md\",\"was\":null,\"now\":\"00\"}\n",
+        "{\"path\":\"src/gone.rs\",\"was\":\"00\",\"now\":null}\n",
+    );
+    std::fs::write(&note, text).unwrap();
+    let left = "warning: the last write (tyr move A-1 --to b.md) was cut off: src/gone.rs is \
+                written, requirements/new.md is not; ";
+    for (title, says) in [("Brake later", true), ("Brake sooner", false)] {
+        let args = serde_json::json!({"item": "SW-BRK-1", "title": title});
+        let (out, _) = hub
+            .run(&home.id, "set", args, Source::Web, &Principal::local())
+            .await;
+        let out = out.unwrap().to_string();
+        assert_eq!(
+            out.contains(&format!("\"findings\":[\"{left}")),
+            says,
+            "{out}"
+        );
+    }
+    assert!(!note.exists());
+}

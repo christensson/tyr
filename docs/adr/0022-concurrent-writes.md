@@ -74,9 +74,39 @@ items) another program's save was lost, without a word and with exit status 0.
 - **What is left.** The time between the comparison and the rename, well under 1 ms, cannot be
   closed with files alone. A file held open in an editor is not protected from the editor,
   which writes its own text over the change when it saves. Nor is a change undone when tyr is
-  killed, or the power goes, between two of its writes: nothing is kept on disk for that.
+  killed, or the power goes, between two of its writes; that it was cut off is told (below).
 - **No second try.** tyr could read the file again and make the change anew. That waits until
   someone has met the refusal: running the command again does the same.
+
+## A write cut off
+
+*2026-12-28.* A process killed between two of a change's files left them half changed without
+a word: the lock is free again, and `tyr check` may find nothing, as in a chapter moved that is
+in both files.
+
+- **A note before the first file.** `lock/cut_off.rs` writes, under the lock, which files the
+  change writes, with a hash of each as it was and as it is to be (by `cut_off::planned` where
+  all are known before the first is written, else as each comes), and what was asked for. It
+  goes when the change ends, by success, by an error after its undo, or by a panic before the
+  first file. It is flushed to the disk once, when it names a second file: a change of one file
+  is whole anyway.
+- **In the state directory**, not beside the lock in `.holder`: on Linux the runtime directory
+  is in memory, and gone after a power cut. Its name holds the project's root, the computer and
+  the lock's path, so a home directory on several computers, or another `TYR_RUNTIME_DIR`, never
+  takes the note of a write it cannot see the lock of for one that was cut off.
+- **Judged by the files.** The note is read only by who holds the lock, or finds it free. Each
+  file is compared with its hashes: written, not written, or changed since. All as before: the
+  change was undone, and nothing is said.
+- **Told, never repaired.** Going on or going back would write over what the user did since the
+  kill, or guess what the files would have held: the note has no text. The next write says it
+  (first in its result), and then its own note takes the place. `tyr check` says it each time,
+  on standard error: its report and exit status are made of the project's files alone, so that
+  the same files give the same report on every computer, and so that evidence does not depend on
+  a file outside the project. Over MCP, where nobody reads standard error, it is beside the
+  report, as `note`.
+- **Only the dead process's temporary files are removed**, by the next writer, beside the files
+  noted: their names hold its pid.
+- **Without it** (a state directory that cannot be written) writes go on as before.
 
 ## Waiting for the lock
 

@@ -859,6 +859,7 @@ pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
         let before = ws.findings(&[], false, false)?;
         let r = ws.together(|ws| {
             let mut r = run(ws, args)?;
+            crate::edit::written();
             settle(ws, &mut r)?;
             if r.file.is_some() {
                 let after = ws.findings(&[r.id.as_str()], false, false)?;
@@ -1004,6 +1005,7 @@ fn create_each(
         }
         created.push(r);
     }
+    crate::edit::written();
     // What the check finds in each, once all are written (later ones may link to earlier).
     let ids: Vec<&str> = created
         .iter()

@@ -66,7 +66,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
-  names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
+  names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022;
+  `lock/cut_off.rs` the note by which a write cut off by a kill is told, and `edit::written()`
+  after a change's last file, which ends it), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
   `review/same.rs` (what changed in a target since its review, and whether that is only a small
   change, proven both ways; `api/review/same.rs` the groups, their ids and `--group`; ADR 0057),
@@ -337,7 +339,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `verify --full` (`target/cross`).
 - Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
   TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.
-  `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins,
+  `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins
+  and the note of a write,
   `XDG_CONFIG_HOME` what `tyr projects add` writes;
   `.cargo/config.toml` sets them to `target/tyr-runtime` and `target/tyr-state` for tests
   and `cargo run`. A long-running front end calls `Operation::run_from` with its disk

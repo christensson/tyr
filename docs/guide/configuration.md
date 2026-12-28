@@ -117,6 +117,24 @@ part fails, the files are put back as they were, with their permissions, and the
 and the error names it: `reqs/a.md was changed meanwhile and is left as it is now; every other
 file is as it was`.
 
+When tyr is killed or the computer goes off between two files of a change, some are written and
+some are not. tyr says so the next time, `tyr check` and the next write alike:
+
+```text
+warning: the last write (tyr set SW-7 key=SW-12) was cut off: reqs/a.md is written, reqs/b.md is not; look at these files, then finish the change or undo it
+```
+
+It is told by what the files hold now: a file you changed since is named so, and once all are as
+they were nothing is said. tyr does not repair them, since it could write over what you did in
+between. A `set`, a new key, `check --fix` or a `review` is finished by the same command again. A
+move has written the text where it goes and not yet taken it away, so it is in both files: remove
+it from one (`tyr check` names items that are there twice, but not prose), and do not run the
+move again. With version control, putting the files back undoes it. `tyr check` says it on
+standard error, its report and exit status are as without it; the next write that changes
+something says it the last time. For this tyr keeps a small file in your
+[state directory](#environment) while it writes: the command, paths and hashes, not what the
+files hold. Where it cannot, it writes all the same.
+
 Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the
 project, so two writers never take the same key. Editors ignore that lock; for them,
@@ -190,7 +208,7 @@ meanwhile.
 | `TYR_CONFIG` | Your configuration file, instead of the usual place ([Your configuration](#your-configuration-tyr-configyml)). |
 | `TYR_PROJECTS` | Where external projects are, for the session: `ID=PATH` entries ([Several projects](several-projects.md)). |
 | `TYR_RUNTIME_DIR` | The runtime directory, an absolute path: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
-| `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, instead of the platform's. |
+| `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, and the record of a write under way ([Editing behaviour](#editing-behaviour)), instead of the platform's. |
 | `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
 | `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
 | `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |

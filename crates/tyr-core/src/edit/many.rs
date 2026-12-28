@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::*;
+use crate::lock::cut_off::{self, Planned};
 
 /// A change to an item's tags.
 #[derive(Debug, Clone)]
@@ -125,6 +126,15 @@ impl FilesPlan {
         }
         let files = self.files.len();
         together(|| {
+            cut_off::planned(
+                &model.root,
+                (self.files.iter()).map(|(path, was, now)| Planned {
+                    path,
+                    was: Some(was.as_bytes()),
+                    now: Some(Some(now.text.as_bytes())),
+                    source: false,
+                }),
+            );
             self.files.into_iter().try_for_each(|(path, was, now)| {
                 let text = now.text.clone();
                 write_checked(model, &path, Was::Text(was.as_bytes()), &text, now)

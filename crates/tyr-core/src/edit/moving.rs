@@ -1,4 +1,5 @@
 use super::*;
+use crate::lock::cut_off::{self, Planned};
 
 /// Remove an item from its Markdown file: its tags, its text and one blank line. An item
 /// that shares a tag block with another gets blocks of its own first, so that the other
@@ -707,6 +708,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         if from != to {
             dest.resolves(&out, model)?;
             // Cut off between the two, the item is in both files, never in neither.
+            both_files(model, to, dest.was()?, &src)?;
             write_checked(model, to, dest.was()?, &out, check)?;
             write_source(&src, &rest, model, left)?;
         } else {
@@ -754,8 +756,27 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         insert_item(model, &placement, &item)?;
         return Ok(());
     }
+    let there = crate::store::read(to).ok();
+    let was = there.as_deref().map_or(Was::Absent, Was::Text);
+    both_files(model, to, was, &src)?;
     insert_item(model, &placement, &item)?;
     write_source(&src, &rest, model, Some(left))
+}
+
+/// Note that a move writes `to`, where `was` stands, and then the source `src`.
+fn both_files(model: &Model, to: &Path, was: Was, src: &Doc) -> Result<()> {
+    let file = |path, was, source| Planned {
+        path,
+        was,
+        now: None,
+        source,
+    };
+    let files = [
+        file(to, was.bytes(), false),
+        file(&src.path, Some(src.text_read()?), true),
+    ];
+    cut_off::planned(&model.root, files);
+    Ok(())
 }
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.

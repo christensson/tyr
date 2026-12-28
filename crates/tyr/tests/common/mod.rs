@@ -224,3 +224,23 @@ pub fn read(dir: &Path, rel: &str) -> String {
 pub fn path(dir: &Path, rel: &str) -> PathBuf {
     dir.join(rel)
 }
+
+/// Leave the record of a write to the project at `root` that was cut off, as a killed tyr
+/// leaves it: of `files`, each with whether it was written.
+#[allow(dead_code)]
+pub fn cut_off(root: &Path, files: &[(&str, bool)]) {
+    let place = tyr_core::lock::cut_off::note_of(root).unwrap();
+    let mut text =
+        String::from("{\"write\":1,\"pid\":1,\"what\":\"tyr set SW-BRK-2 key=SW-BRK-9\"}\n");
+    for (f, written) in files {
+        let now = tyr_core::model::sha256_hex(&std::fs::read(root.join(f)).unwrap());
+        let (this, other) = (&now[..24], "0".repeat(24));
+        let (was, now) = match written {
+            true => (other.as_str(), this),
+            false => (this, other.as_str()),
+        };
+        text += &format!("{{\"path\":\"{f}\",\"was\":\"{was}\",\"now\":\"{now}\"}}\n");
+    }
+    std::fs::create_dir_all(state_dir()).unwrap();
+    std::fs::write(state_dir().join(place.file_name().unwrap()), text).unwrap();
+}

@@ -12346,3 +12346,42 @@ fn sigterm_asks_the_ui_to_quit() {
     assert!(!event_within(hour, &stop, none).unwrap());
     assert_eq!(looks, 1);
 }
+
+/// <tyr-item id="c7ffff8d-a043-4bad-81fa-cb7ee3ffbe69" type="unittest">
+/// What a write cut off left is in the status line when the terminal UI starts and, beside
+/// what it did, after the next write, and then no more.
+/// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_cut_off_is_said_in_the_status_line() {
+    let (d, mut app) = example();
+    let note = tyr_core::lock::cut_off::note_of(d.path()).unwrap();
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    let text = concat!(
+        "{\"write\":1,\"pid\":1,\"what\":\"tyr move A-1 --to b.md\"}\n",
+        "{\"path\":\"requirements/new.md\",\"was\":null,\"now\":\"00\"}\n",
+        "{\"path\":\"src/gone.rs\",\"was\":\"00\",\"now\":null}\n",
+    );
+    std::fs::write(&note, text).unwrap();
+    let left = "warning: the last write (tyr move A-1 --to b.md) was cut off: src/gone.rs is \
+                written, requirements/new.md is not; ";
+    app.say_cut_off();
+    assert!(app.status.starts_with(left), "{}", app.status);
+    app.status.clear();
+    for says in [true, false] {
+        app.focus = app
+            .ws
+            .resolve("SW-BRK-1")
+            .ok()
+            .map(tyr_core::graph::ItemRef::local);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('o'));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.status.starts_with("SW-BRK-1 is "), "{}", app.status);
+        assert_eq!(app.status.contains(left), says, "{}", app.status);
+    }
+    assert!(!note.exists());
+    app.status.clear();
+    app.say_cut_off();
+    assert_eq!(app.status, "");
+}

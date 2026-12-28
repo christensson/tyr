@@ -2544,3 +2544,49 @@ fn undo_gives_back_the_mode() {
     assert_eq!(mode, 0o600);
     assert!(!p.join("new").exists());
 }
+
+/// <tyr-item id="de03b67d-7d26-4c08-a6f1-9dffc27c15a8" type="integrationtest">
+/// After a write cut off, `tyr check` says so on standard error, each time, with the report
+/// (text and JSON) and exit status as without it; the next write says it once, first, and does
+/// what it was asked; a refused one says it too; then nothing says it. Another runtime
+/// directory, which has a lock of its own, shows nothing.
+/// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_cut_off_is_said_by_the_next_command() {
+    let d = example();
+    let p = d.path();
+    let json = ["check", "--format", "json"];
+    let before = [tyr(p, &["check"]), tyr(p, &json)];
+    let sw = "requirements/software/brake-sw.md";
+    common::cut_off(p, &[("requirements/overview.md", true), (sw, false)]);
+    let said = format!(
+        "warning: the last write (tyr set SW-BRK-2 key=SW-BRK-9) was cut off: \
+         requirements/overview.md is written, {sw} is not; look at these files, then finish the \
+         change or undo it\n"
+    );
+    for _ in 0..2 {
+        for (args, was) in [(&["check"][..], &before[0]), (&json, &before[1])] {
+            let r = tyr(p, args);
+            assert_eq!((r.code, &r.stdout), (was.code, &was.stdout));
+            assert_eq!(r.stderr, format!("{}{said}", was.stderr));
+        }
+    }
+    let other = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let private = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(other.path(), private).unwrap();
+    }
+    let env = [("TYR_RUNTIME_DIR", other.path().to_str().unwrap())];
+    assert!(!tyr_env(p, &["check"], &env).stderr.contains("cut off"));
+
+    let r = tyr(p, &["set", "SW-BRK-1", "status=nonsense"]);
+    assert!(r.code == 2 && r.stderr.starts_with(&said), "{}", r.stderr);
+    let r = tyr(p, &["set", "SW-BRK-1", "status=draft"]);
+    assert_eq!((r.code, r.stderr), (0, said));
+    for args in [&["check"][..], &["set", "SW-BRK-1", "status=approved"]] {
+        assert!(!tyr(p, args).stderr.contains("cut off"));
+    }
+}

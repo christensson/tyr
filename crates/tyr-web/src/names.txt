@@ -152,6 +152,7 @@ EditModelResult.changed
 EditModelResult.externals
 EditModelResult.item_types
 EditModelResult.link_rules
+EditModelResult.note
 EditModelResult.path
 EditModelResult.written
 EventFile.events
@@ -278,6 +279,7 @@ LinkManyResult.findings
 LinkManyResult.items
 LinkManyResult.links
 LinkManyResult.more
+LinkManyResult.note
 LinkManyResult.obsolete
 LinkManyResult.reviewed
 LinkManyResult.unchanged
@@ -517,6 +519,7 @@ SetManyResult.findings
 SetManyResult.items
 SetManyResult.more
 SetManyResult.names
+SetManyResult.note
 SetManyResult.obsolete
 SetManyResult.suspect
 SetManyResult.unchanged

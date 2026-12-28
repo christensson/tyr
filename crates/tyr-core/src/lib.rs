@@ -355,7 +355,7 @@ pub(crate) mod tests {
             "WalkBuilder",
             "walkdir",
         ];
-        const OWN_FILES: &[&str] = &["store.rs", "lock.rs", "pins.rs"];
+        const OWN_FILES: &[&str] = &["store.rs", "lock.rs", "lock/cut_off.rs", "pins.rs"];
         // The stripper keeps code after a raw identifier, a lifetime and quote characters.
         let tricky = "let r#type = '\\''; f::<'a>(r#\"x\"#, b\"y\", '\"'); p.is_dir() // q";
         assert_eq!(

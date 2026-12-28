@@ -496,6 +496,7 @@ pub(super) fn run(
     let checked = ws.findings(&ids, false, false)?;
     ws.together(|ws| {
         plan.write(&ws.project().model)?;
+        crate::edit::written();
         ws.refresh_written()
     })?;
     let place = text_place(ws, &to_rel, plan.line);

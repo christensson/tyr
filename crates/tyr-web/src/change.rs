@@ -385,6 +385,10 @@ fn already(n: usize) -> String {
 /// What the check says after a write, as HTML; suspect links have a line of their own.
 fn check_html(v: &Value) -> String {
     let mut h = String::new();
+    // What a write cut off before this one left.
+    if let Some(note) = v["note"].as_str() {
+        h.push_str(&format!("<p class=\"turns\">{}</p>", escape(note)));
+    }
     for f in v["findings"].as_array().into_iter().flatten() {
         if f["code"] != "suspect-link" {
             let m = f.as_str().or(f["message"].as_str()).unwrap_or("");

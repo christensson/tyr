@@ -495,6 +495,12 @@ async fn blocking_read<T: Send + 'static>(
     .await
 }
 
+/// What the last write to the project `dir` is in left when it was cut off.
+fn cut_off(dir: &Path) -> Option<String> {
+    let model = Model::find_plain(dir).ok()?;
+    tyr_core::lock::cut_off::left(model.parent()?)
+}
+
 /// Whether the call of tool `name` may be stopped before it ends: an operation that only
 /// reads.
 fn stoppable(name: &str, args: &Value) -> bool {
@@ -929,6 +935,9 @@ impl ServerHandler for TyrServer {
         let before = takes().await.unwrap_or(false);
         let name = request.name.to_string();
         let reads = stoppable(&name, &args);
+        // Of the opened project: what a write cut off left there is said beside a check, whose
+        // result is made of the project's files alone.
+        let checks = name == "tyr_check" && args.get("project").is_none_or(Value::is_null);
         // Over HTTP the server's hub runs the operations; the server's own tools run as on
         // stdio (`tyr_point` asks the UIs over HTTP, perhaps this server among them).
         #[cfg(feature = "mcp-http")]
@@ -964,7 +973,13 @@ impl ServerHandler for TyrServer {
             }
         };
         let result = match called {
-            Ok((value, text)) => {
+            Ok((mut value, mut text)) => {
+                let dir = self.dir.clone();
+                let left = move || Ok(checks.then(|| cut_off(&dir)).flatten());
+                if let Some(left) = blocking(left).await.ok().flatten() {
+                    text = format!("{text}{left}\n");
+                    value["note"] = left.into();
+                }
                 let mut r = CallToolResult::structured(value);
                 r.content = vec![ContentBlock::text(text)];
                 r

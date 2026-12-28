@@ -1,4 +1,5 @@
 use super::*;
+use crate::lock::cut_off::{self, Planned};
 
 pub fn line_ending(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
@@ -108,6 +109,15 @@ pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<crate::store::Chang
 /// Write `files`, all or nothing ([`together`]).
 pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Result<()> {
     together(|| {
+        cut_off::planned(
+            &model.root,
+            (files.iter()).map(|(path, was, now)| Planned {
+                path,
+                was: Some(was),
+                now: Some(Some(now)),
+                source: false,
+            }),
+        );
         (files.iter())
             .try_for_each(|(path, was, now)| write_atomic(model, path, Was::Text(was), now))
             .map_err(|e| nothing_changed("", e))
@@ -117,6 +127,8 @@ pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Re
 /// What a change of several writes ([`together`]) did to one file.
 struct Note {
     path: PathBuf,
+    /// The project's root.
+    root: PathBuf,
     /// As messages name it.
     shown: String,
     /// What to put back: the bytes at the first write, or, where another program saved the file
@@ -157,6 +169,7 @@ pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
         return f();
     }
     NOTES.with(|n| *n.borrow_mut() = Some(Vec::new()));
+    let _change = cut_off::change();
     let end = End;
     let done = f();
     let notes = NOTES.with(|n| n.borrow_mut().take()).unwrap_or_default();
@@ -171,16 +184,14 @@ fn note(model: &Model, path: &Path, was: Was, removed: bool) {
         let Some(notes) = n.as_mut() else {
             return;
         };
-        let was = match was {
-            Was::Absent => None,
-            Was::Text(t) => Some(t),
-        };
+        let was = was.bytes();
         let at = notes
             .iter()
             .position(|n| n.path == path)
             .unwrap_or_else(|| {
                 notes.push(Note {
                     path: path.to_path_buf(),
+                    root: model.root.clone(),
                     shown: model.rel_path(path),
                     before: was.map(<[u8]>::to_vec),
                     left: None,
@@ -222,6 +233,18 @@ fn undo(notes: Vec<Note>, e: crate::Error) -> crate::Error {
     if notes.is_empty() {
         return e;
     }
+    // Cut off here, some are put back and some are not.
+    let back: Vec<Planned> = (notes.iter())
+        .filter_map(|n| {
+            Some(Planned {
+                path: &n.path,
+                was: n.left.as_ref()?.as_deref(),
+                now: Some(n.before.as_deref()),
+                source: false,
+            })
+        })
+        .collect();
+    cut_off::undoing(&notes[0].root, &back);
     let message = said.unwrap_or(&e.message);
     let not_back: Vec<String> = notes.iter().rev().filter_map(Note::undo).collect();
     let end = match not_back.is_empty() {
@@ -301,7 +324,15 @@ pub enum Was<'a> {
     Text(&'a [u8]),
 }
 
-impl Was<'_> {
+impl<'a> Was<'a> {
+    /// The bytes read, or `None` for a file that was not there.
+    pub fn bytes(self) -> Option<&'a [u8]> {
+        match self {
+            Was::Absent => None,
+            Was::Text(t) => Some(t),
+        }
+    }
+
     /// The text read, or `None` for a file that was not there.
     pub fn of(text: Option<&str>) -> Was<'_> {
         text.map_or(Was::Absent, |t| Was::Text(t.as_bytes()))
@@ -338,6 +369,8 @@ pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<
     unchanged(&model.rel_path(path), path, was)?;
     record(path);
     note(model, path, was, false);
+    let _change = cut_off::change();
+    cut_off::writing(&model.root, path, was.bytes(), Some(now));
     if let Was::Absent = was {
         crate::store::create_parent(path)?;
     }
@@ -375,6 +408,8 @@ pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
     unchanged(&model.rel_path(path), path, Was::Text(was))?;
     record(path);
     note(model, path, Was::Text(was), true);
+    let _change = cut_off::change();
+    cut_off::writing(&model.root, path, Some(was), None);
     crate::store::remove(path).with_context(|| format!("cannot remove {}", path.display()))?;
     note_left(path, None);
     Ok(())

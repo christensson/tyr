@@ -570,6 +570,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
                 });
             }
         }
+        crate::edit::written();
         if !changed.is_empty() {
             ws.refresh_written()?;
         }
@@ -830,6 +831,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             removed: Vec::new(),
         });
     }
+    crate::edit::written();
     if !changed.is_empty() || text_changed {
         ws.refresh_written()?;
     }
