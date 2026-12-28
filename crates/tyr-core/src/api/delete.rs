@@ -792,8 +792,8 @@ mod tests {
     /// What a place names: a line with the tags of two items is refused with the lines of
     /// each, copies that share a tag block come apart, a line without an item is not found,
     /// a copy in a source file goes without the code below it, the hash expected is the copy's
-    /// own, and the check names the command for each of two that can be deleted, saying in what
-    /// they differ.
+    /// own, and the check names the command for each of the two, saying in what they differ; for
+    /// two in source files an id of its own comes first.
     /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
     /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
     /// </tyr-item>
@@ -860,9 +860,18 @@ mod tests {
 
         let code = "// <tyr-item id=\"8aa15014-0a1b-4c2d-8e3f-000000000001\" type=\"req\" key=\"R-1\">\n// In code.\n// </tyr-item>\nfn a() {}\n";
         let (_d, mut ws) = project(&[("a.md", &item(1, 1, "A.")), ("b.rs", code)]);
+        assert!(
+            found(&ws)[0].contains(
+                "then delete the other (`tyr delete b.rs:1` or `tyr delete a.md:2`), or give"
+            ),
+            "{:?}",
+            found(&ws)
+        );
         let r = delete(&mut ws, &["a.md:2"], false).unwrap();
         assert_eq!(r.files_removed, ["a.md"]);
         let (d, mut ws) = project(&[("a.rs", code), ("b.rs", &code.replace("fn a", "fn b"))]);
+        let own = "a.rs:1: give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`), or delete one of the two (`tyr delete b.rs:1` or `tyr delete a.rs:1`)";
+        assert!(found(&ws)[0].ends_with(own), "{:?}", found(&ws));
         let r = delete(&mut ws, &["b.rs:2"], false).unwrap();
         assert_eq!((r.stays[0].file.as_str(), r.stays[0].line), ("a.rs", 1));
         let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();

@@ -329,8 +329,8 @@ pub(super) struct Copies {
 }
 
 /// That `it` has the id of the earlier item `first`, in what the two differ, and the ways
-/// out: a command for each of the two that `delete` takes (Markdown items), whichever is to
-/// go. With a third one the first is left out: following the message of each of the others
+/// out: a command for each of the two that `delete` takes, whichever is to go; of two in source
+/// files the id of its own first, since a copied test is most often a new one. With a third one the first is left out: following the message of each of the others
 /// would delete it, and then what has moved to its line. While a conflict is open in the
 /// file of either, no command.
 pub(super) fn duplicate_id(
@@ -366,19 +366,12 @@ pub(super) fn duplicate_id(
     }
     let which: &[&Item] = if more { &[it] } else { &[it, first] };
     let deletes: Vec<String> = (which.iter())
-        .filter(|x| {
-            let ft = project.model.file_type_for(&x.path);
-            ft.is_some_and(|ft| ft.is_markdown())
-        })
         .map(|x| match x.location() {
             at if at.contains(' ') => format!("`tyr delete \"{at}\"`"),
             at => format!("`tyr delete {at}`"),
         })
         .collect();
-    let which = match deletes.is_empty() {
-        true => String::new(),
-        false => format!(" ({})", deletes.join(" or ")),
-    };
+    let which = format!(" ({})", deletes.join(" or "));
     let delete = match (differ.is_empty(), more) {
         (true, false) => "delete one of the two",
         (false, false) => {
@@ -391,13 +384,20 @@ pub(super) fn duplicate_id(
              that moves lines, then delete this one"
         }
     };
-    let again = match copies.all > 1 && !deletes.is_empty() {
+    let again = match copies.all > 1 {
         true => ", and run `tyr check` again after each deletion, since it moves the lines below",
         false => "",
     };
-    format!(
-        "{used}{differ}: {delete}{which}{again}, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)"
-    )
+    let own =
+        "give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)";
+    let in_code = |x: &Item| {
+        let ft = project.model.file_type_for(&x.path);
+        !ft.is_some_and(|ft| ft.is_markdown())
+    };
+    match in_code(first) && in_code(it) {
+        true => format!("{used}{differ}: {own}, or {delete}{which}{again}"),
+        false => format!("{used}{differ}: {delete}{which}{again}, or {own}"),
+    }
 }
 
 /// `, and the two differ in title and text; only this one has the link 'refines' to R-1`:
