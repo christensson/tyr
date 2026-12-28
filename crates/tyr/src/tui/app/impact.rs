@@ -245,7 +245,7 @@ impl App {
 
     /// Compare the Impact with `base` (the last commit when `None`): `3 items changed
     /// since`. On failure the Impact stays as it was.
-    pub(super) fn set_impact_base(&mut self, base: Option<String>) -> Result<String> {
+    pub(in crate::tui) fn set_impact_base(&mut self, base: Option<String>) -> Result<String> {
         let r = Impact::compute(&self.ws, base, &self.scope_paths);
         if let Some(e) = &r.error {
             anyhow::bail!("{e}");

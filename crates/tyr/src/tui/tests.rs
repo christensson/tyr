@@ -12498,3 +12498,76 @@ fn a_write_cut_off_is_said_in_the_status_line() {
     app.look_at_cut_off();
     assert_eq!(app.status, "");
 }
+
+/// <tyr-item id="0c6a1f0e-8a53-4d0c-9a4f-6b1d6f2f7a08" type="unittest">
+/// Impact against a tag follows the tag when it is moved, also one in a folder; and a commit made
+/// while Impact is computed, at the start, after a file changed or after the history did,
+/// is noticed at the next look. Git is asked once where the repository is, and nothing is
+/// watched without version control.
+/// <tyr-link type="verifies" target="54fe6f2f-6a55-4bef-a6f7-04de25662adb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_follows_the_history() {
+    let (_d, mut app) = example();
+    assert!(!app.files_changed() && !app.history_changed());
+
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let p = d.path().to_path_buf();
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(20));
+    let changes = |app: &App| app.impact.as_ref().unwrap().changes();
+    assert!(git(&p, &["commit", "-qam", "Third"]));
+    assert!(git(&p, &["tag", "release/v1"]));
+    app.reload().unwrap();
+    app.set_impact_base(Some("release/v1".into())).unwrap();
+    assert_eq!(changes(&app), 0);
+    assert!(!app.files_changed());
+    tick();
+    assert!(git(&p, &["tag", "-f", "release/v1", "HEAD~1"]));
+    assert!(app.files_changed(), "a moved tag");
+    assert_eq!(changes(&app), 1);
+    app.set_impact_base(None).unwrap();
+    assert!(!app.files_changed());
+
+    // The uncommitted change is committed as soon as Impact was read.
+    let commits = |n: usize| {
+        let p = p.clone();
+        super::impact::AFTER_COMPUTE.set(Some(Box::new(move || {
+            tick();
+            let message = format!("Meanwhile {n}");
+            assert!(git(&p, &["commit", "-q", "--allow-empty", "-am", &message]));
+        })));
+    };
+    let noticed = |app: &mut App, when: &str| {
+        assert!(app.files_changed(), "a commit {when}");
+        assert!(app.status.contains("history changed"), "{}", app.status);
+        assert_eq!(changes(app), 0, "{when}");
+    };
+    let edit = |n: usize| {
+        tick();
+        let f = p.join("requirements/software/brake-sw.md");
+        let text = std::fs::read_to_string(&f).unwrap();
+        std::fs::write(&f, text.replacen("shall", &format!("shall ({n})"), 1)).unwrap();
+    };
+    edit(1);
+    commits(1);
+    let s = Workspace::open(&p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(s, None).unwrap();
+    assert_eq!(changes(&app), 1);
+    noticed(&mut app, "at the start");
+    edit(2);
+    commits(2);
+    assert!(app.files_changed());
+    assert!(!app.status.contains("history"), "{}", app.status);
+    noticed(&mut app, "after a file changed");
+    edit(3);
+    assert!(app.files_changed());
+    tick();
+    assert!(git(&p, &["commit", "-q", "--allow-empty", "-m", "Fourth"]));
+    commits(3);
+    assert!(app.files_changed());
+    noticed(&mut app, "after the history changed");
+    assert!(!app.files_changed(), "once");
+    assert_eq!(app.watched.asked(), 1);
+}

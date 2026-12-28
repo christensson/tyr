@@ -1025,7 +1025,7 @@ pub struct App {
     /// Something was written on the screen past the last draw: the next one repaints all.
     pub repaint: bool,
     /// Where the histories of this project and of each external one with `vcs:` are.
-    watched: tyr_core::vcs::Watched,
+    pub(super) watched: tyr_core::vcs::Watched,
     /// When each file that a commit, checkout, fetch or tag changes there last changed, from
     /// before what is shown of the history was read (see [`App::files_changed`]).
     vcs_disk: tyr_core::vcs::State,
@@ -1335,11 +1335,12 @@ impl App {
         app.tree.rebuild(&app.ws);
         app.recheck();
         app.to_review = app.count_to_review();
+        // Before Impact is read: a commit made meanwhile then shows at the next look.
+        app.watch_history();
         if app.has_vcs() {
             app.impact = Some(Impact::compute(&app.ws, None, &[]));
         }
         app.disk = app.disk_state();
-        app.watch_history();
         app.activity.start(app.ws.snapshot());
         if let Some(f) = focus {
             app.set_focus_ref(f, false);
@@ -1684,6 +1685,8 @@ impl App {
         };
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;
+        // Before Impact is read: a commit made meanwhile then shows at the next look.
+        self.watch_history();
         // Before the filter: the quick filter of changed items reads Impact.
         self.recompute_impact();
         // Item indices changed: run the filter again.
@@ -1723,7 +1726,6 @@ impl App {
         let mut now = now;
         now.know(self.ws.snapshot());
         self.disk = now;
-        self.watch_history();
         let rows = self.check.rows();
         self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
         // A document that cannot be read again stays as it was shown, and the rescan says

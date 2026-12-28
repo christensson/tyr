@@ -52,9 +52,29 @@ pub struct Impact {
     pub selected: usize,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Run once an Impact was computed: a test's commit made meanwhile.
+    pub static AFTER_COMPUTE: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+struct AfterCompute;
+
+#[cfg(test)]
+impl Drop for AfterCompute {
+    fn drop(&mut self) {
+        let f = AFTER_COMPUTE.take();
+        f.into_iter().for_each(|mut f| f());
+    }
+}
+
 impl Impact {
     /// Compare the working tree with `base` (the last commit when `None`), within `paths`.
     pub fn compute(ws: &Workspace, base: Option<String>, paths: &[String]) -> Impact {
+        #[cfg(test)]
+        let _then = AfterCompute;
         let mut r = Impact {
             base: base.clone(),
             ..Impact::default()

@@ -1015,6 +1015,8 @@ pre-release and builds from source.
   Safety review", as the terminal UI does. It was a plain quote with the brackets in its text.
 - Both UIs notice a tag or a branch that was moved, one fetched too, also in a folder
   (`release/v1`), and in a further work tree: Impact against a tag kept showing what it had been.
+- The terminal UI notices a commit made while it computes Impact. What Impact and the list of
+  changed items showed stayed as before the commit, until the next one.
 - The web UI's editors make one notice of a save with new references, lists or tables. It said to
   run `tyr check --fix`, which was just being done, and a second notice then covered what was left,
   such as a link that became suspect. **Fix what tyr can** says when there was nothing to fix.
