@@ -62,6 +62,8 @@ pub enum Row {
 pub struct Options {
     /// Show the coverage of each rule instead of the problems (`tyr coverage --tui`, `z c`).
     pub coverage: bool,
+    /// Show a test run instead (`tyr events --tui`, `z e`); never with `coverage`.
+    pub results: bool,
     /// `tyr check --strict`.
     pub strict: bool,
     /// `tyr check --require-externals`.

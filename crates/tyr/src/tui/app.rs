@@ -62,6 +62,8 @@ use app_impact::impact_base_typed;
 mod app_log;
 #[path = "app/model.rs"]
 mod app_model;
+#[path = "app/results.rs"]
+mod app_results;
 #[path = "app/review.rs"]
 mod app_review;
 #[path = "app/tree.rs"]
@@ -950,6 +952,8 @@ pub struct App {
     pub check: Check,
     /// The selected row of the Check pane.
     pub check_sel: usize,
+    /// The result files named (`--events`), and what they say.
+    pub results: super::results::ResultsView,
     /// What changed since a base version; only with version control.
     pub impact: Option<Impact>,
     /// A filter of the tree chosen from the quick filters, instead of a query.
@@ -1254,6 +1258,7 @@ impl App {
             perspective: Perspective::Browse,
             check: Check::default(),
             check_sel: 0,
+            results: Default::default(),
             model: Default::default(),
             impact: None,
             quick: None,
@@ -1500,6 +1505,7 @@ impl App {
                 Perspective::Log => self.history().is_none_or(|h| h.error.is_some()),
                 Perspective::Review => self.rev.is_none(),
                 Perspective::Impact => self.impact.as_ref().is_none_or(|r| r.error.is_some()),
+                Perspective::Check if self.results_shown() => self.results.shown.refused.is_some(),
                 Perspective::Check => self.check.coverage_error.is_some(),
                 Perspective::Browse
                 | Perspective::Document
@@ -1510,6 +1516,9 @@ impl App {
             return None;
         }
         Some(match p {
+            Perspective::Check if self.results_shown() => {
+                self.results.shown.refused.clone().unwrap_or_default()
+            }
             Perspective::Check => self
                 .check
                 .coverage_error
@@ -1522,6 +1531,7 @@ impl App {
     /// Switch the Check between the problems and the coverage of each rule (`C`).
     fn toggle_coverage(&mut self) {
         self.check.options.coverage = !self.check.options.coverage;
+        self.check.options.results = false;
         if self.check.options.coverage {
             // Computed only while shown.
             self.recheck();
@@ -2296,6 +2306,7 @@ impl App {
             }
             KeyCode::Char('r') => match self.rescan() {
                 Ok(said) => {
+                    self.results.due = true;
                     self.status = said.unwrap_or_else(|| {
                         let n = self.ws.project().items.len();
                         format!("rescanned: {n} item{}", crate::render::plural(n))
@@ -2303,6 +2314,9 @@ impl App {
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
             },
+            KeyCode::Char('e') if self.pane == Pane::Tree && self.results_shown() => {
+                return self.edit_result();
+            }
             KeyCode::Char('e') => {
                 if self.perspective == Perspective::Impact
                     && let Some(row @ NonItem::Other(_)) = self.selected_row()
@@ -2742,6 +2756,10 @@ impl App {
                     }
                 }
                 self.follow_impact();
+            }
+            Perspective::Check if self.results_shown() => {
+                self.status.clear();
+                self.enter_results();
             }
             Perspective::Check => {
                 if self.check.options.coverage {

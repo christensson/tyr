@@ -759,6 +759,22 @@ On Linux and macOS, SIGTERM (`kill PID`) shall end the terminal UI as `q` does, 
 ```
 
 ```xml tyr
+<tyr-item id="c279272f-3a3e-4d95-8de9-47e47ffba99a" type="sw-req" status="implemented">
+```
+
+### Results in the terminal UI
+
+`z e` in Check shall show Results, what the files of a test run say (SW-EVT-20), in place of the problems, and the problems again; `tyr events PATH… --tui` shall start there, at the first row, also with `--head`, and `tyr tui --events PATH` (repeatable) shall name the files for `z e`. Without files named `z e` shall say how to name them, and without event types in the model the setting shall not be offered. ↑ ↓, page up and down, g and G shall go from row to row over the headings, focusing the row's item, whose text stands beside or below the rows; Enter shall go to its links; `e` shall open the file a row names at its line, else the item; the selected row shall stand whole below the rows, and an item the project does not hold now shall be said to be so.
+
+While Results is shown, the files shall be looked at every 2 s, and what is shown shall say that it may be out of date, and why, from the moment a file, the project or its history is seen to have changed until it is judged again, which shall come by itself, the selected row kept, but not under an open dialog. It shall always say when it was judged and by what, and that it is not the evidence, with the command that gives it. Judging shall never keep a key waiting. The check, its marks and its counts shall be the same whatever files are named (ADR 0060).
+
+```xml tyr
+<tyr-field name="key">SW-TUI-62</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="47de7152-5307-4113-98d8-8eefe6731cae" type="sw-req" status="implemented">
 ```
 

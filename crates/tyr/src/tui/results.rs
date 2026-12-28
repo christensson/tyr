@@ -1,0 +1,224 @@
+//! Results, the view of Check that shows a run (`z e`): what `tyr events --strict` finds in
+//! the files the terminal UI was started with (ADR 0060). They are looked at and judged on a
+//! thread of its own, so that no key waits for them; an answer that something changed under
+//! says so until it is judged again.
+
+use std::cell::Cell;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant, SystemTime};
+
+use tyr_core::api::events::OpenRow;
+use tyr_core::api::events::results::{self, Files, Kept, Next, Results, ResultsArgs, Watch};
+use tyr_core::api::{Snapshot, Workspace};
+
+/// When each file version control writes at a commit last changed ([`tyr_core::vcs`]).
+pub type History = Vec<(std::path::PathBuf, Option<SystemTime>)>;
+
+/// The files named, and what they were last judged as.
+#[derive(Default)]
+pub struct ResultsView {
+    pub args: ResultsArgs,
+    pub shown: Results,
+    /// When that was judged, in seconds since 1970; 0 before.
+    pub at: u64,
+    /// Why `shown` is out of date, until it is judged again.
+    pub stale: Option<&'static str>,
+    /// Why no answer came of the last judgement.
+    pub failed: Option<&'static str>,
+    /// The selected row, and the first one drawn.
+    pub sel: usize,
+    pub offset: Cell<usize>,
+    pub watch: Watch,
+    /// The files are to be judged once no job runs.
+    pub due: bool,
+    /// They are written still: nothing is judged until they stay as they are.
+    pub waits: bool,
+    /// The files changed since what is shown: said once they are judged again.
+    pub changed: bool,
+    /// The project and its history `shown` was judged by.
+    by: (Weak<Snapshot>, History),
+    pub job: Option<Job>,
+    /// When the files were last looked at, and their names last looked up.
+    looked: Option<Instant>,
+    walked: Option<Instant>,
+    kept: Kept,
+}
+
+/// What a [`Job`] found.
+pub enum Found {
+    Looked(Files),
+    /// The files as they were before they were read, and what they say.
+    Judged(Files, Box<Results>),
+}
+
+/// A look at the files, or a judgement, on a thread of its own. Dropped, it stops.
+pub struct Job {
+    _waiting: tyr_core::stop::Waiting,
+    found: Receiver<Found>,
+    /// It judges; else it looks at the files.
+    pub judges: bool,
+}
+
+impl Job {
+    fn start(judges: bool, f: impl FnOnce() -> Found + Send + 'static) -> std::io::Result<Job> {
+        let waiting = tyr_core::stop::Waiting::default();
+        let flag = waiting.flag();
+        let (tell, found) = channel();
+        std::thread::Builder::new()
+            .name("results".into())
+            .stack_size(crate::STACK_SIZE)
+            .spawn(move || {
+                if let Some(r) = tyr_core::stop::with(&flag, f) {
+                    // Nobody waits for it any more.
+                    let _ = tell.send(r);
+                }
+            })?;
+        Ok(Job {
+            _waiting: waiting,
+            found,
+            judges,
+        })
+    }
+
+    /// What it found, within `wait`; `None` while it still runs.
+    pub fn take(&self, wait: Duration) -> Option<Result<Found, &'static str>> {
+        match self.found.recv_timeout(wait) {
+            Ok(f) => Some(Ok(f)),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Err(match self.judges {
+                true => "judging them ended without an answer: r tries again",
+                false => "looking at the files ended without an answer: r tries again",
+            })),
+        }
+    }
+}
+
+impl ResultsView {
+    /// Whether result files were named for this terminal UI.
+    pub fn named(&self) -> bool {
+        !self.args.paths.is_empty()
+    }
+
+    pub fn row(&self, k: usize) -> Option<&OpenRow> {
+        self.shown.rows.get(k)
+    }
+
+    /// The row whose item the row `k` is about: itself, or the test above a result.
+    pub fn row_of_item(&self, k: usize) -> Option<&OpenRow> {
+        let row = self.row(k)?;
+        match row.level {
+            3 => self.shown.rows[..k].iter().rev().find(|r| r.level < 3),
+            _ => Some(row),
+        }
+        .filter(|r| !r.id.is_empty())
+    }
+
+    /// Whether what is shown was judged by another state of the project or its history.
+    pub fn other_project(&self, now: &Arc<Snapshot>, history: &History) -> bool {
+        !Weak::ptr_eq(&self.by.0, &Arc::downgrade(now)) || self.by.1 != *history
+    }
+
+    /// Judge the files in the snapshot of `ws`; a look under way gives way.
+    pub fn judge(&mut self, ws: &Workspace, history: &History) -> std::io::Result<()> {
+        let (ws, args, kept) = (ws.clone(), self.args.clone(), self.kept.clone());
+        self.by = (Arc::downgrade(ws.snapshot()), history.clone());
+        (self.due, self.failed) = (false, None);
+        self.job = Some(Job::start(true, move || judge(&ws, &args, &kept))?);
+        Ok(())
+    }
+
+    /// Judge them here and now, before the first draw.
+    pub fn judge_now(&mut self, ws: &Workspace, history: &History) {
+        self.by = (Arc::downgrade(ws.snapshot()), history.clone());
+        if let Found::Judged(files, r) = judge(ws, &self.args, &self.kept) {
+            self.take(files, *r);
+        }
+    }
+
+    /// Look whether the files changed, unless they were looked at within `every`; whether
+    /// another one came in a folder that says nothing, only each `walk_every`.
+    pub fn look(
+        &mut self,
+        ws: &Workspace,
+        every: Duration,
+        walk_every: Duration,
+    ) -> std::io::Result<()> {
+        let within = |t: Option<Instant>, d: Duration| t.is_some_and(|t| t.elapsed() < d);
+        if within(self.looked, every) {
+            return Ok(());
+        }
+        let walk = !within(self.walked, walk_every);
+        self.looked = Some(Instant::now());
+        if walk {
+            self.walked = self.looked;
+        }
+        let was = self.watch.files().cloned();
+        let (ws, paths) = (ws.clone(), self.args.paths.clone());
+        self.job = Some(Job::start(false, move || {
+            Found::Looked(match was {
+                Some(f) => f.again(&ws, &paths, walk),
+                None => Files::find(&ws, &paths),
+            })
+        })?);
+        Ok(())
+    }
+
+    /// Look at the files, and look up their names, at the next chance.
+    pub fn look_soon(&mut self) {
+        (self.looked, self.walked) = (None, None);
+    }
+
+    /// What a look found: whether what is shown still stands.
+    pub fn seen(&mut self, now: &Files) {
+        let next = self.watch.looked(now);
+        self.waits = next == Next::Wait;
+        match next {
+            Next::Stands => {
+                self.changed = false;
+                self.stale = None;
+            }
+            Next::Wait | Next::Judge { changed: true } => {
+                self.changed = true;
+                self.stale = Some(results::FILES_CHANGED);
+            }
+            Next::Judge { changed: false } => {}
+        }
+        self.due |= matches!(next, Next::Judge { .. });
+    }
+
+    /// Show `r`, read from `files`, the row selected before kept.
+    pub fn take(&mut self, files: Files, r: Results) {
+        let again = r.row_again(&self.shown.rows, self.sel);
+        self.watch.judged(files);
+        self.shown = r;
+        self.at = super::app::tyr_server_now();
+        (self.stale, self.failed) = (None, None);
+        (self.changed, self.waits) = (false, false);
+        self.sel = again.or_else(|| self.nearest(self.sel, true)).unwrap_or(0);
+    }
+
+    /// The row at `k`, or, where a heading is, the nearest one in the direction moved, else in
+    /// the other.
+    pub fn nearest(&self, k: usize, down: bool) -> Option<usize> {
+        let rows = &self.shown.rows;
+        let k = k.min(rows.len().checked_sub(1)?);
+        let is = |n: &usize| rows[*n].level > 0;
+        let forward = (k..rows.len()).find(is);
+        let back = (0..=k).rev().find(is);
+        match down {
+            true => forward.or(back),
+            false => back.or(forward),
+        }
+    }
+
+    /// Why what is shown may not be what the files say now.
+    pub fn doubt(&self) -> Option<&'static str> {
+        self.failed.or(self.stale)
+    }
+}
+
+fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> Found {
+    let files = Files::find(ws, &args.paths);
+    Found::Judged(files, Box::new(results::results(ws, args, kept)))
+}

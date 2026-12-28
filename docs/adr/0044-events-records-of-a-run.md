@@ -3,7 +3,7 @@
 Status: accepted (2026-12). Keeps ADR 0038 (a check reads only the project), ADR 0010
 (ids) and ADR 0003 (one operation, every front end); adds a classified use, U7.
 Extended by ADR 0046 (out of scope of a run), ADR 0050 (looking at part of a run), ADR 0054
-(outdated passes) and ADR 0059 (a run judged at a version).
+(outdated passes), ADR 0059 (a run judged at a version) and ADR 0060 (results in the UIs).
 
 ## Context
 
@@ -22,8 +22,8 @@ statement about an item in one run: it belongs to the run's files, not to the pr
 
 - **Events are evidence about one run, not project content.** A `<tyr-event>` is read
   only from the files a command names (`tyr events PATH…`, `tyr report --events PATH…`).
-  The scan, `tyr check` and the UIs never read them, so a check is the same whatever logs
-  lie on disk (ADR 0038). tyr never writes or edits events. An event has no id: it is
+  The scan and `tyr check` never read them, so a check is the same whatever logs
+  lie on disk (ADR 0038); a UI reads those a person names to it (ADR 0060). tyr never writes or edits events. An event has no id: it is
   known by its file and line.
 - **One relation, to the `target`, by its full id.** A short id unique today may not be
   tomorrow, and evidence must give the same answer later. The event type in the model says
@@ -67,6 +67,6 @@ statement about an item in one run: it belongs to the run's files, not to the pr
 
 - `tyr events` and `tyr_events` judge a run; `tyr report --events` archives it with each
   file's SHA-256 in the manifest.
-- The TUI and the web UI do not show events yet; roll-up over `refines` and importing
+- The terminal UI shows a run's results (ADR 0060), the web UI not yet; roll-up over `refines` and importing
   results without tags are left for later. What a pass is of, the present wording or an
   earlier one, came with ADR 0054, and a run judged by an earlier version of the project with ADR 0059.

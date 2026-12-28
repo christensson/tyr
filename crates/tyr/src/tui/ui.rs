@@ -24,9 +24,12 @@ use tyr_core::graph::{item_key, value_text};
 // `check` and `review` name the perspectives' states.
 #[path = "ui/check.rs"]
 mod ui_check;
+#[path = "ui/results.rs"]
+mod ui_results;
 #[path = "ui/review.rs"]
 mod ui_review;
 use ui_check::draw_check;
+use ui_results::draw_beside_results;
 use ui_review::draw_review;
 
 pub(super) const ACCENT: Color = Color::Cyan;
@@ -89,6 +92,9 @@ fn status_rows(app: &App, area: Rect) -> Vec<Line<'static>> {
 fn draw_body(f: &mut Frame, app: &App, body: Rect) {
     let body = if app.tree.visible {
         // A third of the width, within reason, so titles stay readable on both sides.
+        if app.results_shown() {
+            return draw_beside_results(f, app, body);
+        }
         let w = (body.width * 3 / 10).clamp(24.min(body.width), 48);
         let [tree, rest] =
             Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(body);
@@ -97,6 +103,11 @@ fn draw_body(f: &mut Frame, app: &App, body: Rect) {
     } else {
         body
     };
+    draw_item(f, app, body);
+}
+
+/// What stands beside the left pane.
+fn draw_item(f: &mut Frame, app: &App, body: Rect) {
     match app.split {
         _ if app.perspective == Perspective::Document => draw_document(f, app, body),
         // Search, with the item pane at its right while there is room for both.
@@ -2569,6 +2580,20 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
             width,
         )
+    } else if app.pane == Pane::Tree && app.tree.visible && app.results_shown() {
+        key_hints(
+            &[
+                ("↑↓", "row"),
+                ("e", "open the file at the line"),
+                ("enter", "to the item's links"),
+                ("z e", "problems"),
+                ("z c", "coverage"),
+                ("space", "actions"),
+                ("1", "browse"),
+                ("q", "quit"),
+            ],
+            width,
+        )
     } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Check {
         let coverage = app.check.options.coverage;
         key_hints(
@@ -3412,6 +3437,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                current: the focused item's trace (. traces from it)\n",
             "  z R z M       unfold the whole tree / fold it around the focused item\n",
             "  z c           in Check: the coverage of each rule, or the problems\n",
+            "  z e           in Check: the results of a test run (--events), or the problems\n",
             "  z S           in Search: sort the matches (z c: their columns)\n",
             "  z i           in Document: items only, the text around them hidden\n",
             "  z a           in the Log: the log of this item or of all items\n",
@@ -3517,6 +3543,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  enter         to the item's links, to fix what is missing\n",
             "  z c           the coverage of each rule, the items without its link below;\n",
             "                again the problems\n",
+            "  z e           Results: what the files of a test run leave open and why, as\n",
+            "                tyr events says it (tyr events PATH… --tui); again the problems\n",
+            "  e             in Results: open the file a row names at its line\n",
             "  space         actions for the item, such as set a field or add a link\n",
             "  tab           next pane: list, the item's links (shift+tab: back)\n",
             "  t             hide or show the list\n",

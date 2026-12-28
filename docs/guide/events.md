@@ -6,8 +6,8 @@ files (a log, JUnit XML, any text), and `tyr events` reads those files and says,
 requirement, whether every test that verifies it passed.
 
 Events are evidence about a run, not project content. tyr reads them only from the files you
-name (`tyr events PATH…`, `tyr report --events PATH…`); the scan, `tyr check` and the UIs
-never read them, and tyr writes none for your project (only `tyr self-test --events` writes
+name (`tyr events PATH…`, `tyr report --events PATH…`, `tyr tui --events PATH`); the scan and
+`tyr check` never read them, and tyr writes none for your project (only `tyr self-test --events` writes
 events, of its own cases). An event has no id: it is known by its file and line. Test
 results are the main use, but tyr has no test words built in: reviews, analyses and audits
 are events too, and the model names them. The design is in [ADR
@@ -793,5 +793,30 @@ Each is reported as `check` reports, with the file and line (codes in
 Fields of sources and events give `unknown-field`, `invalid-field-value` and
 `missing-field`, as items do.
 
-Not yet: events in the terminal and web UIs, a status carried up `refines`, and reading
+## In the terminal UI
+
+```sh
+tyr events 'build/logs/*.log' --tui          # start on the results
+tyr tui --events 'build/logs/*.log'          # z e in Check (4) shows them
+```
+
+Results is a view of [Check](terminal-ui.md#check): what the run leaves open, the worst first, and
+why, down to the failing test, its run and the line in the log. Beside or below it is the item of
+the selected row. `e` opens the log at the line, `Enter` goes to the item's links. Further down
+are the problems in the events, the notes, the files read and what is not open, so every
+requirement and test judged is there with its verdict.
+
+- The words, the counts and the order are those of `tyr events --strict`. The view says when the
+  run was judged and by what, and **it is not the evidence**: the command that gives that stands
+  above the rows. Where all is well it says `nothing open`.
+- While the view is shown, the files are looked at every 2 s and judged again when they change,
+  come or go, and so they are when the project changes. Until then it says `may be out of date` and why. A run
+  still being written is judged once its files stay as they are for 2 s, at the latest after 15 s.
+- When no file matches any more, the view says that and shows nothing else, never the last results.
+- The files are named for this start only. No other view, no count and no mark on an item changes
+  with them, and neither does the check. The whole run is judged, also with `tyr tui PATH…`.
+- `--head REV` with `tyr events … --tui` judges [at a version](#judging-a-version-that-was-released); the
+  items beside the rows are those of now, and one that is gone since is said to be so.
+
+Not yet: events in the web UI, a status carried up `refines`, and reading
 JUnit or CTest results without tags.

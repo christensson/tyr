@@ -867,6 +867,16 @@ pub struct EventsCli {
     /// are now. Needs `vcs: git`.
     #[arg(long, value_name = "REV")]
     pub head: Option<String>,
+    /// Open the terminal UI on the run, in Check: what is open and why, each item beside it,
+    /// `e` the log at the line. The files are read again when they change.
+    #[arg(long, conflicts_with_all = ["types", "strict", "summary", "query", "group_by"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 const EVENTS_HELP: &str = "\
@@ -877,6 +887,7 @@ Examples:
   tyr events run.log -q 'asil == \"D\"'        only these requirements; judged as a whole
   tyr events run.log --group-by asil           how many pass, fail, … per level
   tyr events 'v0.9/*.log' --head v0.9 --strict the results of a release, at that release
+  tyr events 'logs/*.log' --tui                the run in the terminal UI, kept up to date
   tyr events run.log --format json             the same as data
 
 A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a
@@ -1499,6 +1510,10 @@ pub struct TuiCli {
     /// Start with the tree filtered by this CEL query (see `tyr list --help`).
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
+    /// Files of a test run, for Results in Check (`z e`): what is open and why, as
+    /// `tyr events` says it (one file, or a glob in quotes; repeatable).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub events: Vec<String>,
     /// Browse without changing any file (with --mcp, the agent only reads too).
     #[arg(long)]
     pub readonly: bool,

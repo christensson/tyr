@@ -3,6 +3,9 @@ use super::*;
 impl App {
     /// Keys of the Check pane. Returns false for keys it does not use.
     pub(super) fn check_key(&mut self, key: KeyEvent) -> bool {
+        if self.results_shown() {
+            return self.results_key(key);
+        }
         let rows = self.check.rows();
         let last = rows.len().saturating_sub(1);
         // Headings are passed over: the selection is always on a problem.

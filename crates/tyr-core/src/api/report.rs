@@ -813,11 +813,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     };
     let ws = at.as_ref().map_or(ws, |a| &a.ws);
     super::diff::check_fields(&ws.project().model, &args.fields)?;
-    if !args.events.is_empty()
-        && let Some(left) = left_out_result(ws, &args.paths)
-    {
-        bail!(InvalidInput, "{}", take_as_events(&args.events, left));
-    }
+    refuse_left_out(ws, &args.paths, &args.events, "report")?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let size = Size {
         summary: args.summary,
@@ -859,6 +855,22 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     Ok(r)
 }
 
+/// Refuse a result file among the `paths` that `tyr COMMAND` is limited to beside the files
+/// of `events`: a shell put it there, from a pattern that was not quoted.
+pub fn refuse_left_out(
+    ws: &Workspace,
+    paths: &[String],
+    events: &[String],
+    command: &str,
+) -> Result<()> {
+    if !events.is_empty()
+        && let Some(left) = left_out_result(ws, paths)
+    {
+        bail!(InvalidInput, "{}", take_as_events(events, left, command));
+    }
+    Ok(())
+}
+
 /// Of the paths a report with `events` is limited to, a file that holds no item: one that a
 /// shell made of an unquoted pattern after `--events`, which would be left out of the
 /// results and, as the only place reported on, leave out every item too. A directory or a
@@ -892,13 +904,13 @@ fn left_out_result<'a>(ws: &Workspace, paths: &'a [String]) -> Option<&'a str> {
 
 /// The refusal of `left`, a file without items given beside the files of `events`, with the
 /// commands that read them all.
-fn take_as_events(events: &[String], left: &str) -> String {
+fn take_as_events(events: &[String], left: &str, name: &str) -> String {
     let word = super::command_word;
     let command = |files: &[&str]| -> String {
         let all: Vec<String> = (files.iter())
             .map(|f| format!(" --events {}", word(f)))
             .collect();
-        format!("`tyr report{}`", all.concat())
+        format!("`tyr {name}{}`", all.concat())
     };
     let mut files: Vec<&str> = events.iter().map(String::as_str).collect();
     // The shell put its files after the last `--events`.
@@ -922,8 +934,13 @@ fn take_as_events(events: &[String], left: &str) -> String {
     };
     files.push(left);
     format!(
-        "{left} holds no item to report on. To read it as events too, {pattern}give each file \
+        "{left} holds no item to {}. To read it as events too, {pattern}give each file \
          by itself ({})",
+        if name == "report" {
+            "report on"
+        } else {
+            "show"
+        },
         command(&files)
     )
 }

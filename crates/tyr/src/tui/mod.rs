@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod mddiff;
 pub mod model;
 pub mod pins;
+pub mod results;
 pub mod review;
 pub mod search;
 pub mod tree;
@@ -25,6 +26,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use tyr_core::api::Workspace;
+use tyr_core::api::events::results::ResultsArgs;
 
 /// What reaches the terminal UI from the MCP server it runs (`tyr tui --mcp`).
 #[derive(Debug, Clone)]
@@ -71,8 +73,8 @@ impl Link {
 
 /// The view the TUI opens in.
 pub enum Start {
-    /// The focused item between its neighbours.
-    Browse,
+    /// The focused item between its neighbours, with the files of a run for Results in Check.
+    Browse { events: Vec<String> },
     /// The Log perspective (`tyr diff --tui`, `tyr log --tui`): the log of the diff's
     /// item, or of all items in the scope, the diff beside it.
     Log {
@@ -94,6 +96,8 @@ pub enum Start {
     },
     /// The Check perspective (`tyr check --tui`, `tyr coverage --tui`).
     Check(check::Options),
+    /// The view Results of Check (`tyr events --tui`).
+    Results(ResultsArgs),
     /// The Review perspective (`tyr review --tui`).
     Review,
     /// The Impact perspective (`tyr impact --tui`), compared with `base` (default: the last
@@ -108,7 +112,13 @@ pub enum Start {
 fn begin(app: &mut App, view: Start) -> Option<app::Perspective> {
     use app::Perspective as P;
     match view {
-        Start::Browse => None,
+        Start::Browse { events } => {
+            app.name_results(ResultsArgs {
+                paths: events,
+                head: None,
+            });
+            None
+        }
         Start::Log {
             diff,
             match_rows,
@@ -148,6 +158,11 @@ fn begin(app: &mut App, view: Start) -> Option<app::Perspective> {
         }
         Start::Check(options) => {
             app.open_check(options);
+            Some(P::Check)
+        }
+        Start::Results(args) => {
+            app.name_results(args);
+            app.open_results();
             Some(P::Check)
         }
         Start::Review => {
@@ -202,6 +217,9 @@ pub fn prepare(
         if let Some(e) = app.start_error(p) {
             anyhow::bail!("{e}");
         }
+    }
+    if let Some(e) = app.results_refused() {
+        anyhow::bail!("{e}");
     }
     need_terminal()?;
     Ok(app)
@@ -401,7 +419,7 @@ fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
 }
 
 /// How often the files are looked at.
-const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
@@ -417,12 +435,14 @@ fn event_loop(
         None => LOOK,
     };
     let mut looked = std::time::Instant::now();
+    let mut woke = looked;
     let mut due = false;
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
         }
         exchange(app, link, &mut due);
+        app.follow_results();
         if std::mem::take(&mut app.repaint) {
             terminal.clear()?;
         }
@@ -434,7 +454,12 @@ fn event_loop(
                 app.load();
                 continue;
             }
-        } else if !event_within(idle, stop, event::poll)? {
+        } else if !event_within(app.results_wait().unwrap_or(idle), stop, event::poll)? {
+            // Only to see whether the results are judged.
+            if app.results_wait().is_some() && woke.elapsed() < idle {
+                continue;
+            }
+            woke = std::time::Instant::now();
             // Wake now and then to notice files changed on disk (an editor, a pull, an
             // agent).
             if link.is_none() {

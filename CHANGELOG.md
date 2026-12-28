@@ -462,6 +462,11 @@ pre-release and builds from source.
   Impact show it and open the document. `tyr diff --exit-code` exits 1 for such a change too. In
   JSON it is a row of type `tyr-doc` whose `id` is its path, without `short_id` when the tag has no
   id, and `log` and `impact` rows of documents have `fields`, `moved` and `derived`.
+- The terminal UI shows the results of a test run, in Check (`z e`): what the run leaves open and
+  why, each requirement and test beside its rows, `e` for the log at the line. Start it with `tyr
+  events 'logs/*.log' --tui` or `tyr tui --events 'logs/*.log'`. The files are judged again when they
+  or the project change; the view says when and by what they were judged, and that it is not the
+  evidence. No other view and no check changes with them.
 - `--head REV` for `tyr events`, and for `tyr report` without `--base` (`head` over MCP): the results
   of a release are judged by the requirements, tests and model of that release, with each other
   project at the version its model named, so that the same evidence gives the same answer later.

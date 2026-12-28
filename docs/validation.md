@@ -26,7 +26,7 @@ before citing it: this document does not replace it.
 | U3 coverage | every item that lacks a link it needs is found | `coverage`, `check`'s missing-link diagnostics | yes |
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
-| U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |
+| U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui` (also of a test run: `events --tui`), `webui`, `mcp` | no |
 | U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events` | yes |
 
 U3 in detail:

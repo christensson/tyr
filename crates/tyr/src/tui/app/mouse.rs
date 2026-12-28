@@ -188,6 +188,7 @@ impl App {
                     }
                 }
             }
+            Perspective::Check if self.results_shown() => self.select_result(row, true),
             Perspective::Check => {
                 if Check::is_problem(&self.check.rows(), row) {
                     self.check_sel = row;

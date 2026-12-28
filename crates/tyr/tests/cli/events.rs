@@ -1587,3 +1587,40 @@ fn summary_counts_idle_rules() {
         r.stdout
     );
 }
+
+/// <tyr-item id="e2c9a7d4-51b6-4c38-a0f7-7d4e8b1c6f01" type="integrationtest">
+/// `tyr events PATH --tui` and `tyr tui --events PATH` read the files before they need a
+/// terminal: a pattern without a file is refused as `tyr events` refuses it, a further file of a
+/// pattern that a shell expanded is refused with the commands that read both, and `--tui` goes
+/// neither with a flag that shows part of a run nor `--readonly` without it.
+/// <tyr-link type="verifies" target="c279272f-3a3e-4d95-8de9-47e47ffba99a"></tyr-link>
+/// </tyr-item>
+#[cfg(feature = "tui")]
+#[test]
+fn events_open_in_the_terminal_ui() {
+    let d = example();
+    let said = |args: &[&str]| {
+        let r = tyr(d.path(), args);
+        assert_eq!(r.code, 2, "{args:?}");
+        r.stderr
+    };
+    let none = said(&["events", "logs/*.log"]);
+    assert!(none.contains("no file matches 'logs/*.log'"), "{none}");
+    assert_eq!(said(&["events", "logs/*.log", "--tui"]), none);
+    let (hil, run) = ("test-results/hil.xml", "test-results/run.log");
+    for args in [
+        &["events", hil, run, "--tui"][..],
+        &["tui", "--events", hil],
+    ] {
+        let e = said(args);
+        assert!(e.contains("the terminal UI needs a terminal"), "{e}");
+    }
+    let e = said(&["tui", "--events", hil, run]);
+    let command = format!("`tyr tui --events {hil} --events {run}`");
+    assert!(e.contains(&command) && e.contains("no item to show"), "{e}");
+    for more in ["--strict", "--summary", "--query=x", "--type=testrun"] {
+        let e = said(&["events", hil, "--tui", more]);
+        assert!(e.contains("cannot be used with"), "{more}: {e}");
+    }
+    assert!(said(&["events", hil, "--readonly"]).contains("--tui"));
+}

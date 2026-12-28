@@ -63,7 +63,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `review/card.rs` what Review shows beside its list, in which order, and its answers, for
   both UIs (`judged`: read at once with the hash that is marked, `ops/judged`), `review/shown.rs` the
   groups and choices of a browser, in the core's words (`ops/groups`, `ops/narrow`),
-  `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
+  `stamp.rs` the `--stamp` of reports, tyr's version from the front end;
+  `events/results.rs` a run as a UI shows it, and when to judge it again; ADR 0060),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
   (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `trace.rs` the trace schema
@@ -170,7 +171,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
   `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
-  Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
+  Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `results.rs` (Check's view of a test run: looked at and
+  judged on a thread, `tui/results.rs`), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
   drawing and help (`ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document

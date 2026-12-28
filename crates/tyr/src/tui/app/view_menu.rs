@@ -15,6 +15,7 @@ impl App {
             Perspective::Browse => "the tree",
             Perspective::Document => "the outline",
             Perspective::Search => "the tree",
+            Perspective::Check if self.results_shown() => "the results",
             Perspective::Check => "the problems",
             Perspective::Impact => "the changes",
             Perspective::Review => "the list",
@@ -60,6 +61,17 @@ impl App {
                     "coverage of each rule (else the problems)",
                     self.check.options.coverage,
                 ));
+                if self.has_events() {
+                    let mut item = setting(
+                        'e',
+                        "results of a test run (else the problems)",
+                        self.check.options.results,
+                    );
+                    if !self.results.named() {
+                        item.blocked = Some(tyr_core::api::events::results::NONE_NAMED.into());
+                    }
+                    items.push(item);
+                }
             }
             Perspective::Document => {
                 let only = self.doc.as_ref().is_some_and(|d| d.items_only);
@@ -273,6 +285,7 @@ impl App {
                 };
             }
             'c' => self.toggle_coverage(),
+            'e' => self.toggle_results(),
             'i' => {
                 if let Some(d) = &mut self.doc {
                     d.items_only = !d.items_only;

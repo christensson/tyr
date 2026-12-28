@@ -1,0 +1,220 @@
+use super::*;
+use crate::tui::results::Found;
+use tyr_core::api::events::results::{JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED};
+use tyr_core::api::events::results::{ResultsArgs, results};
+
+impl App {
+    /// Name the files of a run for the view Results of Check, for as long as tyr runs.
+    pub fn name_results(&mut self, args: ResultsArgs) {
+        self.results.args = args;
+    }
+
+    /// Why the files named cannot be judged whatever they hold: the model has no events.
+    pub fn results_refused(&self) -> Option<String> {
+        if !self.results.named() || self.has_events() {
+            return None;
+        }
+        results(&self.ws, &self.results.args, &Default::default()).refused
+    }
+
+    /// Show the results at the start, judged before the first draw: a file that is not there
+    /// ends the start.
+    pub fn open_results(&mut self) {
+        self.results.judge_now(&self.ws, &self.vcs_disk);
+        self.check.options.results = true;
+        // On the worst row, not on the item in focus since nobody named another.
+        self.focus = None;
+        self.set_perspective(Perspective::Check);
+        self.results.stale = None;
+    }
+
+    /// Whether the model says what a run's events are.
+    pub fn has_events(&self) -> bool {
+        !self.ws.project().model.events.is_empty()
+    }
+
+    /// Whether Check shows the results.
+    pub fn results_shown(&self) -> bool {
+        self.perspective == Perspective::Check && self.check.options.results
+    }
+
+    /// Switch Check between the problems and the results (`z e`).
+    pub(super) fn toggle_results(&mut self) {
+        if !self.has_events() {
+            return;
+        }
+        if !self.results.named() {
+            self.status = NONE_NAMED.into();
+            return;
+        }
+        self.check.options.results = !self.check.options.results;
+        self.check.options.coverage = false;
+        self.check_sel = 0;
+        self.status.clear();
+        self.set_perspective(Perspective::Check);
+    }
+
+    /// The results are shown again: what they were is said to be so until the files were looked
+    /// at, and the item in focus is selected, or that of the selected row focused.
+    pub(super) fn enter_results(&mut self) {
+        self.results.look_soon();
+        if self.results.at == 0 {
+            self.results.due = true;
+        } else {
+            self.results.stale = self.results.stale.or(Some(LOOKING));
+        }
+        let rows = &self.results.shown.rows;
+        let of_focus = |k: usize| {
+            self.focus.is_some()
+                && self.results.row_of_item(k).and_then(|r| self.row_ref(r)) == self.focus
+        };
+        if !of_focus(self.results.sel)
+            && let Some(k) = (0..rows.len()).find(|&k| rows[k].level > 0 && of_focus(k))
+        {
+            self.results.sel = k;
+        }
+        self.select_result(self.results.sel, true);
+    }
+
+    /// The item a row is about, in the project as it is now.
+    fn row_ref(&self, row: &tyr_core::api::events::OpenRow) -> Option<ItemRef> {
+        let w = self.ws.snapshot().world();
+        let k = match &row.project {
+            None => 0,
+            Some(id) => w.ids.iter().position(|i| *i == Some(id.as_str()))?,
+        };
+        let item = *w.member(k)?.graph.by_id.get(&row.id)?;
+        Some(ItemRef { project: k, item })
+    }
+
+    /// Whether the selected row is about an item that the project does not hold now: the item
+    /// pane then shows another one.
+    pub fn result_item_gone(&self) -> bool {
+        (self.results.row_of_item(self.results.sel)).is_some_and(|r| self.row_ref(r).is_none())
+    }
+
+    /// Select row `k`, or the nearest one that is no heading, and focus its item.
+    pub(super) fn select_result(&mut self, k: usize, down: bool) {
+        self.results.sel = self.results.nearest(k, down).unwrap_or(0);
+        let of = self.results.row_of_item(self.results.sel);
+        if let Some(r) = of.and_then(|r| self.row_ref(r))
+            && self.focus != Some(r)
+        {
+            self.focus_only(r, false);
+        }
+    }
+
+    /// Keys of the results. Returns false for keys it does not use.
+    pub(super) fn results_key(&mut self, key: KeyEvent) -> bool {
+        let sel = self.results.sel;
+        let last = self.results.shown.rows.len().saturating_sub(1);
+        let (to, down) = match key.code {
+            KeyCode::Up | KeyCode::Char('k') => (sel.saturating_sub(1), false),
+            KeyCode::Down | KeyCode::Char('j') => (sel + 1, true),
+            KeyCode::PageUp => (sel.saturating_sub(10), false),
+            KeyCode::PageDown => (sel + 10, true),
+            KeyCode::Home | KeyCode::Char('g') => (0, true),
+            KeyCode::End | KeyCode::Char('G') => (last, false),
+            KeyCode::Enter => {
+                match self.results.row_of_item(sel).and_then(|r| self.row_ref(r)) {
+                    Some(_) => self.pane = Pane::Lists,
+                    None if self.result_item_gone() => {
+                        self.status = "this item is not in the project now".into()
+                    }
+                    None => self.status = "this row is about no item".into(),
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        self.select_result(to, down);
+        true
+    }
+
+    /// `e` on a row of the results: the file it names at its line, else its item.
+    pub(super) fn edit_result(&mut self) -> Action {
+        let Some(row) = self.results.row(self.results.sel) else {
+            return Action::None;
+        };
+        if row.file.is_empty() {
+            return match self.results.row_of_item(self.results.sel) {
+                Some(_) if self.result_item_gone() => {
+                    self.status = "this item is not in the project now".into();
+                    Action::None
+                }
+                Some(_) => self.edit_selected(),
+                None => {
+                    self.status = "this row names no file".into();
+                    Action::None
+                }
+            };
+        }
+        let path = match self.results.shown.path(&row.file) {
+            Some(p) => p.to_path_buf(),
+            // A finding in a file of the project.
+            None => self.ws.project().model.root.join(&row.file),
+        };
+        Action::Edit(path, row.line.max(1), 1)
+    }
+
+    /// While the results are shown: take what was found of them, look at the files every
+    /// [`crate::tui::LOOK`], and judge them again when they, the project or its history changed. A dialog
+    /// open keeps the rows as they are, which then say that they are out of date.
+    pub fn follow_results(&mut self) {
+        if !self.results_shown() || !self.results.named() {
+            // A judgement left behind is made anew when the results are shown again.
+            if self.results.job.take().is_some_and(|j| j.judges) {
+                self.results.due = true;
+            }
+            return;
+        }
+        let may = self.may_rescan();
+        let v = &mut self.results;
+        if (v.job.as_ref()).is_some_and(|j| may || !j.judges)
+            && let Some(found) = v.job.as_ref().and_then(|j| j.take(Default::default()))
+        {
+            let judged = v.job.take().is_some_and(|j| j.judges);
+            match found {
+                Ok(Found::Looked(now)) => v.seen(&now),
+                Ok(Found::Judged(files, r)) => {
+                    let said = v.changed;
+                    let was = v.sel;
+                    v.take(files, *r);
+                    let sel = v.sel;
+                    if said {
+                        self.status = JUDGED_AGAIN.into();
+                    }
+                    if self.pane == Pane::Tree && (was != sel || self.focus.is_none()) {
+                        self.select_result(sel, true);
+                    }
+                }
+                Err(why) if judged => v.failed = Some(why),
+                Err(why) => v.stale = Some(why),
+            }
+        }
+        let v = &mut self.results;
+        let judging = v.job.as_ref().is_some_and(|j| j.judges);
+        if v.at > 0 && v.other_project(self.ws.snapshot(), &self.vcs_disk) {
+            v.stale = v.stale.filter(|s| *s != LOOKING).or(Some(PROJECT_CHANGED));
+            v.due |= !judging;
+        }
+        let r = if v.due && !v.waits && !judging && may {
+            v.judge(&self.ws, &self.vcs_disk)
+        } else if v.job.is_none() {
+            v.look(&self.ws, crate::tui::LOOK, self.walk_every)
+        } else {
+            Ok(())
+        };
+        if let Err(e) = r {
+            self.results.failed = Some("cannot start a thread to judge them: r tries again");
+            self.status = format!("error: {e}");
+        }
+    }
+
+    /// How long to wait at most for a key while something is found out about the results.
+    pub fn results_wait(&self) -> Option<std::time::Duration> {
+        let waits = |j: &crate::tui::results::Job| !j.judges || self.may_rescan();
+        (self.results.job.as_ref().is_some_and(waits))
+            .then_some(std::time::Duration::from_millis(50))
+    }
+}

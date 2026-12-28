@@ -52,7 +52,7 @@ keys of their own.
 | `1` | [Browse](#browse) | walking from item to item along the links |
 | `2` | [Document](#document) | reading a file as a document |
 | `3` | [Search](#search) | finding items, and reading several together |
-| `4` | [Check](#check) | the problems, and the coverage of each rule |
+| `4` | [Check](#check) | the problems, the coverage of each rule, and the results of a test run |
 | `5` | [Review](#review) | links whose target changed |
 | `6` | [Impact](#impact) | what a change reaches |
 | `7` | [Log](#log) | the history, and what changed |
@@ -204,6 +204,11 @@ left](configuration.md#editing-behaviour) above the rows, until the files are wh
 
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
 sentence, covered/total, and ✓ when every item has its link. `z c` again shows the problems.
+
+`z e` shows Results, what the files of a test run leave open and why, when tyr was started with
+them (`tyr events PATH… --tui`, `tyr tui --events PATH`): `↑` `↓` go from row to row, `e` opens
+the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. See
+[Events](events.md#in-the-terminal-ui).
 In place of a count it can say:
 
 - `none written yet`: there are no items to cover;
@@ -675,7 +680,7 @@ window manager takes for itself.
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |
 | `.` | in Browse and Search (in the Log: a newer version), the tree as current: the focused item's trace, its upstream items with the roots at the top, the item (`◉`), its downstream items, each row naming its link and another project's item as `PROJECT:KEY`; a row chosen in it keeps the trace, an item focused elsewhere (a search, a link) is traced, `.` traces from the focused one; `z R` unfolds a level, `z M` folds it as first shown, `z m` goes on to by trace |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
-| `z o` / `z m` / `z R` `z M` / `z c` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
+| `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |

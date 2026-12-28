@@ -59,5 +59,4 @@ not enough: its product has to be at the version it had then.
 - A release made before its model named the `version` of a project in another repository
   keeps the warning: nothing can tell what it was judged with. The remedy is for the next release.
 - A shallow clone needs the release's commit (`git fetch --depth 1 origin tag v0.9`).
-- The terminal and web UIs do not show events yet; they will judge at a version through the same
-  function.
+- The terminal UI judges at a version through the same function (ADR 0060).

@@ -617,6 +617,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Tui(TuiCli {
             id,
             query,
+            events,
             targets,
             readonly,
             no_mouse,
@@ -636,8 +637,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (Some(t), None) => (Some(t), Vec::new()),
                 (None, id) => (id, targets),
             };
+            api::report::refuse_left_out(&ws, &paths, &events, "tui")?;
+            let view = crate::tui::Start::Browse { events };
             if !mcp {
-                return start_tui(ws, item.as_deref(), query.as_deref(), &paths, no_mouse);
+                return start_tui_in(
+                    ws,
+                    item.as_deref(),
+                    query.as_deref(),
+                    &paths,
+                    view,
+                    no_mouse,
+                );
             }
             #[cfg(feature = "mcp-http")]
             {
@@ -659,7 +669,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     item.as_deref(),
                     query.as_deref(),
                     &paths,
-                    crate::tui::Start::Browse,
+                    view,
                     no_mouse,
                     Some(Box::new(serve)),
                 )
@@ -769,6 +779,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 require_externals: a.require_externals,
                 unscanned: a.unscanned,
                 coverage: false,
+                results: false,
                 found: None,
                 rules: Vec::new(),
                 types: Vec::new(),
@@ -783,11 +794,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             )
         }
         #[cfg(feature = "tui")]
+        Command::Events(a) if a.tui => {
+            tui_text_only(f)?;
+            let ws = open(access(a.readonly))?;
+            let args = api::events::results::ResultsArgs {
+                paths: a.paths,
+                head: a.head,
+            };
+            let view = crate::tui::Start::Results(args);
+            start_tui_in(ws, None, None, &[], view, a.no_mouse)
+        }
+        #[cfg(feature = "tui")]
         Command::Coverage(a) if a.tui => {
             tui_text_only(f)?;
             let ws = open(access(a.readonly))?;
             let options = crate::tui::check::Options {
                 coverage: true,
+                results: false,
                 rules: a.rule,
                 types: a.types,
                 strict: false,
@@ -863,6 +886,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         | Command::Coverage(cli::CoverageCli { tui: true, .. })
         | Command::Review(ReviewCli { tui: true, .. })
         | Command::Impact(ImpactCli { tui: true, .. })
+        | Command::Events(cli::EventsCli { tui: true, .. })
         | Command::Model(ModelCli { tui: true, .. }) => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
@@ -1688,7 +1712,14 @@ fn start_tui(
     paths: &[String],
     no_mouse: bool,
 ) -> Result<ExitCode> {
-    start_tui_in(ws, item, query, paths, crate::tui::Start::Browse, no_mouse)
+    start_tui_in(
+        ws,
+        item,
+        query,
+        paths,
+        crate::tui::Start::Browse { events: Vec::new() },
+        no_mouse,
+    )
 }
 
 /// Start the terminal UI on `item` (checked first, for a plain error), in `view`.

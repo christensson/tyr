@@ -315,6 +315,7 @@ impl App {
                 if let Some(i) = item {
                     focus(self, i, &mut notes);
                 }
+                self.check.options.results = false;
                 action = self.set_perspective(Perspective::Check);
                 if item.is_none()
                     && let Some(f) = file
