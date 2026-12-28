@@ -1201,6 +1201,8 @@ fn change_the_model_over_mcp() {
             .is_some_and(|h| h.contains("tyr_check (summary: true)")),
         "{r}"
     );
+    assert_eq!(r["structuredContent"]["lines_added"], 3, "{r}");
+    assert!(r["structuredContent"].get("lines_removed").is_none(), "{r}");
     let text = std::fs::read_to_string(&model).unwrap();
     assert!(
         text.contains("# Levels") && text.contains("# a requirement"),
@@ -1226,6 +1228,16 @@ fn change_the_model_over_mcp() {
     );
     assert_eq!(r["isError"], true, "{r}");
     assert_eq!(std::fs::read_to_string(&model).unwrap(), text);
+
+    // The whole file: its hint names the arguments that refuse one over another's change.
+    let whole = text.replace("# a requirement", "# one");
+    let r = c.call("tyr_edit_model", json!({"content": whole}));
+    let hint = r["structuredContent"]["hint"].as_str().unwrap();
+    assert!(
+        hint.contains("tyr_edit_model (content: TEXT, expected: HASH)")
+            && hint.contains("tyr_model (raw: true)"),
+        "{hint}"
+    );
 
     // A model broken by hand is repaired through the tool.
     std::fs::write(&model, "items:\n  - name: req\n    files: [nope]\n").unwrap();

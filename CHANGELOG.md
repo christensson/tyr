@@ -546,6 +546,9 @@ pre-release and builds from source.
   file is merged into the text being edited where the two don't touch, as in an item's text, with
   **Compare** to see the lines of each. Before, the whole other file was shown and **Keep mine**
   undid their change without a word; now it says of how many lines, until the text is saved.
+- `tyr model --replace`, `--from` and `--content` say how many lines they add and remove
+  (`lines_added`, `lines_removed` in JSON), and `--content` over a file without `--expected` how to
+  have it refused when somebody else changed it.
 - A test that is gone from the code is told: mark an item type `test_function: true` in the model,
   and `tyr check` warns (`no-test-function`) of its items in source code that stand neither above a
   test function nor first in its body, with the commands that move or delete the item. Looked for

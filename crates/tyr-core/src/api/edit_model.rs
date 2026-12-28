@@ -45,6 +45,12 @@ pub struct EditModelResult {
     pub changed: bool,
     /// The file was written: it changed, and `check` was not given.
     pub written: bool,
+    /// Lines the result has that the file has not; a changed line counts here and as removed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lines_added: usize,
+    /// Lines of the file that the result has not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lines_removed: usize,
     /// Item types and link rules of the valid result.
     pub item_types: usize,
     pub link_rules: usize,
@@ -59,6 +65,10 @@ pub struct EditModelResult {
     /// What the write before this one left when it was cut off (tyr killed, the computer off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// `tyr-model.yaml` as written, with its comments.
@@ -161,6 +171,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
     let model = Model::from_str_with(&new, root, &path, &sources)?;
     let changed = new != old;
     let written = !args.check && changed;
+    let (lines_added, lines_removed) = crate::diff::added_and_removed(&old, &new);
     if written {
         crate::edit::write_atomic(&model, &path, Was::Text(old.as_bytes()), new.as_bytes())?;
     }
@@ -169,9 +180,20 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
         path: model.rel_path(&path),
         changed,
         written,
+        lines_added,
+        lines_removed,
         hint: written.then(|| {
-            let check =
-                "items may not fit the new model: `tyr check --summary` shows what to change";
+            let mut check =
+                "items may not fit the new model: `tyr check --summary` shows what to change"
+                    .to_string();
+            // The whole file, over whatever stood there: somebody else's change too.
+            let expected = args.expected.as_deref().is_some_and(|e| !e.is_empty());
+            if args.content.is_some() && lines_removed > 0 && !expected {
+                check.push_str(
+                    "; `tyr model --content TEXT --expected HASH`, with the hash that `tyr model --raw` \
+                     gives in JSON, refuses a whole file over somebody else's change",
+                );
+            }
             match unreviewed(&old, &model, dir, locations) {
                 Some((n, types)) => {
                     let (links, are, them) = if n == 1 {
@@ -185,7 +207,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
                          review on; {check}"
                     )
                 }
-                None => check.into(),
+                None => check,
             }
         }),
         item_types: model.items.len(),

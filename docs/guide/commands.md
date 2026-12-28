@@ -666,7 +666,10 @@ them, each with its exceptions and their reasons. `--schema` prints the JSON Sch
 
 `--replace OLD --with NEW`, `--from FILE|-` (a JSON list of such replacements) or `--content
 TEXT|-` change the file, written only when the result is a valid model (`--check` validates
-without writing). `--tui` opens the terminal UI's Model perspective.
+without writing). `--content` replaces the whole file, with what somebody else changed in it
+since you read it: `--expected HASH`, the `hash` that `tyr model --raw --format json` gives,
+refuses that, and `--replace` changes only its piece. The answer says how many lines were added
+and removed (`changed: tyr-model.yaml, 1 line added, 4 removed (…)`). `--tui` opens the terminal UI's Model perspective.
 
 ## Queries
 

@@ -2619,3 +2619,58 @@ fn a_write_cut_off_is_said_by_the_next_command() {
         assert!(!tyr(p, args).stderr.contains("cut off"));
     }
 }
+
+/// <tyr-item id="151a336f-be45-4ff2-a468-2066a8ffbcc2" type="integrationtest">
+/// `tyr model` says how many lines a change of the model adds and removes, with `--check` too;
+/// one that replaces the whole file without `--expected` says how to have it refused over
+/// somebody else's change, one that adds alone or gives the hash does not, and with an old
+/// hash nothing is written.
+/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_model_change_says_its_lines() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let old = "# Ours\nitems:\n  - name: req\n  - name: test\n";
+    write_file(p, "tyr-model.yaml", old);
+    let run = |args: &[&str]| {
+        let r = tyr(p, &[&["model"], args].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    let whole = "items:\n  - name: need\n  - name: test\n";
+    assert_eq!(
+        run(&["--content", whole, "--check"]),
+        "valid, not written: tyr-model.yaml, 1 line added, 2 removed (2 item types, 0 link rules)\n"
+    );
+    assert_eq!(read(p, "tyr-model.yaml"), old);
+    let r = run(&["--raw", "--format", "json"]);
+    let hash = serde_json::from_str::<serde_json::Value>(&r).unwrap()["hash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let said = run(&["--content", whole]);
+    assert!(
+        said.contains("; `tyr model --content TEXT --expected HASH`, with the hash that"),
+        "{said}"
+    );
+    let r = tyr(p, &["model", "--content", old, "--expected", &hash]);
+    assert!(
+        r.code != 0 && r.stderr.contains("changed since"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, "tyr-model.yaml"), whole);
+    for args in [
+        &["--content", &format!("{whole}  - name: note\n")][..],
+        &["--replace", "  - name: note\n", "--with", ""],
+    ] {
+        let said = run(args);
+        assert!(!said.contains("--expected"), "{said}");
+    }
+    let said = run(&["--replace", "  - name: test\n", "--with", ""]);
+    assert!(
+        said.starts_with("changed: tyr-model.yaml, 1 line removed (1 item type, 0 link rules)\n"),
+        "{said}"
+    );
+}
