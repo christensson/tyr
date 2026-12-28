@@ -40,7 +40,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `history.rs` log and impact (`history/item.rs` an item's commits,
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
-  reaches), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `chapter.rs` a chapter's move and the look before it
+  reaches), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
+  question, `ops/deleting`; ADR 0062), `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses);
   `create/key.rs` the key a new item is offered, for every front end; `set/keys.rs` what a
   new key rewrites (ADR 0015);

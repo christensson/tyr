@@ -186,7 +186,7 @@ pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
             say(format!("{name} stays, without a test item."), false);
         }
     } else {
-        crate::edit::check_deletable(model, &it.path, which, false)?;
+        crate::edit::check_deletable(model, &[(&it.path, which)], false)?;
         let gone = format!("Its text, fields and links go from {}.", it.file);
         say(gone, false);
     }
@@ -236,17 +236,20 @@ pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
     })
 }
 
+/// The file of item `i`, and which item it is there.
+fn place_of(ws: &Workspace, i: usize) -> (&std::path::Path, Which<'_>) {
+    let it = ws.item(i);
+    let nth = ws.place_in_file(i);
+    (&it.path, Which { id: &it.id, nth })
+}
+
 /// Why item `i` cannot be taken out of the source file it is in, if it cannot.
 pub fn kept_by_its_comment(ws: &Workspace, i: usize) -> Option<crate::Error> {
     let it = ws.item(i);
     if !in_source(ws, it) {
         return None;
     }
-    let which = Which {
-        id: &it.id,
-        nth: ws.place_in_file(i),
-    };
-    crate::edit::check_deletable(&ws.project().model, &it.path, which, false).err()
+    crate::edit::check_deletable(&ws.project().model, &[place_of(ws, i)], false).err()
 }
 
 /// The links written in the items `set` to others, and how many items outside it still link
@@ -263,7 +266,8 @@ fn links_gone(ws: &Workspace, set: &[usize]) -> Vec<LinkGone> {
             let mut others: Vec<ItemRef> = (w.edges(e.other).iter())
                 .filter(|o| !o.outgoing && w.link(o).link_type == *link_type)
                 .map(|o| o.other)
-                .filter(|o| !(o.is_local() && set.contains(&o.item)) && !w.item(*o).obsolete)
+                .filter(|o| !(o.is_local() && set.contains(&o.item)))
+                .filter(|o| !w.item(*o).obsolete)
                 .collect();
             others.sort_unstable_by_key(|o| (o.project, o.item));
             others.dedup();
@@ -332,13 +336,16 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
                 "{r} is in a source file: --keep-text is for Markdown, where the text can stay as prose"
             );
         }
-        if let Some(e) = kept_by_its_comment(ws, i) {
-            return Err(e);
-        }
         if !set.contains(&i) {
             set.push(i);
         }
     }
+    let model = &ws.project().model;
+    let in_comments: Vec<_> = (set.iter())
+        .filter(|&&i| in_source(ws, ws.item(i)))
+        .map(|&i| place_of(ws, i))
+        .collect();
+    crate::edit::check_deletable(model, &in_comments, false)?;
     // Links and references to an id that another item keeps lead to that one.
     let stays = |i: usize| {
         let items = &ws.project().items;
@@ -357,6 +364,7 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
     let mut refused: Vec<String> = Vec::new();
     // Whether all that link could go in the same call.
     let mut together = true;
+    let mut linking: Vec<(&std::path::Path, Which)> = Vec::new();
     for &i in &last {
         let from: Vec<String> = w
             .edges(ItemRef::local(i))
@@ -370,11 +378,11 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
                     return name;
                 }
                 let it = ws.item(e.other.item);
-                together &= kept_by_its_comment(ws, e.other.item).is_none();
-                match in_source(ws, it) {
-                    true => format!("{name} in the source file {}", it.file),
-                    false => name,
+                if !in_source(ws, it) {
+                    return name;
                 }
+                linking.push(place_of(ws, e.other.item));
+                format!("{name} in the source file {}", it.file)
             })
             .collect();
         if !from.is_empty() {
@@ -386,7 +394,7 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
         }
     }
     if !refused.is_empty() {
-        let them = match together {
+        let them = match together && crate::edit::comments_let_go(model, &linking) {
             true => " delete them together (`tyr delete ITEM ITEM`),",
             false => "",
         };
@@ -485,12 +493,14 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     for path in paths {
         crate::edit::writable(&model, path)?;
     }
-    // How each stands in its file, said before the first is gone and the lines move.
-    if targets.len() > 1 {
-        for (path, id, _, nth) in &targets {
-            let which = Which { id, nth: *nth };
-            crate::edit::check_deletable(&model, path, which, args.keep_text)?;
-        }
+    // How each stands in its file, said before the first is gone and the lines move: here for
+    // Markdown, `asked` said it of those in source files.
+    if set.len() > 1 {
+        let in_documents: Vec<_> = (set.iter())
+            .filter(|&&i| !in_source(ws, ws.item(i)))
+            .map(|&i| place_of(ws, i))
+            .collect();
+        crate::edit::check_deletable(&model, &in_documents, args.keep_text)?;
     }
     let links_gone = links_gone(ws, &set);
     let from_comments: Vec<usize> = (0..set.len())
@@ -512,14 +522,18 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         let gone: Vec<Which> = here.iter().map(which).collect();
         for (n, test, line) in crate::edit::places::tests_left(&model, path, &gone)? {
             let of = &deleted[here[n]];
-            code_left.push(CodeLeft {
+            let left = CodeLeft {
                 item: name(of.clone()),
                 name: test,
                 file: of.file.clone(),
                 line,
-            });
+            };
+            code_left.push((here[n], left));
         }
     }
+    // As the items were named, not file by file.
+    code_left.sort_by_key(|(k, _)| *k);
+    let mut code_left: Vec<CodeLeft> = code_left.into_iter().map(|(_, c)| c).collect();
     let mut files_removed = Vec::new();
     let mut files_empty: Vec<String> = Vec::new();
     let mut kept = Vec::new();
@@ -884,7 +898,7 @@ mod tests {
     /// <tyr-item id="c5f37717-3d55-43e5-a621-9b68a644fd22" type="unittest">
     /// Test items leave their source file without a byte of code: one alone, two of one comment,
     /// the last of a file, by id and by place. The answer names the test left without an item
-    /// with its line as the file is then, and none that keeps another item or is no test; it says
+    /// with its line as the file is then, in the order of the items, and none that keeps another item or is no test; it says
     /// for each link how many items still link so, obsolete ones and those deleted along not
     /// counted; and it names a source file that is empty now, which stays. What a UI asks first
     /// says the same.
@@ -910,6 +924,10 @@ mod tests {
             ("a.md", item(1, 1, "A.")),
             ("t.rs", text.clone()),
             ("u.rs", tag(6, "")),
+            (
+                "s.rs",
+                format!("{}#[test]\nfn six() {{}}\n", tag(7, " obsolete=\"true\"")),
+            ),
         ];
         let files = files.each_ref().map(|(f, t)| (*f, t.as_str()));
         let go = |items: &[&str]| {
@@ -933,6 +951,11 @@ mod tests {
         assert_eq!(t, text.replace(&none, "").replace(&tag(4, ""), ""));
         assert_eq!(left, ["fn two t.rs:7", "fn one t.rs:4"]);
         assert_eq!(links, ["1 other item still refines R-1"; 3]);
+        // In the order they were named, whatever their files are called.
+        let (_, _, (left, _), r) = go(&[&id(4), &id(7)]);
+        assert_eq!(left, ["fn two t.rs:16", "fn six s.rs:2"]);
+        let named: Vec<&str> = r.code_left.iter().map(|c| c.item.as_str()).collect();
+        assert_eq!(named, ["00000004", "00000007"]);
         // No test, and a file with nothing else.
         let (_, u, (left, _), r) = go(&[&id(5), &id(6)]);
         assert!(left.is_empty(), "{left:?}");
@@ -1016,5 +1039,29 @@ mod tests {
         for (f, t) in files {
             assert_eq!(std::fs::read_to_string(d.path().join(f)).unwrap(), t);
         }
+    }
+
+    /// <tyr-item id="b1c7d2a4-6e0f-4c35-9a1b-7f42d08e5c93" type="unittest">
+    /// Refusing to delete what many tests of one source file link to reads that file once, not
+    /// once per test, and still says that they can be deleted together.
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_linking_tests_cost_one_read() {
+        let of = |n: usize| {
+            let tests: String = (0..n)
+                .map(|k| {
+                    format!("/// <tyr-item id=\"{k:08x}-0a1b-4c2d-8e3f-000000000000\" type=\"req\">\n/// Checks.\n/// <tyr-link type=\"refines\" target=\"8aa15014-0a1b-4c2d-8e3f-000000000001\"></tyr-link>\n/// </tyr-item>\nfn t{k}() {{}}\n\n")
+                })
+                .collect();
+            project(&[("a.md", &item(1, 1, "A.")), ("t.rs", &tests)])
+        };
+        let refused = |(_, ws): &mut (tempfile::TempDir, Workspace)| {
+            let e = delete(ws, &["R-1"], false).unwrap_err();
+            assert!(e.message.contains("delete them together"), "{}", e.message);
+        };
+        let (mut small, mut large) = (of(25), of(400));
+        let g = crate::growth::growth(25, || refused(&mut small), || refused(&mut large));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::lock::cut_off::{self, Planned};
 use crate::parse::{RawField, RawLink};
+use std::collections::HashMap;
 
 /// What [`delete_item`] took out of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,26 +57,59 @@ pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) 
     Ok(gone)
 }
 
-/// Refuse what [`delete_item`] (with `keep_text`: [`unwrap_item`]) refuses for how the item
-/// stands in its file, so that a call for several items says it, with the file's own line
-/// numbers, before it changes the first.
-pub fn check_deletable(
-    model: &Model,
-    path: &Path,
-    which @ Which { id, .. }: Which,
-    keep_text: bool,
-) -> Result<()> {
-    let doc = Doc::load_for(model, path, which)?;
-    let raw = doc.editable(id)?;
-    if !doc.layout.markdown {
-        return leaving::out_of_source(model, &doc, raw, DELETED).map(drop);
+/// Refuse what [`delete_item`] (with `keep_text`: [`unwrap_item`]) refuses for how the items
+/// stand in their files, the first of `items` first, so that a call for several says it, with
+/// the files' own line numbers, before it changes one. A source file is read once for them all.
+pub fn check_deletable(model: &Model, items: &[(&Path, Which)], keep_text: bool) -> Result<()> {
+    let mut sources: HashMap<&Path, Doc> = HashMap::new();
+    for &(path, which @ Which { id, nth }) in items {
+        if is_markdown(model, path) {
+            let doc = Doc::load_for(model, path, which)?;
+            let raw = doc.editable(id)?;
+            let text = match keep_text && raw.close.is_some() {
+                true => text_range(&doc, raw).map(|_| ()),
+                false => Ok(()),
+            };
+            on_its_own(model, doc, id)?;
+            text?;
+            continue;
+        }
+        let doc = source_of(&mut sources, model, path)?;
+        doc.nth = nth;
+        leaving::out_of_source(model, doc, doc.editable(id)?, DELETED)?;
     }
-    let text = match keep_text && raw.close.is_some() {
-        true => text_range(&doc, raw).map(|_| ()),
-        false => Ok(()),
-    };
-    on_its_own(model, doc, id)?;
-    text
+    Ok(())
+}
+
+/// Whether the comments of `items`, all in source files, let them go, as far as their own
+/// lines say: for a look at many, which costs one read of each file.
+pub fn comments_let_go(model: &Model, items: &[(&Path, Which)]) -> bool {
+    let mut sources: HashMap<&Path, Doc> = HashMap::new();
+    items.iter().all(|&(path, Which { id, nth })| {
+        let Ok(doc) = source_of(&mut sources, model, path) else {
+            return false;
+        };
+        doc.nth = nth;
+        let raw = doc.editable(id);
+        raw.is_ok_and(|raw| leaving::may_leave(model, doc, raw, DELETED).is_ok())
+    })
+}
+
+fn is_markdown(model: &Model, path: &Path) -> bool {
+    (model.file_type_for(path)).is_some_and(|ft| ft.is_markdown())
+}
+
+/// The file at `path`, read when it is first asked for.
+fn source_of<'a, 'p>(
+    read: &'a mut HashMap<&'p Path, Doc>,
+    model: &Model,
+    path: &'p Path,
+) -> Result<&'a mut Doc> {
+    use std::collections::hash_map::Entry;
+    Ok(match read.entry(path) {
+        Entry::Occupied(e) => e.into_mut(),
+        Entry::Vacant(e) => e.insert(Doc::load(model, path)?),
+    })
 }
 
 /// The Markdown document `doc` with the closed item `id` ready to be taken out: in tag

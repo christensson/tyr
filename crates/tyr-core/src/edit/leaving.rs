@@ -31,6 +31,8 @@ pub(super) fn out_of_source(
 /// Whether [`out_of_source`] refuses the item for how it stands in its comment, without
 /// reading the file again as it would be: for a look at many items.
 pub(super) fn may_leave(model: &Model, doc: &Doc, raw: &RawItem, how: &str) -> Result<()> {
+    #[cfg(test)]
+    crate::growth::step();
     Leaving::new(model, doc, raw, how)?.lines().map(drop)
 }
 

@@ -1758,16 +1758,17 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         confirm,
         retiring,
         look,
+        asked,
     } = asking;
     if untrack(|| confirm.get() || retiring.get()) {
         crate::keyboard::if_nowhere(&["[data-keep]"]);
     }
     // What the delete takes along is the server's to say, which refuses here what it would
     // then; the delete is of what was shown.
-    let asked = crate::latest::Latest::of_view();
     let to_delete = id.clone();
     let ask_delete = move |then: Box<dyn FnOnce()>| {
         let args = json!({"item": to_delete});
+        let asked = asked.get_value();
         asked.read(0, "deleting", Some(args), move |r| match r {
             Ok(v) => {
                 if look.with_untracked(|l| *l != v) {
@@ -1781,10 +1782,15 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             }
         });
     };
-    if confirm.get_untracked() {
-        ask_delete(Box::new(|| crate::keyboard::if_nowhere(&["[data-keep]"])));
-    }
     let ask_delete = StoredValue::new_local(ask_delete);
+    // Asked again with every change of the project: other items decide what it says too.
+    crate::effects::effect(move || {
+        s.index.track();
+        if confirm.get_untracked() {
+            ask_delete
+                .with_value(|ask| ask(Box::new(|| crate::keyboard::if_nowhere(&["[data-keep]"]))));
+        }
+    });
     // The form stands where the item will be, not here (`itemize`): this pane is drawn again
     // with every change.
     let (id1, id2, h1) = (id.clone(), id.clone(), hash.clone());
@@ -1864,6 +1870,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                     ask_delete.with_value(|ask| ask(Box::new(move || {
                         confirm.set(true);
                         crate::keyboard::within(around, "[data-keep]");
+                        // The actions may be drawn anew since the click.
+                        crate::keyboard::if_nowhere(&["[data-keep]"]);
                     })));
                 } title="tyr delete: only an item nothing links to; in a source file its comment, never code">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             })}
@@ -1881,6 +1889,8 @@ pub struct Asking {
     retiring: RwSignal<bool>,
     /// What the delete asked about would do, as the server says it.
     look: RwSignal<Value>,
+    /// Its question on its way, which the actions drawn anew do not end.
+    asked: StoredValue<crate::latest::Latest>,
 }
 
 impl Asking {
@@ -1889,6 +1899,7 @@ impl Asking {
             confirm: RwSignal::new(false),
             retiring: RwSignal::new(false),
             look: RwSignal::new(Value::Null),
+            asked: StoredValue::new(crate::latest::Latest::of_view()),
         }
     }
 }
