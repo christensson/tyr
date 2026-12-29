@@ -448,12 +448,18 @@ fn target() -> Option<(String, String, bool)> {
         .with_untracked(|r| (r.item.clone(), r.persp, r.file.clone()));
     let pins = shown_untracked();
     if let Some(i) = item {
-        let (id, name) = s.index.with_untracked(|x| {
-            x.find(&i)
-                .map_or((i.clone(), i.clone()), |r| (r.id.clone(), r.name()))
-        });
-        let pinned = (pins.iter()).any(|p| by_id(p, &id));
-        return Some((id, name, pinned));
+        let own = (s.index).with_untracked(|x| x.find(&i).map(|r| (r.id.clone(), r.name())));
+        // Another project's, by whichever name: the pin of an item here with its id is not its.
+        let there = || {
+            let [p, key, id] = untrack(|| crate::shell::of_another(&i))?;
+            Some((format!("{p}:{id}"), key))
+        };
+        if let Some((id, name)) = own.or_else(there) {
+            let pinned = pins.iter().any(|p| p.reference == id);
+            return Some((id, name, pinned));
+        }
+        let pinned = pins.iter().any(|p| by_id(p, &i));
+        return Some((i.clone(), i, pinned));
     }
     let f = file.filter(|_| persp == Persp::Document)?;
     let pinned = pins.iter().any(|p| p.at == At::Doc && p.file == f);
@@ -461,7 +467,8 @@ fn target() -> Option<(String, String, bool)> {
 }
 
 /// Whether the pin `p` is of the item `id`: of this project or of another shown here (an
-/// external project's item in the Log), by its id, or by `PROJECT:ID` of that one alone.
+/// external project's item in the Log), by its id, or by `PROJECT:ID` of that one alone. Only
+/// for a name that is no item's of this project, which may have that id too.
 fn by_id(p: &PinRow, id: &str) -> bool {
     p.ty != tyr_core::model::DOC_TYPE && !id.is_empty() && (p.id == id || p.reference == id)
 }

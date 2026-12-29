@@ -620,6 +620,8 @@ mod tests {
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
         assert_eq!(code.matches("follow_row").count(), 1);
         assert!(code.contains("&& !chosen\n"));
+        // Enter focuses the selected row's item, which it then has not.
+        assert!(code.contains("if e.key() == \"Enter\" { list.sel"));
         assert!(code.contains("&& may_focus(keyboard, writes)"));
         // An answer from before the server was silent is asked for again as it is heard.
         let main = include_str!("../main.rs");

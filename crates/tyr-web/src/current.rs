@@ -416,8 +416,7 @@ pub fn CurrentSection() -> impl IntoView {
         let (project, item) = focus.get();
         let item = item?;
         let own = s.index.with(|x| x.find(&item).map(|r| r.id.clone()));
-        // Another project's is named with it, `PROJECT:ID`.
-        let other = || (item.rsplit_once(':')).map(|(p, id)| (p.to_string(), id.to_string()));
+        let other = || crate::shell::of_another(&item).map(|[p, _, id]| (p, id));
         own.map(|id| (project, id)).or_else(other)
     });
     let measure = move || {
@@ -634,7 +633,14 @@ pub fn CurrentSection() -> impl IntoView {
                     .with(|i| i.find(&r.item).map(crate::state::Row::name));
                 match (r.project == project, n) {
                     (true, Some(n)) => n,
-                    (true, None) => crate::shell::called(r.item.clone()),
+                    // Another project's, by its key, also when another item is focused since.
+                    (true, None) => {
+                        let traced = shown.with(|x| {
+                            let x = x.as_ref().filter(|x| x.root == *r)?;
+                            x.read.as_ref().ok()?.item.key.clone()
+                        });
+                        traced.unwrap_or_else(|| r.item.clone())
+                    }
                     (false, _) => format!("{}:{}", r.project, r.item),
                 }
             })

@@ -462,19 +462,25 @@ pub fn item_chip(name: String, title: String) -> AnyView {
     .into_any()
 }
 
-/// The key of the item `v`, as `show` gave it, if `name` is `PROJECT:ID` of it.
-fn shown_key(v: &serde_json::Value, name: &str) -> Option<String> {
-    let id = name
-        .strip_prefix(v["project"].as_str()?)?
-        .strip_prefix(':')?;
-    (v["id"] == id).then(|| views::name_of(v))
+/// The project, key and id of the item `v`, as `show` gave it, if that is another project's and
+/// `name` is its `PROJECT:ID` or `PROJECT:KEY`.
+fn whole(v: &serde_json::Value, name: &str) -> Option<[String; 3]> {
+    let project = v["project"].as_str()?;
+    let rest = name.strip_prefix(project)?.strip_prefix(':')?;
+    let (key, id) = (views::name_of(v), v["id"].as_str()?);
+    (rest == id || rest == key).then(|| [project.into(), key, id.into()])
 }
 
-/// The item `name` of an address as people read it (tracked): another project's stands there by
-/// its id, and has the key that the item pane shows.
+/// [`whole`] of the item in the item pane, if the address's `name` is of another project
+/// (tracked).
+pub fn of_another(name: &str) -> Option<[String; 3]> {
+    (store().shown).with(|v| v.as_ref().and_then(|v| whole(v, name)))
+}
+
+/// The item `name` of an address as people read it (tracked): another project's by the key that
+/// the item pane shows.
 pub fn called(name: String) -> String {
-    let key = (store().shown).with(|v| v.as_ref().and_then(|v| shown_key(v, &name)));
-    key.unwrap_or(name)
+    of_another(&name).map_or(name, |[_, key, _]| key)
 }
 
 /// Browse at item `name` of the served project `project`.
@@ -848,11 +854,7 @@ fn keys() {
                 let row =
                     (s.index).with_untracked(|x| x.find(&i).map(|r| (r.name(), r.id.clone())));
                 // Another project's item, as the pane shows it.
-                let shown = || {
-                    let (_, id) = i.rsplit_once(':')?;
-                    let key = s.shown.with_untracked(|v| shown_key(v.as_ref()?, &i))?;
-                    Some((key, id.to_string()))
-                };
+                let shown = || untrack(|| of_another(&i)).map(|[_, key, id]| (key, id));
                 if let Some((key, id)) = row.or_else(shown) {
                     match k == "y" {
                         true => copy(&key, "key"),
@@ -1047,12 +1049,25 @@ mod tests {
         let own = index.find("R-1");
         assert!(own.is_some());
         assert_eq!(read(own, 1), read(own, 2));
+        // Named by its id or its key, never as another project's.
+        let v = json!({"project": "other", "id": "one", "key": "R-1"});
+        let named = Some(["other", "R-1", "one"].map(str::to_string));
+        assert_eq!(whole(&v, "other:one"), named);
+        assert_eq!(whole(&v, "other:R-1"), named);
+        for name in ["one", "R-1", "others:one", "other:two"] {
+            assert_eq!(whole(&v, name), None, "{name}");
+        }
+        assert_eq!(whole(&json!({"id": "one", "key": "R-1"}), "R-1"), None);
+        // The id kept of an item read is looked up among this project's: never another's.
+        assert_eq!(inspector::own_id(&v), "");
+        assert_eq!(inspector::own_id(&json!({"id": "one"})), "one");
+        assert!(index.find("").is_none());
         let there = inspector::in_document(other_route("other", "one"), "b.md".into());
         assert_eq!(there.url(), "/p/other/doc/b.md?item=one");
         let code = include_str!("shell/inspector.rs");
         let head = &code[code.find("fn insp_head(").unwrap()..];
         for only in [
-            "if !own {\n            return Vec::new();",
+            "if let Some(whole) = &whole {",
             "{own.then(|| marks(&id))}",
             "(own && crate::edit::writable()",
             "m[\"id\"] == id && m[\"project\"].as_str() == of",

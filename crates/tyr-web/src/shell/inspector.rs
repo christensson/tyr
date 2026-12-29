@@ -12,7 +12,8 @@ pub(super) fn Inspector() -> impl IntoView {
     // Fetched again when the item, an item linking to it or its document changed, not on
     // every change of the project: an open form keeps what the user typed.
     // What the address names and the id it had when it was read: a key may change while a
-    // form of the item is open, which is not the item gone.
+    // form of the item is open, which is not the item gone. No id of another project's item,
+    // which one of this project may have too.
     let read = StoredValue::new((String::new(), String::new()));
     let was = move |item: &str| read.with_value(|(i, id)| (i == item).then(|| id.clone()));
     let signature = crate::effects::memo(move || {
@@ -49,7 +50,7 @@ pub(super) fn Inspector() -> impl IntoView {
                     if let (Ok(v), true) =
                         (&r, s.route.with_untracked(|r| r.item.as_ref() == Some(&i)))
                     {
-                        read.set_value((i, v["id"].as_str().unwrap_or("").to_string()));
+                        read.set_value((i, own_id(v)));
                     }
                     Some(r)
                 }
@@ -160,6 +161,12 @@ enum Shows {
         of: String,
         model: Value,
     },
+}
+
+/// The id of the item `v` of the project shown; empty for another project's.
+pub(super) fn own_id(v: &Value) -> String {
+    let id = v["id"].as_str().filter(|_| v["project"].is_null());
+    id.unwrap_or_default().to_string()
 }
 
 /// What changes with the item shown, whose row in the index `row` is; `at`: the revision of a
@@ -418,9 +425,12 @@ fn insp_head(v: Value) -> AnyView {
     let own = of.is_none();
     let (id_d, id_k) = (id.clone(), id.clone());
     let of_k = of.clone();
+    let whole = of.as_ref().map(|p| format!("{p}:{name}"));
     let about = move |of: RwSignal<Vec<crate::state::Diag>>| -> Vec<crate::state::Diag> {
-        if !own {
-            return Vec::new();
+        // Another project's, which this one must cover, is named whole.
+        if let Some(whole) = &whole {
+            let is = |x: &&crate::state::Diag| x.of_another().as_ref() == Some(whole);
+            return of.with(|d| d.iter().filter(is).cloned().collect());
         }
         // Named by key or short id: matched against the item's row.
         let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
