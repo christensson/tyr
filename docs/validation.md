@@ -37,6 +37,9 @@ U3 in detail:
   change of the file.
 - A link written in another project counts only when that project is listed and loaded, and
   the link type and the item type are this model's own.
+- A project that only another one lists, such as another customer of a product, changes no
+  result and is named in none
+  ([other customers](guide/several-projects.md#other-customers-of-a-product)).
 - A project's copy at hand is what is judged. Name the `version` of it in the model, and gate with
   `--require-externals`, to be told when the copy is another one
   ([which version of it](guide/several-projects.md#which-version-of-it)).

@@ -296,8 +296,8 @@ impl Snapshot {
     /// Whether the opened project, itself the same, has the numbers it has in `other`: its
     /// check, coverage and reviews may differ by the projects its model lists
     /// ([`crate::users::Listed`]), each the very same copy here or missing for the same reason.
-    /// Not known where it asks a query (in a text or an exception): that finds the items of every
-    /// project loaded, also those only another one lists.
+    /// Not known where it asks a query (in a text or an exception): that may also look into a
+    /// project that a listed one links into.
     pub fn counts_as(&self, other: &Snapshot) -> bool {
         let p = &self.project;
         let asks = !p.queries.is_empty()
@@ -1843,13 +1843,20 @@ impl Workspace {
         if local.kind != crate::ErrorKind::NotFound {
             return Err(local);
         }
+        // A project the model lists is meant before one that only another one lists.
+        let listed = crate::users::Listed::new(&w);
         let mut found: Vec<ItemRef> = Vec::new();
-        for k in 1..w.members.len() {
-            let Some(m) = w.member(k) else { continue };
-            match m.graph.resolve(&m.project.items, r) {
-                Ok(item) => found.push(ItemRef { project: k, item }),
-                Err(e) if e.kind == crate::ErrorKind::Ambiguous => return Err(e),
-                Err(_) => {}
+        for near in [true, false] {
+            for k in (1..w.members.len()).filter(|&k| listed.sees(k) == near) {
+                let Some(m) = w.member(k) else { continue };
+                match m.graph.resolve(&m.project.items, r) {
+                    Ok(item) => found.push(ItemRef { project: k, item }),
+                    Err(e) if e.kind == crate::ErrorKind::Ambiguous => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            if !found.is_empty() {
+                break;
             }
         }
         match found.as_slice() {
@@ -1858,7 +1865,7 @@ impl Workspace {
                 // is the same but for upper and lower case and the one here is not.
                 let here = self.graph().near(r);
                 let same_letters = |k: &str| k.to_lowercase() == r.to_lowercase();
-                let near = (1..w.members.len()).find_map(|k| {
+                let near = listed.loaded.iter().find_map(|&k| {
                     let (id, m) = (w.ids[k]?, w.member(k)?);
                     let key = m.graph.near(r)?;
                     (here.is_none_or(|h| same_letters(key) && !same_letters(h)))

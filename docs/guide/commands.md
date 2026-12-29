@@ -751,7 +751,7 @@ and removed (`changed: tyr-model.yaml, 1 line added, 4 removed (…)`). `--tui` 
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |
 | `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
-| `selected("TYPE")` | in the selection of an item of TYPE, an item type marked `selection: true`: the items the lists and tables written in it name, of any loaded project ([selections](items.md#selections)) |
+| `selected("TYPE")` | in the selection of an item of TYPE, an item type marked `selection: true`: the items the lists and tables written in it name, here or in a project the model lists ([selections](items.md#selections)) |
 | `s.contains(x)`, `startsWith`, `endsWith`, `s.matches(re)` | string tests; `matches` takes a regular expression, `(?i)` ignores case |
 
 The fields and types below are examples; `tyr model` lists yours.
@@ -789,14 +789,16 @@ error: unknown item type 'prd_req' (the model defines: veh_req); another project
 The same holds for `--field`, over MCP and in Search of both UIs; `tyr check` reports such a
 `<tyr-query>` in a document (`invalid-query`).
 
-With `--project`, `linked_from` also counts the links this project writes into the other
-one, so this lists the obligations of a regulations library that nothing here takes on:
+With `--project`, `linked_from` also counts the links that this project and the others its model
+lists write into the other one, never those of a project it doesn't list
+([other customers](several-projects.md#other-customers-of-a-product)). So this lists the
+obligations of a regulations library that nothing here takes on:
 
 ```sh
 tyr list --project regulations -q 'type == "reg_req" && !linked_from("complies_with")'
 ```
 
-`reaches`, `reached_by` and `related` also take an item of another loaded project, by key
+`reaches`, `reached_by` and `related` also take an item of another project, by key
 or as `PROJECT:REF`, and follow the links between the two; the paths stay inside the listed
 project. `tyr list -q 'reaches("CUS-BRK-1")'` lists everything here that leads to that
 customer requirement.

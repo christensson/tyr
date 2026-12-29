@@ -91,8 +91,8 @@ its versions identified.
   and the item is not obsolete, has a valid id of its own and may have the link by its own
   model. Taking the types is the declaration: there is no key for it. Everything in doubt
   does not count, since a requirement wrongly shown as covered is the error nobody finds, and
-  `check` says why a link does not. `users.rs` decides it for every reader; coverage names
-  the projects.
+  `check` says why a link does not, of the projects listed alone. `users.rs` decides it for
+  every reader; coverage names the projects.
 - **A using project that is not available** changes no verdict: an item without the link here
   is missing it, an error in a plain `check`, as before links from other projects counted.
   Nobody knows whether the link is there, and a check must not pass because a project is not

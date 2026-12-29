@@ -35,7 +35,7 @@
         "file": "p.md",
         "item": "PRD-5",
         "line": 17,
-        "message": "needs at least one incoming 'satisfies' link from req; the link from stranger:R-1 does not count: stranger is not among the `externals` of this project's model",
+        "message": "needs at least one incoming 'satisfies' link from req",
         "severity": "error"
       },
       {
@@ -361,7 +361,7 @@
             "file": "p.md",
             "item": "PRD-5",
             "line": 17,
-            "message": "needs at least one incoming 'satisfies' link from req; the link from stranger:R-1 does not count: stranger is not among the `externals` of this project's model",
+            "message": "needs at least one incoming 'satisfies' link from req",
             "severity": "error"
           },
           {

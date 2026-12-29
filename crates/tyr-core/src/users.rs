@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::graph::{ItemRef, World};
 use crate::model::Model;
-use crate::model::shared::Kind;
+use crate::model::shared::{Kind, Taken};
 
 /// Whether a link of a type between two item types counts for a rule: its name, the type it
 /// is from and the type it is to, as the opened model names them.
@@ -24,6 +24,8 @@ pub type Counts<'c> = &'c dyn Fn(&str, &str, &str) -> bool;
 /// lists is loaded too, but is no business of this one.
 #[derive(Debug, Default)]
 pub struct Listed<'a> {
+    /// The project whose model lists them.
+    home: usize,
     /// Those that are loaded, by their place in the world.
     pub loaded: BTreeSet<usize>,
     /// The ids of those that are not available.
@@ -32,8 +34,19 @@ pub struct Listed<'a> {
 
 impl<'a> Listed<'a> {
     pub fn new(w: &World<'a>) -> Listed<'a> {
-        let model = &w.own().project.model;
-        let mut out = Listed::default();
+        Listed::of(w, 0)
+    }
+
+    /// Those that the model of project `home` of the world lists.
+    pub fn of(w: &World<'a>, home: usize) -> Listed<'a> {
+        let mut out = Listed {
+            home,
+            ..Listed::default()
+        };
+        let Some(m) = w.member(home) else {
+            return out;
+        };
+        let model = &m.project.model;
         for x in &model.externals {
             if Some(x.id.as_str()) == model.id.as_deref() {
                 continue;
@@ -48,10 +61,62 @@ impl<'a> Listed<'a> {
         out
     }
 
-    /// Whether project `k` of the world is the opened one or a listed one.
+    /// Whether project `k` of the world is the one that lists them or a listed one.
     pub fn sees(&self, k: usize) -> bool {
-        k == 0 || self.loaded.contains(&k)
+        k == self.home || self.loaded.contains(&k)
     }
+
+    /// Whether the project with this id is listed, loaded or not.
+    pub fn names(&self, w: &World, id: &str) -> bool {
+        self.unavailable.contains(&id) || w.index_of(id).is_some_and(|k| self.loaded.contains(&k))
+    }
+}
+
+/// The ids of the projects that what is said of the project of `model` rests on, before any
+/// item is looked at: those it lists, and those that a definition it takes comes through or
+/// from. `of` gives the model of a project that is loaded. A project that another one lists
+/// for reasons of its own, such as another customer of a product, is none of them.
+pub fn rests_on<'m>(model: &'m Model, of: &dyn Fn(&str) -> Option<&'m Model>) -> BTreeSet<&'m str> {
+    let mut out: BTreeSet<&str> = model.externals.iter().map(|x| x.id.as_str()).collect();
+    let mut seen: BTreeSet<(&str, Kind, &str)> = BTreeSet::new();
+    let mut open: Vec<&Taken> = model.taken.iter().collect();
+    while let Some(t) = open.pop() {
+        out.insert(&t.home);
+        for p in t.through() {
+            out.insert(p);
+            if seen.insert((p, t.kind, &t.name))
+                && let Some(m) = of(p)
+            {
+                open.extend(m.taken(t.kind, &t.name));
+            }
+        }
+    }
+    out.retain(|id| Some(*id) != model.id.as_deref());
+    out
+}
+
+/// [`rests_on`] of the opened project of `w`.
+pub fn rests_on_in<'a>(w: &World<'a>) -> BTreeSet<&'a str> {
+    let of = |id: &str| Some(&w.member(w.index_of(id)?)?.project.model);
+    rests_on(&w.own().project.model, &of)
+}
+
+/// The ids of the projects that a query of the opened project may look into, following links:
+/// those its model lists, and those that a link written in it or in one of these leads into. A
+/// link written anywhere else counts in no query ([`crate::query`]).
+pub fn looked_into<'a>(w: &World<'a>) -> BTreeSet<&'a str> {
+    let listed = Listed::new(w);
+    let mut out: BTreeSet<&str> = listed.unavailable.iter().copied().collect();
+    out.extend(listed.loaded.iter().filter_map(|&k| w.ids[k]));
+    for m in (0..w.members.len())
+        .filter(|&k| listed.sees(k))
+        .filter_map(|k| w.member(k))
+    {
+        let links = m.project.items.iter().flat_map(|it| &it.links);
+        out.extend(links.filter_map(|l| l.project.as_deref()));
+    }
+    out.retain(|id| Some(*id) != w.ids[0]);
+    out
 }
 
 /// Where something may be that nobody can tell: `in a, b or c, which are not available (see
@@ -170,9 +235,7 @@ impl<'w, 'a> Users<'w, 'a> {
         let from = w.item(src);
         let link = &from.links[li].link_type;
         if !self.loaded.contains(&src.project) {
-            return Some(format!(
-                "{id} is not among the `externals` of this project's model"
-            ));
+            return Some("this project's model does not list its project".into());
         }
         for (kind, name) in [(Kind::Link, link), (Kind::Item, &from.item_type)] {
             if !same(model, theirs, kind, name) {
@@ -210,7 +273,7 @@ impl<'w, 'a> Users<'w, 'a> {
 
     /// Links into item `i` of a name that meets the rule there (`meets`: the link's name and
     /// the target's type) and that do not count, for a message: each source once, with the
-    /// reason.
+    /// reason. Of a project that the model does not list nothing is said.
     pub fn not_counted(
         &self,
         i: usize,
@@ -221,7 +284,10 @@ impl<'w, 'a> Users<'w, 'a> {
         let mut out: Vec<(ItemRef, String)> = Vec::new();
         for &(src, li) in self.w.cross.incoming.get(&to).into_iter().flatten() {
             let link = &self.w.item(src).links[li].link_type;
-            if !meets(link, &self.w.item(to).item_type) || out.iter().any(|(s, _)| *s == src) {
+            if !self.loaded.contains(&src.project)
+                || !meets(link, &self.w.item(to).item_type)
+                || out.iter().any(|(s, _)| *s == src)
+            {
                 continue;
             }
             if let Some(why) = self.refused(src, li, to, counts) {
@@ -474,5 +540,117 @@ mod tests {
         let users = super::Users::new(&world);
         assert_eq!(users.unknown, ["away"]);
         assert_eq!(users.using(), ["linker", "taker", "through"]);
+    }
+
+    /// A family below a directory: `app` lists the product `lib` and `part`; `lib` lists its
+    /// customers `app` and `other` and its own supplier `sup`. Each uses `lib`'s requirements:
+    /// `app` R1, `other` R2, `part` R3; `lib`'s R3 needs `sup`'s S1.
+    fn family() -> (tempfile::TempDir, std::path::PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let id = |n: u8| format!("{n:08x}-{ID}");
+        let project = |name: &str, lists: &[&str], ty: &str, to: &str, items: &str| {
+            let lists: String = (lists.iter())
+                .map(|p| format!("  - {{id: {p}, path: ../{p}}}\n"))
+                .collect();
+            let model = format!(
+                "id: {name}\nexternals:\n{lists}files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  \
+                 - {{name: {ty}, fields: [{{name: key, type: string, unique: true}}]}}\nlinks:\n  \
+                 - {{name: uses, from: {ty}, to: '{to}'}}\n"
+            );
+            std::fs::create_dir_all(top.join(name)).unwrap();
+            std::fs::write(top.join(name).join("tyr-model.yaml"), model).unwrap();
+            std::fs::write(top.join(name).join("i.md"), items).unwrap();
+        };
+        let item = |n: u8, ty: &str, key: &str, to: Option<(&str, u8)>| {
+            let link = to.map_or(String::new(), |(p, t)| {
+                format!(
+                    "<tyr-link type=\"uses\" project=\"{p}\" target=\"{}\"/>\n",
+                    id(t)
+                )
+            });
+            format!(
+                "<tyr-item id=\"{}\" type=\"{ty}\" key=\"{key}\">\n{key}\n{link}</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let reqs = item(1, "req", "R1", None)
+            + &item(2, "req", "R2", None)
+            + &item(3, "req", "R3", Some(("sup", 0x51)));
+        let of_lib = |n: u8, t: u8| item(n, "need", "N1", Some(("lib", t)));
+        project("lib", &["app", "other", "sup"], "req", "sup:part", &reqs);
+        project("app", &["lib", "part"], "need", "lib:req", &of_lib(0x11, 1));
+        project("other", &["lib"], "need", "lib:req", &of_lib(0x12, 2));
+        let part = item(0x13, "need", "P1", Some(("lib", 3)));
+        project("part", &["lib"], "need", "lib:req", &part);
+        project(
+            "sup",
+            &["lib"],
+            "part",
+            "lib:req",
+            &item(0x51, "part", "S1", None),
+        );
+        (d, top)
+    }
+
+    /// The keys of `lib`'s items that the query `q` finds, asked from the project `from`.
+    fn asked(top: &Path, from: &str, q: &str) -> Result<Vec<String>, String> {
+        let ws = Workspace::open(&top.join(from), Access::ReadOnly).unwrap();
+        let args = crate::api::list::ListArgs {
+            query: Some(q.into()),
+            project: (from != "lib").then(|| "lib".to_string()),
+            ..Default::default()
+        };
+        let found = crate::api::list::list(&ws, &args).map_err(|e| e.message)?;
+        Ok((found.items.iter())
+            .map(|i| i.summary.name().to_string())
+            .collect())
+    }
+
+    /// <tyr-item id="bb4b0204-9166-47bf-8c93-309c2880d0ed" type="unittest">
+    /// Asked from a customer of a product, `linked_from`, `reached_by` and `related` count the
+    /// links written in it and in the projects it lists, never those of another customer that
+    /// only the product lists: the answers are the same when that one is gone. A key means the
+    /// item of a listed project, also when the other customer has one like it, and a key that
+    /// only the other customer has is refused as unknown. The product, which lists them all,
+    /// counts every link, and an item of the product's supplier is found from the customer too,
+    /// by the product's own link into it.
+    /// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn queries_count_the_links_of_listed_projects_alone() {
+        let (_d, top) = family();
+        // An item only the other customer has.
+        let extra = format!(
+            "<tyr-item id=\"00000014-{ID}\" type=\"need\" key=\"O9\">\nO9\n\
+             <tyr-link type=\"uses\" project=\"lib\" target=\"00000001-{ID}\"/>\n</tyr-item>\n"
+        );
+        let file = top.join("other/i.md");
+        let text = std::fs::read_to_string(&file).unwrap() + &extra;
+        std::fs::write(&file, text).unwrap();
+        let from_app = || {
+            let app = |q: &str| asked(&top, "app", q);
+            assert_eq!(app(r#"linked_from("uses")"#).unwrap(), ["R1", "R3"]);
+            assert_eq!(app(r#"!linked_from("uses")"#).unwrap(), ["R2"]);
+            assert_eq!(app(r#"reached_by("N1")"#).unwrap(), ["R1"]);
+            assert_eq!(app(r#"related("N1")"#).unwrap(), ["R1"]);
+            assert_eq!(app(r#"reached_by("P1")"#).unwrap(), ["R3"]);
+            assert_eq!(app(r#"reaches("S1")"#).unwrap(), ["R3"]);
+            assert_eq!(app(r#"reaches("sup:S1")"#).unwrap(), ["R3"]);
+            for q in [r#"!reached_by("O9")"#, r#"related("other:O9")"#] {
+                let e = app(q).unwrap_err();
+                assert!(
+                    e.contains("no item matches") && !e.contains("did you"),
+                    "{q}: {e}"
+                );
+            }
+        };
+        from_app();
+        let lib = |q: &str| asked(&top, "lib", q);
+        assert_eq!(lib(r#"linked_from("uses")"#).unwrap(), ["R1", "R2"]);
+        assert_eq!(lib(r#"reached_by("other:N1")"#).unwrap(), ["R2"]);
+        assert_eq!(lib(r#"related("O9")"#).unwrap(), ["R1"]);
+        std::fs::remove_dir_all(top.join("other")).unwrap();
+        from_app();
     }
 }

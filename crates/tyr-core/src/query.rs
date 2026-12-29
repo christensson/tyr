@@ -4,14 +4,15 @@
 //! id), `fields` (map),
 //! `links` (list of `{type, target}`), and every field name of the model as a top-level
 //! variable. Functions: `reaches(ref[, link])`, `reached_by(ref[, link])`, `related(ref)`,
-//! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links that the other
-//! loaded projects write into the listed one. A reference may name an item of another
-//! loaded project (a library's key); `reaches`, `reached_by` and `related` then follow the
-//! links between the two projects, the paths staying inside the listed one.
+//! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links written
+//! into the project asked in the opened project and in those its model lists, never in one that only
+//! another project lists. A reference may name an item of another project (a library's
+//! key); `reaches`, `reached_by` and `related` then follow the links between the two projects,
+//! the paths staying inside the one asked.
 //!
 //! All use of the `cel` crate is kept in this module.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{Result, err};
@@ -22,6 +23,7 @@ use cel::{Context, Env, ExecutionError, Program, Value};
 use crate::graph::{Graph, ItemRef, World, key_or_short};
 use crate::model::ItemType;
 use crate::scan::Project;
+use crate::users::Listed;
 
 mod steps;
 use steps::Steps;
@@ -1005,11 +1007,14 @@ enum Target {
 struct OtherProject {
     k: usize,
     id: Option<String>,
-    by_id: HashMap<String, usize>,
-    unique_values: HashMap<String, Vec<usize>>,
+    graph: Arc<Graph>,
+    /// The opened model lists it, or it is the opened one. Its items are meant first.
+    listed: bool,
 }
 
-/// Graph data shared by all item contexts of the queries over one project of a state.
+/// Graph data shared by all item contexts of the queries over one project of a state. A link
+/// of another project counts when the opened model lists that project ([`Listed`]): what
+/// another customer of a product writes, or whether it is there, changes no answer here.
 struct Shared {
     graph: Arc<Graph>,
     items: Vec<crate::scan::Item>,
@@ -1026,13 +1031,14 @@ struct Shared {
 
 impl Shared {
     fn new(project: &Project, graph: Arc<Graph>, world: &World, k: usize) -> Shared {
+        let listed = Listed::new(world);
         let mut incoming_from_others: HashMap<usize, Vec<String>> = HashMap::new();
         let mut cross_in: HashMap<usize, Vec<(String, ItemRef)>> = HashMap::new();
         for (dst, sources) in &world.cross.incoming {
             if dst.project != k {
                 continue;
             }
-            for &(src, li) in sources {
+            for &(src, li) in sources.iter().filter(|(src, _)| listed.sees(src.project)) {
                 let link = &world.item(src).links[li];
                 incoming_from_others
                     .entry(dst.item)
@@ -1056,15 +1062,20 @@ impl Shared {
                     .push((project.items[src.item].links[li].link_type.clone(), t));
             }
         }
+        // One that is not listed is known here only where a link that counts leads into it, as
+        // from a product into a supplier of its own.
+        let led_into: HashSet<usize> = (world.cross.outgoing.iter())
+            .filter(|(src, _)| src.project == k || listed.sees(src.project))
+            .flat_map(|(_, to)| to.iter().map(|(_, t)| t.project))
+            .collect();
         let others = (0..world.members.len())
-            .filter(|&j| j != k)
+            .filter(|&j| j != k && (listed.sees(j) || led_into.contains(&j)))
             .filter_map(|j| {
-                let m = world.member(j)?;
                 Some(OtherProject {
                     k: j,
                     id: world.ids[j].map(str::to_string),
-                    by_id: m.graph.by_id.clone(),
-                    unique_values: m.graph.unique_values.clone(),
+                    graph: world.member(j)?.graph.clone(),
+                    listed: listed.sees(j),
                 })
             })
             .collect();
@@ -1079,8 +1090,9 @@ impl Shared {
         }
     }
 
-    /// An item of the listed project, or else of another loaded one (`PROJECT:REF` names
-    /// the project), so that a query can name a library's item by its key.
+    /// An item of the project asked, or else of another one the opened model lists, or else of
+    /// one such a project links into (`PROJECT:REF` names the project), so that a query can
+    /// name a library's item by its key.
     fn resolve(&self, r: &str) -> Result<Target, ExecutionError> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let res = cache
@@ -1106,26 +1118,29 @@ impl Shared {
         };
         let canon = crate::scan::canonical_id(r);
         let lower = r.to_lowercase();
-        let mut found: Vec<ItemRef> = Vec::new();
-        for o in self
-            .others
-            .iter()
-            .filter(|o| only.is_none_or(|p| named(o, p)))
-        {
-            let hits: Vec<usize> = if let Some(&i) = o.by_id.get(&canon) {
+        let hits = |o: &OtherProject| -> Vec<usize> {
+            if let Some(&i) = o.graph.by_id.get(&canon) {
                 vec![i]
-            } else if let Some(v) = o.unique_values.get(r) {
+            } else if let Some(v) = o.graph.unique_values.get(r) {
                 v.clone()
             } else {
-                o.by_id
-                    .iter()
+                (o.graph.by_id.iter())
                     .filter(|(id, _)| {
                         id.starts_with(&lower) || id.replace('-', "").starts_with(&lower)
                     })
                     .map(|(_, &i)| i)
                     .collect()
-            };
-            found.extend(hits.into_iter().map(|item| ItemRef { project: o.k, item }));
+            }
+        };
+        let of = |listed: bool| -> Vec<ItemRef> {
+            (self.others.iter())
+                .filter(|o| o.listed == listed && only.is_none_or(|p| named(o, p)))
+                .flat_map(|o| (hits(o).into_iter()).map(|item| ItemRef { project: o.k, item }))
+                .collect()
+        };
+        let mut found = of(true);
+        if found.is_empty() {
+            found = of(false);
         }
         match found.as_slice() {
             [] => Err(here),

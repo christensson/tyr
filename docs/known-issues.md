@@ -116,7 +116,7 @@ A model rule applies to an item and its links, never to the fields of the item a
 
 ### An exception's query counts links of other projects by name
 
-A link requirement's exception whose query asks for links, such as `linked_from("reviews")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's. So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == "review"`).
+A link requirement's exception whose query asks for links, such as `linked_from("reviews")`, reads the links of this project and of every project its model lists by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's. So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == "review"`).
 
 ```xml tyr
 <tyr-field name="key">KI-9</tyr-field>

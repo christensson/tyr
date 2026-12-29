@@ -204,13 +204,14 @@ fn mistakes(
         .collect()
 }
 
-/// The items a requirement of a rule of project `k` is about, in every loaded project:
-/// neither obsolete nor the copy of another.
+/// The items a requirement of a rule of project `k` is about, in it and the projects its
+/// model lists: neither obsolete nor the copy of another.
 fn subjects(w: &World, k: usize, rule: &LinkRule, incoming: bool) -> Vec<ItemRef> {
+    let listed = crate::users::Listed::of(w, k);
     let mut out = Vec::new();
     for (p, m) in w.members.iter().enumerate() {
         let Some(m) = m else { continue };
-        if p != k && !incoming {
+        if p != k && !(incoming && listed.sees(p)) {
             continue;
         }
         for (i, it) in m.project.items.iter().enumerate() {

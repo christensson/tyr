@@ -211,6 +211,16 @@
       ]
     },
     {
+      "case": "coverage-except-unlisted",
+      "hash": "7d7e05f112cd5133",
+      "id": "a7fc7e13-38db-435d-8ea0-6d5c377ca947",
+      "title": "Another customer's link asks for none here",
+      "verifies": [
+        "SW-PROJ-15",
+        "SW-CHECK-28"
+      ]
+    },
+    {
       "case": "coverage-external-subject",
       "hash": "0549197755735fc3",
       "id": "b6f3b479-fdbe-406e-9884-12978ab146e8",
@@ -233,7 +243,7 @@
     },
     {
       "case": "coverage-from-users",
-      "hash": "eb9d044b2c8a4fa7",
+      "hash": "0a953fade50a942a",
       "id": "468b956a-3c09-4f0d-b7da-c6ae36cb9488",
       "title": "Only links of this project's own types count from the projects that use it",
       "verifies": [
@@ -1175,6 +1185,15 @@
       "verifies": [
         "SW-EVT-4",
         "SW-EVT-6"
+      ]
+    },
+    {
+      "case": "events-unlisted-links",
+      "hash": "bc77299adc8dfe9a",
+      "id": "1120e9fb-7f28-4cd2-92b0-54bb6845ca57",
+      "title": "Another customer's link changes no scope",
+      "verifies": [
+        "SW-PROJ-15"
       ]
     },
     {
@@ -2473,11 +2492,11 @@
         "SW-CHECK-28"
       ],
       "found_in": "0.2.0",
-      "hash": "b5d5a98d7f5cf965",
+      "hash": "84336549b3b84018",
       "id": "998de2f8-6529-4126-a9a4-30abaac2a4b1",
       "key": "KI-9",
       "kind": "limit",
-      "text": "A link requirement's exception whose query asks for links, such as `linked_from(\"reviews\")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's. So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == \"review\"`).",
+      "text": "A link requirement's exception whose query asks for links, such as `linked_from(\"reviews\")`, reads the links of this project and of every project its model lists by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's. So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == \"review\"`).",
       "title": "An exception's query counts links of other projects by name",
       "uses": [
         "U3",
@@ -2969,6 +2988,7 @@
         "coverage-except-multiple",
         "coverage-except-outgoing",
         "coverage-except-two-rules",
+        "coverage-except-unlisted",
         "events-except-failing",
         "events-except-off"
       ],
@@ -4026,7 +4046,7 @@
       "cases": [
         "fingerprint-across-projects"
       ],
-      "hash": "9abd2b152d226b6e",
+      "hash": "3fbb55c7e7d51a29",
       "id": "6920683f-4a67-45a0-84ab-0a04200c5a83",
       "key": "SW-PROJ-9",
       "title": "Links from other projects to review",
@@ -4039,7 +4059,7 @@
         "coverage-from-users",
         "events-from-users"
       ],
-      "hash": "ec61a8cda081e623",
+      "hash": "2bb53c949f4a5d50",
       "id": "f5a19bae-7fb4-4622-81e0-5bdbfb06f992",
       "key": "SW-PROJ-11",
       "title": "Links written in the projects that use this one",
@@ -4071,6 +4091,21 @@
       "uses": [
         "U2",
         "U5"
+      ]
+    },
+    {
+      "cases": [
+        "coverage-except-unlisted",
+        "events-unlisted-links"
+      ],
+      "hash": "ab8f2c5555ea7f63",
+      "id": "d48497a5-428e-4091-8d19-c9c9f3660b80",
+      "key": "SW-PROJ-15",
+      "title": "Projects that only another one lists",
+      "uses": [
+        "U3",
+        "U5",
+        "U7"
       ]
     },
     {
@@ -4362,7 +4397,8 @@
         "SW-PROJ-6",
         "SW-PROJ-10",
         "SW-PROJ-11",
-        "SW-PROJ-12"
+        "SW-PROJ-12",
+        "SW-PROJ-15"
       ],
       "use": "U3"
     },
@@ -4397,6 +4433,7 @@
         "SW-SCAN-4",
         "SW-PLAT-2",
         "SW-PROJ-14",
+        "SW-PROJ-15",
         "SW-REP-1",
         "SW-REP-2",
         "SW-REP-3",
@@ -4436,6 +4473,7 @@
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",
+        "SW-PROJ-15",
         "SW-LIST-15",
         "SW-LIST-19",
         "SW-VCS-22",

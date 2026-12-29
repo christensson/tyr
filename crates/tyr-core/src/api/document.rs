@@ -735,7 +735,7 @@ pub fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::Pa
     Ok((path, rel))
 }
 
-/// The refusal `e` of the file `file`, with the external projects that have it: a path that
+/// The refusal `e` of the file `file`, with the listed projects that have it: a path that
 /// leads into one, or one that `list` gave for an item of another project.
 fn in_an_external(
     ws: &crate::api::Workspace,
@@ -747,8 +747,10 @@ fn in_an_external(
     if crate::store::exists(&path) && path.starts_with(&ws.project().model.root) {
         return e;
     }
-    let commands: Vec<String> = (w.members.iter().zip(&w.ids).skip(1))
-        .filter_map(|(m, id)| {
+    let listed = crate::users::Listed::new(w);
+    let commands: Vec<String> = (w.members.iter().zip(&w.ids).enumerate().skip(1))
+        .filter(|(k, _)| listed.sees(*k))
+        .filter_map(|(_, (m, id))| {
             let model = &m.as_ref()?.project.model;
             let root = crate::edit::normalize(&model.root);
             let there = match path.strip_prefix(&root) {

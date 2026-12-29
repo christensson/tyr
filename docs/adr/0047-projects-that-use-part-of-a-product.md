@@ -31,6 +31,11 @@ product lines exist to avoid.
   never put every item out of scope. Only the opened project's selection items count,
   whichever project a query runs over, and a query in a selection item may not call
   `selected` (a selection never depends on another).
+- **A query reads the links of the opened project and of those its model lists** (amended
+  2026-12), whichever project it runs over. A product may list all its customers, and each of them
+  then loads the others: another customer's link put a requirement into or out of scope here, and
+  whether that project was cloned decided a gate. A key names an item of a listed project before
+  one that a listed project only links into, such as a supplier's; no other project is looked in.
 - **A link outside every selection is a warning** (`link-outside-selection`): a
   project that allocates a need to a part of the product it does not select has a gap in
   its item definition or its selection; `check` says so for links into a project that

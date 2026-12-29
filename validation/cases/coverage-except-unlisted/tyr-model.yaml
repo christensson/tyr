@@ -1,0 +1,19 @@
+id: vehicle
+externals:
+  - {id: product, path: product, readonly: true}
+  - {id: part, path: part, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: met_by, from: need, to: 'product:req'}
+  - name: allocates
+    from: need
+    to: 'product:req'
+    require_incoming:
+      except:
+        - items: '!linked_from("met_by")'
+          reason: Not needed by this project.

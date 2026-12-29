@@ -1857,7 +1857,7 @@ Query language (CEL, https://cel.dev). Per item:
                               (item may be another project's: a key, or PROJECT:REF)
   links_to(link)              has an outgoing link of this type
   linked_from(link)           has an incoming link of this type, also one written in
-                              another loaded project (with --project)
+                              another project the model lists (with --project)
   selected(\"TYPE\")            in the selection of an item of TYPE, a type marked
                               `selection: true`: the items its lists and tables name
   text, data                  the item's text as read (references as their text, no

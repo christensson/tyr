@@ -390,7 +390,8 @@ links:
   the same name; an item type that project added to the rules; an item type that lacks a field
   the pump adds to one both take; an obsolete item; an item with
   no valid id, with the id of an earlier item, or with a link its own project doesn't allow;
-  a project only another one lists. `tyr check` says why such a link doesn't count.
+  a project only another one lists. `tyr check` says why such a link doesn't count, but says
+  nothing of a project that yours doesn't list.
 - Other faults of the linking item, and a review its link waits for, are told by `tyr check` in
   its own project, not here: run it there too.
 - **While such a project is not available**, an item without the link here is missing it, as
@@ -458,6 +459,24 @@ and what those projects list in turn:
   other, however many there are.
 - The product lists them, to see their links (above): opening any one of them, or the product,
   loads them all.
+
+### Other customers of a product
+
+Only the projects your own model lists count for yours. When the product lists its customers,
+your project loads the others too, and takes no notice of them, whether they are there or not:
+
+- Their links count in no query: `linked_from("allocates")` over the product's requirements finds
+  what *your* project, the product and the others you list allocate. So another customer never
+  puts a requirement into or out of the scope of your run, or excuses one from a link.
+- `check`, `coverage`, `events`, `report`, `diff`, `log`, `impact`, `review` and `info` don't
+  name them, nor do the stamp and the manifest of a report. Two exceptions, since your evidence
+  rests on them: a project that a definition you take comes through, and one whose items a
+  run is judged by.
+- `tyr projects`, and `tyr show` and `tyr trace` of an item of the product, still show them where
+  they are on your machine: these say what is there.
+
+Where another customer's links should count, list that project under your `externals`. The product
+lists its customers, so it sees them all.
 
 On the command line, and for an assistant over standard input, 50 listed projects are no
 burden: `tyr check` took 0.4 s and 200 MB. The web UI's server, and MCP over HTTP, answer for

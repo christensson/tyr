@@ -521,9 +521,12 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
     let model = &own.model;
     let mut out = Vec::new();
     // Both sides of a conflict are read, so what an item has now is not known; nor of one of
-    // another project, whose items and links count here.
+    // a project the model lists, whose items and links count here.
+    let listed = crate::users::Listed::new(w);
     let in_conflict = || {
-        (w.members.iter().flatten())
+        (0..w.members.len())
+            .filter(|&k| listed.sees(k))
+            .filter_map(|k| w.member(k))
             .any(|m| (m.project.diagnostics.iter()).any(|d| d.code == Code::ConflictMarker))
     };
     if model.known_gaps.entries.is_empty() || in_conflict() {

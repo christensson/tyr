@@ -208,11 +208,13 @@ fn dropped(w: &World, k: usize, name: &str, value: &str) -> Option<Dropped> {
 /// Whether a value that no type of the model has is one that items still have.
 type Held<'a> = &'a dyn Fn(&str, &str) -> bool;
 
-/// The other projects of `w` than `ks` for which `has` holds.
+/// The projects the opened model lists, and itself, but not `ks`, for which `has` holds.
 fn elsewhere(w: &World, ks: &[usize], has: impl Fn(&Model) -> bool) -> Vec<String> {
-    (w.members.iter().enumerate())
-        .filter(|&(j, m)| !ks.contains(&j) && m.as_ref().is_some_and(|m| has(&m.project.model)))
-        .filter_map(|(j, _)| w.ids[j].map(str::to_string))
+    let listed = crate::users::Listed::new(w);
+    (0..w.members.len())
+        .filter(|j| !ks.contains(j) && listed.sees(*j))
+        .filter(|&j| w.member(j).is_some_and(|m| has(&m.project.model)))
+        .filter_map(|j| w.ids[j].map(str::to_string))
         .collect()
 }
 

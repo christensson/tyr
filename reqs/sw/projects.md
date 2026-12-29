@@ -133,7 +133,7 @@ An entry under `externals` may say `readonly: true`. In the project whose model 
 
 ### Links from other projects to review
 
-Listing the links to review (`review --list`, `tyr review` without arguments, MCP `tyr_review {}`) shall also count, for each external project, the links of reviewed types it writes to this project's items that are suspect or unreviewed as `show` marks them, limited to the items, paths and `--to` given and left out with `--link`; they are reviewed in their own project and are neither listed as this project's links nor counted in its total. A model without a reviewed link type of its own shall list them too, with the note SW-CLI-14 gives (marking still refuses). The text shall add one line per project after the count, `N links from ID wait for review there` with the command that lists them there (`tyr --project ID review --list`, or `tyr -C DIR review --list` for an external this model marks `readonly: true`, SW-PROJ-8); JSON gives them as `elsewhere`, with the project, its name, that command and the links (item with its project, type, target, state). The terminal UI's Review shall say the same line with `tyr --project ID review --list --tui` (SW-TUI-31), the web UI's Review the line with a link to the project's Review (SW-WEB-18).
+Listing the links to review (`review --list`, `tyr review` without arguments, MCP `tyr_review {}`) shall also count, for each project the model lists, the links of reviewed types it writes to this project's items that are suspect or unreviewed as `show` marks them, limited to the items, paths and `--to` given and left out with `--link`; they are reviewed in their own project and are neither listed as this project's links nor counted in its total. A model without a reviewed link type of its own shall list them too, with the note SW-CLI-14 gives (marking still refuses). The text shall add one line per project after the count, `N links from ID wait for review there` with the command that lists them there (`tyr --project ID review --list`, or `tyr -C DIR review --list` for an external this model marks `readonly: true`, SW-PROJ-8); JSON gives them as `elsewhere`, with the project, its name, that command and the links (item with its project, type, target, state). The terminal UI's Review shall say the same line with `tyr --project ID review --list --tui` (SW-TUI-31), the web UI's Review the line with a link to the project's Review (SW-WEB-18).
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-9</tyr-field>
@@ -148,7 +148,7 @@ Listing the links to review (`review --list`, `tyr review` without arguments, MC
 
 ### Links written in the projects that use this one
 
-Where a `require_incoming` rule asks an item of this project for a link, one written in another project shall count as one written here when all of this holds: the opened model lists that project under its `externals` and it is loaded; the link's type and the type of the item it is written on are the opened model's own, by the project that defines them and never by their name alone, the item type with every field the opened model adds to one it takes; a rule of the opened model allows the link; and the item is not obsolete, has a valid id that no earlier item there has, and may have the link by its own project's model. One rule in the core shall decide this for `check`, `coverage`, `info`, `report`, both UIs and `events`. Coverage shall name each such project with the number of items its links cover (`covered_from` in JSON), and a report's trace each linking item with its project. The message of a missing link shall name a link of another project that looks as if it met the rule and does not count, with the reason; it shall change no other result.
+Where a `require_incoming` rule asks an item of this project for a link, one written in another project shall count as one written here when all of this holds: the opened model lists that project under its `externals` and it is loaded; the link's type and the type of the item it is written on are the opened model's own, by the project that defines them and never by their name alone, the item type with every field the opened model adds to one it takes; a rule of the opened model allows the link; and the item is not obsolete, has a valid id that no earlier item there has, and may have the link by its own project's model. One rule in the core shall decide this for `check`, `coverage`, `info`, `report`, both UIs and `events`. Coverage shall name each such project with the number of items its links cover (`covered_from` in JSON), and a report's trace each linking item with its project. The message of a missing link shall name a link of another project the model lists that looks as if it met the rule and does not count, with the reason; it shall change no other result.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-11</tyr-field>
@@ -200,6 +200,22 @@ What is found shall be of the opened project alone: in a server, each project th
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-14</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d48497a5-428e-4091-8d19-c9c9f3660b80" type="sw-req"
+  status="implemented"
+  uses="U3, U5, U7">
+```
+
+### Projects that only another one lists
+
+A project that the opened model does not list itself, though a project it lists does (another customer of a product), shall change no result of the opened one and be named in none, whether it is available or not. A link written there shall count in no query, and so in no rule, exception, list or selection (`linked_from`, `reached_by`, `related`), and an item there shall not take a key from one of a project the model lists. `check`, `coverage`, `events`, `report`, `diff`, `log`, `impact`, `review`, `info`, a stamp and their messages shall name none of them, except one that a definition of the model comes through, or whose items a run is judged by. An item of a project that a listed one links into, such as a supplier of the product, shall still be found by a query that follows that link. What answers what is there shall stay: `projects`, and `show` and `trace` of an item. Run for the project that lists it (`--project`), the answer shall be as that project's own; a project that the model lists and that is not available shall still be told (SW-PROJ-4, SW-PROJ-10, SW-PROJ-12).
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-15</tyr-field>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```

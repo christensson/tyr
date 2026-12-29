@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::graph::{ItemRef, World, is_local};
 use crate::scan::Link;
+use crate::users::Listed;
 
 /// The text a link to `r` carries: the target's key, else its short id.
 pub fn text_for(w: &World, r: ItemRef) -> String {
@@ -18,7 +19,7 @@ pub fn text_for(w: &World, r: ItemRef) -> String {
 
 /// The item a link written in project `k` names by key, unique field value or short id
 /// instead of its id: in the project its `project` attribute names, else in project `k`,
-/// else in exactly one of the other loaded projects. `None` for a target written as an id.
+/// else in exactly one of the projects that one's model lists. `None` for a target written as an id.
 pub fn by_key(w: &World, k: usize, l: &Link) -> Option<ItemRef> {
     if uuid::Uuid::parse_str(&l.target).is_ok() {
         return by_id_elsewhere(w, k, l);
@@ -45,11 +46,11 @@ pub fn by_key(w: &World, k: usize, l: &Link) -> Option<ItemRef> {
     }
 }
 
-/// The items of projects other than `k` that a link's key (unique field value, short id)
-/// names, one per project at most.
+/// The items of the projects that `k`'s model lists that a link's key (unique field value,
+/// short id) names, one per project at most: a link leads into no other.
 fn others(w: &World, k: usize, l: &Link) -> Vec<ItemRef> {
-    (0..w.members.len())
-        .filter(|&j| j != k)
+    let listed = Listed::of(w, k);
+    (listed.loaded.iter().copied())
         .filter_map(|j| {
             let m = w.member(j)?;
             crate::refs::resolve(m.graph, &l.target)
@@ -82,13 +83,16 @@ pub fn ambiguous(w: &World, k: usize, l: &Link) -> Vec<String> {
 
 /// A link written as an id that is not in the project it names (or, without a `project`
 /// attribute, in its own), or not written in lowercase: the item with that id when exactly
-/// one loaded project has it, for `check --fix` to write the id and project as they belong.
+/// one of it and the projects it lists has it, for `check --fix` to write the id and project as
+/// they belong.
 fn by_id_elsewhere(w: &World, k: usize, l: &Link) -> Option<ItemRef> {
     if by_id(w, k, l).is_some() {
         return None;
     }
     let id = crate::scan::canonical_id(&l.target);
+    let listed = Listed::of(w, k);
     let hits: Vec<ItemRef> = (0..w.members.len())
+        .filter(|&j| listed.sees(j))
         .filter_map(|j| {
             let m = w.member(j)?;
             m.graph.by_id.get(id.as_str()).map(|&i| ItemRef {

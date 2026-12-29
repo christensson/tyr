@@ -670,7 +670,7 @@ documents that only refer to ITEM.
 
 An item type marked `selection: true` in the model selects items: the lists and tables
 written in its items name its selection, the targets of their references and the items
-their queries find, in any loaded project (`project="…"` on a query). A project that uses
+their queries find, here or in a project the model lists (`project="…"` on a query). A project that uses
 part of a configurable product states that part in such an item, with a query per product
 document and the project's features, and the rows written below it show what it selects:
 

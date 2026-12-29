@@ -171,6 +171,27 @@ Malfunction it reveals: An exception that is not applied, or excuses all, over t
 ```
 
 ```xml tyr
+<tyr-item id="a7fc7e13-38db-435d-8ea0-6d5c377ca947" type="case">
+```
+
+### Another customer's link asks for none here
+
+Fault: `PRD-2` of the product is needed by `other` alone, a customer that only the product lists; the exception excuses what no link `met_by` names.
+
+Near miss: `PRD-3` is needed by `part`, which the opened model lists itself, and nothing here is allocated to it.
+
+Expected: `check` reports `PRD-3` only; `coverage` counts 1 of 2, one item excepted; `other` named nowhere.
+
+Malfunction it reveals: A gap, or an excuse, that comes from another customer of the product.
+
+```xml tyr
+<tyr-field name="case">coverage-except-unlisted</tyr-field>
+<tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"/>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="6781e8b3-b879-42df-b2c8-956deb2b97b3" type="case">
 ```
 
@@ -1915,6 +1936,26 @@ Malfunction it reveals: An external requirement judged from the wrong links, or 
 ```
 
 ```xml tyr
+<tyr-item id="1120e9fb-7f28-4cd2-92b0-54bb6845ca57" type="case">
+```
+
+### Another customer's link changes no scope
+
+Fault: `PRD-2` of the product is needed by `other` alone, a customer that only the product lists; the rule leaves out what no link `met_by` names.
+
+Near miss: `PRD-3` is needed by `part`, which the opened model lists itself.
+
+Expected: `PRD-2` is out of scope, `PRD-3` has no link and keeps the run from passing, `PRD-1` passes; no diagnostic, and `other` named nowhere.
+
+Malfunction it reveals: A verdict that depends on another customer of the product, or on whether that project is on the machine.
+
+```xml tyr
+<tyr-field name="case">events-unlisted-links</tyr-field>
+<tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="11c8e0cf-396e-4376-9d90-7fc5b0b498c4" type="case">
 ```
 
@@ -2064,7 +2105,7 @@ Fault: `PRD-2` to `PRD-7` have no link that counts: `PRD-2` is satisfied by an o
 
 Near miss: `PRD-1` is satisfied by a requirement of `part`, which has taken both types, and `PRD-8` in this project.
 
-Expected: a `missing-incoming-link` error on each of `PRD-2` to `PRD-7`, all but the last saying why a link does not count; `coverage` at 2 of 8, 1 item by links in `part`.
+Expected: a `missing-incoming-link` error on each of `PRD-2` to `PRD-7`, saying why a link does not count but of `PRD-5`, as `stranger` is named nowhere, and of `PRD-7`; `coverage` at 2 of 8, 1 item by links in `part`.
 
 Malfunction it reveals: a requirement shown as covered by a link that only looks like the rule's: of another meaning, retired, from a project nobody named, or from an item that is not the one its id names.
 

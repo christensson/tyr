@@ -95,7 +95,9 @@ change needs, common pitfalls.
   what of it is none any more, for every reader; `known_gaps/write.rs` lines added and taken out,
   written by `edit::write_known_gaps` alone; ADR 0065),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
-  projects the model lists, the only ones to say anything of; ADR 0048),
+  projects the model lists, the only ones to say anything of; `rests_on`: those and the ones its
+  definitions come through, which reports and stamps name; `looked_into`: those a query of the
+  opened project can reach; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
   fields and enum values; `query/steps.rs` the limit on a query's steps;
   `query/selection.rs` `selected()`, ADR 0047), `query_builder.rs` (Search's builder; ADR 0025),

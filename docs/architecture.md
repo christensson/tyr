@@ -368,7 +368,9 @@ Links between projects are `graph::Cross`, built once per snapshot. `Snapshot::w
 gives a `graph::World`: every loaded project with the cross links, addressed by
 `ItemRef { project, item }` (project 0 is the opened one). Code that only concerns the
 opened project keeps using `Project` and `Graph`; `show`, `trace`, `check` and coverage
-use the `World`. `Workspace::resolve` finds local items, `resolve_any` also external
+use the `World`. It also holds projects that only a listed one lists, such as another customer of
+a product: what judges, counts or names asks `users::Listed` first, and what a report names asks
+`users::rests_on`. `Workspace::resolve` finds local items, `resolve_any` also external
 ones, and `resolve_own` refuses those for commands that change items.
 
 An external is run in as its own project through `projects::served` (`--project`, MCP's

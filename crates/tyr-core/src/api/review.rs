@@ -983,7 +983,7 @@ fn written(ws: &Workspace, pending: &[Pending]) -> Result<HashMap<(String, Strin
     Ok(out)
 }
 
-/// The links other projects write to `items` (to `to` only, when given) that wait for
+/// The links the projects the model lists write to `items` (to `to` only, when given) that wait for
 /// review there, as `show` marks them, by project in the order of the projects.
 fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<ReviewElsewhere> {
     let snap = ws.snapshot();
@@ -992,10 +992,11 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
     if w.cross.incoming.is_empty() {
         return Vec::new();
     }
+    let listed = crate::users::Listed::new(&w);
     let mut add = |i: usize| {
         let me = ItemRef::local(i);
         for &(other, link) in w.cross.incoming.get(&me).into_iter().flatten() {
-            if other.is_local() {
+            if other.is_local() || !listed.sees(other.project) {
                 continue;
             }
             let e = crate::graph::WorldEdge {

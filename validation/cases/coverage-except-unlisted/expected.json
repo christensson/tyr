@@ -1,0 +1,254 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "[product] p.md",
+        "item": "product:PRD-3",
+        "line": 9,
+        "message": "PRD-3 of project 'product' needs at least one incoming 'allocates' link from need of this project",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "product:req"
+        ],
+        "link": "allocates",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "!linked_from(\"met_by\")",
+            "reason": "Not needed by this project."
+          }
+        ],
+        "other_types": [
+          "need"
+        ],
+        "percent": 50.0,
+        "rule": "product:req ← allocates from need",
+        "sentence": "Every product:req needs an allocates link from need, with 1 exception",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 11,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "PRD-3",
+            "line": 9,
+            "project": "product",
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Needed by `part`, which this project lists, and allocated by nothing.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 3,
+        "links": 2,
+        "readonly": true,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "part",
+        "items": 1,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "other",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "need": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "allocates": 1,
+      "met_by": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "n.md",
+          "hash": "ab868311f3c8f60f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "N-1",
+          "line": 1,
+          "title": "Allocated to the product.",
+          "type": "need"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "df0b6de1d0cc3254471170ef69e4fb07731670fe63868e4de73b004e9f2c776d"
+          }
+        },
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1f1e1760f94d6a2270312a22e3f13ea34d4fdf042a0c654bf0e662297678be68"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "fca2aad55caf17c332b0b608fcbf79453664b6aa48aba95f761051886a086589"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "56585fd133036a2a86bd5f1aee3fe5f47f08aab701350f1e238ca3826de0c476"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[product] p.md",
+            "item": "product:PRD-3",
+            "line": 9,
+            "message": "PRD-3 of project 'product' needs at least one incoming 'allocates' link from need of this project",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "product:PRD-3",
+              "title": "Needed by `part`, which this project lists, and allocated by nothing."
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "product:PRD-2",
+                  "title": "Needed by `other` alone."
+                }
+              ]
+            },
+            "items": "!linked_from(\"met_by\")",
+            "reason": "Not needed by this project."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "name": "N-1",
+                "title": "Allocated to the product."
+              },
+              "linked": [
+                "product:PRD-1"
+              ]
+            }
+          ]
+        },
+        "rule": "product:req ← allocates from need",
+        "sentence": "Every product:req needs an allocates link from need, with 1 exception",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "product:PRD-1",
+                "title": "Needed here and allocated."
+              },
+              "linked": [
+                "N-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "excepted": 1,
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

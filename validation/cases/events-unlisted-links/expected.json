@@ -1,0 +1,504 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "!linked_from(\"met_by\")",
+            "items_out": 1,
+            "reason": "Not allocated by this project"
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "product:verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 16,
+              "file": "p.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 13,
+              "project": "product",
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "no_link": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "PRD-3",
+                  "line": 9,
+                  "project": "product",
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Needed by `part`, which this project lists.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "PRD-2",
+                  "line": 5,
+                  "project": "product",
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Needed by `other` alone.",
+                  "type": "req"
+                },
+                "out_of_scope": 0,
+                "status": "out_of_scope",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "PRD-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Needed here, and its test passed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "product:T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "product:verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 4,
+        "links": 1,
+        "readonly": true,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "part",
+        "items": 1,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "other",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "need": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "met_by": 1
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "product:verifies": {
+              "no_link": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "!linked_from(\"met_by\")",
+              "items_out": 1,
+              "reason": "Not allocated by this project"
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "product:verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 16,
+                "file": "p.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 13,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "no_link": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "PRD-3",
+                    "line": 9,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Needed by `part`, which this project lists.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "PRD-2",
+                    "line": 5,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Needed by `other` alone.",
+                    "type": "req"
+                  },
+                  "out_of_scope": 0,
+                  "status": "out_of_scope",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Needed here, and its test passed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "product:T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "product:verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "n.md",
+          "hash": "128ba3747e45452a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "N-1",
+          "line": 1,
+          "title": "What this project needs of the product.",
+          "type": "need"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "df0b6de1d0cc3254471170ef69e4fb07731670fe63868e4de73b004e9f2c776d"
+          }
+        },
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1f1e1760f94d6a2270312a22e3f13ea34d4fdf042a0c654bf0e662297678be68"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "fca2aad55caf17c332b0b608fcbf79453664b6aa48aba95f761051886a086589"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "494bc2a68f9e7c89cdf05442bde1d1e50ba34ab7bd5c28b714a220d6e0c167ee"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "product:verifies": {
+                "no_link": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}
