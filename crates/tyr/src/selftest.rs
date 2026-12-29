@@ -69,6 +69,11 @@ pub(crate) struct Results {
     pub index_sha256: String,
     /// `pass` or `fail`.
     pub verdict: String,
+    /// The requirements of which no case ran here, by why: a pass says nothing of them.
+    pub not_tested: Vec<NotTested>,
+    /// Those of which some cases ran and others did not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub partly_tested: Vec<NotTested>,
     pub control: Control,
     pub passed: usize,
     pub failed: usize,
@@ -91,6 +96,49 @@ pub(crate) struct Control {
     /// Whether the run found that it differs, as it must.
     pub noticed: bool,
     pub differences: Vec<String>,
+}
+
+/// Requirements with cases that were not run here, all for the same reason.
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct NotTested {
+    pub reason: String,
+    pub requirements: Vec<String>,
+}
+
+/// The requirements of verdict `verdict` with cases that were not run, by the reasons why.
+fn not_tested<'a>(
+    requirements: impl Iterator<Item = &'a RequirementResult>,
+    cases: &[CaseResult],
+    verdict: &str,
+) -> Vec<NotTested> {
+    let mut out: Vec<NotTested> = Vec::new();
+    for r in requirements.filter(|r| r.verdict == verdict) {
+        let mut reasons: Vec<&str> = Vec::new();
+        for c in (cases.iter()).filter(|c| c.verdict == "not run" && r.cases.contains(&c.case)) {
+            let why = c.reason.as_deref().unwrap_or_default();
+            if !reasons.contains(&why) {
+                reasons.push(why);
+            }
+        }
+        let reason = match reasons.is_empty() {
+            // Its cases are not among those carried: a pass must not hide that.
+            true if verdict == "not run" => "none of its cases is carried".to_string(),
+            true => continue,
+            false => reasons.join("; "),
+        };
+        match out.iter_mut().find(|n| n.reason == reason) {
+            Some(n) => n.requirements.push(r.key.clone()),
+            None => out.push(NotTested {
+                reason,
+                requirements: vec![r.key.clone()],
+            }),
+        }
+    }
+    for n in &mut out {
+        n.requirements
+            .sort_by(|a, b| tyr_core::refs::natural_cmp(a, b));
+    }
+    out
 }
 
 /// A classified use and how its requirements fared.
@@ -1117,6 +1165,8 @@ fn results(
         cases_sha256: files_sha256(),
         index_sha256: tyr_core::model::sha256_hex(embedded::INDEX.as_bytes()),
         verdict: verdict.to_string(),
+        not_tested: not_tested(requirements.values(), &cases, "not run"),
+        partly_tested: not_tested(requirements.values(), &cases, "pass"),
         control,
         passed,
         failed,
@@ -1397,6 +1447,12 @@ pub(crate) fn run(options: Options, format: crate::cli::Format) -> Result<std::p
             printed += &format!("\nwritten: {}\n         {}\n", md.display(), js.display());
         }
     }
+    if format == crate::cli::Format::Text {
+        // Last too, where whoever only looks at the end of the output reads it.
+        if let Some(note) = report::not_tested(&report.results) {
+            printed += &format!("\n{note}\n");
+        }
+    }
     if let Some(file) = &options.events {
         // Whatever the verdict: a failed run's events are the evidence of its failure.
         let index: Index =
@@ -1534,7 +1590,11 @@ mod tests {
     /// requirements and every case with its verdict, title and the requirements it
     /// verifies, its description named as its item in `validation/cases.md`. Cases that
     /// could not be run, as where git cannot be, are listed as not run and fail neither a
-    /// requirement nor the verdict.
+    /// requirement nor the verdict; the report starts with how many requirements were not
+    /// tested so, why and which, counted from the run: the reasons apart where there are
+    /// several, one of which some cases ran left out and named as tested in part, a team's
+    /// cases that were not run counted beside them. A run that fails says the same, and one
+    /// that tested all says nothing of it.
     /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
     /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
     /// </tyr-item>
@@ -1573,7 +1633,70 @@ mod tests {
                 *r = Err(format!("{}git cannot be run: none", built::NOT_RUN));
             }
         }
+        assert!(passing.not_tested.is_empty() && passing.partly_tested.is_empty());
+        assert_eq!(report::not_tested(&passing), None);
+        // Whether each of a requirement's cases is among `names`, and whether one is.
+        let of = |names: &dyn Fn(&str) -> bool| {
+            let (mut all, mut some) = (Vec::new(), Vec::new());
+            for r in &index.requirements {
+                match r.cases.iter().filter(|c| names(c)).count() {
+                    0 => {}
+                    n if n == r.cases.len() => all.push(r.key.clone()),
+                    _ => some.push(r.key.clone()),
+                }
+            }
+            all.sort_by(|a, b| tyr_core::refs::natural_cmp(a, b));
+            some.sort_by(|a, b| tyr_core::refs::natural_cmp(a, b));
+            (all, some)
+        };
+        let change = |c: &str| c.starts_with("report-change-");
+        let (all, some) = of(&change);
+        assert!(!all.is_empty() && !some.is_empty());
         let skipping = results(&index, b"tyr", control(), without, Vec::new());
+        assert_eq!(skipping.not_tested.len(), 1);
+        assert_eq!(skipping.not_tested[0].requirements, all);
+        assert_eq!(skipping.partly_tested[0].requirements, some);
+        let said = report::not_tested(&skipping).unwrap();
+        let n = all.len();
+        let want = format!(
+            "passed, but {n} requirements not tested: git cannot be run: none\nnot tested: {}",
+            all.join(", ")
+        );
+        assert_eq!(said, want);
+        // Two reasons, a case of a team's not run, and a run that fails.
+        let mut two = found(true);
+        let only = |r: &&IndexRequirement| match &r.cases[..] {
+            [one] => !change(one) && one != EVERY_CASE && one != "coverage-any-of",
+            _ => false,
+        };
+        let lone = index.requirements.iter().find(only).unwrap();
+        for (name, _, r) in &mut two {
+            if change(name) {
+                *r = Err(format!("{}no git", built::NOT_RUN));
+            } else if *name == lone.cases[0] {
+                *r = Err(format!("{}no links", built::NOT_RUN));
+            }
+        }
+        let team = CaseResult {
+            case: "ours".into(),
+            title: String::new(),
+            verifies: Vec::new(),
+            verdict: "not run".into(),
+            reason: Some("no git".into()),
+            differences: Vec::new(),
+            expects_error: false,
+        };
+        let failing_too = results(&index, b"tyr", control(), two, vec![team]);
+        let said = report::not_tested(&failing_too).unwrap();
+        let first = said.lines().next().unwrap();
+        let (n, reasons) = (n + 1, ["no git; no links", "no links; no git"]);
+        let want = reasons.map(|r| {
+            format!("failed, and {n} requirements not tested and 1 of your cases not run: {r}")
+        });
+        assert!(want.iter().any(|w| w == first), "{said}");
+        let line = format!("\nnot tested: {} (no links)\n", lone.key);
+        assert!(said.contains(&line), "{said}");
+        assert!(said.ends_with("\nnot run: `ours`"), "{said}");
         assert_eq!((skipping.verdict.as_str(), skipping.failed), ("pass", 0));
         assert!(skipping.not_run > 0);
         let mut requirements = skipping.uses.iter().flat_map(|u| &u.requirements);
@@ -1604,6 +1727,16 @@ mod tests {
         };
         let md = report::markdown(&report(skipping));
         assert!(md.contains("**Verdict: PASS.**"), "{md}");
+        let start = format!(
+            "# tyr self-test report\n\n**Passed, but {} requirements not tested: git cannot be run: none.**\n\n- Not tested: SW-",
+            all.len()
+        );
+        assert!(md.starts_with(&start), "{md}");
+        let partly = format!(
+            "tested only by the cases that ran here: {}.",
+            some.join(", ")
+        );
+        assert!(md.contains(&partly), "{md}");
         assert!(
             md.contains("\n### `report-change-model`: not run\n"),
             "{md}"

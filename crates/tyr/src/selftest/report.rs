@@ -4,7 +4,57 @@
 
 use tyr_core::formats::title_as_markdown;
 
-use super::{CaseResult, Report};
+use super::{CaseResult, NotTested, Report, Results};
+use crate::render::plural;
+
+/// What the verdict says nothing of, with its reason, and what that is by name: the
+/// requirements of which no case ran, and a team's cases that did not.
+pub(super) fn not_tested(res: &Results) -> Option<String> {
+    let team: Vec<&CaseResult> = (res.team_cases.iter())
+        .filter(|c| c.verdict == "not run")
+        .collect();
+    let mut what = Vec::new();
+    match keys(&res.not_tested).count() {
+        0 => {}
+        n => what.push(format!("{n} requirement{} not tested", plural(n))),
+    }
+    if !team.is_empty() {
+        what.push(format!("{} of your cases not run", team.len()));
+    }
+    if what.is_empty() {
+        return None;
+    }
+    let mut reasons: Vec<&str> = Vec::new();
+    let all = (res.not_tested.iter().map(|n| n.reason.as_str()))
+        .chain(team.iter().filter_map(|c| c.reason.as_deref()));
+    for r in all {
+        if !reasons.contains(&r) {
+            reasons.push(r);
+        }
+    }
+    let verdict = match res.verdict.as_str() {
+        "pass" => "passed, but",
+        _ => "failed, and",
+    };
+    let mut out = format!("{verdict} {}: {}\n", what.join(" and "), reasons.join("; "));
+    for n in &res.not_tested {
+        let why = match res.not_tested.len() {
+            1 => String::new(),
+            _ => format!(" ({})", n.reason),
+        };
+        out += &format!("not tested: {}{why}\n", n.requirements.join(", "));
+    }
+    if !team.is_empty() {
+        let names: Vec<String> = team.iter().map(|c| format!("`{}`", c.case)).collect();
+        out += &format!("not run: {}\n", names.join(", "));
+    }
+    Some(out.trim_end().to_string())
+}
+
+fn keys(list: &[NotTested]) -> impl Iterator<Item = &str> {
+    list.iter()
+        .flat_map(|n| n.requirements.iter().map(String::as_str))
+}
 
 /// The report's head: what ran where, and the verdict.
 pub(super) fn head(r: &Report) -> String {
@@ -16,6 +66,15 @@ pub(super) fn head(r: &Report) -> String {
     };
     let cases = res.passed + res.failed + res.not_run;
     let mut out = String::from("# tyr self-test report\n\n");
+    // Before anything else: a pass is not the whole answer then.
+    if let Some(note) = not_tested(res) {
+        let (first, rest) = note.split_once('\n').unwrap_or((&note, ""));
+        out += &format!("**{}.**\n\n", capitalised(first));
+        for line in rest.lines() {
+            out += &format!("- {}\n", capitalised(line));
+        }
+        out += "\n";
+    }
     out += &format!("- tyr {tyr}, {}\n", res.target);
     out += &format!(
         "- binary `{}`, sha256 `{}`\n",
@@ -74,6 +133,9 @@ fn verdict(r: &Report) -> String {
         if count("fail") > 0 {
             team += &format!(", {} failed", count("fail"));
         }
+        if count("not run") > 0 {
+            team += &format!(", {} not run", count("not run"));
+        }
         if count("blessed") > 0 {
             team += &format!(
                 ", {} got their expected report written (blessed: run again without --bless to check them)",
@@ -94,15 +156,35 @@ fn verdict(r: &Report) -> String {
             ));
         }
     }
-    let open: Vec<String> = (res.uses.iter())
-        .flat_map(|u| &u.requirements)
-        .filter(|q| q.verdict != "pass")
-        .map(|q| format!("{} ({})", q.key, q.verdict))
-        .collect();
-    parts.push(match open.is_empty() {
-        true => "every classified requirement has a passing case".to_string(),
-        false => format!("requirements without a passing case: {}", open.join(", ")),
-    });
+    let mut failed: Vec<&str> = Vec::new();
+    for q in res.uses.iter().flat_map(|u| &u.requirements) {
+        if q.verdict == "fail" && !failed.contains(&q.key.as_str()) {
+            failed.push(&q.key);
+        }
+    }
+    if !failed.is_empty() {
+        parts.push(format!(
+            "requirements with a failed case: {}",
+            failed.join(", ")
+        ));
+    }
+    match keys(&res.not_tested).count() {
+        0 if failed.is_empty() => {
+            parts.push("every classified requirement has a passing case".to_string());
+        }
+        0 => {}
+        n => parts.push(format!(
+            "{n} requirement{} not tested (named above)",
+            plural(n)
+        )),
+    }
+    let partly: Vec<&str> = keys(&res.partly_tested).collect();
+    if !partly.is_empty() {
+        parts.push(format!(
+            "requirements tested only by the cases that ran here: {}",
+            partly.join(", ")
+        ));
+    }
     let word = match res.verdict.as_str() {
         "pass" => "PASS",
         _ => "FAIL",

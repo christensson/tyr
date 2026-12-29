@@ -707,7 +707,9 @@ pub enum Command {
     /// with its requirements, their cases and a verdict, and a digest of the results (`results_sha256`) that two runs of one
     /// binary share. A control case whose expected report is wrong on purpose must be
     /// found to differ, or the run fails. Cases a system cannot build are listed as not
-    /// run, with the reason, and the digest then differs from the release's: run it as an
+    /// run, with the reason, and the requirements left without one, such as where git is not
+    /// installed, are named at the top and in the last lines: the run still passes, but says
+    /// nothing of them. The digest then differs from the release's: run it as an
     /// ordinary user, as the release's results were made (as root, the case of paths it
     /// cannot read is not run). With --cases, your own cases run beside tyr's, the same
     /// way. Exits 1 unless it passed. Works anywhere: it needs no project.

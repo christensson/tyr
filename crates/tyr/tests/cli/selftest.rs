@@ -64,6 +64,7 @@ fn self_test_passes_on_this_binary() {
     let want = "your 2 cases: 2 passed; 2 of your cases expect an error: `about-it`, `mistyped`";
     assert!(first.stdout.contains(want), "{}", first.stdout);
     assert!(first.stdout.contains("\nwritten: "), "{}", first.stdout);
+    assert!(!first.stdout.contains("not tested"), "{}", first.stdout);
     // The head only: the cases are in the files.
     assert!(!first.stdout.contains("## Cases"), "{}", first.stdout);
     let files: Vec<String> = std::fs::read_dir(dir.join("reports"))
@@ -104,6 +105,7 @@ fn self_test_passes_on_this_binary() {
     let results = &report["results"];
     assert_eq!(results["verdict"], "pass");
     assert_eq!(results["failed"], 0);
+    assert_eq!(results["not_tested"], json!([]));
     assert_eq!(results["control"]["noticed"], true);
     let control = results["control"]["differences"].as_array().unwrap();
     assert_eq!(control.len(), 1, "{control:?}");
@@ -202,6 +204,9 @@ fn self_test_refuses_a_work_tree() {
     assert!(r.stderr.contains(".git"), "{}", r.stderr);
 }
 
+/// Why a case that needs git is not run where there is none.
+const NO_GIT: &str = "git is not installed, or not on PATH";
+
 /// The results of `whole`, a run that had git, are those of `other`, but for the verdicts
 /// of the cases that `other` could not run without it (on Unix, see `team_run`) and what
 /// follows from them, and for the team's cases, which are not the same ones.
@@ -218,7 +223,7 @@ fn same_results(whole: &Value, other: &Value) {
     assert_eq!(others.len(), cases.len());
     for (a, b) in cases.iter().zip(&others) {
         let reason = b["reason"].as_str().unwrap_or_default();
-        if cfg!(unix) && reason.starts_with("git cannot be run: ") {
+        if cfg!(unix) && reason == NO_GIT {
             let keys = ["verdict", "reason"];
             assert_eq!(without(b, &keys), without(a, &keys));
         } else {
@@ -226,7 +231,16 @@ fn same_results(whole: &Value, other: &Value) {
         }
     }
     let rest = |r: &Value| {
-        let mut rest = without(r, &["cases", "team_cases", "verdict", "passed", "not_run"]);
+        let keys = [
+            "cases",
+            "team_cases",
+            "verdict",
+            "passed",
+            "not_run",
+            "not_tested",
+            "partly_tested",
+        ];
+        let mut rest = without(r, &keys);
         for u in rest["uses"].as_array_mut().unwrap() {
             for q in u["requirements"].as_array_mut().unwrap() {
                 *q = without(q, &["verdict"]);
@@ -414,10 +428,7 @@ fn self_test_fails_nothing_without_git() {
         let name = c["case"].as_str().unwrap();
         if c["verdict"] == "not run" {
             let reason = c["reason"].as_str().unwrap();
-            assert!(
-                reason.starts_with("git cannot be run: "),
-                "{name}: {reason}"
-            );
+            assert_eq!(reason, NO_GIT, "{name}");
             not_run.push(name);
         } else {
             assert_eq!(c["verdict"], "pass", "{c}");
@@ -444,5 +455,80 @@ fn self_test_fails_nothing_without_git() {
         for r in u["requirements"].as_array().unwrap() {
             assert_ne!(r["verdict"], "fail", "{r}");
         }
+    }
+    // The requirements of which no case ran are named, and docs/validation.md lists the same.
+    let mut verdicts: Vec<String> = (results["uses"].as_array().unwrap().iter())
+        .flat_map(|u| u["requirements"].as_array().unwrap())
+        .filter(|r| r["verdict"] == "not run")
+        .map(|r| r["key"].as_str().unwrap().to_string())
+        .collect();
+    verdicts.sort_by(|a, b| tyr_core::refs::natural_cmp(a, b));
+    verdicts.dedup();
+    assert!(!verdicts.is_empty());
+    let want = json!([{"reason": NO_GIT, "requirements": verdicts}]);
+    assert_eq!(results["not_tested"], want);
+    let doc = read(&tyrs_cases().join("../.."), "docs/validation.md").replace('\n', " ");
+    let (_, listed) = (doc.split_once("Without git none is tested of "))
+        .expect("docs/validation.md lists what git is needed for");
+    let listed = listed.split_once(". ").unwrap().0;
+    let listed: Vec<&str> = listed.split(", ").flat_map(|k| k.split(" and ")).collect();
+    assert_eq!(listed, verdicts);
+}
+
+/// <tyr-item id="d1cbd2b0-9f75-4550-963b-93898064c2b7" type="integrationtest">
+/// Without git, and with a git that fails, `tyr self-test` passes, and says in its last lines
+/// and at the top of what it prints and of the Markdown report how many requirements were not
+/// tested, for the real reason, and which; the JSON holds the same. With git it says nothing
+/// of the kind (`self_test_passes_on_this_binary`).
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn self_test_says_what_it_did_not_test() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    std::fs::create_dir(dir.join("bin")).unwrap();
+    let path = dir.join("bin").to_string_lossy().into_owned();
+    let env = [("PATH", path.as_str())];
+    let said = |args: &[&str], why: &str| {
+        let r = tyr_env(&dir, args, &env);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        let start = "# tyr self-test report\n\n**Passed, but ";
+        let top = r.stdout.strip_prefix(start).expect(&r.stdout);
+        let (n, rest) = top.split_once(' ').unwrap();
+        let rest = (rest.strip_prefix(&format!(
+            "requirements not tested: {why}.**\n\n- Not tested: "
+        )))
+        .expect(&r.stdout);
+        let keys = rest.lines().next().unwrap().to_string();
+        assert_eq!(keys.split(", ").count(), n.parse::<usize>().unwrap());
+        let end = format!("\npassed, but {n} requirements not tested: {why}\nnot tested: {keys}\n");
+        assert!(r.stdout.ends_with(&end), "{}", r.stdout);
+        keys
+    };
+    let keys = said(&["self-test"], NO_GIT);
+    // One that is there and fails.
+    let git = dir.join("bin/git");
+    std::fs::write(&git, "#!/bin/sh\necho 'git: no license' >&2\nexit 69\n").unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let why = "git fails (`git --version`): git: no license";
+    assert_eq!(said(&["self-test", "--out", "reports"], why), keys);
+    for e in std::fs::read_dir(dir.join("reports")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        let text = read(&dir, &format!("reports/{name}"));
+        if name.ends_with(".md") {
+            assert!(
+                text.starts_with("# tyr self-test report\n\n**Passed, but "),
+                "{text}"
+            );
+            continue;
+        }
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let keys: Vec<&str> = keys.split(", ").collect();
+        let want = json!([{"reason": why, "requirements": keys}]);
+        assert_eq!(v["results"]["not_tested"], want);
+        assert_eq!(v["results"]["verdict"], "pass");
     }
 }

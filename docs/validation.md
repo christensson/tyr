@@ -139,9 +139,13 @@ head committed too, then `events` and `report` on a run that names the base's co
 `run-time/NAME` or by its directory. A case a system cannot build (the change cases without
 git) is listed as not run, with the reason, never as passed.
 
-Every classified requirement has at least one committed case that runs on every system, so a
-case that cannot run on a system (symbolic links on Windows, unreadable paths as root, the
-change cases without git) leaves no requirement without one.
+Every classified requirement has at least one committed case. A case that cannot run on a
+system (symbolic links on Windows, unreadable paths as root) leaves no requirement without
+one, but the change cases do where git cannot be run. Without git none is tested of
+SW-CLI-26, SW-CLI-27, SW-CLI-29, SW-EVT-17, SW-EVT-19, SW-EVT-22, SW-REP-3, SW-REP-4,
+SW-REP-5, SW-REP-6, SW-REP-9, SW-VCS-22 and SW-VCS-23. The self-test still passes then,
+since tyr needs no git, and says so first and last: "passed, but … requirements not tested",
+with the reason and their keys. Run it where git is, if you use what they are about.
 
 ## Running the self-test
 
@@ -173,7 +177,10 @@ each classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 
 U7 outcomes from events) with its requirements, their cases and a verdict, the known issues
 of the version as known when it was built ([known-issues.md](known-issues.md) holds the
 current list), and every case with its title, the requirements it verifies and its verdict;
-the cases' descriptions are their items in `validation/cases.md`.
+the cases' descriptions are their items in `validation/cases.md`. Where no case of a
+requirement could run, the report starts with how many and which those are, and why, and the
+output ends with it (`not_tested` in the JSON; `partly_tested` names those of which only some
+cases ran). The verdict says nothing of them.
 Its `results_sha256` is taken over the results only (no date, duration, path or system): two
 runs of one binary where the same cases run give the same value, so you can compare one value
 with the one published for the release (below) instead of reading the report. A case not

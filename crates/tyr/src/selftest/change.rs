@@ -34,7 +34,8 @@ pub(super) fn has_history(case: &Case) -> bool {
 }
 
 /// Run git in `dir` without the user's or the system's configuration, with the same author
-/// and dates every time.
+/// and dates every time. A git that is not there, or whose `git --version` fails, is no fault
+/// of tyr: the case is not run ([`NOT_RUN`]) then, for the reason git gives.
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let o = tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
@@ -46,13 +47,23 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
         .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
         .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
         .output()
-        .map_err(|e| anyhow!("{NOT_RUN}git cannot be run: {e}"))?;
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                anyhow!("{NOT_RUN}git is not installed, or not on PATH")
+            }
+            _ => anyhow!("{NOT_RUN}git cannot be run: {e}"),
+        })?;
     if !o.status.success() {
-        return Err(anyhow!(
-            "git {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&o.stderr).trim()
-        ));
+        let said = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        if args == ["--version"] {
+            let said = match said.is_empty() {
+                true => o.status.to_string(),
+                false => said,
+            };
+            return Err(anyhow!("{NOT_RUN}git fails (`git --version`): {said}"));
+        }
+        git(dir, &["--version"])?;
+        return Err(anyhow!("git {}: {said}", args.join(" ")));
     }
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }

@@ -89,6 +89,8 @@ mod tests {
                 cases_sha256: String::new(),
                 index_sha256: String::new(),
                 verdict: "fail".into(),
+                not_tested: Vec::new(),
+                partly_tested: Vec::new(),
                 control: Control {
                     noticed: true,
                     differences: Vec::new(),
