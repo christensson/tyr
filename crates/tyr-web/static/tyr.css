@@ -543,6 +543,7 @@ math .math-bold { font-weight: 600; }
 math mtable.cases mtd, math mtable.aligned mtd:nth-child(even) { text-align: left; }
 math mtable.aligned mtd:nth-child(odd) { text-align: right; }
 math mtable.aligned mtd { padding-inline: 0; }
+math mtable.aligned mtd:nth-child(odd):not(:first-child) { padding-left: 2em; }
 math mtable.cases mtd:first-child { padding-left: 0; }
 .math { position: relative; }
 .math > math, .math-wide { user-select: none; -webkit-user-select: none; }

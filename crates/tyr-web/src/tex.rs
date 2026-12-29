@@ -191,9 +191,22 @@ fn braces(c: &[char], mut i: usize, name: &str) -> R<(String, usize)> {
     }
 }
 
-/// Refuses words that are no letters of a formula: two side by side, or one after a number, as
-/// in `$5 now, later 10$`.
+/// Refuses words that are no letters of a formula: two side by side, or one after a number or
+/// a letter, as in `$5 now, later 10$` and `$5 a day, 10$`; and two numbers side by side, whose
+/// space LaTeX drops: `2 1/2` would be 21/2.
 fn words(t: &[At]) -> R<()> {
+    let number = |k: usize| {
+        matches!(
+            t.get(k),
+            Some(At {
+                token: Number(_),
+                ..
+            })
+        )
+    };
+    if (1..t.len()).any(|k| number(k - 1) && number(k)) {
+        return Err("LaTeX drops the space between two numbers: write \\,".into());
+    }
     let letter =
         |k: usize| matches!(t.get(k), Some(At { token: Char(c), .. }) if c.is_alphabetic());
     let (mut k, mut after) = (0, false);
@@ -210,6 +223,8 @@ fn words(t: &[At]) -> R<()> {
         } else {
             after = match &t[k].token {
                 Number(_) => t.get(k + 1).is_some_and(|n| n.space),
+                Char(c) if c.is_alphabetic() => t.get(k + 1).is_some_and(|n| n.space),
+                Char(',' | ';' | '*') if number(0) => true,
                 Char(',' | '.' | ';' | ':' | '!' | '?') => after,
                 _ => false,
             };
@@ -805,13 +820,19 @@ impl Parser {
             "aligned" | "align" | "align*" | "split" => ("", "", " class=\"aligned\""),
             _ => return Err(unknown(&format!("\\begin{{{name}}}"))),
         };
+        if self.peek() == Some(&Char('[')) {
+            return Err(unknown(&format!("options of \\begin{{{name}}}")));
+        }
         let lines = class.contains("aligned");
         let ends = [Amp, Row, Command("end".into())];
         let (mut out, mut row, mut cells, mut signs) = (String::new(), String::new(), 0, 0);
         loop {
             let cell = self.atoms(&ends)?;
             signs += cell.iter().map(|a| a.signs).sum::<usize>();
-            row.push_str(&format!("<mtd>{}</mtd>", joined(&cell, lines && cells > 0)));
+            row.push_str(&format!(
+                "<mtd>{}</mtd>",
+                joined(&cell, lines && cells % 2 == 1)
+            ));
             let nothing = cells == 0 && cell.is_empty();
             cells += 1;
             let end = self.next();
@@ -826,8 +847,8 @@ impl Parser {
             if end != Some(Row) {
                 break;
             }
-            if self.peek() == Some(&Char('[')) {
-                return Err(unknown("\\\\["));
+            if let Some(Char(c @ ('[' | '*'))) = self.peek() {
+                return Err(unknown(&format!("\\\\{c}")));
             }
         }
         let end = self.name()?;
@@ -1016,11 +1037,17 @@ mod tests {
             ),
         ] {
             let html = mathml(src, false).unwrap();
-            match src.contains("matrix") {
+            match src.contains("\\begin") {
                 true => assert_eq!(html, want, "{src}"),
                 false => assert_eq!(drawn(src), want, "{src}"),
             }
         }
+        // A second pair of columns starts anew.
+        let html = mathml(r"\begin{aligned} a &= 1 & -b &= 2 \end{aligned}", true).unwrap();
+        assert!(
+            html.contains("<mtd><mo form=\"prefix\">−</mo><mi>b</mi></mtd>"),
+            "{html}"
+        );
         // Every sign, none more: also over the pieces of a long one.
         for (src, want) in [
             (r"d = v^2 / (2a)", "d=v2/(2a)"),
@@ -1116,6 +1143,13 @@ mod tests {
             ("speed limit", "words"),
             ("5 now", "words"),
             ("5-10", "price"),
+            ("5 a day, 10", "words"),
+            ("5, or 10", "words"),
+            ("5** or **10", "words"),
+            ("2 1/2", "two numbers"),
+            ("5 10^{3}", "two numbers"),
+            (r"\begin{aligned}[t] a \end{aligned}", "options"),
+            (r"\begin{aligned} a \\* b \end{aligned}", r"\\*"),
             ("5\nx", "without a sign"),
             ("{}", "nothing"),
             (r"\,", "nothing"),

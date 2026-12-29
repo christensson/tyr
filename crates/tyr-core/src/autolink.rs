@@ -811,11 +811,11 @@ fn not_linkable(text: &str) -> Vec<bool> {
     blocked
 }
 
-/// The formulas and the bare addresses of `text`, whose code is blank in `blanked` ([`crate::markdown::math_at`] and
-/// [`crate::markdown::address_at`]), which the views read paragraph by paragraph.
+/// The formulas, links and bare addresses of `text`, whose code is blank in `blanked`, by the
+/// core's rules ([`crate::markdown::Marks`]), which the views read paragraph by paragraph.
 fn formulas_and_addresses(text: &str, blanked: &str) -> Vec<Range<usize>> {
     use crate::markdown::{Marks, address_at, math_block};
-    if !text.contains('$') && !text.contains("www.") && !text.contains("http") {
+    if !["$", "www.", "http", "]("].iter().any(|m| text.contains(m)) {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -835,6 +835,18 @@ fn formulas_and_addresses(text: &str, blanked: &str) -> Vec<Range<usize>> {
         ["- ", "* ", "+ "].iter().any(|m| t.starts_with(m))
             || digits > 0 && t[digits..].starts_with(['.', ')'])
     };
+    // The lines of tables: a header, the row of dashes below it and what follows with a `|`.
+    let mut table = vec![false; lines.len()];
+    let dashes =
+        |l: &str| l.contains('|') && l.contains('-') && l.chars().all(|c| "|-: \t\r".contains(c));
+    for j in 1..lines.len() {
+        if dashes(lines[j]) && lines[j - 1].contains('|') {
+            table[j - 1] = true;
+            table[j] = true;
+        } else if table[j - 1] && lines[j].contains('|') {
+            table[j] = true;
+        }
+    }
     let mut k = 0;
     while k < lines.len() {
         if lines[k].trim_start().starts_with("$$")
@@ -848,8 +860,10 @@ fn formulas_and_addresses(text: &str, blanked: &str) -> Vec<Range<usize>> {
         // The lines of one paragraph or list item; a table's rows are read cell by cell.
         let mut end = k + 1;
         while end < lines.len()
+            && !table[k]
+            && !table[end]
             && !lines[end].trim().is_empty()
-            && !lines[end].trim_start().starts_with(['|', '#'])
+            && !lines[end].trim_start().starts_with('#')
             && !entry(lines[end])
         {
             end += 1;
@@ -863,6 +877,7 @@ fn formulas_and_addresses(text: &str, blanked: &str) -> Vec<Range<usize>> {
             let len = match c {
                 '$' => marks.math_at(i).map(|m| m.len),
                 'h' | 'w' => address_at(part, i).map(|a| a.len),
+                '[' => marks.link_at(i).map(|l| l.len),
                 _ => None,
             };
             if let Some(n) = len {
@@ -1141,6 +1156,15 @@ mod tests {
         ] {
             assert_eq!(linked(&a, text), want, "{text}");
         }
+        // A link's address with parentheses, a formula over lines that start with a bar; a
+        // table's rows are read each for itself.
+        for text in ["[x](docs/(a)/BUG-1.md)", "$|x| =\n|BUG-1|$ is"] {
+            assert_eq!(linked(&a, text), text);
+        }
+        assert_eq!(
+            linked(&a, "| $a |\n|---|\n| b$ BUG-1 |\n| $c |"),
+            format!("| $a |\n|---|\n| b$ {one} |\n| $c |")
+        );
         // Inside a word, then a match further on: the first rejection hides nothing.
         assert_eq!(linked(&a, "XBUG-1 BUG-1"), format!("XBUG-1 [BUG-1]({url})"));
         let lines = Autolinks::compile(vec![spec(

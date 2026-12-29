@@ -138,7 +138,11 @@ impl<'a> Marks<'a> {
         let end = self.closing(i + n, &rest[..n])? - i - n;
         let src = &inner[..end];
         let after = inner[end + n..].chars().next();
-        let shell = n == 1 && src.starts_with(['{', '(']) && src.chars().next() == after;
+        // `${A}/${B}`, `$A/${B}`, `$A=$(date)`: a shell's.
+        let shell = n == 1
+            && (src.starts_with('(') && after == Some('(')
+                || after == Some('{')
+                || after == Some('(') && src.ends_with(['=', '/', ':', '-', '+', ',']));
         let open = src.trim().is_empty()
             || self.holds_a_tag(i, i + n + end)
             || n == 1 && src.ends_with(char::is_whitespace)
@@ -462,6 +466,7 @@ pub const MATH_CASES: &[(&str, &[&str])] = &[
     ("$HOME/bin:$PATH", &[]),
     ("${HOME}/bin:${PATH}", &[]),
     ("$(pwd)/$(date)", &[]),
+    ("$HOME/${USER} and $A=$(date)", &[]),
     ("${}^{14}C$ and $(a+b)$ (x)", &["${}^{14}C$", "$(a+b)$"]),
     ("$x$y", &[]),
     ("$x$5", &[]),

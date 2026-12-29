@@ -35,6 +35,11 @@ impl Noted {
         (!none).then_some((body, noted))
     }
 
+    /// The next note to list: borrowed no longer, since reading it may number others.
+    fn next(&self) -> Option<Note> {
+        self.notes.borrow_mut().next_listed().map(|n| n.0)
+    }
+
     /// The reference to the note `label`; `None` where there is no such note.
     pub(super) fn reference(&self, label: &str, in_link: bool) -> Option<String> {
         let n = self.notes.borrow_mut().number(label)?;
@@ -62,9 +67,7 @@ impl Noted {
     /// The notes at the text's end, `r` rendering each.
     pub(super) fn list(&self, r: &dyn Resolve, out: &mut String) {
         out.push_str("<div class=\"footnotes\" role=\"group\" aria-label=\"Footnotes\"><ol>");
-        loop {
-            let next = self.notes.borrow_mut().next_listed();
-            let Some((note, _)) = next else { break };
+        while let Some(note) = self.next() {
             let lines: Vec<&str> = note.text.lines().collect();
             let mut html = String::new();
             blocks(&lines, r, &mut html);
@@ -96,10 +99,7 @@ impl Noted {
     pub fn count(&self, body: &str, read: &dyn Fn(&str) -> String) {
         self.counting.set(true);
         read(body);
-        while let Some((note, _)) = {
-            let next = self.notes.borrow_mut().next_listed();
-            next
-        } {
+        while let Some(note) = self.next() {
             read(&note.text);
         }
         self.counting.set(false);

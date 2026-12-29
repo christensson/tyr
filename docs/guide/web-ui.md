@@ -220,7 +220,8 @@ Bare web addresses (`https://…`, `www.…`) are links, a code block has its la
 it, a backslash at a line's end breaks the line (two spaces do so only in a document's text between
 items: tyr reads an item's text without the spaces at its lines' ends), and footnotes (`[^1]`) are numbered
 and listed at the end of the text; a number leads to its note, and `↩` back. In a document that
-you can edit the notes stay where they are written.
+you can edit the notes stay where they are written. A note belongs to one item's text, or to the
+text between two items: a reference to a note elsewhere in the document shows as written.
 
 Formulas are drawn: `$v^2$` in a line (also in GitLab's form, with a backtick inside each dollar),
 and on lines of their own `$$ … $$` and a code block of the language `math`.

@@ -25,6 +25,8 @@ pub struct Notes {
     /// The notes numbered, in order: those listed already, then the others.
     order: Vec<usize>,
     listed: usize,
+    /// The notes before this one have a number.
+    numbered: usize,
 }
 
 /// A footnote `[^label]: text` at the start of `line`: its label and text.
@@ -135,7 +137,10 @@ impl Notes {
     pub fn next_listed(&mut self) -> Option<(Note, bool)> {
         let referenced = self.listed < self.order.len();
         if !referenced {
-            let k = (0..self.notes.len()).find(|k| self.notes[*k].number == 0)?;
+            while self.notes.get(self.numbered)?.number > 0 {
+                self.numbered += 1;
+            }
+            let k = self.numbered;
             self.order.push(k);
             self.notes[k].number = self.order.len();
         }

@@ -1,6 +1,6 @@
-aa01f711f8cf2b31 2f13bbe7551027a5 README.md
+aa01f711f8cf2b31 745748e77cf4ecd9 README.md
 e5e5e62de6b2a4af 79a84059b2eb3506 docs/guide/README.md
-132015bd7c9f4c9e 2a06ec9450238d8d docs/guide/commands.md
+132015bd7c9f4c9e 381f93b0bea3b641 docs/guide/commands.md
 2a210b156541152a 7483992ecac6bfbe docs/guide/configuration.md
 241d800f04ce6cb0 c2dd2b1ad01d0209 docs/guide/events.md
 a86b98cc2fb2d3b2 bf8d5600114a25b9 docs/guide/items.md
@@ -10,7 +10,7 @@ a86b98cc2fb2d3b2 bf8d5600114a25b9 docs/guide/items.md
 ce03716777511a00 a2126cb2e6dda996 docs/guide/review-and-history.md
 b741e3dbdd708313 40c6a83a0166fa11 docs/guide/several-projects.md
 8d16ca773e509ab0 d27c73c1f9be794b docs/guide/terminal-ui.md
-b1a93506bb14d9b1 5a42b6f860b6ceff docs/guide/web-ui.md
+36b3e9f24d9c01af e232e723de676905 docs/guide/web-ui.md
 5be58239815831f0 220e1fb401a8e94a examples/brake/README.md
 dac47bfd31ac905d 2e3d8bee89b745ac examples/brake/requirements/overview.md
 cdde771ebf36c01f 75beacc570ce5d29 examples/brake/requirements/software/brake-sw.md

@@ -1057,7 +1057,9 @@ fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
     } else {
         format!(" style=\"text-align:{align}\"")
     };
-    format!("<{tag}{style}>{}</{tag}>", inline(c, &Inside(r, false)))
+    // A `|` of the cell's own is written `\|`, also in code and in a formula.
+    let html = inline(&c.replace("\\|", "|"), &Inside(r, false));
+    format!("<{tag}{style}>{html}</{tag}>")
 }
 
 /// A list starting at `i`; answers the line after it. The list goes on while its items
@@ -1309,7 +1311,8 @@ fn whole(s: &str, i: usize, marks: &Marks) -> usize {
         b'$' => marks.math_at(i).map(|m| m.len),
         b'h' | b'w' => address_at(s, i).map(|a| a.len),
         b'[' => marks.link_at(i).map(|l| l.len),
-        b'<' => {
+        // A tag or an address, not a "less than".
+        b'<' if s[i + 1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/') => {
             let end = s[i + 1..].find(['<', '>']);
             end.filter(|e| s[i + 1 + e..].starts_with('>'))
                 .map(|e| e + 2)
@@ -1360,8 +1363,13 @@ fn stars(s: &str, at: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, 
     let b = s.as_bytes();
     let tag = |bold: bool| if bold { "strong" } else { "em" };
     // The pieces: a text, or a tag opened or closed. `open`: the open marks (bold or not)
-    // and the piece that opened each.
-    let mut out: Vec<String> = Vec::new();
+    // and the piece that opened each. Texts are read only once all is closed: a link in them may
+    // hold marks again.
+    enum Piece {
+        Text(usize, usize),
+        Tag(String),
+    }
+    let mut out: Vec<Piece> = Vec::new();
     let mut open: Vec<(bool, usize)> = Vec::new();
     let (mut i, mut from) = (at, at);
     while i < b.len() {
@@ -1385,7 +1393,7 @@ fn stars(s: &str, at: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, 
             i += n;
             continue;
         }
-        out.push(inline(&s[from..i], r));
+        out.push(Piece::Text(from, i));
         let mut left = n;
         while left > 0 {
             let k = open.len();
@@ -1404,7 +1412,7 @@ fn stars(s: &str, at: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, 
             let k = open.len();
             let bold = if closes && k > 0 && wanted(open[k - 1].0) {
                 let (bold, _) = open.pop()?;
-                out.push(format!("</{}>", tag(bold)));
+                out.push(Piece::Tag(format!("</{}>", tag(bold))));
                 bold
             } else {
                 let bold = left > 1;
@@ -1412,13 +1420,17 @@ fn stars(s: &str, at: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, 
                     return None;
                 }
                 open.push((bold, out.len()));
-                out.push(format!("<{}>", tag(bold)));
+                out.push(Piece::Tag(format!("<{}>", tag(bold))));
                 bold
             };
             left -= if bold { 2 } else { 1 };
             if open.is_empty() {
                 // What is left of the `*`s starts another.
-                return Some((out.concat(), i + n - left - at));
+                let html = out.iter().map(|p| match p {
+                    Piece::Text(a, b) => inline(&s[*a..*b], r),
+                    Piece::Tag(t) => t.clone(),
+                });
+                return Some((html.collect(), i + n - left - at));
             }
         }
         i += n;
@@ -2688,6 +2700,10 @@ mod tests {
                 "<em>a <span class=\"link\" title=\"x_y\">b_c</span> d</em>".into(),
             ),
             ("~~a `~~` b~~", "<del>a <code>~~</code> b</del>".into()),
+            (
+                "**latency <150 ms** and jitter >10",
+                "<strong>latency &lt;150 ms</strong> and jitter &gt;10".into(),
+            ),
             ("a_b_c and _d_", "a_b_c and <em>d</em>".into()),
         ] {
             assert_eq!(inline(md, &()), want, "{md}");
@@ -2845,6 +2861,13 @@ mod tests {
             let n = html.contains("<div class=\"math-block\"") || html.contains(">math (source)");
             assert_eq!(n, want.is_some(), "{md}: {html}");
         }
+        // A table's own `|` is written `\|`.
+        let html = render("| a |\n|---|\n| $P(A \\| B)$ `x\\|y` |", &Read, false);
+        assert!(
+            html.contains("data-src=\"$P(A | B)$\"") && html.contains("<code>x|y"),
+            "{html}"
+        );
+        assert!(!html.contains('‖'), "{html}");
         let html = inline("$v^2$", &Read);
         assert_eq!(
             html,
@@ -2905,6 +2928,8 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn unclosed_marks_are_drawn_at_once() {
+        let nested = "*a [".repeat(30) + "x" + &"](u) *b".repeat(30);
+        assert!(inline(&nested, &Read).contains('x'));
         for (mark, times) in [
             ("$`a ", 20_000),
             ("$a ", 26_000),
