@@ -366,7 +366,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                                 None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_default()}</span> }.into_any(),
                                 Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
-                                    <div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>
+                                    <div class="bar" title=format!("{} %", crate::model::whole_percent(&row, pct))><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>
                                 }.into_any(),
                             }}
                             {(missing > 0).then(|| match to {

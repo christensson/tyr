@@ -581,7 +581,7 @@ A gap on the list whose item has the link or the field now, is obsolete, is exce
 
 An entry that no rule or field of the model asks for shall give the same warning with the nearest rule, and one whose item the rule is not about likewise; neither shall be taken out, as a changed name in the model would else empty the list.
 
-Not told as closed shall be a gap that may be open elsewhere: an item covered only by a link in a project that uses this one, or by one into a copy of a project that is not the version named; an item of a project that is not available; any gap while a file holds a merge conflict; and an item that is not found while a file could not be read or has an error in its tags, or a sparse checkout leaves files out.
+Not told as closed shall be a gap that may be open elsewhere: an item covered only by a link in a project that uses this one, or by one into a copy of a project that is not the version named; an item of a project that is not available; any gap while a file of the project, or of one it knows, holds a merge conflict; and an item that is not found while a file could not be read or has an error in its tags, or a sparse checkout or a submodule not checked out leaves files out. An item of another project that the copy at hand does not have shall give the warning and never be taken out, since that copy may be an older one.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-40</tyr-field>

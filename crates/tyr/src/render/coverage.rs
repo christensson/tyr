@@ -131,8 +131,8 @@ pub(super) fn coverage_lines(
             } else {
                 "none written yet"
             }),
-            Some(p) => {
-                let pct = format!("{p:.0}%");
+            Some(_) => {
+                let pct = format!("{}%", c.whole_percent().unwrap_or_default());
                 let pct = if c.covered == c.total {
                     s.ok(&pct)
                 } else if warn || c.known() == c.missing() {

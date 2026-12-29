@@ -152,6 +152,22 @@
       "findings": {
         "count": 0
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "PRD-2",
+                "title": "Satisfied by nothing."
+              }
+            ]
+          },
+          "missing": "incoming satisfies from req",
+          "reason": "The parts follow."
+        }
+      ],
       "links": {
         "count": 0
       }

@@ -428,6 +428,22 @@
       "findings": {
         "count": 0
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "No test, and listed."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "Written before the rule."
+        }
+      ],
       "links": {
         "count": 0
       }

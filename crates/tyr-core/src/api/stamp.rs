@@ -26,7 +26,8 @@ pub struct Stamp {
     pub build: Option<String>,
     /// The model file read, relative to the project's root, and its SHA-256.
     pub model: ModelStamp,
-    /// The list of known gaps read beside the model, when there is one (ADR 0065).
+    /// The list of known gaps read beside the model, when there is one (ADR 0065); an empty hash for one
+    /// that cannot be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known_gaps: Option<FileStamp>,
     /// With version control: the last commit, and whether the files differ from it.

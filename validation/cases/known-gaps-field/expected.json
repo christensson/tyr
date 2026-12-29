@@ -142,6 +142,27 @@
           }
         ]
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 2,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Does not, and is listed."
+              },
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "R-4",
+                "title": "Does not, and is listed, with a value that its level does not have."
+              }
+            ]
+          },
+          "missing": "field acceptance",
+          "reason": "Written before the field was required."
+        }
+      ],
       "links": {
         "count": 0
       }

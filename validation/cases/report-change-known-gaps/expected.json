@@ -335,6 +335,41 @@
       "findings": {
         "count": 0
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "R-4",
+                "title": "Accepted before."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "Written before the rule."
+        },
+        {
+          "items": {
+            "count": 2,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Accepted later."
+              },
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Accepted later."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "The bench is not built."
+        }
+      ],
       "links": {
         "count": 0
       }

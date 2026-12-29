@@ -460,7 +460,7 @@ fn find(name: &str) -> tyr_core::Result<ops::Operation> {
     if op.by_people() {
         return Err(tyr_core::err!(
             NotAllowed,
-            "accepting a known gap is a person's decision: propose it with its reason and the command (`tyr known-gaps --add`), and read the known ones with `tyr_coverage`"
+            "accepting a known gap is a person's decision: propose it with its reason and the command (`tyr known-gaps --add`), and read the known ones with `tyr_check`, and their items with `tyr_coverage`"
         ));
     }
     if !offered(&op) {

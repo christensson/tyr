@@ -230,6 +230,27 @@
           }
         ]
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 2,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Neither: listed for the test only."
+              },
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Analysed, not tested, and listed for that."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "Written before the rule."
+        }
+      ],
       "links": {
         "count": 0
       }

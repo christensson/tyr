@@ -257,7 +257,7 @@ fn coverage_view(v: Value) -> AnyView {
                         {match pct {
                             Some(pct) => view! {
                                 <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
-                                <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                                <td><div class="bar" title=format!("{} %", crate::model::whole_percent(&r, pct))><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
                             }.into_any(),
                             None if unchecked.is_none() => view! { <td class="num muted">{none}</td><td></td> }.into_any(),
                             None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),

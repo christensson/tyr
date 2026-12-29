@@ -434,7 +434,7 @@ pub enum Output {
     EditModel(super::edit_model::EditModelResult),
     Model { json: Value, text: String },
     Check(CheckResult),
-    Info(InfoResult),
+    Info(Box<InfoResult>),
     Coverage(CoverageResult),
     KnownGaps(KnownGapsResult),
     Events(super::events::EventsResult),
@@ -855,7 +855,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<InfoArgs>,
             result_schema: schema::<InfoResult>,
-            run: Runner::Project(|ws, a| Ok(Output::Info(info::run(ws, &args(a)?)?))),
+            run: Runner::Project(|ws, a| Ok(Output::Info(Box::new(info::run(ws, &args(a)?)?)))),
         },
         Operation {
             name: "coverage",

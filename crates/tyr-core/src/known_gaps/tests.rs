@@ -605,6 +605,51 @@ fn what_another_machine_may_lack_closes_no_gap() {
     assert_eq!(stale(&d.check()), Vec::<String>::new());
     git(&root, &["update-index", "--no-skip-worktree", "more.md"]);
     assert_eq!(stale(&d.check()).len(), 1);
+    // A submodule recorded in the commit and not checked out.
+    let head = "160000,1111111111111111111111111111111111111111,sub";
+    git(&root, &["update-index", "--add", "--cacheinfo", head]);
+    git(&root, &["commit", "-q", "-m", "sub"]);
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    assert_eq!(stale(&d.check()), Vec::<String>::new());
+    std::fs::create_dir_all(root.join("sub/.git")).unwrap();
+    assert_eq!(stale(&d.check()).len(), 1);
+}
+
+/// <tyr-item id="9d8f6a1c-9e1d-4c55-8f7e-3d1f7a2b6c18" type="unittest">
+/// What another project's copy says closes no gap for good: `check --fix` leaves an entry whose
+/// item the copy does not have, with a warning, and says nothing of one while a file there
+/// holds a merge conflict.
+/// <tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_older_copy_of_a_project_takes_nothing_off() {
+    let d = Dir::new();
+    let model = concat!(
+        "id: t/lamp\nexternals:\n  - {id: t/up, path: ../up}\nitems:\n  - name: test\n",
+        "links:\n  - {name: covers, from: test, to: \"t/up:need\", require_incoming: error}\n",
+    );
+    d.write("p/tyr-model.yaml", model);
+    d.write("p/r.md", "# R\n");
+    d.write("up/n.md", &item(7, "need", ""));
+    let list = format!(
+        "gaps:\n  - missing: incoming covers from test\n    reason: Later.\n    items:\n      - t/up:{}\n",
+        id(7)
+    );
+    d.write(&format!("p/{FILE}"), &list);
+    assert_eq!((count(&d.check()), stale(&d.check()).len()), (1, 0));
+    // Obsolete there, in a file with a conflict.
+    let gone = item(7, "need", "").replace(" type=", " obsolete=\"true\" type=");
+    let conflict = format!("<<<<<<< a\nOne.\n=======\nTwo.\n>>>>>>> b\n\n{gone}");
+    d.write("up/n.md", &conflict);
+    assert_eq!(stale(&d.check()), Vec::<String>::new());
+    assert_eq!(fix(&d, &[]).0, 0);
+    // The copy is from before the item.
+    d.write("up/n.md", "# N\n");
+    let told = stale(&d.check());
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("copy at hand"), "{told:?}");
+    let (took, _, text) = fix(&d, &[]);
+    assert_eq!((took, text), (0, list));
 }
 
 /// `check --fix`: what it took off the list, its notes, and the list after it.
@@ -902,6 +947,11 @@ fn every_reader_agrees() {
     ]);
     assert_eq!(count(&d.check()), 3);
     assert_eq!(in_run(), before);
+    // The row of a project on the page of one it uses.
+    let ws = d.open();
+    let r = info::run(&d.open(), &Default::default()).unwrap();
+    let row = crate::api::how_far::short(&ws, &r).text();
+    assert!(row.contains("3 known gaps"), "{row}");
     let r = cov(&["verifies"], &[], false);
     let rule = &r.rules[0];
     assert_eq!((rule.covered, rule.total, rule.known()), (1, 4, 2));
@@ -966,5 +1016,9 @@ fn every_reader_agrees() {
     d.write("p/r.md", &text);
     d.write("p/more.md", &tests);
     d.list(&[entry("incoming verifies from test", "Later.", &[1])]);
-    assert_eq!(cov(&["verifies"], &[], false).rules[0].percent, Some(99.0));
+    assert_eq!(cov(&["verifies"], &[], false).rules[0].percent, Some(99.9));
+    // The text says 99 for what is left, whatever it rounds to.
+    assert_eq!(coverage::whole_percent(99.9, 1), "99");
+    assert_eq!(coverage::whole_percent(98.6, 1), "99");
+    assert_eq!(coverage::whole_percent(99.9, 0), "100");
 }

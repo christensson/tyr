@@ -130,7 +130,20 @@ pub struct NotNeeded {
     pub linked_items: Vec<ItemSummary>,
 }
 
+/// `percent` in whole percent, for a rule with `known` known gaps: they never round up to 100.
+pub fn whole_percent(percent: f64, known: usize) -> String {
+    match known {
+        0 => format!("{percent:.0}"),
+        _ => format!("{:.0}", percent.min(99.0)),
+    }
+}
+
 impl RuleCoverage {
+    /// The share in whole percent, as text shows it; none where there is no `percent`.
+    pub fn whole_percent(&self) -> Option<String> {
+        self.percent.map(|p| whole_percent(p, self.known()))
+    }
+
     /// Nothing of the rule could be checked: every item it would count is in, or links
     /// into, a project that is not available.
     pub fn not_checked(&self) -> bool {
@@ -425,10 +438,9 @@ pub(crate) fn rules(
                 percent: (c.total > 0).then(|| {
                     let p = (covered as f64 * 1000.0 / c.total as f64).round() / 10.0;
                     // Known gaps never round up to all of it.
-                    if p >= 99.5 && !c.known.is_empty() {
-                        99.0
-                    } else {
-                        p
+                    match c.known.is_empty() {
+                        true => p,
+                        false => p.min(99.9),
                     }
                 }),
                 uncovered: if !uncovered {

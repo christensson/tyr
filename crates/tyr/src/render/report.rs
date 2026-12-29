@@ -777,9 +777,12 @@ impl Text for ReportResult {
         ));
         if let Some(g) = &m.known_gaps {
             t.push_str(&format!(
-                "| known gaps | {} sha256 {} |\n",
+                "| known gaps | {} {} |\n",
                 code(&g.file),
-                code(&g.sha256)
+                match g.sha256.is_empty() {
+                    true => "cannot be read".to_string(),
+                    false => format!("sha256 {}", code(&g.sha256)),
+                }
             ));
         }
         if let Some(r) = &m.vcs {
@@ -986,7 +989,8 @@ impl Text for ReportResult {
         }
         if let Some(o) = &self.open {
             let mut t = String::new();
-            if o.findings.count == 0 && o.links.count == 0 {
+            let known: usize = o.known_gaps.iter().map(|g| g.items.count).sum();
+            if o.findings.count == 0 && o.links.count == 0 && known == 0 {
                 t.push_str("none open\n");
             }
             t.push_str(&diagnostics(&o.findings));
@@ -994,12 +998,28 @@ impl Text for ReportResult {
                 t.push('\n');
                 t.push_str(&links(&o.links));
             }
+            for g in &o.known_gaps {
+                t.push_str(&format!(
+                    "\n**{} without {}:** {}\n",
+                    known_gaps::counted(g.items.count),
+                    code(&g.missing),
+                    cell(&g.reason)
+                ));
+                if !g.items.rows.is_empty() {
+                    let more = more_inline(&g.items);
+                    t.push_str(&format!("\n{}{more}\n", names(&g.items.rows)));
+                }
+            }
             section(
                 &mut out,
                 &format!(
-                    "Open ({}, {} to review)",
+                    "Open ({}, {} to review{})",
                     count(o.findings.count, "finding"),
-                    count(o.links.count, "link")
+                    count(o.links.count, "link"),
+                    match known {
+                        0 => String::new(),
+                        n => format!(", {}", known_gaps::counted(n)),
+                    }
                 ),
                 &t,
             );

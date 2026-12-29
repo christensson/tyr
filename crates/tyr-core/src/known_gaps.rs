@@ -195,7 +195,7 @@ struct RawEntry {
 /// The entries of `text`, or every mistake in it.
 fn parse(text: &str, own: Option<&str>) -> std::result::Result<Vec<Entry>, Vec<Problem>> {
     let at = |line: usize, col: usize, message: String| Problem { line, col, message };
-    if let Some(n) = (text.lines()).position(|l| crate::scan::is_conflict_marker(l)) {
+    if let Some(n) = (text.lines()).position(crate::scan::is_conflict_marker) {
         let what = "a merge conflict is not resolved: keep the lines of both sides, or either, \
                     then run `tyr check --fix`";
         return Err(vec![at(n + 1, 1, what.to_string())]);
@@ -222,7 +222,8 @@ fn parse(text: &str, own: Option<&str>) -> std::result::Result<Vec<Entry>, Vec<P
     let mut problems = Vec::new();
     let mut out: Vec<Entry> = Vec::new();
     // Which gaps are listed already, each with its line.
-    let mut seen: Vec<(Missing, HashMap<(Option<String>, String), usize>)> = Vec::new();
+    type Lines = HashMap<(Option<String>, String), usize>;
+    let mut seen: Vec<(Missing, Lines)> = Vec::new();
     for entry in raw.gaps.unwrap_or_default() {
         let start = entry.referenced.line().max(1) as usize;
         let r = entry.value;
@@ -519,10 +520,13 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
     let own = w.own().project;
     let model = &own.model;
     let mut out = Vec::new();
-    // Both sides of a conflict are read, so what an item has now is not known.
-    if model.known_gaps.entries.is_empty()
-        || (own.diagnostics.iter()).any(|d| d.code == Code::ConflictMarker)
-    {
+    // Both sides of a conflict are read, so what an item has now is not known; nor of one of
+    // another project, whose items and links count here.
+    let in_conflict = || {
+        (w.members.iter().flatten())
+            .any(|m| (m.project.diagnostics.iter()).any(|d| d.code == Code::ConflictMarker))
+    };
+    if model.known_gaps.entries.is_empty() || in_conflict() {
         return out;
     }
     let accepted = Accepted::new(w);
@@ -617,7 +621,11 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
             let Some(r) = accepted.found[n][k] else {
                 // Two items have the id: `duplicate-id` says so.
                 if !m.graph.by_id.contains_key(&l.id) && !lost.may_be_there(w, project) {
-                    say(None, true, "no item has this id");
+                    match project {
+                        0 => say(None, true, "no item has this id"),
+                        // The copy at hand may be an older one than another machine has.
+                        _ => say(None, false, "no item of the copy at hand has this id"),
+                    }
                 }
                 continue;
             };
@@ -654,7 +662,7 @@ struct Lost(HashMap<usize, bool>);
 
 impl Lost {
     /// A file could not be read, or not rightly, or the work tree leaves files out (a sparse
-    /// checkout).
+    /// checkout, a submodule that is not checked out).
     fn may_be_there(&mut self, w: &World, project: usize) -> bool {
         *self.0.entry(project).or_insert_with(|| {
             let Some(m) = w.member(project) else {
@@ -664,9 +672,15 @@ impl Lost {
             (p.diagnostics.iter()).any(|d| {
                 d.severity == Severity::Error || matches!(d.code, Code::Unreadable | Code::NotUtf8)
             }) || p.model.vcs.is_some()
-                && crate::vcs::open(&p.model, &p.model.root)
-                    .and_then(|v| v.revision(&crate::vcs::Reads::new(&p.model, &p.known_files)))
-                    .is_ok_and(|r| r.left_out > 0)
+                && crate::vcs::open(&p.model, &p.model.root).is_ok_and(|v| {
+                    let reads = crate::vcs::Reads::new(&p.model, &p.known_files);
+                    v.revision(&reads).is_ok_and(|r| r.left_out > 0)
+                        || v.nested("HEAD").is_ok_and(|all| {
+                            (all.iter()).any(|(path, _)| {
+                                !crate::store::present(&p.model.root.join(path).join(".git"))
+                            })
+                        })
+                })
         })
     }
 }

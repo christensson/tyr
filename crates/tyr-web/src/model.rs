@@ -99,6 +99,14 @@ pub fn known_gaps(row: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The share of a coverage rule in whole percent, in the core's words.
+pub fn whole_percent(row: &Value, percent: f64) -> String {
+    let known = (row["known_gaps"].as_array().into_iter().flatten())
+        .filter_map(|g| g["count"].as_u64())
+        .sum::<u64>();
+    tyr_core::api::coverage::whole_percent(percent, known as usize)
+}
+
 /// What a coverage rule's exceptions excuse, in `tyr coverage`'s lines; none without
 /// exceptions.
 pub fn not_needed(row: &Value) -> Vec<String> {

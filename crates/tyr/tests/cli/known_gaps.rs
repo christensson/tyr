@@ -599,6 +599,17 @@ fn a_report_never_calls_an_accepted_gap_closed() {
         (count("HEAD~2"), count("HEAD~1"), count("HEAD")),
         (None, Some(2), Some(2))
     );
+    // What is open names those of required fields too.
+    let text = run(&["report", "--head", "HEAD~1"]).stdout;
+    for says in [
+        "Open (0 findings, 0 links to review, 2 known gaps)",
+        "**1 known gap without `field owner`:** New.\n\nL-2",
+        "**1 known gap without `incoming verifies from test`:** Tests follow.\n\nL-2",
+    ] {
+        assert!(text.contains(says), "{says}\n{text}");
+    }
+    let v = of(&["--head", "HEAD~1"]);
+    assert_eq!(v["open"]["known_gaps"].as_array().unwrap().len(), 2, "{v}");
     let since = run(&["report", "--since", "HEAD~1"]).stdout;
     assert!(since.contains("1 more: L-4: Never."), "{since}");
 

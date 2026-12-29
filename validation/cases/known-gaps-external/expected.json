@@ -175,6 +175,22 @@
           }
         ]
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "product:P-2",
+                "title": "Not, and listed."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "The tests follow."
+        }
+      ],
       "links": {
         "count": 0
       }

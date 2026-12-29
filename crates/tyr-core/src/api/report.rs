@@ -513,6 +513,19 @@ pub struct Open {
     pub findings: Rows<Diagnostic>,
     /// Suspect and unreviewed links, with a reviewed link type.
     pub links: Rows<OpenLink>,
+    /// The gaps the project knows and accepts for now, by what is missing and why (ADR 0065):
+    /// links and required fields. They are none of the findings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known_gaps: Vec<OpenGaps>,
+}
+
+/// The known gaps of one entry of the list.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct OpenGaps {
+    /// `incoming verifies from test`, `field acceptance`.
+    pub missing: String,
+    pub reason: String,
+    pub items: Rows<Named>,
 }
 
 /// How an item changed.
@@ -1292,6 +1305,17 @@ fn baseline(
                 s.links.iter().flatten().map(|(_, l)| l.clone()).collect(),
                 size,
             ),
+            known_gaps: (super::known_gaps::by_entry(ws, scope).into_iter())
+                .map(|g| {
+                    let mut items: Vec<Named> = g.items.iter().map(named_summary).collect();
+                    items.sort();
+                    OpenGaps {
+                        missing: g.missing,
+                        reason: g.reason,
+                        items: Rows::new(items, size),
+                    }
+                })
+                .collect(),
         });
     }
     if let Some(since) = &args.since

@@ -3186,7 +3186,7 @@
         "known-gaps-stale",
         "known-gaps-unavailable"
       ],
-      "hash": "8041e0d763f82a89",
+      "hash": "1b0598a1ea8a894d",
       "id": "dcc7d53c-fd02-4c70-8100-3e1dfedd5f04",
       "key": "SW-CHECK-40",
       "title": "The list of known gaps only shrinks by itself",
@@ -4360,7 +4360,7 @@
         "known-gaps",
         "report-change-known-gaps"
       ],
-      "hash": "e9af149935bb4c11",
+      "hash": "6a3d4083bf834cbd",
       "id": "c192f7f2-3a0d-4e84-9462-4c1214cd55c7",
       "key": "SW-REP-10",
       "title": "Accepted is not closed",

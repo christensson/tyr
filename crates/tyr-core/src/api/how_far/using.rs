@@ -47,12 +47,16 @@ pub fn short(ws: &Workspace, info: &InfoResult) -> Row {
             _ => "links in place",
         };
         let mut lacking = rules.iter().filter(|r| r.covered < r.total);
-        let tone = match lacking.any(|r| r.severity == Severity::Error) {
+        let tone = match lacking.any(|r| r.severity == Severity::Error && r.known() < r.missing()) {
             true => Tone::Failed,
             false => Tone::Warn,
         };
         let text = format!("{covered} of {total} {what}");
         parts.push(left(total - covered, tone, text));
+    }
+    if info.check.known_gaps > 0 {
+        let text = crate::api::known_gaps::counted(info.check.known_gaps);
+        parts.push(part(Tone::Warn, text));
     }
     let unchecked: usize = info.coverage.iter().map(|r| r.unchecked).sum();
     if unchecked > 0 {

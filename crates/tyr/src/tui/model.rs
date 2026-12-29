@@ -993,7 +993,11 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
         ));
         return out;
     }
-    let short = Style::new().fg(if warn { Color::Yellow } else { Color::Red });
+    let accepted = r.known() == r.missing();
+    let short = Style::new().fg(match warn || accepted {
+        true => Color::Yellow,
+        false => Color::Red,
+    });
     let full = r.covered == r.total;
     out.push(Span::styled(
         format!("{}/{} ", r.covered, r.total),
@@ -1008,7 +1012,11 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
     out.push(Span::styled("░".repeat(cells - on), short));
     if !full {
         out.push(Span::styled(
-            format!(" {} not linked", r.total - r.covered),
+            format!(
+                " {} not linked{}",
+                r.missing(),
+                tyr_core::api::known_gaps::of_missing(r.missing(), r.known())
+            ),
             short,
         ));
     }

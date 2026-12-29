@@ -200,6 +200,22 @@
           }
         ]
       },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Has no link."
+              }
+            ]
+          },
+          "missing": "outgoing satisfies to away:prd",
+          "reason": "The needs follow."
+        }
+      ],
       "links": {
         "count": 0
       }

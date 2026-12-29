@@ -466,7 +466,8 @@ gaps:
 - **The list only gets shorter.** When a gap is closed, `tyr check` warns that its line is out of
   date (`stale-known-gap`), which fails `--strict`, and `tyr check --fix` takes it out: a link
   removed later would else be forgiven unseen. A gap that only a project using this one closes
-  stays on the list.
+  stays on the list. An item of another project that your copy of it does not have is told, and
+  its line is yours to take out: the copy may be an older one.
 - **An entry is about one rule**, by the words in `missing:`: the direction, the link names (those
   of `any_of` too) and the types at the other end. When you change one of these in the model, the
   gaps are reported again and tyr names the nearest rule; correct the line. The items are named
