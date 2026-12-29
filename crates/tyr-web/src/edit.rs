@@ -558,21 +558,9 @@ pub fn needs(
     out
 }
 
-/// Whether a value of several lines is shown cut to its first lines, with "Show all".
-pub fn tall(text: &str) -> bool {
-    text.lines().count() > LONG_LINES || text.len() > LONG_LINES * 80
-}
-
-/// How many lines of a long value the item pane shows before "Show all".
-pub const LONG_LINES: usize = 8;
-
 /// A value of several lines: Markdown drawn as the item's text is, plain text with its
 /// line breaks; cut to its first lines with "Show all" when it is tall.
 pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
-    let t = value_text(v);
-    let tall = tall(&t);
-    let open = RwSignal::new(false);
-    let cut = move || tall && !open.get();
     let markdown = kind == "markdown";
     let class = if markdown {
         "md long-value"
@@ -580,16 +568,7 @@ pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
         "long-value plain"
     };
     let html = crate::shell::value_read(v, markdown, id, name, None);
-    view! {
-        <div class=class class:clamped=cut inner_html=html></div>
-        {tall.then(|| view! {
-            <button class="sm ghost show-all" aria-expanded=move || open.get().to_string()
-                on:click=move |ev| { ev.stop_propagation(); open.update(|o| *o = !*o); }>
-                {part(move || if open.get() { "Show less" } else { "Show all" })}
-            </button>
-        })}
-    }
-    .into_any()
+    crate::shell::folds::cut(class, crate::effects::memo(html), RwSignal::new(false))
 }
 
 /// Whether perspective `p` edits an item's text and fields where it shows the item; the
@@ -629,7 +608,7 @@ pub fn shown_here(id: &str, text: bool) -> bool {
             focused.as_deref() == Some(id)
         }
         Persp::Document => !text || row.is_some_and(|row| r.file.as_deref() == Some(&row.file)),
-        Persp::Search => crate::search::reads(id),
+        Persp::Search => untrack(|| crate::search::reads(id)),
         _ => false,
     }
 }
@@ -1026,7 +1005,7 @@ struct Typed {
 
 /// The title of an item, as `show` gives it, as it is written, with its Markdown: what `set`
 /// takes.
-fn title_written(v: &Value) -> &str {
+pub fn title_written(v: &Value) -> &str {
     (v["title_source"].as_str().or(v["title"].as_str())).unwrap_or("")
 }
 
@@ -3104,7 +3083,7 @@ mod tests {
     /// <tyr-item id="04277171-dfca-4061-aed5-7bb1f533aaeb" type="unittest">
     /// The item pane knows a derived field by its template and a field of several lines by
     /// its kind; a derived field without a value names the item's fields it needs (not its
-    /// document's), and a value taller than 8 lines is cut, with Show all.
+    /// document's).
     /// <tyr-link type="verifies" target="cfcae4ef-91bc-4c34-a123-8003d1dfecdf"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3132,9 +3111,6 @@ mod tests {
         assert_eq!(needs(&src, &f, &some), ["weight"]);
         // `BRK` and `domain` outside a hole or after `doc.` are not fields of the item.
         assert!(needs("{doc.sequence}", &f, &none).is_empty());
-        assert!(!tall("one\ntwo"));
-        assert!(tall(&"line\n".repeat(9)));
-        assert!(tall(&"word ".repeat(200)));
         // The Model perspective shows how a derived field is computed.
         use crate::model::rows::{FieldValue, field_rows};
         let rows = field_rows(&m["items"][0]["fields"], &Default::default());

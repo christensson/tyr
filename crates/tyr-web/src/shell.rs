@@ -64,6 +64,19 @@ impl md::Resolve for Names<'_> {
     }
 }
 
+/// Names no item, and says of none that it is missing: for a text whose items are not read.
+struct Elsewhere;
+
+impl md::Resolve for Elsewhere {
+    fn item(&self, _: &str) -> Option<(String, String)> {
+        None
+    }
+
+    fn read(&self) -> bool {
+        false
+    }
+}
+
 /// [`Names`] for a document's prose, read at `file` of `project`: a relative link to a
 /// Markdown file of the project opens it in Document (ADR 0020); one leaving the project
 /// stays inert.
@@ -155,8 +168,11 @@ pub enum Read<'a> {
     Item(&'a str),
     /// A field of the item with this id.
     Field(&'a str, &'a str),
-    /// Another project's text, whose model is not read here: none.
+    /// What is no item's text, such as a message: none.
     Other,
+    /// The text of another project's item, whose model and items are not read here: none, and
+    /// an item it names is no item of this project that has the same key.
+    Elsewhere,
 }
 
 /// A text's leaves for reading, as [`markdown_read`] renders it (a rich diff's blocks).
@@ -202,6 +218,7 @@ pub fn markdown_part(
                 in_doc = InDoc(Names::of(i), s.project(), f);
                 &in_doc
             }
+            (Read::Elsewhere, _) => &Elsewhere,
             _ => &names,
         };
         // Drawn again when the check says something else of queries, not at every check.
@@ -251,7 +268,7 @@ pub fn value_read(
     id: &str,
     name: &str,
     from: Option<Source>,
-) -> impl Fn() -> String + Send + 'static {
+) -> impl Fn() -> String + Send + Sync + 'static {
     let (text, id, name) = (crate::edit::value_text(v), id.to_string(), name.to_string());
     move || match markdown {
         true => markdown_read(&text, false, Read::Field(&id, &name), from.as_ref()),
@@ -271,7 +288,7 @@ fn which<'a>(
         // An item not in the index yet: the rules of a type that names none.
         Read::Item(id) => i.find(id).map_or(Which::All, |r| l.for_item(&r.ty)),
         Read::Field(id, field) => l.for_field(&i.find(id)?.ty, field),
-        Read::Other => return None,
+        Read::Other | Read::Elsewhere => return None,
     };
     (w != Which::NONE).then_some(w)
 }

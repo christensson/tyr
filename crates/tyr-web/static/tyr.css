@@ -435,6 +435,9 @@ span.twisty { visibility: hidden; }
 .fold-head .only-folded { text-transform: none; letter-spacing: 0; }
 .fold-head .warn { color: var(--warn); }
 .fold-head .failed { color: var(--err); }
+.insp-copy { display: flex; gap: 6px; margin: var(--s1) 0 0; font-size: var(--t-sm); color: var(--warn); }
+.insp-copy svg.i { width: 14px; height: 14px; margin-top: 2px; }
+.insp .md :is(h1, h2, h3) { font-size: 1.1em; }
 dl.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--s3); margin: 0; font-size: var(--t-ui); }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; overflow-wrap: anywhere; }
@@ -446,7 +449,9 @@ dl.fields dd.long { padding-left: var(--s2); border-left: 2px solid var(--border
 .long-value.md > :first-child { margin-top: 0; }
 .long-value.md > :last-child { margin-bottom: 0; }
 .long-value.plain, .field-block .plain { white-space: pre-wrap; }
-.long-value.clamped { max-height: calc(8 * 1.5em); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, currentColor 70%, transparent); mask-image: linear-gradient(to bottom, currentColor 70%, transparent); }
+/* 8 lines (folds::HIGH), clipped so that the keyboard on a link below does not scroll it. */
+.cut { display: flow-root; }
+.cut.clamped { max-height: 168px; overflow: hidden; overflow: clip; -webkit-mask-image: linear-gradient(to bottom, currentColor 70%, transparent); mask-image: linear-gradient(to bottom, currentColor 70%, transparent); }
 .show-all { margin-top: var(--s1); }
 textarea.long { width: 100%; resize: vertical; font: var(--t-ui)/1.5 var(--mono); }
 /* A derived value: computed from others, never set (ADR 0026). */

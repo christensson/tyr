@@ -115,6 +115,12 @@ impl NamedVersion {
     }
 }
 
+/// The project that a [`NamedVersion::warning`] is about.
+pub fn warned_of(warning: &str) -> Option<&str> {
+    let (id, _) = warning.strip_prefix("project '")?.split_once("': ")?;
+    Some(id)
+}
+
 /// The version `model` names of its external `id`. Of the opened project's model: another's
 /// says what that one needs.
 pub fn of<'a>(model: &'a Model, id: &str) -> Option<&'a str> {
@@ -708,7 +714,7 @@ mod tests {
     /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c02" type="unittest">
     /// No match is claimed that was not checked: a branch, one that only the remote has, an
     /// unknown name, a shallow clone, a directory outside git and models without `vcs` each
-    /// say what is known. A tag that moved names what it names now.
+    /// say what is known, and of which project. A tag that moved names what it names now.
     /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -722,6 +728,7 @@ mod tests {
             let n = t.against(v);
             let w = n.warning("x/lib").unwrap_or_default();
             assert!(!w.contains(&*t.top.to_string_lossy()), "{w}");
+            assert!(w.is_empty() || super::warned_of(&w) == Some("x/lib"), "{w}");
             (n.copy, w)
         };
         let (copy, w) = says("main");

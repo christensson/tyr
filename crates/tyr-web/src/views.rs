@@ -24,7 +24,7 @@ mod impact;
 mod log;
 mod overview;
 pub mod results;
-mod review;
+pub(crate) mod review;
 
 pub use diff::*;
 pub use document::*;
@@ -1289,6 +1289,19 @@ mod tests {
         // The title is not read twice where a comment starts with it.
         assert_eq!(after_title("Off in time\n", "Off in time"), "");
         assert_eq!(after_title("Off in time", "Off in time"), "");
+        assert_eq!(
+            after_title("Off in\n  time\n\nAt 1 l.", "Off in time"),
+            "\nAt 1 l."
+        );
+        assert_eq!(
+            after_title("Off in\ntime, or", "Off in time"),
+            "Off in\ntime, or"
+        );
+        assert_eq!(
+            after_title("Off\n\nin time", "Off in time"),
+            "Off\n\nin time"
+        );
+        assert_eq!(after_title("  code", ""), "  code");
         assert_eq!(
             after_title("Off in time\nAt 1 l.", "Off in time"),
             "At 1 l."

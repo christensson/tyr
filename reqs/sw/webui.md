@@ -1068,12 +1068,12 @@ Below what a project holds, its first page shall list the projects that use it: 
 
 ### Images in the web UI
 
-An image of the project (PNG, JPEG, GIF, WebP, SVG) in an item's text or Markdown field or in a document's prose shall stand where it is written, in Browse, Document and Search's reading view: found from the file whose text names it, also for an item of another project listed in a document, in its proportions, never wider than the column, never enlarged and at most two thirds of the window high, on a light ground in both themes. Its description shall be its name for a screen reader and its tip, and a click shall open it in full size in a new tab.
+An image of the project (PNG, JPEG, GIF, WebP, SVG) in an item's text or Markdown field or in a document's prose shall stand where it is written, in Browse, Document, Search's reading view and the text in the item pane: found from the file whose text names it, also for an item of another project, in its proportions, never wider than the column, never enlarged and at most two thirds of the window high, on a light ground in both themes. Its description shall be its name for a screen reader and its tip, and a click shall open it in full size in a new tab.
 
 - Its place shall have its size before it is loaded, so that a heading that was gone to stays where it is.
 - One that is missing or can't be shown shall say so in its place, `image not found: ADDRESS` or `image not shown: ` and why, with its description; also one that fails while it loads.
 - An image of another website shall never be loaded: a label naming it (`image: ALT`) shall lead there in a new tab.
-- The label shall stay in headings, tables and Markdown lists, in rows of one line, in the item pane, in Review, in diffs and in the text editor, which none of this changes.
+- The label shall stay in headings, tables and Markdown lists, in rows of one line, in the item pane's fields, in Review, in diffs and in the text editor, which none of this changes.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-72</tyr-field>
@@ -1179,5 +1179,26 @@ The sections of the web UI's item pane shall fold to their heading by a button i
 ```xml tyr
 <tyr-field name="key">SW-WEB-78</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f9f208f2-e981-4e24-8511-edf075482997" type="sw-req" status="implemented">
+```
+
+### The item's text in the item pane
+
+The web UI's item pane shall show the focused item's text below its title, as it is read elsewhere, with its links, formulas and images, and without its title a second time; an item with nothing but a title shall say so. It shall be the text as saved, also while an editor is open on it, and shall ask the server for nothing but the images it draws beyond what the pane reads anyway.
+
+- The section shall stand open at first where the text is not on the page otherwise (Check, Impact, Log, Model, an item written in another file than the document shown, an item of another project), and folded at first where it stands beside the pane (Browse, the document shown, the items read in Search, a link in Review). The choice shall be kept for each of the two cases apart.
+- A text higher than 8 lines shall be cut there, with **Show all**, so that the sections below stay near; the next item shall start cut again. The keyboard on a link below the cut, or a jump to a footnote there, shall show the text whole.
+- What is too wide shall scroll by itself, and the pane shall have one vertical scroll bar.
+- The pane shall never show the text of another item, project or version of it under a title: until the item chosen is read it shall show what it showed before whole, or that it is loading.
+- For an item of another project, its images shall be found in that project, and a reference in it shall not be called missing, since that project's items are not all read. When the check says that the copy read is not, or may not be, the version the model names, the pane shall say so below the title.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-79</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 </tyr-item>
 ```

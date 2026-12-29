@@ -706,13 +706,28 @@ pub(super) fn review() -> AnyView {
     .into_any()
 }
 
-/// `text` without a first line that is the title alone, as a comment's is.
+/// Whether `list` has a link written in the item `id`, whose text its card shows.
+pub fn has_item(list: &Value, id: &str) -> bool {
+    let mut links = list["links"].as_array().into_iter().flatten();
+    links.any(|l| l["item"]["id"] == id)
+}
+
+/// `text` without its first lines where they are the title alone, as a comment's are.
 pub fn after_title(text: &str, title: &str) -> String {
-    match text.trim_start().split_once('\n') {
-        Some((first, rest)) if first.trim() == title.trim() => rest.to_string(),
-        None if text.trim() == title.trim() => String::new(),
-        _ => text.to_string(),
+    let mut words = title.split_whitespace().peekable();
+    if words.peek().is_none() {
+        return text.to_string();
     }
+    let mut rest = text.trim_start();
+    while words.peek().is_some() {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        let mut said = line.split_whitespace().peekable();
+        if said.peek().is_none() || !said.all(|w| words.next() == Some(w)) {
+            return text.to_string();
+        }
+        rest = after;
+    }
+    rest.to_string()
 }
 
 /// Once the write answers that the links called `marked` ([`link_id`]) are reviewed, or removed,

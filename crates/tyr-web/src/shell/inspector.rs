@@ -3,7 +3,7 @@
 use super::folds::Head;
 use super::*;
 use crate::drafts::Of;
-use crate::pictures::Images;
+use crate::pictures::{Images, Source};
 use crate::state::Diag;
 use tyr_core::api::check::shown;
 
@@ -33,12 +33,15 @@ pub(super) fn Inspector() -> impl IntoView {
             format!("{} {item}", r.project)
         })
     };
+    // The project the item shown was read in: once another is chosen it is not shown there,
+    // whose items would be named by its text and written by its forms.
+    let read_in = StoredValue::new(String::new());
     let shown = crate::effects::resource_for(about, move || {
         let item = s.route.with(|r| r.item.clone());
         let p = s.route.with(|r| r.project.clone());
         let _ = signature.get();
         async move {
-            match item {
+            let answer = match item {
                 Some(i) => {
                     let mut r = api::read(&p, "show", json!({"item": i})).await;
                     if is_gone(&r)
@@ -57,7 +60,9 @@ pub(super) fn Inspector() -> impl IntoView {
                     Some(r)
                 }
                 None => None,
-            }
+            };
+            read_in.set_value(p);
+            answer
         }
     });
     // Shared with Browse (its links to other projects); an answer that failed is kept as
@@ -99,6 +104,9 @@ pub(super) fn Inspector() -> impl IntoView {
     let gone = crate::effects::memo(move || shown.get().flatten().is_some_and(|r| is_gone(&r)));
     let what = Memo::new(move |prev: Option<&Shows>| match shown.get() {
         None => Shows::Nothing(true),
+        Some(_) if s.route.with(|r| read_in.with_value(|p| *p != r.project)) => {
+            Shows::Nothing(true)
+        }
         Some(None) => Shows::Nothing(false),
         Some(Some(Err(e))) => match prev {
             // The item the address names, by whichever key.
@@ -391,6 +399,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
     view! {
         <div class="insp">
             {part(move || insp_head(v.get()))}
+            {item_text(v)}
             {problems(v)}
             {untrack(results_of)}
             {crate::edit::fields_editor(v.into(), gone, true)}
@@ -533,6 +542,7 @@ fn insp_head(v: Value) -> AnyView {
                     }>{at}</a> }.into_any()
                     }
                 }
+                {other_version(of)}
                 {doc_about(&v)}
             </div>
             <div class="actions">
@@ -557,6 +567,97 @@ fn insp_head(v: Value) -> AnyView {
             </div>
     }
     .into_any()
+}
+
+/// Whether the text of an item written in `file` stands beside the pane, in the perspective of
+/// `r`: another project's (not `own`) never does. `listed`: that perspective's list, Search's
+/// chosen items or the links to review, has the item.
+pub(super) fn beside(
+    r: &crate::state::Route,
+    own: bool,
+    file: &str,
+    listed: impl Fn() -> bool,
+) -> bool {
+    own && match r.persp {
+        Persp::Browse => true,
+        Persp::Document => r.file.as_deref().is_none_or(|f| f == file),
+        Persp::Search | Persp::Review => listed(),
+        _ => false,
+    }
+}
+
+/// The text of the item `v` below its title, as it is saved: open where nothing beside the pane
+/// shows it, else folded, each case with a choice of its own.
+fn item_text(v: Memo<Value>) -> AnyView {
+    let s = store();
+    let (doc, own, id) = v.with_untracked(|v| {
+        let id = v["id"].as_str().unwrap_or_default().to_string();
+        (
+            v["type"] == tyr_core::model::DOC_TYPE,
+            v["project"].is_null(),
+            id,
+        )
+    });
+    if doc {
+        return ().into_any();
+    }
+    let id2 = id.clone();
+    let name = crate::effects::memo(move || {
+        let r = s.route.get();
+        let listed = || match r.persp {
+            Persp::Search => crate::search::reads(&id2),
+            _ => s.review.with(|l| match l {
+                Some(Ok(l)) => views::review::has_item(l, &id2),
+                _ => false,
+            }),
+        };
+        let beside = v.with(|v| beside(&r, own, v["file"].as_str().unwrap_or_default(), listed));
+        if beside { "text-beside" } else { "text" }
+    });
+    let opened = s.project();
+    let html = crate::effects::memo(move || {
+        v.with(|v| {
+            let of = |k: &str| v[k].as_str().unwrap_or_default();
+            let text = views::review::after_title(of("data"), crate::edit::title_written(v));
+            let from = Source::new(v["project"].as_str().unwrap_or(&opened), of("file"));
+            let what = if own {
+                Read::Item(&id)
+            } else {
+                Read::Elsewhere
+            };
+            markdown_read(&text, true, what, Some(&from))
+        })
+    });
+    let all = RwSignal::new(false);
+    part(move || {
+        let name = name.get();
+        // Not drawn while it is folded.
+        let text = part(move || {
+            (!folds::folded(name)).then(|| match html.with(|h| h.trim().is_empty()) {
+                true => view! { <p class="muted">"Nothing but the title."</p> }.into_any(),
+                false => folds::cut("md long-value", html, all),
+            })
+        });
+        untrack(|| folds::section(Head::new(name, "Text"), text))
+    })
+}
+
+/// That another project's item was read from a copy that is not, or may not be, the version the
+/// project shown names; the whole warning is among Check's problems.
+fn other_version(project: Option<String>) -> Option<AnyView> {
+    let project = project?;
+    let warned = crate::effects::memo(move || {
+        store().diags.with(|d| {
+            (d.iter().filter(|d| d.code == "external-version-differs"))
+                .find(|d| tyr_core::api::version::named::warned_of(&d.message) == Some(&project))
+                .map(|d| d.message.clone())
+        })
+    });
+    Some(part(move || {
+        warned.get().map(|why| view! {
+        <p class="insp-copy" title=why>{icon(Icon::Warning)}"As in the copy here, which may not be the version the model names (see Check)"</p>
+    })
+    }))
 }
 
 /// What `of`, a list of the check, says of the item `v`.

@@ -105,6 +105,8 @@ impl Images {
     /// Those in an item as `show` gives it.
     pub fn of_show(project: &str, v: &Value) -> Images {
         let mut asked = Images::default();
+        // Another project's, where that has them.
+        let project = v["project"].as_str().unwrap_or(project);
         let from = v["file"].as_str().map(|f| Source::new(project, f));
         asked.add(from.clone(), &v["data"]);
         asked.add(from, &v["fields"]);
@@ -317,6 +319,12 @@ mod tests {
         let item = json!({"file": "a.md", "data": "![a](a.png)", "fields": {"n": "![b](b.png)"}});
         let asked = Images::of_show("p", &item).0;
         assert_eq!(asked[&Source::new("p", "a.md")], ["a.png", "b.png"]);
+        let item = json!({"file": "a.md", "project": "q", "data": "![a](a.png)"});
+        let asked = Images::of_show("p", &item).0;
+        assert_eq!(
+            asked.keys().collect::<Vec<_>>(),
+            [&Source::new("q", "a.md")]
+        );
     }
 
     /// <tyr-item id="b6ed810b-5314-4c7c-8d3c-95c4cdba1c96" type="unittest">
@@ -367,8 +375,9 @@ mod tests {
     }
 
     /// <tyr-item id="69915d33-837f-4641-827f-c5b1e1401c59" type="unittest">
-    /// Review, the item pane, a diff and an agent's message show an image's label: they read
-    /// texts without the file that would find it; Browse, Document and Search give it.
+    /// Review, the item pane's fields, a diff and an agent's message show an image's label: they
+    /// read texts without the file that would find it; Browse, Document, Search and the item
+    /// pane's text give it.
     /// <tyr-link type="verifies" target="80987331-ab46-4602-96ed-989f46d6b67d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -403,13 +412,16 @@ mod tests {
             (include_str!("itemize.rs"), "markdown_part"),
             (include_str!("views/document.rs"), "markdown_read"),
             (include_str!("search.rs"), "markdown_read"),
+            (include_str!("shell/inspector.rs"), "markdown_read"),
         ] {
             let all = calls(src, name);
             assert!(
                 !all.is_empty()
                     && all
                         .iter()
-                        .all(|c| c.contains("from.as_ref()") || c.contains("from(&")),
+                        .all(|c| ["from.as_ref()", "from(&", "Some(&from)"]
+                            .iter()
+                            .any(|f| c.contains(f))),
                 "{all:?}"
             );
         }

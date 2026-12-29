@@ -1998,13 +1998,15 @@ fn fill_values() {
 
 /// The chosen items to read, in the order of the matches.
 fn to_read() -> Memo<Vec<String>> {
+    crate::effects::memo(read_now)
+}
+
+fn read_now() -> Vec<String> {
     let st = state();
-    crate::effects::memo(move || {
-        let sel = st.selected.get();
-        store()
-            .index
-            .with(|i| st.results.with(|r| reading_order(&r.ids, &sel, &i.by_id)))
-    })
+    let sel = st.selected.get();
+    store()
+        .index
+        .with(|i| st.results.with(|r| reading_order(&r.ids, &sel, &i.by_id)))
 }
 
 /// Read the placed values of the items read that lack them.
@@ -2131,16 +2133,9 @@ fn shown_ids(read: &[String], all: bool) -> Vec<String> {
         .collect()
 }
 
-/// Whether Search reads item `id` below the matches (an editor can open there).
+/// Whether Search reads item `id` below the matches (an editor can open there); followed.
 pub fn reads(id: &str) -> bool {
-    let st = state();
-    let read = store().index.with_untracked(|i| {
-        st.results.with_untracked(|r| {
-            st.selected
-                .with_untracked(|sel| reading_order(&r.ids, sel, &i.by_id))
-        })
-    });
-    shown_ids(&read, st.show_all.get_untracked())
+    shown_ids(&read_now(), state().show_all.get())
         .iter()
         .any(|r| r == id)
 }

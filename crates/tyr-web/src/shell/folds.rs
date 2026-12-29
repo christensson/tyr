@@ -5,7 +5,7 @@ use super::*;
 /// Where the browser keeps the sections that are not as they are at first, by their names.
 const KEY: &str = "tyr-item-folds";
 /// Those folded at first.
-const FOLDED: &[&str] = &[];
+const FOLDED: &[&str] = &["text-beside"];
 
 thread_local! {
     static TURNED: ArcRwSignal<String> = ArcRwSignal::new(crate::state::saved(KEY).unwrap_or_default());
@@ -91,6 +91,99 @@ pub fn section(h: Head, body: AnyView) -> AnyView {
         </section>
     }
     .into_any()
+}
+
+/// How high a cut text is, 8 lines of an item's, and how much more a whole one may be: a button
+/// takes as much room as what it would show.
+const HIGH: i32 = 168;
+const SPARE: i32 = 24;
+
+/// Whether a text `high` pixels high is cut.
+fn is_cut(high: i32) -> bool {
+    high > HIGH + SPARE
+}
+
+/// The text `html` in the item pane, cut to its first lines with **Show all** where it is higher:
+/// measured, also when the pane opens or gets another width. `all`: shown whole.
+pub fn cut(class: &'static str, html: Memo<String>, all: RwSignal<bool>) -> AnyView {
+    let at = NodeRef::<leptos::html::Div>::new();
+    let more = RwSignal::new(false);
+    let cut = move || more.get() && !all.get();
+    crate::effects::effect(move || {
+        if let Some(e) = at.get() {
+            measured(e.into(), more);
+        }
+    });
+    // The keyboard on a link below the cut: it is to be seen.
+    let shows = move |ev: web_sys::FocusEvent| {
+        let e = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        let cut_at =
+            around_target(e.as_ref(), ".cut").map(|c| c.get_bounding_client_rect().bottom());
+        if let (Some(e), Some(cut_at)) = (e, cut_at)
+            && untrack(cut)
+            && e.get_bounding_client_rect().bottom() > cut_at
+        {
+            all.set(true);
+            see(e);
+        }
+    };
+    view! {
+        <div class="cut" class:clamped=cut on:focusin=shows>
+            <div class=class node_ref=at on:click=follow_refs inner_html=move || html.get()></div>
+        </div>
+        {part(move || more.get().then(|| view! {
+            <button class="sm ghost show-all" aria-expanded=move || all.get().to_string()
+                on:click=move |ev| {
+                    all.update(|a| *a = !*a);
+                    // Cut again, its first lines may be above what the pane shows.
+                    let text = around(&ev, ".show-all").and_then(|b| b.previous_element_sibling());
+                    if let Some(text) = text.filter(|_| !all.get_untracked()) {
+                        see(text);
+                    }
+                }>
+                {part(move || if all.get() { "Show less" } else { "Show all" })}
+            </button>
+        }))}
+    }
+    .into_any()
+}
+
+fn around_target(e: Option<&web_sys::Element>, sel: &str) -> Option<web_sys::Element> {
+    e?.closest(sel).ok()?
+}
+
+/// `e` scrolled into view, once what was just changed is drawn.
+fn see(e: web_sys::Element) {
+    request_animation_frame(move || {
+        let o = web_sys::ScrollIntoViewOptions::new();
+        o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        e.scroll_into_view_with_scroll_into_view_options(&o);
+    });
+}
+
+/// Keeps in `more` whether `e` is high enough to be cut: called before it is first painted, and
+/// with every other size it gets, by its text, an image, the pane's width or the section folded.
+fn measured(e: web_sys::HtmlElement, more: RwSignal<bool>) {
+    let seen = e.clone();
+    let f =
+        wasm_bindgen::closure::Closure::<dyn FnMut(js_sys::Array, web_sys::ResizeObserver)>::new(
+            move |_, by: web_sys::ResizeObserver| {
+                // Taken off the page it has no size: let go of.
+                if !seen.is_connected() {
+                    return by.disconnect();
+                }
+                let now = is_cut(seen.offset_height());
+                if more.try_get_untracked().is_some_and(|was| was != now) {
+                    more.set(now);
+                }
+            },
+        )
+        .into_js_value();
+    if let Ok(o) = web_sys::ResizeObserver::new(f.unchecked_ref()) {
+        o.observe(&e);
+    }
 }
 
 #[cfg(test)]
@@ -211,5 +304,86 @@ mod tests {
             assert!(pane.contains(held), "{held}");
         }
         assert!(edit.contains("held: Some(held)"));
+    }
+
+    /// <tyr-item id="7e8582b7-d045-4eb7-8325-5390bcafc55a" type="unittest">
+    /// The item's text starts open in Check, Impact, Log and Model, for an item written in another
+    /// file than the document shown and for one of another project, and folded beside the text:
+    /// in Browse, the document shown, Search's items read and Review's links. A choice for one of
+    /// the two leaves the other.
+    /// <tyr-link type="verifies" target="f9f208f2-e981-4e24-8511-edf075482997"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_text_starts_open_where_it_is_not_beside() {
+        use crate::state::Route;
+        let at = |persp, file: Option<&str>| Route {
+            persp,
+            file: file.map(String::from),
+            ..Default::default()
+        };
+        let beside = |r: &Route, own, listed| inspector::beside(r, own, "a.md", || listed);
+        for persp in [Persp::Check, Persp::Impact, Persp::Log, Persp::Model] {
+            assert!(!beside(&at(persp, None), true, true), "{persp:?}");
+        }
+        assert!(beside(&at(Persp::Browse, None), true, false));
+        assert!(beside(&at(Persp::Document, Some("a.md")), true, false));
+        assert!(!beside(&at(Persp::Document, Some("b.md")), true, false));
+        for persp in [Persp::Search, Persp::Review] {
+            assert!(beside(&at(persp, None), true, true), "{persp:?}");
+            assert!(!beside(&at(persp, None), true, false), "{persp:?}");
+        }
+        for persp in [Persp::Browse, Persp::Document, Persp::Review] {
+            assert!(!beside(&at(persp, None), false, true), "{persp:?}");
+        }
+        assert!(is_folded("", "text-beside") && !is_folded("", "text"));
+        let opened = turn("", "text-beside");
+        assert!(!is_folded(&opened, "text-beside") && !is_folded(&opened, "text"));
+        let list = json!({"links": [{"item": {"id": "x"}, "target": {"id": "y"}}]});
+        assert!(views::review::has_item(&list, "x") && !views::review::has_item(&list, "y"));
+    }
+
+    /// <tyr-item id="f9e1dc70-2c4f-4933-be7e-4de72af100a5" type="unittest">
+    /// A text is cut only where that saves more than its button takes, at the height the style
+    /// gives it; cut, it is clipped, with no scroll bar of its own, and the keyboard below the cut
+    /// shows it whole.
+    /// <tyr-link type="verifies" target="f9f208f2-e981-4e24-8511-edf075482997"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_long_text_is_cut_once() {
+        assert!(!is_cut(0) && !is_cut(HIGH) && !is_cut(HIGH + SPARE) && is_cut(HIGH + SPARE + 1));
+        let css = include_str!("../../static/tyr.css");
+        let rule =
+            format!(".cut.clamped {{ max-height: {HIGH}px; overflow: hidden; overflow: clip;");
+        assert!(css.contains(&rule));
+        let code = include_str!("folds.rs");
+        let view = &code[code.find("pub fn cut(").unwrap()..code.find("mod tests").unwrap()];
+        assert!(view.contains("on:focusin=shows") && view.contains("class:clamped=cut"));
+    }
+
+    /// <tyr-item id="08379f22-6d18-41f3-889b-fdf4547efd93" type="unittest">
+    /// The pane shows the text of the item it is headed by: of the one answer that gave the title,
+    /// with the images found from its own file in its own project, and of an item read in the
+    /// project that is open. In another project's text a reference is not called missing, nor taken
+    /// for an item here of the same key. A copy that may be another version says so.
+    /// <tyr-link type="verifies" target="f9f208f2-e981-4e24-8511-edf075482997"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_text_is_the_items_own() {
+        use crate::md::Resolve;
+        assert!(Elsewhere.item("SW-1").is_none() && !Elsewhere.read());
+        let pane = include_str!("inspector.rs");
+        let text =
+            &pane[pane.find("fn item_text(").unwrap()..pane.find("fn other_version(").unwrap()];
+        for has in [
+            "Source::new(v[\"project\"].as_str().unwrap_or(&opened), of(\"file\"))",
+            "after_title(of(\"data\"), crate::edit::title_written(v))",
+            "Read::Elsewhere",
+            "Nothing but the title.",
+        ] {
+            assert!(text.contains(has), "{has}");
+        }
+        assert!(!text.contains("api::") && !text.contains("s.draft"));
+        assert!(pane.contains("read_in.with_value(|p| *p != r.project)"));
+        assert!(pane.contains("d.code == \"external-version-differs\""));
     }
 }

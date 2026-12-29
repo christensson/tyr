@@ -922,6 +922,17 @@ line in it would be another tomorrow.
   `aria-disabled`; a new form in the pane goes into the memo of its section. What is folded is
   `display: none`, not taken away; `keyboard::head` gives the section's button the keyboard that would go
   to one folded away. The heading is drawn once, so that a change of the item leaves the keyboard on it.
+- **The item's text is in the item pane** (`item_text`, SW-WEB-79), the first section, so that Check,
+  Impact and Log need no other view for it. Where the text stands beside the pane anyway
+  (`inspector::beside`) it starts folded; that is a section of its own to the browser
+  (`text-beside`), so opening it in Browse changes nothing in Check. It is what `show` gave for the
+  item, asked for once, and never the one before it. In the body's serif, headings 1.1 em; a table,
+  code or formula too wide scrolls alone, the pane has the one vertical bar. Higher than 8 lines
+  (`folds::HIGH`, 168 px, measured: an image or a table has no lines to count) it is cut with a fade
+  (`.cut.clamped`) and Show all / Show less, afresh for the next item; the keyboard or a footnote
+  below the cut opens it. An item of another project names no items as missing
+  (`Read::Elsewhere`), and in the header `.insp-copy` says, in `--warn`, that the copy read may not be
+  the version the model names.
 - **The text is edited where the item is.** The item pane's actions row is Key, Id and
   **Edit text** (ghost, Lucide `pencil`, `aria-keyshortcuts="e"`; an item of this
   project, not a document, in a writable project), in every perspective. It and `e` call `edit::open_text_editor` on the
@@ -944,7 +955,7 @@ line in it would be another tomorrow.
   never adds one: saving unchanged text writes the same bytes. The Model perspective
   lists the rules.
 - **Images of the project stand in the text** (`![alt](x)`; `md::image`, `pictures.rs`) in Browse,
-  Document and Search's reading view: `.picture img`, at most as wide as the column and the image
+  Document, Search's reading view and the item pane's text: `.picture img`, at most as wide as the column and the image
   (`--width`) and 66 % of the window high, on `--picture`, white in both themes, since many are black
   lines on nothing. Its box has the image's proportions (`--ratio`) before it is loaded: the sizes are
   asked for (`ops/images`) with the text, before that is drawn, so nothing moves below it. The tip is
@@ -983,8 +994,8 @@ line in it would be another tomorrow.
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.
   A field of several lines (`text`, `markdown`, ADR 0027) is the exception: below its name
-  across the item pane (`dt.long`, `dd.long` span both columns), cut to `LONG_LINES` (8)
-  with a fade (`mask-image`) and Show all / Show less; below the item's text in Browse and
+  across the item pane (`dt.long`, `dd.long` span both columns), cut as the item's text
+  there is, with Show all / Show less; below the item's text in Browse and
   where the layout places it in Document and Search, as a block under its name in small
   capitals (`field_blocks`), Markdown in the text's serif. Its Edit opens the text editor
   for the field (`text_editor` with `field`), in place in Document and Search, else in

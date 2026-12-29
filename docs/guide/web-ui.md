@@ -64,6 +64,12 @@ its heading. Folded, the links say how many are to be reviewed or missing, and
 Results the item's outcome. **Edit** and **Add link** stand in the headings and work folded too; while a
 form is open its section is.
 
+**Text**, the first section, is the item's text as it is saved, so that a problem in Check, or a change
+in Impact or Log, is read without leaving the view. It starts open where the text is nowhere else on the
+page, as there and for an item of another project, and folded where it stands beside the pane, as in
+Browse; each of the two keeps your choice. A long text shows its first lines and **Show all**. When the
+copy of another project may not be the version your model names, a line below the title says so.
+
 Every view has its own address, so the browser's back and forward, bookmarks and shared
 links work, and a link to an item shows where it goes. A link to an item of an external
 project opens it in that project (served beside this one), from Browse and from the item
@@ -219,10 +225,10 @@ its `#anchor` names (the browser's Back comes back), and front matter shows as w
 
 An image of the project (`![Block diagram](img/diagram.svg)`: PNG, JPEG, GIF, WebP or SVG, up to
 20 MB, its address relative to the file it is written in) shows where it stands, in Browse,
-Document and the items read in Search. A click opens it in full size in a new tab, an SVG with the
+Document, the items read in Search and the item pane's **Text**. A click opens it in full size in a new tab, an SVG with the
 pictures and fonts its file holds: no script in it runs, and nothing else is loaded. One that is
 missing or can't be shown says so in its place, such as `image not found: img/diagram.svg`. In
-headings, tables and lists, in the item pane, in Review, in diffs and in the text editor it is a
+headings, tables and lists, in the item pane's fields, in Review, in diffs and in the text editor it is a
 label with its description. An image of another website is always such a label, with a link to it:
 tyr never loads one, so no other site learns who reads what. **A changed picture is not noticed:**
 Review compares an item's text, which names the same file as before, so no link becomes suspect.

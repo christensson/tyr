@@ -256,7 +256,7 @@ impl Reads {
         match what {
             Read::Item(id) => Reads::Item(id.into()),
             Read::Field(id, name) => Reads::Field(id.into(), name.into()),
-            Read::Prose | Read::Other => Reads::Other,
+            Read::Prose | Read::Other | Read::Elsewhere => Reads::Other,
         }
     }
 
