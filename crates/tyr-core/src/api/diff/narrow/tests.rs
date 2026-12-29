@@ -587,16 +587,25 @@ fn what_is_not_known_is_said() {
     let e = diff(&ws, &args("bad", "bad", BASIC)).unwrap_err();
     assert!(e.message.contains("does not load"), "{}", e.message);
 
-    // The other project is not there.
-    std::fs::rename(r.d.path().join("pump"), r.d.path().join("away")).unwrap();
-    let d = diff(&r.open("shop"), &args("n1", "n2", "type == \"req\""));
+    // The other project is not there: the shop in a place without the pump beside it. The
+    // pump isn't renamed, since Windows may hold a folder a while after git ran in it.
+    let alone = r.d.path().join("alone/shop");
+    r.git(
+        "shop",
+        &["worktree", "add", "-q", alone.to_str().unwrap(), "n2"],
+    );
+    let d = diff(&r.open("alone/shop"), &args("n1", "n2", "type == \"req\""));
     let e = d.unwrap_err();
     assert!(
         e.message.contains("unknown item type 'req'"),
         "{}",
         e.message
     );
-    let d = diff(&r.open("shop"), &args("n1", "n2", "type == \"scope\"")).unwrap();
+    let d = diff(
+        &r.open("alone/shop"),
+        &args("n1", "n2", "type == \"scope\""),
+    )
+    .unwrap();
     assert!(of(&d).incomplete[0].contains("t/pump is not compared: it is not available"));
 }
 
