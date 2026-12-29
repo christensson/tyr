@@ -1,13 +1,15 @@
-//! What Check shows in the UIs: what `tyr check` finds, apart from it what only `tyr check
-//! --strict` finds, and what a write cut off left; with the words for the two, the same in
-//! each UI.
+//! What Check shows in the UIs: what `tyr check` finds, apart from it the gaps the project knows
+//! and what only `tyr check --strict` finds, and what a write cut off left; with the words for
+//! them, the same in each UI.
 //!
 //! What only the strict check finds is no problem of the project: it is counted nowhere among
 //! the errors, gaps and warnings, marks no item and makes nothing red. It is shown so that a
 //! gate with `--strict` that fails is no surprise.
 //!
 //! The gaps the project knows (ADR 0065) are no problems either, and no `tyr check` fails on
-//! them; the words are in [`crate::api::known_gaps`].
+//! them. They are still gaps: said wherever a UI says that there is no problem, and never with
+//! what reads as done. A UI neither adds one nor takes one away: [`KNOWN_ABOUT`] names the
+//! commands. The other words are in [`crate::api::known_gaps`].
 
 use serde::Serialize;
 
@@ -22,6 +24,14 @@ pub const HEADING: &str = "Only with --strict";
 /// What the group is.
 pub const ABOUT: &str = "`tyr check` doesn't report these. `tyr check --strict` does, as errors, \
                          and also fails on warnings.";
+
+/// The heading of the gaps the project knows, the group before it.
+pub const KNOWN_HEADING: &str = "Known gaps";
+
+/// What that group is, and who changes it.
+pub const KNOWN_ABOUT: &str = "Still missing, accepted with a reason: `tyr check` counts \
+                               them and doesn't fail. `tyr known-gaps --add` accepts, `tyr check \
+                               --fix` takes out closed ones.";
 
 /// What the web UI's Check shows, read at once (`POST …/ops/shown`).
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +83,15 @@ pub fn no_problems_but(n: usize) -> String {
         1 => "1 finding fails only `tyr check --strict`".into(),
         n => format!("{n} findings fail only `tyr check --strict`"),
     }
+}
+
+/// What a project without a problem has all the same, `known` gaps and `strict` findings of the
+/// strict check: said wherever a UI says that there is no problem.
+pub fn beside_no_problems(known: usize, strict: usize) -> Option<String> {
+    let known = (known > 0).then(|| known_gaps::counted(known));
+    let strict = (strict > 0).then(|| no_problems_but(strict));
+    let said: Vec<String> = known.into_iter().chain(strict).collect();
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 #[cfg(test)]
@@ -179,6 +198,82 @@ mod tests {
         }
         assert_eq!(seen, ONLY_STRICT.iter().copied().collect());
         assert!(placeholders > 0);
+    }
+
+    /// <tyr-item id="f38e075a-ba0d-452e-8161-9684602ee799" type="unittest">
+    /// The known gaps a UI lists, by entry with their items, are those `tyr check` counts, over
+    /// the whole project and over one file: in every validation case, of which some have links,
+    /// fields and items of another project on the list. What `coverage` counts of its rules adds
+    /// up to those of links, none is among the problems, and `info` counts as many. Without a
+    /// list the result has no field about it; a list with a mistake has none to show.
+    /// <tyr-link type="verifies" target="66be8fdf-f955-4477-848f-720fe6c37d1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn known_gaps_are_those_check_counts() {
+        use crate::api::{coverage, info};
+        let (mut links, mut fields, mut elsewhere, mut refused) = (0, 0, 0, 0);
+        for case in case_names() {
+            // Some cases hold a model that cannot be read.
+            let Ok(mut ws) = Workspace::open(&cases_dir().join(&case), Access::ReadOnly) else {
+                continue;
+            };
+            let file = ws.project().items.first().map(|it| it.file.clone());
+            for paths in [None, file].into_iter().map(Vec::from_iter) {
+                let args = crate::api::check::CheckArgs {
+                    paths: paths.clone(),
+                    ..Default::default()
+                };
+                let counted = crate::api::check::run(&mut ws, &args).unwrap().known_gaps;
+                let scope = Scope::resolve(&ws, &paths).unwrap();
+                let listed = known_gaps::by_entry(&ws, &scope);
+                let lines = |g: &KnownGaps| (g.missing.clone(), g.reason.clone(), g.items.len());
+                assert_eq!(
+                    listed.iter().map(lines).collect::<Vec<_>>(),
+                    (counted.into_iter().map(|g| (g.missing, g.reason, g.count)))
+                        .collect::<Vec<_>>(),
+                    "{case}"
+                );
+                let n = |field: bool| {
+                    let of = |g: &&KnownGaps| g.missing.starts_with("field ") == field;
+                    listed.iter().filter(of).map(|g| g.items.len()).sum()
+                };
+                let args = coverage::CoverageArgs {
+                    paths: paths.clone(),
+                    ..Default::default()
+                };
+                let rules = coverage::run(&ws, &args).unwrap().rules;
+                let of_rules: usize = rules.iter().map(|r| r.known()).sum();
+                assert_eq!(of_rules, n(false), "{case}");
+                assert!(rules.iter().all(|r| r.known() == 0 || r.covered < r.total));
+                let args = info::InfoArgs {
+                    paths: paths.clone(),
+                    ..Default::default()
+                };
+                let check = info::run(&ws, &args).unwrap().check;
+                assert_eq!(
+                    (check.known_gaps, check.known_fields),
+                    (n(false) + n(true), n(true))
+                );
+                links += n(false);
+                fields += n(true);
+                elsewhere += (listed.iter().flat_map(|g| &g.items))
+                    .filter(|i| i.project.is_some())
+                    .count();
+            }
+            let v = serde_json::to_value(shown(&ws, None).unwrap()).unwrap();
+            let list = &ws.project().model.known_gaps;
+            if list.entries.is_empty() {
+                assert!(v.get("known_gaps").is_none(), "{case}");
+                refused += usize::from(!list.problems.is_empty());
+            }
+        }
+        assert!(links > 0 && fields > 0 && elsewhere > 0 && refused > 0);
+        assert_eq!(beside_no_problems(0, 0), None);
+        assert_eq!(beside_no_problems(1, 0).unwrap(), "1 known gap");
+        assert_eq!(
+            beside_no_problems(7, 2).unwrap(),
+            "7 known gaps; 2 findings fail only `tyr check --strict`"
+        );
     }
 
     /// <tyr-item id="b4b1f6c5-0b0e-4a5a-8f0e-5d3f1b7c2a90" type="unittest">

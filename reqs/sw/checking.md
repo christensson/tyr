@@ -589,3 +589,21 @@ Not told as closed shall be a gap that may be open elsewhere: an item covered on
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="66be8fdf-f955-4477-848f-720fe6c37d1d" type="sw-req" status="implemented">
+```
+
+### Known gaps in the UIs
+
+The terminal UI and the web UI shall list the known gaps (SW-CHECK-39), exactly those `tyr check` counts, in a group of Check named **Known gaps** with their number, after the problems and before what only the strict check finds (SW-CHECK-34): by entry of the list, with what is missing, the reason and the items, each of which leads to its item. Each rule's coverage shall name its number of known gaps beside the linked ones and its items under their reason, apart from those without the link that nobody accepted, and so shall the Model perspective its number and reasons; the focused item shall say its own, with what is missing and why.
+
+They shall be muted, and neither problems nor anything done: they shall mark no item and count in no number of errors, gaps, warnings or problems, but wherever a UI says that there is no problem it shall say how many known gaps there are, without the green and the ✓ it has otherwise; a rule's bar shall not look full, and the results of a run shall not know them (SW-CHECK-39). The words shall be the core's, the same in both. No UI shall add a known gap or take one away: the group shall name the commands that do. A gap whose entry accepts nothing (any more), as with a mistake in the list, shall be the problem it is. A change of the list on disk shall show as any other change. Without the list nothing shall be said of it, and a project shall look as before.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-41</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

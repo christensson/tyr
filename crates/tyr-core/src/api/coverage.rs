@@ -201,10 +201,16 @@ impl RuleCoverage {
     /// The lines under a rule: which projects cover its items, where missing links may be,
     /// which gaps are known, and what its exceptions excuse.
     pub fn note_lines(&self) -> Vec<String> {
+        let mut out = self.known_lines();
+        out.splice(..0, self.where_lines());
+        out.extend(self.exception_lines());
+        out
+    }
+
+    /// Which projects cover the rule's items, and where missing links may be.
+    pub fn where_lines(&self) -> Vec<String> {
         (self.covered_from_line().into_iter())
             .chain(self.may_be_in_line())
-            .chain(self.known_lines())
-            .chain(self.exception_lines())
             .collect()
     }
 

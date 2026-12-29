@@ -27,7 +27,7 @@ pub struct KnownGapCount {
 impl KnownGapCount {
     /// `2 without 'incoming verifies from test': The tests follow.`
     pub fn line(&self) -> String {
-        format!("{} without '{}': {}", self.count, self.missing, self.reason)
+        format!("{} {}", self.count, without(&self.missing, &self.reason))
     }
 }
 
@@ -49,6 +49,11 @@ pub struct RuleKnownGaps {
     /// The items, which are among the rule's `uncovered` too; left out with `summary`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<ItemSummary>,
+}
+
+/// `without 'incoming verifies from test': The tests follow.`: what an entry accepts and why.
+pub fn without(missing: &str, reason: &str) -> String {
+    format!("without '{missing}': {reason}")
 }
 
 /// `known gaps, 2 items: REASON`: the heading of the items an entry accepts, in every front end.
@@ -93,32 +98,38 @@ pub(super) fn known<'a>(
 /// How many gaps each entry accepts in `scope`, in the order of the list; none for an entry
 /// that accepts none there.
 pub fn counts(ws: &Workspace, scope: &Scope) -> Vec<KnownGapCount> {
-    (by_entry(ws, scope).into_iter())
-        .map(|g| KnownGapCount {
-            missing: g.missing,
-            reason: g.reason,
-            count: g.count,
+    (entries(ws, scope).into_iter())
+        .map(|(e, items)| KnownGapCount {
+            missing: e.missing.words(),
+            reason: e.reason.clone(),
+            count: items.len(),
         })
         .collect()
 }
 
 /// [`counts`], with the items.
 pub fn by_entry(ws: &Workspace, scope: &Scope) -> Vec<KnownGaps> {
-    let mut out: Vec<KnownGaps> = Vec::new();
+    (entries(ws, scope).into_iter())
+        .map(|(e, items)| KnownGaps {
+            missing: e.missing.words(),
+            reason: e.reason.clone(),
+            count: items.len(),
+            items: items.into_iter().map(|r| ws.summary_ref(r)).collect(),
+        })
+        .collect()
+}
+
+/// The entries of the list that accept a gap in `scope`, in its order, each with those items in
+/// the order of the project.
+pub fn entries<'a>(ws: &'a Workspace, scope: &'a Scope) -> Vec<(&'a Entry, Vec<ItemRef>)> {
+    let mut out: Vec<(&Entry, Vec<ItemRef>)> = Vec::new();
     let mut last = None;
     for (k, e) in known(ws, scope) {
         if last != Some(k.entry) {
             last = Some(k.entry);
-            out.push(KnownGaps {
-                missing: e.missing.words(),
-                reason: e.reason.clone(),
-                count: 0,
-                items: Vec::new(),
-            });
+            out.push((e, Vec::new()));
         }
-        let g = out.last_mut().expect("pushed");
-        g.count += 1;
-        g.items.push(ws.summary_ref(k.item));
+        out.last_mut().expect("pushed").1.push(k.item);
     }
     out
 }
