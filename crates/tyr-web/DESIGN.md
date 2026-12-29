@@ -24,7 +24,8 @@ quick to scan. Text is the content; colour only carries state.
 | `--violet` / `--violet-soft` | #6d28d9 / #f1eaff | #c9a2ff / #2a1f40 | the alert Important, nothing else |
 | `--ins` `--del`, `--mark-ins` `--mark-del` | | | diff lines and changed words |
 
-`--shadow` and `--scrim` (behind dialogs) differ per theme too. No colour is written
+`--shadow` and `--scrim` (behind dialogs) differ per theme too, `--shadow-sm` as well;
+`--picture`, the ground of images, is white in both. No colour is written
 outside the theme blocks (the test `styles_use_the_theme_and_shipped_fonts` checks it).
 
 The semantic colours are the TUI's: red errors, amber warnings, the accent for keys. The
@@ -128,7 +129,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - 4 px grid (`--s1`…`--s6`); panes have 16–24 px padding.
 - Radius 4 px (`--r-sm`, chips), 6 px (`--r`, controls), 10 px (`--r-lg`, overlays, the item
   page).
-- Shadows only on overlays (palette, help, activity, requests, toasts) and hovered cards.
+- Shadows only on what lies over the page (palette, help, activity, requests, toasts, drawers,
+  menus, popups, the find bar, Search's panels: `--shadow`), and a small one (`--shadow-sm`)
+  on hovered cards and Browse's item page.
 
 ## Controls
 
@@ -179,7 +182,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   no problem: after the counts, or after "Checked", "2 only with --strict" in `--muted`, without
   an icon, and the first to go where the bar is short of room (the tooltip has it); in Check a last group
   "Only with --strict", heading and messages in `--muted`, no icons, and what it is in one
-  line; in the item pane a last section of that name. What a write cut off left stands above
+  line; in the item pane a section of that name after its problems and
+  known gaps, above its results and fields. What a write cut off left stands above
   Check's views as a `.alert-warning`. Check's third view, Results (a model with events), is as high
   as its place: the lines above the rows (`.results-head`, the core's, in its `Tone`s: `--err`,
   `--warn`, `--muted`, 600), the only part that scrolls (`#results-list`, rows of 32 px, those in sight
@@ -219,7 +223,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   share or a pane moves. Stacked below 760 px, the separator is hidden and the share kept.
   The list and the diff (Review: the cards) scroll each on its own, the perspective not at
   all (`.split` is the perspective's height, its parts `overflow: auto` and placed, so
-  that the diff's hidden labels stay inside); stacked under 760 px the page scrolls.
+  that the diff's hidden labels stay inside); stacked under 760 px the page scrolls, and only
+  Review's list still scrolls on its own, at most 45vh high, so that the cards stay near (in
+  Check the rows of Results do, 60vh high).
   Another row chosen shows its diff from the top (`top_on_another_row`, its part's
   `scrollTop` 0); the same row read again keeps the place.
   Each part is focusable (`tabindex="0"`; the list and the diff regions labelled
@@ -951,12 +957,14 @@ line in it would be another tomorrow.
   `pre.front`, as written (`md::front_matter`). In a document's prose a relative link to a Markdown file of the
   project is an in-app link (`a.doc-link`, `shell::InDoc`): Document opens that file and
   scrolls to the heading its anchor names; any other relative link stays an inert span.
-- **An alert's kind shows three ways** (`> [!NOTE]`, by the core's `markdown::alert`): its label,
-  a 14 px icon before it (`md::alert_icon`: Lucide `info`, `lightbulb`, `message-square-warning`,
-  `triangle-alert`, `octagon-alert`) and the colour of label, bar and pale ground: Note `--accent`, Tip
-  `--ok`, Important `--violet`, Warning `--warn`, Caution `--err`; never by the colour alone. A
-  title follows the label ("Warning: Safety review"). The text stays `--text`. In a diff only the
-  bar has the colour (its kind as the tip): a ground would read as added or removed.
+- **An alert's kind shows three ways** (`> [!NOTE]`, by the core's `markdown::alert`): its
+  label, a 14 px icon before it (`md::alert_icon`: Lucide `info`, `lightbulb`,
+  `message-square-exclamation-point`, `triangle-exclamation-point`,
+  `octagon-exclamation-point`) and the colour of label, bar and pale ground: Note
+  `--accent`, Tip `--ok`, Important `--violet`, Warning `--warn`, Caution `--err`; never by
+  the colour alone. A title follows the label ("Warning: Safety review"). The text stays
+  `--text`. In a diff only the bar has the colour (its kind as the tip): a ground would read
+  as added or removed.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.
@@ -1209,30 +1217,28 @@ line in it would be another tomorrow.
   the matches keeping their share.
 - **Pins go where the tree goes.** A pinned row's click is its tree row's (Browse shows the
   item, Document opens its file and scrolls to it, Review and Impact choose its row by
-  `row_for`); a document opens in Document, another project's item in its project, another project's
-  document in Document there; the item pane's toggle is pressed for another project's
-  pinned item too (matched by id); the
-  rows are links (`href`), so a new tab works. They keep the user's order: dragging the
-  grip (a 2 px accent line where it lands) or `J` `K` on a row moves it at once, then
-  through `pin` with `at`. The rows are one tab stop (the focused item's, else the first):
-  ↑ ↓ (j k), Home and End move between them, Enter goes, Delete or `p` unpins (as in the
-  terminal UI's list); drawn again, they keep the keys on the tab stop. A pin no longer
-  there cannot move. `p` pins or unpins the focused
-  item (in Document without one, the document), the notice saying "Pinned SW-BRK-3 (4
-  pinned)" and the core's note (more than 100, say); `'` opens the palette on the pins
-  alone ("Go to pinned"), and the palette lists them first while nothing is typed. The
-  list is the core's: read after hello and on a switch of projects, replaced by the
-  server's `pins` event (another window, the terminal UI, `tyr pin`); this project's
-  rows take their key and title from the index, and one the index no longer holds is
-  shown gone.
-  Pinning from elsewhere: the item pane's header has a toggle (Lucide `pin`, `pin-off`
-  while pinned, `aria-pressed`, "Pin (p)" / "Unpin (p)"; a document's pins its path);
-  Search has **Pin chosen** beside Clear selection (the chosen items in the order of the
-  matches); an agent's request card has **Pin these** (every place naming an item or a
-  document, `Place::pin_ref`) and a pin on each such place. **Read together in Search**
-  (the Pinned ⋯ menu, the palette) searches `id in [...]` for this project's pins with
-  every one chosen, so that they read one under the other. The notice names up to three
-  pinned, else how many, and those already pinned.
+  `row_for`); a document opens in Document, another project's item in its project, another
+  project's document in Document there; the item pane's toggle is pressed for another
+  project's pinned item too (matched by id); the rows are links (`href`), so a new tab
+  works. They keep the user's order: dragging the grip (a 2 px accent line where it lands)
+  or `J` `K` on a row moves it at once, then through `pin` with `at`. The rows are one tab
+  stop (the focused item's, else the first): ↑ ↓ (j k), Home and End move between them,
+  Enter goes, Delete or `p` unpins (as in the terminal UI's list); drawn again, they keep
+  the keys on the tab stop. A pin no longer there cannot move. `p` pins or unpins the
+  focused item (in Document without one, the document), the notice saying "Pinned SW-BRK-3
+  (4 pinned)" and the core's note (more than 100, say); `'` opens the palette on the pins
+  alone ("Go to pinned"), and the palette lists them first while nothing is typed. The list
+  is the core's: read after hello and on a switch of projects, replaced by the server's
+  `pins` event (another window, the terminal UI, `tyr pin`); this project's rows take their
+  key and title from the index, and one the index no longer holds is shown gone. Pinning
+  from elsewhere: the item pane's header has a toggle (Lucide `pin`, `pin-off` while pinned,
+  `aria-pressed`, named "Pinned", its tooltip "Pin (p)" / "Unpin (p)"; a document's pins its
+  path); Search has **Pin chosen** beside Clear selection (the chosen items in the order of
+  the matches); an agent's request card has **Pin these** (every place naming an item or a
+  document, `Place::pin_ref`) and a pin on each such place. **Read together in Search** (the
+  Pinned ⋯ menu, the palette) searches `id in [...]` for this project's pins with every one
+  chosen, so that they read one under the other. The notice names up to three pinned, else
+  how many, and those already pinned.
 - **Current follows the focus from outside, keeps its root for a choice inside.** A focus
   move from the tree, a link, the palette, Document or a request traces from the new item;
   a row chosen in Current (click, Enter) focuses its item where the tree's row would (this
@@ -1252,8 +1258,9 @@ line in it would be another tomorrow.
   root; nothing scrolls the tree for it, and Current scrolls itself, its item a third down.
   Folded or with the navigator closed, nothing is read.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
-  item gives the focus to the item before it in its file (`Index::beside`), never to an
-  address that names nothing; a new item is focused by the key the answer gives.
+  item gives the focus to the item before it in its file that is not obsolete, else to the one
+  after, else to none (`Index::beside`), never to an address that names nothing; a new item is
+  focused by the key the answer gives.
 - **A change by others is told in numbers past three.** "added SW-3; changed 12 items": keys up to
   three of a kind, then how many, the model first; an added item without a key counts too. The
   row's `title` names all. The notice waits until the items are read, which gives the added ones
@@ -1287,17 +1294,19 @@ line in it would be another tomorrow.
   icon), not an error: the write went through. Errors stay for writes refused. A save whose
   references tyr then fills in (`write_text`) is one notice, told after both writes; a second
   write refused is an error beside it.
-- **Notices stay out of the way.** They stand in `.corner`: the page's top right corner under
-  the top bar and its banner, in one column 400 px wide with the agents' requests and the
-  activity, below those, so that a notice that comes or goes moves no button of theirs. Under
-  760 px they stand at the window's top, as wide as it is. They lie over drawers and dialogs, the
-  requests and the activity below them. `state/notices.rs` holds the rules: the oldest first, a
-  new one below, three at once. The oldest plain one gives way, never the newest; an error or a
-  warning waits instead (`later`) until there is room, its time standing, and a line under the
-  notices counts those ("1 more to read"). The same words again take the place of the first.
-  The one the mouse or the keyboard is on and those above it neither move nor go, and show 2 s
-  more when left. Close (`x`) stands at each one's right end; a click on it leaves the keyboard
-  where it was, a key moves on to the next notice's Close, else to the item shown.
+- **Notices stay out of the way.** They stand in `.corner`: the page's top right corner
+  under the top bar and its banner, in one column 400 px wide with the agents' requests and
+  the activity, below those, so that a notice that comes or goes moves no button of theirs.
+  Under 760 px they stand at the window's top, as wide as it is. They lie over drawers and
+  dialogs, the requests and the activity below them. `state/notices.rs` holds the rules: the
+  oldest first, a new one below, three at once, or, where the one that the mouse or the
+  keyboard is on is the last of them, one more below it. The oldest plain one gives way,
+  never the newest; an error or a warning waits instead (`later`) until there is room, its
+  time standing, and a line under the notices counts those ("1 more to read"). The same
+  words again take the place of the first. The one the mouse or the keyboard is on and those
+  above it neither move nor go, and show 2 s more when left. Close (`x`) stands at each
+  one's right end; a click on it leaves the keyboard where it was, a key moves on to the
+  next notice's Close, else to the item shown.
 - **What was made stands a third down** the document (`views::show_selected`, as `L`): the item
   created, the first of the items made, one moved.
 - **A list or table whose query fails says why** in its frame, below the rows written before
