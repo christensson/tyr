@@ -1126,6 +1126,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A link to an anchor that a document writes itself (`<a id="x"></a>`, `## Title {#x}`), or to a heading in
+  HTML, a list or a quote, goes there in both UIs, and a rename or move that takes such an anchor away
+  names the links to it.
 - The headings after a line that starts with code in three backticks (```` ```a``` is shown ````), and those
   after a comment that holds a fence, are read: they were missing from the outline, from the places a text
   or chapter can go to, and from the links that a rename names. A heading in a comment no longer counts in

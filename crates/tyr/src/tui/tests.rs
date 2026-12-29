@@ -10616,6 +10616,20 @@ fn links_between_documents() {
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.doc.as_ref().unwrap().doc.file, notes);
     assert_eq!(app.perspective, super::app::Perspective::Document);
+    // An anchor that the text writes itself is found too.
+    std::fs::write(
+        d.path().join(".notes/other.md"),
+        other.replace(
+            "## Second part",
+            "<a id=\"second-part\"></a>\n\n## Part two",
+        ),
+    )
+    .unwrap();
+    app.follow_doc_link(".notes/other.md", Some("second-part"));
+    let s = screen(&app, 120, 30);
+    assert!(s.contains("Part two") && !s.contains("Line 3."), "{s}");
+    press(&mut app, KeyCode::Esc);
+    std::fs::write(d.path().join(".notes/other.md"), &other).unwrap();
     // A click on the link follows it.
     let s = screen(&app, 120, 30);
     let (y, line) = (s.lines().enumerate())

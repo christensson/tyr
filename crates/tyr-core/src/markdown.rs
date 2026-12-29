@@ -1,12 +1,19 @@
 //! The few Markdown rules the core needs, shared with the frontends that render Markdown.
 
+mod anchors;
 mod footnotes;
 mod inline;
+mod links;
+pub use anchors::Anchors;
+pub(crate) use anchors::is_place;
+
 pub use footnotes::{Note, Notes, footnote, footnote_reference};
 pub use inline::{
     ADDRESS_CASES, Address, BLOCK_CASES, Link, MATH_CASES, Marks, Math, address_at,
     bracketed_address, fence_words, link_address, math_at, math_block,
 };
+pub(crate) use links::without_own;
+pub use links::{LinkKind, Written, links, written};
 
 /// The alert types GitHub and GitLab know, in their spelling for a label.
 pub const ALERT_TYPES: [&str; 5] = ["Note", "Tip", "Important", "Warning", "Caution"];
@@ -662,86 +669,6 @@ fn reads_as(written: &str, level: Option<usize>, text: &str) -> crate::Result<()
     Ok(())
 }
 
-/// `line` with its code spans blanked out.
-fn without_code_spans(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find('`') {
-        out.push_str(&rest[..at]);
-        let ticks = rest[at..].len() - rest[at..].trim_start_matches('`').len();
-        let run = &rest[at..at + ticks];
-        let after = &rest[at + ticks..];
-        match after.find(run) {
-            Some(end) => rest = &after[end + ticks..],
-            None => {
-                out.push_str(&rest[at..]);
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The addresses of the links and images of a Markdown text outside code and comments, with their
-/// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address`,
-/// `src="address"` and `srcset="address"` (one address).
-pub fn links(text: &str) -> Vec<(usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let hidden = comments(text);
-    // An address in angle brackets may hold spaces.
-    let address = |t: &str| match t.strip_prefix('<').and_then(|r| r.find('>')) {
-        Some(end) => t[..end + 2].to_string(),
-        None => t[..t.find([')', ' ']).unwrap_or(t.len())].to_string(),
-    };
-    let mut out = Vec::new();
-    for b in blocks(text) {
-        if b.kind == BlockKind::Code {
-            continue;
-        }
-        let mut in_fence = false;
-        for k in b.lines.clone() {
-            // A list or quote may hold a fence of its own.
-            if fence(lines[k].trim_start_matches(['>', ' '])).is_some() {
-                in_fence = !in_fence;
-                continue;
-            }
-            if in_fence || hidden.iter().any(|h| h.contains(&k)) {
-                continue;
-            }
-            let line = without_code_spans(lines[k]);
-            let mut rest = line.as_str();
-            while let Some(at) = rest.find("](") {
-                let after = &rest[at + 2..];
-                let url = address(after);
-                rest = &after[url.len()..];
-                out.push((k + 1, url));
-            }
-            let t = line.trim_start();
-            if t.starts_with('[')
-                && let Some((_, def)) = t.split_once("]: ")
-            {
-                out.push((k + 1, address(def.trim())));
-            }
-            let mut rest = line.as_str();
-            let attribute = |r: &str| {
-                [r.find("src=\""), r.find("srcset=\"")]
-                    .into_iter()
-                    .flatten()
-                    .min()
-            };
-            while let Some(at) = attribute(rest) {
-                let after = &rest[at..];
-                let after = &after[after.find('"').unwrap_or(0) + 1..];
-                let end = after.find('"').unwrap_or(after.len());
-                out.push((k + 1, after[..end].to_string()));
-                rest = &after[end..];
-            }
-        }
-    }
-    out
-}
-
 /// Where a link written in the Markdown file `from` (project-relative) leads inside the
 /// project, by its address alone: the project-relative path of the file it names (a link
 /// of only `#anchor` names `from`) and the anchor after `#`, if any. `None` for a web
@@ -802,29 +729,11 @@ fn percent_decoded(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The 0-based line of the heading of `text` whose anchor is `anchor`, as code hosts make
-/// anchors ([`crate::refs::heading_anchors`]; case ignored, and runs of `-` count as one,
-/// as the other anchor style makes them). An anchor that names none is looked for among those
-/// that earlier versions of tyr made, which left out some `_` and `-` that code hosts keep
-/// (`limit-t_max` for `Limit t_max_`).
+/// The 0-based line that a link to `anchor` leads to in `text`: of the heading or the HTML that
+/// has it, by the rules of the code hosts, those of earlier versions of tyr (`limit-t_max` for
+/// `Limit t_max_`) and what the text writes itself ([`Anchors`]).
 pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
-    let squash = |s: &str| {
-        let mut out = String::with_capacity(s.len());
-        for c in s.chars() {
-            if !(c == '-' && out.ends_with('-')) {
-                out.push(c);
-            }
-        }
-        out
-    };
-    let anchor = squash(&percent_decoded(anchor).to_lowercase());
-    let find = |anchors: Vec<(usize, String)>| {
-        (anchors.into_iter())
-            .find(|(_, a)| squash(a) == anchor)
-            .map(|(line, _)| line)
-    };
-    find(crate::refs::heading_anchors(text, Default::default()))
-        .or_else(|| find(crate::refs::earlier_heading_anchors(text)))
+    Anchors::of(text, Default::default()).line(anchor)
 }
 
 #[cfg(test)]

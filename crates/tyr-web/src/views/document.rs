@@ -161,7 +161,7 @@ pub(super) fn document() -> AnyView {
         if let Some(a) = anchor {
             after_draw(move || match line_of_hash(&a) {
                 Some(line) => scroll_near(line),
-                None => scroll_to_anchor(&a),
+                None => scroll_to_anchor(&a, &v),
             });
             return;
         }
@@ -300,7 +300,9 @@ thread_local! {
 pub fn follow_doc_link(file: String, anchor: String) {
     let s = store();
     if s.route.with_untracked(|r| r.file.as_deref() == Some(&file)) {
-        scroll_to_anchor(&anchor);
+        let project = s.route.with_untracked(|r| r.project.clone());
+        let v = s.doc_cached(&project, &file).unwrap_or_default();
+        scroll_to_anchor(&anchor, &v);
         return;
     }
     let to = Some((file.clone(), anchor)).filter(|(_, a)| !a.is_empty());
@@ -364,9 +366,35 @@ fn heading_text(h: &web_sys::Element) -> String {
     h.text_content().unwrap_or_default()
 }
 
-/// Scroll the document to its heading whose anchor is `anchor` (as code hosts make
-/// them), when it has one.
-fn scroll_to_anchor(anchor: &str) {
+/// The heading of document `v` at which an anchor stands that its text writes itself, such as
+/// `<a id="x">`: the one on its line or just below, else the last one above.
+pub(super) fn heading_at_anchor(v: &Value, anchor: &str) -> Option<OutlineEntry> {
+    let mut text = String::new();
+    let mut lines = 1;
+    for p in v["parts"].as_array()? {
+        let (Some(line), Some(t)) = (p["line"].as_u64(), p["text"].as_str()) else {
+            continue;
+        };
+        while lines < line as usize {
+            text.push('\n');
+            lines += 1;
+        }
+        text.push_str(t);
+        text.push('\n');
+        lines += t.matches('\n').count() + 1;
+    }
+    let line = tyr_core::markdown::heading_for_anchor(&text, anchor)? + 1;
+    let mut heads = doc_outline(v);
+    let next = heads
+        .iter()
+        .position(|h| (line..=line + 2).contains(&h.line));
+    let at = next.or_else(|| heads.iter().rposition(|h| h.line < line))?;
+    Some(heads.swap_remove(at))
+}
+
+/// Scroll the document `v` to its heading whose anchor is `anchor` (as code hosts make
+/// them, or as the text writes it), when it has one.
+fn scroll_to_anchor(anchor: &str, v: &Value) {
     let hs = (web_sys::window().and_then(|w| w.document()))
         .and_then(|d| d.query_selector_all(".doc .md-h").ok());
     let Some(hs) = hs else { return };
@@ -378,7 +406,13 @@ fn scroll_to_anchor(anchor: &str) {
     let text: String = (hs.iter())
         .map(|h| format!("# {}\n", heading_text(h).replace('\n', " ")))
         .collect();
-    if let Some(h) = tyr_core::markdown::heading_for_anchor(&text, anchor).and_then(|k| hs.get(k)) {
+    let drawn = tyr_core::markdown::heading_for_anchor(&text, anchor)
+        .and_then(|k| hs.get(k).cloned())
+        .or_else(|| {
+            let d = web_sys::window()?.document()?;
+            heading_element(&d, &heading_at_anchor(v, anchor)?)
+        });
+    if let Some(h) = drawn {
         let o = web_sys::ScrollIntoViewOptions::new();
         o.set_block(web_sys::ScrollLogicalPosition::Start);
         h.scroll_into_view_with_scroll_into_view_options(&o);

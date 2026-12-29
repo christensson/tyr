@@ -160,9 +160,9 @@ impl<'a> Marks<'a> {
         closing(self.text, from, mark, |i| self.code_len(i))
     }
 
-    /// The link that starts at byte `i`, at its `[`: the label up to the `]` of that one,
-    /// brackets in code and after a backslash being text, and the address after it.
-    pub fn link_at(&self, i: usize) -> Option<Link<'a>> {
+    /// Where the `]` of the `[` at byte `i` stands, brackets in code and after a backslash
+    /// being text.
+    pub fn bracket_end(&self, i: usize) -> Option<usize> {
         let all = self.brackets.get_or_init(|| {
             let (b, mut open, mut out) = (self.text.as_bytes(), Vec::new(), Vec::new());
             let mut k = 0;
@@ -187,7 +187,13 @@ impl<'a> Marks<'a> {
         #[cfg(test)]
         crate::growth::step();
         let k = all.binary_search_by_key(&i, |(o, _)| *o).ok()?;
-        let close = all[k].1;
+        Some(all[k].1)
+    }
+
+    /// The link that starts at byte `i`, at its `[`: the label up to the `]` of that one, and
+    /// the address after it.
+    pub fn link_at(&self, i: usize) -> Option<Link<'a>> {
+        let close = self.bracket_end(i)?;
         let (url, len) = link_address(self.text[close + 1..].strip_prefix('(')?)?;
         Some(Link {
             label: &self.text[i + 1..close],
@@ -393,7 +399,7 @@ fn titled(s: &str) -> Option<usize> {
 }
 
 /// `s` with each character after a backslash as itself, where Markdown reads one so.
-fn unescaped(s: &str) -> Cow<'_, str> {
+pub(super) fn unescaped(s: &str) -> Cow<'_, str> {
     if !s.contains('\\') {
         return s.into();
     }

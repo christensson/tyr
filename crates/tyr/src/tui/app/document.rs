@@ -228,7 +228,7 @@ impl App {
 
     /// Follow a link of the prose to `file` of the open document's project, at the
     /// heading `anchor` names: the document left is kept for `Esc`.
-    pub(super) fn follow_doc_link(&mut self, file: &str, anchor: Option<&str>) {
+    pub(in crate::tui) fn follow_doc_link(&mut self, file: &str, anchor: Option<&str>) {
         let Some((project, from, scroll)) =
             (self.doc.as_ref()).map(|d| (d.project, d.doc.file.clone(), d.scroll))
         else {

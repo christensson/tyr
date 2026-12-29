@@ -2576,6 +2576,25 @@ mod tests {
         assert_eq!(line_of_hash(""), None);
     }
 
+    /// <tyr-item id="a83c5b16-7f02-4d9e-b1c4-90e6d2f7a358" type="unittest">
+    /// A link to an anchor that a document writes itself goes to the heading at it: on the same
+    /// line, just below, or the one whose text holds it.
+    /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn anchors_a_document_writes_itself() {
+        let v = json!({"file": "a.md", "parts": [
+            {"line": 1, "text": "# T\n\n<a id=\"one\"></a>\n## One"},
+            {"line": 8, "id": "x"},
+            {"line": 12, "text": "## <a name=\"two\"></a>Two\n\nText <a id=\"in\"></a>x."},
+        ]});
+        for (anchor, line) in [("one", 4), ("two", 12), ("in", 12)] {
+            let at = document::heading_at_anchor(&v, anchor).map(|h| h.line);
+            assert_eq!(at, Some(line), "{anchor}");
+        }
+        assert!(document::heading_at_anchor(&v, "nowhere").is_none());
+    }
+
     /// <tyr-item id="7341ab9a-6d8b-4cea-b724-48a9e10c882c" type="unittest">
     /// The heading an outline entry counts to (its place among its part's headings) is the
     /// one the web UI's Markdown draws there, with its words: the core's reading of

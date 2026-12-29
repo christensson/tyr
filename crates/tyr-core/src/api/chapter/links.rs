@@ -5,8 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::api::Workspace;
-use crate::markdown::{heading_for_anchor, link_target, links};
-use crate::refs::heading_anchors;
+use crate::markdown::{Anchors, link_target, without_own, written};
 
 /// A link that led to a heading or file and does not any more.
 #[derive(
@@ -72,15 +71,25 @@ pub(crate) enum Change {
 }
 
 impl Step {
-    /// Whether it can lose a link: it moves a chapter or changes a file's headings.
+    /// Whether it can lose a link: it moves a chapter or changes a file's headings, or the
+    /// anchors that the file writes itself.
     fn can_lose(&self) -> bool {
-        let heads = |t: &Option<String>| -> Vec<String> {
-            let all = crate::markdown::headings(t.as_deref().unwrap_or_default());
-            all.into_iter().map(|h| h.2).collect()
+        let names = |t: &Option<String>| -> Vec<String> {
+            let text = t.as_deref().unwrap_or_default();
+            let heads = crate::markdown::headings(text).into_iter().map(|h| h.2);
+            (heads.chain(Anchors::of(text, Default::default()).written())).collect()
         };
         matches!(self.change, Change::Moved { .. })
-            || self.texts.iter().any(|t| heads(&t.was) != heads(&t.now))
+            || self.texts.iter().any(|t| names(&t.was) != names(&t.now))
     }
+}
+
+/// The links of `text` that a change can break, each with its line and as it is written: none of
+/// tyr's own references, which `check --fix` puts right.
+fn links(text: &str) -> Vec<(usize, String)> {
+    (written(&without_own(text)).into_iter())
+        .map(|w| (w.line, text[w.at].to_string()))
+        .collect()
 }
 
 /// Something of the texts by its lines, such as their headings, each by its file and number in
@@ -152,30 +161,6 @@ impl<'a> Carried<'a> {
     }
 }
 
-/// The text without tyr's own references, whose links tyr keeps itself; lines kept.
-fn without_refs(text: &str) -> String {
-    let mut out = text.to_string();
-    for tag in ["ref", "list", "query", "table"] {
-        let (open, close) = (format!("<tyr-{tag}"), format!("</tyr-{tag}>"));
-        let mut from = 0;
-        while let Some(at) = out[from..].find(&open).map(|p| p + from) {
-            from = at + open.len();
-            let Some(end) = out[from..].find(&close).map(|p| p + from) else {
-                break;
-            };
-            if out[from..end].contains(&open) {
-                continue;
-            }
-            let blank: String = (out[at..end].chars())
-                .map(|c| if c == '\n' { '\n' } else { ' ' })
-                .collect();
-            out.replace_range(at..end, &blank);
-            from = at + blank.len();
-        }
-    }
-    out
-}
-
 /// Those of `lost`, links a change of headings broke, that are not mended yet: still written
 /// with that address, which leads nowhere or to the heading it did then. At the lines they
 /// have now, by file and line.
@@ -190,12 +175,14 @@ pub fn still_lost(ws: &Workspace, lost: &[LostLink]) -> Vec<LostLink> {
         return Vec::new();
     }
     let mut out = Vec::new();
+    // The anchors and headings of each target, made once.
+    let mut targets = BTreeMap::new();
     // Only the project's Markdown files, whatever file is named.
     for (file, _) in crate::scan::markdown_files(&ws.project().model) {
         let Some(mut lost) = by_file.remove(file.as_str()) else {
             continue;
         };
-        for (line, url) in links(&without_refs(&read(&file).unwrap_or_default())) {
+        for (line, url) in links(&read(&file).unwrap_or_default()) {
             let Some(k) = lost.iter().position(|l| l.link == url) else {
                 continue;
             };
@@ -203,10 +190,14 @@ pub fn still_lost(ws: &Workspace, lost: &[LostLink]) -> Vec<LostLink> {
                 let Some(anchor) = anchor else {
                     return crate::store::exists(&root.join(&to)).then_some(None);
                 };
-                let text = read(&to)?;
-                let at = heading_for_anchor(&text, anchor)?;
-                let all = crate::markdown::headings(&text);
-                Some(all.into_iter().find(|h| h.0 == at))
+                let (all, headings) = (targets.entry(to).or_insert_with_key(|to| {
+                    let text = read(to)?;
+                    let all = Anchors::of(&text, Default::default());
+                    Some((all, crate::markdown::headings(&text)))
+                }))
+                .as_ref()?;
+                let at = all.line(anchor)?;
+                Some(headings.iter().find(|h| h.0 == at).cloned())
             });
             let now_line = match at {
                 None => None,
@@ -247,27 +238,35 @@ pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<Lost
         now.insert(&t.file, t.now.as_deref());
     }
     let anchors = |t: &str| -> Vec<usize> {
-        (heading_anchors(t, Default::default()).into_iter())
-            .map(|(k, _)| k + 1)
-            .collect()
+        let places = Anchors::of(t, Default::default()).places();
+        places.into_iter().map(|k| k + 1).collect()
     };
-    let written = |t: &str| -> Vec<usize> {
-        (links(&without_refs(t)).into_iter())
-            .map(|(l, _)| l)
-            .collect()
-    };
+    let written = |t: &str| -> Vec<usize> { (links(t).into_iter()).map(|(l, _)| l).collect() };
     let heads: Vec<Carried> = steps.iter().map(|s| Carried::new(s, anchors)).collect();
     let places: Vec<Carried> = steps.iter().map(|s| Carried::new(s, written)).collect();
     let carry = |by: &[Carried], at: (String, usize)| by.iter().try_fold(at, |at, c| c.to(at));
-    // The number of the heading an anchor names in a text, with its line.
-    let resolve = |text: Option<&str>, anchor: &str| -> Option<(usize, usize)> {
-        let text = text?;
-        let line = heading_for_anchor(text, anchor)? + 1;
-        let n = anchors(text).iter().position(|l| *l == line)?;
-        Some((n, line))
+    // The anchors of each changed file before and after, made once, and the lines they are on.
+    let all = |texts: &BTreeMap<&str, Option<&str>>| -> BTreeMap<String, (Anchors, Vec<usize>)> {
+        (texts.iter())
+            .filter_map(|(f, t)| {
+                let a = Anchors::of((*t)?, Default::default());
+                let places = a.places();
+                Some((f.to_string(), (a, places)))
+            })
+            .collect()
+    };
+    let (anchors_was, anchors_now) = (all(&was), all(&now));
+    // The number of the place an anchor names in a file, with its line.
+    let resolve = |all: &BTreeMap<String, (Anchors, Vec<usize>)>,
+                   file: &str,
+                   anchor: &str|
+     -> Option<(usize, usize)> {
+        let (anchors, places) = all.get(file)?;
+        let line = anchors.line(anchor)?;
+        Some((places.binary_search(&line).ok()?, line + 1))
     };
     let after: BTreeMap<&str, Vec<(usize, String)>> = (now.iter())
-        .map(|(f, t)| (*f, links(&without_refs(t.unwrap_or_default()))))
+        .map(|(f, t)| (*f, links(t.unwrap_or_default())))
         .collect();
     let mut out = Vec::new();
     let mut check = |file: &str, line: usize, url: &str, number: Option<usize>| {
@@ -293,7 +292,7 @@ pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<Lost
         }
         // The heading it led to, where a changed file has it.
         let led = match (changed, anchor) {
-            (Some(text), Some(a)) => match resolve(*text, a) {
+            (Some(_), Some(a)) => match resolve(&anchors_was, &target, a) {
                 Some((n, _)) => Some(n),
                 None => return,
             },
@@ -318,8 +317,8 @@ pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<Lost
                 (t != target || !left).then(|| lost(None))
             }
             (Some(n), Some((t, a))) => {
-                let text = now.get(t).copied().flatten();
-                match resolve(text, a.unwrap_or_default()) {
+                let a = a.unwrap_or_default();
+                match resolve(&anchors_now, t, a) {
                     None => Some(lost(None)),
                     Some((m, _))
                         if carry(&heads, (target.clone(), n)) == Some((t.to_string(), m)) =>
@@ -327,16 +326,19 @@ pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<Lost
                         None
                     }
                     Some((_, line)) => {
-                        let all = crate::markdown::headings(text.unwrap_or_default());
+                        let text = now.get(t).copied().flatten().unwrap_or_default();
+                        let all = crate::markdown::headings(text);
                         let named = all.into_iter().find(|h| h.0 + 1 == line);
-                        Some(lost(named.map(|h| (h.2, line))))
+                        // An anchor of HTML goes by its own name.
+                        let named = named.map_or_else(|| a.to_string(), |h| h.2);
+                        Some(lost(Some((named, line))))
                     }
                 }
             }
         });
     };
     for (file, text) in &was {
-        let own = links(&without_refs(text.unwrap_or_default()));
+        let own = links(text.unwrap_or_default());
         for (n, (line, url)) in own.iter().enumerate() {
             check(file, *line, url, Some(n));
         }
@@ -359,7 +361,7 @@ pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<Lost
         if names.iter().all(|n| plain(n) && !text.contains(n)) {
             continue;
         }
-        for (line, url) in links(&without_refs(&text)) {
+        for (line, url) in links(&text) {
             check(&file, line, &url, None);
         }
     }

@@ -698,6 +698,39 @@ mod tests {
         assert!(still_lost(&ws, &[out]).is_empty());
     }
 
+    /// <tyr-item id="5f41c8de-0b7a-4a53-9c16-e2d97a3b6480" type="unittest">
+    /// An anchor that a text writes itself keeps the links to it when its heading is renamed or
+    /// another heading is added above it; taken out, or its explicit id changed, the links to it
+    /// are named.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_to_anchors_of_the_text() {
+        let text = "# K\n\n[a](#old) [b](#own) [c](#heating)\n\n## <a id=\"old\"></a>Heating\n\n## Power {#own}\n";
+        for (old, new, want) in [
+            (
+                "a>Heating",
+                "a>Warming",
+                &["k.md:3: the link #heating leads nowhere now"][..],
+            ),
+            ("# K\n", "# K\n\n## <a id=\"z\"></a>New\n", &[]),
+            (
+                "<a id=\"old\"></a>",
+                "",
+                &["k.md:3: the link #old leads nowhere now"],
+            ),
+            (
+                "{#own}",
+                "{#mine}",
+                &["k.md:3: the link #own leads nowhere now"],
+            ),
+        ] {
+            let (_d, mut ws) = project(&[("k.md", text)]);
+            let e = serde_json::json!({"file": "k.md", "replace": old, "with": new});
+            assert_eq!(said(&edit(&mut ws, e)), want, "{old} -> {new}");
+        }
+    }
+
     /// <tyr-item id="2c8a5f07-e1b3-4d69-9f40-b7d6e3a81c52" type="unittest" runs_on="linux, macos">
     /// An edit of a document in a folder that is a link out of the project is refused, as `doc`
     /// refuses to read it: the look, the move and other prose alike, nothing written.
