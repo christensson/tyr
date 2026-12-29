@@ -1415,6 +1415,12 @@ impl Workspace {
                 *t = true;
             }
         }
+        // A file of any kind came or went: a document's link may name it (`broken_links:`).
+        if changes.walk {
+            for (t, p) in touched.iter_mut().zip(old.projects()) {
+                *t |= p.is_some_and(|p| p.model.broken_links.is_some());
+            }
+        }
         // Nothing to read (a directory's time changed, say): the snapshot stands.
         if !touched.contains(&true) {
             return;
@@ -2365,8 +2371,17 @@ fn stale_count(line: &str) -> Option<(&str, usize)> {
 }
 
 /// The lines of `after` that are not in `before`: what a write changed in its findings.
-/// Fewer texts out of date than before are no news.
+/// Fewer texts out of date than before are no news, nor is a link that led nowhere before and
+/// stands on another line now.
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
+    let broken = format!("[{}]", crate::diagnostic::Code::BrokenLink);
+    let start = crate::check::without_the_advice;
+    let again = |l: &String| {
+        l.contains(&broken)
+            && before
+                .iter()
+                .any(|b| b.contains(&broken) && start(b) == start(l))
+    };
     let fewer = |l: &str| {
         stale_count(l).is_some_and(|(code, n)| {
             let was = before.iter().filter_map(|b| stale_count(b));
@@ -2374,7 +2389,7 @@ pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String>
         })
     };
     (after.into_iter())
-        .filter(|l| !before.contains(l) && !fewer(l))
+        .filter(|l| !before.contains(l) && !fewer(l) && !again(l))
         .collect()
 }
 

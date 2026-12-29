@@ -40,6 +40,10 @@ id: my-project
 # tyr itself only reads and writes files; it never commits.
 vcs: none
 
+# `tyr check` warns about links and pictures that lead nowhere: those written in Markdown
+# files that hold items, not in other files. Leave the line out to not look for them.
+broken_links: warn
+
 # File types. Built-in defaults exist for markdown (.md) and many languages (cpp, c, py,
 # js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql, lua); list an
 # entry here only to change one or to add a new one (see `tyr model`).

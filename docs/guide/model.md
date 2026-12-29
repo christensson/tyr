@@ -19,6 +19,7 @@ write_results: true   # optional: tyr check --fix writes what a <tyr-query> find
 line_width: 100       # optional: the default line_width of every file type that sets none
 link_text: true       # optional: each link carries its target's key between its tags (default false)
 plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text, in Items)
+broken_links: warn    # optional: warn: links in documents with items that lead nowhere (see Ordinary links, in Items)
 autolinks:            # optional: mentions of other tools' items shown as links (see Autolinks)
   - name: tracker
     match: 'BUG-(\d+)'

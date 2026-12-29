@@ -686,6 +686,14 @@ pub fn detect(root: &Path) -> Option<VcsKind> {
         .then_some(VcsKind::Git)
 }
 
+/// The nearest folder at or above `root` that is a repository's, by its metadata directory,
+/// without running any program: the ignore files down from there count.
+pub(crate) fn top(root: &Path) -> Option<std::path::PathBuf> {
+    (root.ancestors())
+        .find(|d| crate::store::exists(&d.join(".git")))
+        .map(Path::to_path_buf)
+}
+
 /// Whether the work tree of the project of `model` is in a merge that is not committed yet,
 /// and not in a rebase or cherry-pick, where the names of the two sides mean others. False
 /// without version control. Runs no program: `check` asks it.

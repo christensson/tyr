@@ -9,8 +9,6 @@ stakeholder requirement for it first (AGENTS.md "Every change").
   `changed-since-status` when the text changed after.
 - **Coverage per value of a field** (`tyr coverage --group-by asil`), as `tyr events
   --group-by` counts the results of a run (ADR 0050).
-- `tyr check` for ordinary links (`other.md#limits`) that lead nowhere, as a warning a project
-  turns on. Today only the write that breaks one names it (ADR 0053).
 - One rule for emphasis in the three renderers (`tyr-web/src/md.rs`,
   `tyr/src/tui/markdown.rs`, `formats/title.rs`), as `tyr-core/src/markdown/inline.rs` has it for
   code, formulas, addresses, links and footnotes: the terminal UI may drop a `*` that is no markup

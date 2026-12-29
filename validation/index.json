@@ -37,6 +37,43 @@
       ]
     },
     {
+      "case": "broken-link",
+      "hash": "84703d0ce85f9c0e",
+      "id": "7e503186-f777-46b1-b91e-1e9770cefcc7",
+      "title": "A link between documents that leads nowhere",
+      "verifies": [
+        "SW-CHECK-42",
+        "SW-MODEL-34"
+      ]
+    },
+    {
+      "case": "broken-link-anchors",
+      "hash": "f2701f6518214d4d",
+      "id": "3a2a23dc-b4cf-49c6-8d9f-1e288fc5e546",
+      "title": "Anchors as the code hosts and the text make them",
+      "verifies": [
+        "SW-CHECK-42"
+      ]
+    },
+    {
+      "case": "broken-link-letter-case",
+      "hash": "64ebc72ea97a6dc0",
+      "id": "78c2fe9e-ba27-420f-89fb-e958813b89d5",
+      "title": "A link in other capitals than the file",
+      "verifies": [
+        "SW-CHECK-42"
+      ]
+    },
+    {
+      "case": "broken-link-not-judged",
+      "hash": "906a3d3be189175b",
+      "id": "bd50d8f3-0490-47bb-83f3-2fb43b9c7096",
+      "title": "Links that cannot be told to lead nowhere",
+      "verifies": [
+        "SW-CHECK-42"
+      ]
+    },
+    {
       "case": "built-in-field-type-name",
       "hash": "516bdc7da9369100",
       "id": "af84e8f1-5e2a-4ee1-81c1-4a422f53e62b",
@@ -1476,6 +1513,16 @@
       ]
     },
     {
+      "case": "links-not-looked-at",
+      "hash": "28ca4363d68ee5f9",
+      "id": "c84d2f22-4702-48bf-945f-1fb588230451",
+      "title": "Links not looked at without the key",
+      "verifies": [
+        "SW-CHECK-42",
+        "SW-MODEL-34"
+      ]
+    },
+    {
       "case": "long-tag",
       "hash": "a2195d5a1a803594",
       "id": "f55507d2-6070-44fe-a5b5-99a79e5b5351",
@@ -1702,6 +1749,15 @@
       "title": "A base whose model does not load",
       "verifies": [
         "SW-REP-5"
+      ]
+    },
+    {
+      "case": "report-change-broken-link",
+      "hash": "077b8ae45a27b8a2",
+      "id": "4f309e26-e9e4-4aa5-bec7-4f66f01fd516",
+      "title": "A link that a change breaks",
+      "verifies": [
+        "SW-CHECK-42"
       ]
     },
     {
@@ -3197,6 +3253,23 @@
     },
     {
       "cases": [
+        "broken-link",
+        "broken-link-anchors",
+        "broken-link-letter-case",
+        "broken-link-not-judged",
+        "links-not-looked-at",
+        "report-change-broken-link"
+      ],
+      "hash": "aeda975f4c198a77",
+      "id": "03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c",
+      "key": "SW-CHECK-42",
+      "title": "Links that lead nowhere",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "653abe608aead110",
@@ -4420,6 +4493,7 @@
         "SW-CHECK-38",
         "SW-CHECK-39",
         "SW-CHECK-40",
+        "SW-CHECK-42",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",

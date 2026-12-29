@@ -223,7 +223,8 @@ without headings and prose (a last line names `--outline`).
   says what went along, what stayed behind and where the chapter was, which is the way back;
 - a chapter moved, or a heading renamed, added or removed, can leave ordinary links to a
   heading (`other.md#limits`) without it: the answer names each with its file and line.
-  Nothing rewrites them, and `tyr check` does not look at them;
+  Nothing rewrites them. With `broken_links: warn` in the model, `tyr check` goes on naming those
+  that lead nowhere [in documents with items](items.md#ordinary-links-that-lead-nowhere);
 - `--line N` with a heading takes the first such one on or after line N, where several read
   the same (with `--move`, of the chapter to move, else of the heading beside it);
 - `HEADING:LINE`, such as `Tests:38`, names the heading on that line, in `--move`, `--before`,
@@ -243,6 +244,10 @@ git merge that is resolved and not committed yet, a line on standard error names
 `tyr diff` commands that show [what the merge dropped](review-and-history.md#after-a-merge). After a write that was cut off
 (tyr killed between two files), a line there says [what it
 left](configuration.md#editing-behaviour).
+
+With `broken_links: warn` in the model it also warns about [ordinary
+links](items.md#ordinary-links-that-lead-nowhere) whose file or heading is not there, in Markdown
+files that hold items and in no other.
 
 **`--fix`** writes what tyr keeps up to date:
 

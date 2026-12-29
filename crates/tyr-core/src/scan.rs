@@ -13,9 +13,12 @@ pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
+mod broken_links;
 mod conflict;
 pub(crate) use conflict::is_marker as is_conflict_marker;
 mod unscanned;
+pub use broken_links::{Broken, Edit, Lead, Prose, Why};
+use broken_links::{Targets, Tree};
 pub(crate) use conflict::conflicts;
 pub(crate) use unscanned::unscanned_tags;
 pub use unscanned::{files_for_items, item_types_for, markdown_files};
@@ -383,6 +386,9 @@ pub struct Project {
     pub files_scanned: usize,
     /// Bytes read from the scanned files.
     pub bytes_scanned: u64,
+    /// The links between documents that lead nowhere, where the model asks for them
+    /// (`broken_links:`; ADR 0067), in the order of files and lines.
+    pub broken_links: Vec<Broken>,
     /// Derived values that could not be computed (ADR 0026).
     pub derive_errors: Vec<crate::derive::DeriveError>,
     /// Time spent computing derived values, part of the scan.
@@ -451,6 +457,8 @@ pub struct Parsed {
     /// When `scan` is whole, with its raw tags: the text it was made of, which a file
     /// read is compared with to reuse it, and an edit to take it.
     whole: Option<std::sync::Arc<str>>,
+    /// The file has no tag: it is read for its anchors, which a document's link names.
+    anchors_only: bool,
 }
 
 impl Parsed {
@@ -655,6 +663,9 @@ pub struct FileScan {
     pub queries: Vec<RefQuery>,
     pub raw_queries: Vec<crate::parse::RawQuery>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The links and anchors of a Markdown file, where the model has them judged
+    /// (`broken_links:`; ADR 0067).
+    pub prose: Option<std::sync::Arc<Prose>>,
 }
 
 impl FileScan {
@@ -686,6 +697,7 @@ impl FileScan {
             queries,
             raw_queries: _,
             diagnostics,
+            prose,
         } = self;
         *items == other.items
             && *doc == other.doc
@@ -697,6 +709,7 @@ impl FileScan {
             && *lists == other.lists
             && *queries == other.queries
             && *diagnostics == other.diagnostics
+            && *prose == other.prose
     }
 
     /// What assembling a project takes of it ([`Parsed`]): all but the raw tags, left
@@ -717,6 +730,28 @@ impl FileScan {
             queries: self.queries.clone(),
             raw_queries: Vec::new(),
             diagnostics: self.diagnostics.clone(),
+            prose: self.prose.clone(),
+        }
+    }
+
+    /// Of a file without tags, read for its anchors alone.
+    fn of_anchors(prose: std::sync::Arc<Prose>) -> FileScan {
+        FileScan {
+            items: Vec::new(),
+            raw: Vec::new(),
+            doc: None,
+            doc_fields: Vec::new(),
+            doc_line: (1, 1),
+            doc_style: None,
+            doc_title: None,
+            refs: Vec::new(),
+            raw_refs: Vec::new(),
+            raw_lists: Vec::new(),
+            lists: Vec::new(),
+            queries: Vec::new(),
+            raw_queries: Vec::new(),
+            diagnostics: Vec::new(),
+            prose: Some(prose),
         }
     }
 }
@@ -1207,7 +1242,10 @@ pub(crate) fn scan_text_views(
                 .or_else(|| ft.format.title(&crate::refs::without_tags(text)))
         })
         .flatten();
+    let prose = (markdown && model.broken_links.is_some())
+        .then(|| broken_links::read(model, rel, text, &parsed.items).into());
     let fs = FileScan {
+        prose,
         items,
         raw: parsed.items,
         doc: parsed.doc,
@@ -1367,11 +1405,12 @@ fn not_utf8(rel: &str, bytes: &[u8]) -> Diagnostic {
 }
 
 /// Another version's files over the walk ([`Project::scan_overlaid`]): the texts given,
-/// the files that version holds, and what was found outside the walk.
+/// the files that version holds, what was found outside the walk, and where its links lead.
 type Overlay<'a> = (
     &'a std::collections::HashMap<String, Option<String>>,
     Option<&'a std::collections::HashSet<String>>,
     Found,
+    Tree<'a>,
 );
 
 /// What a scan found in the files it read, gathered from several threads.
@@ -1397,6 +1436,8 @@ struct Found {
     /// The parses the last scan kept, by project-relative path: a file reading as the
     /// text of one kept whole is not parsed again ([`Parsed::for_edit`]).
     before: std::sync::Arc<Parses>,
+    /// Files without tags, whose anchors the last scan read and that did not change.
+    targets: Mutex<Targets>,
     /// Files as an operation in memory wrote them ([`crate::store::in_memory`]).
     in_memory: std::collections::HashMap<PathBuf, Vec<u8>>,
 }
@@ -1415,6 +1456,11 @@ impl Found {
 
     /// Take a parse kept of the file `rel` instead of reading it again.
     fn reuse(&self, rel: String, p: &Parsed) {
+        if p.anchors_only {
+            // Known again only where a link still names it.
+            self.targets.lock().unwrap().insert(rel, p.clone());
+            return;
+        }
         // Counted as scanned, but not its bytes: none were read.
         self.count
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1451,6 +1497,7 @@ impl Found {
                     scan: std::sync::Arc::new(fs.kept()),
                     text: Some(text.into()),
                     whole: None,
+                    anchors_only: false,
                 },
             ));
         }
@@ -1534,15 +1581,14 @@ impl Found {
                         let plain = model.plain_keys.is_some();
                         let text: Option<std::sync::Arc<str>> =
                             (whole || plain).then(|| text.into());
-                        let settled = (stamp.zip(self.started))
-                            .and_then(|((t, _), started)| Some(t.checked_add(SETTLED)? <= started))
-                            .unwrap_or(false);
+                        let settled = self.settled(&stamp);
                         let kept = Parsed {
                             stamp,
                             settled,
                             scan,
                             text: text.clone().filter(|_| plain),
                             whole: text.filter(|_| whole),
+                            anchors_only: false,
                         };
                         self.kept.lock().unwrap().push((rel.clone(), kept));
                         part
@@ -1567,10 +1613,51 @@ impl Found {
         self.errors.lock().unwrap().push(diagnostic);
     }
 
-    /// The project made of what was found, `files` files of a scanned type in all.
-    fn into_project(self, model: Model, files: usize) -> Project {
-        let mut results = self.results.into_inner().unwrap();
+    /// Whether a file of the stamp `stamp` lay long enough before this scan began reading.
+    fn settled(&self, stamp: &crate::disk::Stamp) -> bool {
+        (stamp.zip(self.started))
+            .and_then(|((t, _), started)| Some(t.checked_add(SETTLED)? <= started))
+            .unwrap_or(false)
+    }
+
+    /// The links of `results` that lead nowhere in `tree`, where the model asks for them. A file
+    /// without tags whose anchors they name is known from here on, as one with tags is.
+    fn broken_links(
+        &self,
+        model: &Model,
+        tree: &Tree,
+        results: &[(String, FileScan)],
+    ) -> Vec<Broken> {
+        if model.broken_links.is_none() {
+            return Vec::new();
+        }
+        let before = std::mem::take(&mut *self.targets.lock().unwrap());
+        let (broken, read) = broken_links::find(model, tree, results, &self.in_memory, before);
+        for (rel, prose, stamp) in read {
+            // One read from another version is no file here.
+            let Some(stamp) = stamp else { continue };
+            self.known.lock().unwrap().push(rel.clone());
+            if self.keep != Keep::Nothing {
+                let kept = Parsed {
+                    stamp,
+                    settled: self.settled(&stamp),
+                    scan: std::sync::Arc::new(FileScan::of_anchors(prose)),
+                    text: None,
+                    whole: None,
+                    anchors_only: true,
+                };
+                self.kept.lock().unwrap().push((rel, kept));
+            }
+        }
+        broken
+    }
+
+    /// The project made of what was found, `files` files of a scanned type in all, its links
+    /// between documents looked for in `tree`.
+    fn into_project(self, model: Model, files: usize, tree: &Tree) -> Project {
+        let mut results = std::mem::take(&mut *self.results.lock().unwrap());
         results.sort_by(|a, b| a.0.cmp(&b.0));
+        let broken_links = self.broken_links(&model, tree, &results);
         let mut known_files = self.known.into_inner().unwrap();
         known_files.sort();
         let mut items = Vec::new();
@@ -1618,6 +1705,7 @@ impl Found {
             known_files,
             files_scanned: files,
             bytes_scanned: self.bytes.into_inner(),
+            broken_links,
             derive_errors: Vec::new(),
             derive_time: std::time::Duration::ZERO,
             parses: std::sync::Arc::new(self.kept.into_inner().unwrap().into_iter().collect()),
@@ -1670,12 +1758,14 @@ impl Project {
     /// that version does not have; and the files of `extra` (in that version, not here)
     /// added with their text. With `known`, the files that version holds, a file the walk
     /// finds that it neither holds nor `over` names is left out (one that version control
-    /// ignores here and the walk does not). Nothing is kept.
+    /// ignores here and the walk does not). `nested`: the repositories nested in it. Nothing is
+    /// kept.
     pub(crate) fn scan_overlaid(
         model: Model,
         over: &std::collections::HashMap<String, Option<String>>,
         extra: &[(String, String)],
         known: Option<&std::collections::HashSet<String>>,
+        nested: Vec<String>,
     ) -> Project {
         let exts = scanned_extensions(&model);
         let found_extra = Found::new(Keep::Nothing);
@@ -1684,7 +1774,30 @@ impl Project {
                 found_extra.read_given(&model, &model.root.join(rel), rel.clone(), text);
             }
         }
-        Project::scan_walking(model, Keep::Nothing, Some((over, known, found_extra)))
+        let tree = match known {
+            Some(known) => Tree::Version {
+                known,
+                over,
+                extra,
+                nested,
+            },
+            None => Tree::Nowhere,
+        };
+        let overlay = (over, known, found_extra, tree);
+        Project::scan_walking(model, Keep::Nothing, Some(overlay))
+    }
+
+    /// A version written out into a directory of its own, which stands for the project at `root`,
+    /// without the repositories `nested` in it: read as [`Keep::Whole`] says.
+    pub(crate) fn scan_written_out(
+        model: Model,
+        root: std::path::PathBuf,
+        nested: Vec<String>,
+    ) -> Project {
+        let none = std::collections::HashMap::new();
+        let tree = Tree::Written { nested, root };
+        let overlay = (&none, None, Found::new(Keep::Whole), tree);
+        Project::scan_walking(model, Keep::Whole, Some(overlay))
     }
 
     /// A project of only these files (project-relative, each with its text), read with
@@ -1698,7 +1811,7 @@ impl Project {
         for (rel, text) in texts {
             found.read_given(&model, &model.root.join(rel), rel.to_string(), text);
         }
-        found.into_project(model, 0)
+        found.into_project(model, 0, &Tree::Nowhere)
     }
 
     /// [`Project::scan_with`], with the files of `overlay` read as it gives them, and what
@@ -1706,9 +1819,9 @@ impl Project {
     fn scan_walking(model: Model, keep: Keep, overlay: Option<Overlay<'_>>) -> Project {
         let exts = scanned_extensions(&model);
         let builder = walker(&model);
-        let (over, known, found) = match overlay {
-            Some((over, known, found)) => (Some(over), known, found),
-            None => (None, None, Found::new(keep)),
+        let (over, known, found, tree) = match overlay {
+            Some((over, known, found, tree)) => (Some(over), known, found, tree),
+            None => (None, None, Found::new(keep), Tree::Disk),
         };
         builder.build_parallel().run(|| {
             Box::new(|entry| {
@@ -1744,7 +1857,7 @@ impl Project {
             })
         });
         let count = found.count.load(std::sync::atomic::Ordering::Relaxed);
-        found.into_project(model, count)
+        found.into_project(model, count, &tree)
     }
 
     /// The project as [`Project::scan`] would find it, reading only `files` instead of
@@ -1822,7 +1935,7 @@ impl Project {
             });
         }
         let gone = found.gone.load(std::sync::atomic::Ordering::Relaxed);
-        found.into_project(model, total.saturating_sub(gone))
+        found.into_project(model, total.saturating_sub(gone), &Tree::Disk)
     }
 
     /// Whether this project, scanned keeping its parses, was read from files holding what
@@ -1842,6 +1955,7 @@ impl Project {
         self.files_scanned == old.files_scanned
             && self.known_files == old.known_files
             && unreadable(self) == unreadable(old)
+            && self.broken_links == old.broken_links
             && self.parses.len() == self.known_files.len()
             && old.parses.len() == old.known_files.len()
             && self.parses.iter().all(|(rel, p)| {

@@ -660,7 +660,7 @@ fn value_as_markdown(s: &str) -> String {
 
 /// A relative path as a Markdown link destination: characters that end or break it
 /// percent-encoded.
-fn escape_url(s: &str) -> String {
+pub(crate) fn escape_url(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

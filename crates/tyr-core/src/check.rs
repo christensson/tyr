@@ -8,8 +8,10 @@ use crate::known_gaps::{Accepted, Known, Missing};
 use crate::model::TagStyle;
 use crate::scan::{Item, Project};
 
+mod broken_links;
 mod messages;
 
+pub(crate) use broken_links::{not_said_twice, without_the_advice};
 pub(crate) use messages::{Conflicts, FIRST_GET_IT, first_get_it, without_the_copy};
 use messages::{Copies, There, dangling_link, duplicate_id, obsolete_message, review_diags};
 
@@ -1015,6 +1017,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     if model.plain_keys.is_some() {
         out.extend(plain_keys(project));
     }
+    out.extend(broken_links::broken_links(project, graph));
 
     // Exceptions from a required link that cannot work: they excuse nothing (ADR 0049).
     for p in crate::exceptions::problems(w) {

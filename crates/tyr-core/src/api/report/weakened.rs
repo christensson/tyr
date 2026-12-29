@@ -458,6 +458,12 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             }
         }
     }
+    if old.broken_links.is_some() && new.broken_links.is_none() {
+        out.push(
+            "broken_links was turned off: a link that leads nowhere is not told any more"
+                .to_string(),
+        );
+    }
     for t in (old.items.iter()).filter(|t| t.test_function) {
         if (new.item_type(&t.name)).is_some_and(|n| !n.test_function) {
             out.push(format!(
@@ -590,6 +596,23 @@ mod tests {
         );
         assert!(super::weakened(&off, &on).is_empty());
         assert!(super::weakened(&on, &model("items:\n  - name: other\n")).is_empty());
+    }
+
+    /// <tyr-item id="d2f6c1a8-7b04-4e39-8c5d-3a9e0b7f4d15" type="unittest">
+    /// A model that no longer asks for links that lead nowhere is named as weaker; one that asks
+    /// for them now is not.
+    /// <tyr-link type="verifies" target="13140b9d-c4c2-4f8b-ab10-c4906235a050"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn broken_links_no_longer_asked_for() {
+        let asks = |more: &str| model(&format!("{more}items:\n  - name: test\n"));
+        let (on, off) = (asks("broken_links: warn\n"), asks(""));
+        let says = "broken_links was turned off: a link that leads nowhere is not told any more";
+        assert_eq!(super::weakened(&on, &off), [says]);
+        assert!(super::weakened(&off, &on).is_empty());
+        // The model of a new project asks for them.
+        let new = crate::model::starter_model(std::path::Path::new("/nowhere/x"), None);
+        assert!(super::weakened(&model(&new), &off).contains(&says.to_string()));
     }
 
     /// <tyr-item id="a73da0fe-0096-4654-821e-8bd3f36a7d86" type="unittest">

@@ -1,0 +1,181 @@
+{
+  "args": [],
+  "codes": null,
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "41871bc95e54d654c9a32bd7e29bb29e49c485af6ce9ca5657877ba92c97a29c"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 0
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "broken-link",
+            "col": 5,
+            "file": "r.md",
+            "line": 5,
+            "message": "the link limits.md#limits leads nowhere: limits.md has no anchor #limits (`tyr doc limits.md --outline` lists its headings); mend it with `tyr doc r.md --line 5 --replace '(limits.md#limits)' --with '(limits.md#ANCHOR)'`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 1
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "41871bc95e54d654c9a32bd7e29bb29e49c485af6ce9ca5657877ba92c97a29c"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "41871bc95e54d654c9a32bd7e29bb29e49c485af6ce9ca5657877ba92c97a29c"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 1,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "41871bc95e54d654c9a32bd7e29bb29e49c485af6ce9ca5657877ba92c97a29c"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "f0089df0321e3901",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 7,
+          "title": "Text.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "41871bc95e54d654c9a32bd7e29bb29e49c485af6ce9ca5657877ba92c97a29c"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "broken-link",
+            "col": 5,
+            "file": "r.md",
+            "line": 5,
+            "message": "the link limits.md#limits leads nowhere: limits.md has no anchor #limits (`tyr doc limits.md --outline` lists its headings); mend it with `tyr doc r.md --line 5 --replace '(limits.md#limits)' --with '(limits.md#ANCHOR)'`",
+            "severity": "warning"
+          },
+          {
+            "code": "broken-link",
+            "col": 36,
+            "file": "r.md",
+            "line": 5,
+            "message": "the link flow.md leads nowhere: there is no file flow.md; mend it with `tyr doc r.md --line 5 --replace '(flow.md)' --with '(PATH)'`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 0
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

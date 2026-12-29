@@ -330,12 +330,25 @@ fn read_at(
     // there.
     let known = vcs.files_at(rev)?;
     crate::stop::here();
+    let nested = nested_for_links(&at_model, vcs, rev)?;
     Ok(Ok(Project::scan_overlaid(
         at_model,
         &over,
         &extra,
         known.as_ref(),
+        nested,
     )))
+}
+
+/// The repositories nested at `rev`, whose files no link is judged by; asked only where the
+/// model has links judged.
+fn nested_for_links(model: &Model, vcs: &dyn Vcs, rev: &str) -> Result<Vec<String>> {
+    if model.broken_links.is_none() {
+        return Ok(Vec::new());
+    }
+    Ok((vcs.nested(rev)?.into_iter())
+        .map(|(path, _)| path)
+        .collect())
 }
 
 /// The files that differ between two versions of a project.
@@ -562,7 +575,8 @@ fn written_out(
     let there = Model::from_str_with(&text, &root, &root.join(&rel), &sources)?;
     // Kept whole, with the text: the check reads plain keys from it, not from the files
     // here.
-    let mut project = Project::scan_with(there, Keep::Whole);
+    let nested = nested_for_links(&there, vcs, rev)?;
+    let mut project = Project::scan_written_out(there, model.root.clone(), nested);
     project.model = at_model;
     Ok(project)
 }

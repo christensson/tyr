@@ -302,6 +302,10 @@ The tool descriptions are short; what they leave out is here.
   code stands at no test any more. Look for the test first: moved, give the item its place
   with `tyr_move {items, line}`; deleted, `tyr_delete` its item too, and look at what
   `tyr_check` then says of the requirement. Never point the item at another test to end the warning.
+- **`broken-link`** (with `broken_links: warn` in the model): an ordinary link in a document with
+  items names a file or heading that is not there. The message has the call that changes it; look
+  which heading was meant (`tyr_doc {file}` shows them) before you take the one it guesses.
+  Markdown files without items are not looked at.
 - **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
   keys typed as plain text as references (`plain_keys: fix`), self-closing tags in
   documentation comments paired, and a reviewed link's fingerprint of an older form

@@ -469,6 +469,20 @@ The list shall be about the check of the project it stands in: that of a project
 ```
 
 ```xml tyr
+<tyr-item id="13140b9d-c4c2-4f8b-ab10-c4906235a050" type="sw-req" status="implemented">
+```
+
+### Ask for broken links
+
+A model may ask `tyr check` for links that lead nowhere (SW-CHECK-42) with `broken_links: warn`; any other value shall be refused with the one there is. `tyr model` shall say that it is on and that only Markdown files that hold items are looked at, and say nothing without the key. The model `tyr init` writes shall have it, with a comment that says which files. `tyr report --base` shall name the key taken out as a rule that is weaker.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-34</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

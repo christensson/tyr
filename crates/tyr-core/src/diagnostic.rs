@@ -134,6 +134,7 @@ codes! {
     StaleTable = "stale-table": "A <tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     PlainKey = "plain-key": "With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a <tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018).",
+    BrokenLink = "broken-link": "With `broken_links: warn` in the model: an ordinary Markdown link or picture in a document that holds items names a file of the project that is not there, a file by other capitals than its name has, or a heading or anchor its file does not have. The message gives the command that changes it; `--fix` changes none. Links in Markdown files without items are not looked at, nor is a link that cannot be told to lead nowhere: to an ignored file, out of the project, one a template completes (ADR 0067).",
     // Events (only `tyr events` and `tyr report --events`, on the files they are given; ADR 0044)
     EventUnknownType = "event-unknown-type": "A <tyr-event>'s type is not under `events` in the model.",
     EventNoSource = "event-no-source": "A <tyr-event> comes before any <tyr-event-source> in its file, or after a wrapping source closed: nothing says which run it is from. It counts as not concluded.",
@@ -175,6 +176,9 @@ pub const FIXED_BY_CHECK: &[Code] = &[
     Code::OldFingerprint,
     Code::StaleKnownGap,
 ];
+
+/// The heading both UIs list the links that lead nowhere under, after the gaps.
+pub const BROKEN_LINKS: &str = "Broken links";
 
 /// The codes only `tyr check --strict` reports, beyond what `tyr check` does. The UIs list
 /// their findings apart. A placeholder is none of them: `tyr check` warns of it.

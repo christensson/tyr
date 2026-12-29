@@ -3070,6 +3070,108 @@ Malfunction it reveals: A plain key missed, or an item's own key or a key in cod
 ```
 
 ```xml tyr
+<tyr-item id="7e503186-f777-46b1-b91e-1e9770cefcc7" type="case">
+```
+
+### A link between documents that leads nowhere
+
+Fault: With `broken_links: warn` in the model, `r.md` links to headings that `limits.md` and the README do not have, to a file and a picture that are not there, and in the text of `R-1` to another missing heading.
+
+Near miss: Its other links lead to headings of the same document, of a document with items and of a README without; the link that leads nowhere in the README itself, which holds no item, is not looked at.
+
+Expected: `check` gives five `broken-link` warnings in `r.md`, at the line and column of each link, naming `#limits` and `#warning` as near, `parts/flow.md` as the file of that name, and for each the `tyr doc` or `tyr set` command that changes it; none in `README.md`.
+
+Malfunction it reveals: A link that leads nowhere passed as good, one that works called broken, or a document taken for checked that is not.
+
+```xml tyr
+<tyr-field name="case">broken-link</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+<tyr-link type="verifies" target="13140b9d-c4c2-4f8b-ab10-c4906235a050"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c84d2f22-4702-48bf-945f-1fb588230451" type="case">
+```
+
+### Links not looked at without the key
+
+Fault: The files of the case `broken-link`, whose links lead nowhere.
+
+Near miss: The model does not say `broken_links`.
+
+Expected: `check` reports nothing.
+
+Malfunction it reveals: A gate that turns red, or a report that changes, with an update of tyr and no change of the project.
+
+```xml tyr
+<tyr-field name="case">links-not-looked-at</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+<tyr-link type="verifies" target="13140b9d-c4c2-4f8b-ab10-c4906235a050"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3a2a23dc-b4cf-49c6-8d9f-1e288fc5e546" type="case">
+```
+
+### Anchors as the code hosts and the text make them
+
+Fault: `r.md` links to a third heading of the same text where there are two, to an anchor and a heading that stand in a block of code, and to a heading in a comment.
+
+Near miss: Links to headings by the anchors of GitHub and of GitLab (`#a--b`, `#a-b`), with letters of other scripts, numbered (`#equal-1`), in HTML and in a list, and to anchors the document writes itself (`<a id>`, `<a name>`, `{#explicit}`).
+
+Expected: `check` gives three `broken-link` warnings, for `#equal-2`, `#in-code` and `#in-a-comment`, each without a near anchor to take.
+
+Malfunction it reveals: A link that works on a code host called broken, or one to what no page shows passed as good.
+
+```xml tyr
+<tyr-field name="case">broken-link-anchors</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bd50d8f3-0490-47bb-83f3-2fb43b9c7096" type="case">
+```
+
+### Links that cannot be told to lead nowhere
+
+Fault: `r.md` links to `gone.md`, `gone.html` and `not-made/api.md`, which are not there.
+
+Near miss: Links to a folder that `.tyrignore` leaves out, a hidden one, a path out of the project or from the root, web and mail addresses, bare words, a folder, a version number, an address and a document that a template completes, a page of HTML beside its text, lines of a file, a definition no link uses, and links in code, a formula and a comment.
+
+Expected: `check` gives three `broken-link` warnings, for the three files.
+
+Malfunction it reveals: A report that is red on one machine and green on another, or a link called broken that works.
+
+```xml tyr
+<tyr-field name="case">broken-link-not-judged</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="78c2fe9e-ba27-420f-89fb-e958813b89d5" type="case">
+```
+
+### A link in other capitals than the file
+
+Fault: `r.md` links to `Parts/pump.md` and shows `parts/Photo.PNG`; the files are `parts/Pump.md` and `parts/Photo.png`.
+
+Near miss: A link with the capitals of the file, and one whose anchor alone has others, which every host follows.
+
+Expected: `check` gives two `broken-link` warnings, each with the path as it is written, on Linux, macOS and Windows alike.
+
+Malfunction it reveals: A link that works on the machine of its author and nowhere else, or a report that differs between systems.
+
+```xml tyr
+<tyr-field name="case">broken-link-letter-case</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="06c1fcfc-3b0d-4384-a607-e99e3d0633c5" type="case">
 ```
 
@@ -4644,5 +4746,25 @@ Malfunction it reveals: A gap that was only accepted told as closed in the revie
 ```xml tyr
 <tyr-field name="case">report-change-known-gaps</tyr-field>
 <tyr-link type="verifies" target="c192f7f2-3a0d-4e84-9462-4c1214cd55c7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4f309e26-e9e4-4aa5-bec7-4f66f01fd516" type="case">
+```
+
+### A link that a change breaks
+
+Fault: The change renames the heading of `limits.md` that `r.md` links to.
+
+Near miss: The link to `flow.md` led nowhere before the change; it stands two lines further down now.
+
+Expected: `report --base HEAD` names one finding introduced, the link to `limits.md#limits`, and one unchanged.
+
+Malfunction it reveals: A change that breaks a link reviewed as if it broke none, or an old finding told as new because its line moved.
+
+```xml tyr
+<tyr-field name="case">report-change-broken-link</tyr-field>
+<tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
 </tyr-item>
 ```

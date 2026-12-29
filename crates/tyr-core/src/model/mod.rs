@@ -1052,6 +1052,9 @@ pub struct Model {
     /// What `check` does with keys written as plain text (`plain_keys:`; ADR 0018); `None`:
     /// they are not looked for.
     pub plain_keys: Option<PlainKeys>,
+    /// What `check` does with links between documents that lead nowhere (`broken_links:`;
+    /// ADR 0067); `None`: they are not looked for.
+    pub broken_links: Option<BrokenLinks>,
     /// Mentions of other tools' items shown as links (`autolinks:`; ADR 0031).
     pub autolinks: crate::autolink::Autolinks,
     /// How views show field names and fixed values (`display:`; ADR 0037).
@@ -1097,6 +1100,13 @@ pub enum PlainKeys {
     Warn,
     /// `check` warns, and `check --fix` writes each as a reference.
     Fix,
+}
+
+/// The model's `broken_links:` setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrokenLinks {
+    /// `check` warns about each.
+    Warn,
 }
 
 /// Where the document view shows an item's fields: in the left margin and at the right
@@ -1764,6 +1774,7 @@ vcs: svn
                 "write_results" => "write_results: false\n".to_string(),
                 "link_text" => "link_text: true\n".to_string(),
                 "plain_keys" => "plain_keys: warn\n".to_string(),
+                "broken_links" => "broken_links: warn\n".to_string(),
                 "line_width" => "line_width: 80\n".to_string(),
                 "documents" => "documents: {fields: []}\n".to_string(),
                 "display" => "display: {names: title}\n".to_string(),

@@ -607,3 +607,22 @@ They shall be muted, and neither problems nor anything done: they shall mark no 
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c" type="sw-req" status="implemented" uses="U2">
+```
+
+### Links that lead nowhere
+
+With `broken_links: warn` in the model (SW-MODEL-34), `tyr check` shall warn (`broken-link`) of each ordinary Markdown link or picture, in brackets or in HTML, in the prose or an item's text of a Markdown document that holds items, whose file is not in the project or whose anchor names nothing in the project's Markdown file it leads to, with items or without. It shall say at the link's line and column what is missing, the nearest anchor or the one document of that name that has it where there is one, and the command that changes this link and nothing else; where no command does, the line to change. A link in a Markdown file without items shall not be looked at, and `tyr model`, the guide and the reference of diagnostics shall say so.
+
+In doubt a link shall not be called broken. An anchor shall count as there when GitHub, GitLab or tyr gives it to a heading, one in HTML, a list or a quote too, or when the document writes it itself: an `id` or `name` in HTML, an explicit id (`{#x}`). Not judged shall be: a web address or any other scheme; a path from the root or out of the project; a place in a file (`#L10`, `#:~:text=`); a target that an ignore file leaves out, that stands in a hidden folder, in a repository nested in the project, or that a sparse checkout leaves out; the anchors in a project nested in this one; an address without a file's ending or with a template's mark; a page of HTML beside the text it is made from; the anchors of a document that a template completes; a definition no link uses; and what stands in code, a formula, a comment or a tag of tyr.
+
+The report shall be the same on every system: the letter case of a path shall count everywhere, and a file that differs only by it shall be named as it is written. `--fix` shall change no such link. Without the key tyr shall read and say what it does without this requirement.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-42</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```

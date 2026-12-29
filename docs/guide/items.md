@@ -497,6 +497,36 @@ With `plain_keys: fix`, `tyr check --fix` writes them all as references. A revie
 an item whose text it changed stays reviewed if it was current before, also in files outside
 the PATHs given ([ADR 0018](../adr/0018-plain-keys.md)).
 
+### Ordinary links that lead nowhere
+
+An ordinary link (`[limits](other.md#limits)`) is your text: tyr never rewrites it, also not when
+the heading it names gets another name. With `broken_links: warn` in the model, which `tyr init`
+writes, `tyr check` warns (`broken-link`) about each link and picture whose file or heading is not
+there, and gives the command that changes it (`--strict` fails on it, as on every warning):
+
+```text
+requirements/app.md:3:5: warning[broken-link]: the link firmware.md#warning leads nowhere: requirements/firmware.md has no anchor #warning; did you mean #warnings? Mend it with `tyr doc requirements/app.md --line 3 --replace '(firmware.md#warning)' --with '(firmware.md#warnings)'`
+```
+
+**Only Markdown files that hold items are looked at**, their prose and their items. A link that
+leads nowhere in a README without items, or in a source comment, is not told, so a check without
+warnings does not say that every link of the project works. The file a link leads to may be any.
+
+A link is told only where it is sure to lead nowhere:
+
+- A heading counts by the anchor that GitHub, GitLab or tyr gives it, and so does an anchor the
+  document writes itself (`<a id="limits"></a>`, `## Limits {#limits}`).
+- Capitals count on every system: `Firmware.md` for `firmware.md` works on Windows and macOS, and
+  not on Linux or the code host.
+- Not told are: web addresses, paths out of the project, lines (`#L10`), files that `.gitignore` or
+  `.tyrignore` names, there or not, what is in a submodule or left out by a sparse checkout,
+  addresses without a file's ending (`guide/`), pages of HTML beside the text they are made from,
+  and anchors of a document that a template completes (`{% include … %}`).
+
+`tyr check --fix` mends none of them: which heading was meant only you can say. A
+[reference](#references-in-text) follows by itself. ([ADR
+0067](../adr/0067-broken-links-are-told-where-asked.md))
+
 ### Lists
 
 A `<tyr-list>` holds references whose items are shown as a list:

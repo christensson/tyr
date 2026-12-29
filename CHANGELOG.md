@@ -26,6 +26,11 @@ pre-release and builds from source.
   reports or judged runs with `--head` at once, or for any earlier version whose ignore files
   differ, could write both versions into one temporary directory and answer from the wrong one,
   mostly with an error, but not always (KI-30, found and fixed in 0.2.0). No case changed.
+- U2: a project can ask `check` for ordinary links that lead nowhere (`broken_links: warn` in the
+  model): the new warning `broken-link`, on which `--strict` fails, in documents that hold items.
+  Without the key no verdict and no report changes. New cases `broken-link`, `broken-link-anchors`,
+  `broken-link-not-judged`, `broken-link-letter-case`, `links-not-looked-at` and
+  `report-change-broken-link`.
 - U2, U3, U5: a project can list the gaps it knows, in `tyr-known-gaps.yaml`: links and required
   fields that old items still lack when a rule comes. `check` gives no error or warning for them
   and `coverage --strict` passes when no other gap is left; both count them with their reasons,
@@ -542,6 +547,11 @@ pre-release and builds from source.
 
 ### Added
 
+- `broken_links: warn` in the model has `tyr check` name each ordinary link and picture that leads
+  nowhere, in the Markdown files that hold items and in no other: the file or heading that is not
+  there, a near one, and the command that changes this link alone. A link that works on GitHub or
+  GitLab is not told, nor one that another copy of the project may see otherwise. `tyr init` writes
+  the key; without it nothing changes (ADR 0067). Both UIs list them as **Broken links**.
 - `tyr diff -q QUERY` (MCP `query`) shows what changed for one variant or customer: the items the
   query finds in the old or the new version, also those that came in or went out without a change of
   their own, with the reason. What is not shown is always counted; what could not be asked is said

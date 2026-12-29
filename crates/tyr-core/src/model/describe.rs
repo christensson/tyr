@@ -32,6 +32,9 @@ impl Model {
             ),
             None => {}
         }
+        if m.broken_links.is_some() {
+            s.push_str("broken links: check warns about links that lead nowhere, in Markdown files that hold items and in no other\n");
+        }
         if m.display != crate::display::Display::default() {
             s.push_str(&format!("display: {}\n", display_line(&m.display)));
         }
@@ -290,6 +293,9 @@ impl Model {
     /// no item type uses are named in `other_files` only. An answer sized to the question.
     pub fn to_json(&self) -> Value {
         let mut v = self.full_json();
+        if let Some(super::BrokenLinks::Warn) = self.broken_links {
+            v["broken_links"] = json!("warn");
+        }
         let used = |name: &str| {
             self.items
                 .iter()

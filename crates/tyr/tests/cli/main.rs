@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 mod advice;
 mod answers;
 mod at_version;
+mod broken_links;
 mod check;
 mod create;
 mod diff_query;

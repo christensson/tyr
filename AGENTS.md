@@ -102,19 +102,24 @@ is in `docs/architecture.md` and `docs/adr/`.
   `store.rs` (project file I/O: reads, writes, looks, walks; `in_memory`, for
   `Workspace::all_or_nothing`; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
-  link's file and anchor between documents; `markdown/inline.rs` what a formula, an
+  link's file and anchor between documents; `markdown/links.rs` the links a text writes and where,
+  `markdown/anchors.rs` the anchors it has by any host's rule or writes itself, one list for the UIs,
+  a rename and the check, in doubt there (ADR 0067); `markdown/inline.rs` what a formula, an
   address, a link and code in a line are, with the cases every reader of them runs, looked up
   through `Marks` in linear time; `markdown/footnotes.rs`), `scan.rs` `parse.rs` (files → items;
   `parse/unknown.rs` tags of tyr's form it does not know, ADR 0038;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
-  kept, ADR 0030; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
+  kept, ADR 0030; `scan/broken_links.rs` links between documents that lead nowhere, found with the
+  scan where the model has `broken_links:`: what another copy may see otherwise is not judged, ADR
+  0067; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
   their sides hold), `alloc_count.rs` (tests count a scan's allocations),
   `growth.rs` (tests compare the steps and allocations of a small and a large run, never the time), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030),
   `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots),
-  `check.rs` (`check/messages.rs` what it says of links and what to do), `diagnostic.rs`,
+  `check.rs` (`check/messages.rs` what it says of links and what to do, `check/broken_links.rs` of
+  ordinary ones, with the command that changes that one alone), `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
   `known_gaps.rs` (the list beside the model of gaps a project accepts for now: read, matched, and
   what of it is none any more, for every reader; `known_gaps/write.rs` lines added and taken out,

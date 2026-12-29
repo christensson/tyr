@@ -1478,6 +1478,17 @@ impl Model {
                 None
             }
         };
+        let broken_links = match raw.broken_links.as_deref().map(str::trim) {
+            None => None,
+            Some("warn") => Some(super::BrokenLinks::Warn),
+            Some(other) => {
+                errors.push(err!(
+                    Model,
+                    "broken_links: '{other}' is not one of warn (leave it out to not look for links that lead nowhere)"
+                ));
+                None
+            }
+        };
         let vcs = match raw.vcs.as_deref() {
             None => None,
             Some(v) => match crate::vcs::VcsKind::parse(v.trim()) {
@@ -1546,6 +1557,7 @@ impl Model {
             write_results: raw.write_results.unwrap_or(true),
             link_text: raw.link_text.unwrap_or(false),
             plain_keys,
+            broken_links,
             autolinks: autolinks.unwrap_or_default(),
             display,
             names_set,

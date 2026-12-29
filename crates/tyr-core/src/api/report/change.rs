@@ -26,6 +26,7 @@ fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
         crate::diagnostic::Code::MissingIncomingLink if d.message.starts_with("needs ") => {
             d.message.split("; ").next().unwrap_or_default()
         }
+        crate::diagnostic::Code::BrokenLink => crate::check::without_the_advice(&d.message),
         _ => crate::check::without_the_copy(&d.message),
     };
     (d.code.as_str().to_string(), item, without_places(message))

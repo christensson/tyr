@@ -84,6 +84,11 @@ pub(super) struct RawModel {
     /// `<tyr-ref>`. Absent: not looked for (ADR 0018).
     #[schemars(regex(pattern = "^(warn|fix)$"))]
     pub(super) plain_keys: Option<String>,
+    /// Links and pictures in the project's documents whose file or heading is not there: `warn`
+    /// reports them (`broken-link`), in Markdown files that hold items and in no other. Absent:
+    /// not looked for (ADR 0067).
+    #[schemars(regex(pattern = "^warn$"))]
+    pub(super) broken_links: Option<String>,
     /// Mentions of another tool's items shown as links to them where tyr renders text
     /// (ADR 0031), such as `BUG-42` to the issue tracker. Each rule's matches in an item's
     /// text, its `markdown` fields and a document's prose become links; the files keep the

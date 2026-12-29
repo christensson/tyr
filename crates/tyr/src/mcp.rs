@@ -1245,6 +1245,10 @@ mod tests {
                 "not reviewed yet (`tyr_review (list: true)`); `tyr_review (.)` confirms them all",
             ),
             (
+                "mend it with `tyr doc a.md --line 3 --replace '(b.md#x) ' --with '(b.md#y) '`",
+                "mend it with `tyr_edit_doc (a.md, line: 3, replace: '(b.md#x) ', with: '(b.md#y) ')`",
+            ),
+            (
                 "or remove it (`tyr ref notes.md --remove 1a2b`)",
                 "or remove it (`tyr_ref (notes.md, remove: 1a2b)`)",
             ),
