@@ -629,6 +629,12 @@ requirement that says two things. Reading in Document, select the part you want 
    Review asks about it later; where links of that type are not reviewed nothing would, so
    **Split** waits for your answer.
 
+**One per piece**, at the top, makes an item of each piece on New one: for a list of conditions that
+are to be requirements of their own. A piece on Both goes into each, and so does the line that leads
+the list. Each new one has a row with its title and, unfolded, its text; the first gets the key shown,
+the others the next free ones. A link then has a box for the item and one for every new one, by the
+numbers of the rows. Take a piece back, and the links that were about its item are asked for again.
+
 Beside **Split** (`Ctrl+Enter`) stands what it still waits for and how many links will need a review:
 no link counts as reviewed because of a split, and "Stays" is not a review either. All files are
 written, or none. When one of them changed on disk meanwhile the form follows, asks again for what

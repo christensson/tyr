@@ -135,6 +135,19 @@ pub struct LinkAnswer {
     /// `None`: not said. The link stays, to be reviewed.
     #[serde(default)]
     pub answer: Option<Answer>,
+    /// With [`SplitArgs::each`], which of these it is about, from 0.
+    #[serde(default)]
+    pub of: Vec<usize>,
+}
+
+/// The item one piece gets for itself.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewOne {
+    pub title: String,
+    /// Its text, only where that was edited.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// A split as it was answered.
@@ -153,6 +166,11 @@ pub struct SplitArgs {
     /// The new item: its title, and what is given beside what it takes. Its `text` only where
     /// that was edited, else it is what was dealt.
     pub new: CreateArgs,
+    /// An item for each of [`pieces::ones`], in that order, in place of a single one: `new` has
+    /// what they all get, then, without a title or text, and the key of the first; the others
+    /// take the next free ones.
+    #[serde(default)]
+    pub each: Vec<NewOne>,
     /// One for every link of [`Look::links`].
     #[serde(default)]
     pub links: Vec<LinkAnswer>,
@@ -166,6 +184,8 @@ pub struct SplitResult {
     /// The new one, with what it took (`like`), and in `like.split` what became of the old one:
     /// its text now, the links to it that need a review, the words that are in neither.
     pub new: CreateResult,
+    /// Those after the first, where each piece got one.
+    pub more: Vec<CreateResult>,
     /// How many of the links to the item stay there, answered or not, went to the new one, and
     /// lead to both now.
     pub stay: usize,
@@ -230,61 +250,24 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             args.answers.len()
         );
     }
-    let (kept, dealt) = pieces::deal(&data, &all, &args.answers);
-    let text = args.new.text.clone().unwrap_or_else(|| dealt.clone());
-    if text.trim().is_empty() {
-        bail!(InvalidInput, "nothing goes to the new item: say what does");
-    }
+    let kept = pieces::deal(&data, &all, &args.answers).0;
     let keeps = args.kept.as_ref().unwrap_or(&kept);
+    let news = news(ws, i, &data, &all, args)?;
     if keeps.trim().is_empty() {
         bail!(
             InvalidInput,
             "{name} would keep nothing but its title: say what stays"
         );
     }
-    let reads = |takes: fn(Answer) -> bool, text: &str| {
-        pieces::reads_as(&data, &all, &args.answers, takes, text)
-    };
-    let otherwise = |whose: &str| {
-        err!(
-            InvalidInput,
-            "the text of {whose} would read otherwise, its parts beside each other; edit it first"
-        )
-    };
-    if args.kept.is_none() && !reads(Answer::stays, &kept) {
+    if args.kept.is_none() && !pieces::reads_as(&data, &all, &args.answers, Answer::stays, &kept) {
         return Err(otherwise(&name));
     }
-    if args.new.text.is_none() && !reads(Answer::goes, &dealt) {
-        return Err(otherwise("the new item"));
+    for n in &news {
+        if let Some(why) = apart_elsewhere(ws, it, &placed(ws, &n.args)?, keeps, &n.text)? {
+            bail!(InvalidInput, "{why}");
+        }
     }
-    if args
-        .new
-        .title
-        .as_deref()
-        .is_none_or(|t| t.trim().is_empty())
-        && super::heading_and_rest(&text).is_none()
-    {
-        bail!(InvalidInput, "give the new item a `title`");
-    }
-    let mut new = CreateArgs {
-        like: Some(id.clone()),
-        text: Some(text.clone()),
-        ..args.new.clone()
-    };
-    // A heading that goes there first is one below its title, not another title.
-    let below = args.new.text.is_none() && super::heading_and_rest(&text).is_some();
-    let level = crate::markdown::headings(&data).first().map(|h| h.1);
-    let given = args.new.title.as_deref().map(str::trim);
-    if let (true, Some(level), Some(t)) = (below, level, given.filter(|t| !t.is_empty())) {
-        new.text = Some(format!("{} {t}\n\n{text}", "#".repeat(level)));
-        new.title = None;
-    }
-    let titled = new.title.is_none() && !(below && given.is_some());
-    let new = placed(ws, &new)?;
-    if let Some(why) = apart_elsewhere(ws, it, &new, keeps, &text)? {
-        bail!(InvalidInput, "{why}");
-    }
-    let changes = changes(ws, i, &name, &args.links)?;
+    let changes = changes(ws, i, &name, args)?;
 
     let heading = |data: &str| (crate::markdown::headings(data).first()).map(|h| h.2.clone());
     let had = heading(&data);
@@ -292,9 +275,20 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     let before = findings(ws)?;
     let (mut done, back) = ws.together_back(|ws| {
         // First, so that a line it is put at means the file as it was read.
-        let CreateOutput::One(mut made) = create::run_any(ws, &new)? else {
-            bail!(Internal, "internal error: a split made several items");
-        };
+        let mut made: Vec<CreateResult> = Vec::new();
+        for n in &news {
+            let mut new = placed(ws, &n.args)?;
+            if let Some(last) = made.last() {
+                (new.after, new.file, new.line) = (Some(last.id.clone()), None, None);
+                crate::edit::written();
+                ws.refresh_written()?;
+            }
+            let CreateOutput::One(one) = create::run_any(ws, &new)? else {
+                bail!(Internal, "internal error: a split made several items");
+            };
+            made.push(one);
+        }
+        let ids: Vec<String> = made.iter().map(|m| m.id.clone()).collect();
         match &args.kept {
             Some(kept) => {
                 let one = SetOne {
@@ -316,15 +310,15 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         }
         crate::edit::written();
         ws.refresh_written()?;
-        let links = changes.of(ws, &made.id)?;
+        let links = changes.of(ws, &ids)?;
         if !links.is_empty() {
             crate::edit::change_files(&ws.project().model, links)?;
             crate::edit::written();
             ws.refresh_written()?;
         }
 
-        let (i, n) = (ws.resolve(&id)?, ws.resolve(&made.id)?);
-        let (old, new) = (ws.item(i), ws.item(n));
+        let i = ws.resolve(&id)?;
+        let old = ws.item(i);
         let lost = |whose: &str| err!(InvalidInput, "the text of {whose} would read otherwise");
         let body = (pieces::pieces(&old.data).iter())
             .map(|p| solid(&old.data[p.range.clone()]))
@@ -333,32 +327,49 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         if heading(&old.data) != had || body != keeps && solid(&old.data) != keeps {
             return Err(lost(&name));
         }
-        let own = super::heading_and_rest(&text).filter(|_| titled);
-        let own = own.map_or(text.clone(), |(_, rest, _)| rest);
-        if !solid(&new.data).contains(&solid(&own)) {
-            return Err(lost("the new item"));
-        }
-        (made.line, made.end_line) = (Some(new.line), Some(new.end_line));
         let mut split = Split::of(ws, i, &title);
+        let mut ns = Vec::new();
+        let mut texts = Vec::new();
+        for (made, n) in made.iter_mut().zip(&news) {
+            let at = ws.resolve(&made.id)?;
+            let new = ws.item(at);
+            let own = super::heading_and_rest(&n.text).filter(|_| n.titled);
+            let own = own.map_or(n.text.clone(), |(_, rest, _)| rest);
+            if !solid(&new.data).contains(&solid(&own)) {
+                return Err(lost(NEW));
+            }
+            (made.line, made.end_line) = (Some(new.line), Some(new.end_line));
+            texts.push(new.data.clone());
+            if let Some(like) = &mut made.like {
+                like.settle(ws, at);
+            }
+            made.findings = ws.findings(&[made.id.as_str()], false, false)?;
+            ns.push(at);
+        }
         // Dealt as they were, every word is there.
-        if args.kept.is_some() || args.new.text.is_some() {
-            split.gone = pieces::gone(&data, &split.text, &new.data);
+        if args.kept.is_some() || news.iter().any(|n| n.edited) {
+            split.gone = pieces::gone(&data, &split.text, &texts.join("\n\n"));
         }
         split.leads_nothing = pieces::leads_nothing(&data, &split.text);
-        if let Some(like) = &mut made.like {
-            like.settle(ws, n);
+        let title = ws.item(ns[0]).title.clone();
+        let mut made = made.into_iter();
+        let Some(mut first) = made.next() else {
+            bail!(Internal, "internal error: a split made no item");
+        };
+        let more: Vec<CreateResult> = made.collect();
+        if let Some(like) = &mut first.like {
             like.split = Some(split);
         }
-        made.findings = ws.findings(&[made.id.as_str()], false, false)?;
         let of_old = super::new_findings(&before, findings(ws)?);
-        let of_old = of_old.into_iter().filter(|l| !made.findings.contains(l));
-        let of_old: Vec<String> = of_old
+        let told =
+            |l: &String| first.findings.contains(l) || more.iter().any(|m| m.findings.contains(l));
+        let of_old: Vec<String> = (of_old.into_iter().filter(|l| !told(l)))
             .map(|l| l.replacen("]: ", &format!("]: {name}: "), 1))
             .collect();
-        made.findings.extend(of_old);
+        first.findings.extend(of_old);
         let said = |l: &LinkAnswer| l.answer.unwrap_or_default();
         let count = |a: Answer| args.links.iter().filter(|l| said(l) == a).count();
-        let mut review = to_review(ws, i, n);
+        let mut review = to_review(ws, i, &ns);
         let mut done = SplitResult {
             item: ws.summary(i),
             stay: count(Answer::Stays),
@@ -367,27 +378,151 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             open: args.links.iter().filter(|l| l.answer.is_none()).count(),
             to_review: review.len(),
             dropped: changes.dropped(),
-            new: made,
+            new: first,
+            more,
             undo: None,
             said: String::new(),
             notes: Vec::new(),
             first: (!review.is_empty()).then(|| review.swap_remove(0)),
         };
-        done.said = done.say(&name, &ws.item(n).title);
+        done.said = done.say(&name, &title);
         done.notes = done.what_else();
         Ok(done)
     })?;
     let home = ws.home_findings(&[(id, name.clone())]);
     done.new.findings.extend(home);
     done.undo = back.map(|b| {
-        let made = vec![(done.new.id.clone(), done.new_name())];
+        let made = (done.made().map(|m| m.id.clone()).zip(done.new_names())).collect();
         undo::keep(ws, b, &done.item.id, &name, made)
     });
     Ok(done)
 }
 
-/// The links to items `i` and `n`, and from `n`, that need a review.
-fn to_review(ws: &Workspace, i: usize, n: usize) -> Vec<form::ToReview> {
+const NEW: &str = "the new item";
+
+fn otherwise(whose: &str) -> crate::Error {
+    err!(
+        InvalidInput,
+        "the text of {whose} would read otherwise, its parts beside each other; edit it first"
+    )
+}
+
+/// One of the new items, before it is made.
+struct New {
+    args: CreateArgs,
+    /// Its text, as it was dealt or edited.
+    text: String,
+    edited: bool,
+    /// Its title is the heading its text starts with.
+    titled: bool,
+}
+
+/// The new items `args` ask for, of item `i` with the text `data` and its pieces `all`.
+fn news(
+    ws: &Workspace,
+    i: usize,
+    data: &str,
+    all: &[pieces::Piece],
+    args: &SplitArgs,
+) -> Result<Vec<New>> {
+    if args.each.is_empty() {
+        return Ok(vec![one(data, all, &args.answers, &args.new, &args.item)?]);
+    }
+    let it = ws.item(i);
+    let name = crate::graph::key_or_short(ws.project(), it);
+    let def = ws.project().model.item_type(&it.item_type);
+    let unique =
+        |field: &str| def.is_some_and(|d| d.fields.iter().any(|f| f.unique && f.name == field));
+    let ones = pieces::ones(all, &args.answers);
+    if ones.len() != args.each.len() {
+        bail!(
+            Conflict,
+            "{} pieces of {name} get an item of their own and {} are given; look at it again",
+            ones.len(),
+            args.each.len()
+        );
+    }
+    if args.new.title.is_some() || args.new.text.is_some() {
+        bail!(
+            InvalidInput,
+            "with `each`, `new` has no `title` and no `text`"
+        );
+    }
+    (ones.iter().zip(&args.each).enumerate())
+        .map(|(k, (&at, each))| {
+            let mut new = args.new.clone();
+            (new.title, new.text) = (Some(each.title.clone()), each.text.clone());
+            if k > 0 {
+                // The key of the first, and the next free ones after it.
+                for f in &mut new.fields {
+                    let Some((field, v)) = f.split_once('=').filter(|(f, _)| unique(f)) else {
+                        continue;
+                    };
+                    let Some(prefix) = create::key::number_prefix(v) else {
+                        bail!(
+                            InvalidInput,
+                            "{field} '{v}' ends in no number: the other new items could not get \
+                             the next ones"
+                        );
+                    };
+                    *f = format!("{field}={prefix}#");
+                }
+            }
+            one(
+                data,
+                all,
+                &pieces::alone(all, &args.answers, at),
+                &new,
+                &args.item,
+            )
+        })
+        .collect()
+}
+
+/// The new item of the pieces that go by `answers`.
+fn one(
+    data: &str,
+    all: &[pieces::Piece],
+    answers: &[Answer],
+    new: &CreateArgs,
+    item: &str,
+) -> Result<New> {
+    let dealt = pieces::deal(data, all, answers).1;
+    let text = new.text.clone().unwrap_or_else(|| dealt.clone());
+    if text.trim().is_empty() {
+        bail!(InvalidInput, "nothing goes to the new item: say what does");
+    }
+    let edited = new.text.is_some();
+    if !edited && !pieces::reads_as(data, all, answers, Answer::goes, &dealt) {
+        return Err(otherwise(NEW));
+    }
+    let headed = super::heading_and_rest(&text).is_some();
+    let given = (new.title.as_deref().map(str::trim)).filter(|t| !t.is_empty());
+    if given.is_none() && !headed {
+        bail!(InvalidInput, "give the new item a `title`");
+    }
+    let titled = given.is_none();
+    let mut args = CreateArgs {
+        like: Some(item.to_string()),
+        text: Some(text.clone()),
+        ..new.clone()
+    };
+    // A heading that goes there first is one below its title, not another title.
+    let level = crate::markdown::headings(data).first().map(|h| h.1);
+    if let (true, Some(level), Some(t)) = (!edited && headed, level, given) {
+        args.text = Some(format!("{} {t}\n\n{text}", "#".repeat(level)));
+        args.title = None;
+    }
+    Ok(New {
+        args,
+        text,
+        edited,
+        titled,
+    })
+}
+
+/// The links to item `i` and the items `new`, and from these, that need a review.
+fn to_review(ws: &Workspace, i: usize, new: &[usize]) -> Vec<form::ToReview> {
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     let of = |r: ItemRef, out: bool| {
@@ -411,17 +546,20 @@ fn to_review(ws: &Workspace, i: usize, n: usize) -> Vec<form::ToReview> {
             .collect::<Vec<_>>()
     };
     let mut out = of(ItemRef::local(i), false);
-    out.extend(of(ItemRef::local(n), true));
+    for &n in new {
+        out.extend(of(ItemRef::local(n), true));
+    }
     out
 }
 
-/// The links that change, by the item that has them, with whether the old one goes.
-struct Changes(BTreeMap<String, Vec<(Link, bool)>>);
+/// The links that change, by the item that has them, with whether the old one goes and which of
+/// the new items it leads to.
+struct Changes(BTreeMap<String, Vec<(Link, bool, Vec<usize>)>>);
 
-/// What `answers` change of the links to item `i`: refused where they are not those the item has
+/// What the answers of `args` change of the links to item `i`: refused where they are not those the item has
 /// now, one is of an item that changed since it was shown, or one that nothing would ask about
 /// again was not answered.
-fn changes(ws: &Workspace, i: usize, name: &str, answers: &[LinkAnswer]) -> Result<Changes> {
+fn changes(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Changes> {
     let now = incoming(ws, i);
     let all = links_to(ws, i);
     let named = |f: usize| {
@@ -433,9 +571,9 @@ fn changes(ws: &Workspace, i: usize, name: &str, answers: &[LinkAnswer]) -> Resu
         }
     };
     let mut answered: Vec<(usize, &str)> = Vec::new();
-    let mut out: BTreeMap<String, Vec<(Link, bool)>> = BTreeMap::new();
+    let mut out = Changes(BTreeMap::new());
     let mut open = Vec::new();
-    for a in answers {
+    for a in &args.links {
         let from = canonical_id(&a.from);
         let at = (now.iter())
             .find(|(f, t)| ws.item(*f).id == from && *t == a.link_type)
@@ -471,14 +609,32 @@ fn changes(ws: &Workspace, i: usize, name: &str, answers: &[LinkAnswer]) -> Resu
             );
         }
         ws.check_expected(f, Some(&a.expected))?;
+        let mut to = a.of.clone();
+        to.sort_unstable();
+        to.dedup();
+        let fits = match (answer.goes(), args.each.len()) {
+            (false, _) | (_, 0) => to.is_empty(),
+            (true, n) => to.last().is_some_and(|k| *k < n),
+        };
+        if !fits {
+            bail!(
+                InvalidInput,
+                "say in `of` which of the new items {} is about",
+                named(f)
+            );
+        }
         if !answer.goes() {
             continue;
+        }
+        if to.is_empty() {
+            to.push(0);
         }
         let it: &Item = ws.item(f);
         let links = (all.iter().filter(|(g, _)| *g == f))
             .map(|(_, n)| &it.links[*n])
             .filter(|l| l.link_type == a.link_type);
-        (out.entry(it.id.clone()).or_default()).extend(links.map(|l| (l.clone(), !answer.stays())));
+        (out.0.entry(it.id.clone()).or_default())
+            .extend(links.map(|l| (l.clone(), !answer.stays(), to.clone())));
     }
     if let Some((f, t)) = (now.iter()).find(|(f, t)| !answered.contains(&(*f, t.as_str()))) {
         bail!(
@@ -496,56 +652,63 @@ fn changes(ws: &Workspace, i: usize, name: &str, answers: &[LinkAnswer]) -> Resu
             if open.len() == 1 { "is" } else { "are" }
         );
     }
-    Ok(Changes(out))
+    Ok(out)
 }
 
 impl Changes {
     /// The unknown attributes of the links that go.
     fn dropped(&self) -> Vec<String> {
-        let went = self.0.values().flatten().filter(|(_, goes)| *goes);
-        let all = went.flat_map(|(l, _)| l.unknown.iter().map(|(a, _)| a.clone()));
+        let went = self.0.values().flatten().filter(|(_, goes, _)| *goes);
+        let all = went.flat_map(|(l, ..)| l.unknown.iter().map(|(a, _)| a.clone()));
         all.collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect()
     }
 
-    /// The changes with the new item `id` as the target, by the files as they are now.
-    fn of(&self, ws: &Workspace, id: &str) -> Result<Vec<(std::path::PathBuf, ItemChanges)>> {
-        let new = ItemRef::local(ws.resolve(id)?);
-        let text = (ws.project().model.link_text)
-            .then(|| crate::linktext::text_for(&ws.snapshot().world(), new));
+    /// The changes with the new items `ids` as the targets, by the files as they are now.
+    fn of(&self, ws: &Workspace, ids: &[String]) -> Result<Vec<(std::path::PathBuf, ItemChanges)>> {
+        let w = ws.snapshot().world();
+        let texts: Vec<Option<String>> = (ids.iter())
+            .map(|id| {
+                let new = ItemRef::local(ws.resolve(id)?);
+                let text = ws.project().model.link_text;
+                Ok(text.then(|| crate::linktext::text_for(&w, new)))
+            })
+            .collect::<Result<_>>()?;
         let mut out = Vec::new();
         for (from, links) in &self.0 {
             let mut changes = Vec::new();
             let mut pointed: Vec<&str> = Vec::new();
-            for (l, goes) in links {
-                let to = NewLink {
+            for (l, goes, to) in links {
+                let to = to.iter().map(|&k| NewLink {
                     link_type: l.link_type.clone(),
-                    target: id.to_string(),
+                    target: ids[k].clone(),
                     project: None,
                     reviewed: None,
-                    text: text.clone(),
+                    text: texts[k].clone(),
                     unknown: Vec::new(),
-                };
+                });
                 let first = !pointed.contains(&l.link_type.as_str());
                 pointed.push(&l.link_type);
                 let (link_type, target) = (l.link_type.clone(), canonical_id(&l.target));
-                changes.extend(match (goes, first) {
-                    (true, true) => Some(Change::Retarget {
-                        link_type,
-                        target,
-                        project: l.project.clone(),
-                        to,
-                    }),
-                    // The same link written twice points there once.
-                    (true, false) => Some(Change::Unlink {
-                        link_type: Some(link_type),
-                        target,
-                        project: Some(l.project.clone()),
-                    }),
-                    (false, true) => Some(Change::Link(to)),
-                    (false, false) => None,
-                });
+                // The same link written twice points there once.
+                let mut to = to.filter(|_| first);
+                if *goes {
+                    changes.push(match to.next() {
+                        Some(to) => Change::Retarget {
+                            link_type,
+                            target,
+                            project: l.project.clone(),
+                            to,
+                        },
+                        None => Change::Unlink {
+                            link_type: Some(link_type),
+                            target,
+                            project: Some(l.project.clone()),
+                        },
+                    });
+                }
+                changes.extend(to.map(Change::Link));
             }
             let path = ws.item(ws.resolve(from)?).path.clone();
             let id = from.clone();
@@ -627,12 +790,14 @@ mod tests {
                 title: Some("Log it".into()),
                 ..Default::default()
             },
+            each: Vec::new(),
             links: (look.links.iter().zip(links))
                 .map(|(l, a)| LinkAnswer {
                     from: l.from.id.clone(),
                     link_type: l.link_type.clone(),
                     expected: l.hash.clone(),
                     answer: *a,
+                    of: Vec::new(),
                 })
                 .collect(),
         }
@@ -792,6 +957,7 @@ mod tests {
                 link_type: "covers".into(),
                 expected: String::new(),
                 answer: None,
+                of: Vec::new(),
             });
         };
         let (d, _) = project(TEXT);

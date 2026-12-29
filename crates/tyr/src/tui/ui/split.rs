@@ -44,24 +44,52 @@ fn mark(selected: bool, answer: Option<Answer>) -> Vec<Span<'static>> {
     vec![Span::raw(at), Span::styled(format!("{word:<7}"), style)]
 }
 
+/// The boxes of link `k`, a mark before the one selected: `▸[x] SW-13   [ ] 1   [x] 2`.
+fn boxes(s: &Splitting, k: usize) -> String {
+    let mut parts = vec![(s.form.name(), None)];
+    let ones = s.form.ones().into_iter().enumerate();
+    parts.extend(ones.map(|(n, one)| ((n + 1).to_string(), Some(one))));
+    let shown = parts.into_iter().enumerate().map(|(n, (name, one))| {
+        let at = if n == s.part { "▸" } else { " " };
+        let on = if s.form.is_about(k, one) { "x" } else { " " };
+        // None of it is broken over two lines.
+        format!("{at}[{on}]\u{a0}{name}").replace(' ', "\u{a0}")
+    });
+    shown.collect::<Vec<_>>().join("  ")
+}
+
 /// The rows of the list in `width` columns, and which of them are the selected one's: that is
 /// written whole, any other on one line.
 fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usize>) {
     let wide = width.saturating_sub(MARK).max(10);
+    let ones = s.form.ones();
     let texts: Vec<(String, String)> = match s.step {
-        Step::Links => (s.form.shown.links.iter())
-            .map(|l| {
+        Step::Links => (s.form.shown.links.iter().enumerate())
+            .map(|(k, l)| {
                 let from = &l.link.from;
-                (l.name(), format!("{}  {}", l.link.link_type, from.file))
+                let note = format!("{}  {}", l.link.link_type, from.file);
+                let about = (ones.iter().enumerate())
+                    .filter(|(_, one)| s.form.is_about(k, Some(**one)))
+                    .map(|(n, _)| (n + 1).to_string());
+                let about: Vec<String> = about.collect();
+                match (s.form.each, k == s.at) {
+                    (true, true) => (l.name(), boxes(s, k)),
+                    (true, false) if !about.is_empty() => {
+                        (l.name(), format!("new {}  {note}", about.join(", ")))
+                    }
+                    _ => (l.name(), note),
+                }
             })
             .collect(),
-        _ => (s.form.pieces().iter())
-            .map(|p| {
+        _ => (s.form.pieces().iter().enumerate())
+            .map(|(k, p)| {
                 let text = s.form.shown.text[p.range.clone()].trim().to_string();
-                (
-                    text,
-                    if p.leads { "leads the list" } else { "" }.to_string(),
-                )
+                let note = match ones.iter().position(|one| *one == k) {
+                    Some(n) => format!("new item {}", n + 1),
+                    None if p.leads => "leads the list".into(),
+                    None => String::new(),
+                };
+                (text, note)
             })
             .collect(),
     };
@@ -81,7 +109,8 @@ fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usi
         let from = lines.len();
         let room = wide.saturating_sub(beside);
         let first = mark(selected, *answer);
-        if !selected || one.width() <= room {
+        let boxes = selected && s.step == Step::Links && s.form.each;
+        if !selected || !boxes && one.width() <= room {
             // What does not fit of the note goes before what the row says.
             let (text, note) = match room < 20 {
                 true => (cut(&one, wide), String::new()),
@@ -98,7 +127,8 @@ fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usi
         } else {
             let mut whole = plain_lines(text, wide, style);
             if !note.is_empty() {
-                whole.extend(plain_lines(note, wide, FAINT));
+                let style = if boxes { Style::new() } else { FAINT };
+                whole.extend(plain_lines(note, wide, style));
             }
             for (n, l) in whole.into_iter().enumerate() {
                 let mut spans = match n {
@@ -182,7 +212,13 @@ pub(super) fn draw(f: &mut Frame, area: Rect, s: &Splitting) {
     let edit = if links { "" } else { "  e E: texts" };
     let back = if links { "  backspace: back" } else { "" };
     let more = if s.max.get() > 0 { "  pgdn: more" } else { "" };
-    let keys = format!(" s stays  n new one  b both{edit}{more}  enter: ok{back}  esc: cancel ");
+    let give = match (s.form.each, links) {
+        (true, true) => "← → space: tick  a all",
+        (true, false) => "s stays  n new one  b both  o: one new item",
+        (false, true) => "s stays  n new one  b both",
+        (false, false) => "s stays  n new one  b both  o: one per piece",
+    };
+    let keys = format!(" {give}{edit}{more}  enter: ok{back}  esc: cancel ");
     let width = area.width.saturating_sub(2).min(170);
     let beside = width >= BESIDE;
     let inner = usize::from(width.saturating_sub(4));
@@ -203,7 +239,13 @@ pub(super) fn draw(f: &mut Frame, area: Rect, s: &Splitting) {
         n if n == "the new one" => "The new one".to_string(),
         n => n,
     };
-    below.extend(text(new, &s.form.takes(), right, whole));
+    if !s.form.each {
+        below.extend(text(new, &s.form.takes(), right, whole));
+    }
+    for (n, k) in s.form.ones().into_iter().enumerate() {
+        let name = format!("New item {} {}", n + 1, s.form.title_of(k));
+        below.extend(text(name, &s.form.takes_of(k), right, whole));
+    }
     if links && beside {
         below.push(Line::raw(""));
         below.extend((s.form.shown.links.get(s.at)).map_or(Vec::new(), |l| link(l, right)));

@@ -326,6 +326,25 @@ It shall be refused, with nothing written and the reason named, when one of thos
 ```
 
 ```xml tyr
+<tyr-item id="9643fae3-dcd9-4253-a2fe-6dc9b86a5547" type="sw-req" status="implemented">
+```
+
+### One item for each piece
+
+A split shall, when that is asked for, make one item of each piece that goes to a new one, in place of one item of all of them. The new items stand after the item and each other in the order of the text, each with a title of its own, which is asked for. The first gets the key given, the others the next free ones.
+
+- What is dealt to both, and the line that leads a list, where an entry of that list goes, shall stand in each of the new items; every piece shall stand in one of the texts at least. Each text may be edited.
+- For each link it shall be said of each part, the item and every new one, whether the link is about it; none is chosen beforehand, and a link of which nothing is said is not answered (SW-CREATE-20). A link leads to exactly the parts that were said, unreviewed to each new one.
+- Where a new item is none any more, since its piece was dealt otherwise or is no longer in the text, a link that was said to be about it shall be asked for again.
+- All of it shall be written at once or not at all, and be undone at once (SW-CREATE-21).
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-22</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

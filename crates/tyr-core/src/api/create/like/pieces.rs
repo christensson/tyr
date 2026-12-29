@@ -179,6 +179,46 @@ pub fn answers(pieces: &[Piece], given: &[Option<Answer>]) -> Vec<Answer> {
         .collect()
 }
 
+/// The entries of the list that piece `k` leads.
+fn led(pieces: &[Piece], k: usize) -> Range<usize> {
+    match pieces.get(k + 1) {
+        Some(next) if pieces[k].leads => {
+            let more = pieces[k + 1..].iter().take_while(|p| p.block == next.block);
+            k + 1..k + 1 + more.count()
+        }
+        _ => 0..0,
+    }
+}
+
+/// The pieces that get an item of their own where each that goes gets one: those on the new
+/// one, but for a line that leads some of them, which goes with each ([`alone`]).
+pub fn ones(pieces: &[Piece], answers: &[Answer]) -> Vec<usize> {
+    let new = |k: usize| answers.get(k) == Some(&Answer::New);
+    (0..pieces.len())
+        .filter(|&k| new(k) && !led(pieces, k).any(new))
+        .collect()
+}
+
+/// The answers by which [`deal`] gives the text of the item that piece `one` gets for itself:
+/// that piece, all that stands in both, and the line that leads a list, where an entry comes
+/// with it.
+pub fn alone(pieces: &[Piece], answers: &[Answer], one: usize) -> Vec<Answer> {
+    let of = |k: usize| answers.get(k).copied().unwrap_or_default();
+    (0..pieces.len())
+        .map(|k| {
+            let mut entries = led(pieces, k);
+            let with = match entries.is_empty() {
+                true => of(k) == Answer::Both,
+                false => of(k).goes() && entries.any(|e| e == one || of(e) == Answer::Both),
+            };
+            match k == one || with {
+                true => Answer::New,
+                false => Answer::Stays,
+            }
+        })
+        .collect()
+}
+
 /// The two texts that `data` becomes: what the item keeps, below its title, and what the new one
 /// gets. Every piece is in at least one of them, in the order they stood in. `answers` has one
 /// for each of `pieces`; a piece without one stays.
@@ -191,10 +231,13 @@ pub fn deal(data: &str, pieces: &[Piece], answers: &[Answer]) -> (String, String
                 continue;
             }
             if let Some(l) = last {
-                // As they stood, where they stood together.
-                let between = &data[pieces[k - 1].range.end..p.range.start];
+                // As they stood, where they stood together; a list after the line that leads it as
+                // its first entry did.
+                let leads = pieces[l].leads && pieces[l + 1].block == p.block;
+                let first = if leads { l + 1 } else { k };
+                let between = &data[pieces[first - 1].range.end..pieces[first].range.start];
                 // A title may stand there, which is in neither.
-                let near = l + 1 == k || pieces[l].block == p.block;
+                let near = leads || l + 1 == k || pieces[l].block == p.block;
                 out.push_str(match near && between.trim().is_empty() {
                     true => between,
                     false => "\n\n",
@@ -513,7 +556,7 @@ mod tests {
             new,
             "The brake shall be released when:\n- the pedal is released,\n- the supply is below 9 V.\n\nThe release takes 50 ms."
         );
-        assert!(kept.starts_with("The brake shall be released when:\n\n- the actuator"));
+        assert!(kept.starts_with("The brake shall be released when:\n- the actuator"));
         assert!(reads_as(data, &all, &given, Answer::goes, &new));
         assert!(!reads_as(data, &all, &given, Answer::stays, &new));
         // Two lists that would become one, and so be counted on.
@@ -522,6 +565,54 @@ mod tests {
         let given = [Stays, Stays, New, Stays];
         let (kept, _) = deal(data, &all, &given);
         assert!(!reads_as(data, &all, &given, Answer::stays, &kept));
+    }
+
+    /// <tyr-item id="703f8e6b-f7b7-4a40-97c1-670011357e8e" type="unittest">
+    /// Where each piece that goes gets an item, no other has that piece, and every word
+    /// is in the text the item keeps or in one of theirs, however the pieces are dealt. The line
+    /// that leads a list is with each of its entries that goes and with no other piece.
+    /// <tyr-link type="verifies" target="9643fae3-dcd9-4253-a2fe-6dc9b86a5547"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn each_piece_gets_an_item() {
+        use Answer::*;
+        for data in texts() {
+            let all = pieces(&data);
+            for seed in 0..40usize {
+                let of = |k: usize| [Stays, New, Both][(k * 7 + seed * (k + 3) / 2 + seed) % 3];
+                let given: Vec<Answer> = (0..all.len()).map(of).collect();
+                let ones = ones(&all, &given);
+                let to: Vec<Vec<Answer>> = ones.iter().map(|&k| alone(&all, &given, k)).collect();
+                for k in 0..all.len() {
+                    let in_new = to.iter().filter(|a| a[k].goes()).count();
+                    assert!(given[k].stays() || in_new > 0, "{k} {given:?}: {data}");
+                    assert!(given[k].goes() || in_new == 0, "{k} {given:?}: {data}");
+                    if ones.contains(&k) && !all[k].leads {
+                        assert_eq!(in_new, 1, "{k} {given:?}: {data}");
+                    }
+                }
+            }
+        }
+        let data = "It goes when:\n- a\n- b\n- c\n\nFast. When:\n- x";
+        let all = pieces(data);
+        assert_eq!(all.len(), 7);
+        let given = [
+            None,
+            None,
+            Some(New),
+            Some(New),
+            Some(Both),
+            Some(New),
+            None,
+        ];
+        let answers = answers(&all, &given);
+        assert_eq!(answers[0], Both);
+        let ones = ones(&all, &answers);
+        assert_eq!(ones, [2, 3, 5]);
+        let text = |k: usize| deal(data, &all, &alone(&all, &answers, k)).1;
+        assert_eq!(text(2), "It goes when:\n- b\n\nFast.");
+        assert_eq!(text(3), "It goes when:\n- c\n\nFast.");
+        assert_eq!(text(5), "Fast. When:");
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c804" type="unittest">

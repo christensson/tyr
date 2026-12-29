@@ -18,6 +18,8 @@ pub struct Splitting {
     pub step: Step,
     /// The piece or link selected in a list.
     pub at: usize,
+    /// With one item per piece, the box selected of a link: 0 the item, then the new ones.
+    pub part: usize,
     /// The question of [`Step::Title`] and [`Step::Field`], and the page of [`Step::Look`].
     pub prompt: Option<Prompt>,
     /// Why the last answer or the write was refused.
@@ -26,6 +28,8 @@ pub struct Splitting {
     pub leaving: bool,
     /// Your editor's files, of what the item keeps and of the new text.
     kept: [Option<PathBuf>; 2],
+    /// Those of the texts of one item per piece, by piece; of none, once the text is another.
+    ones: Vec<(Option<usize>, PathBuf)>,
     /// How far what is below or beside the list is scrolled, and can be.
     pub scroll: u16,
     pub max: Rc<std::cell::Cell<u16>>,
@@ -36,6 +40,8 @@ pub struct Splitting {
 pub enum Step {
     Text,
     Title,
+    /// With one item per piece, of the new item of that piece.
+    TitleOf(usize),
     Field(usize),
     Links,
     Look,
@@ -49,11 +55,17 @@ pub struct SplitText {
     pub kept: Option<PathBuf>,
     /// The new one's, not what the item keeps.
     pub new: bool,
+    /// That of this piece, where each gets an item.
+    pub one: Option<usize>,
 }
 
 impl Splitting {
     fn steps(&self) -> Vec<Step> {
-        let mut all = vec![Step::Text, Step::Title];
+        let mut all = vec![Step::Text];
+        match self.form.each {
+            true => all.extend(self.form.ones().into_iter().map(Step::TitleOf)),
+            false => all.push(Step::Title),
+        }
         all.extend((0..self.asked.len()).map(Step::Field));
         if !self.form.shown.links.is_empty() {
             all.push(Step::Links);
@@ -86,6 +98,43 @@ impl Splitting {
         }
     }
 
+    /// Tick the box selected of the link, or take the tick away.
+    fn tick(&mut self, part: usize) {
+        let ones = self.form.ones();
+        if part > ones.len() {
+            return;
+        }
+        self.part = part;
+        let one = part.checked_sub(1).map(|n| ones[n]);
+        let is = self.form.is_about(self.at, one);
+        self.form.about(self.at, one, !is);
+    }
+
+    /// A key on the boxes of a link; whether it was one.
+    fn box_key(&mut self, code: KeyCode) -> bool {
+        let last = self.form.ones().len();
+        match code {
+            KeyCode::Left | KeyCode::Char('h') => self.part = self.part.saturating_sub(1),
+            KeyCode::Right | KeyCode::Char('l') => self.part = (self.part + 1).min(last),
+            KeyCode::Char(' ') => self.tick(self.part),
+            KeyCode::Char('s') => self.tick(0),
+            KeyCode::Char('a') => self.form.about_all(self.at),
+            KeyCode::Char(c @ '0'..='9') => self.tick(c as usize - '0' as usize),
+            KeyCode::Char('n' | 'b') => {
+                self.error =
+                    Some("tick each part it is about: ← → and space, or its number".into());
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The piece selected, where it gets an item.
+    fn one(&self) -> Option<usize> {
+        let here = self.step == Step::Text && self.form.ones().contains(&self.at);
+        here.then_some(self.at)
+    }
+
     /// Give the row selected the answer, or with none the one after its own.
     fn give(&mut self, answer: Option<Answer>) {
         let next = |now: Option<Answer>| match now {
@@ -98,17 +147,29 @@ impl Splitting {
             Step::Links => self.form.links.get(self.at).copied().flatten(),
             _ => self.form.answers().get(self.at).copied(),
         };
-        let all = match self.step {
-            Step::Links => &mut self.form.links,
-            _ => &mut self.form.given,
-        };
-        if let Some(row) = all.get_mut(self.at) {
-            *row = Some(answer.unwrap_or_else(|| next(now)));
+        let answer = answer.unwrap_or_else(|| next(now));
+        match self.step {
+            Step::Links => {
+                if let Some(row) = self.form.links.get_mut(self.at) {
+                    *row = Some(answer);
+                }
+            }
+            _ => self.form.give(self.at, answer),
         }
     }
 
     /// Your editor on one of the texts.
     fn text(&self, new: bool) -> Box<SplitText> {
+        if let Some(one) = self.one().filter(|_| new) {
+            let of = self.ones.iter().find(|(k, _)| *k == Some(one));
+            return Box::new(SplitText {
+                name: format!("{} new {}", self.form.name(), one + 1),
+                start: format!("{}\n", self.form.takes_of(one).trim_end()),
+                kept: of.map(|(_, f)| f.clone()),
+                new,
+                one: Some(one),
+            });
+        }
         let (name, text) = match new {
             true => (format!("{} new", self.form.name()), self.form.takes()),
             false => (self.form.name(), self.form.keeps()),
@@ -118,6 +179,7 @@ impl Splitting {
             start: format!("{}\n", text.trim_end()),
             kept: self.kept[usize::from(new)].clone(),
             new,
+            one: None,
         })
     }
 }
@@ -151,10 +213,12 @@ impl App {
             form: Form::new(shown),
             step: Step::Text,
             at: 0,
+            part: 0,
             prompt: None,
             error: None,
             leaving: false,
             kept: [None, None],
+            ones: Vec::new(),
             scroll: 0,
             max: Rc::default(),
         };
@@ -179,6 +243,25 @@ impl App {
                 hint: "what it requires, in a few words".into(),
                 value: s.form.title.clone(),
             })),
+            Step::TitleOf(k) => {
+                let text = &s.form.shown.text;
+                let piece = s
+                    .form
+                    .pieces()
+                    .get(k)
+                    .map(|p| form::short(&text[p.range.clone()], 40));
+                let n = s.form.ones().iter().position(|o| *o == k).unwrap_or(0) + 1;
+                Some(Prompt::Input(Input {
+                    title: format!(
+                        "Split {} {}: title of new item {n}, “{}”",
+                        s.form.name(),
+                        s.count(),
+                        piece.unwrap_or_default()
+                    ),
+                    hint: "what it requires, in a few words".into(),
+                    value: s.form.title_of(k).to_string(),
+                }))
+            }
             Step::Field(k) => s.asked.get(k).map(|f| self.split_field(s, f)),
             Step::Look => Some(Prompt::Look(self.split_look(s))),
         };
@@ -202,6 +285,11 @@ impl App {
             s.count(),
             self.name_shown(f)
         );
+        // The others of several take the next free ones.
+        let title = match s.form.each && f.unique {
+            true => title.replace("of the new one", "of the first new one"),
+            false => title,
+        };
         let given = s.form.fields.get(&f.name);
         match &mut p {
             Prompt::Input(i) => {
@@ -238,11 +326,23 @@ impl App {
         };
         let mut lines = vec![(Tone::Main, format!("{old} keeps"))];
         text(&mut lines, &f.keeps());
-        lines.push((
-            Tone::Main,
-            format!("{new} {}, after {old}, {}", f.title, l.item.file),
-        ));
-        text(&mut lines, &f.takes());
+        if !f.each {
+            lines.push((
+                Tone::Main,
+                format!("{new} {}, after {old}, {}", f.title, l.item.file),
+            ));
+            text(&mut lines, &f.takes());
+        }
+        for (n, k) in f.ones().into_iter().enumerate() {
+            let title = f.title_of(k);
+            let line = match n {
+                0 if new == "the new one" => format!("1 {title}, after {old}, {}", l.item.file),
+                0 => format!("1 {new} {title}, after {old}, {}", l.item.file),
+                _ => format!("{} {title}, after {n}, with the next free key", n + 1),
+            };
+            lines.push((Tone::Main, line));
+            text(&mut lines, &f.takes_of(k));
+        }
         let given = (s.asked.iter().filter(|a| !a.unique))
             .filter_map(|a| Some((a, f.fields.get(&a.name).filter(|v| !v.is_empty())?)))
             .map(|(a, v)| format!("{} {}", self.name_shown(a), self.values_shown(a, v)));
@@ -264,7 +364,8 @@ impl App {
         let waits = f.waits(&self.split_missing(s));
         let go = waits.is_none().then(|| "split".to_string());
         lines.extend(waits.map(|w| (Tone::Warn, format!("{w}."))));
-        Look::new(format!("Split {old} {}", s.count()), lines, go).with_keys("e E: texts")
+        let keys = if f.each { "E: text" } else { "e E: texts" };
+        Look::new(format!("Split {old} {}", s.count()), lines, go).with_keys(keys)
     }
 
     pub(super) fn split_key(&mut self, mut s: Box<Splitting>, key: KeyEvent) -> Action {
@@ -321,6 +422,14 @@ impl App {
             KeyCode::Char(c @ ('e' | 'E'))
                 if !ctrl && matches!(s.step, Step::Text | Step::Look) =>
             {
+                if c == 'e' && s.form.each && s.one().is_none() {
+                    s.error = Some(
+                        "select the piece whose new item you want to write, in the first question"
+                            .into(),
+                    );
+                    self.mode = Mode::Split(s);
+                    return Action::None;
+                }
                 let text = s.text(c == 'e');
                 self.mode = Mode::Split(s);
                 return Action::SplitText(text);
@@ -328,7 +437,13 @@ impl App {
             _ if list => {
                 s.error = None;
                 let last = s.rows().saturating_sub(1);
+                let boxes = s.step == Step::Links && s.form.each;
                 match key.code {
+                    code if boxes && s.box_key(code) => {}
+                    KeyCode::Char('o') if s.step == Step::Text => {
+                        let each = !s.form.each;
+                        s.form.set_each(each);
+                    }
                     KeyCode::Up | KeyCode::Char('k') => s.at = s.at.saturating_sub(1),
                     KeyCode::Down | KeyCode::Char('j') => s.at = (s.at + 1).min(last),
                     KeyCode::Home | KeyCode::Char('g') => s.at = 0,
@@ -357,6 +472,11 @@ impl App {
         if let (Step::Title, Some(Prompt::Input(i))) = (s.step, &s.prompt) {
             s.form.title.clone_from(&i.value);
         }
+        if let (Step::TitleOf(k), Some(Prompt::Input(i))) = (s.step, &s.prompt)
+            && s.form.title_of(k) != i.value
+        {
+            s.form.set_title_of(k, i.value.clone());
+        }
         self.mode = Mode::Split(s);
         Action::None
     }
@@ -369,7 +489,10 @@ impl App {
             Step::Title if s.form.title.trim().is_empty() => {
                 s.error = Some("Give Title first".into());
             }
-            Step::Title => {}
+            Step::TitleOf(k) if s.form.title_of(k).trim().is_empty() => {
+                s.error = Some("Give a title first".into());
+            }
+            Step::Title | Step::TitleOf(_) => {}
             Step::Field(k) => {
                 let answer = match &s.prompt {
                     Some(Prompt::Input(i)) => Some(i.value.trim().to_string()),
@@ -414,7 +537,7 @@ impl App {
         });
         match done {
             Ok(done) => {
-                for f in s.kept.iter().flatten() {
+                for f in s.kept.iter().flatten().chain(s.ones.iter().map(|(_, f)| f)) {
                     let _ = std::fs::remove_file(f);
                 }
                 let mut said = done.said.clone();
@@ -465,11 +588,22 @@ impl App {
     fn split_follow(&self, s: &mut Splitting) {
         match form::shown(&self.ws, &s.form.shown.like.item.id) {
             Ok(now) => {
+                if now.text != s.form.shown.text {
+                    s.ones.iter_mut().for_each(|(of, _)| *of = None);
+                }
                 s.form.follow(now);
                 s.asked = self.like_asked(&s.form.shown.like);
                 s.at = s.at.min(s.rows().saturating_sub(1));
                 // Asked for anew only where the question changed: what is typed stays.
-                let asked = matches!(s.step, Step::Field(k) if k >= s.asked.len());
+                let asked = match s.step {
+                    Step::Field(k) => k >= s.asked.len(),
+                    // Of a piece that is another by now.
+                    Step::TitleOf(k) => {
+                        let same = matches!(&s.prompt, Some(Prompt::Input(i)) if i.value == s.form.title_of(k));
+                        !same || !s.form.ones().contains(&k)
+                    }
+                    _ => false,
+                };
                 if asked || s.step == Step::Look {
                     self.split_at(s, Step::Look);
                 }
@@ -508,6 +642,13 @@ impl App {
                 None => {}
             }
         }
+        for (of, f) in &s.ones {
+            let own = of.is_none_or(|k| s.form.own.get(&k).is_some_and(|o| o.text.is_some()));
+            match own {
+                true => files.push(f.display().to_string()),
+                false => drop(std::fs::remove_file(f)),
+            }
+        }
         (!files.is_empty()).then(|| format!("your text is kept in {}", files.join(" and ")))
     }
 
@@ -516,14 +657,23 @@ impl App {
         let Mode::Split(mut s) = std::mem::replace(&mut self.mode, Mode::Browse) else {
             return format!("your text is kept in {}", t.path.display());
         };
-        s.kept[usize::from(e.new)] = Some(t.path.clone());
+        match e.one {
+            Some(k) => {
+                s.ones.retain(|(of, f)| *of != Some(k) && *f != t.path);
+                s.ones.push((Some(k), t.path.clone()));
+            }
+            None => s.kept[usize::from(e.new)] = Some(t.path.clone()),
+        }
         let said = match &t.failed {
             Some(why) if t.text != e.start.trim() => {
                 format!("error: {why}; your text is kept in {}", t.path.display())
             }
             Some(why) => format!("error: {why}"),
             None => {
-                s.form.edit(e.new, t.text);
+                match e.one {
+                    Some(k) => s.form.edit_of(k, t.text),
+                    None => s.form.edit(e.new, t.text),
+                }
                 String::new()
             }
         };

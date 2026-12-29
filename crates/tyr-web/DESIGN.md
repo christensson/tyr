@@ -779,7 +779,9 @@ line in it would be another tomorrow.
   sticks to the page's end with Split, Cancel and what it waits for, so that the count of reviews
   is seen while answering. Split waits as `aria-disabled`. Text selected in Document is offered in
   the bar chosen text has (`part_bar`); its letters are counted in what is shown, and the core
-  finds the pieces by them. After it a line (`.split-done`) with the core's words stands where the
+  finds the pieces by them. **One per piece** (`data-each` on the form) puts a row for each new item
+  (`ones_html`: number, title, the text unfolded in a plain box) in the place of the title and the
+  editor, and boxes in the place of a link's three answers. After it a line (`.split-done`) with the core's words stands where the
   lines of what is not finished do, until it is closed: a toast would go while it is read. It is
   kept in the tab (sessionStorage), so that a page loaded again still offers **Undo the split**; the
   server says after each change whether that is possible, and the button goes when it is not.

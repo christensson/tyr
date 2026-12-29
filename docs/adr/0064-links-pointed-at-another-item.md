@@ -100,6 +100,9 @@ requirement and sees that it says two things can answer that at once.
   many reviews come and the arguments of the write. Two UIs that each worked that out would differ
   in the one place where a wrong word costs a test. The browser runs it too, so an answer needs no
   question to the server.
+- **One item per piece** is the same write with several new items (`SplitArgs::each`), for a list
+  whose entries are requirements of their own. A link is asked about by a box for each part, since
+  "new one" says no longer which; one said to be about an item that is none any more is open again.
 - **A split can be taken back** (`split::undo`), by hand five steps and the reviews gone. What each
   file held stays in the memory of the process; it is written back only where every file still is,
   byte for byte, what the split left, and nothing else leads to the new item. So no older state goes

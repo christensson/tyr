@@ -990,6 +990,7 @@ The tree in Browse shall start with a row for this project in every layout but c
 
 - A piece and a link shall be a row with its answer in words (`stays`, `NEW`, `both`, and `?` for a link not answered): `s`, `n` and `b` give one, space goes round them. The selected piece shall be shown whole, the selected link with its item's text and code, and both texts with every answer; beside the list from 110 columns, else below it.
 - `e` and `E` shall open the user's editor on the new text and on what the item keeps, in the first question and on the last page.
+- `o`, in the first question, shall go between one new item and one for each piece (SW-CREATE-22). A title shall then be asked for each, `e` on such a piece shall open the editor on the text of its item, and a link shall have a box for the item and for each new one by its number: the arrows and space, the number and `a` for all shall tick it.
 - Shift+Tab shall go back a question with every answer kept, and so shall Backspace where nothing is typed. Escape shall say that the next one drops what was answered; any other key goes on. A text written in the editor shall stay in its file, which is named.
 - Nothing shall be written before the last page was shown. A refused write, and a change on disk that is read while the form is open, shall leave the answers and texts, name what changed and have it read first.
 - The status line shall say after it, in the core's words, what became of the text and the links and how many wait in Review; the new item shall be in focus.

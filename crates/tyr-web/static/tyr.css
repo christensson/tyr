@@ -1300,7 +1300,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .split-form h5 { display: flow-root; font-size: var(--t-ui); padding-top: var(--s3); border-top: 1px solid var(--border); }
 .split-form h5 > span { float: right; font-weight: 400; }
 .split-form h6 { display: flex; align-items: center; gap: var(--s2); min-height: var(--h); font-size: var(--t-ui); color: var(--muted); }
-.split-form [data-part]:empty { display: none; }
+.split-form :is([data-part], [data-nth]):empty { display: none; }
 .split-form .deals { display: grid; gap: var(--s2); margin-top: var(--s2); }
 .split-form .deal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s4); align-items: start; }
 .split-form .deal .md > :first-child { margin-top: 0; }
@@ -1308,6 +1308,15 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .split-form .deal > details { padding-top: 4px; }
 .split-form .deal summary { cursor: pointer; overflow-wrap: anywhere; }
 .split-form .deal details[open] > :not(summary) { margin: var(--s2) 0 0 var(--s4); }
+.split-form [data-nth] { color: var(--accent); }
+.split-form .each { width: max-content; max-width: 100%; margin-top: var(--s2); }
+.split-form[data-each] :is(.single, .takes) { display: none; }
+.split-form [data-part="ones"] { display: grid; gap: var(--s2); }
+.split-form .one { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); gap: 4px var(--s2); align-items: center; }
+.split-form .one > details { grid-column: 2; min-width: 0; font-size: var(--t-sm); }
+.split-form .one summary { cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+.split-form .one textarea { width: 100%; margin: 4px 0; padding: var(--s2); }
+.split-form .boxes { display: flex; flex-wrap: wrap; gap: 4px var(--s3); align-items: center; }
 .split-form .two { display: grid; gap: var(--s4); }
 .split-form .two > div { min-width: 0; display: grid; gap: var(--s2); align-content: start; }
 .split-form .keeps > .md { padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }

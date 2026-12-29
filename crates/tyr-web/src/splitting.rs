@@ -7,7 +7,7 @@
 use serde_json::json;
 use wasm_bindgen::JsCast;
 
-use tyr_core::api::split::form::{Done, Form, Shown, ShownLink};
+use tyr_core::api::split::form::{Done, Form, Shown, ShownLink, short};
 use tyr_core::api::split::pieces::Answer;
 use tyr_core::api::split::undo::Undone;
 
@@ -385,11 +385,13 @@ pub fn copied(text: &str) -> Option<String> {
     } else {
         format!("{title}\n\n")
     };
-    Some(format!(
-        "{}\n\n{title}{}\n",
-        f.keeps().trim(),
-        f.takes().trim()
-    ))
+    let new: Vec<String> = match f.each {
+        false => vec![format!("{title}{}", f.takes().trim())],
+        true => (f.ones().into_iter())
+            .map(|k| format!("{}\n\n{}", f.title_of(k), f.takes_of(k).trim()))
+            .collect(),
+    };
+    Some(format!("{}\n\n{}\n", f.keeps().trim(), new.join("\n\n")))
 }
 
 /// How many letters and digits a piece of Markdown shows.
@@ -497,19 +499,51 @@ fn pieces_html(f: &Form, read: &dyn Fn(&str) -> String) -> String {
                 ""
             };
             format!(
-                "<div class=\"deal\"><div><div class=\"md\">{}</div>{leads}</div>{}</div>",
+                "<div class=\"deal\"><div><div class=\"md\">{}</div>{leads}<p class=\"small\" data-nth=\"{k}\"></p></div>{}</div>",
                 read(text),
-                choices(
-                    &format!("p{k}"),
-                    &tyr_core::api::split::form::short(text, 80)
-                )
+                choices(&format!("p{k}"), &short(text, 80))
             )
         })
         .collect()
 }
 
-/// The rows of the links: what the item that has it says, and the code below it, unfolded.
-fn links_html(links: &[ShownLink], read: &dyn Fn(&str, &str) -> String) -> String {
+/// A box for each part that link `k`, called `label`, may be about: the item `old`, and the new
+/// ones by number.
+fn boxes(k: usize, label: &str, old: &str, ones: &[usize]) -> String {
+    let one = |value: &str, word: &str| {
+        format!(
+            "<label class=\"check\"><input type=\"checkbox\" name=\"a{k}\" value=\"{value}\">{word}</label>"
+        )
+    };
+    let mut all = one("old", &escape(old));
+    for (n, p) in ones.iter().enumerate() {
+        all.push_str(&one(&p.to_string(), &(n + 1).to_string()));
+    }
+    format!(
+        "<div class=\"boxes\" role=\"group\" aria-label=\"{}\">{all}<button type=\"button\" class=\"sm ghost\" data-all=\"{k}\">All</button></div>",
+        escape(label)
+    )
+}
+
+/// The rows of the new items where each piece gets one: a title, and the text on a line, opened
+/// to be edited. What is typed is not in it, as in [`parts`].
+fn ones_html(ones: &[usize]) -> String {
+    let row = |(n, k): (usize, &usize)| {
+        let n = n + 1;
+        format!(
+            "<div class=\"one\"><span class=\"muted\">{n}</span><input type=\"text\" data-title-of=\"{k}\" aria-label=\"Title {n}\" placeholder=\"What it requires, in a few words\"><details><summary data-line=\"{k}\"></summary><textarea rows=\"5\" data-text=\"{k}\" aria-label=\"Text {n}\"></textarea><button type=\"button\" class=\"sm\" data-again=\"{k}\">Write it again from the pieces</button></details></div>"
+        )
+    };
+    ones.iter().enumerate().map(row).collect()
+}
+
+/// The rows of the links: what the item that has it says, and the code below it, unfolded; then
+/// what `ask` asks of it.
+fn links_html(
+    links: &[ShownLink],
+    read: &dyn Fn(&str, &str) -> String,
+    ask: &dyn Fn(usize, &str) -> String,
+) -> String {
     (links.iter().enumerate())
         .map(|(k, l)| {
             let from = &l.link.from;
@@ -538,7 +572,7 @@ fn links_html(links: &[ShownLink], read: &dyn Fn(&str, &str) -> String) -> Strin
                 escape(&title),
                 escape(&from.file),
                 from.line,
-                choices(&format!("l{k}"), &l.name())
+                ask(k, &l.name())
             )
         })
         .collect()
@@ -597,7 +631,11 @@ fn fields_html(form: &Form, more: bool) -> String {
     let mut out = String::new();
     if let Some((f, next)) = &key {
         let given = form.fields.get(&f.name);
-        let free = if given.is_none() { "next free" } else { "" };
+        let free = match (form.each, given) {
+            (true, _) => "the others take the next free ones",
+            (_, None) => "next free",
+            _ => "",
+        };
         out.push_str(&format!(
             "<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" data-value=\"{}\" value=\"{}\"><span class=\"muted hint\">{free}</span></label>",
             escape(&crate::words::name_text(ty, &f.name)),
@@ -661,8 +699,8 @@ fn changed_html(f: &Form) -> String {
 }
 
 /// A slot for each part, so that the browser app needs no code of its own for each.
-const ONE: &str = "<h4 data-part=\"head\"></h4><h5>1 · Its text: what goes to the new one?</h5><div class=\"deals\" data-part=\"pieces\"></div><h5>2 · The two texts</h5>";
-const NEW: &str = "<h6 data-part=\"new\"></h6><label class=\"row\"><span class=\"label\">Title</span><input type=\"text\" class=\"wide\" data-title placeholder=\"What it requires, in a few words\"></label>";
+const ONE: &str = "<h4 data-part=\"head\"></h4><h5>1 · Its text: what goes to the new one?</h5><div class=\"seg dealt each\" role=\"radiogroup\" aria-label=\"How many new items\"><label><input type=\"radio\" name=\"each\" value=\"one\"><span>One new item</span></label><label><input type=\"radio\" name=\"each\" value=\"each\"><span>One per piece</span></label></div><div class=\"deals\" data-part=\"pieces\"></div><h5>2 · The texts</h5>";
+const NEW: &str = "<h6 data-part=\"new\"></h6><div data-part=\"ones\"></div><label class=\"row single\"><span class=\"label\">Title</span><input type=\"text\" class=\"wide\" data-title placeholder=\"What it requires, in a few words\"></label>";
 const AS: &str = "<div data-part=\"again-new\"></div><div class=\"asked\" data-part=\"fields\"></div><div data-part=\"taken\"></div>";
 const THREE: &str = "<div data-part=\"notes\"></div><div data-part=\"links\"></div>";
 const FOOT: &str = "<div data-part=\"changed\"></div><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span role=\"status\" data-part=\"status\"></span><span class=\"muted\" role=\"status\" data-part=\"comes\"></span>";
@@ -684,6 +722,7 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
     let elsewhere = (f.elsewhere())
         .map(|e| format!("<p class=\"muted small\">{}</p>", escape(&e)))
         .unwrap_or_default();
+    let ones = f.ones();
     let links = match f.to_say() {
         None => format!(
             "<p class=\"muted\">Nothing links to {}.</p>{elsewhere}",
@@ -692,15 +731,22 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
         Some(_) => format!(
             "<h5>3 · What links to {}: which part is each about? <span class=\"muted\" data-part=\"to-say\"></span></h5><div class=\"deals\">{}</div>{elsewhere}",
             escape(&name),
-            links_html(&f.shown.links, &|of, t| markdown_read(
-                t,
-                false,
-                Read::Item(of),
-                None
-            ))
+            links_html(
+                &f.shown.links,
+                &|of, t| markdown_read(t, false, Read::Item(of), None),
+                &|k, who| match f.each {
+                    true => boxes(k, who, &name, &ones),
+                    false => choices(&format!("l{k}"), who),
+                }
+            )
         ),
     };
     let asks = said == AGAIN;
+    let new = match (f.each, ones.is_empty()) {
+        (false, _) => "The new one",
+        (true, false) => "The new ones",
+        (true, true) => "The new ones: say above which pieces get one",
+    };
     let status = match (asks, waits) {
         (true, _) => format!("<span class=\"notice leave-asks\">{AGAIN}</span>"),
         (_, Some(w)) => format!("<span class=\"muted\">{}.</span>", escape(w)),
@@ -723,8 +769,9 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
             markdown_read(&f.keeps(), false, Read::Item(&id), None),
         ),
         ("again-kept", again("kept", f.kept.is_some())),
-        ("new", "The new one".into()),
-        ("again-new", again("new", f.text.is_some())),
+        ("new", new.into()),
+        ("ones", ones_html(&ones)),
+        ("again-new", again("new", f.text.is_some() && !f.each)),
         ("fields", fields_html(f, more)),
         ("taken", taken_html(f, more)),
         ("notes", notes),
@@ -838,16 +885,57 @@ fn form() -> AnyView {
                 d.push((name, html));
             });
         }
+        let _ = root.toggle_attribute_with_force("data-each", f.each);
+        let check = |sel: &str, is: bool| {
+            let e = find(sel).and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+            if let Some(e) = e.filter(|e| e.checked() != is) {
+                e.set_checked(is);
+            }
+        };
         let pieces = f.answers().into_iter().map(Some);
         for (kind, answers) in [("p", pieces.collect::<Vec<_>>()), ("l", f.links.clone())] {
             for (k, a) in answers.iter().enumerate() {
                 for (value, _, of) in &WORDS {
                     let sel = format!("input[name={kind}{k}][value={value}]");
-                    let e = find(&sel).and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
-                    if let Some(e) = e.filter(|e| e.checked() != (*a == Some(*of))) {
-                        e.set_checked(*a == Some(*of));
-                    }
+                    check(&sel, *a == Some(*of));
                 }
+            }
+        }
+        let how = if f.each { "each" } else { "one" };
+        check(&format!("input[name=each][value={how}]"), true);
+        for k in 0..f.links.len() * usize::from(f.each) {
+            check(&format!("input[name=a{k}][value=old]"), f.is_about(k, None));
+            for one in f.ones() {
+                let sel = format!("input[name=a{k}][value='{one}']");
+                check(&sel, f.is_about(k, Some(one)));
+            }
+        }
+        let ones = f.ones();
+        for k in 0..f.given.len() {
+            let n = ones.iter().position(|one| *one == k);
+            let nth = n.map(|n| format!("new item {}", n + 1)).unwrap_or_default();
+            if let Some(e) = find(&format!("[data-nth='{k}']")) {
+                e.set_text_content(Some(&nth));
+            }
+        }
+        for k in ones {
+            let text = f.takes_of(k);
+            if let Some(e) = find(&format!("[data-line='{k}']")) {
+                e.set_text_content(Some(&short(&text, 160)));
+            }
+            let e = find(&format!("[data-title-of='{k}']"));
+            let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+            if let Some(e) = e.filter(|e| e.value() != f.title_of(k)) {
+                e.set_value(f.title_of(k));
+            }
+            let e = find(&format!("[data-text='{k}']"));
+            let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
+            if let Some(e) = e.filter(|e| e.value().trim() != text.trim()) {
+                e.set_value(&text);
+            }
+            if let Some(e) = find(&format!("[data-again='{k}']")) {
+                let edited = f.own.get(&k).is_some_and(|o| o.text.is_some());
+                let _ = e.toggle_attribute_with_force("hidden", !edited);
             }
         }
         let title =
@@ -907,6 +995,8 @@ fn form() -> AnyView {
                 } else if target_with(&ev, "data-change").is_some() {
                     st().more.set(true);
                     crate::keyboard::to(&[".split-form [data-part=fields] :is(input, select, textarea)"]);
+                } else if let Some(k) = target_with(&ev, "data-all").and_then(|k| k.parse().ok()) {
+                    give(|f| f.about_all(k));
                 } else if let Some(whose) = target_with(&ev, "data-again") {
                     again(&ev, &whose);
                 } else {
@@ -965,6 +1055,12 @@ fn again(ev: &web_sys::MouseEvent, whose: &str) {
         let _ = b.set_attribute("data-sure", "");
         return b.set_inner_html("Really drop what you typed");
     }
+    if let Ok(one) = whose.parse::<usize>() {
+        let _ = b.remove_attribute("data-sure");
+        b.set_inner_html("Write it again from the pieces");
+        give(|f| f.own.entry(one).or_default().text = None);
+        return crate::keyboard::to(&[&format!(".split-form [data-text='{one}']")]);
+    }
     give(|f| match whose {
         "new" => f.text = None,
         _ => f.kept = None,
@@ -1004,16 +1100,33 @@ fn changed(ev: web_sys::Event) {
         && let Ok(k) = k.parse::<usize>()
     {
         // Comes twice, as `input` and as `change`.
-        return give(|f| {
-            let given = if kind == "p" {
-                &mut f.given
-            } else {
-                &mut f.links
-            };
-            if let Some(g) = given.get_mut(k) {
-                *g = Some(*a);
+        return give(|f| match kind {
+            "p" => f.give(k, *a),
+            _ => {
+                if let Some(link) = f.links.get_mut(k) {
+                    *link = Some(*a);
+                }
             }
         });
+    }
+    if name == "each" {
+        return give(|f| f.set_each(value == "each"));
+    }
+    if let Some(k) = name.strip_prefix('a').and_then(|k| k.parse().ok())
+        && let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>()
+    {
+        let part = i.value().parse().ok();
+        return give(|f| f.about(k, part, i.checked()));
+    }
+    let of = |attr: &str| e.get_attribute(attr).and_then(|k| k.parse::<usize>().ok());
+    if let Some(k) = of("data-title-of") {
+        if with(|f| f.title_of(k) != value) == Some(true) {
+            give(|f| f.set_title_of(k, value));
+        }
+        return;
+    }
+    if let Some(k) = of("data-text") {
+        return give(|f| f.edit_of(k, value));
     }
     if e.has_attribute("data-title") {
         if with(|f| f.title != value) == Some(true) {
@@ -1053,7 +1166,10 @@ fn go() {
         return;
     }
     if untrack(|| form.waits(&missing(&form))).is_some() {
-        if form.title.trim().is_empty() {
+        let mut ones = form.ones().into_iter();
+        if let Some(k) = ones.find(|k| form.title_of(*k).trim().is_empty()) {
+            crate::keyboard::to(&[&format!(".split-form [data-title-of='{k}']")]);
+        } else if !form.each && form.title.trim().is_empty() {
             crate::keyboard::to(&[".split-form [data-title]"]);
         }
         return;
@@ -1201,7 +1317,10 @@ mod tests {
     #[test]
     fn each_piece_and_link_is_asked_for() {
         let f = a_form();
-        let html = pieces_html(&f, &escape) + &links_html(&f.shown.links, &|_, t| escape(t));
+        let html = pieces_html(&f, &escape)
+            + &links_html(&f.shown.links, &|_, t| escape(t), &|k, who| {
+                choices(&format!("l{k}"), who)
+            });
         for name in ["p0", "p1", "p2", "p3", "l0", "l1"] {
             for value in ["stays", "new", "both"] {
                 let one = format!("<input type=\"radio\" name=\"{name}\" value=\"{value}\">");
@@ -1212,6 +1331,19 @@ mod tests {
         assert!(!html.contains("<b>") && !html.contains("<i>") && !html.contains("<a>"));
         assert!(html.contains("Is &lt;i&gt;on"), "{html}");
         assert!(f.links.iter().all(Option::is_none));
+        // One item per piece: a box for each part, none ticked, and a row for each new one.
+        let html = boxes(1, "Is <i>on</i>", "S<1>", &[1, 3]) + &ones_html(&[1, 3]);
+        for one in [
+            "name=\"a1\" value=\"old\">S&lt;1&gt;<",
+            "name=\"a1\" value=\"1\">1<",
+            "name=\"a1\" value=\"3\">2<",
+            "data-title-of=\"1\"",
+            "data-title-of=\"3\"",
+            "data-text=\"3\"",
+        ] {
+            assert_eq!(html.matches(one).count(), 1, "{one}: {html}");
+        }
+        assert!(!html.contains("checked") && !html.contains("<i>"), "{html}");
     }
 
     /// <tyr-item id="79368860-8f22-40fb-8061-37cc819d7516" type="unittest">

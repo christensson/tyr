@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use super::form::called;
+use super::form::{all_of, called};
 use crate::api::Workspace;
 use crate::edit::Back;
 use crate::{Result, bail};
@@ -148,13 +148,13 @@ pub fn run(ws: &mut Workspace, args: &UndoArgs) -> Result<Undone> {
         kept().push_back(k);
         return Err(e);
     }
-    let gone: Vec<&str> = k.made.iter().map(|(_, n)| n.as_str()).collect();
+    let gone: Vec<String> = k.made.iter().map(|(_, n)| n.clone()).collect();
     let are = if gone.len() == 1 { "is" } else { "are" };
     Ok(Undone {
         said: format!(
             "The split is undone: {} is as it was, {} {are} gone.",
             k.old,
-            gone.join(", ")
+            all_of(&gone)
         ),
         item: k.item,
     })
@@ -237,7 +237,7 @@ mod tests {
         let (d, mut ws) = project(TEXT);
         let (was, args) = done(d.path(), &mut ws);
         let left = files(d.path());
-        let mut refused = |ws: &mut Workspace, why: &str| {
+        let refused = |ws: &mut Workspace, why: &str| {
             let now = files(d.path());
             ws.refresh().unwrap();
             assert!(!may(ws, &args.undo), "{why}");

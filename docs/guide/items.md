@@ -243,7 +243,10 @@ In a source file the new item needs a place (`--line N`, the line of its test fu
 
 ### Splitting a requirement
 
-SW-1 says two things, and each is to have its own tests. First the piece gets an item of its own:
+SW-1 says two things, and each is to have its own tests. **Split…** in the [web
+UI](web-ui.md#split-a-requirement-in-two) and `space` `S` in the [terminal
+UI](terminal-ui.md#split-a-requirement-in-two) do it in one form, tests and links included, and can
+undo it. On the command line it takes a step for each. First the piece gets an item of its own:
 
 ```sh
 tyr create --like SW-1 --title "Warn before the limit" \

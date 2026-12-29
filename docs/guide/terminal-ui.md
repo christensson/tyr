@@ -547,6 +547,13 @@ where links of its type are not reviewed nothing would, so you have to say. The 
 items and how many links will need a review; `Enter` there writes every file, or none. No link
 counts as reviewed because of a split, and "stays" is not a review either.
 
+`o` in the first question makes **one item per piece** instead: each piece on `n` gets an item, for
+a list of conditions that are to be requirements of their own. A piece on both goes into each, and so
+does the line that leads the list. Each is asked a title, `e` on a piece opens your editor on its
+item's text, and the first gets the key you give, the others the next free ones. A link then has
+a box for the item and one for every new one: `←` `→` go to one and `space` ticks it, or its number
+does, and `a` ticks all.
+
 `space` `U` on either item undoes the split: every file is as it was, the reviews of the links
 included. The menu has it until one of those files changes, also by a review of such a link, or tyr
 is closed.
@@ -824,7 +831,7 @@ window manager takes for itself.
 | `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z f` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Check: name the files of a test run / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `N` | new item like the focused one, with its short fields and links upstream ([Add an item like another](#add-an-item-like-another)) |
-| `space` `S` | split the focused item in two: `s` stays, `n` new one, `b` both, `space` the next of them, `e` `E` your editor on the new text and on what the item keeps, `PgUp` `PgDn` scroll the texts, `Shift+Tab` the question before ([Split a requirement in two](#split-a-requirement-in-two)) |
+| `space` `S` | split the focused item in two: `s` stays, `n` new one, `b` both, `space` the next of them, `e` `E` your editor on the new text and on what the item keeps, `PgUp` `PgDn` scroll the texts, `Shift+Tab` the question before, `o` one item for each piece ([Split a requirement in two](#split-a-requirement-in-two)) |
 | `space` `U` | undo that split, on either of the items, until a file it wrote is changed or tyr is closed |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |

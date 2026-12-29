@@ -161,7 +161,7 @@ fn a_split_is_undone() {
     );
     let split = files(&d);
     assert_ne!(split, was);
-    let mut undo = |app: &mut App, on: &str| {
+    let undo = |app: &mut App, on: &str| {
         app.focus_key_for_test(on);
         press(app, KeyCode::Char(' '));
         let offered = screen(app, 100, 50).contains("undo the split of SW-BRK-1");
@@ -281,4 +281,104 @@ fn a_split_never_writes_over_a_change() {
     let f = &form(&app).form;
     assert!(f.changed[0].contains("“It logs the time.” is no longer in SW-BRK-1"));
     assert!(f.given.iter().all(Option::is_none));
+}
+
+/// <tyr-item id="a7254c25-0a74-4668-92f3-06f50cac2217" type="unittest">
+/// `o` makes one item of each piece that goes: a title is asked for each, `e` on its piece opens
+/// the editor on its text, and a link has a box for the item and for every new one, none ticked,
+/// that arrows and space, numbers and `a` give. The last page shows every text, at 160 and 80
+/// columns, and Enter writes them all in the order of the text with the next free keys.
+/// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
+/// <tyr-link type="verifies" target="9643fae3-dcd9-4253-a2fe-6dc9b86a5547"></tyr-link>
+/// </tyr-item>
+#[test]
+fn each_piece_gets_an_item() {
+    let (d, mut app) = split();
+    press(&mut app, KeyCode::Esc);
+    let text = "It lights the lamp within 10 ms.\nIt logs the time.";
+    let list = "It lights the lamp when:\n- it brakes,\n- it is told to,\n- it is dark.";
+    let now = read(&d, SW).replace(text, list);
+    std::fs::write(d.path().join(SW), now).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('S'));
+    press(&mut app, KeyCode::Char('o'));
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(form(&app).form.ones(), [2, 3]);
+    editor(&mut app, 'e', |t| t.replace("dark", "dark outside"));
+    let s = screen(&app, 160, 40);
+    for part in [
+        "new item 2",
+        "New item 1",
+        "o: one new item",
+        "it is dark outside",
+    ] {
+        assert!(s.contains(part), "{part}: {s}");
+    }
+    press(&mut app, KeyCode::Enter);
+    for title in ["Light when told", "Light when dark"] {
+        assert!(matches!(form(&app).step, Step::TitleOf(_)));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(form(&app).error.as_deref(), Some("Give a title first"));
+        typed(&mut app, title);
+        press(&mut app, KeyCode::Enter);
+    }
+    while let Step::Field(_) = form(&app).step {
+        press(&mut app, KeyCode::Enter);
+    }
+    assert!(form(&app).form.links.iter().all(Option::is_none));
+    press(&mut app, KeyCode::Char('n'));
+    assert!(form(&app).error.as_ref().unwrap().contains("space"));
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('2'));
+    let s = screen(&app, 160, 40).replace('\u{a0}', " ");
+    assert!(s.contains("[ ] SW-BRK-1"), "{s}");
+    assert!(s.contains("[x] 1") && s.contains("▸[x] 2"), "{s}");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(
+        form(&app).form.links,
+        [Some(Answer::New), Some(Answer::Both)]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(form(&app).step, Step::Look);
+    let count = form(&app).form.to_review();
+    for w in [160, 80] {
+        let s = screen(&app, w, 60);
+        for part in [
+            "Light when told",
+            "2 Light when dark",
+            "it is dark outside",
+            "enter: split",
+        ] {
+            assert!(s.contains(part), "{w} {part}: {s}");
+        }
+    }
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains(" and ") && app.status.contains(" are new. "),
+        "{}",
+        app.status
+    );
+    assert!(
+        app.status.contains(&format!("5 Review: {count} links")),
+        "{}",
+        app.status
+    );
+    let now = read(&d, SW);
+    let at = |t: &str| now.find(t).unwrap_or_else(|| panic!("{t}: {now}"));
+    assert!(
+        at("it brakes,") < at("Light when told") && at("Light when told") < at("Light when dark")
+    );
+    assert!(
+        now.contains("It lights the lamp when:\n- it is dark outside."),
+        "{now}"
+    );
 }

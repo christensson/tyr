@@ -576,6 +576,8 @@ pre-release and builds from source.
   links will need a review. All is written at once or nothing.
 - The terminal UI splits one with `space` `S`: the same form as questions, one key for each answer,
   and both items on the last page before anything is written.
+- In both UIs a split makes one item of each piece on asking (**One per piece**, `o`), such as of the
+  conditions in a list, each with a title of its own; for every link one says which of them it is about.
 - In both UIs a split can be undone, **Undo the split** and `space` `U`: every file is as it was, the
   reviews of the links included, until one of those files changes or tyr is closed.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets

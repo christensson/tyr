@@ -3,13 +3,14 @@
 //! come, and the arguments of the write. Pure, so that the browser has it without asking the
 //! server, and the same words and results stand in both.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::pieces::{self, Answer, Piece};
-use super::{Incoming, SplitResult, look};
+use super::{Incoming, NewOne, SplitResult, look};
+use crate::api::create::CreateResult;
 use crate::api::create::like::look::LikeLook;
 use crate::api::create::like::split::solid;
 use crate::api::review::card::{self, Code};
@@ -165,6 +166,15 @@ pub struct Form {
     pub fields: BTreeMap<String, String>,
     /// What was said of each link of [`Shown::links`].
     pub links: Vec<Option<Answer>>,
+    /// One item per piece in place of a single new one ([`Form::ones`]).
+    #[serde(default)]
+    pub each: bool,
+    /// Their titles, and texts where these were edited, by piece; kept while the piece stays.
+    #[serde(default)]
+    pub own: BTreeMap<usize, NewOne>,
+    /// Which of them each link is about, by piece.
+    #[serde(default)]
+    of: Vec<BTreeSet<usize>>,
     /// What changed on disk under an answer, until somebody has read it ([`Form::go_on`]).
     #[serde(default)]
     pub changed: Vec<String>,
@@ -189,6 +199,9 @@ impl Form {
         Form {
             given: vec![None; pieces::pieces(&shown.text).len()],
             links: vec![None; shown.links.len()],
+            each: false,
+            own: BTreeMap::new(),
+            of: vec![BTreeSet::new(); shown.links.len()],
             shown,
             kept: None,
             text: None,
@@ -209,6 +222,7 @@ impl Form {
             || self.kept.is_some()
             || self.text.is_some()
             || !self.title.trim().is_empty()
+            || (self.own.values()).any(|o| o.text.is_some() || !o.title.trim().is_empty())
             || !self.fields.is_empty()
     }
 
@@ -219,6 +233,136 @@ impl Form {
     /// The answer of every piece, those not given too.
     pub fn answers(&self) -> Vec<Answer> {
         pieces::answers(&self.pieces(), &self.given)
+    }
+
+    /// Give piece `k` an answer. A link that was about a new item which is none any more is asked
+    /// about again.
+    pub fn give(&mut self, k: usize, answer: Answer) {
+        if let Some(given) = self.given.get_mut(k) {
+            *given = Some(answer);
+        }
+        self.settle();
+    }
+
+    /// The pieces that get an item each, in the order of the text; none where one new item gets
+    /// all.
+    pub fn ones(&self) -> Vec<usize> {
+        match self.each {
+            true => pieces::ones(&self.pieces(), &self.answers()),
+            false => Vec::new(),
+        }
+    }
+
+    /// One item per piece, or one for all. A link given to the new one is asked about again where
+    /// there are several.
+    pub fn set_each(&mut self, each: bool) {
+        if self.each == each {
+            return;
+        }
+        self.each = each;
+        let ones = self.ones();
+        for (answer, of) in self.links.iter_mut().zip(&mut self.of) {
+            of.clear();
+            if each && answer.is_some_and(Answer::goes) {
+                match ones.as_slice() {
+                    [one] => drop(of.insert(*one)),
+                    _ => *answer = None,
+                }
+            }
+        }
+    }
+
+    /// Links about items that are none any more are not answered.
+    fn settle(&mut self) {
+        self.of.resize(self.links.len(), BTreeSet::new());
+        if !self.each {
+            return;
+        }
+        let ones = self.ones();
+        for (answer, of) in self.links.iter_mut().zip(&mut self.of) {
+            if of.iter().any(|k| !ones.contains(k)) {
+                of.clear();
+                *answer = None;
+            }
+        }
+    }
+
+    /// Whether link `k` was said to be about the item of piece `one`, or, `None`, about what the
+    /// item keeps.
+    pub fn is_about(&self, k: usize, one: Option<usize>) -> bool {
+        match one {
+            None => self
+                .links
+                .get(k)
+                .copied()
+                .flatten()
+                .is_some_and(Answer::stays),
+            Some(one) => self.of.get(k).is_some_and(|of| of.contains(&one)),
+        }
+    }
+
+    /// Say that ([`Form::is_about`]), or take it back: with none of them left, nothing is said.
+    pub fn about(&mut self, k: usize, one: Option<usize>, is: bool) {
+        let ones = self.ones();
+        let mut stays = self.is_about(k, None);
+        let (Some(answer), Some(of)) = (self.links.get_mut(k), self.of.get_mut(k)) else {
+            return;
+        };
+        match one {
+            None => stays = is,
+            Some(one) if is && ones.contains(&one) => drop(of.insert(one)),
+            Some(one) => drop(of.remove(&one)),
+        }
+        *answer = match (stays, of.is_empty()) {
+            (true, true) => Some(Answer::Stays),
+            (true, false) => Some(Answer::Both),
+            (false, false) => Some(Answer::New),
+            (false, true) => None,
+        };
+    }
+
+    /// Link `k` is about every one of the parts.
+    pub fn about_all(&mut self, k: usize) {
+        self.about(k, None, true);
+        for one in self.ones() {
+            self.about(k, Some(one), true);
+        }
+    }
+
+    /// The text of the item that piece `one` gets, below its title.
+    pub fn takes_of(&self, one: usize) -> String {
+        let own = self.own.get(&one).and_then(|o| o.text.clone());
+        own.unwrap_or_else(|| self.dealt_to(one))
+    }
+
+    fn dealt_to(&self, one: usize) -> String {
+        let all = self.pieces();
+        let answers = pieces::alone(&all, &self.answers(), one);
+        pieces::deal(&self.shown.text, &all, &answers).1
+    }
+
+    /// The text of that item as somebody left it: the dealt one is none of theirs.
+    pub fn edit_of(&mut self, one: usize, text: String) {
+        let own = (text.trim() != self.dealt_to(one).trim()).then_some(text);
+        self.own.entry(one).or_default().text = own;
+    }
+
+    pub fn title_of(&self, one: usize) -> &str {
+        self.own.get(&one).map_or("", |o| &o.title)
+    }
+
+    pub fn set_title_of(&mut self, one: usize, title: String) {
+        self.own.entry(one).or_default().title = title;
+    }
+
+    /// The texts of the new items, each with what a sentence calls it.
+    fn new_texts(&self) -> Vec<(String, String)> {
+        match self.each {
+            false => vec![("The new one".into(), self.takes())],
+            true => (self.ones().into_iter().enumerate())
+                .map(|(n, k)| (format!("New item {}", n + 1), self.takes_of(k)))
+                .collect(),
+        }
     }
 
     /// Start the pieces that a selection in the text touches on the new item: its letters
@@ -266,11 +410,23 @@ impl Form {
 
     /// The words of the item that stand in neither text now; none where nobody edited one.
     pub fn gone(&self) -> Vec<String> {
-        if self.kept.is_none() && self.text.is_none() {
+        let ones = self.ones();
+        let edited = match self.each {
+            true => ones
+                .iter()
+                .any(|k| self.own.get(k).is_some_and(|o| o.text.is_some())),
+            false => self.text.is_some(),
+        };
+        if self.kept.is_none() && !edited {
             return Vec::new();
         }
         let kept = format!("{}\n\n{}", self.heading(), self.keeps());
-        let new = format!("{}\n\n{}", self.title, self.takes());
+        let new = match self.each {
+            false => format!("{}\n\n{}", self.title, self.takes()),
+            true => (ones.iter())
+                .map(|k| format!("{}\n\n{}\n\n", self.title_of(*k), self.takes_of(*k)))
+                .collect(),
+        };
         pieces::gone(&self.shown.text, &kept, &new)
     }
 
@@ -283,10 +439,9 @@ impl Form {
             let words: Vec<String> = gone.iter().map(|g| format!("“{g}”")).collect();
             out.push(format!("Neither has these words now: {}", words.join(", ")));
         }
-        for (whose, text) in [
-            (self.name(), self.keeps()),
-            ("The new one".into(), self.takes()),
-        ] {
+        let mut texts = vec![(self.name(), self.keeps())];
+        texts.extend(self.new_texts());
+        for (whose, text) in texts {
             if let Some(led) = pieces::leads_nothing(&self.shown.text, &text) {
                 out.push(format!("{whose} has “{led}” without the list it led"));
             }
@@ -317,8 +472,15 @@ impl Form {
         if !self.changed.is_empty() {
             return Some("Read what changed on disk first".into());
         }
-        if self.takes().trim().is_empty() {
-            return Some("Say what goes to the new one first".into());
+        let new = self.new_texts();
+        if new.iter().all(|(_, t)| t.trim().is_empty()) {
+            return Some(match self.each {
+                true => "Say which pieces get an item of their own first".into(),
+                false => "Say what goes to the new one first".into(),
+            });
+        }
+        if let Some((whose, _)) = new.iter().find(|(_, t)| t.trim().is_empty()) {
+            return Some(format!("{whose} has no text: write it first"));
         }
         if self.keeps().trim().is_empty() {
             return Some(format!(
@@ -327,21 +489,27 @@ impl Form {
         }
         let all = self.pieces();
         let answers = self.answers();
-        let reads = |takes: fn(Answer) -> bool, text: &str| {
-            pieces::reads_as(&self.shown.text, &all, &answers, takes, text)
+        let reads = |answers: &[Answer], takes: fn(Answer) -> bool, text: &str| {
+            pieces::reads_as(&self.shown.text, &all, answers, takes, text)
         };
         let otherwise = |whose: &str| {
             format!(
                 "The text of {whose} would read otherwise, its parts beside each other: edit it first"
             )
         };
-        if self.kept.is_none() && !reads(Answer::stays, &self.keeps()) {
+        if self.kept.is_none() && !reads(&answers, Answer::stays, &self.keeps()) {
             return Some(otherwise(&name));
         }
-        if self.text.is_none() && !reads(Answer::goes, &self.takes()) {
-            return Some(otherwise("the new one"));
+        if !self.each {
+            let wrong = self.text.is_none() && !reads(&answers, Answer::goes, &self.takes());
+            return wrong.then(|| otherwise("the new one"));
         }
-        None
+        (self.ones().into_iter().enumerate()).find_map(|(n, k)| {
+            let edited = self.own.get(&k).is_some_and(|o| o.text.is_some());
+            let alone = pieces::alone(&all, &answers, k);
+            (!edited && !reads(&alone, Answer::goes, &self.takes_of(k)))
+                .then(|| otherwise(&format!("new item {}", n + 1)))
+        })
     }
 
     /// Why it cannot be split yet: what is to do first. `missing`: the fields that still need a
@@ -351,9 +519,12 @@ impl Form {
             return Some(why);
         }
         let mut give: Vec<String> = Vec::new();
-        if self.title.trim().is_empty() {
+        if !self.each && self.title.trim().is_empty() {
             give.push("Title".into());
         }
+        let untitled = self.ones().into_iter().enumerate();
+        let untitled = untitled.filter(|(_, k)| self.title_of(*k).trim().is_empty());
+        give.extend(untitled.map(|(n, _)| format!("Title {}", n + 1)));
         give.extend(missing.iter().cloned());
         if !give.is_empty() {
             return Some(format!("Give {} first", give.join(", ")));
@@ -385,19 +556,22 @@ impl Form {
     pub fn to_review(&self) -> usize {
         let changed = self.changes_it();
         let old = |all: usize, waiting: usize| if changed { all } else { waiting };
-        let of_link = |(l, a): (&ShownLink, &Option<Answer>)| {
+        let of_link = |(k, (l, a)): (usize, (&ShownLink, &Option<Answer>))| {
             let a = a.unwrap_or_default();
+            let to = self.of.get(k).map_or(0, BTreeSet::len).max(1);
             let stays = if a.stays() {
                 old(l.reviewed, l.waiting)
             } else {
                 0
             };
-            stays + usize::from(a.goes() && l.asks)
+            stays + if a.goes() && l.asks { to } else { 0 }
         };
         let s = &self.shown;
-        s.links.iter().zip(&self.links).map(of_link).sum::<usize>()
+        let links = s.links.iter().zip(&self.links).enumerate();
+        let made = if self.each { self.ones().len() } else { 1 };
+        links.map(of_link).sum::<usize>()
             + old(s.elsewhere_reviewed, s.elsewhere_waiting)
-            + s.like.links.iter().filter(|l| l.review).count()
+            + made * s.like.links.iter().filter(|l| l.review).count()
     }
 
     /// How the links are dealt out, the new one called `new`: `2 links stay, 1 goes to SW-19,
@@ -411,10 +585,14 @@ impl Form {
                 Answer::Both => both += 1,
             }
         }
+        let (new, all) = match self.each {
+            true => ("new ones", format!("{} and new ones", self.name())),
+            false => (new, "both".into()),
+        };
         let said = counted_links([
             (stay, "stays".into(), "stay".into()),
             (go, format!("goes to {new}"), format!("go to {new}")),
-            (both, "leads to both".into(), "lead to both".into()),
+            (both, format!("leads to {all}"), format!("lead to {all}")),
         ]);
         said.map_or(format!("Nothing links to {}.", self.name()), |s| s + ".")
     }
@@ -464,17 +642,30 @@ impl Form {
     /// The arguments of the write ([`super::SplitArgs`]), the new item right after the old one.
     pub fn args(&self) -> Value {
         let item = &self.shown.like.item.id;
-        let mut new = json!({"title": self.title.trim(), "after": item, "fields": self.fields});
-        if let Some(text) = &self.text {
+        let mut new = json!({"after": item, "fields": self.fields});
+        if !self.each {
+            new["title"] = json!(self.title.trim());
+        }
+        if let Some(text) = self.text.as_ref().filter(|_| !self.each) {
             new["text"] = json!(text);
         }
-        let links: Vec<Value> = (self.shown.links.iter().zip(&self.links))
-            .map(|(l, a)| {
+        let ones = self.ones();
+        let each: Vec<NewOne> = (ones.iter())
+            .map(|k| NewOne {
+                title: self.title_of(*k).trim().to_string(),
+                text: self.own.get(k).and_then(|o| o.text.clone()),
+            })
+            .collect();
+        let links: Vec<Value> = (self.shown.links.iter().zip(&self.links).enumerate())
+            .map(|(k, (l, a))| {
+                let about = |one: &usize| self.is_about(k, Some(*one));
+                let of: Vec<usize> = (0..ones.len()).filter(|&n| about(&ones[n])).collect();
                 json!({
                     "from": l.link.from.id,
                     "link_type": l.link.link_type,
                     "expected": l.link.hash,
                     "answer": a,
+                    "of": of,
                 })
             })
             .collect();
@@ -484,6 +675,7 @@ impl Form {
             "answers": self.answers(),
             "kept": self.kept,
             "new": new,
+            "each": each,
             "links": links,
         })
     }
@@ -507,10 +699,14 @@ impl Form {
             let (old, new) = (of(&was.text), of(&self.shown.text));
             let mut given = vec![None; new.len()];
             let mut taken = vec![false; new.len()];
-            for (text, answer) in old.iter().zip(&self.given) {
+            let mut went = BTreeMap::new();
+            for (was, (text, answer)) in old.iter().zip(&self.given).enumerate() {
                 let at = (0..new.len()).find(|&k| !taken[k] && solid(&new[k]) == solid(text));
                 match at {
-                    Some(k) => (given[k], taken[k]) = (*answer, true),
+                    Some(k) => {
+                        (given[k], taken[k]) = (*answer, true);
+                        went.insert(was, k);
+                    }
                     None if answer.is_some() => said.push(format!(
                         "“{}” is no longer in {name}: say again what goes",
                         short(text, 60)
@@ -519,8 +715,30 @@ impl Form {
                 }
             }
             self.given = given;
-            for (edited, whose) in [(&self.kept, "what it keeps"), (&self.text, "the new text")] {
-                if edited.is_some() {
+            for of in &mut self.of {
+                // One that is gone is none of the new items: asked again below.
+                *of = (of.iter())
+                    .map(|k| went.get(k).copied().unwrap_or(usize::MAX))
+                    .collect();
+            }
+            let mut own = BTreeMap::new();
+            for (k, o) in std::mem::take(&mut self.own) {
+                match went.get(&k) {
+                    Some(k) => drop(own.insert(*k, o)),
+                    None if o == NewOne::default() => {}
+                    None => said.push(match &o.text {
+                        Some(t) => format!("Gone with its piece: “{}”, {t}", o.title),
+                        None => format!("Gone with its piece: the title “{}”", o.title),
+                    }),
+                }
+            }
+            self.own = own;
+            let new = self.text.is_some() || self.own.values().any(|o| o.text.is_some());
+            for (edited, whose) in [
+                (self.kept.is_some(), "what it keeps"),
+                (new, "the new text"),
+            ] {
+                if edited {
                     said.push(format!(
                         "The text of {name} changed after you edited {whose}: read both again"
                     ));
@@ -528,12 +746,15 @@ impl Form {
             }
         }
         let mut answers = Vec::new();
+        let mut about = Vec::new();
         for l in &self.shown.links {
             let same = |x: &ShownLink| {
                 x.link.from.id == l.link.from.id && x.link.link_type == l.link.link_type
             };
             let before = was.links.iter().position(same);
             let who = l.name();
+            let of = before.and_then(|k| self.of.get(k)).cloned();
+            about.push(of.unwrap_or_default());
             answers.push(match before {
                 Some(k) if was.links[k].link.hash == l.link.hash => self.links[k],
                 Some(k) => {
@@ -556,7 +777,12 @@ impl Form {
                 said.push(format!("{} no longer links to {name}", l.name()));
             }
         }
+        for (of, _) in about.iter_mut().zip(&answers).filter(|(_, a)| a.is_none()) {
+            of.clear();
+        }
         self.links = answers;
+        self.of = about;
+        self.settle();
         for s in said {
             if !self.changed.contains(&s) {
                 self.changed.push(s);
@@ -606,13 +832,21 @@ impl SplitResult {
         Done {
             said: self.said.clone(),
             notes: self.notes.clone(),
-            findings: (self.new.findings.iter())
+            findings: (self.made())
+                .flat_map(|m| {
+                    // Of several, each says which it is about.
+                    let name = name_of(m);
+                    let whose = |f: &String| match self.more.is_empty() || f.contains(&name) {
+                        true => f.clone(),
+                        false => f.replacen("]: ", &format!("]: {name}: "), 1),
+                    };
+                    m.findings.iter().map(whose).collect::<Vec<_>>()
+                })
                 .filter(|f| {
                     !["[unreviewed-link]", "[suspect-link]"]
                         .iter()
                         .any(|c| f.contains(c))
                 })
-                .cloned()
                 .collect(),
             to_review: self.to_review,
             first: self.first.clone(),
@@ -623,29 +857,52 @@ impl SplitResult {
 
     /// What was done, in a sentence or two for the person who did it.
     pub(super) fn say(&self, old: &str, title: &str) -> String {
+        let dealt = self.dealt().map_or(String::new(), |d| format!(" {d}."));
+        if !self.more.is_empty() {
+            let names = all_of(&self.new_names());
+            return format!("{old} is split: {names} are new.{dealt}");
+        }
         let title = if title.is_empty() {
             String::new()
         } else {
             format!(" {title}")
         };
-        let dealt = self.dealt().map_or(String::new(), |d| format!(" {d}."));
         format!("{old} is split: {}{title} is new.{dealt}", self.new_name())
     }
 
     /// `2 links stay, 1 went to SW-19, 1 leads to both`; `None` where nothing linked to it.
     pub fn dealt(&self) -> Option<String> {
-        let went = format!("went to {}", self.new_name());
+        let (to, all) = match self.more.is_empty() {
+            true => (self.new_name(), "both".to_string()),
+            false => {
+                let old = self.item.name();
+                ("new ones".into(), format!("{old} and new ones"))
+            }
+        };
+        let went = format!("went to {to}");
         counted_links([
             (self.stay, "stays".into(), "stay".into()),
             (self.went, went.clone(), went),
-            (self.both, "leads to both".into(), "lead to both".into()),
+            (
+                self.both,
+                format!("leads to {all}"),
+                format!("lead to {all}"),
+            ),
         ])
     }
 
-    /// What the new item is called.
+    /// The new items, in the order of the text.
+    pub fn made(&self) -> impl Iterator<Item = &CreateResult> {
+        std::iter::once(&self.new).chain(&self.more)
+    }
+
+    /// What the new item is called, the first of several.
     pub fn new_name(&self) -> String {
-        let short = || crate::scan::short_id(&self.new.id).to_string();
-        self.new.key.clone().unwrap_or_else(short)
+        name_of(&self.new)
+    }
+
+    pub fn new_names(&self) -> Vec<String> {
+        self.made().map(name_of).collect()
     }
 
     /// What went with it that a person is to know: the words in neither text, attributes that
@@ -665,6 +922,19 @@ impl SplitResult {
         }
         out
     }
+}
+
+/// `A`, `A and B` or `A, B and C`.
+pub(super) fn all_of(names: &[String]) -> String {
+    match names {
+        [most @ .., last] if !most.is_empty() => format!("{} and {last}", most.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+fn name_of(made: &CreateResult) -> String {
+    let short = || crate::scan::short_id(&made.id).to_string();
+    made.key.clone().unwrap_or_else(short)
 }
 
 #[cfg(test)]
@@ -868,5 +1138,177 @@ mod tests {
         assert_eq!(f.waits(&[]), None);
         split(&mut ws, &f).unwrap();
         assert_eq!(id(1), f.shown.like.item.id);
+    }
+
+    const LIST: &str = "It stops when:\n- it is hot,\n- it is wet,\n- it is late.\n\nWithin 5 s.";
+
+    /// Entries 2 and 3 of the list get an item each, the limit is for all.
+    fn each(ws: &Workspace) -> Form {
+        let mut f = Form::new(shown(ws, "R-1").unwrap());
+        f.set_each(true);
+        for k in [2, 3] {
+            f.give(k, New);
+        }
+        f.give(4, Both);
+        assert_eq!(f.ones(), [2, 3]);
+        f.set_title_of(2, "Stop when wet".into());
+        f.set_title_of(3, "Stop when late".into());
+        f
+    }
+
+    /// <tyr-item id="8b5b0c4d-e214-4108-a64b-230cf93dccbe" type="unittest">
+    /// A list dealt out one item per piece: the new items stand in the order of the text with the
+    /// line that leads the list, the next free keys and what they take, each link leads to exactly
+    /// the parts that were ticked and has no fingerprint at a new one, one nothing was said of
+    /// stays byte for byte; the count of reviews and the words are as the form said. One undo
+    /// takes all of it back.
+    /// <tyr-link type="verifies" target="9643fae3-dcd9-4253-a2fe-6dc9b86a5547"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn each_piece_becomes_an_item() {
+        let (d, mut ws) = project(LIST);
+        let was = files(d.path());
+        let mut f = each(&ws);
+        assert!(f.links.iter().all(Option::is_none));
+        f.about(0, None, true);
+        f.about(1, Some(3), true);
+        f.about_all(2);
+        assert_eq!(f.links, [Some(Stays), Some(New), Some(Both), None]);
+        assert_eq!(f.waits(&[]), None);
+        f.fields.insert("key".into(), "R-7".into());
+        let r = split(&mut ws, &f).unwrap();
+        assert_eq!(r.new_names(), ["R-7", "R-8"]);
+        assert_eq!(r.to_review, f.to_review());
+        assert_eq!(
+            r.said,
+            "R-1 is split: R-7 and R-8 are new. 2 links stay, 1 went to new ones, 1 leads to R-1 and new ones."
+        );
+        assert_eq!(
+            f.deals("R-7"),
+            "2 links stay, 1 goes to new ones, 1 leads to R-1 and new ones."
+        );
+        let now = files(d.path());
+        assert_eq!(now["t11.md"], was["t11.md"]);
+        assert_eq!(now["t14.md"], was["t14.md"]);
+        let item = |k: &str| ws.item(ws.resolve(k).unwrap()).clone();
+        let (one, two) = (item("R-7"), item("R-8"));
+        assert!(item("R-1").line < one.line && one.line < two.line && two.line < item("R-2").line);
+        assert_eq!(
+            one.data,
+            "## Stop when wet\n\nIt stops when:\n- it is wet,\n\nWithin 5 s."
+        );
+        assert_eq!(
+            two.data,
+            "## Stop when late\n\nIt stops when:\n- it is late.\n\nWithin 5 s."
+        );
+        assert_eq!(
+            item("R-1").data,
+            "## Title 1\n\nIt stops when:\n- it is hot,\n\nWithin 5 s."
+        );
+        let targets = |n: usize| -> Vec<(String, bool)> {
+            let it = item(&id(n));
+            (it.links.iter())
+                .map(|l| (l.target.clone(), l.reviewed.is_some()))
+                .collect()
+        };
+        assert_eq!(targets(12), [(two.id.clone(), false)]);
+        assert_eq!(
+            targets(13),
+            [
+                (id(1), true),
+                (one.id.clone(), false),
+                (two.id.clone(), false)
+            ]
+        );
+        for new in [&one, &two] {
+            assert_eq!(new.links.len(), 1);
+            assert!(new.links[0].reviewed.is_none());
+        }
+        let undo = r.done().undo.unwrap();
+        let undone = super::super::undo::run(&mut ws, &super::super::undo::UndoArgs { undo });
+        assert!(undone.unwrap().said.ends_with("R-7 and R-8 are gone."));
+        assert_eq!(files(d.path()), was);
+    }
+
+    /// <tyr-item id="12ad3099-4498-44ba-aac5-6fdc1d1c4da6" type="unittest">
+    /// A link is not answered while no part is ticked for it, and is asked for again when an item
+    /// it was said to be about is none any more: its piece dealt otherwise or gone from the text,
+    /// or all in one again and apart later. Each title is asked for; a title or text typed for a
+    /// piece goes along when the text moves, and is named when its piece is gone. A write that
+    /// says nothing of which new item a link is about is refused, and one that fails at the last
+    /// link, with every file as it was.
+    /// <tyr-link type="verifies" target="9643fae3-dcd9-4253-a2fe-6dc9b86a5547"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_part_that_is_gone_is_asked_for_again() {
+        let (d, mut ws) = project(LIST);
+        let mut f = each(&ws);
+        f.about(0, Some(2), true);
+        f.about(0, None, true);
+        f.about(1, Some(3), true);
+        f.about(2, Some(2), true);
+        f.about(2, Some(2), false);
+        assert_eq!(f.links, [Some(Both), Some(New), None, None]);
+        f.give(2, Stays);
+        assert_eq!(f.links, [None, Some(New), None, None]);
+        f.give(2, New);
+        assert_eq!(f.links[0], None);
+        assert_eq!(f.title_of(2), "Stop when wet");
+        f.set_title_of(2, " ".into());
+        assert_eq!(f.waits(&[]).unwrap(), "Give Title 1 first");
+        f.set_title_of(2, "Stop when wet".into());
+        // One for all, and apart again.
+        f.set_each(false);
+        assert_eq!(f.links[1], Some(New));
+        f.set_each(true);
+        assert_eq!(f.links[1], None);
+        f.edit_of(3, "It stops at noon.".into());
+        // `late` is in the title.
+        assert_eq!(f.gone(), ["it is"]);
+        f.about(0, Some(2), true);
+        f.about(1, Some(3), true);
+
+        let was = files(d.path());
+        for wrong in [json!([]), json!([2])] {
+            let mut a = f.args();
+            a["links"][1]["of"] = wrong;
+            let e = run(&mut ws, &serde_json::from_value(a).unwrap()).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::InvalidInput, "{}", e.message);
+        }
+        let mut a = f.args();
+        a["each"].as_array_mut().unwrap().pop();
+        let e = run(&mut ws, &serde_json::from_value(a).unwrap()).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Conflict, "{}", e.message);
+        // The files of the links are written last.
+        let args: SplitArgs = serde_json::from_value(f.args()).unwrap();
+        let t12 = d.path().join("t12.md");
+        crate::store::BEFORE_REPLACE.set(Some(Box::new(move |at| {
+            if at == t12 {
+                std::fs::write(&t12, "theirs").unwrap();
+            }
+        })));
+        let r = run(&mut ws, &args);
+        crate::store::BEFORE_REPLACE.set(None);
+        assert!(r.unwrap_err().message.contains("t12.md"));
+        let mut now = files(d.path());
+        assert_eq!(
+            now.insert("t12.md".into(), was["t12.md"].clone()).unwrap(),
+            "theirs"
+        );
+        assert_eq!(now, was);
+        std::fs::write(d.path().join("t12.md"), &was["t12.md"]).unwrap();
+
+        // The entry before goes, and one of the new ones is another.
+        let file = d.path().join("reqs.md");
+        let text = was["reqs.md"].replace("- it is hot,\n- it is wet,", "- it is wet or hot,");
+        std::fs::write(&file, text).unwrap();
+        ws.refresh().unwrap();
+        f.follow(shown(&ws, "R-1").unwrap());
+        assert_eq!(f.ones(), [2]);
+        assert_eq!(f.links[..2], [None, Some(New)]);
+        assert!(f.is_about(1, Some(2)));
+        assert_eq!(f.takes_of(2), "It stops at noon.");
+        let said = f.changed.join("\n");
+        assert!(said.contains("the title “Stop when wet”"), "{said}");
     }
 }
