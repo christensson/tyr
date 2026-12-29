@@ -1816,10 +1816,10 @@ const SELF_TEST_HELP: &str = concat!(
     "\n",
     "A case of yours is a directory holding a project (its tyr-model.yaml and files) and\n",
     "expected.json: `args` (written by hand: --strict; --unscanned, --require-externals\n",
-    "for check; --type T, --rule R for coverage; --events PATH for events and report,\n",
-    "--query Q for events, --group-by F for both; and paths), `codes` (optional: the\n",
-    "diagnostic codes its check or events must give) and the reports, which --bless\n",
-    "writes.\n",
+    "for check; --type T, --rule R for coverage; --events PATH for events, info and\n",
+    "report, --query Q for events, --group-by F and --head REV for events and report; and\n",
+    "paths), `codes` (optional: the diagnostic codes its check or events must give) and the\n",
+    "reports, which --bless writes.\n",
 );
 
 #[derive(Args, Debug)]

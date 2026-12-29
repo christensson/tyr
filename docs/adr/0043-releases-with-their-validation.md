@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12). Builds on ADR 0040 (the self-test, the known issues) and ADR
 0038 (the cases); keeps ADR 0007 (the build commit comes from the workflow, not from git at
-build time).
+build time). Amended by ADR 0045: a release also publishes the test events of its commit and
+the report on them, which this record turned down.
 
 ## Context
 

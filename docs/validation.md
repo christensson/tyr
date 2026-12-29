@@ -90,14 +90,21 @@ comm -13 \
 
 Deliberately not classified, with the reason:
 
-- `impact`, `diff`, `log` (SW-VCS-*): they read the version history and serve the change
-  review as an independent way to see what changed; an error there lowers the review's
-  detection, it does not hide an error on its own. Their cases would need git histories
-  built at run time.
+- `impact`, `diff`, `log` (SW-VCS-* but -22 and -23, SW-MODEL-23 and -26): they read the
+  version history and serve the change review as an independent way to see what changed; an
+  error there lowers the review's detection, it does not hide an error on its own. Their
+  cases would need git histories built at run time.
 - Writes (SW-EDIT-*, SW-CREATE-*): U1, detected by the reviewed diff.
 - How items are written: ids assigned, tag style and long tags, template placeholders, link
   text (SW-CHECK-2, -4, -8, -14, -17): `check --fix` rewrites, or text for people, not
   whether the items and links are right. The cases pin their diagnostics all the same.
+- What a report says in short, or first (`--summary`: SW-CHECK-10, SW-EVT-8, -18): its counts
+  and its exit status are those of the full report, which is classified.
+- Where a definition taken from another project comes from (SW-MODEL-24, -30): `tyr model`
+  and a refusal say it for people; that the definitions taken are the right ones is
+  SW-MODEL-20 to -22 and -27 to -29 (U2, U3, U7).
+- The setting that asks for broken links (SW-MODEL-34): what is then found is SW-CHECK-42
+  (U2).
 - The terminal UI, the web UI and MCP (SW-TUI-*, SW-WEB-*, SW-MCP-*): U6.
 
 ## What tyr provides
@@ -123,21 +130,23 @@ arguments (`args`, written by hand), the diagnostic codes its check must give (`
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
 (`--events PATH`, also given to `report` and `info`; `--query QUERY`, to `events` alone;
-`--group-by FIELD` and `--head REV`, to both). The reports are compared whole: a diagnostic added, lost,
-moved or reworded, a count changed, a field of the JSON renamed, each fails the case. A
-changed expected report is a changed decision: it is reviewed as a diff, and named in the
-changelog (below).
+`--group-by FIELD` and `--head REV`, to both). The reports are compared whole (but for the
+time and place of the run, tyr's own version and build, and `info`'s coverage, which
+`coverage` gives in full): a diagnostic added, lost, moved or reworded, a count changed, a
+field of the JSON renamed, each fails the case. A changed expected report is a changed
+decision: it is reviewed as a diff, and named in the changelog (below).
 
 Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
 directories deep, symbolic links (not on Windows), paths that cannot be read (not on
-Windows, not as root), a review of a text that changed after it was read, and the git
-history of the change cases (`report-change-*`: the base committed in a new git repository,
-the head laid over it, then `report --base HEAD` and `--since HEAD`; `events-change-*`: the
-head committed too, then `events` and `report` on a run that names the base's commit, some with
-`--head` at it;
-`review-*`: the head laid over the base, then `review --list`). Each is a `case` item named
-`run-time/NAME` or by its directory. A case a system cannot build (the change cases without
-git) is listed as not run, with the reason, never as passed.
+Windows, not as root), a review of a text that changed after it was read, a group of links
+confirmed after one of its targets changed and a change that git was told not to look at
+(these two need git), and the git history of the change cases (`report-change-*`: the base
+committed in a new git repository, the head laid over it, then `report --base HEAD` and
+`--since HEAD`; `events-change-*`: the head committed too, then `events` and `report` on a
+run that names the base's commit, some with `--head` at it; `review-*`: the head laid over
+the base, then `review --list`). Each is a `case` item named `run-time/NAME` or by its
+directory. A case a system cannot build (without git, the change cases and the two above) is
+listed as not run, with the reason, never as passed.
 
 Every classified requirement has at least one committed case. A case that cannot run on a
 system (symbolic links on Windows, unreadable paths as root) leaves no requirement without
@@ -164,9 +173,9 @@ It runs every case it carries through the binary it is, as separate processes: `
 where it names a run's files, each with `--format json`. A case's `--strict` goes to the
 gates `check`, `coverage`, `review --list` and `events`, and to `report` for its verdict.
 tyr's and git's environment variables are cleared, and the run has a configuration, runtime
-and state directory of its own, so that your settings cannot change a report. It
-compares each report and exit status with the expected ones, runs every case twice and
-requires the same reports both times, and fixes a copy of each case whose findings
+and state directory of its own, so that your settings cannot change a report. It compares
+each report (whole, as above) and exit status with the expected ones, runs every case twice
+and requires the same reports both times, and fixes a copy of each case whose findings
 `check --fix` fixes, which must change nothing else. Before all of that, the control case
 must be found to differ in its one wrong line and nothing else, or the run proves nothing
 and fails.
@@ -223,8 +232,8 @@ hand:
 - `--strict`, for every gate and for `report`;
 - `--unscanned` and `--require-externals`, for `check`;
 - `--type T` and `--rule R`, for `coverage`;
-- `--events PATH`, for `events` and `report`; `--query QUERY`, for `events`;
-  `--group-by FIELD`, for both;
+- `--events PATH`, for `events`, `info` and `report`; `--query QUERY`, for `events`;
+  `--group-by FIELD` and `--head REV`, for `events` and `report`;
 - paths.
 
 An `args` entry no command of the case takes fails the case. It may name `codes`, the
@@ -275,14 +284,13 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
 5. publishes the archives, `SHA256SUMS`, the self-test reports and events of every target,
    `tyr-test-events-VERSION.tar.gz` (the events judged), `tyr-evidence-VERSION.md` and
    `.json` (`tyr report --events` on them: each requirement's status from the tests and
-   cases that verify it), `RESULTS`
-   (each target's `results_sha256`), `tyr-validation-VERSION.tar.gz` (the cases, their
-   descriptions and index, `reqs/`, `tyr-model.yaml`, this document, the process, the
-   known issues, the changelog and the licence; the documents' links to other files, such
-   as the guide, lead nowhere in it: the release's archives hold the guide),
-   `known-issues.json` (the known issues as
-   the index lists them) and a build provenance attestation; the release notes are the
-   changelog's section.
+   cases that verify it), `RESULTS` (each target's `results_sha256`),
+   `tyr-validation-VERSION.tar.gz` (the cases, their descriptions and index, `reqs/`,
+   `tyr-model.yaml`, `.tyrignore`, this document, the process, the known issues, the
+   changelog and the licence; the documents' links to other files, such as the guide, lead
+   nowhere in it: the release's archives hold the guide), `known-issues.json` (the known
+   issues as the index lists them) and a build provenance attestation; the release notes are
+   the changelog's section.
 
 To check a download: `sha256sum -c SHA256SUMS --ignore-missing`; `gh attestation verify FILE
 --repo christensson/tyr` for its provenance; in a clone of the repository,

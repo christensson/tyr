@@ -170,6 +170,33 @@ fn readme_links_every_document() {
     );
 }
 
+/// <tyr-item id="938979f0-845f-4d7d-8951-432edccc1c6d" type="integrationtest">
+/// The table "Known limits of tyr" in `docs/compliance-guide.md` answers each known issue that
+/// is open, once and in the order of `docs/known-issues.md`, and none that is fixed or gone.
+/// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
+/// </tyr-item>
+#[test]
+fn compliance_guide_answers_each_open_known_issue() {
+    let root = repo();
+    let index = std::fs::read_to_string(root.join("validation/index.json")).unwrap();
+    let index: serde_json::Value = serde_json::from_str(&index).unwrap();
+    let open: Vec<&str> = (index["known_issues"].as_array().unwrap().iter())
+        .filter(|k| k.get("fixed_in").is_none())
+        .map(|k| k["key"].as_str().unwrap())
+        .collect();
+    assert!(!open.is_empty());
+    let guide = std::fs::read_to_string(root.join("docs/compliance-guide.md")).unwrap();
+    let answered: Vec<&str> = (guide.lines())
+        .filter_map(|l| l.strip_prefix("| KI-"))
+        .map(|l| l.split(':').next().unwrap())
+        .collect();
+    let open: Vec<&str> = open.iter().map(|k| &k["KI-".len()..]).collect();
+    assert_eq!(
+        answered, open,
+        "docs/compliance-guide.md, Known limits of tyr"
+    );
+}
+
 /// The markers around the generated list of `docs/adr/README.md`.
 const ADR_START: &str =
     "<!-- The list is generated: `TYR_BLESS=1 cargo test -p tyr --test cli adr_index` -->\n";

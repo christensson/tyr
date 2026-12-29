@@ -32,7 +32,8 @@ give the same reports twice; a few seconds on threads. The case files are about 
 - **The binary it is, as child processes.** Each case is laid out in a directory of its
   own and given to `std::env::current_exe()` as `check`, `coverage`, `info` and, where the
   case holds one, `review --list` (and `report`, the baseline report, where it holds one;
-  amended 2026-12, ADR 0041), with `--format json`: argument parsing, JSON rendering
+  amended 2026-12, ADR 0041; and `events`, where a case names a run's files, for use U7;
+  amended 2026-12, ADR 0044), with `--format json`: argument parsing, JSON rendering
   and exit status are part of what is validated. tyr's and git's environment variables are
   cleared, and the configuration, runtime and state directories are the run's own, so a
   team's settings cannot change a report. A work directory inside a git work tree, a project
@@ -47,10 +48,13 @@ give the same reports twice; a few seconds on threads. The case files are about 
 - **Built at run time.** What git cannot keep is built when the self-test runs: paths it
   cannot read, symbolic links, and 1,000 files 40 directories deep; and the history of a
   change case (`report-change-*`, ADR 0041; `events-change-*`, ADR 0054; `review-*`, ADR
-  0006), committed in a new git repository, not run where git cannot be run (amended 2026-12). Each is a case item
-  `run-time/NAME`; one a system cannot build is listed as not run, with the reason, never
-  as passed. Each classified requirement keeps a committed case (the test of
-  `validation/classified-uses`), so a case not run leaves none of them untested.
+  0006), committed in a new git repository, not run where git cannot be run (amended
+  2026-12). Each is a case item `run-time/NAME`; one a system cannot build is listed as not
+  run, with the reason, never as passed. Each classified requirement keeps a committed case
+  (the test `classified_requirements_have_cases`), so a case not run leaves none of them
+  untested. (Amended 2026-12: but where git cannot be run, none is tested of 13 requirements
+  on changes, reviews and runs judged in the history; the self-test passes and says which
+  first and last, `docs/validation.md` lists them.)
 - **The report.** Markdown, or JSON, naming tyr's version and build (the stamp's), the
   target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases and
   of the index, the control's difference, each use with its requirements, their cases and

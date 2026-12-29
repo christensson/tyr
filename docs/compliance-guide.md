@@ -84,11 +84,14 @@ of its own, and `tyr report` of one commit is compared between the two versions.
   touched an earlier baseline.
 - Show: the tool record, one entry per release and per known issue.
 
-**A4. The tool owner approves every change to the model, the ignore files, the CI files
-and the pin.** (`tyr-model.yaml`, `.gitignore`, `.tyrignore`, the pipeline, `.tyr-version`.)
+**A4. The tool owner approves every change to the model, the list of known gaps, the ignore
+files, the CI files and the pin.** (`tyr-model.yaml`, `tyr-known-gaps.yaml`, `.gitignore`,
+`.tyrignore`, the pipeline, `.tyr-version`.)
 - Why: these are the tool's configuration. A rule set to `warn`, a dropped `review: true`
   or an ignored directory weakens every later check. So does an exception (`except`) or an
-  `out_of_scope` rule that is too wide: each has a reason to review. With `uses:` or
+  `out_of_scope` rule that is too wide: each has a reason to review. An entry in
+  `tyr-known-gaps.yaml` lets the gate pass over a missing link or field: its reason is
+  reviewed too. With `uses:` or
   `from:`, part of the model is another project's: moving its pin is a model change too.
   `tyr report --base` lists the model rules a change made weaker; it does not promise to
   find every weakening.
