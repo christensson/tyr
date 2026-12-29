@@ -377,6 +377,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                         </div>
                         {super::covered_from(&row).map(|t| view! { <div class="mt-except">{t}</div> })}
                         {super::may_be_in(&row).map(|t| view! { <div class="mt-except warn">{t}</div> })}
+                        {not_needed_view(super::known_gaps(&row))}
                         {not_needed_view(unneeded)}
                     </li>
                 }

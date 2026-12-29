@@ -196,11 +196,17 @@ impl Check {
                 if c.incoming { "from" } else { "to" },
                 c.other_types.join("|")
             );
+            let known: std::collections::HashSet<ItemRef> =
+                c.known.iter().map(|(_, r)| *r).collect();
             for &i in &c.missing {
+                let known = known.contains(&ItemRef::local(i));
                 check.missing.entry(i).or_default().push(Missing {
-                    what: what.clone(),
+                    what: match known {
+                        true => format!("{what} (known gap)"),
+                        false => what.clone(),
+                    },
                     upstream,
-                    required: options.strict || c.severity == Severity::Error,
+                    required: !known && (options.strict || c.severity == Severity::Error),
                 });
             }
         }

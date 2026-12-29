@@ -75,6 +75,7 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     Style::new()
                 } else if r.covered == r.total
                     || r.severity == tyr_core::diagnostic::Severity::Warning
+                    || r.known() == r.missing()
                 {
                     Style::new().fg(Color::Yellow)
                 } else {
@@ -92,7 +93,11 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     }
                     .to_string()
                 } else {
-                    format!("{}/{}", r.covered, r.total)
+                    let known = match r.known() {
+                        0 => String::new(),
+                        n => format!(", {}", tyr_core::api::known_gaps::counted(n)),
+                    };
+                    format!("{}/{}{known}", r.covered, r.total)
                 };
                 let mut right = vec![Span::styled(count, style)];
                 if !r.unavailable.is_empty() && !r.not_checked() {

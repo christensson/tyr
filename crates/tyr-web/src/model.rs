@@ -89,6 +89,16 @@ pub fn covered_from(row: &Value) -> Option<String> {
     covered_from_line(&rows)
 }
 
+/// A coverage rule's known gaps, in `tyr coverage`'s words, by reason; none without.
+pub fn known_gaps(row: &Value) -> Vec<String> {
+    (row["known_gaps"].as_array().into_iter().flatten())
+        .map(|g| {
+            let n = g["count"].as_u64().unwrap_or(0) as usize;
+            tyr_core::api::known_gaps::heading(n, g["reason"].as_str().unwrap_or(""))
+        })
+        .collect()
+}
+
 /// What a coverage rule's exceptions excuse, in `tyr coverage`'s lines; none without
 /// exceptions.
 pub fn not_needed(row: &Value) -> Vec<String> {

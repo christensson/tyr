@@ -217,6 +217,7 @@ fn rule(from: &[&str], link: &str, to: &[&str], covered: usize, total: usize) ->
         total,
         percent: None,
         uncovered: Vec::new(),
+        known_gaps: Vec::new(),
         unavailable: Vec::new(),
         unchecked: 0,
         may_be_in: Vec::new(),

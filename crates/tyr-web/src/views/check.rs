@@ -267,6 +267,7 @@ fn coverage_view(v: Value) -> AnyView {
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                             {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
                             {crate::model::may_be_in(&r).map(|t| view! { <div class="warn">{t}</div> })}
+                            {crate::model::summary::not_needed_view(crate::model::known_gaps(&r))}
                             {crate::model::summary::not_needed_view(unneeded)}
                         </td>
                     </tr>

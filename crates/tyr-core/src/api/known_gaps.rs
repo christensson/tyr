@@ -37,12 +37,38 @@ pub struct KnownGaps {
     pub items: Vec<ItemSummary>,
 }
 
+/// The gaps of a coverage rule that an entry of the list accepts.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct RuleKnownGaps {
+    pub reason: String,
+    pub count: usize,
+    /// The items, which are among the rule's `uncovered` too; left out with `summary`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemSummary>,
+}
+
 /// `known gaps, 2 items: REASON`: the heading of the items an entry accepts, in every front end.
 pub fn heading(count: usize, reason: &str) -> String {
     format!(
         "known gaps, {count} item{}: {reason}",
         if count == 1 { "" } else { "s" }
     )
+}
+
+/// `2 known gaps`.
+pub fn counted(count: usize) -> String {
+    format!("{count} known gap{}", if count == 1 { "" } else { "s" })
+}
+
+/// How many of `missing` missing links are known, as the last line of `coverage` and of a
+/// report says it after their number; nothing when none is.
+pub fn of_missing(missing: usize, known: usize) -> String {
+    match known {
+        0 => String::new(),
+        n if n < missing => format!(", {n} of them known"),
+        1 => ", known".into(),
+        _ => ", all known".into(),
+    }
 }
 
 /// The known gaps in `scope`: all of them, or those of the items in its files.

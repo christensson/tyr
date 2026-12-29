@@ -443,8 +443,8 @@ fn linked_row(r: &RuleCoverage, name_link: bool) -> Row {
     if r.total > 0 {
         let verb = if r.covered == 1 { "has" } else { "have" };
         let wrong = match r.severity {
-            Severity::Error => Tone::Failed,
-            Severity::Warning => Tone::Warn,
+            Severity::Error if r.known() < r.missing() => Tone::Failed,
+            _ => Tone::Warn,
         };
         parts.push(problem(
             r.total - r.covered,
@@ -458,6 +458,10 @@ fn linked_row(r: &RuleCoverage, name_link: bool) -> Row {
             wrong,
             Open::Coverage,
         ));
+        if r.known() > 0 {
+            let text = super::known_gaps::counted(r.known());
+            parts.push(part(text, Open::Coverage));
+        }
         if excused > 0 {
             let need = if excused == 1 { "needs" } else { "need" };
             parts.push(part(format!("{excused} {need} none"), Open::Coverage));
@@ -517,8 +521,13 @@ fn to_review(info: &InfoResult) -> Vec<Row> {
 fn to_repair(info: &InfoResult) -> Vec<Row> {
     let c = &info.check;
     let count = super::events::words::count_of;
+    // A known gap is nothing to repair now; one in a field is told here, as no other line does.
+    let fields = (c.known_fields > 0).then(|| {
+        let known = super::known_gaps::counted(c.known_fields);
+        part(format!("{known} in required fields"), Open::Problems)
+    });
     vec![Row {
-        parts: vec![
+        parts: [
             problem(
                 c.errors,
                 count(c.errors, "error"),
@@ -531,7 +540,10 @@ fn to_repair(info: &InfoResult) -> Vec<Row> {
                 Tone::Warn,
                 Open::Problems,
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(fields)
+        .collect(),
     }]
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use tyr_core::api::known_gaps;
 
 /// The last line of `tyr coverage` (also the TUI's status line in coverage mode): like
 /// check's, how many rules, and how many required links are missing (an item missing two
@@ -6,7 +7,8 @@ use super::*;
 /// --type was given. A rule nothing of which could be checked (an external project not
 /// available) is not counted as met: the line ends with what was not checked. Nor is a rule
 /// over no items: they are counted apart (`no items yet`), and when every rule has none
-/// the line says there is nothing to cover.
+/// the line says there is nothing to cover. Missing links that are known gaps are counted
+/// among the missing, and the line begins with `known gaps` when no other is left.
 pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
     if rules.is_empty() {
         return if narrowed {
@@ -69,7 +71,8 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
     let n = count_of(checked.len(), "rule");
     let error = checked
         .iter()
-        .any(|r| r.covered < r.total && r.severity == Severity::Error);
+        .any(|r| r.known() < r.missing() && r.severity == Severity::Error);
+    let known: usize = checked.iter().map(|r| r.known()).sum();
     if missing == 0 {
         let that_needs = match rules.iter().any(|r| r.excepted() > 0) {
             true => "that needs one ",
@@ -81,10 +84,15 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
             that_needs
         )
     } else {
+        let first = match (known == missing, error) {
+            (true, _) => s.warn("known gaps"),
+            (_, true) => s.err("gaps"),
+            _ => s.warn("gaps"),
+        };
         format!(
-            "{}: {n}, {met} met; {}{tail}\n",
-            if error { s.err("gaps") } else { s.warn("gaps") },
-            count_of(missing, "missing link")
+            "{first}: {n}, {met} met; {}{}{tail}\n",
+            count_of(missing, "missing link"),
+            known_gaps::of_missing(missing, known)
         )
     }
 }
@@ -127,7 +135,7 @@ pub(super) fn coverage_lines(
                 let pct = format!("{p:.0}%");
                 let pct = if c.covered == c.total {
                     s.ok(&pct)
-                } else if warn {
+                } else if warn || c.known() == c.missing() {
                     s.warn(&pct)
                 } else {
                     s.err(&pct)
@@ -136,8 +144,12 @@ pub(super) fn coverage_lines(
             }
         };
         out.push_str(&format!(
-            "  {}: {count}{}\n",
+            "  {}: {count}{}{}\n",
             c.sentence,
+            match c.known() {
+                0 => String::new(),
+                n => format!(", {}", known_gaps::counted(n)),
+            },
             if warn { " (wanted)" } else { "" }
         ));
         if !c.unavailable.is_empty() {
@@ -171,12 +183,15 @@ pub(super) fn coverage_lines(
             ));
         }
         if missing {
-            for u in &c.uncovered {
+            for u in c.unknown() {
                 out.push_str(&format!(
                     "    missing: {}  {}\n",
                     u.one_line(s),
                     s.dim(&format!("{}:{}", u.file, u.line))
                 ));
+            }
+            for line in c.known_lines() {
+                out.push_str(&format!("    {line}\n"));
             }
         }
     }
@@ -187,7 +202,7 @@ pub(super) fn coverage_lines(
 /// `covered` or `no items yet` would leave the exit status unexplained. `None` when it
 /// passes, and when links are missing, which the counts say.
 fn strict_failure(s: &Styles, r: &CoverageResult) -> Option<String> {
-    if !r.strict || r.complete() || r.rules.iter().any(|r| r.covered < r.total) {
+    if !r.strict || r.complete() || r.rules.iter().any(|r| r.known() < r.missing()) {
         return None;
     }
     let n = |is: fn(&RuleCoverage) -> bool| r.rules.iter().filter(|r| is(r)).count();
@@ -224,7 +239,9 @@ fn strict_failure(s: &Styles, r: &CoverageResult) -> Option<String> {
         format!("{}, and --strict asks for {of}", why.join("; "))
     });
     let not_checked = not_checked_into(&r.rules).map(|into| format!("not checked: {into}"));
-    let all: Vec<String> = asks.into_iter().chain(not_checked).collect();
+    let known: usize = r.rules.iter().map(RuleCoverage::known).sum();
+    let known = (known > 0).then(|| known_gaps::counted(known));
+    let all: Vec<String> = asks.into_iter().chain(not_checked).chain(known).collect();
     Some(format!("{}: {}\n", s.err("failed"), all.join("; ")))
 }
 

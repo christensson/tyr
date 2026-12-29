@@ -3,6 +3,7 @@
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use super::known_gaps::{self, RuleKnownGaps};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 
@@ -55,6 +56,10 @@ pub struct RuleCoverage {
     /// The items without the link; left out with `summary`, and when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uncovered: Vec<ItemSummary>,
+    /// Those of them that `tyr-known-gaps.yaml` accepts for now, by reason: in `total`, not in
+    /// `covered`, and no finding of `tyr check` (ADR 0065).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_gaps: Vec<RuleKnownGaps>,
     /// Projects not available: their items are not counted, nor links into them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unavailable: Vec<String>,
@@ -143,16 +148,49 @@ impl RuleCoverage {
         self.total == 0 && self.unavailable.is_empty() && self.excepted() > 0
     }
 
+    /// The items without the link.
+    pub fn missing(&self) -> usize {
+        self.total - self.covered
+    }
+
+    /// How many of [`RuleCoverage::missing`] the project knows and accepts for now.
+    pub fn known(&self) -> usize {
+        self.known_gaps.iter().map(|g| g.count).sum()
+    }
+
+    /// The items without the link that nobody accepted.
+    pub fn unknown(&self) -> impl Iterator<Item = &ItemSummary> {
+        let known: std::collections::HashSet<(Option<&str>, &str)> = (self.known_gaps.iter())
+            .flat_map(|g| &g.items)
+            .map(|i| (i.project.as_deref(), i.id.as_str()))
+            .collect();
+        (self.uncovered.iter())
+            .filter(move |i| !known.contains(&(i.project.as_deref(), i.id.as_str())))
+    }
+
+    /// The known gaps, in lines: each reason with its number of items, and under it their
+    /// names where they were asked for.
+    pub fn known_lines(&self) -> Vec<String> {
+        (self.known_gaps.iter())
+            .flat_map(|g| {
+                let names: Vec<String> = g.items.iter().map(|i| i.name()).collect();
+                let names = (!names.is_empty()).then(|| format!("  {}", names.join(", ")));
+                std::iter::once(known_gaps::heading(g.count, &g.reason)).chain(names)
+            })
+            .collect()
+    }
+
     /// Where missing links may be, as [`may_be_in_line`] says it.
     pub fn may_be_in_line(&self) -> Option<String> {
         may_be_in_line(&self.may_be_in)
     }
 
     /// The lines under a rule: which projects cover its items, where missing links may be,
-    /// and what its exceptions excuse.
+    /// which gaps are known, and what its exceptions excuse.
     pub fn note_lines(&self) -> Vec<String> {
         (self.covered_from_line().into_iter())
             .chain(self.may_be_in_line())
+            .chain(self.known_lines())
             .chain(self.exception_lines())
             .collect()
     }
@@ -276,12 +314,12 @@ pub struct CoverageResult {
 
 impl CoverageResult {
     /// Whether every rule shown is met in full, as `tyr coverage --strict` judges: at least
-    /// one rule, each with items, every item covered (of `warn` rules too) and nothing left
-    /// unchecked in a project that is not available.
+    /// one rule, each with items, every item covered (of `warn` rules too) or a known gap, and
+    /// nothing left unchecked in a project that is not available.
     pub fn complete(&self) -> bool {
         !self.rules.is_empty()
             && (self.rules.iter())
-                .all(|r| r.total > 0 && r.covered == r.total && r.unavailable.is_empty())
+                .all(|r| r.total > 0 && r.missing() == r.known() && r.unavailable.is_empty())
     }
 }
 
@@ -384,8 +422,15 @@ pub(crate) fn rules(
                 other_types: c.other_types.clone(),
                 covered,
                 total: c.total,
-                percent: (c.total > 0)
-                    .then(|| (covered as f64 * 1000.0 / c.total as f64).round() / 10.0),
+                percent: (c.total > 0).then(|| {
+                    let p = (covered as f64 * 1000.0 / c.total as f64).round() / 10.0;
+                    // Known gaps never round up to all of it.
+                    if p >= 99.5 && !c.known.is_empty() {
+                        99.0
+                    } else {
+                        p
+                    }
+                }),
                 uncovered: if !uncovered {
                     Vec::new()
                 } else {
@@ -394,6 +439,21 @@ pub(crate) fn rules(
                         .map(|&i| ws.summary(i))
                         .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
                         .collect()
+                },
+                known_gaps: {
+                    let mut out: Vec<RuleKnownGaps> = Vec::new();
+                    for of_one in c.known.chunk_by(|a, b| a.0 == b.0) {
+                        let e = &p.model.known_gaps.entries[of_one[0].0];
+                        out.push(RuleKnownGaps {
+                            reason: e.reason.clone(),
+                            count: of_one.len(),
+                            items: match uncovered {
+                                true => of_one.iter().map(|&(_, r)| ws.summary_ref(r)).collect(),
+                                false => Vec::new(),
+                            },
+                        });
+                    }
+                    out
                 },
                 unavailable: c.unavailable.clone(),
                 unchecked: c.unchecked.len(),

@@ -842,3 +842,129 @@ fn a_long_list_is_judged_in_linear_time() {
     let g = crate::growth::growth(500, || run(&small, 500), || run(&large, 8000));
     assert!(g.ratio() < crate::growth::LIMIT, "{g}");
 }
+
+/// <tyr-item id="af9f6a1c-9e1d-4c55-8f7e-3d1f7a2b6c11" type="unittest">
+/// Every reader of one project says the same of its gaps: `check` leaves out the known ones
+/// and counts them; `coverage` keeps them in the total and among the items without the link,
+/// not covered and by reason; `info` and how far the project is name them; `events` and the
+/// rule's query know no list. Paths count what is in them. Without the list, no result has
+/// a field about it.
+/// <tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"></tyr-link>
+/// </tyr-item>
+#[test]
+fn every_reader_agrees() {
+    use crate::api::coverage::{self, CoverageArgs};
+    use crate::api::info;
+    let d = Dir::new();
+    let events = "event_sources:\n  - {name: run, default_event: result}\nevents:\n  - name: result\n    \
+                  targets: test\n    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n    \
+                  outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n";
+    d.write("p/tyr-model.yaml", &(MODEL.to_string() + events));
+    d.items(&[1]);
+    let log = format!(
+        "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" status=\"passed\"/>\n",
+        id(51)
+    );
+    d.write("p/run.log", &log);
+    d.write("p/more.md", &item(4, "req", &field("wants", "x")));
+    let json = |v: Result<serde_json::Value, serde_json::Error>| v.unwrap();
+    let cov = |strict_types: &[&str], paths: &[&str], summary| {
+        let args = CoverageArgs {
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+            rules: strict_types.iter().map(|p| p.to_string()).collect(),
+            summary,
+            ..Default::default()
+        };
+        coverage::run(&d.open(), &args).unwrap()
+    };
+    let in_run = || {
+        let args = serde_json::json!({"paths": ["run.log"]});
+        let r = crate::api::events::run(&d.open(), &serde_json::from_value(args).unwrap());
+        json(serde_json::to_value(r.unwrap()))
+    };
+    let before = in_run();
+    let info = || {
+        json(serde_json::to_value(
+            info::run(&d.open(), &Default::default()).unwrap(),
+        ))
+    };
+    for v in [
+        json(serde_json::to_value(d.check())),
+        json(serde_json::to_value(cov(&[], &[], false))),
+        info(),
+    ] {
+        assert!(!v.to_string().contains("known_gap"), "{v}");
+    }
+
+    d.list(&[
+        entry("incoming verifies from test", "Later.", &[2, 3]),
+        entry("field wants", "New.", &[1]),
+    ]);
+    assert_eq!(count(&d.check()), 3);
+    assert_eq!(in_run(), before);
+    let r = cov(&["verifies"], &[], false);
+    let rule = &r.rules[0];
+    assert_eq!((rule.covered, rule.total, rule.known()), (1, 4, 2));
+    assert_eq!(rule.uncovered.len(), 3);
+    assert_eq!(
+        rule.unknown().map(|i| i.id.clone()).collect::<Vec<_>>(),
+        [id(4)]
+    );
+    assert_eq!(
+        rule.known_lines(),
+        ["known gaps, 2 items: Later.", "  R-2, R-3"]
+    );
+    assert!(!r.complete());
+    let v = info();
+    assert_eq!(v["check"]["known_gaps"], 3);
+    assert_eq!(v["coverage"][0]["known_gaps"][0]["count"], 2);
+    let parts = |of: &str| -> Vec<String> {
+        let r = info::run(&d.open(), &Default::default()).unwrap();
+        (r.how_far.lines.iter())
+            .filter(|l| l.kind.name() == of)
+            .flat_map(|l| &l.rows)
+            .flat_map(|r| &r.parts)
+            .map(|p| format!("{:?} {}", p.tone, p.text))
+            .collect()
+    };
+    let linked = parts("Linked");
+    assert_eq!(linked[0], "Failed 1 of 4 req has a test");
+    assert_eq!(linked[1], "Plain 2 known gaps");
+    let repair = parts("To repair");
+    assert_eq!(
+        repair.last().unwrap(),
+        "Plain 1 known gap in required fields"
+    );
+
+    // No other left: the command passes, and nothing reads as covered.
+    d.list(&[
+        entry("incoming verifies from test", "Later.", &[2, 3]),
+        entry("incoming verifies from test", "Never.", &[4]),
+    ]);
+    let r = cov(&["verifies"], &[], true);
+    let rule = &r.rules[0];
+    assert!(r.complete());
+    assert_eq!((rule.covered, rule.total, rule.known()), (1, 4, 3));
+    assert_eq!(
+        rule.known_lines(),
+        ["known gaps, 2 items: Later.", "known gaps, 1 item: Never."]
+    );
+    assert_eq!(parts("Linked")[0], "Warn 1 of 4 req has a test");
+    let one = cov(&["verifies"], &["more.md"], false);
+    assert_eq!((one.rules[0].total, one.rules[0].known()), (1, 1));
+    let args = CheckArgs {
+        paths: vec!["more.md".into()],
+        ..Default::default()
+    };
+    assert_eq!(count(&check::run(&mut d.open(), &args).unwrap()), 1);
+
+    // One gap among many is never all of them.
+    let text: String = (1..=1000).map(|k| item(k, "req", "")).collect();
+    let tests: String = (2..=1000)
+        .map(|k| item(5000 + k, "test", &link("verifies", k)))
+        .collect();
+    d.write("p/r.md", &text);
+    d.write("p/more.md", &tests);
+    d.list(&[entry("incoming verifies from test", "Later.", &[1])]);
+    assert_eq!(cov(&["verifies"], &[], false).rules[0].percent, Some(99.0));
+}

@@ -61,6 +61,13 @@ pub struct ProjectInfo {
 pub struct CheckCounts {
     pub errors: usize,
     pub warnings: usize,
+    /// Missing links and fields that `tyr-known-gaps.yaml` accepts for now, neither errors nor
+    /// warnings (ADR 0065); left out when there are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub known_gaps: usize,
+    /// How many of those are fields, which no coverage rule shows.
+    #[serde(skip)]
+    pub known_fields: usize,
 }
 
 /// The files tyr tracks as documents: those with items, references, lists, tables or a
@@ -318,6 +325,9 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         })
         .collect();
 
+    let known: Vec<(bool, usize)> = (super::known_gaps::known(ws, &scope))
+        .map(|(_, e)| (matches!(e.missing, crate::known_gaps::Missing::Field(_)), 1))
+        .collect();
     let coverage = super::coverage::rules(ws, &scope, &[], &[], false);
     let refs = ref_stats(&world, &scope);
     let mut result = InfoResult {
@@ -331,6 +341,11 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         check: CheckCounts {
             errors,
             warnings: diagnostics.len() - errors,
+            known_gaps: known.iter().map(|(_, n)| n).sum(),
+            known_fields: (known.iter())
+                .filter(|(field, _)| *field)
+                .map(|(_, n)| n)
+                .sum(),
         },
         files_scanned: p.files_scanned,
         documents,

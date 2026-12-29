@@ -56,6 +56,8 @@ fn a_project_in_one_row() {
     info.check = CheckCounts {
         errors: 0,
         warnings: 0,
+        known_gaps: 0,
+        known_fields: 0,
     };
     info.review = Some(ReviewCounts {
         suspect: 0,
