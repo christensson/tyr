@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use super::form::{all_of, called};
 use crate::api::Workspace;
 use crate::edit::Back;
-use crate::{Result, bail};
+use crate::graph::ItemRef;
+use crate::users::Listed;
+use crate::{Result, bail, linktext, refs};
 
 /// How many splits are kept: the last ones made here, in all projects.
 const MOST: usize = 10;
@@ -79,32 +81,41 @@ fn why_not(ws: &Workspace, k: &Kept) -> Option<String> {
     if let Some(file) = k.back.changed() {
         return Some(format!("{file} was changed since"));
     }
-    // Something written since in another file would lead to nothing.
-    let p = ws.project();
-    let made = |id: &str| k.made.iter().find(|(m, _)| m == id).map(|(_, n)| n);
-    let leads = |it: &str, new: &str| Some(format!("{it} leads to {new} by now"));
-    for (id, new) in &k.made {
-        // By its id or its key.
-        let links = super::links_to(ws, ws.graph().by_id.get(id).copied()?);
-        let other = |f: &&(usize, usize)| !k.back.has(&p.items[f.0].path);
-        if let Some((f, _)) = links.iter().find(other) {
-            return leads(&called(&ws.summary(*f)), new);
-        }
-    }
-    for r in p.refs.iter().filter(|r| r.project.is_none()) {
-        let to = crate::refs::resolve(ws.graph(), &r.target).map(|(i, _)| &p.items[i].id);
-        if let Some(new) = to.and_then(|id| made(id))
-            && !k.back.has(&p.model.root.join(&r.file))
-        {
-            return leads(&format!("{}:{}", r.file, r.line), new);
-        }
-    }
-    // Nor would one in a project that uses this one.
-    k.made.iter().find_map(|(id, new)| {
-        let there = super::look(ws, id).ok()?.elsewhere;
-        let it = called(there.first()?);
-        Some(format!("{it} leads to {new} by now"))
-    })
+    // Something written since in another file would lead to nothing: here, or in a project that
+    // uses this one, of an obsolete item too.
+    let w = ws.snapshot().world();
+    let listed = Listed::new(&w);
+    let made = |to: Option<ItemRef>| {
+        let id = &w.item(to.filter(ItemRef::is_local)?).id;
+        k.made.iter().find(|(m, _)| m == id).map(|(_, new)| new)
+    };
+    let leads = |it: &str, new: &str| format!("{it} leads to {new} by now");
+    (0..w.members.len())
+        .filter(|&n| listed.sees(n))
+        .find_map(|n| {
+            let p = w.member(n)?.project;
+            let link = p.items.iter().enumerate().find_map(|(item, it)| {
+                if n == 0 && k.back.has(&it.path) {
+                    return None;
+                }
+                // By its id or its key.
+                let to = |l| linktext::by_id(&w, n, l).or_else(|| linktext::by_key(&w, n, l));
+                let new = it.links.iter().find_map(|l| made(to(l)))?;
+                let from = ws.summary_ref(ItemRef { project: n, item });
+                Some(leads(&called(&from), new))
+            });
+            link.or_else(|| {
+                p.refs.iter().find_map(|r| {
+                    if n == 0 && k.back.has(&p.model.root.join(&r.file)) {
+                        return None;
+                    }
+                    let new = made(refs::item_of(&w, n, r))?;
+                    let there = w.ids[n].filter(|_| n > 0);
+                    let there = there.map(|id| format!("{id}:")).unwrap_or_default();
+                    Some(leads(&format!("{there}{}:{}", r.file, r.line), new))
+                })
+            })
+        })
 }
 
 const UNKNOWN: &str = "tyr was started again since, or many others were split";
@@ -293,6 +304,89 @@ mod tests {
         let mut now = files(d.path());
         now.insert("t11.md".into(), was["t11.md"].clone());
         assert_eq!(now, was);
+    }
+
+    /// <tyr-item id="8d905ee4-ebdb-40e6-bf99-15b70f51c899" type="unittest">
+    /// A split is not taken back, nor offered, while something else would lead to nothing after
+    /// it: in a project that uses this one a reference, an entry of a list or a table, a link by
+    /// id or by key, and here and there a link of an obsolete item. The place is named. One in
+    /// a project that this one does not list, and one to another item, is no reason.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_leads_to_a_new_item_elsewhere_keeps_the_split() {
+        let (d, _) = project(TEXT);
+        let model = d.path().join("tyr-model.yaml");
+        let own = std::fs::read_to_string(&model).unwrap();
+        let listing = |id: &str| format!("id: p\nexternals:\n  - {{id: {id}, path: {id}}}\n{own}");
+        std::fs::write(&model, listing("u")).unwrap();
+        for id in ["u", "z"] {
+            let there = own.replace("[req]}", "[req, \"p:req\"]}").replace(
+                "to: [req], review: true, require_incoming: true",
+                "to: [req, \"p:req\"], review: true",
+            );
+            std::fs::create_dir(d.path().join(id)).unwrap();
+            let there = format!("id: {id}\nexternals:\n  - {{id: p, path: ..}}\n{there}");
+            std::fs::write(d.path().join(id).join("tyr-model.yaml"), there).unwrap();
+        }
+        let mut ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+        let (was, args) = done(d.path(), &mut ws);
+        let new = ws.item(ws.resolve("R-3").unwrap()).id.clone();
+        let old = ws.item(ws.resolve("R-1").unwrap()).id.clone();
+        let there = d.path().join("u/later.md");
+        let test = |project: &str, target: &str| {
+            let link = format!("<tyr-link type=\"verifies\"{project} target=\"{target}\"/>");
+            super::super::tests::test(20, &link)
+        };
+        let of_p = " project=\"p\"";
+        let obsolete = |t: String| t.replace("type=\"test\"", "type=\"test\" obsolete=\"true\"");
+        let reference = |of: &str| format!("<tyr-ref project=\"p\" target=\"{of}\"/>");
+        let list = |tag: &str| {
+            let columns = if tag == "table" {
+                " columns=\"key\""
+            } else {
+                ""
+            };
+            format!("<tyr-{tag}{columns}>\n{}\n</tyr-{tag}>\n", reference(&new))
+        };
+        let here = d.path().join("later.md");
+        for (file, text, why) in [
+            (
+                &there,
+                format!("# N\n\nSee {}.\n", reference(&new)),
+                "u:later.md:3",
+            ),
+            (
+                &there,
+                format!("# N\n\nSee {}.\n", reference("R-3")),
+                "u:later.md:3",
+            ),
+            (&there, list("list"), "u:later.md:2"),
+            (&there, list("table"), "u:later.md:2"),
+            (&there, test(of_p, &new), "“Test 20”"),
+            (&there, test(of_p, "R-3"), "“Test 20”"),
+            (&there, obsolete(test(of_p, &new)), "“Test 20”"),
+            (&here, obsolete(test("", &new)), "“Test 20”"),
+            (&here, obsolete(test("", "R-3")), "“Test 20”"),
+        ] {
+            std::fs::write(file, &text).unwrap();
+            ws.refresh().unwrap();
+            assert!(!may(&ws, &args.undo), "{text}");
+            let e = run(&mut ws, &args).unwrap_err();
+            let want = format!("not undone: {why} leads to R-3 by now; nothing written");
+            assert_eq!(e.message, want, "{text}");
+            std::fs::remove_file(file).unwrap();
+        }
+        // Of the item split, and of a project whose items are no business of this one.
+        std::fs::write(
+            &there,
+            format!("See {}.\n{}", reference(&old), test(of_p, &old)),
+        )
+        .unwrap();
+        std::fs::write(d.path().join("z/later.md"), test(of_p, &new)).unwrap();
+        ws.refresh().unwrap();
+        run(&mut ws, &args).unwrap();
+        assert_eq!(files(d.path()), was);
     }
 
     /// <tyr-item id="041d1669-10c1-4bd2-910c-38cfbeae8931" type="unittest">

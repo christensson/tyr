@@ -519,6 +519,16 @@ pub fn target<'a>(w: &World<'a>, r: &'a Ref) -> Target<'a> {
     target_of(w, &r.target, r.project.as_deref())
 }
 
+/// The item that reference `r`, written in project `k`, names, if it is loaded.
+pub fn item_of(w: &World, k: usize, r: &Ref) -> Option<ItemRef> {
+    let project = match &r.project {
+        Some(id) => w.index_of(id)?,
+        None => k,
+    };
+    let (item, _) = resolve(w.member(project)?.graph, &r.target)?;
+    Some(ItemRef { project, item })
+}
+
 /// The item that `target` (in `project`, for another project's) names, as a reference of
 /// the opened project would.
 pub fn target_of<'a>(w: &World<'_>, target: &str, project: Option<&'a str>) -> Target<'a> {
