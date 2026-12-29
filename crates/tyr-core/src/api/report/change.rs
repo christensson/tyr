@@ -144,7 +144,7 @@ fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionI
         rev: rev.to_string(),
         commit,
         model: at.model.as_ref().ok().cloned(),
-        externals: (at.externals.iter())
+        externals: (at.externals.iter().filter(|e| e.rests))
             .map(|e| ExternalVersion {
                 id: e.id.clone(),
                 commit: e.commit.clone(),
@@ -809,7 +809,10 @@ fn inputs(
     let (hs, bs) = (head.snapshot().world(), base.snapshot().world());
     let mut out = Vec::new();
     for k in 1..hs.ids.len() {
-        let Some(id) = hs.ids[k] else { continue };
+        // Only those that one of the versions rests on are named in it.
+        let Some(id) = hs.ids[k].filter(|id| bc.contains_key(*id) || hc.contains_key(*id)) else {
+            continue;
+        };
         let (Some(hm), Some(kb)) = (hs.member(k), bs.index_of(id)) else {
             continue;
         };

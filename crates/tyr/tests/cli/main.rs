@@ -49,6 +49,7 @@ mod taken;
 mod titles;
 mod tui;
 mod unlink;
+mod unlisted;
 mod versions;
 mod writes;
 
@@ -127,7 +128,7 @@ fn write_file(dir: &std::path::Path, rel: &str, text: &str) {
 /// The id of item `n` of the project whose ids start with `c`, in [`used_by_two`].
 fn used_id(c: char, n: usize) -> String {
     let lead = c.to_string().repeat(8);
-    format!("{lead}-0000-4000-8000-00000000000{n}")
+    format!("{lead}-0000-4000-8000-{n:012}")
 }
 
 /// A product, `pump`, that lists the projects of two customers, `cust-a` and `cust-b`,

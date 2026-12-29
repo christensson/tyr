@@ -653,4 +653,43 @@ mod tests {
         std::fs::remove_dir_all(top.join("other")).unwrap();
         from_app();
     }
+
+    /// <tyr-item id="b954ca2d-5cbf-4a6b-a3af-a8f8b748b7e7" type="unittest">
+    /// The projects a report names are those the model lists and those a definition it takes
+    /// comes through, each step of the way: the type `app` takes from `lib`, which has it by
+    /// `mid` from `base`, brings in both, though `app` lists neither. A project that `lib`
+    /// lists for another reason is not named, nor one that `mid` lists; one listed and not
+    /// there is, with why.
+    /// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+    /// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_report_names_the_projects_it_rests_on() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let project = |name: &str, lists: &str, items: &str| {
+            std::fs::create_dir_all(top.join(name)).unwrap();
+            let model = format!("id: {name}\nexternals:\n{lists}items:\n  - name: own\n{items}");
+            std::fs::write(top.join(name).join("tyr-model.yaml"), model).unwrap();
+        };
+        let takes = |p: &str| format!("  - {{id: {p}, path: ../{p}, uses: {{items: [req]}}}}\n");
+        let lists = |p: &str| format!("  - {{id: {p}, path: ../{p}}}\n");
+        project("app", &(takes("lib") + &lists("gone")), "");
+        project("lib", &(takes("mid") + &lists("other") + &lists("app")), "");
+        project("mid", &(takes("base") + &lists("more")), "");
+        project("base", &lists("lib"), "  - name: req\n");
+        project("other", &lists("lib"), "");
+        project("more", &lists("lib"), "");
+        let ws = Workspace::open(&top.join("app"), Access::ReadOnly).unwrap();
+        let s = crate::api::stamp::stamp(&ws).unwrap();
+        let mut ids: Vec<&str> = s.externals.iter().map(|e| e.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["base", "gone", "lib", "mid"]);
+        let gone = s.externals.iter().find(|e| e.id == "gone").unwrap();
+        assert!(gone.model.is_none() && gone.problem.is_some());
+        let info = crate::api::info::run(&ws, &Default::default()).unwrap();
+        let mut ids: Vec<&str> = info.externals.iter().map(|e| e.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["base", "gone", "lib", "mid"]);
+    }
 }

@@ -186,13 +186,6 @@
         "items": 1,
         "links": 0,
         "refs": 0
-      },
-      {
-        "available": true,
-        "id": "stranger",
-        "items": 1,
-        "links": 0,
-        "refs": 0
       }
     ],
     "files_scanned": 2,
@@ -308,13 +301,6 @@
           "model": {
             "file": "tyr-model.yaml",
             "sha256": "fcce593b3dfc14aa7b22783527a00d6d4a8df7b8a6af4850ac1dde3c2299cbf7"
-          }
-        },
-        {
-          "id": "stranger",
-          "model": {
-            "file": "tyr-model.yaml",
-            "sha256": "7cb544dec1aa2deaba6a26923521f3f7819fb184f002f5bda3502d147032af8f"
           }
         }
       ],

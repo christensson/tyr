@@ -729,6 +729,16 @@
       ]
     },
     {
+      "case": "events-change-unlisted",
+      "hash": "5fa330094c244441",
+      "id": "f3b3284f-994a-4d49-a840-b863b662097b",
+      "title": "A version judged without word of another customer",
+      "verifies": [
+        "SW-PROJ-15",
+        "SW-EVT-19"
+      ]
+    },
+    {
       "case": "events-except",
       "hash": "dab4e569cc8dc6cc",
       "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
@@ -3419,9 +3429,10 @@
     {
       "cases": [
         "events-change-at-version",
-        "events-change-external-unnamed"
+        "events-change-external-unnamed",
+        "events-change-unlisted"
       ],
-      "hash": "a05d361716d94f0d",
+      "hash": "14227cbc8432dfdb",
       "id": "ad2b3f7a-ad86-4006-8217-d183e52a3335",
       "key": "SW-EVT-19",
       "title": "A run judged at a version",
@@ -4096,6 +4107,7 @@
     {
       "cases": [
         "coverage-except-unlisted",
+        "events-change-unlisted",
         "events-unlisted-links"
       ],
       "hash": "ab8f2c5555ea7f63",
@@ -4168,7 +4180,7 @@
         "events-change-at-version",
         "title-as-written"
       ],
-      "hash": "ee5c2f7c8e1cf18c",
+      "hash": "47ac40ffdaf237bc",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
       "title": "Baseline report",

@@ -432,10 +432,10 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         for k in 1..w.members.len() {
             // One that only a listed project lists is no business of this one: another
             // customer's, say.
-            if !(listed.sees(k) || w.ids[k].is_some_and(|p| listed.unavailable.contains(&p))) {
+            let pid = w.ids[k].unwrap_or_default();
+            if !listed.names(&w, pid) {
                 continue;
             }
-            let pid = w.ids[k].unwrap_or_default();
             let Some(m) = w.member(k) else {
                 notes.push(format!(
                     "project '{pid}': its changes are not counted: it is not available ({})",
@@ -1801,8 +1801,12 @@ pub fn project_log_each(
     let w = snap.world();
     let mut opened: Vec<(usize, &crate::scan::Project, Box<dyn Vcs>)> = Vec::new();
     if scope.is_all() {
+        let listed = Listed::new(&w);
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
+            if !listed.names(&w, pid) {
+                continue;
+            }
             let Some(m) = w.member(k) else {
                 notes.push(format!(
                     "project '{pid}': its commits are not listed: it is not available ({})",

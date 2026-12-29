@@ -297,9 +297,11 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
             .count(),
     };
 
+    // Those this project rests on: none that only another project lists.
+    let rests = crate::users::rests_on_in(&world);
     let externals = (1..world.ids.len())
         .filter_map(|k| {
-            let id = world.ids[k]?;
+            let id = world.ids[k].filter(|id| rests.contains(id))?;
             let links = p
                 .items
                 .iter()

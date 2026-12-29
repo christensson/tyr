@@ -37,6 +37,7 @@ mod stale;
 mod through;
 mod unnamed;
 mod view;
+pub(crate) use unnamed::judged_by;
 pub mod words;
 pub use open::{EXCUSED, OpenRow, RESULTS_ABOVE, open};
 use outdated::{Head, Other, Readings, Run, Versions};
@@ -1451,13 +1452,16 @@ impl<'a> Judged<'a> {
         });
     }
 
-    /// The item with the full id `id`, in this project or a loaded external one.
+    /// The item with the full id `id`, in this project or one its model lists: no event type
+    /// has targets in another.
     fn find(&self, id: &str) -> Option<ItemRef> {
         if uuid::Uuid::parse_str(id).is_err() || id.len() != 36 {
             return None;
         }
         let id = id.to_ascii_lowercase();
-        (0..self.world.members.len()).find_map(|k| {
+        let listed = crate::users::Listed::new(&self.world);
+        let known = (0..self.world.members.len()).filter(|&k| listed.sees(k));
+        known.into_iter().find_map(|k| {
             let m = self.world.member(k)?;
             let &i = m.graph.by_id.get(&id)?;
             Some(ItemRef {
@@ -1496,17 +1500,18 @@ impl<'a> Judged<'a> {
             types.push(section);
             self.diagnostics.extend(found);
         }
-        let unnamed = self.unnamed(&types);
+        let judged = judged_by(&self.world, &types);
+        let unnamed = self.unnamed(&types, &judged);
         self.diagnostics.extend(unnamed);
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
         let mut notes = std::mem::take(&mut self.versions_told);
-        notes.extend(self.named().iter().flat_map(|a| a.not_here()).cloned());
+        notes.extend(self.named().iter().flat_map(|a| a.not_here(&judged)));
         notes.extend(self.of_no_run());
         notes.extend(self.unknowns());
         let whose_run = self.whose_run();
         EventsResult {
-            head: self.named().map(|a| a.info.clone()),
+            head: self.named().map(|a| a.info(&judged)),
             query: None,
             query_problems: Vec::new(),
             group_by: Vec::new(),

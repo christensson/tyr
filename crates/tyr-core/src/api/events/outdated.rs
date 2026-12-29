@@ -240,8 +240,8 @@ impl Judged<'_> {
     }
 
     /// Whether `file`, as the file system names it, is a result and nothing else: a file read
-    /// here that holds an event or its source, and that no project loaded reads itself, as
-    /// its items, its model or its settings.
+    /// here that holds an event or its source, and that no project this one rests on reads
+    /// itself, as its items, its model or its settings.
     fn is_result(&self, file: &std::path::Path) -> bool {
         let Ok(file) = crate::store::canonical(file) else {
             return false;
@@ -254,7 +254,11 @@ impl Judged<'_> {
         {
             return false;
         }
-        !self.world.members.iter().flatten().any(|m| {
+        let rests = crate::users::rests_on_in(&self.world);
+        let members = (0..self.world.members.len())
+            .filter(|&k| k == 0 || self.world.ids[k].is_some_and(|id| rests.contains(id)))
+            .filter_map(|k| self.world.member(k));
+        !members.into_iter().any(|m| {
             let model = &m.project.model;
             let root = crate::store::canonical(&model.root).unwrap_or(model.root.clone());
             (file.strip_prefix(root).ok())
@@ -403,10 +407,11 @@ impl Judged<'_> {
     /// it was deleted since where the version judged was made on that commit. As it was said
     /// where the commit is not known, is the version judged, or lacks it too.
     pub(super) fn name_deleted(&mut self) {
-        // An item may be in what is not read: a project that is not available, a file that a
-        // sparse checkout leaves out.
-        let all = self.world.members.len() > self.ws.project().model.externals.len()
-            && self.world.members.iter().all(Option::is_some);
+        // An item may be in what is not read: a listed project that is not available, a file
+        // that a sparse checkout leaves out.
+        let all = (crate::users::Listed::new(&self.world))
+            .unavailable
+            .is_empty();
         // Whether the version judged was made on that commit.
         let mut before: HashMap<usize, bool> = HashMap::new();
         for m in &self.missing {

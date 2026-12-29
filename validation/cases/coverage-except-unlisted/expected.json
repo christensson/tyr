@@ -87,13 +87,6 @@
         "links": 0,
         "readonly": true,
         "refs": 0
-      },
-      {
-        "available": true,
-        "id": "other",
-        "items": 1,
-        "links": 0,
-        "refs": 0
       }
     ],
     "files_scanned": 2,
@@ -137,13 +130,6 @@
           "model": {
             "file": "tyr-model.yaml",
             "sha256": "1f1e1760f94d6a2270312a22e3f13ea34d4fdf042a0c654bf0e662297678be68"
-          }
-        },
-        {
-          "id": "other",
-          "model": {
-            "file": "tyr-model.yaml",
-            "sha256": "fca2aad55caf17c332b0b608fcbf79453664b6aa48aba95f761051886a086589"
           }
         }
       ],

@@ -6,6 +6,7 @@
 //! with it stays the same on every run (SW-SCAN-4). The version and build of tyr come from
 //! the front end ([`set_tool`]): the core knows nothing of how it was built.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use serde::Serialize;
@@ -37,7 +38,8 @@ pub struct Stamp {
     /// be run here (git missing, not a work tree).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
-    /// Each external project, as the model lists them.
+    /// Each external project the report rests on: those the model lists, those its definitions
+    /// come through, and those whose items a run was judged by.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub externals: Vec<ExternalStamp>,
     /// The files of a run's events a report was made with (`report --events`), each with
@@ -100,10 +102,16 @@ fn tool() -> (String, Option<String>) {
         .unwrap_or_else(|| (env!("CARGO_PKG_VERSION").to_string(), None))
 }
 
-/// The stamp of the workspace's project and its externals as they are now. Version control
+/// The stamp of the workspace's project and its externals as they are now, of these those the
+/// project rests on ([`crate::users::rests_on`]). Version control
 /// that cannot be read (git missing, not a work tree) is named in `problem`: the report
 /// is made as without the stamp.
 pub fn stamp(ws: &Workspace) -> Result<Stamp> {
+    stamp_with(ws, &BTreeSet::new())
+}
+
+/// [`stamp`], with the projects `also` by their ids: those whose items a run was judged by.
+pub(crate) fn stamp_with(ws: &Workspace, also: &BTreeSet<String>) -> Result<Stamp> {
     let (tyr, build) = tool();
     let model = &ws.project().model;
     let (vcs, problem) = match revision(ws.home_vcs, model, &ws.project().known_files) {
@@ -112,9 +120,11 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
     };
     let own = model.vcs.or(ws.home_vcs);
     let world = ws.snapshot().world();
+    let rests = crate::users::rests_on_in(&world);
     let externals = (1..world.ids.len())
         .filter_map(|k| {
-            let id = world.ids[k]?.to_string();
+            let id = world.ids[k].filter(|id| rests.contains(id) || also.contains(*id))?;
+            let id = id.to_string();
             let Some(m) = world.members[k] else {
                 return Some(ExternalStamp {
                     id,

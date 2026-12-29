@@ -39,6 +39,8 @@ pub(crate) struct ExternalAt {
     pub commit: Option<String>,
     /// Why it is not, and the project is read as it is now.
     pub unknown: Option<String>,
+    /// Whether that version rests on it ([`crate::users::rests_on`]): a report names no other.
+    pub rests: bool,
     /// The version that version's model names, and what the project read there is against it.
     pub version: Option<NamedVersion>,
 }
@@ -70,6 +72,8 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
     let own = ws.project().model.vcs;
     let mut externals = Vec::new();
     let mut commits = Vec::new();
+    // By external project, in their order.
+    let mut told: Vec<Vec<String>> = Vec::new();
     // A project that this version's model lists and that is not loaded for the one here (no
     // longer listed, listed with another place): its links may cover items at this version.
     let loaded = |id: &str| (snap.externals.iter()).any(|e| e.id == id && e.loaded().is_some());
@@ -92,16 +96,22 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
         // The version this version's model names, not the one the model here does.
         let version = named::of(&project.model, &e.id);
         let mut judged = None;
+        let mut notes = Vec::new();
         let (state, commit) = match &e.state {
             ExternalState::Loaded(l) => {
-                let (project, commit) = external_at(
+                let read = external_at(
                     ws,
                     &across,
                     (rev, beside),
                     (&e.id, version),
                     &l.project,
                     &mut notes,
-                )?;
+                );
+                let (project, commit) = match read {
+                    // Nothing here fails for a project that is no business of this one.
+                    Err(e) if !lists(&project.model, &l.project.model) => (None, Err(e.message)),
+                    read => read?,
+                };
                 let loaded = match project {
                     Some(project) => {
                         let graph = Arc::new(Graph::new(&project));
@@ -119,10 +129,12 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
                 (ExternalState::Unavailable(why.clone()), unknown)
             }
         };
+        told.push(notes);
         commits.push(ExternalAt {
             id: e.id.clone(),
             unknown: commit.as_ref().err().cloned(),
             commit: commit.ok(),
+            rests: false,
             version: judged.as_ref().map(|j| j.named.clone()),
         });
         externals.push(External {
@@ -133,6 +145,18 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
             version: judged,
         });
     }
+    // Said of those this version rests on, never of another customer of a product.
+    let model_of = |id: &str| {
+        let l = externals.iter().find(|e| e.id == id)?.loaded()?;
+        Some(&l.project.model)
+    };
+    let rests = crate::users::rests_on(&project.model, &model_of);
+    for (c, told) in commits.iter_mut().zip(told) {
+        c.rests = rests.contains(c.id.as_str());
+        if c.rests {
+            notes.extend(told);
+        }
+    }
     // A project taken as it is now is said once: its own note covers the definitions
     // taken from it (ADR 0048).
     crate::model::shared::said_once(&mut notes);
@@ -142,6 +166,11 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
         externals: commits,
         notes,
     })
+}
+
+/// Whether `model` lists the project of `other` itself.
+fn lists(model: &Model, other: &Model) -> bool {
+    (model.externals.iter()).any(|x| other.id.as_deref() == Some(x.id.as_str()))
 }
 
 /// A snapshot of `project` and its `externals`, linked.

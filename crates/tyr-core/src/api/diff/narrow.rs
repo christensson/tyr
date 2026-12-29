@@ -7,15 +7,16 @@
 //! not be asked is said in [`Narrowed::incomplete`]: it is never "nothing changed", nor does
 //! it bring an item in or out.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use super::*;
 use crate::api::history::document::{self, field_words};
 use crate::api::{Snapshot, version};
-use crate::graph::{ItemRef, World};
+use crate::graph::ItemRef;
 use crate::query::{FUNCTIONS, Query};
 use crate::scan::Project;
+use crate::users::{Listed, looked_into};
 
 /// What a query left of a diff: how many items it finds, and all that is not listed.
 #[derive(Debug, Clone, Default, Serialize, JsonSchema)]
@@ -99,6 +100,8 @@ struct Side {
     /// `at v0.9`, `in the working tree`.
     at: String,
     state: State,
+    /// The projects a query may look into there ([`looked_into`]), once asked.
+    into: OnceLock<BTreeSet<String>>,
 }
 
 enum State {
@@ -150,7 +153,11 @@ impl Side {
                 }
             }
         };
-        Ok(Side { at, state })
+        Ok(Side {
+            at,
+            state,
+            into: OnceLock::new(),
+        })
     }
 
     fn snapshot(&self) -> Option<&Snapshot> {
@@ -158,6 +165,20 @@ impl Side {
             State::Read { ws, .. } => Some(ws.snapshot()),
             _ => None,
         }
+    }
+
+    /// Whether the model of this version lists project `pid` itself.
+    fn lists(&self, pid: &str) -> bool {
+        (self.snapshot()).is_some_and(|s| s.project.model.externals.iter().any(|x| x.id == pid))
+    }
+
+    fn into(&self) -> &BTreeSet<String> {
+        self.into.get_or_init(|| {
+            (self.snapshot().iter())
+                .flat_map(|s| looked_into(&s.world()))
+                .map(str::to_string)
+                .collect()
+        })
     }
 
     /// The external project `pid` in it, or why it is not known there.
@@ -169,7 +190,8 @@ impl Side {
             State::Read { ws, commits } => (ws.snapshot(), commits),
         };
         let w = snap.world();
-        let k = (w.index_of(pid).filter(|k| *k > 0 && lists(&w, pid))).ok_or(Away::NotListed)?;
+        let known = |k: &usize| *k > 0 && self.into().contains(pid);
+        let k = w.index_of(pid).filter(known).ok_or(Away::NotListed)?;
         if w.member(k).is_none() {
             let why = w.problems[k].unwrap_or("not loaded");
             return Err(Away::Unknown(format!("it is not available ({why})")));
@@ -184,28 +206,6 @@ impl Side {
         };
         Ok(There::Read { snap, k, commit })
     }
-}
-
-/// Whether the model of `w`'s opened project, as this version has it, lists `pid`, or one
-/// that it lists does.
-fn lists(w: &World, pid: &str) -> bool {
-    let of = |k: usize| {
-        (w.member(k).into_iter())
-            .flat_map(|m| m.project.model.externals.iter().map(|d| d.id.as_str()))
-    };
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut open: Vec<&str> = of(0).collect();
-    while let Some(p) = open.pop() {
-        if p == pid {
-            return true;
-        }
-        if seen.insert(p)
-            && let Some(k) = w.index_of(p)
-        {
-            open.extend(of(k));
-        }
-    }
-    false
 }
 
 /// What the query finds in a project of a version, by id.
@@ -459,7 +459,10 @@ pub(super) fn diff(
     let far = ([&then, &now].iter()).any(|s| s.snapshot().is_some_and(|s| asking.follows_links(s)));
     let mut phantom = Vec::new();
     for pid in projects(ws, &then, &now) {
-        if !scope.is_all() && !far {
+        // The items of a project that neither version lists are none of these: it may only
+        // matter by a link that leads into it.
+        let whole = scope.is_all() && (then.lists(&pid) || now.lists(&pid));
+        if !whole && !far {
             continue;
         }
         let (a, b) = (then.external(&pid), now.external(&pid));
@@ -470,7 +473,7 @@ pub(super) fn diff(
         let snaps =
             || ([then.snapshot(), now.snapshot(), Some(ws.snapshot())].into_iter()).flatten();
         let why = match (&a, &b) {
-            (Ok(_), Ok(_)) if !scope.is_all() => continue,
+            (Ok(_), Ok(_)) if !whole => continue,
             (Ok(a), Ok(b)) => match external(&asking, &pid, vcs.as_ref(), args, (a, b)) {
                 Ok((c, left)) => {
                     notes.extend(c.notes.iter().map(|n| format!("project '{pid}': {n}")));
@@ -493,7 +496,7 @@ pub(super) fn diff(
                 format!("{} this project's model does not list it", s.at)
             }
         };
-        let matters = (snaps().filter(|_| scope.is_all()))
+        let matters = (snaps().filter(|_| whole))
             .map(|s| s.world().index_of(&pid).map(|k| asking.matters(s, k)))
             .fold(None, |m: Option<bool>, x| m.max(x));
         match matters {
@@ -514,7 +517,7 @@ pub(super) fn diff(
                 {
                     phantom.push(pid.clone());
                 }
-                let what = match scope.is_all() {
+                let what = match whole {
                     true => "is not compared",
                     false => "cannot be asked for its links",
                 };
@@ -596,7 +599,11 @@ fn sides(ws: &Workspace, vcs: &dyn Vcs, args: &DiffArgs, head: &Version) -> Resu
                     true => State::Unread("the history here is cut off (a shallow clone)".into()),
                     false => State::Nothing,
                 };
-                Side { at, state }
+                Side {
+                    at,
+                    state,
+                    into: OnceLock::new(),
+                }
             }
         };
         return Ok((then, Side::read(ws, vcs, rev, false, format!("at {rev}"))?));
@@ -612,6 +619,7 @@ fn sides(ws: &Workspace, vcs: &dyn Vcs, args: &DiffArgs, head: &Version) -> Resu
                 ws: Box::new(ws.clone()),
                 commits: None,
             },
+            into: OnceLock::new(),
         },
     };
     Ok((then, now))
@@ -622,8 +630,9 @@ fn refuse(q: &Query, sides: &[&Side]) -> Result<()> {
     let mut why = None;
     for snap in sides.iter().filter_map(|s| s.snapshot()) {
         let w = snap.world();
+        let listed = Listed::new(&w);
         let ks: Vec<usize> = (0..w.members.len())
-            .filter(|&k| w.member(k).is_some())
+            .filter(|&k| listed.sees(k) && w.member(k).is_some())
             .collect();
         match q.refusal_over(&w, &ks, false) {
             Some(r) if ks.iter().all(|&k| q.refusal_now(&w, k).is_err()) => why = Some(r),

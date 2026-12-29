@@ -4524,6 +4524,27 @@ Malfunction it reveals: A pass for a version, judged by another version of a pro
 ```
 
 ```xml tyr
+<tyr-item id="f3b3284f-994a-4d49-a840-b863b662097b" type="case">
+```
+
+### A version judged without word of another customer
+
+Fault: The product lists `other`, another customer, which the version judged does not hold; a rule of the run follows links.
+
+Near miss: `part` is not in that version either, and the opened model lists it.
+
+Expected: One `external-version-unnamed` warning, for `part`; `events --strict` is not ok; `other` named nowhere, also not in the manifest and the notes of the report.
+
+Malfunction it reveals: A gate that is red because of a project the opened one has nothing to do with, a report that tells one customer of another, or a warning lost for a project the run rests on.
+
+```xml tyr
+<tyr-field name="case">events-change-unlisted</tyr-field>
+<tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"/>
+<tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a10" type="case">
 ```
 

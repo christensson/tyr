@@ -316,7 +316,8 @@ your model named then. So each variant of a product is judged with the product a
 version, from one copy of the product, and the first line names it:
 `…; demo/lib at 0427f7fd3b1c (version v2.0)`. Where that version is not known, or this copy does
 not have it, the project is taken as it is now (or left out, if it is gone), and a warning (`external-version-unnamed`) says
-why; `--strict` then fails, since the same evidence could be judged otherwise tomorrow.
+why; `--strict` then fails, since the same evidence could be judged otherwise tomorrow. That
+warning comes only for a project the judgement rests on: never for one that only the product lists.
 
 tyr refuses a version it cannot read whole, with exit status 2: without `vcs: git`, a commit that
 is not in the history (in a shallow clone, first `git fetch --depth 1 origin tag v0.9`), a model
@@ -543,8 +544,11 @@ events:
 ```
 
 - `items` is a query over items, as `tyr list --query` takes it, run over the items of
-  every loaded project the event type judges (its targets' and those its `through` links
-  reach). An item without a value for a field that decides the query does not match and
+  every project the event type judges (its targets' and those its `through` links
+  reach). A link counts when it is written here or in a project your model lists, so
+  `!linked_from("allocates")` doesn't depend on
+  [other customers](several-projects.md#other-customers-of-a-product) of a product. An item
+  without a value for a field that decides the query does not match and
   stays in scope. Here a field of several values that is not set has no value, where
   `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of
   scope that does not say where it runs. To name those too, ask for them:

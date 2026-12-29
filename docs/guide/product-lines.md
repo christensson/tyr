@@ -272,7 +272,7 @@ Not shown: 5 decision, 7 prd_req, 29 test it does not find; 1 change of the mode
 ## In CI and in an assessment
 
 Pin the product's version where versions belong (a submodule, or a checkout of a tag): every
-report's stamp names each external's model and commit. Fetch the product's event files of
+report's stamp names the model and commit of each external your model lists. Fetch the product's event files of
 that commit, run `tyr events --strict` in each project, and archive `tyr report --events`
 per project. In the terms assessors use: the selection item is the project's item definition
 of its use of the product (ISO 26262-3 clause 5), the feature field the presence condition

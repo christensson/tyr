@@ -3914,3 +3914,53 @@ fn rows_wait_over_mcp() {
     assert!(r.contains("invalid-query") && !r.contains("stale-"), "{r}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), spoiled);
 }
+
+/// <tyr-item id="5d5aff65-1fb9-4351-9d2a-c3c4d916bf29" type="integrationtest">
+/// Over MCP too, a customer of a product hears nothing of another one that only the product
+/// lists: check, coverage, events, a report, info and a list over the product by the links
+/// into it name it nowhere, and the last leaves out what only that customer uses.
+/// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+/// </tyr-item>
+#[test]
+fn another_customer_is_not_named_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    common::copy_dir(&repo.join("validation/cases/events-unlisted-links"), p);
+    // The product's own words speak of `other`: what is looked for is its id and its item.
+    let file = p.join("product/p.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("`other`", "someone else")).unwrap();
+    let mut c = Client::start(p, true);
+    let query = "linked_from(\"met_by\")";
+    for (tool, args) in [
+        ("tyr_check", json!({"strict": true, "stamp": true})),
+        ("tyr_coverage", json!({"stamp": true})),
+        ("tyr_events", json!({"paths": ["run.log"]})),
+        ("tyr_report", json!({"events": ["run.log"]})),
+        ("tyr_info", json!({})),
+        ("tyr_list", json!({"project": "product", "query": query})),
+    ] {
+        let r = c.call(tool, args);
+        assert_ne!(r["isError"], true, "{tool}: {r}");
+        let all = r.to_string();
+        assert!(!all.contains("O-1"), "{tool}: {all}");
+        for named in [
+            "\"other\"",
+            "'other'",
+            "external other",
+            "other:",
+            "../other",
+        ] {
+            let named = named.replace('"', "\\\"");
+            assert!(!all.contains(&named), "{tool} says {named}: {all}");
+        }
+        assert!(
+            !r["structuredContent"].to_string().contains("\"other\""),
+            "{tool}: {r}"
+        );
+        if tool == "tyr_list" {
+            assert!(all.contains("PRD-1") && all.contains("PRD-3") && !all.contains("PRD-2"));
+        }
+    }
+}

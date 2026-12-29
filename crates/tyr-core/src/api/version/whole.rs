@@ -24,10 +24,14 @@ use crate::{Result, bail};
 pub(crate) struct AtVersion {
     /// The workspace, its snapshot that version.
     pub ws: Workspace,
-    /// The version: as it was given, its commit, its model, its externals.
+    /// The version: as it was given, its commit, its model, every external project read. For a
+    /// reader: [`AtVersion::info`].
     pub info: VersionInfo,
-    /// What could not be read as it was, and how it was taken.
-    pub notes: Vec<String>,
+    /// What could not be read as it was, and how it was taken, with the external project it is
+    /// of ([`AtVersion::notes`]).
+    notes: Vec<(Option<String>, String)>,
+    /// The external projects the version rests on ([`crate::users::rests_on`]).
+    rests: BTreeSet<String>,
     /// The external projects, in the order of the snapshot's.
     externals: Vec<Other>,
     /// The project as it is now.
@@ -83,6 +87,8 @@ impl AtVersion {
             mut notes,
         } = whole;
         notes.extend(templates_since(&project.model, &*vcs, &commit, rev));
+        let mut notes: Vec<(Option<String>, String)> =
+            notes.into_iter().map(|n| (None, n)).collect();
 
         let across = Across::new(&*vcs, &now.model.root);
         let mut others = Vec::new();
@@ -98,11 +104,19 @@ impl AtVersion {
             let mut judged = None;
             let state = match e.state {
                 ExternalState::Loaded(now) => {
-                    let read = external_at(ws, &across, &commit, version, &now.project)?;
+                    let read = match external_at(ws, &across, &commit, version, &now.project) {
+                        // Nothing here fails for a project that is no business of this one.
+                        Err(e) if !super::lists(&project.model, &now.project.model) => {
+                            Err(e.message)
+                        }
+                        read => read?,
+                    };
                     let loaded = match read {
                         Ok((w, at)) => {
                             other.commit = Some(at);
-                            let own = |n: &String| format!("project '{}': {n}", e.id);
+                            let own = |n: &String| {
+                                (Some(e.id.clone()), format!("project '{}': {n}", e.id))
+                            };
                             notes.extend(w.notes.iter().map(own));
                             Loaded {
                                 graph: Arc::new(Graph::new(&w.project)),
@@ -110,10 +124,11 @@ impl AtVersion {
                             }
                         }
                         Err(why) => {
-                            notes.push(format!(
+                            let note = format!(
                                 "project '{}': {why}; it is taken as it is now at {rev}",
                                 e.id
-                            ));
+                            );
+                            notes.push((Some(e.id.clone()), note));
                             other.unknown = Some(why);
                             now
                         }
@@ -138,7 +153,13 @@ impl AtVersion {
                 version: judged,
             });
         }
-        crate::model::shared::said_once(&mut notes);
+        let model_of = |id: &str| {
+            let l = externals.iter().find(|e| e.id == id)?.loaded()?;
+            Some(&l.project.model)
+        };
+        let rests = (crate::users::rests_on(&project.model, &model_of).into_iter())
+            .map(str::to_string)
+            .collect();
         let info = VersionInfo {
             rev: rev.to_string(),
             commit: Some(commit),
@@ -162,6 +183,7 @@ impl AtVersion {
             ws: there,
             info,
             notes,
+            rests,
             externals: others.into_iter().map(|(o, _)| o).collect(),
             now,
         })
@@ -184,9 +206,29 @@ impl AtVersion {
         self.info.commit.as_deref().unwrap_or_default()
     }
 
+    /// The version for a reader: of its external projects those it rests on, and the projects
+    /// `judged`, whose items a run was judged by.
+    pub fn info(&self, judged: &BTreeSet<String>) -> VersionInfo {
+        let mut info = self.info.clone();
+        (info.externals).retain(|e| self.rests.contains(&e.id) || judged.contains(&e.id));
+        info
+    }
+
+    /// What could not be read as it was, of the project and of those [`AtVersion::info`] names.
+    pub fn notes(&self, judged: &BTreeSet<String>) -> Vec<String> {
+        let mut notes: Vec<String> = (self.notes.iter())
+            .filter(|(of, _)| {
+                (of.as_ref()).is_none_or(|id| self.rests.contains(id) || judged.contains(id))
+            })
+            .map(|(_, n)| n.clone())
+            .collect();
+        crate::model::shared::said_once(&mut notes);
+        notes
+    }
+
     /// The notes of submodules that are not here: what they hold there is not known.
-    pub fn not_here(&self) -> impl Iterator<Item = &String> {
-        self.notes.iter().filter(|n| n.contains(NOT_HERE))
+    pub fn not_here(&self, judged: &BTreeSet<String>) -> impl Iterator<Item = String> {
+        (self.notes(judged).into_iter()).filter(|n| n.contains(NOT_HERE))
     }
 
     /// The project as it is now, whose version control says what is where; a path given to it
@@ -225,7 +267,7 @@ impl AtVersion {
 
     /// The stamp a checkout of the version gives: its commit without changes, and each
     /// external project at its commit there, or as it is now with why.
-    pub fn stamp(&self) -> Result<Stamp> {
+    pub fn stamp(&self, judged: &BTreeSet<String>) -> Result<Stamp> {
         let clean = |commit: &Option<String>| {
             Some(Revision {
                 commit: commit.clone(),
@@ -233,7 +275,7 @@ impl AtVersion {
                 left_out: 0,
             })
         };
-        let mut s = stamp::stamp(&self.ws)?;
+        let mut s = stamp::stamp_with(&self.ws, judged)?;
         s.vcs = clean(&self.info.commit);
         s.problem = None;
         for e in &mut s.externals {

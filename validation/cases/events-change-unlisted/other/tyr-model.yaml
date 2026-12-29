@@ -1,0 +1,12 @@
+vcs: git
+id: other
+externals:
+  - {id: product, path: ../product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: met_by, from: need, to: 'product:req'}

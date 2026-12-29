@@ -1,0 +1,389 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log",
+    "--head",
+    "<base>"
+  ],
+  "codes": [
+    "external-version-unnamed"
+  ],
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "external-version-unnamed",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'part' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "3b130f427a30dabbef507012cd79f579a355b020b319b44bdf36ea9bce625b58",
+        "sources": 1
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "product"
+        },
+        {
+          "id": "part"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ca6eebef392091aa6595a612ef5cb9004cb2d6577db6a74b2ab1c85ce66d52a"
+      },
+      "rev": "<base>"
+    },
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "!linked_from(\"met_by\")",
+            "items_out": 0,
+            "reason": "Not allocated by this project"
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "product:verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "commit": "<base>"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "p.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 5,
+              "project": "product",
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "PRD-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Needed here, and its test passed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "product:T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "product:verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 1
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "external-version-unnamed",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "project 'part' is judged as it is now, not as it was at <base>: its model does not load there: <base> has no tyr-model.yaml. The answer can change when that project does; name its `version` under `externals` for the versions to come",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "3b130f427a30dabbef507012cd79f579a355b020b319b44bdf36ea9bce625b58",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "!linked_from(\"met_by\")",
+              "items_out": 0,
+              "reason": "Not allocated by this project"
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "product:verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "commit": "<base>"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "p.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 5,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Needed here, and its test passed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "product:T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "product:verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "n.md",
+          "hash": "128ba3747e45452a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "N-1",
+          "line": 1,
+          "title": "What this project needs of the product.",
+          "type": "need"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "3b130f427a30dabbef507012cd79f579a355b020b319b44bdf36ea9bce625b58"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "4f9ac71e15f1221807c1bbac6012832e7750ca3ca629865799724ed2506c1154"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": false
+          }
+        },
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "3bb4c02b7900bdda4717d8e5807dbad94c8b77d8f185e3c233f96b41a5874efc"
+          },
+          "problem": "taken as it is now, its version at <base> is not known: its model does not load there: <base> has no tyr-model.yaml",
+          "vcs": {
+            "commit": "<head>",
+            "dirty": false
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ca6eebef392091aa6595a612ef5cb9004cb2d6577db6a74b2ab1c85ce66d52a"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": false
+      }
+    },
+    "mode": "baseline",
+    "notes": [
+      "project 'part': its model does not load there: <base> has no tyr-model.yaml; it is taken as it is now at <base>"
+    ],
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "product:verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

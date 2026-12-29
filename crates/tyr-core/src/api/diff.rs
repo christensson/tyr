@@ -358,9 +358,11 @@ pub(super) fn check_fields(models: &[&crate::model::Model], fields: &[String]) -
 }
 
 /// The models of the projects whose items `diff` and `log` compare: this one's and those of
-/// its external projects that are loaded.
+/// the projects it lists that are loaded.
 pub(super) fn models_compared(ws: &Workspace) -> Vec<&crate::model::Model> {
-    let others = (ws.snapshot().externals.iter()).filter_map(|e| e.loaded());
+    let others = (ws.snapshot().externals.iter())
+        .filter(|e| e.direct)
+        .filter_map(|e| e.loaded());
     let own = [&ws.project().model].into_iter();
     own.chain(others.map(|l| &l.project.model)).collect()
 }
@@ -492,15 +494,19 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
     items.extend(documents);
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
-    // The external projects' changes, each read through its own version control, as
-    // `impact` counts them.
+    // The changes of the projects the model lists, each read through its own version control,
+    // as `impact` counts them.
     let mut notes = model_notes;
     notes.extend(changes.note());
     if args.item.is_none() && scope.is_all() {
         let home = Home::new(vcs.as_ref(), model);
         let w = ws.snapshot().world();
+        let listed = crate::users::Listed::new(&w);
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
+            if !listed.names(&w, pid) {
+                continue;
+            }
             let Some(m) = w.member(k) else {
                 notes.push(format!(
                     "project '{pid}': its changes are not compared: it is not available ({})",

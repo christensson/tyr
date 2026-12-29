@@ -34,7 +34,11 @@ not enough: its product has to be at the version it had then.
   now either. An external project is read as it is now, or left out where it is gone, with the warning
   `external-version-unnamed`, so that `--strict` never passes on evidence that cannot be made
   again. One code for every reason, each in its message: what to do is the same. Only for a
-  project the run rests on, as twenty others say nothing about it.
+  project the run rests on, as twenty others say nothing about it: one whose items or links it is
+  judged by, one that definitions come from, and for a rule that follows links those the model
+  lists and those that a link of these leads into. Reports name the same ones and the listed
+  ones, and never another customer that only the product lists (`users::rests_on`; amended
+  2026-12).
 - **The baseline of a version is that of its checkout**: the same bytes as `tyr report` in a clean
   checkout of it, with its externals at their versions. The manifest names the commit, and no
   other place says that the report was made from elsewhere. What differs is said in the manifest

@@ -897,7 +897,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     let mut r = ReportResult {
         mode,
         manifest: match &at {
-            Some(a) => a.stamp()?,
+            Some(a) => a.stamp(&BTreeSet::new())?,
             None => super::stamp::stamp(ws)?,
         },
         base: None,
@@ -919,7 +919,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         inputs: None,
         only_reviewed: 0,
         inputs_unknown: Vec::new(),
-        notes: at.as_ref().map_or(Vec::new(), |a| a.notes.clone()),
+        notes: (at.as_ref()).map_or(Vec::new(), |a| a.notes(&BTreeSet::new())),
         marks: args.diff_marks,
         summary: args.summary,
     };
@@ -1264,6 +1264,17 @@ fn baseline(
         })
         .transpose()?;
     if let Some(e) = &events {
+        // A project may be judged by that the model does not list, as what a listed one links to.
+        let judged = super::events::judged_by(&ws.snapshot().world(), &e.types);
+        if (judged.iter()).any(|id| r.manifest.externals.iter().all(|x| x.id != *id)) {
+            match at {
+                Some(a) => {
+                    r.manifest = a.stamp(&judged)?;
+                    r.notes = a.notes(&judged);
+                }
+                None => r.manifest = super::stamp::stamp_with(ws, &judged)?,
+            }
+        }
         r.manifest.event_files = (e.files.iter())
             .map(|f| super::stamp::FileStamp {
                 file: f.file.clone(),
