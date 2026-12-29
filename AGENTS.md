@@ -220,7 +220,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `results.rs` (Check's view of a test run: looked at and
   judged on a thread, `tui/results.rs`), `project.rs` (the project's row in Browse and its page, how
   far it is: `tui/project.rs`, `ui/project.rs`), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `like.rs` (`N` there: an item like the focused one, shown before it is written), `split.rs` (`S` there: the split form; drawn by `ui/split.rs`), `view_menu.rs` (`z`); `ui.rs`
-  drawing and help (`ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
+  drawing and help (`ui/header.rs` what of the top line's parts fits, `ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
   (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff, model;

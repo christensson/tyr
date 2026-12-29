@@ -1139,6 +1139,9 @@ pre-release and builds from source.
 - The web UI's top bar takes a second line where the window is too narrow for it, also above 760 px. With
   three-digit counts the whole page scrolled sideways up to about 925 px, and Live, the theme and the
   help stood outside.
+- The terminal UI's top line never cuts a count: `76 warnings` could read `7`, or be missing without a word.
+  The tabs' names and the project's name give way first, then whole counts, the errors last, and `…`
+  stands for what is left out.
 - A link to an anchor that a document writes itself (`<a id="x"></a>`, `## Title {#x}`), or to a heading in
   HTML, a list or a quote, goes there in both UIs, and a rename or move that takes such an anchor away
   names the links to it.

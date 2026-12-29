@@ -24,6 +24,8 @@ use tyr_core::graph::{item_key, value_text};
 // `check` and `review` name the perspectives' states.
 #[path = "ui/check.rs"]
 mod ui_check;
+#[path = "ui/header.rs"]
+mod ui_header;
 #[path = "ui/project.rs"]
 mod ui_project;
 #[path = "ui/results.rs"]
@@ -33,6 +35,7 @@ mod ui_review;
 #[path = "ui/split.rs"]
 mod ui_split;
 use ui_check::draw_check;
+use ui_header::Part;
 use ui_results::draw_beside_results;
 use ui_review::draw_review;
 
@@ -285,58 +288,81 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         tabs.push((Perspective::Log, "7 Log".to_string()));
     }
     tabs.push((Perspective::Model, "8 Model".to_string()));
-    // The state of the project: errors and gaps, or that there are none.
-    let mut state: Vec<Span> = Vec::new();
+    // Beside the tabs: the project, whose item the panes show, marks and counts, the state of
+    // the project at their end. What `keep` is lowest goes first where there is no room; the
+    // errors last, since the Check tab's number holds the others too.
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let yellow = Style::new().fg(Color::Yellow);
+    let mut parts = vec![Part::new(name, bold, u8::MAX).name()];
+    // The focused item's project, when it is another.
+    if let Some(r) = app.focus.filter(|r| !r.is_local())
+        && let Some(id) = app.ws.summary_ref(r).project
+    {
+        parts.push(Part::new(format!("↗ {id}"), faint, 7).name());
+    }
+    if app.ws.access() == tyr_core::api::Access::ReadOnly {
+        parts.push(Part::new(
+            "read-only",
+            yellow.add_modifier(Modifier::BOLD),
+            8,
+        ));
+    }
+    if !app.mouse {
+        parts.push(Part::new("mouse off", faint, 1));
+    }
+    // What agents point at and the user has not answered: `!` shows it.
+    let waiting = app.waiting_requests();
+    if waiting > 0 {
+        let style = yellow.add_modifier(Modifier::BOLD);
+        parts.push(Part::new(format!("⚑ {waiting}"), style, 6));
+    }
+    // Items changed by agents or on disk since the user looked: `A` lists the changes.
+    let marked = app.activity.marked();
+    if marked > 0 {
+        let style = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
+        parts.push(Part::new(format!("● {marked}"), style, 5));
+    }
     let errors = app.check.count(check::Kind::Error);
     let gaps = app.check.count(check::Kind::Gap);
     let warnings = app.check.count(check::Kind::Warning);
     let known = app.check.known_gaps();
     // Neither problems nor done, and counted all the same.
-    let known_gaps = (known > 0).then(|| {
-        let said = tyr_core::api::known_gaps::counted(known);
-        Span::styled(format!("{said}  "), faint)
-    });
+    let known_gaps =
+        (known > 0).then(|| Part::new(tyr_core::api::known_gaps::counted(known), faint, 4));
     if errors + gaps + warnings == 0 {
-        // The number first: "no problems" never stands where it was cut off.
+        // The number first, and with one no ✓.
         match known_gaps {
-            Some(k) => state.extend([k, Span::raw("no problems  ")]),
-            None => state.push(Span::styled(
-                "✓ no problems  ",
-                Style::new().fg(Color::Green),
-            )),
+            Some(k) => parts.extend([k, Part::new("no problems", Style::new(), 2)]),
+            None => parts.push(Part::new("✓ no problems", Style::new().fg(Color::Green), 2)),
         }
     } else {
-        let mut add = |n: usize, one: &str, many: &str, color: Color| {
+        for (n, one, color, keep) in [
+            (errors, "error", Color::Red, 9),
+            (gaps, "gap", Color::Yellow, 3),
+            (warnings, "warning", Color::Yellow, 2),
+        ] {
             if n > 0 {
-                state.push(Span::styled(
-                    format!("{n} {}  ", if n == 1 { one } else { many }),
-                    Style::new().fg(color),
-                ));
+                let said = format!("{n} {one}{}", crate::render::plural(n));
+                parts.push(Part::new(said, Style::new().fg(color), keep));
             }
-        };
-        add(errors, "error", "errors", Color::Red);
-        add(gaps, "gap", "gaps", Color::Yellow);
-        add(warnings, "warning", "warnings", Color::Yellow);
-        state.extend(known_gaps);
+        }
+        parts.extend(known_gaps.map(|k| k.or(format!("{known} known"))));
     }
     // No problems, so not among the counts: a gate with `--strict` fails on them.
     let only_strict = app.check.only_strict.len();
-    let strict = tyr_core::api::check::shown::counted(only_strict);
-    // Too narrow for every name and the project's: the other tabs keep their number (and
-    // count), so that no key is cut and the project stays named.
+    if only_strict > 0 {
+        let said = tyr_core::api::check::shown::counted(only_strict);
+        parts.push(Part::new(said, faint, 0).or(format!("{only_strict} --strict")));
+    }
+    // Too narrow for every tab's name and all of that: the other tabs keep their number (and
+    // count), so that no key and no count is cut and the project stays named.
     let wide: usize = 6
         + tabs
             .iter()
             .map(|(_, l)| l.chars().count() + 2)
             .sum::<usize>()
         + 3
-        + name.chars().count()
-        // The words on the known gaps and the strict check too, with the counts before them.
-        + match (known, only_strict) {
-            (0, 0) => 0,
-            (_, 0) => state.iter().map(Span::width).sum::<usize>(),
-            _ => 2 + state.iter().map(Span::width).sum::<usize>() + strict.len(),
-        };
+        + ui_header::width(&parts);
     if wide > area.width as usize {
         for (p, label) in &mut tabs {
             if *p != app.perspective {
@@ -348,7 +374,10 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             }
         }
     }
-    for (p, label) in tabs {
+    let width = area.width as usize;
+    let n = tabs.len();
+    let mut drawn = 0;
+    for (i, (p, label)) in tabs.into_iter().enumerate() {
         let style = if app.perspective == p {
             Style::new()
                 .fg(Color::Black)
@@ -357,75 +386,41 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         } else {
             faint
         };
-        let x = area.x + spans.iter().map(|s| s.width() as u16).sum::<u16>();
+        let x = chars(&spans);
         let tab = Span::styled(format!(" {label} "), style);
-        app.hits
-            .borrow_mut()
-            .tabs
-            .push((Rect::new(x, area.y, tab.width() as u16, 1), p));
+        // A tab whose count would be cut goes with those after it (under 60 columns).
+        if x + tab.width() + usize::from(i + 1 < n) > width {
+            break;
+        }
+        app.hits.borrow_mut().tabs.push((
+            Rect::new(area.x + x as u16, area.y, tab.width() as u16, 1),
+            p,
+        ));
         spans.push(tab);
+        drawn += 1;
     }
-    spans.push(Span::styled(" │ ", faint));
-    spans.push(Span::styled(
-        format!("{name}  "),
-        Style::new().add_modifier(Modifier::BOLD),
-    ));
-    // The focused item's project, when it is another: whose item the panes show.
-    if let Some(r) = app.focus.filter(|r| !r.is_local())
-        && let Some(id) = app.ws.summary_ref(r).project
+    let (mut shown, mut all) = (vec![Span::styled("…", faint)], false);
+    if drawn == n && chars(&spans) + 4 <= width {
+        spans.push(Span::styled(" │ ", faint));
+        (shown, all) = ui_header::fitted(parts, width - chars(&spans));
+    } else if chars(&spans) == width
+        && let Some(tab) = spans.last_mut()
     {
-        spans.push(Span::styled(format!("↗ {id}  "), faint));
+        // Room for the `…`: the blank after the last tab's number.
+        *tab = Span::styled(tab.content.trim_end().to_string(), tab.style);
     }
-    if app.ws.access() == tyr_core::api::Access::ReadOnly {
-        spans.push(Span::styled(
-            "read-only  ",
-            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        ));
+    spans.extend(shown);
+    if all {
+        // The end that gives way first: the number of items whole or `…`, the path as it fits.
+        let n = p.items.len();
+        let items = format!("{n} item{}", crate::render::plural(n));
+        if chars(&spans) + items.len() > width {
+            spans.push(Span::styled("…", faint));
+        } else {
+            let root = p.model.root.display();
+            spans.push(Span::styled(format!("{items}  {root}"), faint));
+        }
     }
-    if !app.mouse {
-        spans.push(Span::styled("mouse off  ", faint));
-    }
-    // What agents point at and the user has not answered: `!` shows it.
-    let waiting = app.waiting_requests();
-    if waiting > 0 {
-        spans.push(Span::styled(
-            format!("⚑ {waiting}  "),
-            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        ));
-    }
-    // Items changed by agents or on disk since the user looked: `A` lists the changes.
-    let marked = app.activity.marked();
-    if marked > 0 {
-        spans.push(Span::styled(
-            format!("● {marked}  "),
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
-        ));
-    }
-    let used = chars(&spans) + chars(&state);
-    if errors + gaps + warnings > 0 && known > 0 && used > area.width as usize {
-        // Shorter before it is cut: it stands last.
-        state.pop();
-        state.push(Span::styled(format!("{known} known  "), faint));
-    }
-    spans.extend(state);
-    if only_strict > 0 {
-        // Outside Check nothing else says it: shorter before it is cut.
-        let used: usize = spans.iter().map(Span::width).sum();
-        let said = match used + strict.len() > area.width as usize {
-            true => format!("{only_strict} --strict"),
-            false => strict,
-        };
-        spans.push(Span::styled(format!("{said}  "), faint));
-    }
-    spans.push(Span::styled(
-        format!(
-            "{} item{}  {}",
-            p.items.len(),
-            crate::render::plural(p.items.len()),
-            p.model.root.display()
-        ),
-        faint,
-    ));
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -441,6 +436,11 @@ pub(super) fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'sta
         b.title(title)
             .border_style(Style::new().fg(Color::DarkGray))
     }
+}
+
+/// What stands back: marks and words beside what is read.
+fn faint() -> Style {
+    Style::new().fg(Color::DarkGray)
 }
 
 /// The columns `spans` take: a wide character two.
