@@ -539,8 +539,8 @@ fn a_selection_that_names_something_gone() {
 /// <tyr-item id="e8b41c60-95d2-4f7a-8c3e-7f06a2d9b514" type="integrationtest">
 /// A written row whose item no project has any more is named by `events`: a requirement the
 /// product deleted, the old key of one whose key changed, in a table and in a list, beside
-/// one that is still there and left out; a table without a key column gives their number, and
-/// a row of a project no query asks any more has its key alone. `--strict` fails until the
+/// one that is still there and left out; a table without a key column gives the number of its
+/// rows that changed, and a row of a project no query asks any more has its key alone. `--strict` fails until the
 /// rows are written again. Rows of a product that is not there are not called gone.
 /// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
 /// </tyr-item>
@@ -564,7 +564,10 @@ fn rows_whose_item_is_gone() {
             "columns=\"title, id\"",
             "−aaaaaaaa-0000-4000-8000-000000000003 (no longer there)",
         ),
-        ("columns=\"type, file\"", "−1 row whose item is gone"),
+        (
+            "columns=\"type, file\"",
+            "1 row written that is not found now",
+        ),
         ("", "−L-3 (no longer there)"),
     ] {
         let (_d, lamp, boat) = pair(&[whole]);
@@ -594,11 +597,7 @@ fn rows_whose_item_is_gone() {
         assert_eq!(r.code, 0, "{columns}: {}", r.stdout);
         write_file(&lamp, "storm.md", &four);
         let got = changed(&boat);
-        // Without a key column nothing says which rows are there.
-        assert!(
-            got == want || got.ends_with(&format!(", {want}")),
-            "{columns}: {got}"
-        );
+        assert_eq!(got, want, "{columns}");
         tyr(&boat, &["check", "--fix"]);
         assert!(!judged(&boat, &["--strict"]).2.contains("stale-selection"));
     }
@@ -639,4 +638,131 @@ fn rows_whose_item_is_gone() {
     std::fs::rename(&other, other.with_extension("away")).unwrap();
     write_file(&lamp, "storm.md", &(three + &four.replace(storm, "")));
     assert_eq!(changed(&boat), "−L-4");
+}
+
+/// <tyr-item id="b2d60f47-8c1a-4e95-a3d7-50e9f7c8162b" type="integrationtest">
+/// A tag of a selection that is not read as a query or reference is not taken for nothing: a
+/// `<tyr-query>` or `<tyr-ref>` that is not closed, is misspelt or has a broken quote, a
+/// `<tyr-ref>` without a target, a table without its end. `check` reports it and `check --fix`
+/// leaves the rows, in an ordinary table too; `events` fails without `--strict` and leaves
+/// nothing out.
+/// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_tag_that_is_not_read_excuses_nothing() {
+    let (_d, _lamp, boat) = pair(&[LIGHT, STORM]);
+    let sound = read(&boat, "scope.md");
+    let open = STORM.replace("/>", ">");
+    for (from, to) in [
+        (STORM, open.as_str()),
+        (STORM, STORM.strip_suffix("/>").unwrap()),
+        (STORM, &STORM.replace("<tyr-query", "<tyr-qurey")),
+        (
+            STORM,
+            "<tyr-query project=\"demo/lamp\" q=\"type == \"req\"\"/>",
+        ),
+        (STORM, "<tyr-ref project=\"demo/lamp\" target=\"L-3\">"),
+        (STORM, "<tyr-ref project=\"demo/lamp\" traget=\"L-3\"/>"),
+        ("</tyr-table>\n", ""),
+    ] {
+        let spoiled = sound.replace(from, to);
+        assert_ne!(spoiled, sound);
+        write_file(&boat, "scope.md", &spoiled);
+        let r = tyr(&boat, &["check", "--fix"]);
+        assert_eq!(r.code, 1, "{to}: {}{}", r.stdout, r.stderr);
+        assert_eq!(read(&boat, "scope.md"), spoiled, "{to}");
+        assert!(!r.stdout.contains("stale-"), "{to}: {}", r.stdout);
+        let (code, none, said) = judged(&boat, &[]);
+        assert!(code == 1 && none, "{to}: {said}");
+        assert!(said.contains("error[invalid-query]: SCOPE-1: "), "{said}");
+        assert!(said.contains("is not known, so the rules"), "{said}");
+    }
+    write_file(&boat, "scope.md", &sound);
+    let table = sound
+        .split_once("part.\n\n")
+        .unwrap()
+        .1
+        .replace("</tyr-item>\n", "");
+    let notes = format!("# Notes\n\n{}", table.replace(STORM, &open));
+    write_file(&boat, "notes.md", &notes);
+    assert_eq!(tyr(&boat, &["check", "--fix"]).code, 1);
+    assert_eq!(read(&boat, "notes.md"), notes);
+    assert_eq!(tyr(&boat, &["check", "scope.md"]).code, 0);
+}
+
+/// <tyr-item id="f39a5d18-07be-4c62-9d41-6b8e2c5fa790" type="integrationtest">
+/// The rows of a selection in a source comment, as a grid and as records, are read as those
+/// in Markdown: a requirement the product deleted is named as no longer there and the old key
+/// of one whose key changed too, beside a sound one that is not named. An item that got a key
+/// since is not called gone. Rows that `write_results: false` keeps out are not promised to
+/// stay.
+/// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn rows_in_a_source_comment() {
+    let storm = " variants=\"storm\"";
+    let four = req(4, "Withstand rain.", storm);
+    for wide in [false, true] {
+        let title = match wide {
+            true => "Flash ".repeat(20) + "now.",
+            false => "Flash.".to_string(),
+        };
+        let three = req(3, &title, storm);
+        let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+        let text = read(&boat, "scope.md");
+        std::fs::remove_file(boat.join("scope.md")).unwrap();
+        change(
+            &boat,
+            "tyr-model.yaml",
+            "tags: hidden}",
+            "tags: hidden}\n  - {name: python, extensions: [py], syntax: python}",
+        );
+        let head = text.split_once("\n| Key").unwrap().0;
+        let text = format!("{head}\n</tyr-table>\n</tyr-item>");
+        let lines: Vec<String> = text
+            .lines()
+            .map(|l| format!("# {l}").trim_end().into())
+            .collect();
+        write_file(&boat, "scope.py", &(lines.join("\n") + "\n"));
+        write_file(&lamp, "storm.md", &(three.clone() + &four));
+        let r = tyr(&boat, &["check", "--fix", "--strict"]);
+        assert_eq!(r.code, 0, "{}", r.stdout);
+        let written = read(&boat, "scope.py");
+        assert_eq!(written.contains("# Key:"), wide, "{written}");
+        for (now, want) in [
+            (four.clone(), "−L-3 (no longer there)"),
+            (
+                three.replace("L-3", "L-8") + &four,
+                "+L-8, −L-3 (no longer there)",
+            ),
+            (three.clone(), "−L-4 (no longer there)"),
+        ] {
+            write_file(&lamp, "storm.md", &now);
+            let (code, _, said) = judged(&boat, &["--strict"]);
+            assert_eq!(code, 1, "{said}");
+            assert!(said.contains(&format!("written ({want}):")), "{said}");
+        }
+    }
+
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    let keyed = read(&lamp, "storm.md");
+    write_file(&lamp, "storm.md", &keyed.replace(" key=\"L-3\"", ""));
+    tyr(&boat, &["check", "--fix"]);
+    assert!(read(&boat, "scope.md").contains("| [aaaaaaaa-"));
+    write_file(&lamp, "storm.md", &keyed);
+    let (_, _, said) = judged(&boat, &["--strict"]);
+    assert!(!said.contains("stale-selection"), "{said}");
+
+    change(
+        &boat,
+        "tyr-model.yaml",
+        "files:",
+        "write_results: false\nfiles:",
+    );
+    std::fs::rename(lamp.join("storm.md"), lamp.join("storms.md")).unwrap();
+    let r = tyr(&boat, &["check"]);
+    assert!(r.stdout.contains("[unknown-key]"), "{}", r.stdout);
+    assert!(!r.stdout.contains("rows stay"), "{}", r.stdout);
 }

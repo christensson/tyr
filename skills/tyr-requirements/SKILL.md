@@ -146,7 +146,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   [PRODUCT:verifies]`, with the rule `items: 'type == "prd_req" &&
   !selected("platform_scope")'` and its reason. `stale-selection` and
   `link-outside-selection` say when the product or the project's links moved away from
-  the selection.
+  the selection; `invalid-query` and `unknown-key` that a query of it can't be read or names
+  what is gone: mend the query, never the rows.
 
 ## Writing a requirement
 

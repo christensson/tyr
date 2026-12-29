@@ -817,8 +817,8 @@ pub fn query_rows(
 
 /// The items query `q` of project `k` lists, as [`query_rows`] finds them; refused as
 /// invalid when `q` is written in an item of a selection type and calls `selected`: a
-/// selection never depends on another (ADR 0047), so it selects nothing, and no list or
-/// table gets rows from it.
+/// selection never depends on another (ADR 0047), so what it selects is not known, and no list
+/// or table gets rows from it.
 pub fn rows_of(w: &World, k: usize, q: &RefQuery) -> std::result::Result<Vec<ItemRef>, QueryError> {
     if let Some(m) = w.member(k)
         && let Some(t) = selection_calling_selected(m.project, q.item, &q.spec.q)
@@ -852,6 +852,35 @@ pub(crate) fn unanswered(w: &World, q: &RefQuery) -> Option<QueryError> {
     }
     // What cannot be there says more than how the query fails by it.
     (refusal(w, 0, &q.spec).map(QueryError::Invalid)).or_else(|| rows_of(w, 0, q).err())
+}
+
+/// The first problem within `lines` of `file` for which a tag written there is not among the
+/// queries and references read: one not closed, misspelt or with broken quotes. What such a
+/// tag asks for is not known, so a table that holds one has no answer either.
+pub(crate) fn unread_tag<'a>(
+    p: &'a Project,
+    file: &str,
+    lines: std::ops::RangeInclusive<usize>,
+) -> Option<&'a Diagnostic> {
+    // One that is read, with a mistake in it, is judged by itself.
+    let read = |d: &Diagnostic| {
+        let at = |f: &str, line, col| f == d.file && (line, col) == (d.line, d.col);
+        (p.queries.iter()).any(|q| at(&q.file, q.line, q.col))
+            || (p.refs.iter()).any(|r| at(&r.file, r.line, r.col))
+    };
+    (p.diagnostics.iter()).find(|d| {
+        d.file == file
+            && lines.contains(&d.line)
+            && match d.code {
+                Code::UnterminatedNode
+                | Code::UnterminatedItem
+                | Code::NestedItem
+                | Code::UnknownTag
+                | Code::StrayClose => true,
+                Code::MalformedTag | Code::MisplacedRef => !read(d),
+                _ => false,
+            }
+    })
 }
 
 /// The project whose items query `q` of the opened project, which is [`unanswered`], asks for;
@@ -942,7 +971,7 @@ fn of_another_version(w: &World, q: &RefQuery) -> bool {
 
 /// Whether the text of query `q` of the opened project is left as it is written: what it
 /// finds now is not what it asks for.
-fn query_waits(w: &World, q: &RefQuery) -> bool {
+pub(crate) fn query_waits(w: &World, q: &RefQuery) -> bool {
     of_another_version(w, q) || left_as_written(w, q)
 }
 
@@ -962,23 +991,26 @@ pub(crate) fn left_as_written(w: &World, q: &RefQuery) -> bool {
             .is_empty()
 }
 
-/// As [`left_as_written`], of table `li`: for one of its queries, or a reference into a project
-/// not listed or not available, in a selection item also one to an item that is not there.
+/// As [`left_as_written`], of table `li`: for one of its queries, a tag in it that is not read
+/// ([`unread_tag`]), or a reference without a target or into a project not listed or not
+/// available, in a selection item also one to an item that is not there.
 pub(crate) fn table_left_as_written(w: &World, li: usize) -> bool {
     let own = w.own().project;
-    let selection = in_selection(w, own.lists[li].item);
+    let l = &own.lists[li];
+    let selection = in_selection(w, l.item);
     let lost = |r: &Ref| match target(w, r) {
-        Target::Unavailable(_) | Target::UnknownProject(_) => true,
+        Target::Unavailable(_) | Target::UnknownProject(_) | Target::Missing => true,
         Target::Dangling => selection,
-        Target::Found { .. } | Target::Missing => false,
+        Target::Found { .. } => false,
     };
-    (own.queries.iter()).any(|q| q.list == li && left_as_written(w, q))
+    unread_tag(own, &l.file, l.line..=l.end_line).is_some()
+        || (own.queries.iter()).any(|q| q.list == li && left_as_written(w, q))
         || (own.refs.iter()).any(|r| r.list == Some(li) && lost(r))
 }
 
 /// Whether the text of table `li` of the opened project is left as it is written, as
 /// [`query_waits`].
-fn table_waits(w: &World, li: usize) -> bool {
+pub(crate) fn table_waits(w: &World, li: usize) -> bool {
     table_of_another_version(w, li) || table_left_as_written(w, li)
 }
 
@@ -1054,8 +1086,9 @@ pub(crate) fn names_gone(
     let Ok(query) = crate::query::Query::compile(&q.spec.q) else {
         return Vec::new();
     };
-    // Its rows wait then (`left_as_written`).
-    let wait = match in_selection(w, q.item) && !w.other_version(k) {
+    // Its rows wait then (`left_as_written`), where there are any.
+    let rows = w.own().project.model.writes_results(&q.file);
+    let wait = match rows && in_selection(w, q.item) && !w.other_version(k) {
         true => ". Until then its rows stay as they are written",
         false => "",
     };

@@ -1120,6 +1120,16 @@
       ]
     },
     {
+      "case": "events-selection-tag-not-closed",
+      "hash": "75b38c25933e38f6",
+      "id": "2221ebae-bb98-459f-946e-05667975105f",
+      "title": "A query of a selection that is not closed excuses nothing",
+      "verifies": [
+        "SW-LIST-19",
+        "SW-TREF-16"
+      ]
+    },
+    {
       "case": "events-selection-unknown-project",
       "hash": "37e77d66eaa2cf0a",
       "id": "4181e9f3-f80d-4bac-89f2-ba115294f2cf",
@@ -3276,7 +3286,7 @@
         "events-selection-item-gone",
         "events-selection-stale"
       ],
-      "hash": "f931472be5556aec",
+      "hash": "e682362a0a8ec92b",
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
@@ -4078,10 +4088,11 @@
     {
       "cases": [
         "events-selection-one-of-two",
+        "events-selection-tag-not-closed",
         "events-selection-unknown-project",
         "events-selection-unknown-value"
       ],
-      "hash": "dc84de896abd0c14",
+      "hash": "a2ea74df7467cb65",
       "id": "eeff6881-84dc-40f4-99e1-336ee13d4cc5",
       "key": "SW-LIST-19",
       "title": "A selection that cannot be read",

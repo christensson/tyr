@@ -47,7 +47,8 @@ excused what it had ordered.
 
 - **A query that cannot be answered makes the selection *not known*** for the project it asks,
   or for every project where that can't be told (its `project` is not listed or left out, its
-  attributes are malformed). `selected` is refused there, a rule that reads it excuses
+  attributes are malformed). So does a tag of the item that is not read at all: not closed,
+  misspelt, with a broken quote. `selected` is refused there, a rule that reads it excuses
   nothing, `events` fails with the reason at the query, and no text is rewritten from it (ADR
   0015).
 - A project that is listed but not there makes nothing unknown: none of its items is judged,

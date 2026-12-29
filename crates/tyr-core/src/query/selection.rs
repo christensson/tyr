@@ -35,7 +35,8 @@ pub struct Selections {
     pub unknown: Vec<Unknown>,
 }
 
-/// A query or reference of a selection item that cannot be answered. One into a project that
+/// A query or reference of a selection item that cannot be answered, or a tag in it that is not
+/// read. One into a project that
 /// is listed but not available is none: no item of that project is loaded, so no answer about
 /// a loaded one depends on it.
 #[derive(Debug)]
@@ -178,6 +179,22 @@ fn compute(world: &World) -> Selections {
     let mut items: Vec<Selecting> = Vec::new();
     let mut unknown = Vec::new();
     if !types.is_empty() {
+        // A tag that is not read is in no list, nor is a list that is not closed.
+        for (i, it) in p.items.iter().enumerate() {
+            if !it.obsolete
+                && types.contains(&it.item_type)
+                && let Some(d) = crate::refs::unread_tag(p, &it.file, it.line..=it.end_line)
+            {
+                unknown.push(Unknown {
+                    item: i,
+                    ty: it.item_type.clone(),
+                    project: None,
+                    line: d.line,
+                    col: d.col,
+                    why: d.message.clone(),
+                });
+            }
+        }
         for (li, l) in p.lists.iter().enumerate() {
             let Some(i) = l.item else { continue };
             let it = &p.items[i];
@@ -211,8 +228,12 @@ fn compute(world: &World) -> Selections {
                                     format!("<tyr-ref target=\"{}\">: {}", x.target, e.message());
                                 cannot(None, x.line, x.col, why);
                             }
+                            Target::Missing => {
+                                let of = x.project.as_deref().and_then(|p| world.index_of(p));
+                                cannot(of, x.line, x.col, "<tyr-ref> without a target".into());
+                            }
                             // One that names no item selects none, and is reported.
-                            Target::Dangling | Target::Unavailable(_) | Target::Missing => {}
+                            Target::Dangling | Target::Unavailable(_) => {}
                         }
                     }
                     Child::Query(q) => {

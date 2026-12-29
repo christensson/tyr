@@ -4915,3 +4915,24 @@ Malfunction it reveals: A requirement that leaves the project's gate, since the 
 <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2221ebae-bb98-459f-946e-05667975105f" type="case">
+```
+
+### A query of a selection that is not closed excuses nothing
+
+Fault: The second query of `SCOPE-1` ends in `>` where `/>` was meant, so it is read as no query. The run has no result for `T-2`, which verifies `PRD-2`, the item it orders.
+
+Near miss: The first query is closed and finds `PRD-1`, which passes.
+
+Expected: `check` reports `unterminated-node` at `scope.md:6`, and no `stale-table`, since the row of `PRD-2` stays. `events` fails without `--strict`: an `invalid-query` error there; `PRD-2` is `none`, and the rule puts 0 items out of scope.
+
+Malfunction it reveals: A slip in a tag that takes an ordered requirement out of the project's gate, and `check --fix` its row with it.
+
+```xml tyr
+<tyr-field name="case">events-selection-tag-not-closed</tyr-field>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```

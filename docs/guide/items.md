@@ -696,7 +696,8 @@ selection types, so `!selected("typo")` never matches every item (an `out_of_sco
 must give the type in quotes, so that it is checked when the model is read).
 
 A selection that can't be read is never taken for an empty one. While a query of it can't be
-answered (a mistake in it, a value the product renamed, a `project` that is not listed), what
+answered (a mistake in it, a value the product renamed, a `project` that is not listed), or a tag in
+the item is not read (not closed, misspelt), what
 the item selects of that project is not known: `selected` is refused there, naming the item
 and the reason, a rule that reads it excuses nothing, and `tyr events` fails. A query in a
 selection item may not call `selected` itself (`invalid-query`), and `tyr ref` refuses to

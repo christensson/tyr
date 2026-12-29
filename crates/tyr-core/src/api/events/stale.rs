@@ -136,14 +136,13 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
     let known = |k: usize| !unknown.iter().any(|u| u.concerns(k));
     // Rows of what cannot be asked now name nothing that is found, and may be right.
     let mut all_read = unknown.is_empty();
-    // Whether `check --fix` leaves the rows until what is named is there.
-    let mut waits = false;
-    // What is written: the key (or id) cells of a table's rows and the keys of a query's lines;
-    // else the text of the rows, read for keys as words.
+    let mut waits = Waits::default();
+    // What is written: the key (or id) cells of a table's rows and the keys of a query's lines.
     let mut cells: BTreeSet<String> = BTreeSet::new();
-    let mut written = String::new();
-    // Rows more than there are now, in tables without such a cell.
-    let mut more = 0;
+    // Of tables without such a column: the rows written that are not so now, those now that are
+    // not written, and their items, which are told by these numbers alone.
+    let (mut fewer, mut further) = (0, 0);
+    let mut unnamed: HashSet<ItemRef> = HashSet::new();
     let mut stale = false;
     let mut projects: HashSet<usize> = s.selected.iter().map(|r| r.project).collect();
     let mut references: Vec<ItemRef> = Vec::new();
@@ -151,23 +150,42 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
         if let Some(columns) = l.columns.as_ref().filter(|c| !c.is_empty()) {
             let current = table_current(world, li);
             stale |= !current;
-            waits |= !current && crate::refs::table_left_as_written(world, li);
+            if !current {
+                waits.see(
+                    own.model.writes_results(&l.file) && crate::refs::table_waits(world, li),
+                    crate::refs::table_left_as_written(world, li),
+                );
+            }
+            let headings: Vec<String> = (columns.iter())
+                .map(|c| crate::refs::heading_in(&own.model, c))
+                .collect();
             let key = columns
                 .iter()
                 .position(|c| c.trim() == "key" || c.trim() == "id");
-            let rows: Vec<Vec<String>> = l.content.iter().filter_map(|x| cells_of(x)).collect();
+            let have = rows_in(&l.content, &headings, key);
             match key {
-                // Below the headings and their rule.
-                Some(ix) if !rows.is_empty() => {
-                    cells.extend(rows.iter().skip(2).filter_map(|r| r.get(ix).cloned()));
-                }
-                _ => {
-                    written.extend(l.content.iter().map(|x| format!("{x}\n")));
-                    if !current {
-                        let now = crate::refs::table_rows(world, 0, li).len();
-                        more += rows.len().saturating_sub(2).saturating_sub(now);
+                Some(ix) => cells.extend(
+                    have.into_iter()
+                        .filter_map(|mut r| (ix < r.len()).then(|| r.swap_remove(ix))),
+                ),
+                // Nothing says which item a row is of: the rows are compared whole.
+                None if !current => {
+                    let rows = crate::refs::table_rows(world, 0, li);
+                    let now = crate::refs::compared(&crate::refs::table_lines(world, l, &rows));
+                    let mut now = rows_in(&now, &headings, None);
+                    for r in have {
+                        match now.iter().position(|n| *n == r) {
+                            Some(at) => drop(now.swap_remove(at)),
+                            None => fewer += 1,
+                        }
                     }
+                    further += now.len();
+                    unnamed.extend(rows.iter().filter_map(|r| match r {
+                        crate::refs::Row::Item(t) => Some(*t),
+                        _ => None,
+                    }));
                 }
+                None => unnamed.extend(s.selected.iter()),
             }
         }
         for c in crate::refs::children(own, li) {
@@ -192,23 +210,23 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
             if crate::refs::unanswered(world, q).is_some() {
                 all_read = false;
             }
+            // (A query in a table holds no text.)
             let in_table = l.columns.is_some();
             let lines = q.content.as_deref().unwrap_or_default();
-            // (A query in a table holds no text.)
-            for x in lines {
-                match in_table {
-                    true => written.extend([x, "\n"]),
-                    false => {
-                        cells.insert(key_of_line(x));
-                    }
-                }
+            if !in_table {
+                cells.extend(lines.iter().map(|x| key_of_line(x)));
             }
             if q.valid
                 && let Ok(rows) = rows_of(world, 0, q)
                 && query_lines(world, q, &rows) != lines
             {
                 stale = true;
-                waits |= !in_table && crate::refs::left_as_written(world, q);
+                if !in_table && own.model.writes_results(&q.file) {
+                    waits.see(
+                        crate::refs::query_waits(world, q),
+                        crate::refs::left_as_written(world, q),
+                    );
+                }
             }
         }
     }
@@ -227,9 +245,11 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
                 item: i,
             };
             let key = key_or_short(m.project, x);
-            let cell = cells.get(&key).or_else(|| cells.get(&x.id));
+            // (By the short id one was written that had no key yet.)
+            let cell =
+                (cells.get(&key).or_else(|| cells.get(&x.id))).or_else(|| cells.get(x.short_id()));
             found.extend(cell);
-            if cell.is_some() || !written.is_empty() && names(&written, &key) {
+            if cell.is_some() {
                 named.insert(r);
             }
             keys.insert(r, key);
@@ -237,7 +257,7 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
     }
     let name = |r: &ItemRef| keys.get(r).cloned().unwrap_or_default();
     let mut added: Vec<String> = (s.selected.iter())
-        .filter(|r| !named.contains(r))
+        .filter(|r| !named.contains(r) && !unnamed.contains(r))
         .map(name)
         .collect();
     let mut removed: Vec<String> = (named.iter())
@@ -267,11 +287,23 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
     let mut changes: Vec<String> = (added.iter().map(|k| format!("+{k}")))
         .chain(removed.iter().map(|k| format!("−{k}")))
         .collect();
-    if all_read && more > 0 {
-        changes.push(match more {
-            1 => "−1 row whose item is gone".to_string(),
-            n => format!("−{n} rows whose items are gone"),
-        });
+    // (While something is not read, the rows written may be right.)
+    for (n, what) in [
+        (
+            further,
+            "found that is not written, found that are not written",
+        ),
+        (
+            if all_read { fewer } else { 0 },
+            "written that is not found now, written that are not found now",
+        ),
+    ] {
+        let (one, many) = what.split_once(", ").unwrap_or_default();
+        match n {
+            0 => {}
+            1 => changes.push(format!("1 row {one}")),
+            n => changes.push(format!("{n} rows {many}")),
+        }
     }
     // Rows rewritten for another reason (a title changed) are `stale-table` in check.
     if changes.is_empty() {
@@ -280,10 +312,11 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
     let what = format!(" ({})", changes.join(", "));
     let key = key_or_short(own, it);
     let then = match waits {
-        true => {
+        Waits::Version => "first get the version of the project that the model names",
+        Waits::Name => {
             "review it, and mend what it names that is not there: `tyr check --fix` writes the rows after that"
         }
-        false => "review it, then `tyr check --fix`",
+        Waits::No => "review it, then `tyr check --fix`",
     };
     Some(Diagnostic {
         file: it.file.clone(),
@@ -296,6 +329,103 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
         ),
         item: Some(key),
     })
+}
+
+/// Why `tyr check --fix` leaves the rows of a selection as they are written.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Waits {
+    #[default]
+    No,
+    /// The copy asked is not the version the model names.
+    Version,
+    /// What a query or reference names is not there, or cannot be read.
+    Name,
+}
+
+impl Waits {
+    /// Takes in a text that waits (`any`), and whether it does so for what it names.
+    fn see(&mut self, any: bool, name: bool) {
+        match (any, name) {
+            (true, true) => *self = Waits::Name,
+            (true, false) if *self == Waits::No => *self = Waits::Version,
+            _ => {}
+        }
+    }
+}
+
+/// The rows of a table's text `lines`, as [`crate::refs::table_lines`] writes them under
+/// `headings`: of a pipe table, a grid with a line of dashes, or records. The cell of column
+/// `full` is never empty.
+fn rows_in(lines: &[String], headings: &[String], full: Option<usize>) -> Vec<Vec<String>> {
+    let lines: Vec<&str> = (lines.iter().map(|l| l.as_str()))
+        // (A tag that is not read is taken for text.)
+        .filter(|l| !l.starts_with("```") && !l.starts_with("<tyr-"))
+        .collect();
+    let Some(first) = lines.first() else {
+        return Vec::new();
+    };
+    // Below the headings and their rule.
+    let body = lines.get(2..).unwrap_or_default();
+    if first.starts_with('|') {
+        return (body.iter().filter_map(|l| cells_of(l)))
+            .map(|mut r| {
+                // (After the last `|` there is nothing.)
+                r.truncate(headings.len());
+                r
+            })
+            .collect();
+    }
+    let starts = |l: &str, h: &String| {
+        l.strip_prefix(h.as_str())
+            .is_some_and(|r| r.starts_with(':'))
+    };
+    if headings.first().is_some_and(|h| starts(first, h)) {
+        return (lines.split(|l| *l == "---"))
+            .map(|record| {
+                let mut row: Vec<String> = Vec::new();
+                for l in record {
+                    match headings.get(row.len()).filter(|h| starts(l, h)) {
+                        Some(h) => row.push(l[h.len() + 1..].trim().to_string()),
+                        None => {
+                            if let Some(v) = row.last_mut() {
+                                v.extend([" ", l]);
+                            }
+                        }
+                    }
+                }
+                row.iter().map(|c| label(c)).collect()
+            })
+            .collect();
+    }
+    let widths: Vec<usize> = (lines.get(1).copied().unwrap_or_default())
+        .split_whitespace()
+        .map(str::len)
+        .collect();
+    body.iter().map(|l| grid_row(l, &widths, full)).collect()
+}
+
+/// The cells of row `line` of a grid with columns of `widths`, two spaces apart. The scan
+/// trims lines, so a row whose first cells are empty starts further left: by the first shift
+/// at which the gaps between the columns are blank and cell `full` is not.
+fn grid_row(line: &str, widths: &[usize], full: Option<usize>) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let cut = |lead: usize| -> Option<Vec<String>> {
+        let mut cells = vec![String::new(); lead];
+        let mut at = 0;
+        for w in &widths[lead..] {
+            let end = (at + w).min(chars.len());
+            cells.push(label(&chars[at.min(end)..end].iter().collect::<String>()));
+            let gap = &chars[end..(end + 2).min(chars.len())];
+            if gap.iter().any(|c| *c != ' ') {
+                return None;
+            }
+            at += w + 2;
+        }
+        full.and_then(|ix| cells.get(ix))
+            .is_none_or(|c| !c.is_empty())
+            .then_some(cells)
+    };
+    (0..widths.len()).find_map(cut).unwrap_or_default()
 }
 
 /// The cells of a pipe table's row `line` as text: without the link around one
@@ -341,19 +471,6 @@ fn label(cell: &str) -> String {
     (out.replace("&lt;", "<").replace("&gt;", ">")).replace("&amp;", "&")
 }
 
-/// Whether `text` names `key` as a word of its own: not as the start of a longer key
-/// (`PRD-1` in `PRD-10` or `PRD-1.2`) nor the end of one.
-fn names(text: &str, key: &str) -> bool {
-    let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    text.match_indices(key).any(|(i, _)| {
-        let before = text[..i].chars().next_back();
-        let mut after = text[i + key.len()..].chars();
-        let next = after.next();
-        let dotted = next == Some('.') && after.next().is_some_and(char::is_alphanumeric);
-        !before.is_some_and(part) && !next.is_some_and(part) && !dotted
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -379,8 +496,7 @@ mod tests {
     /// A selection whose product gained a requirement and lost one since its rows were
     /// written is a `stale-selection` warning naming both (+ and −), the run is judged by
     /// what it selects now (the new requirement `none`, the one left out `out of scope`)
-    /// and `--strict` is not ok; after `tyr check --fix` the warning is gone; `names`
-    /// finds a key only as a word of its own.
+    /// and `--strict` is not ok; after `tyr check --fix` the warning is gone.
     /// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -427,11 +543,6 @@ mod tests {
             "{:?}",
             r.diagnostics
         );
-        assert!(super::names("| [PRD-1](p.md) |", "PRD-1"));
-        assert!(!super::names("| [PRD-10](p.md) |", "PRD-1"));
-        assert!(!super::names("XPRD-1", "PRD-1"));
-        assert!(!super::names("PRD-1.2", "PRD-1"));
-        assert!(super::names("PRD-1.", "PRD-1"));
         assert_eq!(
             super::cells_of("| [PRD-1](p.md#a) | Replaces \\| PRD-3 |").unwrap()[..2],
             ["PRD-1", "Replaces | PRD-3"]
@@ -441,5 +552,66 @@ mod tests {
             "PRD-1"
         );
         assert_eq!(super::key_of_line("- PRD-1"), "PRD-1");
+    }
+
+    /// <tyr-item id="5a1c7e30-2b94-4d6f-8e07-c3f9a1d2b684" type="unittest">
+    /// The rows of a table's text are read as they were written, as a pipe table, a grid and
+    /// records: a `|` and a tag in a value, an empty cell first in a row, a wrapped value,
+    /// one column alone, a text fence.
+    /// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rows_as_they_were_written() {
+        let s = |x: &[&str]| -> Vec<String> { x.iter().map(|x| x.to_string()).collect() };
+        let headings = s(&["Status", "Key", "Title"]);
+        let rows = vec![s(&["open", "A-1", "One thing"]), s(&["", "A-20", ""])];
+        let lines = crate::refs::compared(&crate::refs::grid(&headings, &rows, false));
+        assert_eq!(super::rows_in(&lines, &headings, Some(1)), rows);
+        let lines = crate::refs::grid(&headings, &rows, true);
+        assert_eq!(super::rows_in(&lines, &headings, Some(1)), rows);
+        let records = s(&[
+            "```text",
+            "Status: open",
+            "Key:    A-1",
+            "Title:  One",
+            "thing",
+            "---",
+            "Status:",
+            "Key:    A-20",
+            "Title:",
+            "```",
+        ]);
+        assert_eq!(super::rows_in(&records, &headings, Some(1)), rows);
+        let one = s(&["Key"]);
+        let rows = vec![s(&["A-1"]), s(&["B|<tyr-ref>"])];
+        assert_eq!(
+            super::rows_in(
+                &s(&["Key: A-1", "---", "Key: B|&lt;tyr-ref>"]),
+                &one,
+                Some(0)
+            ),
+            rows
+        );
+        assert_eq!(
+            super::rows_in(
+                &s(&["Key", "--------------", "A-1", "B|&lt;tyr-ref>"]),
+                &one,
+                Some(0)
+            ),
+            rows
+        );
+        assert_eq!(
+            super::rows_in(
+                &s(&[
+                    "| Key |",
+                    "| --- |",
+                    "| [A-1](a.md) |",
+                    "| B\\|&lt;tyr-ref> |"
+                ]),
+                &one,
+                Some(0)
+            ),
+            rows
+        );
     }
 }
