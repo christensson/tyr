@@ -121,6 +121,9 @@ codes! {
     SuspectLink = "suspect-link": "A link of a reviewed type (`review: true`) records a fingerprint of its target that no longer matches: the target's text or fields changed since the link was reviewed. `tyr review --list --to TARGET` leads to what changed; if the link still holds, `tyr review ITEM --to TARGET` confirms it. For a target in another project, look first whether the copy found here is up to date (`tyr projects`).",
     OldFingerprint = "old-fingerprint": "A reviewed link records its target's fingerprint in an older form (`sha256:…`, which did not count the item type) that still matches: the link stays reviewed, and `tyr check --fix` writes the fingerprint in the current form (`v2:sha256:…`). One that no longer matches is a suspect link.",
     UnreviewedLink = "unreviewed-link": "A link of a reviewed type (`review: true`) has never been reviewed: it records no fingerprint of its target. Read both items, then confirm it with `tyr review ITEM --to TARGET`.",
+    // Known gaps (ADR 0065)
+    StaleKnownGap = "stale-known-gap": "The list of known gaps (`tyr-known-gaps.yaml`, beside the model) names a gap that is none any more: the item has the link or the field now, is obsolete, is excepted, or is gone (a warning, at its line in the list). `tyr check --fix` takes it off the list, so that a link removed later is not forgiven unseen. An entry whose rule the model no longer has (it was removed, or its types changed), and an item the rule is not about, are told too and stay: correct the entry or delete it.",
+    InvalidKnownGaps = "invalid-known-gaps": "The list of known gaps (`tyr-known-gaps.yaml`, beside the model) has a mistake: it is not YAML, holds a key it does not take or a merge conflict, or an entry has no reason, no items, an id that is not a full one, or an item listed twice for the same gap. None of its gaps is accepted until it is right.",
     // References
     DanglingRef = "dangling-ref": "A <tyr-ref> names an item that does not exist (in its project, for a reference into another project). As for `dangling-link`, the item may have been lost, or the copy of the other project may be older.",
     StaleRef = "stale-ref": "A <tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it.",
@@ -170,6 +173,7 @@ pub const FIXED_BY_CHECK: &[Code] = &[
     Code::PlainKey,
     Code::WrittenDerivedField,
     Code::OldFingerprint,
+    Code::StaleKnownGap,
 ];
 
 /// The codes only `tyr check --strict` reports, beyond what `tyr check` does. The UIs list

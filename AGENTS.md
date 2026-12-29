@@ -65,6 +65,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
+  `known_gaps.rs` how many gaps are accepted and why, in words for every front end;
   `how_far.rs` how far a project is, in lines for every front end, each number with the place that
   lists it (ADR 0063; `how_far/using.rs` a project in one row, for the page of one it uses; `model/done.rs` which values mean done and which fields count);
   `version.rs` a project at a revision (`version/whole.rs` one judged in place of the working
@@ -107,6 +108,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots),
   `check.rs` (`check/messages.rs` what it says of links and what to do), `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
+  `known_gaps.rs` (the list beside the model of gaps a project accepts for now: read, matched, and
+  what of it is none any more, for every reader; ADR 0065),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown

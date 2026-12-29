@@ -80,6 +80,7 @@ impl Shared {
             && let Some(held) = self.get(&project.model.model_path)
             && held.0.model.reads_as(&project.model)
             && held.0.model.read_at == project.model.read_at
+            && held.0.model.known_gaps.read_at == project.model.known_gaps.read_at
             && project.reads_as(&held.0)
             && project.same_times(&held.0)
         {
@@ -326,7 +327,9 @@ impl Round {
         let (model, files) = models.get(&(file.to_path_buf(), own))?;
         (files.iter())
             .all(|(f, s)| s.is_some() && crate::disk::stamp(f) == *s)
-            .then(|| model.clone())
+            .then_some(model)
+            .filter(|m| crate::disk::stamp(&crate::known_gaps::path(m)) == m.known_gaps.read_at)
+            .cloned()
     }
 
     fn keep_model(&self, model: &Model, own: bool, texts: &Texts) {

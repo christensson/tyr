@@ -25,6 +25,7 @@ pub mod fuzzy;
 pub mod graph;
 #[cfg(test)]
 mod growth;
+pub mod known_gaps;
 pub mod linktext;
 pub mod lock;
 pub mod markdown;

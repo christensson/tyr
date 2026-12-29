@@ -449,6 +449,26 @@ tyr shall know the line on which each entry of the model file begins, an entry b
 ```
 
 ```xml tyr
+<tyr-item id="749054ae-e0ca-4f56-9e98-e79fb30aa94f" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
+```
+
+### List known gaps in a file
+
+A project may list the gaps it knows in `tyr-known-gaps.yaml` in its model's directory (`gaps:`), each entry with what is missing (`missing`), why that is accepted (`reason`, one line) and the items that lack it (`items`), each by its full id, or by `PROJECT:ID` for another project's item that a rule here is about. `missing` shall say it in the words of the rule: `incoming` or `outgoing`, the link's name with the rule's other names (`any_of`) joined by `or`, and `from` or `to` with the item types at the other end; or `field` and the name of a required field. An entry shall accept only the gaps of a rule with the same direction, names and types, in any order, and of the items it names; a comment, such as the item's key, shall never be read. So another item, another rule of the same link, a rule whose names or types changed since, and an id that two items share accept nothing.
+
+A file that is not YAML or not UTF-8, cannot be read, holds a key it does not take or a merge conflict, or has an entry without a reason or items, with a short or malformed id, with this project's own id before an item, or with an item listed twice for one gap shall give an error for each mistake, at its line (`invalid-known-gaps`), and none of its gaps shall be accepted. Without the file tyr shall do and say what it does without this requirement.
+
+The list shall be about the check of the project it stands in: that of a project definitions are taken from, or of one that is linked to, shall accept nothing here. It shall be read with the model wherever that is: at a revision as the revision has it, again when it appears, changes or goes while a server or the terminal UI runs, and as a file the project reads where a stamp says whether the files differ from the last commit.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-33</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

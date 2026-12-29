@@ -115,6 +115,14 @@ impl Text for CheckResult {
                     plural(f.derived)
                 ));
             }
+            if f.known_gaps > 0 {
+                out.push_str(&format!(
+                    "{}: took {} closed gap{} off the list\n",
+                    f.file,
+                    f.known_gaps,
+                    plural(f.known_gaps)
+                ));
+            }
             if f.paired > 0 {
                 out.push_str(&format!(
                     "{}: paired {} self-closing tag{} in documentation comments\n",
@@ -221,6 +229,9 @@ impl Text for CheckResult {
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.dim(&s.cmd(&format!("note: {n}")))));
         }
+        for g in &self.known_gaps {
+            out.push_str(&format!("{}: {}\n", s.warn("known gaps"), g.line()));
+        }
         let status = if self.ok { s.ok("ok") } else { s.err("failed") };
         let place = match &self.scope {
             Some(paths) => paths.join(", "),
@@ -236,7 +247,7 @@ impl Text for CheckResult {
             n => format!(" ({n} obsolete)"),
         };
         out.push_str(&format!(
-            "{status}: {} item{}{obsolete}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}\n",
+            "{status}: {} item{}{obsolete}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}{}\n",
             self.items,
             plural(self.items),
             self.links,
@@ -248,6 +259,10 @@ impl Text for CheckResult {
             match self.warnings_hidden {
                 0 => "",
                 _ => " (not listed)",
+            },
+            match self.known_gaps.iter().map(|g| g.count).sum::<usize>() {
+                0 => String::new(),
+                n => format!(", {}", count_of(n, "known gap")),
             },
         ));
         out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));

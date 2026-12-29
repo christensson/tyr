@@ -54,10 +54,14 @@ impl<'a> Reads<'a> {
         Reads { under, ..self }
     }
 
-    /// Whether the project reads a file at `path` by its name: a scanned one, its model, or
+    /// Whether the project reads a file at `path` by its name: a scanned one, its model, its
+    /// list of known gaps, or
     /// one that says what is scanned ([`Reads::rule`]).
     pub(crate) fn by_name(&self, path: &str) -> bool {
-        self.scans(path) || self.rule(path) || self.is_model(path)
+        self.scans(path)
+            || self.rule(path)
+            || self.is_model(path)
+            || self.under.is_empty() && path == crate::known_gaps::FILE
     }
 
     /// Whether a file at `path` may hold tags the project reads.
@@ -92,10 +96,15 @@ impl<'a> Reads<'a> {
         model.strip_prefix(self.under) == Some(path)
     }
 
-    /// The files with tags, by their paths in the directory asked about.
+    /// The files with tags, by their paths in the directory asked about, and the list of
+    /// known gaps the project has read.
     fn found(&self) -> impl Iterator<Item = &'a str> {
         let under = self.under;
-        self.files.iter().filter_map(move |f| f.strip_prefix(under))
+        let list = (self.model.known_gaps.is_there() && under.is_empty())
+            .then_some(crate::known_gaps::FILE);
+        (self.files.iter())
+            .filter_map(move |f| f.strip_prefix(under))
+            .chain(list)
     }
 }
 

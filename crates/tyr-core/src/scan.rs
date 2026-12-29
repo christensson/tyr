@@ -14,6 +14,7 @@ use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
 mod conflict;
+pub(crate) use conflict::is_marker as is_conflict_marker;
 mod unscanned;
 pub(crate) use conflict::conflicts;
 pub(crate) use unscanned::unscanned_tags;

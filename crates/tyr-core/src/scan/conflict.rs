@@ -122,6 +122,11 @@ pub(crate) fn remedies(text: &str, format: &dyn Format, all: &[Range<usize>]) ->
         .collect()
 }
 
+/// Whether `line` is a marker line of a merge conflict.
+pub(crate) fn is_marker(line: &str) -> bool {
+    marker(line).is_some()
+}
+
 /// The marker line `line` is: exactly seven of `<` or `>`, then nothing or a space and a
 /// name; or seven `=` alone.
 fn marker(line: &str) -> Option<char> {

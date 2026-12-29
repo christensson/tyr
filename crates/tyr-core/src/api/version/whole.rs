@@ -284,12 +284,16 @@ fn read_whole(
         let short = commit.get(..12).unwrap_or(commit);
         return Ok(Err(NotWhole::Model(format!("{short} has no {rel}"))));
     };
-    let at_model = match Model::from_str_at(&text, &model.root, &model.model_path, vcs, commit) {
+    let mut at_model = match Model::from_str_at(&text, &model.root, &model.model_path, vcs, commit)
+    {
         Ok(m) => m,
         Err(e) => return Ok(Err(NotWhole::Model(e.message))),
     };
     let mut notes = at_model.taken_notes.clone();
     let mut files = vcs.files_at(commit)?.unwrap_or_default();
+    if files.contains(crate::known_gaps::FILE) {
+        at_model.known_gaps = crate::known_gaps::KnownGaps::at(&at_model, vcs, commit)?.into();
+    }
     let mut missing = None;
     let known = at_model.clone();
     let project = super::written_out(model, at_model, vcs, commit, &mut |root| {

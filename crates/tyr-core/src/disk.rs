@@ -198,6 +198,12 @@ pub fn walk_project(
         stamp(&model.model_path),
         Kind::Model,
     )];
+    // The list of known gaps is read with the model. One that comes changes the time of the
+    // root directory, and is found by the walk that follows.
+    let list = crate::known_gaps::path(model);
+    if let Some(s) = stamp(&list) {
+        out.push(entry(list, Some(s), Kind::Model));
+    }
     out.extend(walked.into_iter().map(|(_, e)| e));
     let mut unreadable = unreadable.into_inner().unwrap_or_else(|e| e.into_inner());
     crate::diagnostic::sort_diagnostics(&mut unreadable);
@@ -520,7 +526,8 @@ impl DiskState {
     /// changed, which costs a walk at the next look.
     fn lists_as_on_disk(&self, dir: &Path, written: &[PathBuf], model: &Model) -> bool {
         let exts = scanned_extensions(model);
-        let skip = |p: &Path| written.iter().any(|w| w == p) || p == model.model_path;
+        let list = crate::known_gaps::path(model);
+        let skip = |p: &Path| written.iter().any(|w| w == p) || p == model.model_path || p == list;
         let from = self.entries.partition_point(|e| e.path.as_path() <= dir);
         let mut listed: Vec<&std::ffi::OsStr> = (self.entries[from..].iter())
             .take_while(|e| e.path.starts_with(dir))

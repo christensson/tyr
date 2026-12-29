@@ -5,10 +5,14 @@
 //! What only the strict check finds is no problem of the project: it is counted nowhere among
 //! the errors, gaps and warnings, marks no item and makes nothing red. It is shown so that a
 //! gate with `--strict` that fails is no surprise.
+//!
+//! The gaps the project knows (ADR 0065) are no problems either, and no `tyr check` fails on
+//! them; the words are in [`crate::api::known_gaps`].
 
 use serde::Serialize;
 
 use crate::api::Workspace;
+use crate::api::known_gaps::{self, KnownGaps};
 use crate::api::scope::Scope;
 use crate::diagnostic::Diagnostic;
 
@@ -26,6 +30,10 @@ pub struct Shown {
     pub diagnostics: Vec<Diagnostic>,
     /// What `tyr check --strict` reports beyond that.
     pub only_strict: Vec<Diagnostic>,
+    /// The gaps that are neither, since the project's list accepts them: by entry, with their
+    /// items.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known_gaps: Vec<KnownGaps>,
     /// What the last write left when it was cut off, in words
     /// ([`crate::lock::cut_off`]).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -38,6 +46,7 @@ pub fn shown(ws: &Workspace, cut_off: Option<String>) -> crate::Result<Shown> {
     Ok(Shown {
         diagnostics: super::diagnostics(ws, &scope, false, false),
         only_strict: only_strict(ws, &scope),
+        known_gaps: known_gaps::by_entry(ws, &scope),
         cut_off,
     })
 }

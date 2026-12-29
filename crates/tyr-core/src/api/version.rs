@@ -24,7 +24,7 @@ pub(crate) use whole::AtVersion;
 
 /// A version of the project: its snapshot (`None` when its model does not load there),
 /// what names it, and what could not be read as it was.
-pub(super) struct At {
+pub(crate) struct At {
     pub snapshot: Option<Snapshot>,
     /// The model as that version has it, or why it does not load.
     pub model: std::result::Result<ModelStamp, String>,
@@ -33,7 +33,7 @@ pub(super) struct At {
 }
 
 /// An external project at a version of this one.
-pub(super) struct ExternalAt {
+pub(crate) struct ExternalAt {
     pub id: String,
     /// Its commit, where it is known.
     pub commit: Option<String>,
@@ -46,7 +46,7 @@ pub(super) struct ExternalAt {
 ///
 /// Compared with the working tree (`beside`), a file that a sparse checkout leaves out is in
 /// neither version, so that nothing seems removed there; a note says so where it changed.
-pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Result<At> {
+pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Result<At> {
     let snap = ws.snapshot();
     let mut notes = Vec::new();
     let project = match read_at(&snap.project.model, vcs, rev, beside, &mut notes)? {
@@ -246,7 +246,7 @@ fn read_at(
         },
         false => None,
     };
-    let at_model = match &model_text {
+    let mut at_model = match &model_text {
         Some(t) => match Model::from_str_at(t, &model.root, &model.model_path, vcs, rev) {
             Ok(m) => {
                 notes.extend(m.taken_notes.iter().cloned());
@@ -255,6 +255,15 @@ fn read_at(
             Err(e) => return Ok(Err(e.message)),
         },
         None => model.clone(),
+    };
+    // The list of that version, never the one here. Beside the working tree, one that it
+    // leaves out is in neither.
+    let list = changes.iter().find(|c| c.path == crate::known_gaps::FILE);
+    let out = beside && list.is_some_and(|c| c.status == FileStatus::LeftOut);
+    let there = list.is_some() || model.known_gaps.is_there();
+    at_model.known_gaps = match there && !out {
+        true => crate::known_gaps::KnownGaps::at(model, vcs, rev)?.into(),
+        false => Default::default(),
     };
     if beside {
         notes.extend(left_out(model, &changes, rev).map(|n| n + COMPARE_COMMIT));

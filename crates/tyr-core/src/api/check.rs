@@ -101,6 +101,9 @@ pub struct Fixed {
     /// Values written under the name of a derived field, removed (ADR 0026).
     #[serde(skip_serializing_if = "is_zero")]
     pub derived: usize,
+    /// Of the list of known gaps: items taken off it, whose gap is closed (ADR 0065).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub known_gaps: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -125,6 +128,10 @@ pub struct CheckResult {
     /// With `errors`: how many warnings are counted but not listed.
     #[serde(skip_serializing_if = "is_zero")]
     pub warnings_hidden: usize,
+    /// The gaps that are neither: the project's list of known gaps accepts them, each entry
+    /// with its reason (ADR 0065). Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_gaps: Vec<super::known_gaps::KnownGapCount>,
     /// Every diagnostic; left out with `summary`, which takes its place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<Vec<Diagnostic>>,
@@ -323,15 +330,18 @@ fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diag
 /// server's counts, the TUI's Check, `tyr check`. Unscoped, each diagnostic named by its
 /// item.
 ///
-/// It reads only the snapshot, but for two things: the template files of the types, read
-/// for the placeholder check, and the documents' text, read for plain keys when the model
-/// asks (`plain_keys`), both as they are when it runs. A template edited while the
+/// It reads only the snapshot, but for three things: the template files of the types, read
+/// for the placeholder check, the documents' text, read for plain keys when the model
+/// asks (`plain_keys`), and, where an item on the list of known gaps is not found, whether the
+/// work tree leaves files out, all as they are when it runs. A template edited while the
 /// project's files stay the same shows at the next snapshot; a rescan keeps a state for
 /// plain keys only when the text is the same ([`crate::scan::Project::reads_as`]).
 /// Anything else the check reads outside the snapshot would be kept here silently: keep
 /// it so.
 pub struct Checked {
     base: Vec<Diagnostic>,
+    /// The gaps left out of `base`: known ones.
+    pub(super) known: Vec<crate::known_gaps::Known>,
     /// What only `--strict` reports ([`crate::check::strict`]), computed on first use:
     /// writes, `check --strict` and the UIs ask for it.
     only_strict: std::sync::OnceLock<Vec<Diagnostic>>,
@@ -342,10 +352,11 @@ pub struct Checked {
 
 impl Checked {
     pub(crate) fn new(snap: &super::Snapshot) -> Checked {
-        let mut base = crate::check::check(&snap.world());
+        let (mut base, known) = crate::check::check_known(&snap.world());
         name_items(snap, &mut base);
         Checked {
             base,
+            known,
             only_strict: Default::default(),
             strict: Default::default(),
         }
@@ -396,7 +407,10 @@ pub fn diagnostics(
     let model = &snap.project.model;
     let model_file = model.rel_path(&model.model_path);
     let mut diagnostics: Vec<Diagnostic> = (snap.checked().get(snap, strict).iter())
-        .filter(|d| scope.contains(&d.file) || d.file == model_file)
+        .filter(|d| {
+            // Of the list of known gaps, as of the model: it says what the check accepts.
+            scope.contains(&d.file) || d.file == model_file || d.file == crate::known_gaps::FILE
+        })
         .cloned()
         .collect();
     if require_externals {
@@ -638,6 +652,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         conflicts: Default::default(),
         refused: BTreeMap::new(),
     };
+    let mut unfit = None;
     if args.fix {
         ws.require_write("assign ids")?;
         // Each file on its own: one that fails leaves those before it written.
@@ -1034,6 +1049,32 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         if paired_any {
             ws.refresh_written()?;
         }
+        // The list of known gaps at the very end: what the fixes before it wrote closed gaps.
+        let file = crate::known_gaps::FILE;
+        if scope.contains(file)
+            && let Some((n, now)) = crate::known_gaps::without_closed(&ws.snapshot().world())
+        {
+            let model = ws.project().model.clone();
+            match (now, model.known_gaps.text.as_deref()) {
+                (Some(now), Some(was)) => {
+                    let write = crate::edit::write_atomic(
+                        &model,
+                        &crate::known_gaps::path(&model),
+                        crate::edit::Was::Text(was.as_bytes()),
+                        now.as_bytes(),
+                    );
+                    if left.unless(ws, file, write.map(|()| true))? {
+                        fixed.push(Fixed {
+                            file: file.to_string(),
+                            known_gaps: n,
+                            ..Fixed::default()
+                        });
+                        ws.refresh_written()?;
+                    }
+                }
+                _ => unfit = Some(n),
+            }
+        }
     }
     let mut diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);
     if args.unscanned {
@@ -1046,6 +1087,14 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let warnings = diagnostics.len() - errors;
     let hint = (!args.errors).then(|| suspect_hint(&diagnostics)).flatten();
     let mut notes: Vec<String> = left.notes().collect();
+    notes.extend(unfit.map(|n| {
+        format!(
+            "{}: {n} closed gap{} not taken out: the file is not written with each item on a line \
+             of its own (`- ID`); take them out by hand",
+            crate::known_gaps::FILE,
+            if n == 1 { "" } else { "s" }
+        )
+    }));
     if args.strict {
         notes.extend(unworded(ws, &scope));
     }
@@ -1087,6 +1136,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         errors,
         warnings,
         warnings_hidden: hidden,
+        known_gaps: super::known_gaps::counts(ws, &scope),
         diagnostics,
         summary,
         fixed,

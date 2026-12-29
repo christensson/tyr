@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, Member, World, value_text};
+use crate::known_gaps::{Accepted, Known, Missing};
 use crate::model::TagStyle;
 use crate::scan::{Item, Project};
 
@@ -285,7 +286,8 @@ fn dangling(w: &World, l: &crate::scan::Link) -> bool {
 /// first given (`location`: "by 8b8e724f at file:line" or "at file:line"). `name` is how a
 /// command names the subject (an item's short id, a document's path); `numbered` is the
 /// project whose numbers give the next free value of a duplicate (items only); `copy` that
-/// the item is reported as a `duplicate-id`.
+/// the item is reported as a `duplicate-id`. `needs` tells whether a required field without a
+/// value is reported.
 #[allow(clippy::too_many_arguments)]
 fn check_fields(
     def: &crate::model::ItemType,
@@ -294,7 +296,7 @@ fn check_fields(
     raw_fields: &[crate::scan::RawFieldValue],
     fields: &std::collections::BTreeMap<String, serde_json::Value>,
     (location, name, numbered, copy): (String, &str, Option<&Project>, bool),
-    required: bool,
+    needs: &dyn Fn(&str) -> bool,
     unique_seen: &mut HashMap<(String, String), String>,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -459,11 +461,8 @@ fn check_fields(
             }
         }
     }
-    for fd in def.fields.iter().filter(|f| required && f.required) {
-        let empty = fields
-            .get(&fd.name)
-            .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
-        if empty {
+    for fd in def.fields.iter().filter(|f| f.required) {
+        if crate::known_gaps::field_is_empty(fields, &fd.name) && needs(&fd.name) {
             let written = raw_fields.iter().any(|f| f.name == fd.name);
             out.push(d(
                 line,
@@ -531,6 +530,12 @@ fn of_other_versions(w: &World, out: &mut [Diagnostic]) {
 /// All diagnostics for the opened project: parse problems plus model violations. Links
 /// into external projects are checked against those that are loaded.
 pub fn check(w: &World) -> Vec<Diagnostic> {
+    check_known(w).0
+}
+
+/// [`check`], with the gaps it doesn't report because the project knows them (ADR 0065), in
+/// the order of its entries and items: whoever tells the first tells how many the second are.
+pub fn check_known(w: &World) -> (Vec<Diagnostic>, Vec<Known>) {
     let Member { project, graph } = w.own();
     count_run(&project.model.root);
     let model = &project.model;
@@ -651,7 +656,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 None,
                 false,
             ),
-            model.documents.allows_path(&doc.key),
+            &|_| model.documents.allows_path(&doc.key),
             &mut doc_unique,
             &mut out,
         );
@@ -659,6 +664,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 
     // Item types, placement and fields
     let mut unique_seen: HashMap<(String, String), String> = HashMap::new();
+    // The items known to lack a required field, by its name.
+    let accepted = Accepted::new(w);
+    let by_field = accepted.fields();
+    let nobody = HashMap::new();
+    let known_field = |name: &str| by_field.get(name).unwrap_or(&nobody);
+    let known_fields = std::cell::RefCell::new(Vec::new());
     for (i, it) in items.iter().enumerate() {
         if it.item_type.is_empty() {
             out.push(diag(
@@ -729,7 +740,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 Some(project),
                 graph.is_copy(i) && uuid::Uuid::parse_str(&it.id).is_ok(),
             ),
-            true,
+            &|field| match known_field(field).get(&ItemRef::local(i)) {
+                Some(&entry) => {
+                    let item = ItemRef::local(i);
+                    known_fields.borrow_mut().push(Known { entry, item });
+                    false
+                }
+                None => true,
+            },
             &mut unique_seen,
             &mut out,
         );
@@ -1104,12 +1122,19 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 })
             })
             .collect();
-    for c in coverage(w) {
+    let mut known = known_fields.into_inner();
+    let rules = coverage_with(w, &|_| true, true, !accepted.is_empty());
+    for c in &rules {
+        known.extend((c.known.iter()).map(|&(entry, item)| Known { entry, item }));
+        let accepted: HashSet<ItemRef> = c.known.iter().map(|(_, r)| *r).collect();
         let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
         let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));
         let keyed_to = |r: ItemRef| keyed.iter().any(|&(_, t, ty)| t == r && meets(ty));
         for &i in &c.missing {
             let it = &items[i];
+            if accepted.contains(&ItemRef::local(i)) {
+                continue;
+            }
             if (c.incoming && keyed_to(ItemRef::local(i))) || (!c.incoming && keyed_from(i)) {
                 continue;
             }
@@ -1120,7 +1145,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         "needs at least one incoming {} link{}{}{}",
                         c.links_quoted(),
                         from_text(&c.other_types),
-                        refused_text(w, &c, i),
+                        refused_text(w, c, i),
                         may_be_in_text(&c.may_be_in)
                     ),
                 )
@@ -1187,7 +1212,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
         // Items of another project that this project must cover.
         for &r in &c.missing_external {
-            if keyed_to(r) {
+            if keyed_to(r) || accepted.contains(&r) {
                 continue;
             }
             let m = w.member(r.project).expect("loaded");
@@ -1334,10 +1359,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         ));
     }
 
+    out.extend(crate::known_gaps::problems(w, &rules));
+
     drop_after_nested(items, &mut out);
     of_other_versions(w, &mut out);
     sort_diagnostics(&mut out);
-    out
+    known.sort();
+    (out, known)
 }
 
 /// How many times [`check`] ran over the project at each root.
@@ -2022,6 +2050,13 @@ pub struct Coverage {
     /// The items the rule's exceptions excuse, by exception (none without `except`): not in
     /// `total`, `missing` nor `unchecked`.
     pub not_needed: Vec<NotNeeded>,
+    /// Those of `missing` and `missing_external` that the project's list of known gaps names
+    /// for this rule (ADR 0065), each with its entry's place there, by entry and item. They
+    /// are missing, never covered.
+    pub known: Vec<(usize, ItemRef)>,
+    /// The items of this project covered only by a link that another machine may lack: one in a
+    /// project that uses this one, or into a copy that is not the version named.
+    pub unsure: Vec<usize>,
     /// With [`coverage_with`] asked for them: each covered subject with the items at the
     /// other end of the links that cover it, in the order of the subjects.
     pub covering: Vec<(ItemRef, Vec<ItemRef>)>,
@@ -2101,6 +2136,7 @@ pub fn coverage_with(
     let model = &project.model;
     let items = &project.items;
     let users = crate::users::Users::new(w);
+    let accepted = Accepted::new(w);
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
@@ -2146,6 +2182,7 @@ pub fn coverage_with(
             let mut unchecked = Vec::new();
             let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
             let mut refused = Vec::new();
+            let mut unsure = Vec::new();
             // How many items each other project covers, by its place in the world.
             let mut from: BTreeMap<usize, usize> = BTreeMap::new();
             // The items excepted, asked for all at once, and those found with the link.
@@ -2215,6 +2252,7 @@ pub fn coverage_with(
                     };
                     !other.obsolete && counts(graph.link_type(items, i, e), from, to)
                 });
+                let here = ok;
                 if !ok && !incoming {
                     // A link into another project.
                     let r = ItemRef::local(i);
@@ -2263,6 +2301,17 @@ pub fn coverage_with(
                     ok |= !theirs.is_empty();
                     for k in theirs {
                         *from.entry(k).or_default() += 1;
+                    }
+                }
+                if ok && !here && !accepted.is_empty() {
+                    let sure = |&&(li, t): &&(usize, ItemRef)| {
+                        !w.other_version(t.project)
+                            && !w.item(t).obsolete
+                            && counts(&it.links[li].link_type, &it.item_type, &w.type_name(t, 0))
+                    };
+                    let into = w.cross.outgoing.get(&ItemRef::local(i));
+                    if incoming || !into.into_iter().flatten().any(|x| sure(&x)) {
+                        unsure.push(i);
                     }
                 }
                 if !ok {
@@ -2353,6 +2402,20 @@ pub fn coverage_with(
             } else {
                 subjects.clone()
             };
+            let mut known = Vec::new();
+            if !accepted.is_empty() {
+                let named = accepted.without(&Missing::Link {
+                    incoming,
+                    links: names.iter().map(|n| n.to_string()).collect(),
+                    others: others.clone(),
+                });
+                known.extend(
+                    (missing.iter().map(|&i| ItemRef::local(i)))
+                        .chain(missing_external.iter().copied())
+                        .filter_map(|r| Some((*named.get(&r)?, r))),
+                );
+                known.sort();
+            }
             out.push(Coverage {
                 link: rule.name.clone(),
                 any_of: also.clone(),
@@ -2371,6 +2434,8 @@ pub fn coverage_with(
                     .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))
                     .collect(),
                 not_needed,
+                known,
+                unsure,
                 covering: covers,
             });
         }

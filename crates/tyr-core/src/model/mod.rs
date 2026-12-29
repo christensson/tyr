@@ -1076,6 +1076,9 @@ pub struct Model {
     /// The time and length its file had before it was read; `None` for one not read from
     /// its file.
     pub read_at: crate::disk::Stamp,
+    /// The gaps the project knows, from the file beside its model (ADR 0065); none for a
+    /// model read from a text.
+    pub known_gaps: crate::known_gaps::Shared,
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -1351,16 +1354,20 @@ impl Model {
             }
         })?;
         model.read_at = texts.stamp(model_path);
+        model.known_gaps =
+            crate::known_gaps::KnownGaps::load(&model.root, model.id.as_deref()).into();
         Ok(model)
     }
 
     /// Whether this model was read from the same files holding the same as `other`: its own
-    /// and those of the projects it takes definitions from. It then says the same.
+    /// and those of the projects it takes definitions from, and the list of known gaps. It
+    /// then says the same.
     pub fn reads_as(&self, other: &Model) -> bool {
         self.model_path == other.model_path
             && self.index == other.index
             && self.sha256 == other.sha256
             && self.sources == other.sources
+            && self.known_gaps.sha256 == other.known_gaps.sha256
     }
 
     pub fn item_type(&self, name: &str) -> Option<&ItemType> {

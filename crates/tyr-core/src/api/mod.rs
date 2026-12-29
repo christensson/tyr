@@ -29,6 +29,7 @@ pub mod how_far;
 pub mod images;
 pub mod info;
 pub mod init;
+pub mod known_gaps;
 pub mod left;
 pub mod link;
 pub mod list;
@@ -1055,6 +1056,10 @@ impl Workspace {
                 let model = found.get(&p.model.model_path);
                 p.files_scanned == n
                     && model.is_some_and(|e| !e.racy && e.stamp == p.model.read_at)
+                    && match found.get(&crate::known_gaps::path(&p.model)) {
+                        Some(e) => !e.racy && e.stamp == p.model.known_gaps.read_at,
+                        None => p.model.known_gaps.read_at.is_none(),
+                    }
                     && (p.parses.iter()).all(|(rel, parsed)| {
                         let path = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
                         (found.get(&path)).is_some_and(|e| parsed.read_at(&e.stamp))
@@ -1174,7 +1179,8 @@ impl Workspace {
             let known = (p.known_files)
                 .binary_search(&p.model.rel_path(path))
                 .is_ok();
-            if ignore || *path == p.model.model_path || !known {
+            let list = *path == crate::known_gaps::path(&p.model);
+            if ignore || *path == p.model.model_path || list || !known {
                 return self.refresh();
             }
             touched[i] = true;
@@ -1252,7 +1258,10 @@ impl Workspace {
         let world = self.snapshot().world();
         let scope = |p: &PathBuf| {
             (p.file_name()).is_some_and(|n| n == ".gitignore" || n == ".tyrignore")
-                || (world.members.iter().flatten()).any(|m| *p == m.project.model.model_path)
+                || (world.members.iter().flatten()).any(|m| {
+                    let model = &m.project.model;
+                    *p == model.model_path || *p == crate::known_gaps::path(model)
+                })
         };
         let rescope = whole || written.as_ref().is_none_or(|w| w.iter().any(scope));
         drop(world);
@@ -1455,8 +1464,14 @@ impl Workspace {
             };
             // The model was read before this walk: its time is the one from before that,
             // or any but its own when that is not known.
-            for e in (entries.iter_mut()).filter(|e| e.path == p.model.model_path) {
-                e.stamp = (p.model.read_at).or(Some((std::time::SystemTime::UNIX_EPOCH, 0)));
+            let list = crate::known_gaps::path(&p.model);
+            for e in entries.iter_mut() {
+                let read_at = match &e.path {
+                    f if *f == p.model.model_path => p.model.read_at,
+                    f if *f == list => p.model.known_gaps.read_at,
+                    _ => continue,
+                };
+                e.stamp = read_at.or(Some((std::time::SystemTime::UNIX_EPOCH, 0)));
                 e.racy = true;
             }
             (entries, unreadable)
@@ -2287,22 +2302,30 @@ pub fn flags_in_words(message: &str) -> String {
     (SAYS_A_COMMAND.iter()).fold(m, |m, (start, end, words)| between(m, start, end, words))
 }
 
-/// The lines of a write's findings counting the references, lists and tables out of date
+/// The lines of a write's findings counting the references, lists, tables and known gaps out of date
 /// among `diags`: one for each code that `check` reports them by, none for a code not there.
 pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String> {
     (STALE.iter())
         .filter_map(|(code, _)| {
-            let n = diags.iter().filter(|d| d.code == *code).count();
+            // One that a fix does not mend is no news of a write.
+            let mended = |d: &&crate::diagnostic::Diagnostic| {
+                d.code == *code
+                    && (*code != crate::diagnostic::Code::StaleKnownGap
+                        || d.message.contains("`tyr check --fix`"))
+            };
+            let n = diags.iter().filter(mended).count();
             (n > 0).then(|| stale_line(code.as_str(), n)).flatten()
         })
         .collect()
 }
 
-/// The codes that report a text out of date, and what each is of.
-const STALE: [(crate::diagnostic::Code, &str); 3] = [
+/// The codes that report a text out of date, and what each is of; with them the known gaps that
+/// are none any more.
+const STALE: [(crate::diagnostic::Code, &str); 4] = [
     (crate::diagnostic::Code::StaleRef, "reference"),
     (crate::diagnostic::Code::StaleQuery, "list"),
     (crate::diagnostic::Code::StaleTable, "table"),
+    (crate::diagnostic::Code::StaleKnownGap, "known gap"),
 ];
 
 /// The line saying that `n` texts are out of date by `code`; none for another code.

@@ -549,3 +549,43 @@ An item type may be marked `test_function: true` in the model: its items in sour
 <tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="af833a13-8d86-4f46-9dfc-3b8752711e00" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
+```
+
+### Known gaps are gaps
+
+An item that lacks a link a rule asks for, or a required field, and that the project's list (SW-MODEL-33) names for exactly that rule or field, shall give no error and no warning in `tyr check`, with or without `--strict`; it shall be counted, with its reason, in `check`, `coverage` and `info` (`known_gaps` in JSON), stay in the rule's total and among the items without the link, and never count as covered nor the rule as met. Another gap of the same item, of another rule of the same link name or of another item shall be reported as without the list, and so shall a wrong value, a broken link and any other finding.
+
+`coverage --strict` shall pass when no other link is missing, its last line then starting with `known gaps:`, never with `covered:`. `tyr events` shall not read the list: a requirement without a test stays without one. What the front ends show of how far the project is shall name the known gaps beside the number of linked items.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-39</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
+```
+
+### The list of known gaps only shrinks by itself
+
+A gap on the list whose item has the link or the field now, is obsolete, is excepted, or is gone shall give a warning at its line in the list (`stale-known-gap`), so that `tyr check --strict` fails until it is off the list, and a gap opened again later is not forgiven unseen. `tyr check --fix` shall take the line out and keep every other byte of the file, an entry left without items as a whole, and shall say in how many lines; where the file is written in a form in which that is more than taking out lines, it shall leave the file and say so. It shall never add one. With paths it shall do so only when they include the list. A write that closes a known gap shall say so in its findings, with that command.
+
+An entry that no rule or field of the model asks for shall give the same warning with the nearest rule, and one whose item the rule is not about likewise; neither shall be taken out, as a changed name in the model would else empty the list.
+
+Not told as closed shall be a gap that may be open elsewhere: an item covered only by a link in a project that uses this one, or by one into a copy of a project that is not the version named; an item of a project that is not available; any gap while a file holds a merge conflict; and an item that is not found while a file could not be read or has an error in its tags, or a sparse checkout leaves files out.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-40</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```
