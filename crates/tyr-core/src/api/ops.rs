@@ -934,7 +934,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "impact",
             title: "Impact of changes",
-            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first, also in the projects this model lists. External projects' changes count too. Needs `vcs: git`.",
+            description: "Items added, modified or removed between two versions, and every item downstream of them, nearest first, also in the projects this model lists. External projects' changes count too. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,
@@ -957,7 +957,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "log",
             title: "History",
-            description: "The commits that changed an item (`item`), or items of the project or `paths`, newest first; `patch` adds each commit's diff. Paged: call again with `next`. Needs `vcs: git`.",
+            description: "The commits that changed items, newest first. Paged: call again with `next`. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
@@ -966,7 +966,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links and text, changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
+            description: "What changed in items between two versions: fields, links and text, changed words marked. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -975,7 +975,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item. Returns ids, keys, places and `findings`.",
+            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -994,7 +994,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all), or fields of many `items` or all a `query` finds, all or nothing: look with `check` first. Values are checked. A new key goes into references. Retire: `obsolete`.",
+            description: "Change an item's fields, title or text, or fields of many items, all or nothing: look with `check` first. Values are checked. A new key goes into references. Retire: `obsolete`.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetOutput>,
@@ -1003,7 +1003,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_doc",
             title: "Edit document prose",
-            description: "Change a Markdown document's prose, never its items: `replace`/`with`, `add` (at the end, a new file too), or `move` a chapter with its items; both by an item or heading. `edits` makes several in one call.",
+            description: "Change a Markdown document's prose, never its items: `replace`/`with`, `add`, or `move` a chapter with its items; both by an item or heading.",
             kind: Kind::Write,
             args_schema: schema::<EditDocArgs>,
             result_schema: schema::<EditDocResult>,
@@ -1044,7 +1044,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it (`undo`: make it active again). It keeps its id, key and links, is left out of listings and coverage, and is still checked. Returns the active items still linking to it.",
+            description: "Retire an item without deleting it (`undo`: make it active again). It keeps its id, key and links, is left out of listings and coverage, and is still checked.",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,
@@ -1062,7 +1062,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "move",
             title: "Move items",
-            description: "Move `items`, or all a `query` finds, `before`/`after` an item, `under` a heading, above the code on a `line` or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc`.",
+            description: "Move items to another place or file, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc`.",
             kind: Kind::Write,
             args_schema: schema::<super::moving::MoveArgs>,
             result_schema: schema::<super::moving::MoveResult>,
@@ -1107,7 +1107,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Fix what tyr writes: ids for new items, links and references written by key, tags in the model's style, stale references, lists, tables, old fingerprints. Returns what it fixed and the check's counts per code; `check` lists every finding.",
+            description: "Fix what tyr writes: ids for new items, links and references written by key, tags in the model's style, stale references, lists, tables, old fingerprints. `check` lists every finding.",
             kind: Kind::Write,
             args_schema: schema::<check::AssignIdsArgs>,
             result_schema: schema::<CheckResult>,
