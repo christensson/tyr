@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use tyr_core::api::Workspace;
 use tyr_core::api::check::shown;
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
+use tyr_core::api::known_gaps;
 use tyr_core::api::scope::Scope;
-use tyr_core::diagnostic::{Diagnostic, Severity};
+use tyr_core::diagnostic::{Code, Diagnostic, Severity};
 use tyr_core::graph::ItemRef;
 
 /// How bad the worst problem of an item is, for the mark beside it.
@@ -42,6 +43,14 @@ pub enum Row {
     Group { label: String, count: usize },
     /// A problem, by its index in [`Check::problems`].
     Problem(usize),
+    /// The heading of the gaps the project knows, with how many there are.
+    KnownGaps(usize),
+    /// What an entry of the list accepts, by its index in [`Check::known`].
+    Accepted(usize),
+    /// Why it does, a row of its own: beside the first it would be cut.
+    Why(usize),
+    /// The item, by its index, that has the gap of an entry of [`Check::known`].
+    Known(usize, usize),
     /// The heading of what only `--strict` finds, the last group, with how many there are.
     OnlyStrict(usize),
     /// A finding only `--strict` reports, by its index in [`Check::only_strict`].
@@ -50,10 +59,19 @@ pub enum Row {
     /// [`Check::coverage`].
     Rule(usize),
     /// In coverage mode, a line on which projects' links cover the rule's items, where
-    /// missing ones may be, or what its exceptions excuse.
-    NotNeeded(String),
+    /// missing ones may be, what its exceptions excuse, or known gaps with their reason, whose
+    /// items follow.
+    Note(String),
     /// In coverage mode, an item a rule finds without its link.
     Uncovered(ItemRef),
+}
+
+/// The gaps an entry of the project's list accepts (`tyr_core::api::known_gaps`).
+#[derive(Debug, Clone)]
+pub struct Accepted {
+    pub missing: String,
+    pub reason: String,
+    pub items: Vec<ItemRef>,
 }
 
 /// What the Check perspective shows, as the arguments of `tyr check` and `tyr coverage`
@@ -88,6 +106,8 @@ pub struct Missing {
     pub upstream: bool,
     /// An error, as the tree marks its item: the model requires the link, not only wants it.
     pub required: bool,
+    /// The project knows and accepts it: no problem of the item.
+    pub known: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -96,6 +116,8 @@ pub struct Check {
     /// What `tyr check --strict` reports beyond [`Check::problems`]: no problems, so neither
     /// counted nor marked. Empty when Check shows the strict check itself.
     pub only_strict: Vec<Problem>,
+    /// The known gaps, by entry of the list: no problems either, and counted apart.
+    pub known: Vec<Accepted>,
     marks: HashMap<usize, Mark>,
     missing: HashMap<usize, Vec<Missing>>,
     /// What it shows and how it was computed.
@@ -104,8 +126,11 @@ pub struct Check {
     pub coverage: Vec<RuleCoverage>,
     /// Why the coverage could not be computed (an unknown rule or item type).
     pub coverage_error: Option<String>,
-    /// The items each rule of [`Check::coverage`] finds without its link, in its order.
+    /// The items each rule of [`Check::coverage`] finds without its link and nobody accepted,
+    /// in its order.
     uncovered: Vec<Vec<ItemRef>>,
+    /// Those of each rule that are known gaps, under how many they are and why.
+    uncovered_known: Vec<Vec<([String; 2], Vec<ItemRef>)>>,
     /// What `tyr check` adds when links are suspect: where to look further down.
     pub hint: Option<String>,
 }
@@ -131,6 +156,11 @@ impl Check {
             by_file.entry(it.file.as_str()).or_default().push(i);
         }
         let item_of = |d: &Diagnostic| {
+            // A line of the list is about the item it names.
+            if let (Code::StaleKnownGap, Some(name)) = (d.code, &d.item) {
+                let r = ws.resolve_any(name).ok().filter(ItemRef::is_local);
+                return r.map(|r| r.item);
+            }
             by_file.get(d.file.as_str()).and_then(|is| {
                 is.iter()
                     .copied()
@@ -165,6 +195,13 @@ impl Check {
                 item,
             });
         }
+        check.known = (known_gaps::entries(ws, scope).into_iter())
+            .map(|(e, items)| Accepted {
+                missing: e.missing.words(),
+                reason: e.reason.clone(),
+                items,
+            })
+            .collect();
         if !options.strict {
             let found = shown::only_strict(ws, scope);
             // Each stands on its item's first line, and an old project has thousands.
@@ -201,10 +238,8 @@ impl Check {
             for &i in &c.missing {
                 let known = known.contains(&ItemRef::local(i));
                 check.missing.entry(i).or_default().push(Missing {
-                    what: match known {
-                        true => format!("{what} (known gap)"),
-                        false => what.clone(),
-                    },
+                    what: what.clone(),
+                    known,
                     upstream,
                     required: !known && (options.strict || c.severity == Severity::Error),
                 });
@@ -241,7 +276,18 @@ impl Check {
         check.uncovered = check
             .coverage
             .iter()
-            .map(|r| r.uncovered.iter().filter_map(|s| find(&s.id)).collect())
+            .map(|r| r.unknown().filter_map(|s| find(&s.id)).collect())
+            .collect();
+        check.uncovered_known = (check.coverage.iter())
+            .map(|r| {
+                let of = |g: &known_gaps::RuleKnownGaps| {
+                    let items = g.items.iter().filter_map(|s| find(&s.id)).collect();
+                    // The reason has a row of its own: beside the count it would be cut.
+                    let count = known_gaps::heading(g.count, "").trim_end().to_string();
+                    ([count, format!("  {}", g.reason)], items)
+                };
+                r.known_gaps.iter().map(of).collect()
+            })
             .collect();
         check
     }
@@ -268,11 +314,11 @@ impl Check {
     }
 
     /// Whether row `k` of [`Check::rows`] can be selected: a problem, a finding of the strict
-    /// check or an item without its link (not a heading).
+    /// check, a known gap or an item without its link (not a heading).
     pub fn is_problem(rows: &[Row], k: usize) -> bool {
         matches!(
             rows.get(k),
-            Some(Row::Problem(_) | Row::Strict(_) | Row::Uncovered(_))
+            Some(Row::Problem(_) | Row::Strict(_) | Row::Uncovered(_) | Row::Known(..))
         )
     }
 
@@ -289,12 +335,35 @@ impl Check {
     pub fn row_item(&self, rows: &[Row], k: usize) -> Option<ItemRef> {
         match rows.get(k)? {
             Row::Uncovered(r) => Some(*r),
+            Row::Known(e, n) => self.known.get(*e)?.items.get(*n).copied(),
             row => self.problem(row)?.item.map(ItemRef::local),
         }
     }
 
     pub fn count(&self, kind: Kind) -> usize {
         self.problems.iter().filter(|p| p.kind == kind).count()
+    }
+
+    /// How many known gaps there are, as `tyr check` counts them.
+    pub fn known_gaps(&self) -> usize {
+        self.known.iter().map(|a| a.items.len()).sum()
+    }
+
+    /// What the project has though [`Check::problems`] is empty, in the core's words.
+    pub fn beside_no_problems(&self) -> Option<String> {
+        shown::beside_no_problems(self.known_gaps(), self.only_strict.len())
+    }
+
+    /// The known gaps of an item, what is missing and why.
+    pub fn known_of(&self, r: ItemRef) -> impl Iterator<Item = &Accepted> {
+        self.known.iter().filter(move |a| a.items.contains(&r))
+    }
+
+    /// How many of the known gaps are of this project's items in `file`.
+    pub fn known_in(&self, ws: &Workspace, file: &str) -> usize {
+        (self.known.iter().flat_map(|a| &a.items))
+            .filter(|r| r.is_local() && ws.item_ref(**r).file == file)
+            .count()
     }
 
     /// How many problems it found, by kind.
@@ -322,16 +391,23 @@ impl Check {
     }
 
     /// The rows of the Check pane: errors, then each kind of gap, then warnings by code, then
-    /// what only `--strict` finds, each under a heading with its count. In coverage mode, each rule followed by the
-    /// items it finds without their link.
+    /// the known gaps by entry, then what only `--strict` finds, each under a heading with its
+    /// count. In coverage mode, each rule followed by the items it finds without their link, the
+    /// known gaps last under their reasons.
     pub fn rows(&self) -> Vec<Row> {
         if self.options.coverage {
             let mut out = Vec::new();
             for (k, items) in self.uncovered.iter().enumerate() {
                 out.push(Row::Rule(k));
-                let lines = self.coverage.get(k).map(RuleCoverage::note_lines);
-                out.extend(lines.into_iter().flatten().map(Row::NotNeeded));
+                if let Some(r) = self.coverage.get(k) {
+                    let lines = r.where_lines().into_iter().chain(r.exception_lines());
+                    out.extend(lines.map(Row::Note));
+                }
                 out.extend(items.iter().copied().map(Row::Uncovered));
+                for (reason, items) in self.uncovered_known.get(k).into_iter().flatten() {
+                    out.extend(reason.iter().cloned().map(Row::Note));
+                    out.extend(items.iter().copied().map(Row::Uncovered));
+                }
             }
             return out;
         }
@@ -357,6 +433,13 @@ impl Check {
                 count: ks.len(),
             });
             out.extend(ks.into_iter().map(Row::Problem));
+        }
+        if !self.known.is_empty() {
+            out.push(Row::KnownGaps(self.known_gaps()));
+            for (e, a) in self.known.iter().enumerate() {
+                out.extend([Row::Accepted(e), Row::Why(e)]);
+                out.extend((0..a.items.len()).map(|n| Row::Known(e, n)));
+            }
         }
         if !self.only_strict.is_empty() {
             out.push(Row::OnlyStrict(self.only_strict.len()));

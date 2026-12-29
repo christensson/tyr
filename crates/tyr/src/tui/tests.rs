@@ -6,6 +6,7 @@ mod chapter;
 mod document_fields;
 mod groups;
 mod heading;
+mod known_gaps;
 mod many;
 mod project;
 mod questions;

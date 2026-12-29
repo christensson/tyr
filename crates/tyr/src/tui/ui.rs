@@ -287,11 +287,21 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let errors = app.check.count(check::Kind::Error);
     let gaps = app.check.count(check::Kind::Gap);
     let warnings = app.check.count(check::Kind::Warning);
+    let known = app.check.known_gaps();
+    // Neither problems nor done, and counted all the same.
+    let known_gaps = (known > 0).then(|| {
+        let said = tyr_core::api::known_gaps::counted(known);
+        Span::styled(format!("{said}  "), faint)
+    });
     if errors + gaps + warnings == 0 {
-        state.push(Span::styled(
-            "✓ no problems  ",
-            Style::new().fg(Color::Green),
-        ));
+        // The number first: "no problems" never stands where it was cut off.
+        match known_gaps {
+            Some(k) => state.extend([k, Span::raw("no problems  ")]),
+            None => state.push(Span::styled(
+                "✓ no problems  ",
+                Style::new().fg(Color::Green),
+            )),
+        }
     } else {
         let mut add = |n: usize, one: &str, many: &str, color: Color| {
             if n > 0 {
@@ -304,6 +314,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         add(errors, "error", "errors", Color::Red);
         add(gaps, "gap", "gaps", Color::Yellow);
         add(warnings, "warning", "warnings", Color::Yellow);
+        state.extend(known_gaps);
     }
     // No problems, so not among the counts: a gate with `--strict` fails on them.
     let only_strict = app.check.only_strict.len();
@@ -317,9 +328,10 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
         + 3
         + name.chars().count()
-        // The words on the strict check too, with the counts before them.
-        + match only_strict {
-            0 => 0,
+        // The words on the known gaps and the strict check too, with the counts before them.
+        + match (known, only_strict) {
+            (0, 0) => 0,
+            (_, 0) => state.iter().map(Span::width).sum::<usize>(),
             _ => 2 + state.iter().map(Span::width).sum::<usize>() + strict.len(),
         };
     if wide > area.width as usize {
@@ -700,6 +712,13 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
             app.check
                 .missing(r.item, side == Side::Up)
                 .map(|m| {
+                    if m.known {
+                        // Its reason stands in the item pane.
+                        return Line::styled(
+                            format!("  · missing: {} (known gap)", m.what),
+                            Style::new().fg(Color::DarkGray),
+                        );
+                    }
                     let (mark, color) = problem_mark(m.required);
                     Line::styled(
                         format!("  {mark} missing: {}", m.what),
@@ -1461,7 +1480,14 @@ fn item_lines_for(
                 Style::new().fg(color),
             ));
         }
-        // Last and dim, without a mark: no problem of it.
+    }
+    // Dim and without a mark: no problem of it.
+    for a in app.check.known_of(i) {
+        let said = tyr_core::api::known_gaps::without(&a.missing, &a.reason);
+        lines.push(Line::styled(format!("· known gap: {said}"), faint));
+    }
+    if i.is_local() {
+        // Last, dim too.
         for (n, p) in app.check.only_strict_of(i.item).enumerate() {
             if n == 0 {
                 let heading = tyr_core::api::check::shown::HEADING;

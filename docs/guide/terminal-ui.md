@@ -64,7 +64,7 @@ it has one; else the row selected there last stays, and its item is focused.
 
 ### Rows and marks
 
-The header counts errors, gaps and warnings (a gap is a [missing link](model.md#coverage)).
+The header counts errors, gaps and warnings (a gap is a [missing link](model.md#coverage)), and apart from them [known gaps](#check).
 Wherever items are listed, a mark says what an item has:
 
 - `✗`: an error, or no link where the model requires one;
@@ -222,6 +222,14 @@ What `tyr check` finds, grouped: errors, gaps (a link a rule requires or wants a
 lacks, see [Coverage](model.md#coverage)), warnings. `↑` `↓` go from problem to problem with
 the item beside it, and `Enter` goes on to its links to fix it.
 
+**Known gaps**, dim, are the links and required fields that are missing and that the project
+[accepts for now](model.md#a-rule-that-starts-softly), by what is missing and why. `tyr check` does
+not fail on them, so they mark no item and are not in the counts, but they are still gaps: the
+header says how many there are, without the ✓ it has otherwise, and so does Check when there is no
+problem. An item's pane names its own, with the reason. Here they are only read: `tyr known-gaps
+--add` accepts one, `tyr check --fix` takes out those that are closed. Without the list there is no
+such group.
+
 **Only with --strict**, the last group, dim, is what the gate `tyr check --strict` reports beyond
 that: items without a title, and texts that break their type's [wording
 rules](commands.md#tyr-check). They are no problems: they mark no item and are not in the counts
@@ -244,7 +252,8 @@ In place of a count it can say:
 Below the rule stand the [projects that use this
 one](several-projects.md#coverage-in-the-project-that-others-use) and cover its items, those
 not available in which a missing link may be, what the rule's exceptions excuse, with the
-reasons, and the items without the link.
+reasons, and the items without the link, the known gaps last under their reason and counted beside
+the rule (`38/41, 2 known gaps`).
 
 `z e` shows Results, what the files of a test run leave open and why, when tyr was started with
 them (`tyr events PATH… --tui`, `tyr tui --events PATH`) or they were named with `z f`: `↑` `↓` go from row to row, `e` opens
@@ -395,7 +404,7 @@ The model, read-only, in the words of `tyr model` and `tyr coverage`: the trace 
 types, the most upstream first, each with the links into it (required or wanted, reviewed)
 and the types no rule traces; each coverage rule as its sentence with how many items have
 the link, a gauge, `none written yet` or `not checked`, and how many are not linked, with
-what its exceptions excuse and why; each item type with its number of items, where it is
+the [known gaps](#check) among them and what its exceptions excuse, and why; each item type with its number of items, where it is
 written, its links and its fields in columns (marks such as `several` after the values,
 under them when the row does not fit); then the link types, [event types and
 sources](events.md), external projects, documents, layouts and autolinks.

@@ -32,16 +32,31 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
         return;
     }
-    let only_strict = app.check.only_strict.len();
-    if !coverage && app.check.problems.is_empty() {
-        area = above_rows(f, " ✓ No problems.", Color::Green, area);
-        let more = match only_strict {
-            0 => " Every item is valid and every required link is there.".to_string(),
-            n => format!(" {}:", shown::no_problems_but(n)),
-        };
-        area = above_rows(f, &more, Color::DarkGray, area);
-    } else if !coverage && only_strict > 0 {
-        area = below_rows(f, vec![shown::ABOUT.to_string()], rows.len(), area);
+    if !coverage {
+        // What the groups after the problems are.
+        let mut about = Vec::new();
+        if !app.check.known.is_empty() {
+            about.push(format!("{}: {}", shown::KNOWN_HEADING, shown::KNOWN_ABOUT));
+        }
+        if app.check.problems.is_empty() {
+            // A known gap is still a gap: nothing reads as done.
+            let (said, color) = match app.check.known.is_empty() {
+                true => (" ✓ No problems.", Color::Green),
+                false => (" No problems.", Color::Reset),
+            };
+            area = above_rows(f, said, color, area);
+            let more = match app.check.beside_no_problems() {
+                None => " Every item is valid and every required link is there.".to_string(),
+                Some(but) => format!(" {but}:"),
+            };
+            area = above_rows(f, &more, Color::DarkGray, area);
+        } else if !app.check.only_strict.is_empty() {
+            about.push(match about.is_empty() {
+                true => shown::ABOUT.to_string(),
+                false => format!("{}: {}", shown::HEADING, shown::ABOUT),
+            });
+        }
+        area = below_rows(f, about, rows.len(), area);
     }
     if rows.is_empty() {
         return;
@@ -93,11 +108,16 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     }
                     .to_string()
                 } else {
+                    let linked = format!("{}/{}", r.covered, r.total);
                     let known = match r.known() {
                         0 => String::new(),
                         n => format!(", {}", tyr_core::api::known_gaps::counted(n)),
                     };
-                    format!("{}/{}{known}", r.covered, r.total)
+                    // Too narrow for both: the known ones are counted under the rule too.
+                    match linked.len() + known.len() + 16 > width {
+                        true => linked,
+                        false => linked + &known,
+                    }
                 };
                 let mut right = vec![Span::styled(count, style)];
                 if !r.unavailable.is_empty() && !r.not_checked() {
@@ -116,8 +136,8 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     width,
                 ))
             }
-            // What its exceptions excuse, dim under the rule.
-            check::Row::NotNeeded(line) => ListItem::new(row(
+            // What its exceptions excuse, and why gaps are accepted, dim under the rule.
+            check::Row::Note(line) => ListItem::new(row(
                 vec![Span::styled(format!("  {line}"), faint)],
                 Vec::new(),
                 width,
@@ -136,14 +156,44 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 ListItem::new(row(left, Vec::new(), width))
             }
             // Dim, without a colour that says wrong: `tyr check` passes with them.
-            check::Row::OnlyStrict(n) => ListItem::new(row(
+            check::Row::OnlyStrict(count) | check::Row::KnownGaps(count) => {
+                let heading = match r {
+                    check::Row::OnlyStrict(_) => shown::HEADING,
+                    _ => shown::KNOWN_HEADING,
+                };
+                ListItem::new(row(
+                    vec![Span::styled(heading, faint.add_modifier(Modifier::BOLD))],
+                    vec![Span::styled(count.to_string(), faint)],
+                    width,
+                ))
+            }
+            check::Row::Accepted(e) => {
+                let a = &app.check.known[*e];
+                ListItem::new(row(
+                    vec![Span::styled(format!("  without '{}':", a.missing), faint)],
+                    vec![Span::styled(a.items.len().to_string(), faint)],
+                    width,
+                ))
+            }
+            check::Row::Why(e) => ListItem::new(row(
                 vec![Span::styled(
-                    shown::HEADING,
-                    faint.add_modifier(Modifier::BOLD),
+                    format!("  {}", app.check.known[*e].reason),
+                    faint,
                 )],
-                vec![Span::styled(n.to_string(), faint)],
+                Vec::new(),
                 width,
             )),
+            check::Row::Known(e, k) => {
+                let of = app.check.known[*e].items[*k];
+                let sum = app.ws.summary_ref(of);
+                let dim = !on_selected(n);
+                let mut left = vec![Span::raw("    ")];
+                left.extend(name_spans(sum.key, app.ws.item_ref(of), dim, false));
+                if let Some(p) = &sum.project {
+                    left.push(Span::raw(format!("  [{p}]")));
+                }
+                ListItem::new(row(left, Vec::new(), width))
+            }
             check::Row::Problem(_) | check::Row::Strict(_) => {
                 let Some(pr) = app.check.problem(r) else {
                     return ListItem::new("");

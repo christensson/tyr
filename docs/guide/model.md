@@ -479,7 +479,8 @@ gaps:
   out of the total. A known gap says that it *has none yet*.
 - **People accept a gap**, never an assistant: no MCP tool writes the file. Review its changes
   as you review the model's, and give it an owner on your code host. `tyr report --base` names
-  every gap a change accepts. A release that may have none asks `tyr known-gaps --strict`.
+  every gap a change accepts. The UIs show the list, in [Check](terminal-ui.md#check), the Model
+  perspective and at the item, and change nothing in it. A release that may have none asks `tyr known-gaps --strict`.
 
 ## Which values mean done
 

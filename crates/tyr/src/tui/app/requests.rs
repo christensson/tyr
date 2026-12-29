@@ -1,4 +1,5 @@
 use super::*;
+use tyr_core::api::known_gaps;
 
 impl App {
     /// A message from the MCP server this UI runs (`tyr tui --mcp`).
@@ -326,7 +327,10 @@ impl App {
                     });
                     match at {
                         Some(k) => self.check_sel = k,
-                        None => notes.push(format!("no problems in {f} now")),
+                        None => notes.push(match self.check.known_in(&self.ws, f) {
+                            0 => format!("no problems in {f} now"),
+                            n => format!("no problems in {f} now; {}", known_gaps::counted(n)),
+                        }),
                     }
                 }
             }

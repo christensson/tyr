@@ -2836,12 +2836,9 @@ impl App {
                 if self.check.options.coverage {
                     self.status = self.check.coverage_summary();
                 } else if self.check.problems.is_empty() {
-                    self.status = match self.check.only_strict.len() {
-                        0 => "no problems: check finds nothing".into(),
-                        n => format!(
-                            "no problems; {}",
-                            tyr_core::api::check::shown::no_problems_but(n)
-                        ),
+                    self.status = match self.check.beside_no_problems() {
+                        None => "no problems: check finds nothing".into(),
+                        Some(but) => format!("no problems; {but}"),
                     };
                 } else if let Some(h) = &self.check.hint {
                     // Where to look further down, as `tyr check` ends with it.
