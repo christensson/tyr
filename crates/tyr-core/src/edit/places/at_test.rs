@@ -72,10 +72,9 @@ pub(crate) fn no_test(
                 None => (read.get_or_insert_with(|| Tests::of(doc))).below(close, &off),
             },
         };
-        let why = below.1.clone().filter(|why| {
+        let why = below.1.clone().filter(|_| {
             let file = read.get_or_insert_with(|| Tests::of(doc));
-            matches!(why, NoTest::Off(..))
-                || !file.on_its_line(it.open.start) && !file.first_in_a_test(it.open.start)
+            !file.on_its_line(it.open.start) && !file.first_in_a_test(it.open.start)
         });
         // One at a test is off with it.
         let here = || off::at(&off, it.open.start).map(off::Region::said);

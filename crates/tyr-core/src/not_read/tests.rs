@@ -116,7 +116,8 @@ fn what_hides_an_item_is_a_place() {
 /// A product that lists 20 projects using it hears nothing of their broken files and looks at
 /// none of their items, also when their links cover its needs; each of them, whose link leads
 /// into the product, is told once of the product's broken files, whatever their number, and so is
-/// one whose rule alone names the product; one that only lists it is not, nor one whose only
+/// one whose rule alone names the product; a product is told of them where an exception of its rules
+/// follows links into them. One that only lists it is not, nor one whose only
 /// link stands in an obsolete item.
 /// <tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"></tyr-link>
 /// </tyr-item>
@@ -189,4 +190,18 @@ fn only_what_a_project_rests_on_is_told() {
         old.replace("type=\"req\"", "type=\"req\" obsolete=\"true\""),
     );
     assert!(told(&open(&top.join("l"))).is_empty(), "an obsolete link");
+
+    // An exception that follows links: one not read there may be what excuses or needs an item.
+    let model = |rule: &str| {
+        format!(
+            "id: q\nexternals:\n  - {{id: u0, path: ../u0}}\n{FILES}items:\n  - name: need\n  - name: req\nlinks:\n  - name: meets\n    from: req\n    to: need\n    require_incoming:\n      except: [{{items: '{rule}', reason: None asks for it.}}]\n"
+        )
+    };
+    write(top, "q/n.md", need("aaaaaaaa"));
+    for (rule, rows) in [("!linked_from(\"meets\")", 1), ("id == \"x\"", 0)] {
+        write(top, "q/tyr-model.yaml", model(rule));
+        let q = open(&top.join("q"));
+        assert_eq!(places_of(&q).len(), rows, "{rule}");
+        assert_eq!(told(&q).len(), rows, "{rule}");
+    }
 }

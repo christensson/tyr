@@ -105,7 +105,8 @@ fn directives(text: &str) -> impl Iterator<Item = Directive<'_>> {
         crate::growth::step();
         let at = start;
         start += whole.len();
-        let t = whole.trim().strip_prefix('#')?.trim_start();
+        let t = whole.trim_start_matches('\u{feff}').trim();
+        let t = t.strip_prefix('#')?.trim_start();
         let end = t.find(|c: char| !c.is_ascii_alphabetic());
         let (word, rest) = t.split_at(end.unwrap_or(t.len()));
         let cut = ["//", "/*"].iter().filter_map(|c| rest.find(c)).min();
@@ -160,6 +161,23 @@ mod tests {
                 "a.swift",
                 format!("#if false\n{I}func testA() {{}}\n#endif\n"),
                 off("#if false", 1),
+            ),
+            // Behind a byte order mark.
+            (
+                "a.c",
+                format!("\u{feff}#if 0\n{I}{T}#endif\n"),
+                off("#if 0", 1),
+            ),
+            // At a test that is there, above one that is not.
+            (
+                "a.c",
+                format!("void test_b(void)\n{{\n    {I}#if 0\n{T}#endif\n}}\n"),
+                "-".into(),
+            ),
+            (
+                "a.cpp",
+                "TEST(A, B) { run(); } // @test\n#if 0\nTEST(A, C) {}\n#endif\n".into(),
+                "-".into(),
             ),
             // `false` is a name of the program's in C, and `0` nothing in Swift.
             ("a.c", format!("#if false\n{I}{T}#endif\n"), "-".into()),

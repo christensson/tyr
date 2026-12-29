@@ -90,7 +90,8 @@ fn counted(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
         ),
     };
     let missing: usize = checked.iter().map(|r| r.total - r.covered).sum();
-    let met = checked.iter().filter(|r| r.covered == r.total).count();
+    let is_met = |r: &&&RuleCoverage| r.covered == r.total && r.doubt_lines().is_empty();
+    let met = checked.iter().filter(is_met).count();
     let n = count_of(checked.len(), "rule");
     let error = checked
         .iter()

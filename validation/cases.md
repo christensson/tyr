@@ -3693,6 +3693,28 @@ Malfunction it reveals: a coverage of 100 % that is green over a requirement not
 ```
 
 ```xml tyr
+<tyr-item id="bb009adb-9b1e-4ec0-b76e-52125e20a8a2" type="case">
+```
+
+### A test that is gone beside a copy that is another version
+
+Fault: `R-1`, a known gap, is linked by an item whose test is gone and by a test of `part`, whose copy is not known to be the version `v2.0` that the model names.
+
+Near miss: `R-2` has the same two links and one from a test that is there.
+
+Expected: `coverage` counts 2 of 2 and names `part` in `other_version`, and `--strict` exits 1; no `stale-known-gap` for `R-1`.
+
+Malfunction it reveals: two links, neither of which proves anything, that hide each other and leave the coverage green.
+
+```xml tyr
+<tyr-field name="case">coverage-gone-beside-other-version</tyr-field>
+<tyr-link type="verifies" target="6daf98e6-6fc1-4a74-97ca-8ddec7603ccf"/>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="eabd8fb2-7cf3-40b0-baf1-1e01a5c78e0c" type="case">
 ```
 

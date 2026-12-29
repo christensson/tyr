@@ -657,7 +657,7 @@ A place where an item may stand that is in no count shall be told by whatever co
 
 With at least one in the project, `tyr coverage` shall say in its last line how many there are, and with `--strict` exit 1; `tyr events` shall give one `items-not-read` warning, so that `--strict` fails, at the first of them; `tyr report` shall say it beside the coverage in its verdict, and `tyr info` and the first pages of both UIs in a line before every number. In JSON it shall be `doubts.not_read`, with `places`. Where the check finds no such place, nothing shall be said and no exit status differ.
 
-Of another project, one line, whatever the number of places, and by their number alone: a warning (`items-not-read`) in `tyr check` at the model, with the command that names them there, and with `project` in each result above. It shall be said only of a project that the model lists and that this one rests on: a link of an item here that is not obsolete leads into it, or a link rule or event type of the model names its types; and in `tyr events` only of those of them that the run's judgement rests on. A product that lists the projects using it shall not be told of their mistakes. Finding it shall read no file again, and look at no item of a project it says nothing of.
+Of another project, one line, whatever the number of places, and by their number alone: a warning (`items-not-read`) in `tyr check` at the model, with the command that names them there, and with `project` in each result above. It shall be said only of a project that the model lists and that this one rests on: a link of an item here that is not obsolete leads into it, a link rule or event type of the model names its types, or an exception of a rule follows links and so may be decided by its items; and in `tyr events` only of those of them that the run's judgement rests on. A product that lists the projects using it shall not be told of their mistakes. Finding it shall read no file again, and look at no item of a project it says nothing of.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-44</tyr-field>
@@ -673,7 +673,7 @@ Of another project, one line, whatever the number of places, and by their number
 
 An item that a coverage rule counts as covered only through items at which `tyr check` finds no test function (`no-test-function`, SW-CHECK-38) shall stay counted as covered, since its link is there, and be told apart: `tyr coverage` shall name it below the rule, say in its last line how many there are, and with `--strict` exit 1; `info`, `report` and the first pages of both UIs shall say it with the rule, never counting the rule among those that every item meets. In JSON it shall be `test_gone` and `test_gone_items` of the rule, and `doubts.test_gone`.
 
-An item that one other item covers whose test is there, or an item of another project, whose own check judges its tests, shall not be named. Without such an item nothing shall be said and no exit status differ.
+An item that one other item covers whose test is there, or an item of another project, whose own check judges its tests, shall not be named. Beside a link from a copy that is not the version named, a test that is gone shall count for nothing, so that the version is told. Without such an item nothing shall be said and no exit status differ.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-45</tyr-field>

@@ -58,7 +58,8 @@ pub fn places(p: &Project) -> BTreeSet<(&str, usize)> {
 }
 
 /// The projects that the opened one lists and rests on, by their place in the world: a link
-/// written here leads into it, or a link rule or event type of the model names its types. What is
+/// written here leads into it, a link rule or event type of the model names its types, or an
+/// exception of a rule follows links into it: one not read may excuse an item. What is
 /// wrong in any other, such as a customer of this product, is no business of this one.
 fn asked(w: &World) -> BTreeSet<usize> {
     let own = w.own().project;
@@ -70,7 +71,12 @@ fn asked(w: &World) -> BTreeSet<usize> {
     let events = (own.model.events.iter())
         .flat_map(|e| (e.targets.iter()).chain(e.outcome.iter().flat_map(|o| &o.through)))
         .filter_map(|n| Some(split_qualified(n)?.0));
-    let named: BTreeSet<&str> = links.chain(rules).chain(events).collect();
+    let excepted = (own.model.links.iter())
+        .flat_map(|r| [true, false].map(|incoming| r.exceptions(incoming)))
+        .flatten()
+        .map(|x| x.items.as_str());
+    let excepted = crate::users::asked_by(w, excepted);
+    let named: BTreeSet<&str> = links.chain(rules).chain(events).chain(excepted).collect();
     let listed = Listed::new(w);
     (named.into_iter())
         .filter_map(|id| w.index_of(id))

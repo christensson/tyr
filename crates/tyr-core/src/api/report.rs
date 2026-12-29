@@ -291,7 +291,7 @@ pub struct CoverageVerdict {
     /// No item misses a link that an error-level rule requires, known gaps apart.
     pub ok: bool,
     pub rules: usize,
-    /// Rules every item meets.
+    /// Rules every item meets, those apart with a reason to doubt it.
     pub met: usize,
     /// Items missing a required link, over all rules.
     pub gaps: usize,
@@ -1132,7 +1132,7 @@ fn coverage_verdict(rules: &[RuleCoverage], doubts: &Doubts) -> CoverageVerdict 
         rules: rules.len(),
         met: rules
             .iter()
-            .filter(|r| r.total > 0 && r.covered == r.total)
+            .filter(|r| r.total > 0 && r.covered == r.total && r.doubt_lines().is_empty())
             .count(),
         gaps: rules.iter().map(|r| r.total - r.covered).sum(),
         known_gaps: rules.iter().map(RuleCoverage::known).sum(),

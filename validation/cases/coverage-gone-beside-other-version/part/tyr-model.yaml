@@ -1,0 +1,7 @@
+id: part
+externals:
+  - id: product
+    path: ..
+    uses: {items: [test], links: [verifies]}
+files:
+  - {name: markdown, tags: hidden}

@@ -277,7 +277,7 @@
           "test_gone": 1
         },
         "gaps": 0,
-        "met": 1,
+        "met": 0,
         "ok": true,
         "rules": 1
       }

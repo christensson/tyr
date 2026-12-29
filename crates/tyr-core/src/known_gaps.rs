@@ -544,7 +544,7 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
             let gone: HashSet<&ItemRef> = c.test_gone.iter().collect();
             let mut by: HashMap<ItemRef, &str> = HashMap::new();
             for (r, _) in &c.covering {
-                if !(r.is_local() && unsure.contains(&r.item)) && !gone.contains(r) {
+                if !(gone.contains(r) || r.is_local() && unsure.contains(&r.item)) {
                     by.insert(*r, "it has the link now");
                 }
             }

@@ -89,7 +89,10 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             check::Row::Rule(k) => {
                 let r = &app.check.coverage[*k];
                 // Met, and all of it checked: nothing stands out, since it is no approval.
-                let full = r.covered == r.total && r.unavailable.is_empty() && !r.none_needed();
+                let full = r.covered == r.total
+                    && r.unavailable.is_empty()
+                    && !r.none_needed()
+                    && r.doubt_lines().is_empty();
                 let style = if full {
                     Style::new()
                 } else if r.covered == r.total

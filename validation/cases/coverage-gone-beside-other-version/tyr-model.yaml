@@ -1,0 +1,13 @@
+id: product
+externals:
+  - {id: part, path: part, version: v2.0}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    test_function: true
+links:
+  - {name: verifies, from: test, to: req, require_incoming: true}

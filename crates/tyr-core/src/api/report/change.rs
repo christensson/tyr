@@ -638,12 +638,15 @@ fn gap_changes(
                 .collect(),
             _ => BTreeMap::new(),
         };
+        // A link from a test that isn't there closes none.
+        let key = |s: &ItemSummary| format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id);
+        let gone: BTreeSet<String> = h.test_gone_items.iter().map(key).collect();
+        let still = |k: &String| hi.contains_key(k) || gone.contains(k);
         let closed: Vec<Named> = (bi.iter())
-            .filter(|(k, _)| !hi.contains_key(*k) && !now_excepted.contains_key(*k))
+            .filter(|(k, _)| !still(k) && !now_excepted.contains_key(*k))
             .map(|(_, n)| n.clone())
             .collect();
         // Accepted since: still without the link.
-        let key = |s: &ItemSummary| format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id);
         let known_then: BTreeSet<String> = (b.into_iter().flat_map(|b| &b.known_gaps))
             .flat_map(|g| g.items.iter().map(key))
             .collect();

@@ -2202,9 +2202,8 @@ pub fn coverage_with(
         .collect();
     // Whether every one of `by`, which cover an item, stands at no test.
     let without_test = items.iter().any(|it| it.no_test.is_some());
-    let all_gone = |by: &[ItemRef]| {
-        (by.iter()).all(|r| r.is_local() && items[r.item].no_test.is_some()) && !by.is_empty()
-    };
+    let is_gone = |r: &ItemRef| r.is_local() && items[r.item].no_test.is_some();
+    let all_gone = |by: &[ItemRef]| by.iter().all(is_gone) && !by.is_empty();
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
@@ -2321,16 +2320,24 @@ pub fn coverage_with(
                 } else {
                     &graph.outgoing[i]
                 };
-                let mut ok = edges.iter().any(|e| {
+                // Whether a link here covers it for sure: from no test that is gone.
+                let mut here = false;
+                let mut ok = false;
+                for e in edges {
                     let other = &items[e.other];
                     let (from, to) = if incoming {
                         (&other.item_type, &it.item_type)
                     } else {
                         (&it.item_type, &other.item_type)
                     };
-                    !other.obsolete && counts(graph.link_type(items, i, e), from, to)
-                });
-                let here = ok;
+                    if !other.obsolete && counts(graph.link_type(items, i, e), from, to) {
+                        ok = true;
+                        here = other.no_test.is_none();
+                        if here {
+                            break;
+                        }
+                    }
+                }
                 if !ok && !incoming {
                     // A link into another project.
                     let r = ItemRef::local(i);
@@ -2381,17 +2388,26 @@ pub fn coverage_with(
                         *from.entry(k).or_default() += 1;
                     }
                 }
-                if ok && !here && !doubted.is_empty() {
+                let gone = ok
+                    && !here
+                    && without_test
+                    && all_gone(&covering_of(w, &users, incoming, i, &counts));
+                if gone {
+                    test_gone.push(ItemRef::local(i));
+                }
+                if ok && !here && !gone && !doubted.is_empty() {
                     // By one that is the version named the item is covered in that version too.
+                    // A test that is gone beside it covers nothing.
                     let by: BTreeSet<usize> = covering_of(w, &users, incoming, i, &counts)
                         .iter()
+                        .filter(|r| !is_gone(r))
                         .map(|r| r.project)
                         .collect();
                     if by.is_subset(&doubted) {
                         other_version.extend(by);
                     }
                 }
-                if ok && !here && !accepted.is_empty() {
+                if ok && !here && !gone && !accepted.is_empty() {
                     let sure = |&&(li, t): &&(usize, ItemRef)| {
                         !w.other_version(t.project)
                             && !w.item(t).obsolete
@@ -2401,9 +2417,6 @@ pub fn coverage_with(
                     if incoming || !into.into_iter().flatten().any(|x| sure(&x)) {
                         unsure.push(i);
                     }
-                }
-                if ok && without_test && all_gone(&covering_of(w, &users, incoming, i, &counts)) {
-                    test_gone.push(ItemRef::local(i));
                 }
                 if !ok {
                     missing.push(i);

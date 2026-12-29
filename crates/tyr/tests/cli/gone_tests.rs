@@ -93,6 +93,10 @@ fn coverage_by_a_test_that_is_gone() {
     let check = tyr(p, &["check"]);
     assert!(check.stdout.contains(off), "{}", check.stdout);
 
+    // Not a rule met, in the report either.
+    let v = tyr(p, &["report", "--format", "json"]).json();
+    assert_eq!(v["verdict"]["coverage"]["met"], 0);
+
     // Three reasons at once: a missing link, a place not read, and the test.
     let gone = test(12, 2) + "int lamps;\n";
     write_file(p, "t.c", &gone);
@@ -162,7 +166,14 @@ fn a_test_that_is_gone_closes_no_known_gap() {
         assert!(!r.stdout.contains("off the list"), "{}", r.stdout);
         assert_eq!(read(), list);
     }
+    // Nor does the report of a change call it closed.
+    let closed = || {
+        let v = tyr(p, &["report", "--base", "HEAD", "--format", "json"]).json();
+        v["verdict"]["change"]["gaps_closed"].as_u64()
+    };
+    assert_eq!(closed(), Some(0));
     with("void test_1(void) {}\n");
+    assert_eq!(closed(), Some(1));
     let r = tyr(p, &["check"]);
     assert!(r.stdout.contains("[stale-known-gap]"), "{}", r.stdout);
     let r = tyr(p, &["check", "--fix"]);
@@ -171,7 +182,7 @@ fn a_test_that_is_gone_closes_no_known_gap() {
     let shorter = read();
     assert_ne!(shorter, list);
 
-    let again = "R-1: 'incoming verifies from test' was accepted as missing until this change: The bench comes in May. A person can accept it again: `tyr known-gaps --add R-1 --rule verifies --reason \"The bench comes in May.\"`";
+    let again = "R-1: 'incoming verifies from test' was accepted as missing until this change: The bench comes in May. A person can accept it again: `tyr known-gaps --add R-1 --rule verifies --reason=\"The bench comes in May.\"`";
     for args in [
         &["unlink", &id(11), "verifies", "R-1"][..],
         &["delete", &id(11)],

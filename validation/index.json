@@ -260,6 +260,17 @@
       ]
     },
     {
+      "case": "coverage-gone-beside-other-version",
+      "hash": "7e7efe3d3173eb85",
+      "id": "bb009adb-9b1e-4ec0-b76e-52125e20a8a2",
+      "title": "A test that is gone beside a copy that is another version",
+      "verifies": [
+        "SW-CHECK-45",
+        "SW-PROJ-14",
+        "SW-CHECK-40"
+      ]
+    },
+    {
       "case": "coverage-incoming",
       "hash": "5f6089cec245fb56",
       "id": "77b4dd04-c460-47a7-bfb4-774170e4254a",
@@ -3251,6 +3262,7 @@
     },
     {
       "cases": [
+        "coverage-gone-beside-other-version",
         "known-gaps-from-users",
         "known-gaps-stale",
         "known-gaps-test-gone",
@@ -3303,7 +3315,7 @@
         "events-unread",
         "external-unread"
       ],
-      "hash": "f2f38dc78236a81f",
+      "hash": "99f892d0d9ca2340",
       "id": "689d930b-f8b9-447d-a8f9-222d4b887329",
       "key": "SW-CHECK-44",
       "title": "Items that could not be read",
@@ -3315,11 +3327,12 @@
     },
     {
       "cases": [
+        "coverage-gone-beside-other-version",
         "coverage-test-gone",
         "known-gaps-test-gone",
         "no-test-function-off"
       ],
-      "hash": "77a17e06e6a6e317",
+      "hash": "22c8b0a25ed3f63b",
       "id": "6daf98e6-6fc1-4a74-97ca-8ddec7603ccf",
       "key": "SW-CHECK-45",
       "title": "Coverage by a test that is gone",
@@ -4347,6 +4360,7 @@
     },
     {
       "cases": [
+        "coverage-gone-beside-other-version",
         "coverage-other-version",
         "events-change-version-code",
         "events-change-version-items",

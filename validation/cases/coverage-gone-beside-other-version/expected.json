@@ -1,0 +1,361 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "external-version-differs",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'part': whether the copy here is version v2.0, which this model names, is not known: neither its model nor this one sets `vcs: git`",
+        "severity": "warning"
+      },
+      {
+        "code": "no-test-function",
+        "col": 4,
+        "file": "valve_test.c",
+        "item": "aaaaaaaa-0000-4000-8000-000000000011",
+        "line": 1,
+        "message": "stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000011 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000011`)",
+        "severity": "warning"
+      },
+      {
+        "code": "no-test-function",
+        "col": 4,
+        "file": "valve_test.c",
+        "item": "aaaaaaaa-0000-4000-8000-000000000012",
+        "line": 7,
+        "message": "stands above no test function, but above int valves: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000012 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000012`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 4,
+    "items": 5,
+    "links": 3,
+    "ok": true,
+    "warnings": 3
+  },
+  "codes": [
+    "external-version-differs",
+    "no-test-function"
+  ],
+  "coverage": {
+    "doubts": {
+      "other_version": [
+        {
+          "copy": "not_compared",
+          "project": "part",
+          "version": "v2.0"
+        }
+      ]
+    },
+    "rules": [
+      {
+        "covered": 2,
+        "covered_from": [
+          {
+            "items": 2,
+            "project": "part"
+          }
+        ],
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "other_version": [
+          {
+            "copy": "not_compared",
+            "project": "part",
+            "version": "v2.0"
+          }
+        ],
+        "percent": 100.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 3
+    },
+    "documents": {
+      "by_file_type": {
+        "c": 1,
+        "markdown": 1
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "doubts": {
+      "other_version": [
+        {
+          "copy": "not_compared",
+          "project": "part",
+          "version": "v2.0"
+        }
+      ]
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "part",
+        "items": 2,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 4,
+    "items": 5,
+    "items_by_type": {
+      "req": 2,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "8c506f0d94aad4b3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 3,
+          "title": "The valve opens.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d0c566e250bd811e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "The valve closes.",
+          "type": "req"
+        },
+        {
+          "file": "valve_test.c",
+          "hash": "ccc83e08a379f671",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "line": 1,
+          "title": "Fault: gone.",
+          "type": "test"
+        },
+        {
+          "file": "valve_test.c",
+          "hash": "0fc7e8a305c139e3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "line": 7,
+          "title": "Gone, but another test is there.",
+          "type": "test"
+        },
+        {
+          "file": "valve_test.c",
+          "hash": "cd08029c423c1b42",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "line": 13,
+          "title": "Its test is there.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1537d9b9586bf82105220675e748f88124d7e965bb1764d9ccaae1171fd23bf7"
+          },
+          "version": {
+            "copy": "not_compared",
+            "name": "v2.0",
+            "problem": "neither its model nor this one sets `vcs: git`"
+          }
+        }
+      ],
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "8f5da271c5f3257b06b3316c945388d556f65d32e519a675d2f3000aadbafb88"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "1a2211e120b6143f725b26be4ac4725ce291d712084e54a5d7efb1080c926cba"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "external-version-differs",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'part': whether the copy here is version v2.0, which this model names, is not known: neither its model nor this one sets `vcs: git`",
+            "severity": "warning"
+          },
+          {
+            "code": "no-test-function",
+            "col": 4,
+            "file": "valve_test.c",
+            "item": "aaaaaaaa-0000-4000-8000-000000000011",
+            "line": 1,
+            "message": "stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000011 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000011`)",
+            "severity": "warning"
+          },
+          {
+            "code": "no-test-function",
+            "col": 4,
+            "file": "valve_test.c",
+            "item": "aaaaaaaa-0000-4000-8000-000000000012",
+            "line": 7,
+            "message": "stands above no test function, but above int valves: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000012 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000012`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 0
+        },
+        "other_version": [
+          {
+            "copy": "not_compared",
+            "project": "part",
+            "version": "v2.0"
+          }
+        ],
+        "others": {
+          "count": 5,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "name": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Fault: gone."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "name": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Gone, but another test is there."
+              },
+              "linked": [
+                "R-2"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "name": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "Its test is there."
+              },
+              "linked": [
+                "R-2"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000021",
+                "name": "part:aaaaaaaa-0000-4000-8000-000000000021",
+                "title": "Opens it."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000022",
+                "name": "part:aaaaaaaa-0000-4000-8000-000000000022",
+                "title": "Closes it."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "The valve opens."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-000000000011",
+                "part:aaaaaaaa-0000-4000-8000-000000000021"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "The valve closes."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-000000000012",
+                "aaaaaaaa-0000-4000-8000-000000000013",
+                "part:aaaaaaaa-0000-4000-8000-000000000022"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 3
+      },
+      "coverage": {
+        "doubts": {
+          "other_version": [
+            {
+              "copy": "not_compared",
+              "project": "part",
+              "version": "v2.0"
+            }
+          ]
+        },
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}
