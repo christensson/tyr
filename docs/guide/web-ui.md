@@ -207,7 +207,8 @@ its `#anchor` names (the browser's Back comes back), and front matter shows as w
 
 An image of the project (`![Block diagram](img/diagram.svg)`: PNG, JPEG, GIF, WebP or SVG, up to
 20 MB, its address relative to the file it is written in) shows where it stands, in Browse,
-Document and the items read in Search. A click opens it in full size in a new tab. One that is
+Document and the items read in Search. A click opens it in full size in a new tab, an SVG with the
+pictures and fonts its file holds: no script in it runs, and nothing else is loaded. One that is
 missing or can't be shown says so in its place, such as `image not found: img/diagram.svg`. In
 headings, tables and lists, in the item pane, in Review, in diffs and in the text editor it is a
 label with its description. An image of another website is always such a label, with a link to it:

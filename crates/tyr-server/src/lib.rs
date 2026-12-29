@@ -919,9 +919,13 @@ async fn images(
     answer(out, revision)
 }
 
-/// What an image may do when it is opened by itself: nothing. An SVG is a document then, whose
+/// What an image may do when it is opened by itself: show what its file holds, pictures and
+/// fonts written into it as `data:` too, and nothing else. An SVG is a document then, whose
 /// scripts would run as the app's; in the page, an `<img>`, no browser runs them.
-const IMAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+const IMAGE_CSP: &str = concat!(
+    "default-src 'none'; img-src data:; font-src data:; ",
+    "style-src 'unsafe-inline'; sandbox",
+);
 
 /// `GET …/images/{file}`: an image of the project, the only files of it that are handed out as
 /// they are ([`tyr_core::api::images`]).

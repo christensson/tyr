@@ -128,7 +128,7 @@ The server shall hand out the project's images, for the web UI (SW-WEB-72), and 
 - Only to a request that is signed in, as every other of the API.
 - Only PNG, JPEG, GIF, WebP and SVG, when the ending of the name and the content say the same one, and up to 20 MB.
 - Only a file whose real path, links followed, lies inside the project that is asked: never by `..`, a path from a root, a drive, a device's name or another stream of a file, however they are written.
-- With its type, not to be guessed otherwise, not for a page of another site, and with a policy under which it runs and loads nothing when it is opened by itself, also an SVG with a script.
+- With its type, not to be guessed otherwise, not for a page of another site, and with a policy under which, opened by itself, also an SVG with a script, it runs nothing and loads nothing but what the file itself holds: the pictures and fonts written into it.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-9</tyr-field>

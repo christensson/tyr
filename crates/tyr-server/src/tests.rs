@@ -2472,8 +2472,8 @@ async fn pages_carry_a_policy() {
 /// <tyr-item id="a20bd142-5bd7-4be4-93e3-83c559b89743" type="unittest">
 /// The images of a project are asked for with their sizes, or why one can't be shown, and
 /// handed out with their type: only to someone signed in, only from the project named, no
-/// other file, however its path is spelled; an SVG opened by itself runs and loads nothing. An
-/// unchanged one is answered 304.
+/// other file, however its path is spelled; an SVG opened by itself runs nothing, and loads
+/// nothing but the pictures and fonts its file holds. An unchanged one is answered 304.
 /// <tyr-link type="verifies" target="76bea085-b95e-479e-9dfc-dd2706620ade"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -2530,7 +2530,11 @@ async fn images_are_handed_out() {
         for line in [
             "content-type: image/svg+xml",
             "x-content-type-options: nosniff",
-            "content-security-policy: default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            // Nothing from an address: only `data:`, which is in the file.
+            concat!(
+                "content-security-policy: default-src 'none'; img-src data:; font-src data:; ",
+                "style-src 'unsafe-inline'; sandbox",
+            ),
             "cross-origin-resource-policy: same-origin",
             "cache-control: private, no-cache",
         ] {

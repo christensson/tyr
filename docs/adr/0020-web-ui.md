@@ -120,8 +120,9 @@ written.
   is SameSite=Strict, and `Cross-Origin-Resource-Policy` says the same to a browser.
 - **An SVG is a program when it is opened.** In an `<img>` no browser runs its scripts or loads
   what it names. By itself it would run as the app, so every image is answered with
-  `default-src 'none'; style-src 'unsafe-inline'; sandbox` and `nosniff`. The page's own policy
-  is as before (`img-src 'self' data:`).
+  `default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox` and
+  `nosniff`: no script runs and nothing is fetched, and the pictures and fonts written into the
+  file show, as they do in the page. The page's own policy is as before (`img-src 'self' data:`).
 - **Sizes first.** The app asks for the sizes of a text's images before it draws the text, and
   each has a box of its proportions from the start; otherwise a heading that was gone to would
   move away while the images above it load. The sizes are read from the files' first bytes by

@@ -1142,6 +1142,8 @@ pre-release and builds from source.
 - The terminal UI's top line never cuts a count: `76 warnings` could read `7`, or be missing without a word.
   The tabs' names and the project's name give way first, then whole counts, the errors last, and `…`
   stands for what is left out.
+- An SVG opened in its own tab shows the pictures and fonts its file holds. As before, no script in it runs
+  and nothing is loaded from elsewhere.
 - A link to an anchor that a document writes itself (`<a id="x"></a>`, `## Title {#x}`), or to a heading in
   HTML, a list or a quote, goes there in both UIs, and a rename or move that takes such an anchor away
   names the links to it.
