@@ -195,6 +195,15 @@ is only `stale-table`), so a gate with
 `--strict` fails until the project has reviewed the change and written the rows again
 (`tyr check --fix`).
 
+A selection that can't be read counts for nothing. When the product renames an option that
+the project's query asks for, or the query has a mistake, `tyr check` reports it
+(`invalid-query`), `check --fix` leaves the rows as they were reviewed, and `tyr events`
+fails and leaves no requirement out of the run until the query is mended:
+
+```text
+scope.md:6:1: error[invalid-query]: SCOPE-1: <tyr-query q='… && "storm" in variants'>: 'storm' is no value of variants (basic, gale); what SCOPE-1 selects of demo/lamp is not known, so the rules that read it leave nothing out of this run
+```
+
 A link from the project into a part of the product it does not select (a need allocated
 to the rain function of a vehicle without a rain sensor) is a `link-outside-selection`
 warning in `tyr check`: the item definition or the selection has a gap. Only links to

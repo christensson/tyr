@@ -37,6 +37,8 @@ items:
     fields: [{name: key, type: string, unique: true}]
   - name: need
     fields: [{name: key, type: string, unique: true}]
+links:
+  - {name: allocates, from: need, to: 'demo/lamp:*'}
 event_sources:
   - {name: rig, default_event: result}
 events:
@@ -255,4 +257,185 @@ fn other_writes_leave_the_rows_too() {
         assert_eq!(rows(&now), before, "{args:?}: {now}");
         assert!(now.contains("- [N-7"), "{args:?}: {now}");
     }
+}
+
+/// The run judged in `dir`, with `more` arguments: its exit status, whether L-3 is `none`
+/// (expected and without a result) rather than out of scope, and what it says.
+fn judged(dir: &Path, more: &[&str]) -> (i32, bool, String) {
+    let r = tyr(dir, &[&["events", "run.log"], more].concat());
+    let l3 = (r.stdout.lines().find(|l| l.contains(" L-3 "))).unwrap_or_default();
+    (r.code, l3.trim_start().starts_with("none"), r.stdout)
+}
+
+/// <tyr-item id="a3f86d27-4c1e-4b95-8e02-d95b7a06c1f4" type="integrationtest">
+/// While a query of a selection cannot be answered, a rule that reads the selection excuses
+/// nothing: `events` fails, also without `--strict`, with the reason at the query, and the
+/// ordered requirement without a result is `none`, after `check --fix` too. It is so for a
+/// value the product renamed and for a mistake in the query, in its attributes or in the name
+/// of its project, which may be left out, and for a reference into a project that is not
+/// listed. `list` refuses a query by that selection, over the product, naming the item;
+/// `check` says it once, at the query, and nothing of the links it can't judge.
+/// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+/// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_unread_selection_excuses_nothing() {
+    let by_ref = format!("<tyr-ref project=\"demo/lamp\" target=\"{}\"/>", id('a', 3));
+    type Way = (&'static str, usize, fn(&Path, &Path));
+    let ways: [Way; 8] = [
+        ("renamed", 1, |lamp, _| rename_option(lamp)),
+        ("no value", 1, |_, boat| {
+            change(boat, "scope.md", "\"storm\" in", "\"strom\" in");
+        }),
+        ("no query", 1, |_, boat| {
+            change(boat, "scope.md", "\"storm\" in", "\"storm\" && in");
+        }),
+        ("selected", 1, |_, boat| {
+            change(
+                boat,
+                "scope.md",
+                "\"storm\" in variants",
+                "selected(\"scope\")",
+            );
+        }),
+        ("no attribute", 2, |_, boat| {
+            change(boat, "scope.md", "<tyr-query project", "<tyr-query projet");
+        }),
+        ("no project", 3, |_, boat| {
+            change(boat, "scope.md", "demo/lamp", "demo/lmap")
+        }),
+        ("project left out", 2, |_, boat| {
+            change(
+                boat,
+                "scope.md",
+                "<tyr-query project=\"demo/lamp\"",
+                "<tyr-query",
+            );
+        }),
+        ("reference", 1, |_, boat| {
+            change(
+                boat,
+                "scope.md",
+                "<tyr-ref project=\"demo/lamp\"",
+                "<tyr-ref project=\"lamp\"",
+            );
+        }),
+    ];
+    for (way, errors, spoil) in ways {
+        let (_d, lamp, boat) = pair(&[LIGHT, STORM, &by_ref]);
+        let link = format!(
+            "<tyr-link type=\"allocates\" project=\"demo/lamp\" target=\"{}\"/>\n</tyr-item>",
+            id('a', 3)
+        );
+        change(&boat, "needs.md", "</tyr-item>", &link);
+        // Only the reference orders it where that is what is spoiled.
+        if way == "reference" {
+            change(&boat, "scope.md", &format!("{STORM}\n"), "");
+        } else {
+            change(&boat, "scope.md", &format!("{by_ref}\n"), "");
+        }
+        tyr(&boat, &["check", "--fix"]);
+        assert_eq!(tyr(&boat, &["check", "--strict"]).code, 0, "{way}");
+        assert_eq!(judged(&boat, &["--strict"]).0, 1, "{way}");
+        assert_eq!(judged(&boat, &[]).0, 0, "{way}");
+        spoil(&lamp, &boat);
+        for fixed in [false, true] {
+            if fixed {
+                tyr(&boat, &["check", "--fix"]);
+            }
+            let (code, none, said) = judged(&boat, &[]);
+            assert!(code == 1 && none, "{way}: {said}");
+            let told: Vec<&str> = (said.lines())
+                .filter(|l| l.contains("error[invalid-query]: SCOPE-1: <tyr-"))
+                .collect();
+            assert_eq!(told.len(), errors.min(2), "{way}: {said}");
+            for l in told {
+                assert!(l.starts_with("scope.md:"), "{way}: {l}");
+                assert!(l.contains("; what SCOPE-1 selects"), "{way}: {l}");
+                let end = "is not known, so the rules that read it leave nothing out of this run";
+                assert!(l.ends_with(end), "{way}: {l}");
+            }
+            assert!(!said.contains("stale-selection"), "{way}: {said}");
+        }
+        let r = tyr(
+            &boat,
+            &[
+                "list",
+                "--project",
+                "demo/lamp",
+                "-q",
+                "!selected(\"scope\")",
+            ],
+        );
+        assert_eq!(r.code, 2, "{way}: {}", r.stdout);
+        let why = "the selection is not known (type 'scope'): SCOPE-1: <tyr-";
+        assert!(r.stderr.contains(why), "{way}: {}", r.stderr);
+        let r = tyr(&boat, &["check"]);
+        assert_eq!(r.code, 1, "{way}: {}", r.stdout);
+        assert!(!r.stdout.contains("out_of_scope"), "{way}: {}", r.stdout);
+        assert!(
+            !r.stdout.contains("link-outside-selection"),
+            "{way}: {}",
+            r.stdout
+        );
+    }
+}
+
+/// <tyr-item id="5e90b3c8-27da-4f16-b1c5-8a4d63f7e209" type="integrationtest">
+/// A gate stays green where a project rightly orders less, or nothing, of a product, its
+/// queries sound: `events --strict` passes and leaves out what is not ordered. So it does
+/// while a second product, which the run is not judged by, is not there, and while a query
+/// over that one has a mistake, which `check` reports.
+/// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_gate_stays_green_where_less_is_ordered() {
+    let horn = "<tyr-query project=\"demo/horn\" q='type == \"req\" && doc.key == \"light.md\"'/>";
+    let green = |boat: &Path, what: &str| {
+        let (code, none, said) = judged(boat, &["--strict"]);
+        assert!(code == 0 && !none, "{what}: {said}");
+        assert!(said.contains("out of scope (a)  L-3 "), "{what}: {said}");
+        assert!(said.contains("0 errors, 0 warnings"), "{what}: {said}");
+    };
+    let (_d, lamp, boat) = pair(&[LIGHT]);
+    green(&boat, "one document");
+    // The option exists, and no requirement needs it now.
+    change(&lamp, "storm.md", " variants=\"storm\"", "");
+    change(&boat, "scope.md", LIGHT, STORM);
+    tyr(&boat, &["check", "--fix"]);
+    assert!(!read(&boat, "scope.md").contains("| [L-"));
+    green(&boat, "nothing");
+
+    let (_d, lamp, boat) = pair(&[LIGHT]);
+    let two = "readonly: true}\n  - {id: demo/horn, path: ../horn, readonly: true}";
+    change(&boat, "tyr-model.yaml", "readonly: true}", two);
+    change(&boat, "scope.md", LIGHT, &format!("{LIGHT}\n{horn}"));
+    let other = lamp.with_file_name("horn");
+    write_file(
+        &other,
+        "tyr-model.yaml",
+        &LAMP.replace("demo/lamp", "demo/horn"),
+    );
+    let text = format!(
+        "<tyr-item id=\"{}\" type=\"req\" key=\"H-1\">\nBlow.\n</tyr-item>\n",
+        id('d', 1)
+    );
+    write_file(&other, "light.md", &text);
+    tyr(&boat, &["check", "--fix"]);
+    assert!(read(&boat, "scope.md").contains("| [H-1]"));
+    green(&boat, "two products");
+    let written = read(&boat, "scope.md");
+    std::fs::rename(&other, other.with_extension("away")).unwrap();
+    green(&boat, "the second not there");
+    tyr(&boat, &["check", "--fix"]);
+    assert_eq!(read(&boat, "scope.md"), written);
+    std::fs::rename(other.with_extension("away"), &other).unwrap();
+    change(
+        &boat,
+        "scope.md",
+        "demo/horn\" q='type == \"req\"",
+        "demo/horn\" q='type == \"rqe\"",
+    );
+    green(&boat, "a mistake about the second");
+    assert_eq!(tyr(&boat, &["check"]).code, 1);
 }

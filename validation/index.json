@@ -1081,12 +1081,42 @@
       ]
     },
     {
+      "case": "events-selection-one-of-two",
+      "hash": "ad07d04ca1d723c2",
+      "id": "96f6f5ad-dd08-46fc-824f-230e00852c5a",
+      "title": "A second product that is missing leaves the first judged",
+      "verifies": [
+        "SW-LIST-19",
+        "SW-TREF-16"
+      ]
+    },
+    {
       "case": "events-selection-stale",
       "hash": "1970a7166f6eb861",
       "id": "89956a5e-3adf-4415-8374-e01dd83839cf",
       "title": "A change of the product that moves the project's scope is not missed",
       "verifies": [
         "SW-EVT-11"
+      ]
+    },
+    {
+      "case": "events-selection-unknown-project",
+      "hash": "37e77d66eaa2cf0a",
+      "id": "4181e9f3-f80d-4bac-89f2-ba115294f2cf",
+      "title": "A selection over a project that is not listed excuses nothing",
+      "verifies": [
+        "SW-LIST-19",
+        "SW-TREF-16"
+      ]
+    },
+    {
+      "case": "events-selection-unknown-value",
+      "hash": "31ed5bc33c50e3f2",
+      "id": "4b63c3a9-9457-4baa-acdc-e4b0f0e9ab06",
+      "title": "A selection with a query that cannot be read excuses nothing",
+      "verifies": [
+        "SW-LIST-19",
+        "SW-TREF-16"
       ]
     },
     {
@@ -4015,10 +4045,24 @@
       "cases": [
         "events-selection"
       ],
-      "hash": "90158e49f9690c6c",
+      "hash": "073c7bb245392ad4",
       "id": "a1b83ea4-db0f-47f9-afb2-e1032b3038c9",
       "key": "SW-LIST-15",
       "title": "Selections",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-selection-one-of-two",
+        "events-selection-unknown-project",
+        "events-selection-unknown-value"
+      ],
+      "hash": "dc84de896abd0c14",
+      "id": "eeff6881-84dc-40f4-99e1-336ee13d4cc5",
+      "key": "SW-LIST-19",
+      "title": "A selection that cannot be read",
       "uses": [
         "U7"
       ]
@@ -4359,6 +4403,7 @@
         "SW-MODEL-29",
         "SW-MODEL-25",
         "SW-LIST-15",
+        "SW-LIST-19",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

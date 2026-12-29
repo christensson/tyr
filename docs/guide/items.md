@@ -690,9 +690,14 @@ the opened project selects, whichever project the query runs over: lists, tables
 The queries run live, never from the rows written; an obsolete selection item selects
 nothing. A type that is no selection type of the opened model is refused, naming the
 selection types, so `!selected("typo")` never matches every item (an `out_of_scope` rule
-must give the type in quotes, so that it is checked when the model is read); a query in a
-selection item may not call `selected` itself (`invalid-query`): it lists nothing,
-`tyr check --fix` leaves the rows of its table or list, and `tyr ref` refuses it.
+must give the type in quotes, so that it is checked when the model is read).
+
+A selection that can't be read is never taken for an empty one. While a query of it can't be
+answered (a mistake in it, a value the product renamed, a `project` that is not listed), what
+the item selects of that project is not known: `selected` is refused there, naming the item
+and the reason, a rule that reads it excuses nothing, and `tyr events` fails. A query in a
+selection item may not call `selected` itself (`invalid-query`), and `tyr ref` refuses to
+write one. A selection whose queries are sound and find nothing is empty, which is an answer.
 
 `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query. [Product
 lines](product-lines.md) tells the whole story with an example pair.

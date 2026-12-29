@@ -17,7 +17,7 @@ use super::{RunRow, ScopeRule, SourceRow};
 use crate::diagnostic::Severity;
 use crate::graph::{ItemRef, World};
 use crate::model::{EventType, ItemType, Model, split_qualified};
-use crate::query::{Query, ValueExpr, refused_for_steps, refused_value};
+use crate::query::{Query, ValueExpr, no_answer, refused_unknown, refused_value};
 
 /// The rules of one event type in one run.
 pub(super) struct Scope {
@@ -104,7 +104,8 @@ impl Scope {
         let mistakes = mistakes(world, def);
         for (r, rule) in def.out_of_scope.iter().enumerate() {
             // A rule with a typo may match the wrong items, and one whose query is refused for
-            // its steps gave no answer: it excuses none, and `problems` says so.
+            // its steps, or asks a selection that is not known, gave no answer: it excuses
+            // none, and `problems` or the selection's own query says so.
             matched.push(match mistakes.contains_key(&r) {
                 true => HashSet::new(),
                 false => matching(world, &members, &rule.items).unwrap_or_default(),
@@ -327,7 +328,8 @@ fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String
 }
 
 /// [`mistakes`] of `defs` in words, and their rules whose query takes too many steps, for
-/// `tyr check` and `tyr events`.
+/// `tyr check` and `tyr events`. A selection that is not known is told where it is written: by
+/// `check` as any query, by `events` in [`super::stale::selections`].
 pub(crate) fn problems<'a>(
     world: &World,
     defs: impl IntoIterator<Item = &'a EventType>,
@@ -342,7 +344,9 @@ pub(crate) fn problems<'a>(
                 continue;
             }
             let (members, _) = judged_projects(world, model, def);
-            if let Err(e) = matching(world, &members, &rule.items) {
+            if let Err(e) = matching(world, &members, &rule.items)
+                && !refused_unknown(&e)
+            {
                 let m = format!("{}; the rule excuses nothing", e.message);
                 wrong.insert(r, (Severity::Error, m));
             }
@@ -359,7 +363,7 @@ pub(crate) fn problems<'a>(
 /// The items of `members` that the query `items` matches, obsolete ones and copies
 /// aside. An item without a value for a field the query reads, also one of several values,
 /// does not match, and a query that fails over a project matches nothing there: the items
-/// stay in scope, the safe side. An error when it takes too many steps in one of them.
+/// stay in scope, the safe side. An error when it has no answer in one of them ([`no_answer`]).
 fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<HashSet<ItemRef>> {
     let Ok(q) = Query::compile(items) else {
         return Ok(HashSet::new());
@@ -374,7 +378,7 @@ fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<Hash
             Ok((found, None)) => {
                 out.extend(found.into_iter().map(|item| ItemRef { project: k, item }));
             }
-            Err(e) if refused_for_steps(&e) => return Err(e),
+            Err(e) if no_answer(&e) => return Err(e),
             Ok((_, Some(_))) | Err(_) => {}
         }
     }

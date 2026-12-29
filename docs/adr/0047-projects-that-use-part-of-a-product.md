@@ -39,6 +39,27 @@ product lines exist to avoid.
   [PROJECT:LINK]`, the items none reaches found by its link rules) and compare a run's
   commit with that project's.
 
+## Not known, or empty (amended 2026-12)
+
+A query that finds nothing and one that can't be answered are not the same, though both give no
+rows. Taken for the same, an option renamed in the product emptied a selection, and the rules
+excused what it had ordered.
+
+- **A query that cannot be answered makes the selection *not known*** for the project it asks,
+  or for every project where that can't be told (its `project` is not listed or left out, its
+  attributes are malformed). `selected` is refused there, a rule that reads it excuses
+  nothing, `events` fails with the reason at the query, and no text is rewritten from it (ADR
+  0015).
+- A project that is listed but not there makes nothing unknown: none of its items is judged,
+  and a second product that is missing must not turn the judgement of the first red.
+- **A selection that finds nothing is an answer.** A project may use nothing of a product. An
+  empty query among several is not told: one query per product document is the pattern of the
+  guide.
+
+Turned down: a warning per empty query (noise in every project without an option); the rows last
+written as the selection while it is not known (a judgement by text that may be old, without
+anybody's decision); a count in the item that it has to meet (one more number to keep).
+
 ## Alternatives turned down
 
 - Links to product documents with a feature field (documents are not linkable, ADR 0024;

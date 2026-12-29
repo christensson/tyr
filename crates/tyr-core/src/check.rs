@@ -36,7 +36,8 @@ fn selections_of(w: &World) -> Option<std::sync::Arc<crate::query::Selections>> 
 }
 
 /// For a link into item `t` of project `k` (`pid`): what is wrong when some selection
-/// item selects from that project and none selects `t` (`link-outside-selection`).
+/// item selects from that project and none selects `t` (`link-outside-selection`); nothing
+/// while what they select of it is not known.
 fn outside_selection(
     w: &World,
     sel: &crate::query::Selections,
@@ -51,7 +52,7 @@ fn outside_selection(
     let from: Vec<&crate::query::Selecting> = (sel.items.iter())
         .filter(|s| s.selected.iter().any(|x| x.project == k))
         .collect();
-    if from.is_empty() || sel.any(r) {
+    if from.is_empty() || sel.any(r) || !sel.known(k) {
         return None;
     }
     // Only an item of a type the selections select from that project: a link to a test

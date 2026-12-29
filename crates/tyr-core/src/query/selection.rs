@@ -5,17 +5,20 @@
 //! their references and the items their queries find, in any loaded project, live (never
 //! the rows written). Only the opened project's selection items count, whichever project
 //! a query runs over, and an obsolete one selects nothing. A query in a selection item
-//! that calls `selected` selects nothing (`tyr check` refuses it), so a selection never
-//! depends on another; computing them meets a guard, never a loop.
+//! may not call `selected` (`tyr check` refuses it), so a selection never depends on
+//! another; computing them meets a guard, never a loop.
+//!
+//! A query that cannot be answered finds nothing, which is not what it asks for: what its item
+//! selects of that project is then not known ([`Unknown`]), and `selected` is refused there.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use cel::common::ast::{Expr, LiteralValue};
 
 use crate::graph::{ItemRef, World};
-use crate::refs::{Child, Target};
+use crate::refs::{Child, QueryError, Target};
 
 /// The selections of the opened project of one state.
 #[derive(Debug, Default)]
@@ -28,9 +31,41 @@ pub struct Selections {
     pub items: Vec<Selecting>,
     /// By selection type: the items its items select.
     sets: HashMap<String, HashSet<ItemRef>>,
-    /// By selection type: why its selection is not known, a query of one of its items being
-    /// refused for its steps.
-    refused: BTreeMap<String, String>,
+    /// What of them is not known, in the order it is written.
+    pub unknown: Vec<Unknown>,
+}
+
+/// A query or reference of a selection item that cannot be answered. One into a project that
+/// is listed but not available is none: no item of that project is loaded, so no answer about
+/// a loaded one depends on it.
+#[derive(Debug)]
+pub struct Unknown {
+    /// The selection item, its index in the opened project.
+    pub item: usize,
+    /// Its type.
+    pub ty: String,
+    /// The project whose items it may select; `None` where that cannot be told: any.
+    pub project: Option<usize>,
+    pub line: usize,
+    pub col: usize,
+    /// Its tag, and why it has no answer.
+    pub why: String,
+}
+
+impl Unknown {
+    /// Whether what is selected of project `k` depends on it.
+    pub fn concerns(&self, k: usize) -> bool {
+        self.project.is_none_or(|p| p == k)
+    }
+}
+
+/// How the refusal of `selected` starts where the selection is not known, by which
+/// [`refused_unknown`] knows it.
+const NOT_KNOWN: &str = "the selection is not known";
+
+/// Whether `e` refuses a query since it asks a selection that is not known.
+pub(crate) fn refused_unknown(e: &crate::Error) -> bool {
+    e.message.starts_with(NOT_KNOWN)
 }
 
 /// A selection item of the opened project and what it selects.
@@ -72,14 +107,18 @@ impl Selections {
         }
     }
 
-    /// Why `selected(ty)` has no answer for any item: a query of the selection takes too many
-    /// steps. `None` as `ty`: a type not named as such, which may be any.
-    pub(super) fn refused(&self, ty: Option<&str>) -> Option<String> {
-        let (ty, why) = match ty {
-            Some(ty) => self.refused.get_key_value(ty)?,
-            None => self.refused.first_key_value()?,
-        };
-        Some(format!("{why} (a query of a selection item, type '{ty}')"))
+    /// Why `selected(ty)` has no answer for any item of project `k`: a query of the selection
+    /// has none. `None` as `ty`: a type not named as such, which may be any.
+    pub(super) fn refused(&self, world: &World, ty: Option<&str>, k: usize) -> Option<String> {
+        let u = (self.unknown.iter()).find(|u| ty.is_none_or(|ty| u.ty == ty) && u.concerns(k))?;
+        let own = world.own().project;
+        let item = crate::graph::key_or_short(own, &own.items[u.item]);
+        Some(format!("{NOT_KNOWN} (type '{}'): {item}: {}", u.ty, u.why))
+    }
+
+    /// Whether all that is selected of project `k` is known.
+    pub fn known(&self, k: usize) -> bool {
+        !self.unknown.iter().any(|u| u.concerns(k))
     }
 
     /// Why `ty` cannot be named in `selected`.
@@ -137,7 +176,7 @@ fn compute(world: &World) -> Selections {
     let mut sets: HashMap<String, HashSet<ItemRef>> =
         types.iter().map(|t| (t.clone(), HashSet::new())).collect();
     let mut items: Vec<Selecting> = Vec::new();
-    let mut refused = BTreeMap::new();
+    let mut unknown = Vec::new();
     if !types.is_empty() {
         for (li, l) in p.lists.iter().enumerate() {
             let Some(i) = l.item else { continue };
@@ -146,28 +185,46 @@ fn compute(world: &World) -> Selections {
                 continue;
             }
             let mut selected = HashSet::new();
+            let mut cannot = |project, line, col, why| {
+                let ty = it.item_type.clone();
+                unknown.push(Unknown {
+                    item: i,
+                    ty,
+                    project,
+                    line,
+                    col,
+                    why,
+                });
+            };
             for c in crate::refs::children(p, li) {
                 match c {
                     Child::Ref(r) => {
                         let x = &p.refs[r];
-                        if let Target::Found { item, .. } =
-                            crate::refs::target_in(world, 0, &x.target, x.project.as_deref())
-                        {
-                            selected.insert(item);
+                        match crate::refs::target_in(world, 0, &x.target, x.project.as_deref()) {
+                            Target::Found { item, .. } => {
+                                selected.insert(item);
+                            }
+                            // Which item was meant cannot be told.
+                            Target::UnknownProject(p) => {
+                                let e = QueryError::UnknownProject(p.to_string());
+                                let why =
+                                    format!("<tyr-ref target=\"{}\">: {}", x.target, e.message());
+                                cannot(None, x.line, x.col, why);
+                            }
+                            // One that names no item selects none, and is reported.
+                            Target::Dangling | Target::Unavailable(_) | Target::Missing => {}
                         }
                     }
                     Child::Query(q) => {
                         let x = &p.queries[q];
-                        // One that calls `selected` is refused (`rows_of`).
-                        if !x.valid {
-                            continue;
-                        }
-                        match crate::refs::rows_of(world, 0, x) {
-                            Ok(found) => selected.extend(found),
-                            Err(e) if super::steps::refusal_in(&e.message()) => {
-                                refused.entry(it.item_type.clone()).or_insert(e.message());
+                        match crate::refs::unanswered(world, x) {
+                            None => selected
+                                .extend(crate::refs::rows_of(world, 0, x).unwrap_or_default()),
+                            Some(QueryError::Unavailable(_)) => {}
+                            Some(e) => {
+                                let why = format!("<tyr-query q='{}'>: {}", x.spec.q, e.message());
+                                cannot(crate::refs::asked(world, x), x.line, x.col, why);
                             }
-                            Err(_) => {}
                         }
                     }
                 }
@@ -188,7 +245,7 @@ fn compute(world: &World) -> Selections {
         types,
         items,
         sets,
-        refused,
+        unknown,
     }
 }
 
@@ -293,11 +350,13 @@ mod tests {
     /// project and over the opened one, and false for another type's selection; an
     /// obsolete selection item selects nothing; a type that is no selection type, or no
     /// type, is refused naming the selection types; a query in a selection item that calls
-    /// `selected` selects nothing, `check` reports it, a table gets no rows from it,
+    /// `selected` makes what is selected of the project it asks unknown, and of no other,
+    /// `check` reports it, a table gets no rows from it,
     /// `--fix` leaves its list's and its table's text, no item is listed by it, and in the item's text
     /// as a reader sees it the list shows it refused; the selections are computed once per
     /// state; `tyr model` says which types select.
     /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
+    /// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn selected_names_the_selection() {
@@ -355,8 +414,8 @@ mod tests {
             "b_scope",
             "",
             &format!(
-                "{}<tyr-list>\n<tyr-query q='!selected(\"a_scope\")'>\n\n- written once\n\n</tyr-query>\n</tyr-list>\n",
-                table("<tyr-query q='selected(\"a_scope\")'/>")
+                "{}<tyr-list>\n<tyr-query project=\"demo/main\" q='!selected(\"a_scope\")'>\n\n- written once\n\n</tyr-query>\n</tyr-list>\n",
+                table("<tyr-query project=\"demo/main\" q='selected(\"a_scope\")'/>")
             ),
         );
         std::fs::write(dir.join("m.md"), m).unwrap();
@@ -373,8 +432,11 @@ mod tests {
         assert_eq!(found(&w, ext_k, "!selected(\"a_scope\")"), s(&["X4", "X5"]));
         assert_eq!(found(&w, ext_k, "selected(\"b_scope\")"), s(&["X4"]));
         assert_eq!(found(&w, 0, "selected(\"a_scope\")"), s(&["X16"]));
-        // The query in B's second item calls `selected`: it selects nothing.
-        assert_eq!(found(&w, 0, "selected(\"b_scope\")"), s(&[]));
+        // The queries over this project in B's second item call `selected`: what B selects of
+        // it is not known.
+        let e = found(&w, 0, "!selected(\"b_scope\")").unwrap_err();
+        let why = "the selection is not known (type 'b_scope'): 00000014: <tyr-query q='selected(\"a_scope\")'>: a query in a selection item (b_scope) cannot call selected()";
+        assert!(e.starts_with(why), "{e}");
         assert_eq!(
             super::COMPUTED.with(std::cell::Cell::get) - before,
             1,
@@ -422,7 +484,7 @@ mod tests {
             },
         );
         assert!(!shown.contains("No item matches"), "{shown}");
-        let refused = "(query: a query in a selection item (b_scope) cannot call selected(): it selects nothing)";
+        let refused = "(query: a query in a selection item (b_scope) cannot call selected(): no selection depends on another)";
         assert_eq!(shown.matches(refused).count(), 2, "{shown}");
         drop(w);
         let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
@@ -433,7 +495,7 @@ mod tests {
         assert_eq!(codes.len(), 2, "{codes:?}");
         for (_, m) in &codes {
             assert!(
-                m.contains("a query in a selection item (b_scope) cannot call selected(): it selects nothing"),
+                m.contains("a query in a selection item (b_scope) cannot call selected(): no selection depends on another"),
                 "{m}"
             );
         }

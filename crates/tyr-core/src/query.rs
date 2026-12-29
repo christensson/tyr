@@ -25,12 +25,20 @@ use crate::scan::Project;
 
 mod steps;
 use steps::Steps;
-pub(crate) use steps::{refused as refused_for_steps, refused_value};
+pub(crate) use steps::refused_value;
 mod names;
 pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
 mod selection;
 pub use names::{Place, Reads};
-pub use selection::{Selecting, Selections, calls_selected, unknown_type};
+pub(crate) use selection::refused_unknown;
+pub use selection::{Selecting, Selections, Unknown, calls_selected, unknown_type};
+
+/// Whether `e` says that a query has no answer about any item, rather than that something is
+/// wrong with it: it takes too many steps, or asks a selection that is not known. What asked it
+/// is to decide nothing then.
+pub(crate) fn no_answer(e: &crate::Error) -> bool {
+    steps::refused(e) || refused_unknown(e)
+}
 
 /// What the queries over the projects of one state find and share, kept by the snapshot
 /// (ADR 0005): a query may read every project of it, and a rescan keeps the graphs of the
@@ -547,7 +555,7 @@ impl Query {
             }
             // Nor is a selection that is not known the empty one.
             for ty in self.selected_names() {
-                if let Some(e) = s.refused(ty.as_deref()) {
+                if let Some(e) = s.refused(world, ty.as_deref(), k) {
                     return Err(err!(InvalidInput, "{e}"));
                 }
             }

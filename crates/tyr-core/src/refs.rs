@@ -854,6 +854,14 @@ pub(crate) fn unanswered(w: &World, q: &RefQuery) -> Option<QueryError> {
     (refusal(w, 0, &q.spec).map(QueryError::Invalid)).or_else(|| rows_of(w, 0, q).err())
 }
 
+/// The project whose items query `q` of the opened project, which is [`unanswered`], asks for;
+/// `None` where that cannot be told: its project is not listed, its attributes are not well
+/// formed, or it names none, which the author may have forgotten.
+pub(crate) fn asked(w: &World, q: &RefQuery) -> Option<usize> {
+    let p = q.spec.project.as_deref().filter(|_| q.valid)?;
+    query_project(w, 0, Some(p)).ok()
+}
+
 /// Whether what table `li` of the opened project shows cannot be told now: a query of it is
 /// [`unanswered`], or a reference of it is into a project not listed or not available.
 pub(crate) fn table_unanswered(w: &World, li: usize) -> bool {
@@ -881,7 +889,9 @@ pub fn selection_calling_selected<'a>(
 
 /// Why a query in an item of selection type `ty` that calls `selected` lists nothing.
 pub fn selection_refusal(ty: &str) -> String {
-    format!("a query in a selection item ({ty}) cannot call selected(): it selects nothing")
+    format!(
+        "a query in a selection item ({ty}) cannot call selected(): no selection depends on another"
+    )
 }
 
 /// `a` and `b` compared with the digits in them read as numbers: `SW-2` before `SW-10`.

@@ -803,7 +803,8 @@ customer requirement.
 
 An item that lacks a field used in the query does not match; a multiple field it lacks is an
 empty list, so `"uk" in market` is false for it. A name that is neither a built-in variable
-nor a field of the model is an error, so typos are caught.
+nor a field of the model is an error, so typos are caught. `selected("TYPE")` is refused while
+a query of that selection can't be answered ([selections](items.md#selections)).
 
 Lists inside lists multiply: `links.exists(a, links.exists(b, …))` looks at every pair. A query
 that takes too many steps (each element that `exists`, `all`, `filter` or `map` looks at is

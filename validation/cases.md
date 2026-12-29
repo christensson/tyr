@@ -4810,3 +4810,66 @@ Malfunction it reveals: The rows called out of date because the product is not t
 <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4b63c3a9-9457-4baa-acdc-e4b0f0e9ab06" type="case">
+```
+
+### A selection with a query that cannot be read excuses nothing
+
+Fault: The product renamed the feature `heated_nozzle` to `nozzle_heater`, and the second query of `SCOPE-1` still asks for the old name. The row of `PRD-2`, which it ordered, was taken out by hand. The run has no result for `T-2`, which verifies `PRD-2`.
+
+Near miss: The first query, over the other document, finds `PRD-1`, which passes.
+
+Expected: `events` fails without `--strict`: an `invalid-query` error at `scope.md:6` naming the unknown value and saying that nothing is left out of the run; `PRD-2` is `none`, and the rule puts 0 items out of scope. `check` gives the same error once, and no `stale-table`.
+
+Malfunction it reveals: A requirement excused as not ordered because the query that orders it could not be read.
+
+```xml tyr
+<tyr-field name="case">events-selection-unknown-value</tyr-field>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4181e9f3-f80d-4bac-89f2-ba115294f2cf" type="case">
+```
+
+### A selection over a project that is not listed excuses nothing
+
+Fault: The second query of `SCOPE-1` names the project `prodcut`, which the model does not list. The run has no result for `T-2`, which verifies `PRD-2`.
+
+Near miss: The first query names `product` and finds `PRD-1`, which passes.
+
+Expected: `events` fails without `--strict`: an `invalid-query` error at `scope.md:6`; `PRD-2` is `none`, and the rule puts 0 items out of scope. `check` reports `unknown-project` at the query, and no `stale-table`.
+
+Malfunction it reveals: A mistyped project read as an order of nothing.
+
+```xml tyr
+<tyr-field name="case">events-selection-unknown-project</tyr-field>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="96f6f5ad-dd08-46fc-824f-230e00852c5a" type="case">
+```
+
+### A second product that is missing leaves the first judged
+
+Fault: `SCOPE-1` selects from two products, and `horn`, which the run is not judged by, does not exist at its `path`; its row is written.
+
+Near miss: `product` is there: `PRD-1` is ordered and passes, `PRD-2` is not ordered and has no result.
+
+Expected: `events` passes with `--strict`: `PRD-1` passes, `PRD-2` is out of scope, and nothing is said of the selection. `check` warns of `external-unavailable` alone.
+
+Malfunction it reveals: A gate that fails, or a rule that excuses nothing, because of a product that the run does not concern.
+
+```xml tyr
+<tyr-field name="case">events-selection-one-of-two</tyr-field>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```

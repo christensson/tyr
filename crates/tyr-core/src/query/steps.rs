@@ -91,17 +91,12 @@ impl cel::Interrupt for Steps {
 
 /// Whether `e` refuses a query for its steps.
 pub(crate) fn refused(e: &Error) -> bool {
-    refusal_in(&e.message)
+    e.message.starts_with(TOO_MANY)
 }
 
 /// Whether `e` refuses a value for its steps.
 pub(crate) fn refused_value(e: &str) -> bool {
     e.starts_with(TOO_MANY_OF_A_VALUE)
-}
-
-/// [`refused`], of a message.
-pub(super) fn refusal_in(message: &str) -> bool {
-    message.starts_with(TOO_MANY)
 }
 
 /// `n` as people read it: `10.1 million`, `100,000`.
@@ -191,9 +186,10 @@ pub(crate) mod tests {
     /// <tyr-item id="03170712-1a47-4a02-8ed9-bb4c90460cc8" type="unittest">
     /// A selection with a query refused for its steps is not known: `selected`, and a
     /// `!selected` that would match all, is refused with the reason, also where the type is
-    /// computed, and an `out_of_scope` rule that asks it excuses nothing and is told by `check`
-    /// and `events`.
+    /// computed, and an `out_of_scope` rule that asks it excuses nothing; `check` and `events`
+    /// tell it at the query, once.
     /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_refused_selection_is_not_known() {
@@ -209,7 +205,10 @@ pub(crate) mod tests {
         let text = text.replace("'false', reason: O.", &format!("'{not}', reason: O."));
         std::fs::write(&model, text).unwrap();
         let open = || Workspace::open(d.path(), Access::ReadOnly).unwrap();
-        let why = "the query takes too many steps (over 100): lists inside lists multiply (a query of a selection item, type 'scope')";
+        let query = format!(
+            "<tyr-query q='{LOOPS}'>: the query takes too many steps (over 100): lists inside lists multiply"
+        );
+        let why = format!("the selection is not known (type 'scope'): 0000000a: {query}");
         for q in ["selected(\"scope\")", not, "!selected(\"sc\" + \"ope\")"] {
             let args = ListArgs {
                 query: Some(q.into()),
@@ -219,12 +218,13 @@ pub(crate) mod tests {
             let e = limited(100, || list(&open(), &args)).unwrap_err();
             assert_eq!(e.message, why, "{q}");
         }
-        let m =
-            format!("events 'result': out_of_scope (a): items: {why}; the rule excuses nothing");
+        let m = format!(
+            "{query}; what 0000000a selects is not known, so the rules that read it leave nothing out of this run"
+        );
         assert_eq!(limited(100, || run(&open())), (0, vec![m.clone()]));
         assert_eq!(run(&open()).0, 3);
         let told = limited(100, || found(&mut open()));
-        assert!(told.contains(&format!("invalid-query: {m}")), "{told:?}");
+        assert_eq!(told, [format!("invalid-query: {query}")]);
     }
 
     /// <tyr-item id="66738478-9316-4351-a8d9-d7cc0125cd40" type="unittest">

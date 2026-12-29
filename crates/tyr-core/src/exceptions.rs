@@ -61,7 +61,7 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
                     items.retain(|i| !found.contains(i));
                 }
                 Err(e) => {
-                    refused |= crate::query::refused_for_steps(&e);
+                    refused |= crate::query::no_answer(&e);
                     out.problems.push((n, e.to_string()));
                 }
             }

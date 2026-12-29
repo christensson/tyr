@@ -794,7 +794,9 @@ project (see [Selections](items.md#selections)):
 `items: 'type == "prd_req" && !selected("platform_scope")'` puts every product requirement
 the project does not select out of scope. When the selection's written rows are not what its
 queries find now, `tyr events` warns `stale-selection` and judges by what it selects now
-([Product lines](product-lines.md)).
+([Product lines](product-lines.md)). While a query of the selection can't be answered, the
+rule excuses nothing: every requirement counts, and the run fails with the reason at the
+query (`invalid-query`), also without `--strict`.
 
 ## Problems in the events
 
@@ -816,7 +818,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
 | `events-other-commit` | The source's commit is not the project's last one, or with `--head` not the one judged: once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed since |
 | `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
-| `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)); the rule excuses nothing |
+| `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, told at that query; the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |
 | `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named (a warning; [Product lines](product-lines.md#when-the-product-changes)) |

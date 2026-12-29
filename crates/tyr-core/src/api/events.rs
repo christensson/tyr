@@ -819,14 +819,12 @@ pub(crate) fn judge_at(
             if args.strict { " --strict" } else { "" },
         )
     });
-    // A selection its rules read, out of date (ADR 0047).
+    // What is wrong with the selections its rules read (ADR 0047).
     let shown: Vec<&EventType> = (result.types.iter())
         .filter_map(|t| model.event_type(&t.event_type))
         .collect();
     let world = ws.snapshot().world();
-    result
-        .diagnostics
-        .extend(stale::stale_selections(&world, &shown));
+    result.diagnostics.extend(stale::selections(&world, &shown));
     // A rule with a typo over another project's items: `check` says it too.
     result.diagnostics.extend(
         (scope::problems(&world, shown.iter().copied()).into_iter())

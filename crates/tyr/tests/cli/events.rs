@@ -772,7 +772,7 @@ fn selection_query_calling_selected_lists_nothing() {
     assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
     assert!(
         r.stderr.contains(
-            "the query fails: a query in a selection item (platform_scope) cannot call selected(): it selects nothing"
+            "the query fails: a query in a selection item (platform_scope) cannot call selected(): no selection depends on another"
         ),
         "{}",
         r.stderr
