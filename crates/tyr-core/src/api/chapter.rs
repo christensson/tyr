@@ -518,6 +518,7 @@ pub(super) fn run(
         moved: Some(moved),
         moves: Vec::new(),
         links: Vec::new(),
+        hint: None,
     };
     Ok((out, step))
 }
@@ -696,6 +697,68 @@ mod tests {
             ..lost[0].clone()
         };
         assert!(still_lost(&ws, &[out]).is_empty());
+    }
+
+    /// <tyr-item id="e6a1d7b3-42f9-4c0e-8b58-0f9c3d6a2e18" type="unittest">
+    /// A link that a rename breaks is said once: with `broken_links: warn` not among the findings
+    /// too, and not at all where an edit of the same call mends it; one that led nowhere before and
+    /// moved down a line is none of the write's. Without the key the answer says how the check
+    /// names such links, but not of a document without items, which the check does not look at.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_lost_link_is_said_once() {
+        let item = "<tyr-item id=\"11111111-0000-4000-8000-000000000000\" type=\"req\">\nT [h](#heat).\n</tyr-item>\n";
+        let text = format!("# K\n\n[a](#heat) [b](gone.md)\n\n## Heat\n\n{item}");
+        let rename =
+            serde_json::json!({"file": "k.md", "replace": "## Heat", "with": "x\n\n## Warmth"});
+        let top = serde_json::json!({"file": "k.md", "replace": "# K\n", "with": "# K\n\nNew.\n"});
+        let asked = |files: &[(&str, &str)]| {
+            let (d, _) = project(files);
+            let model = format!("broken_links: warn\n{MODEL}");
+            std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+            let ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+            (d, ws)
+        };
+        let broken = |r: &EditDocResult| -> Vec<String> {
+            let all = r.findings.iter().filter(|f| f.contains("broken-link"));
+            all.cloned().collect()
+        };
+        let lost = [
+            "k.md:3: the link #heat leads nowhere now",
+            "k.md:10: the link #heat leads nowhere now",
+        ];
+        let (_d, mut ws) = asked(&[("k.md", &text)]);
+        let r = edit(&mut ws, rename.clone());
+        assert_eq!(
+            (said(&r), broken(&r), &r.hint),
+            (lost.map(String::from).to_vec(), vec![], &None)
+        );
+        let (_d, mut ws) = asked(&[("k.md", &text)]);
+        let r = edit(&mut ws, top);
+        assert_eq!((said(&r), broken(&r)), (vec![], vec![]));
+        // Mended in the same call, but for one that the edit wrote.
+        let (_d, mut ws) = asked(&[("k.md", &text.replace("[h](#heat)", "h"))]);
+        let mend = serde_json::json!({"file": "k.md", "replace": "(#heat)", "with": "(#warmth) [c](no.md)"});
+        let r = edit(&mut ws, serde_json::json!({"edits": [rename, mend]}));
+        let found = broken(&r);
+        assert_eq!((said(&r).len(), found.len()), (0, 1), "{found:?}");
+        assert!(found[0].starts_with("warning[broken-link]: the link no.md leads nowhere: "));
+        // Without the key.
+        let (_d, mut ws) = project(&[("k.md", &text)]);
+        let r = edit(&mut ws, rename.clone());
+        let hint = r.hint.as_deref().unwrap_or_default();
+        assert!(
+            hint.starts_with("with `broken_links: warn` in the model, `tyr check` names"),
+            "{hint}"
+        );
+        assert!(
+            hint.contains("in a Markdown file that holds items"),
+            "{hint}"
+        );
+        let (_d, mut ws) = project(&[("k.md", &text.replace(item, ""))]);
+        let r = edit(&mut ws, rename);
+        assert_eq!((said(&r).len(), &r.hint), (1, &None));
     }
 
     /// <tyr-item id="5f41c8de-0b7a-4a53-9c16-e2d97a3b6480" type="unittest">

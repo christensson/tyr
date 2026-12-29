@@ -243,6 +243,9 @@ impl Text for EditDocResult {
         for l in &self.links {
             out.push_str(&format!("  {}\n", s.warn(&l.line(true))));
         }
+        if let Some(h) = &self.hint {
+            out.push_str(&format!("  {h}\n"));
+        }
         out.push_str(&findings_text(s, &self.findings));
         out
     }

@@ -1040,6 +1040,9 @@ pub struct EditDocResult {
     /// heading. They are not rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LostLink>,
+    /// With `links`, where the model has `check` look for none: how to have it name them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// Where the text that starts on `line` of `rel` stands, the workspace read again.
@@ -1239,7 +1242,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         Ok(())
     })?;
     let links = super::chapter::lost_links(ws, &steps, true);
-    Ok(EditDocResult {
+    let mut out = EditDocResult {
         file: files.first().cloned().unwrap_or_default(),
         changed: !files.is_empty(),
         edits: Some(args.edits.len()),
@@ -1251,7 +1254,10 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         moved: None,
         moves,
         links,
-    })
+        hint: None,
+    };
+    out.said_once(ws);
+    Ok(out)
 }
 
 pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
@@ -1260,7 +1266,31 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     }
     let (mut out, step) = run_edit_one(ws, args)?;
     out.links = super::chapter::lost_links(ws, step.as_slice(), true);
+    out.said_once(ws);
     Ok(out)
+}
+
+impl EditDocResult {
+    /// Each link that leads nowhere now said once: in `links`, not in `findings` too. Where the
+    /// check does not look for such links, how to have it look.
+    fn said_once(&mut self, ws: &crate::api::Workspace) {
+        let nowhere = || self.links.iter().filter(|l| l.now.is_none());
+        let lost: Vec<(&str, &str)> = nowhere().map(|l| (&*l.file, &*l.link)).collect();
+        let p = ws.project();
+        self.findings = match p.model.broken_links {
+            Some(_) => crate::check::not_said_twice(std::mem::take(&mut self.findings), p, &lost),
+            None => {
+                // Only of a document that it would look at.
+                let looked = |(file, _): &(&str, &str)| p.items.iter().any(|it| it.file == *file);
+                if lost.iter().any(looked) {
+                    self.hint = Some(
+                        "with `broken_links: warn` in the model, `tyr check` names such a link in a Markdown file that holds items until it is mended".to_string(),
+                    );
+                }
+                return;
+            }
+        };
+    }
 }
 
 /// One edit, without the links it loses: the change that says which, none if it changed
@@ -1323,6 +1353,7 @@ fn run_edit_one(
         moved: None,
         moves: Vec::new(),
         links: Vec::new(),
+        hint: None,
         findings,
     };
     Ok((out, step))
