@@ -1,7 +1,8 @@
 # ADR 0033: Layout for changes made by agents
 
 Status: accepted (2026-12). Keeps ADR 0001 (crates by layer) and ADR 0003 (one operation,
-every front end).
+every front end). Since then `tui/tests.rs` and `tui/ui.rs` have parts too (`tui/tests/`,
+`tui/ui/`), a new concern in a file of its own.
 
 ## Context
 

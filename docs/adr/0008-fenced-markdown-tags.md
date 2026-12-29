@@ -1,6 +1,6 @@
 # ADR 0008: Markdown tags in `xml tyr` code fences
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended by ADR 0015: references are never fenced.
 
 ## Context
 

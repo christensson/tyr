@@ -109,17 +109,21 @@ gives a small CLI.
 | `crates/tyr-core/src/diff.rs` | What changed in an item between two versions: fields, links, text. |
 | `crates/tyr-core/src/api/report.rs`, `report/` | `tyr report`: a baseline's or a change's evidence; the base version read as the head's files with those that differ read at the base, checked by the same code (`version.rs`), and findings and gaps compared ([ADR 0041](adr/0041-one-report-for-a-baseline-and-a-change.md)). |
 | `crates/tyr-core/src/events.rs`, `api/events.rs`, `api/events/` | `tyr events`: a run's event files read, matched to their targets and judged by the model's event types ([ADR 0044](adr/0044-events-records-of-a-run.md)), in each run a result is expected in (`api/events/runs.rs`, [ADR 0055](adr/0055-runs-a-result-is-expected-in.md)), and compared with the items as the run's commit holds them (`api/events/outdated.rs`, [ADR 0054](adr/0054-outdated-passes.md)). With `--head`, by the project at a version (`api/version/whole.rs`, [ADR 0059](adr/0059-a-run-judged-at-a-version.md)). `api/events/results.rs`: a run as a UI shows it, and when it has to be judged again ([ADR 0060](adr/0060-results-in-the-uis.md)). |
+| `crates/tyr-core/src/known_gaps.rs`, `api/known_gaps.rs` | The gaps a project accepts for now (`tyr-known-gaps.yaml`): read, matched and counted in one place for `check`, `coverage`, `info` and `report`; accepted by people only, on the command line ([ADR 0065](adr/0065-known-gaps-are-listed.md)). |
+| `crates/tyr-core/src/scan/broken_links.rs`, `check/broken_links.rs`, `markdown/anchors.rs` | Ordinary links and pictures that lead nowhere, read with the scan when the model sets `broken_links` ([ADR 0067](adr/0067-broken-links-are-told-where-asked.md)). |
+| `crates/tyr-core/src/api/how_far.rs`, `model/done.rs` | How far a project is, in lines for every front end, and which values mean done ([ADR 0063](adr/0063-how-far-a-project-is.md)). |
+| `crates/tyr-core/src/api/split.rs`, `api/split/` | An item split with the links to it, in one write of the UIs, and its undo ([ADR 0064](adr/0064-links-pointed-at-another-item.md)). |
 | `crates/tyr-core/src/edit/places.rs`, `api/place.rs` | A document as the places an item can go to, and their words, for `create`, `move` and both UIs ([ADR 0051](adr/0051-items-under-a-heading.md)). |
 | `crates/tyr-core/src/api/current.rs` | Current: the focused item's trace as rows, for both UIs. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, and for the commit a project is at by `events`, `projects` and `--stamp`; the server and the TUI watch the files that show a change of the history (`vcs::Watched`), and a command asks each question once (`vcs::once`). |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, for the commit a project is at by `events`, `projects` and `--stamp`, and by the reading of a project whose model names the `version` of another or sets `broken_links`; the server and the TUI watch the files that show a change of the history (`vcs::Watched`), and a command asks each question once (`vcs::once`). |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (in `render/`, files named as in `api/`) and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
 | `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, the look at the known files after 2 s idle and the walk every `walk_every` (`mod.rs`, with `disk::DiskState`), most tests (`tests.rs`), app state and key dispatch (`app.rs`), with an `impl App` part per concern in `app/` (point requests in `app/requests.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`, `model`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), find in what a view shows (`find.rs`, on the lines as drawn), the changes since it started (`activity.rs`), pinned items (`pins.rs`: `p` pins, `'` goes to one). |
 | `crates/tyr/src/selftest.rs`, `build.rs` | `tyr self-test`: the validation cases and their index, embedded by `build.rs`, run through this binary as child processes, twice, after a control case; the cases it builds at run time (`selftest/built.rs`) and its report (`selftest/report.rs`), with the known issues of its version (`selftest/known.rs`) ([ADR 0040](adr/0040-a-self-test-in-the-binary.md)). |
 | `crates/tyr/src/mcp.rs`, `mcp/guide.rs`, `webui.rs` | MCP server (rmcp) built from the operations registry; `tyr webui`, `tyr mcp --port`, `tyr point` and the registrations (one file per serving UI) through which a command finds the running servers. `mcp/guide.rs` serves the shipped skill by section. |
-| `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), the address the server is reached at (`address.rs`), point requests kept in memory, checked and aged (`point.rs`), the gzip of the embedded assets (`gz.rs`). |
+| `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), the address the server is reached at (`address.rs`), point requests kept in memory, checked and aged (`point.rs`), a run's results judged when a browser asks (`results.rs`), the projects that use one (`using.rs`), the gzip of the embedded assets (`gz.rs`). |
 | `crates/tyr-web/src/` | The browser app (Leptos, built to wasm32 by `cargo xtask web`, its own workspace): the operations and events (`api.rs`), the store and routes (`state.rs`, `state/`), the frame, top bar, tree, item pane, palette and keys (`shell.rs`, `shell/`), the navigator's rows and folds (`tree.rs`), the perspectives (`views.rs`, one file each in `views/`; Search in `search.rs` with its query builder in `builder.rs`, Model in `model.rs`), three-way word diffs (`wdiff.rs`), a diff's text as rich text (`rdiff.rs`, over `md::leaves`), pinned items (`pins.rs`), icons (`icons.rs`), the panes' widths and whether they are open (`panes.rs`), find (`find.rs`), the top bar giving way (`topbar.rs`), forms and the editor (`edit.rs`, `build.rs`, `rich.rs`, `wysiwyg.rs`), an escaping Markdown renderer writing through a `Sink` (`md.rs`, its footnotes in `md/notes.rs`), formulas as MathML (`tex.rs`). Its design rules are in `crates/tyr-web/DESIGN.md`. Items made of text and the form of every new item are in `itemize.rs` and `itemize/`, Move… in `moving.rs`. |
 | `xtask/` | Build tasks, their own workspace: `cargo xtask web`, `cargo xtask verify`, `cargo xtask bench locks` (writers of several front ends at once, `bench.rs`; [ADR 0022](adr/0022-concurrent-writes.md)) and `cargo xtask bench linked N` (a product and the N projects using it in one server, `bench/linked.rs`; [ADR 0056](adr/0056-one-copy-of-a-linked-project.md)), `cargo xtask release-check` (the changelog and the changed cases of a release, `release.rs`; [ADR 0043](adr/0043-releases-with-their-validation.md)). `cargo xtask test-events` writes tyr's own test results as events ([ADR 0045](adr/0045-own-tests-as-events.md)). |
 | `.github/workflows/` | CI (`ci.yml`, `cargo deny` with `deny.toml`), the build of the four targets (`build.yml`), the development builds (`dev-release.yml`) and releases from signed tags (`release.yml`, [ADR 0043](adr/0043-releases-with-their-validation.md)). |
@@ -154,14 +158,15 @@ flowchart LR
    scanned, and only their fence lines are blanked, in both views. See
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
 4. `parse` finds the tags; `scan_text` turns them into `Item`s, references, lists and
-   queries, and file-level diagnostics. The comment holding a tag is found in an index of
-   the block comments' openers and closers (`edit::BlockIndex`), never by searching the
-   text before each tag (SW-SCAN-3). A file with items, references, lists or a `<tyr-doc>` tag is a
-   document: a `scan::Document` in `Project::docs` (path order), an item of the built-in
-   type `tyr-doc` with its own fields (the attributes of its `<tyr-doc>`, typed by the
-   model's `documents:`) and the range of `Project::items` it holds; each item names its
-   document (`Item::doc`). Documents are kept apart from `Project::items`, which every
-   check, edit and link assumes to be tags of their own (ADR 0024).
+   queries, and file-level diagnostics. The comment holding a tag is looked up by its
+   position among the file's comments, which are read once (`Doc::block_comment_at` in
+   `edit.rs`), never by searching the text before each tag (SW-SCAN-3). A file with items,
+   references, lists or a `<tyr-doc>` tag is a document: a `scan::Document` in
+   `Project::docs` (path order), an item of the built-in type `tyr-doc` with its own fields
+   (the attributes of its `<tyr-doc>`, typed by the model's `documents:`) and the range of
+   `Project::items` it holds; each item names its document (`Item::doc`). Documents are kept
+   apart from `Project::items`, which every check, edit and link assumes to be tags of their
+   own (ADR 0024).
 5. `Graph::new` resolves links; `check`, `coverage`, `query` and `trace` work on the graph.
    A `<tyr-query>` runs when first asked for (`refs::query_rows`) and its result is kept
    by the snapshot, so it runs once per snapshot.
@@ -221,6 +226,8 @@ waiting for one another. `cargo xtask bench locks` reads it.
    `ws.require_write(...)` before changing files.
 2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
    server lists it, `tyr schema` prints it and the web server routes to it, all from there.
+   MCP leaves out what only people run (`Operation::by_people`) and the writes of the user's
+   own state (`personal`).
    MCP's answer also needs the result's text: `text` in `crates/tyr/src/mcp.rs` names each
    kind of result (`ops::Output`), and does not compile without a new one. The tests in
    `crates/tyr/tests/mcp.rs` list the tools offered, and `tool_list_kept_small` limits the
@@ -289,10 +296,11 @@ Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 | `Io` | `io` | Reading or writing a file failed | exit 2 | tool error with kind | 500 |
 | `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |
 
-`tyr check` exits with 1 when the project has errors (with `--strict`, warnings too), and
-`tyr coverage --strict` and `tyr review --list --strict` when a rule is not met in full or
-a link waits for review; that is a result, not an `Error`, and exists on the command line
-only: an MCP tool answers with the result, which holds the same numbers.
+`tyr check` and `tyr events` exit with 1 when their result is not ok (with `--strict`, for
+more reasons), `tyr coverage`, `tyr known-gaps` and `tyr review --list` with `--strict` when
+something is left open, and `tyr diff --exit-code` when something differs; that is a result,
+not an `Error`, and exists on the command line only: an MCP tool answers with the result,
+which holds the same numbers.
 The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnostics.md).
 
 ## Platform rules
@@ -304,9 +312,12 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Writes are atomic: a temporary file in the same directory, then a rename.
 - tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff`,
   `report`, `review` (the reviewed version: the commit that wrote the fingerprint, then the
-  target's history in pages), what names the commit a project is at (`events`,
-  `projects`, `--stamp`), and the server and the TUI, to notice a new commit, run git, when
-  the model sets `vcs: git` (see [Version control](#version-control-optional)).
+  target's history in pages), what names the commit a project is at (`events`, `projects`,
+  `--stamp`), the reading of a project whose model names the `version` of another ([ADR
+  0058](adr/0058-the-version-of-a-project-this-one-needs.md)) or sets `broken_links` ([ADR
+  0067](adr/0067-broken-links-are-told-where-asked.md)), and the server and the TUI, to
+  notice a new commit, run git, when the model sets `vcs: git` (see [Version
+  control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI; on Linux it
   also tests the slim CLI and checks the repository's own requirements (`tyr check
   --strict --unscanned`, coverage at 100 %).
@@ -314,8 +325,10 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 ## Version control (optional)
 
 tyr works on plain files and never needs version control. History features (`impact`,
-`log`, `diff`, `report` against an earlier version, the reviewed version in `review`) use the
-model's `vcs:` setting (`git` or `none`; absent means none) through `tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
+`log`, `diff`, `report` against or at another version, `events --head`) use the model's `vcs:`
+setting (`git` or `none`; absent means none) through `tyr_core::vcs`, and fail with
+`NotAllowed` and a hint when it is not set; `review --list` then lists the links without the
+version reviewed. Rules:
 
 - Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
   Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and the
@@ -333,11 +346,12 @@ model's `vcs:` setting (`git` or `none`; absent means none) through `tyr_core::v
 
 ### Add a version control system
 
-Implement `vcs::Vcs` (`name`, `head`, `revision`, `describe`, `changed`, `read_at`,
-`read_content`, `show`, `before`, `history_from`, `touching`, `version_at`, `repository`; the
-rest have defaults) in a new file under `vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
-and detect it in `vcs::detect` if that is cheap. No operation changes. See
-[ADR 0007](adr/0007-optional-vcs-layer.md).
+Implement `vcs::Vcs` (`name`, `head`, `revision`, `describe`, `last_commit`, `changed`,
+`differing`, `read_at`, `read_content`, `show`, `before`, `history_from`, `touching`,
+`every`, `version_at`, `named`, `nested`, `naming_paths`, `repository`; the rest have
+defaults) in a new file under `vcs/`, add a `VcsKind` variant with its name in
+`VcsKind::NAMES`, open it in `vcs::open`, and detect it in `vcs::detect` if that is cheap.
+No operation changes. See [ADR 0007](adr/0007-optional-vcs-layer.md).
 
 ### External projects
 
@@ -446,6 +460,13 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   only after a change of it or of a project its model lists,
   `ops/model_lines` with where an entry, or what an error says, stands in the text of a model
   file it is sent (`model::lines`),
+  `ops/results` with a test run as Check's Results shows it, or what it says of one item
+  ([ADR 0060](adr/0060-results-in-the-uis.md)),
+  `ops/judged`, `ops/groups` and `ops/narrow` with what Review shows (`api::review`),
+  `ops/links` with the links some items have and what pointing or removing them would do
+  (`api::link::asking`), `ops/deleting` with what a delete would do (`api::delete::look`),
+  `ops/still_lost` with the links a chapter's change broke that are not mended yet
+  (`api::chapter::still_lost`),
   `ops/images` with the size of each image that texts name, or why it can't be shown, and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
@@ -462,8 +483,10 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   [ADR 0023](adr/0023-point-requests.md)), `waiting`, `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
   window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)),
-  and `check` (the 2 s look found that what a write cut off left is told now, is another or is
-  told no more: [ADR 0022](adr/0022-concurrent-writes.md)). Every response and
+  `check` (the 2 s look found that what a write cut off left is told now, is another or is
+  told no more: [ADR 0022](adr/0022-concurrent-writes.md)), and `results` (the result files
+  that a window or the server's start named changed, or were judged anew; it names the
+  windows that show them: [ADR 0060](adr/0060-results-in-the-uis.md)). Every response and
   `changed` carry the revision, which starts at the server's start time in milliseconds.
 - **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
   gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):

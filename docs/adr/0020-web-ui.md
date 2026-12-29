@@ -1,9 +1,9 @@
 # ADR 0020: A web UI, and a server for it and for MCP over HTTP
 
-Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every
-request ("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each
-project). Amended 2026-12-29: the project's images are served ("Images"), and formulas are drawn
-("Formulas").
+Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every request
+("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each project).
+Extended by ADR 0051 and 0053 (what forms ask). Amended 2026-12-29: the project's images are
+served ("Images"), and formulas are drawn ("Formulas").
 
 ## Context
 
@@ -53,6 +53,9 @@ The plan is in `docs/plans/web-ui.md`.
   to choose one from in the project and those its model lists. The browser holds the
   items of one project; reading whole externals into it would cost megabytes and need a second
   ranking, while the server has them loaded and ranks as the terminal UI does.
+  (Amended 2026-12: there are more by now, such as `ops/results`, `ops/how_far`, `ops/judged`
+  and `ops/links`; `docs/architecture.md` lists them. The rule is unchanged: each answers what
+  only a UI shows.)
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
   MCP or disk, the project's own files, the projects it uses that changed (ADR 0056), and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it
@@ -66,17 +69,16 @@ The plan is in `docs/plans/web-ui.md`.
   restart takes the new server's answers as newer.
 - **The answer to the latest question counts** (added 2026-12). A place of the app that asks
   the server again before it is answered asks through one type, `Latest`: the tree's filter,
-  the builder's preview, the link chosen in Review and the pins, and
-  the forms that place or change items; Search's results still count their questions
-  themselves. A form has one question for its files: a file chosen and a change of the
-  project ask the same one, and a pure function says what its answer means (`Moving::read`,
-  `Asking::read`). With `Latest`
-  an answer is handed over only while no later question was asked, the place still waits
-  and its project is shown, so no form has to judge an answer, or can forget to. A view
-  reads through `effects::resource`, one read at a time, by a loop of its own: Leptos's
-  resource can miss a choice when a view that reads it follows that choice too. The answer
-  to a write is never dropped: the user must hear of what was written. Whether an answer
-  still fits what the form shows stays the form's own rule.
+  the builder's preview, the link chosen in Review and the pins, and the forms that place or
+  change items, and Search's results. A form has one question for its files: a file chosen
+  and a change of the project ask the same one, and a pure function says what its answer
+  means (`Moving::read`, `Asking::read`). With `Latest` an answer is handed over only while
+  no later question was asked, the place still waits and its project is shown, so no form
+  has to judge an answer, or can forget to. A view reads through `effects::resource`, one
+  read at a time, by a loop of its own: Leptos's resource can miss a choice when a view that
+  reads it follows that choice too. The answer to a write is never dropped: the user must
+  hear of what was written. Whether an answer still fits what the form shows stays the
+  form's own rule.
 - **A read ends with its client** (added 2026-12). A read, and only a read
   (`Operation::stoppable`), runs for as long as someone waits for it
   (`Hub::reading`): the request of a client that left is dropped, an MCP client cancels its

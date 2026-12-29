@@ -1,7 +1,7 @@
 # ADR 0053: Chapters move with their level
 
 Status: accepted (2026-12). Extends ADR 0019 (moving items and sections) and ADR 0051 (items
-under a heading).
+under a heading). Extended by ADR 0067 (broken links).
 
 ## Context
 

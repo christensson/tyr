@@ -1,6 +1,6 @@
 # ADR 0001: Core library and frontend crate
 
-Status: accepted (2026-12)
+Status: accepted (2026-12).
 
 ## Context
 

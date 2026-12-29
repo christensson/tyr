@@ -1,6 +1,7 @@
 # ADR 0050: Looking at part of a run
 
 Status: accepted (2026-12). Extends ADR 0044 (events) and 0046 (out of scope of a run).
+Extended by ADR 0066 (a diff narrowed by a query).
 
 ## Context
 

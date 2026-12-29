@@ -1,6 +1,7 @@
 # ADR 0051: Items under a heading
 
-Status: accepted (2026-12). Extends ADR 0019 (moving items).
+Status: accepted (2026-12). Extends ADR 0019 (moving items). Extended by ADR 0053
+(chapters).
 
 ## Context
 

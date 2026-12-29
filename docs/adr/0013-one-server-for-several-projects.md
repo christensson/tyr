@@ -1,6 +1,6 @@
 # ADR 0013: One server for a project and its externals
 
-Status: accepted (2026-12), built. Amends ADR 0009.
+Status: accepted (2026-12). Amends ADR 0009.
 
 ## Context
 

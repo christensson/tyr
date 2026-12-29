@@ -1,7 +1,7 @@
 # ADR 0052: Many items in one change
 
 Status: accepted (2026-12). Extends ADR 0002 (hints), ADR 0003 (one operation, every front
-end) and ADR 0006 (review).
+end) and ADR 0006 (review). Extended by ADR 0064 (links pointed at another item).
 
 ## Context
 

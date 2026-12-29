@@ -1,6 +1,6 @@
 # ADR 0002: Typed errors
 
-Status: accepted (2026-12)
+Status: accepted (2026-12). Amended by ADR 0048: the kind `Unavailable`.
 
 ## Context
 

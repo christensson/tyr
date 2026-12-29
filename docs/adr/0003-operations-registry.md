@@ -1,7 +1,8 @@
 # ADR 0003: Operations registry
 
 Status: accepted (2026-12). Amended by ADR 0013: init is an operation; by ADR 0032:
-personal operations; by ADR 0034: the guide is tested against the help.
+personal operations; by ADR 0034: the guide is tested against the help; by ADR 0065:
+`known_gaps` is run by people only and is no MCP tool.
 
 ## Context
 
@@ -39,5 +40,5 @@ the core.
 - Commands about the binary or the user's settings rather than a project (`guide`,
   `completions`, `config`, `self-test`) are not operations (ADR 0040). The MCP server's
   `tyr_guide` is therefore a tool of its own, as `tyr_point` is.
-- One write is in no registry: splitting an item with the links to it, which only the UIs offer
-  (ADR 0064). The command line does the same in several.
+- Two writes are in no registry: splitting an item with the links to it, and taking that back,
+  which only the UIs offer (ADR 0064). The command line does the same in several.

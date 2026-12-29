@@ -1,6 +1,6 @@
 # ADR 0014: Multi-valued fields
 
-Status: accepted (2026-12), built.
+Status: accepted (2026-12).
 
 ## Context
 

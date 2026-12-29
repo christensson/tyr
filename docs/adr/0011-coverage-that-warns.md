@@ -1,6 +1,6 @@
 # ADR 0011: Coverage rules that warn
 
-Status: accepted (2026-12), built. Extended by ADR 0049 (exceptions).
+Status: accepted (2026-12). Extended by ADR 0049 (exceptions) and ADR 0065 (known gaps).
 
 ## Context
 

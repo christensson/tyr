@@ -1,6 +1,6 @@
 # ADR 0004: Pluggable file formats
 
-Status: accepted (2026-12)
+Status: accepted (2026-12).
 
 ## Context
 

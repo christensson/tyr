@@ -82,4 +82,4 @@ Rejected alternatives:
   the product cloned one must be able to work, version control has the item, and the
   project's own `check` reports the broken link. Refusing without `--force` would ask for
   `--force` at every delete there.
-- Suspect links (ADR 0006) are the planned way to notice that an external target changed.
+- Suspect links (ADR 0006, built 2026-12) tell that an external target changed.

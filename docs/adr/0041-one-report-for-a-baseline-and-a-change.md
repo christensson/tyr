@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12). Keeps ADR 0003, 0005, 0006 and 0007; builds on ADR 0040 (the
 stamp of `--stamp`) and ADR 0038 (the cases). Extended by ADR 0059 (the baseline of a version,
-`--head` without `--base`).
+`--head` without `--base`) and ADR 0066 (narrowed by a query).
 
 ## Context
 

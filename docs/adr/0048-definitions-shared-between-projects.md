@@ -1,6 +1,8 @@
 # ADR 0048: Definitions shared between projects
 
-Status: accepted (2026-12), amended for item types and link types (2026-12) and by ADR 0058 (a source at the version named). Builds on ADR 0009 (external projects), 0044 (events) and 0047
+Status: accepted (2026-12), amended for item types and link types (2026-12), by ADR 0055 (a
+taken event source may have its own `expect_each`) and by ADR 0058 (a source at the version
+named). Builds on ADR 0009 (external projects), 0044 (events) and 0047
 (projects that use part of a product); departs from ADR 0009 for the externals a model
 takes definitions from.
 
@@ -48,16 +50,16 @@ its versions identified.
   missing project is left out. `tyr projects` answers all the same: where projects are needs
   no definitions, no item is checked, and it is the command a newcomer needs then.
 - **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
-  --base`, `report --version`), it reads a source at the same commit when the source is in
-  the same repository; otherwise as it is now, and the output says so. `diff` and `report
-  --base` list the changes of the taken definitions also when the model file did not
-  change, without the rules this model adds to them. `log` lists a commit that changed a
+  --base`, `--head` of `report` and `events`), it reads a source at the same commit when the
+  source is in the same repository; otherwise as it is now, and the output says so. `diff`
+  and `report --base` list the changes of the taken definitions also when the model file did
+  not change, without the rules this model adds to them. `log` lists a commit that changed a
   taken definition too: the source's history is read for its items anyway, so its commits
-  are compared when they touched its model file. In a shared repository both models are
-  read at the commit; a commit of the source's own repository is compared by what the model
-  takes now, since the two histories can't be matched. What the source changed and this
-  model doesn't take stays in the source's log (amended 2026-12). A report's stamp already
-  names each external's model and commit.
+  are compared when they touched its model file. In a shared repository both models are read
+  at the commit; a commit of the source's own repository is compared by what the model takes
+  now, since the two histories can't be matched. What the source changed and this model
+  doesn't take stays in the source's log (amended 2026-12). A report's stamp already names
+  each external's model and commit.
 - **Item types** (amended 2026-12). An item type is taken with its fields, title, wording
   rules, `selection` and `test_function`. Where items are and what is written there (`files`, `paths`,
   `template`, and the `autolinks` its own model names) is each project's own and never

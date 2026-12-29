@@ -80,7 +80,7 @@ had been removed gave back the original items exactly, and a diff of only added 
 ## Not done
 
 - A sentence split (a text starting or ending at a sentence inside a paragraph): a later
-  change with its own rules.
+  change with its own rules. (For an item's own text built since: ADR 0064.)
 - Table rows as items with columns as fields: an import, which moves wording into fields.
 - A dry run, an undo stack: everything is checked before the one write, the UIs preview
   from the proposals, and `keep_text` undoes.

@@ -1,6 +1,7 @@
 # ADR 0018: Keys written as plain text
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended by ADR 0006: `check --fix` also writes a fingerprint of
+an older form that still matches in the current form.
 
 ## Context
 

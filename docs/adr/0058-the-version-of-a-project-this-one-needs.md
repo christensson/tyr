@@ -2,6 +2,7 @@
 
 Status: accepted (2026-12). Amends ADR 0009 (the version of an external project may be named)
 and ADR 0048 (a taken definition at an old commit). Builds on ADR 0013 and 0056.
+Extended by ADR 0066 (a diff narrowed by a query).
 
 ## Context
 

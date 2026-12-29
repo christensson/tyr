@@ -1,6 +1,8 @@
 # ADR 0046: Out of scope of a run
 
 Status: accepted (2026-12). Extends ADR 0044 (events); keeps its conservative outcomes.
+Extended by ADR 0049 (exceptions), ADR 0050 (looking at part of a run) and ADR 0055 (runs a
+result is expected in).
 
 ## Context
 

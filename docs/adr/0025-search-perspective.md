@@ -1,6 +1,6 @@
 # ADR 0025: A Search perspective
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended by ADR 0028 (the builder's groups).
 
 ## Context
 

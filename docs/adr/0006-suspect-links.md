@@ -1,13 +1,14 @@
 # ADR 0006: Suspect links
 
-Status: accepted (2026-12), built: the model settings, the fingerprint, the checks,
+Status: accepted (2026-12): the model settings, the fingerprint, the checks,
 `tyr review` with the reviewed version, the marks and the review action in `show`, `trace`
 and the TUI, and the TUI's Review perspective. The brake example uses them; tyr's own
 requirements do not (yet). Amended 2026-12: the version reviewed is found from the
 commit that wrote the fingerprint; the UIs look up one link's. Amended 2026-12 again: the
 fingerprint counts the item type and carries the version of its calculation (`v2:`);
 `check --fix` writes an older one that still matches in the current form. Amended 2026-12
-once more: a review confirms what was read (`expected`).
+once more: a review confirms what was read (`expected`). Extended by ADR 0057 (one
+confirmation for the same small change) and ADR 0064 (links pointed at another item).
 
 ## Context
 

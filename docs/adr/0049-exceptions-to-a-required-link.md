@@ -1,7 +1,7 @@
 # ADR 0049: Exceptions to a required link
 
 Status: accepted (2026-12). Extends ADR 0011 and 0012 (required links) and 0046 (out of
-scope of a run).
+scope of a run). Extended by ADR 0065 (known gaps).
 
 ## Context
 
