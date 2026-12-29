@@ -1,0 +1,13 @@
+id: here
+externals:
+  - {id: lib, path: lib, version: v2.0}
+  - {id: other, path: other}
+items:
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+files:
+  - {name: markdown, tags: hidden}
+links:
+  - {name: verifies, from: test, to: 'lib:need', require_incoming: true}
+  - {name: checks, from: test, to: 'other:need', require_incoming: true}

@@ -119,6 +119,59 @@ pub fn looked_into<'a>(w: &World<'a>) -> BTreeSet<&'a str> {
     out
 }
 
+/// The functions of a query that follow links into another project than the one asked.
+const ACROSS: [&str; 4] = ["reaches", "reached_by", "related", "linked_from"];
+
+/// The ids of the projects that `queries` of the opened project, such as those of an exception,
+/// may take their answers from: all it may look into ([`looked_into`]) where one follows links,
+/// and those that the selections one asks for are of.
+pub fn asked_by<'a, 'q>(
+    w: &World<'a>,
+    queries: impl Iterator<Item = &'q str>,
+) -> BTreeSet<&'a str> {
+    let mut used = BTreeSet::new();
+    let mut across = false;
+    for q in queries {
+        across |= follows_links(q);
+        if q.contains("selected") {
+            across |= selections(w.own().project, q, &mut used);
+        }
+    }
+    // Links count that are written here and in the projects listed: no other is looked into.
+    if across {
+        used.extend(looked_into(w));
+    }
+    used
+}
+
+/// Whether the query `q` calls a function that follows links.
+fn follows_links(q: &str) -> bool {
+    ACROSS.iter().any(|f| q.contains(f))
+}
+
+/// Add to `used` the projects that the selections which the query `q` asks for are of: those
+/// their references and queries name. Whether one of their queries follows links.
+fn selections<'a>(p: &'a crate::scan::Project, q: &str, used: &mut BTreeSet<&'a str>) -> bool {
+    let names = crate::query::Query::compile(q).map(|q| q.selected_names());
+    let selects = |ty: &str| match &names {
+        Ok(names) => names.iter().any(|n| n.as_deref().is_none_or(|n| n == ty)),
+        Err(_) => true,
+    };
+    let types = p.model.selection_types();
+    let of_one = |item: Option<usize>| {
+        item.map(|i| &p.items[i])
+            .is_some_and(|it| types.contains(&it.item_type.as_str()) && selects(&it.item_type))
+    };
+    let refs = p.refs.iter().filter(|r| of_one(r.item));
+    used.extend(refs.filter_map(|r| r.project.as_deref()));
+    let mut across = false;
+    for x in p.queries.iter().filter(|x| of_one(x.item)) {
+        used.extend(x.spec.project.as_deref());
+        across |= follows_links(&x.spec.q);
+    }
+    across
+}
+
 /// Where something may be that nobody can tell: `in a, b or c, which are not available (see
 /// `tyr projects`)`. For every message about a listed project that is not available
 /// ([`Listed::unavailable`]).

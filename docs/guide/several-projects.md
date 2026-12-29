@@ -159,7 +159,9 @@ externals:
 (`external-version-differs`) when it is another one, naming the version. `tyr projects` shows
 both: `at v1.0 (0427f7fd)  wants v2.0, which this copy does not have`. While the copy is
 another version, the messages about links into it say to get that version first, and give no
-command that would change your links; `tyr check --fix` leaves the text of references, lists and
+command that would change your links; `tyr review FILE` leaves them unreviewed. `tyr coverage` says below
+each rule that counts by the copy `the copy of demo/lib here is not version v2.0, which the model
+names`, and with `--strict` fails. `tyr check --fix` leaves the text of references, lists and
 tables from it as it is. `--require-externals` makes the warning an error.
 
 - **What is compared** is the texts: the model and the files with tyr tags. A later commit

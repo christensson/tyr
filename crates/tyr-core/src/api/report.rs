@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::check::CheckArgs;
-use super::coverage::{Doubts, RuleCoverage};
+use super::coverage::{Doubts, OtherVersion, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
 use super::history::recorded;
@@ -462,6 +462,9 @@ pub struct RuleTrace {
     /// Projects not available in which the link of the `gaps` here may be written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub may_be_in: Vec<String>,
+    /// The projects by which the rule counts whose copy is not the version the model names.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_version: Vec<OtherVersion>,
     /// Items whose link goes into a project that is not available.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub unchecked: Rows<Named>,
@@ -1655,6 +1658,7 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                 ),
                 known_gaps: known_items(&c, size),
                 may_be_in: c.may_be_in.clone(),
+                other_version: c.other_version.clone(),
                 unchecked: Rows::new(
                     sorted(
                         raw.unchecked

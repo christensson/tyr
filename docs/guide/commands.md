@@ -342,6 +342,10 @@ both UIs:
   are those of the whole project, also with PATHs. Of [another
   project](several-projects.md#a-file-that-is-broken-there) you link into or have a rule about,
   the line says how many it has.
+- **The copy of another project is another version** than [the model
+  names](several-projects.md#which-version-of-it), or can't be compared with it: `the copy of acme/lib here is
+  not version v2.0, which the model names`. It stands below each rule that counts items of it, or counts
+  an item here only for a link into or from it.
 
 [Known gaps](model.md#a-rule-that-starts-softly) are among the total and never covered. They stand
 under their rule by reason, `missing:` lists the others, and the last line says how many of the
@@ -561,7 +565,8 @@ merge conflict; a review of ITEM itself is then refused (exit status 2).
 
 While the copy of another project isn't the version the model names, a link into it says to get
 that version first, with no command: what changed may only be the wrong copy. Review in both UIs asks
-for it too.
+for it too. Marking a file's or a directory's links leaves such a link under `not reviewed:`, and a review
+of ITEM itself is refused. `--to TARGET` marks it all the same, and says which copy the text was from.
 
 With version control, links whose targets have only the same small change since their review (a
 value renamed in the model, the key, the heading level, line breaks) are listed as a group, and

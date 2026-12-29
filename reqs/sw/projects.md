@@ -188,13 +188,17 @@ In a project whose model lists the projects that use it, `obsolete` shall list t
 
 ```xml tyr
 <tyr-item id="4ecf029e-dda6-4ada-b243-509f25394b64" type="sw-req"
-  uses="U2, U5, U7"
+  uses="U2, U3, U5, U7"
   status="implemented">
 ```
 
 ### The version of another project
 
 An entry of `externals` may name the `version` of that project this one needs: a tag or a commit of its repository. Without it nothing about versions shall be reported. For an available project whose version is named, `check` shall compare the copy found with it and warn at the model (`external-version-differs`; an error with `--require-externals`) when the model or a file with tyr tags differs from that version, line ends aside, a changed, untracked or missing file included; when the history of the copy has no such version, saying so of a shallow clone; and when the two cannot be compared (no repository, no `vcs`, a name that can move, such as a branch, a submodule that is not checked out), with the reason. It shall say nothing when no such file differs, whatever commit is checked out. `tyr events` shall give the same warning for each such project whose items the run is judged by, that a rule excusing items may look into, or whose definitions the model takes, with the command that judges by the version named from the same copy where one does; with `--head REV` for one that stood at another version there than the one named. While the copy differs or lacks the version, a message about a link, reference or value judged against it shall say to get that version first, in the place of the command that would change this project, and `check --fix` shall not write text taken from that copy.
+
+`tyr coverage` shall say, below each rule and in its last line, of each such project that its copy is not the version named, or not compared with it, when the rule counts its items, an item here is covered only by links into it or in it, or an exception of the rule may look into it; in the last line also when the model takes definitions from it. `--strict` shall then exit 1, however full the rules are. `info`, `report` and the first pages of both UIs shall say it with the rule; in JSON it is `other_version`, with the project, the version and what the copy is.
+
+`tyr review` shall write no review of a text from a copy that differs from the version or lacks it: for a file, a directory or a query such links shall be listed as not reviewed, saying to get the version first, and an item named alone shall be refused. With `--to` the link shall be marked, and the answer say of which copy the text was.
 
 What is found shall be of the opened project alone: in a server, each project that names a version of a shared copy shall be told about its own, and a tag or commit fetched or moved shall be seen without a change of a file. `tyr projects`, the manifest of a report and the terminal and web UIs' model views shall show the version named, the first two with what the copy is against it: a copy whose commit is not the version's, or with a change not committed anywhere in its repository (those in the opened project's folder aside, where it is the same one), shall not be called that version there, but be said to have its items and model, with the version's commit.
 

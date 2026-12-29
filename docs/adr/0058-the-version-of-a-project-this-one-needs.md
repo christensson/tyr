@@ -56,6 +56,14 @@ merge conflicts. One line in the model, written by a person, is neither.
   calls a copy the version only at that commit without changes anywhere in its repository; else
   it says that it has the version's items and model.
 
+- **A coverage counted by another version is not complete.** `coverage` names the version below each
+  rule that counts by the copy, and `--strict` fails: 100 % of the requirements of v1.0 says
+  nothing of v2.0. A copy that can't be compared counts as another here, as `check --strict` is red
+  over it too. A rule the copy takes no part in stays as it is.
+- **No review is written against another version** by a file, a directory or an item: `tyr review`
+  lists such links as not reviewed, as it does during a merge conflict. The fingerprint would
+  confirm a text the project was not made for.
+
 ## Alternatives turned down
 
 - **Reading each project at the version it names** from the one clone: the answer would be about
@@ -74,7 +82,7 @@ merge conflicts. One line in the model, written by a person, is neither.
 - A tag that was moved is compared as what it names now. Naming the commit rules that out.
 - `tyr review --list` says to get the version first at each link into such a copy, as `check`
   does, and offers no command and no group for it. `tyr review ITEM --to TARGET`, typed all the
-  same, still marks the link.
+  same, still marks the link, and says that the text was another version's.
 - A submodule that is not checked out makes the copy "not compared": what it holds is not known.
 - An ignore rule from outside the project's directory, such as the user's own git settings, is
   not compared.

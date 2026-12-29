@@ -2098,6 +2098,10 @@ pub struct Coverage {
     /// The other projects whose links cover items of this one, each with how many it covers
     /// (ADR 0048).
     pub covered_from: Vec<(String, usize)>,
+    /// The projects, by their place in the world, whose copy is not known to be the version the
+    /// model names and by which the rule counts: their items, an item here that only their items or
+    /// links cover, or what an exception follows links into.
+    pub other_version: BTreeSet<usize>,
     /// The items the rule's exceptions excuse, by exception (none without `except`): not in
     /// `total`, `missing` nor `unchecked`.
     pub not_needed: Vec<NotNeeded>,
@@ -2188,6 +2192,10 @@ pub fn coverage_with(
     let items = &project.items;
     let users = crate::users::Users::new(w);
     let accepted = Accepted::new(w);
+    // Mostly none: nothing more is looked at then.
+    let doubted: BTreeSet<usize> = (1..w.ids.len())
+        .filter(|&k| w.version_in_doubt(k))
+        .collect();
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
@@ -2242,6 +2250,15 @@ pub fn coverage_with(
                 .filter_map(|p| w.index_of(p))
                 .collect();
             let except = rule.exceptions(incoming);
+            let mut other_version = BTreeSet::new();
+            if !doubted.is_empty() {
+                let mut named = rule.external_projects();
+                named.retain(|_| incoming);
+                let asked = crate::users::asked_by(w, except.iter().map(|x| x.items.as_str()));
+                other_version.extend(doubted.iter().copied().filter(|&k| {
+                    w.ids[k].is_some_and(|id| named.contains(&id) || asked.contains(id))
+                }));
+            }
             let is_subject = |r: ItemRef, m: &Member| {
                 let it = &m.project.items[r.item];
                 !it.obsolete
@@ -2352,6 +2369,16 @@ pub fn coverage_with(
                     ok |= !theirs.is_empty();
                     for k in theirs {
                         *from.entry(k).or_default() += 1;
+                    }
+                }
+                if ok && !here && !doubted.is_empty() {
+                    // By one that is the version named the item is covered in that version too.
+                    let by: BTreeSet<usize> = covering_of(w, &users, incoming, i, &counts)
+                        .iter()
+                        .map(|r| r.project)
+                        .collect();
+                    if by.is_subset(&doubted) {
+                        other_version.extend(by);
                     }
                 }
                 if ok && !here && !accepted.is_empty() {
@@ -2480,6 +2507,7 @@ pub fn coverage_with(
                 unavailable,
                 unchecked,
                 may_be_in,
+                other_version,
                 refused,
                 covered_from: (from.into_iter())
                     .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))

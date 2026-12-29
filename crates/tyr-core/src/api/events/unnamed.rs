@@ -14,12 +14,8 @@ use crate::api::version::named::{CopyIs, NamedVersion};
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::World;
 use crate::model::{Model, split_qualified};
-use crate::query::Query;
 use crate::vcs::Vcs;
 use crate::vcs::across::Across;
-
-/// The functions of a query that follow links into another project than the one asked.
-const ACROSS: [&str; 4] = ["reaches", "reached_by", "related", "linked_from"];
 
 /// The ids of the other projects whose items the sections `types` judge, or are judged by.
 pub(crate) fn judged_by(world: &World, types: &[TypeSection]) -> BTreeSet<String> {
@@ -234,7 +230,7 @@ impl Judged<'_> {
     ) -> BTreeSet<&'s str> {
         let model = &self.ws.project().model;
         let mut used: BTreeSet<&str> = judged.iter().map(String::as_str).collect();
-        let mut across = false;
+        let mut queries: Vec<&String> = Vec::new();
         for t in types {
             let Some(def) = model.event_type(&t.event_type) else {
                 continue;
@@ -254,53 +250,19 @@ impl Judged<'_> {
                     .flat_map(|x| &x.exceptions)
                     .map(|e| &e.items),
             );
-            for q in rules {
-                across |= follows_links(q);
-                if q.contains("selected") {
-                    across |= self.selections(q, &mut used);
-                }
-            }
+            queries.extend(rules);
         }
-        // Links count that are written here and in the projects listed: no other is looked into.
-        if across {
-            used.extend(crate::users::looked_into(&self.world));
-        }
+        used.extend(crate::users::asked_by(
+            &self.world,
+            queries.iter().map(|q| q.as_str()),
+        ));
         used
-    }
-
-    /// Add to `used` the projects that the selections which the query `q` asks for are of: those
-    /// their references and queries name. Whether one of their queries follows links.
-    fn selections<'s>(&'s self, q: &str, used: &mut BTreeSet<&'s str>) -> bool {
-        let p = self.ws.project();
-        let names = Query::compile(q).map(|q| q.selected_names());
-        let selects = |ty: &str| match &names {
-            Ok(names) => names.iter().any(|n| n.as_deref().is_none_or(|n| n == ty)),
-            Err(_) => true,
-        };
-        let types = p.model.selection_types();
-        let of_one = |item: Option<usize>| {
-            item.map(|i| &p.items[i])
-                .is_some_and(|it| types.contains(&it.item_type.as_str()) && selects(&it.item_type))
-        };
-        let refs = p.refs.iter().filter(|r| of_one(r.item));
-        used.extend(refs.filter_map(|r| r.project.as_deref()));
-        let mut across = false;
-        for x in p.queries.iter().filter(|x| of_one(x.item)) {
-            used.extend(x.spec.project.as_deref());
-            across |= follows_links(&x.spec.q);
-        }
-        across
     }
 }
 
 /// A commit's first characters.
 fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
-}
-
-/// Whether the query `q` calls a function that follows links.
-fn follows_links(q: &str) -> bool {
-    ACROSS.iter().any(|f| q.contains(f))
 }
 
 /// The project that the name `PROJECT:NAME` is of.

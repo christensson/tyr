@@ -475,6 +475,13 @@ impl<'a> World<'a> {
         (self.versions.get(k).copied().flatten()).is_some_and(|v| v.first_get_it())
     }
 
+    /// Whether the copy of project `k` is not known to be the version the model names: another
+    /// one, or not compared. What is counted by it may be otherwise in that version.
+    pub fn version_in_doubt(&self, k: usize) -> bool {
+        (self.versions.get(k).copied().flatten())
+            .is_some_and(|v| v.copy != crate::api::version::named::CopyIs::Same)
+    }
+
     pub fn member(&self, k: usize) -> Option<Member<'a>> {
         self.members.get(k).copied().flatten()
     }

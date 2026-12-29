@@ -34,6 +34,20 @@ pub enum CopyIs {
     NotCompared,
 }
 
+impl CopyIs {
+    /// A copy that is this against the version `name`, in words: `not version v2.0, which the
+    /// model names`.
+    pub fn words(self, name: &str) -> String {
+        let is = match self {
+            CopyIs::Same => return format!("version {name}"),
+            CopyIs::Differs => "not",
+            CopyIs::Lacks => "without",
+            CopyIs::NotCompared => "not compared with",
+        };
+        format!("{is} version {name}, which the model names")
+    }
+}
+
 /// The version of another project the model names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct NamedVersion {
@@ -70,11 +84,7 @@ impl NamedVersion {
                     at.unwrap_or("commit not known")
                 )
             }
-            CopyIs::Differs => format!("not version {name}, which the model names"),
-            CopyIs::Lacks => format!("without version {name}, which the model names"),
-            CopyIs::NotCompared => {
-                format!("not compared with version {name}, which the model names")
-            }
+            other => other.words(name),
         }
     }
 

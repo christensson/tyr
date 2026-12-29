@@ -7,7 +7,10 @@
 use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
-use tyr_core::api::coverage::{Excused, covered_from_line, exception_lines, may_be_in_line};
+use tyr_core::api::coverage::{
+    Excused, covered_from_line, exception_lines, may_be_in_line, other_version_line,
+    read_other_version,
+};
 use tyr_core::api::wire::ModelEntry;
 
 use crate::api;
@@ -75,10 +78,14 @@ pub fn not_checked(row: &Value) -> Option<String> {
     ))
 }
 
-/// Where a rule's missing links may be, in `tyr coverage`'s words; None without a project
-/// that is not available.
-pub fn may_be_in(row: &Value) -> Option<String> {
-    may_be_in_line(&list(&row["may_be_in"]))
+/// Where a rule's missing links may be and why its numbers may promise too much, in `tyr
+/// coverage`'s words.
+pub fn doubts(row: &Value) -> Vec<String> {
+    (may_be_in_line(&list(&row["may_be_in"])).into_iter())
+        .chain(other_version_line(&read_other_version(
+            &row["other_version"],
+        )))
+        .collect()
 }
 
 /// Which projects' links cover a rule's items, in `tyr coverage`'s words; None without.
@@ -620,10 +627,16 @@ mod tests {
         let row = json!({"may_be_in": ["user"],
             "covered_from": [{"project": "a", "items": 1}, {"project": "b", "items": 2}]});
         assert_eq!(
-            may_be_in(&row).as_deref(),
-            Some("missing links may be in user (not available)")
+            doubts(&row),
+            ["missing links may be in user (not available)"]
         );
-        assert_eq!(may_be_in(&json!({})), None);
+        assert!(doubts(&json!({})).is_empty());
+        let lacks =
+            json!({"other_version": [{"project": "a/lib", "version": "v1", "copy": "lacks"}]});
+        assert_eq!(
+            doubts(&lacks),
+            ["the copy of a/lib here is without version v1, which the model names"]
+        );
         assert_eq!(
             covered_from(&row).as_deref(),
             Some("covered by links in a (1 item), b (2 items)")

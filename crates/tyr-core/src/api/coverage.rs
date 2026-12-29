@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 mod doubts;
 
-pub use doubts::Doubts;
+pub use doubts::{Doubts, OtherVersion, other_version_line, read_other_version};
 
 use super::known_gaps::{self, RuleKnownGaps};
 use super::scope::Scope;
@@ -74,6 +74,10 @@ pub struct RuleCoverage {
     /// written: those count as without it (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub may_be_in: Vec<String>,
+    /// The projects whose items the rule counts, or by whose links or items it counts one here,
+    /// where the copy is not the version the model names, or not known to be (ADR 0058).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_version: Vec<OtherVersion>,
     /// The projects using this one whose links cover items here (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_from: Vec<CoveredFrom>,
@@ -211,10 +215,19 @@ impl RuleCoverage {
         out
     }
 
-    /// Which projects cover the rule's items, and where missing links may be.
+    /// Which projects cover the rule's items, where missing links may be, and why its numbers
+    /// may promise too much.
     pub fn where_lines(&self) -> Vec<String> {
         (self.covered_from_line().into_iter())
             .chain(self.may_be_in_line())
+            .chain(self.doubt_lines())
+            .collect()
+    }
+
+    /// Why the rule's numbers may promise too much ([`Doubts`]): it is not met, however full.
+    pub fn doubt_lines(&self) -> Vec<String> {
+        doubts::other_version_line(&self.other_version)
+            .into_iter()
             .collect()
     }
 
@@ -485,6 +498,9 @@ pub(crate) fn rules(
                 unavailable: c.unavailable.clone(),
                 unchecked: c.unchecked.len(),
                 may_be_in: c.may_be_in.clone(),
+                other_version: (c.other_version.iter())
+                    .filter_map(|&k| OtherVersion::of(&world, k))
+                    .collect(),
                 covered_from: (c.covered_from.iter())
                     .map(|(project, items)| CoveredFrom {
                         project: project.clone(),

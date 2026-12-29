@@ -4752,6 +4752,27 @@ Malfunction it reveals: a requirement of a product that disappears here without 
 ```
 
 ```xml tyr
+<tyr-item id="ecfb7c7d-e35c-4654-b99b-bf700eb510cf" type="case">
+```
+
+### A full coverage counted by a copy not known to be the version named
+
+Fault: the model names version v2.0 of `lib`, whose needs a rule here asks tests for, and the copy cannot be compared with it, as it is in no repository.
+
+Near miss: `other` has no version named, and a second rule counts its needs: nothing is said of it below its rule.
+
+Expected: `external-version-differs`; the first rule is full, 1 of 1, and names `lib` in `other_version`, as do `doubts`; the second has 1 of 1 alone; `coverage --strict` exits 1.
+
+Malfunction it reveals: a coverage of 100 % that is green over the requirements of another version than the one a project is released against.
+
+```xml tyr
+<tyr-field name="case">coverage-other-version</tyr-field>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c4b1f0a2-7d35-4e0c-9a51-3f2d8e6b7a11" type="case">
 ```
 

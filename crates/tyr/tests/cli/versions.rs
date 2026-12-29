@@ -527,3 +527,168 @@ fn the_list_to_review_waits_for_the_version() {
     let r = tyr(&app, &["review", "--list"]);
     assert_eq!(r.stdout, "nothing to review\n");
 }
+
+/// <tyr-item id="5b0d3c1f-7a42-4e0b-8c96-1f2e9a6d4b83" type="integrationtest">
+/// While the copy of another project is not the version the model names, or this is not known,
+/// `coverage` says so below each rule that counts by it and in its last line, and `--strict`
+/// fails, also with a missing link beside it, which is told too; `info` and `report` say it. Of a
+/// rule it takes no part in nothing is said, nor with the version out or none named, where a full
+/// coverage passes.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_says_that_the_copy_is_another_version() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let with = |version: &str, rules: &str| {
+        let m = app_model(version)
+            .replace(", uses: {field_types: [level]}", "")
+            .replace("{name: level, type: level}", "{name: level, type: string}")
+            .replace("review: true}", &format!("review: true{rules}}}"));
+        write_file(&app, "tyr-model.yaml", &m);
+    };
+    let last = |args: &[&str]| {
+        let r = tyr(&app, args);
+        (r.code, r.stdout.lines().last().unwrap().to_string())
+    };
+    let strict = ["coverage", "--strict"];
+    let says = "the copy of x/lib here is not version v1.0, which the model names";
+    let covered = "covered: 1 rule, every item has its links";
+    // Both tests link to N-1, which either version has.
+    let t = std::fs::read_to_string(app.join("t.md")).unwrap();
+    write_file(&app, "t.md", &t.replace(B, A));
+    for rules in [", require_outgoing: true", ", require_incoming: true"] {
+        with(", version: v1.0", rules);
+        assert_eq!(last(&strict), (1, format!("failed: {says} (`tyr check`)")));
+        let text = tyr(&app, &["coverage"]).stdout;
+        assert!(text.contains(&format!("\n    {says}\n")), "{text}");
+        assert_eq!(
+            last(&["coverage"]),
+            (0, format!("{covered}; {says} (`tyr check`)"))
+        );
+        let j = json(&app, &["coverage"]);
+        let of = json!([{"project": "x/lib", "version": "v1.0", "copy": "differs"}]);
+        assert_eq!(j["rules"][0]["other_version"], of);
+        assert_eq!(j["doubts"]["other_version"], of);
+        assert!(tyr(&app, &["info"]).stdout.contains(says));
+        let report = tyr(&app, &["report"]).stdout;
+        assert_eq!(report.matches(says).count(), 2, "{report}");
+        // No version named, or the version out.
+        with("", rules);
+        assert_eq!(last(&strict), (0, covered.to_string()));
+        with(", version: v2.0", rules);
+        assert_eq!(last(&strict), (0, covered.to_string()));
+    }
+    // Two reasons at once, and one more that is not known to be the version.
+    with(", version: v1.0", ", require_incoming: true");
+    write_file(&app, "t.md", "None yet.\n");
+    let gap = "gaps: 1 rule, 0 met; 1 missing link";
+    assert_eq!(last(&strict), (1, format!("{gap}; {says} (`tyr check`)")));
+    write_file(&app, "t.md", &t.replace(B, A));
+    assert!(git(&lib, &["branch", "next"]));
+    with(", version: next", ", require_incoming: true");
+    let unknown = "the copy of x/lib here is not compared with version next, which the model names";
+    assert_eq!(
+        last(&strict),
+        (1, format!("failed: {unknown} (`tyr check`)"))
+    );
+    // A rule of this project's own items, linked here and there: the copy decides nothing.
+    let m = app_model(", version: v1.0")
+        .replace(", uses: {field_types: [level]}", "")
+        .replace("{name: level, type: level}", "{name: level, type: string}")
+        .replace(
+            "to: 'x/lib:need', review: true}",
+            "to: [test, 'x/lib:need'], require_outgoing: true}",
+        );
+    write_file(&app, "tyr-model.yaml", &m);
+    let own = |to: &str| format!("<tyr-link type=\"verifies\" target=\"{to}\"/>\n</tyr-item>");
+    let mut both = t.replace(B, A).replacen("</tyr-item>", &own(U), 1);
+    let at = both.rfind("</tyr-item>").unwrap();
+    both.replace_range(at.., &own(T));
+    write_file(&app, "t.md", &both);
+    assert_eq!(last(&strict), (0, covered.to_string()));
+    // One item whose only link leads into the copy is enough.
+    write_file(&app, "t.md", &both.replacen(&own(U), "</tyr-item>", 1));
+    assert_eq!(last(&strict), (1, format!("failed: {says} (`tyr check`)")));
+}
+
+/// <tyr-item id="d1a7e6f4-52c8-4b39-a0fd-6c3b8e915d27" type="integrationtest">
+/// `tyr review` writes no review of a text from a copy that is another version than the model
+/// names: with a path such links are listed as not reviewed and the others are marked, with the
+/// item it is refused; `--to` marks the one link and says against which copy. With the version
+/// out, or none named, all are marked and nothing is said.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_link_is_reviewed_against_another_version() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let says = "the copy of x/lib here is not version v1.0, which the model names";
+    let m = app_model(", version: v1.0").replace("to: 'x/lib:need'", "to: [test, 'x/lib:need']");
+    write_file(&app, "tyr-model.yaml", &m);
+    let t = std::fs::read_to_string(app.join("t.md")).unwrap();
+    // T-1 is suspect by the copy; T-2 links to T-1.
+    let own = format!("target=\"{B}\" project=\"x/lib\"");
+    assert!(t.contains(&own), "{t}");
+    let t: String = (t.lines())
+        .map(|l| match l.contains(&own) {
+            true => format!("<tyr-link type=\"verifies\" target=\"{T}\"/>\n"),
+            false => format!("{l}\n"),
+        })
+        .collect();
+    write_file(&app, "t.md", &t);
+    let read = || std::fs::read_to_string(app.join("t.md")).unwrap();
+    for named in [&["T-1"][..], &["T-1", "T-2"]] {
+        let r = tyr(&app, &[&["review"][..], named].concat());
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(r.stderr.contains(says), "{}", r.stderr);
+        assert!(!r.stderr.contains("`tyr review"), "{}", r.stderr);
+        assert_eq!(read(), t);
+    }
+    let r = tyr(&app, &["review", "."]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let first = "(first get the version of project 'x/lib' that this model names (see `external-version-differs`))";
+    assert!(r.stdout.contains("not reviewed: "), "{}", r.stdout);
+    assert!(
+        r.stdout.contains(&format!("{says} {first}")),
+        "{}",
+        r.stdout
+    );
+    let end = "reviewed 1 link; 1 not reviewed\n";
+    assert!(r.stdout.ends_with(end), "{}", r.stdout);
+    let line = |s: &str| s.lines().find(|l| l.contains(A)).unwrap().to_string();
+    assert_eq!(line(&read()), line(&t));
+
+    let r = tyr(&app, &["review", "T-1", "--to", "x/lib:N-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains(&format!("(was suspect); {says}")),
+        "{}",
+        r.stdout
+    );
+    assert_ne!(line(&read()), line(&t));
+
+    // The version named, or none.
+    for (out, version) in [("v1.0", ", version: v1.0"), ("v2.0", "")] {
+        assert!(git(&lib, &["checkout", "-q", out]));
+        write_file(
+            &app,
+            "tyr-model.yaml",
+            &m.replace(", version: v1.0", version),
+        );
+        let bare: String = (t.lines())
+            .map(|l| match l.split_once(" reviewed=\"") {
+                Some((a, b)) => format!("{a}{}\n", b.split_once('"').unwrap().1),
+                None => format!("{l}\n"),
+            })
+            .collect();
+        write_file(&app, "t.md", &bare);
+        let r = tyr(&app, &["review", "T-1"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(!r.stdout.contains("the copy of"), "{}", r.stdout);
+        assert_ne!(line(&read()), line(&bare));
+    }
+}

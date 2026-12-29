@@ -4,7 +4,7 @@
 
 use super::events::qualified;
 use super::*;
-use tyr_core::api::coverage::may_be_in_line;
+use tyr_core::api::coverage::{may_be_in_line, other_version_line};
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
@@ -973,7 +973,11 @@ impl Text for ReportResult {
                     }
                     t.push_str("\n\n");
                 }
-                if let Some(line) = may_be_in_line(&r.may_be_in) {
+                let other_version = other_version_line(&r.other_version);
+                for line in may_be_in_line(&r.may_be_in)
+                    .into_iter()
+                    .chain(other_version)
+                {
                     t.push_str(&format!("{}\n\n", cell(&line)));
                 }
                 if r.unchecked.count > 0 {

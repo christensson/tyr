@@ -378,7 +378,7 @@ fn coverage_view(v: Value) -> AnyView {
                             {missing.iter().map(|m| item_chip(whole_name(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                             {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
-                            {crate::model::may_be_in(&r).map(|t| view! { <div class="warn">{t}</div> })}
+                            {crate::model::doubts(&r).into_iter().map(|t| view! { <div class="warn">{t}</div> }).collect_view()}
                             {crate::model::known_gaps(&r).into_iter().zip(r["known_gaps"].as_array().into_iter().flatten()).map(|(why, g)| view! {
                                 <div class="mt-except">{why}</div>
                                 <div class="known-chips">{g["items"].as_array().into_iter().flatten().map(known_chip).collect_view()}</div>

@@ -438,7 +438,12 @@ fn linked(rules: &[RuleCoverage]) -> Vec<Row> {
         let same = |o: &&&RuleCoverage| (&o.item_types, asked(o)) == (&r.item_types, asked(r));
         shown.iter().filter(same).count() > 1
     };
-    let is_met = |r: &RuleCoverage| r.total > 0 && r.covered == r.total && r.unavailable.is_empty();
+    let is_met = |r: &RuleCoverage| {
+        r.total > 0
+            && r.covered == r.total
+            && r.unavailable.is_empty()
+            && r.doubt_lines().is_empty()
+    };
     let met = shown.iter().filter(|r| is_met(r)).count();
     let together = shown.len() > RULES && met > 1;
     let mut rows: Vec<Row> = (shown.iter())
@@ -493,6 +498,7 @@ fn linked_row(r: &RuleCoverage, name_link: bool) -> Row {
             parts.push(part(format!("{excused} {need} none"), Open::Coverage));
         }
         parts.extend(r.may_be_in_line().filter(|_| r.covered < r.total).map(warn));
+        parts.extend(r.doubt_lines().into_iter().map(warn));
     } else {
         if excused > 0 {
             let need = if excused == 1 { "needs" } else { "need" };

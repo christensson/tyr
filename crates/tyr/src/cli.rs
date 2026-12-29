@@ -874,8 +874,8 @@ pub struct CoverageCli {
     /// Exit with status 1 unless every rule shown is met, the report printed all the same:
     /// a gate for CI. No rule, a rule with no items or none that needs the link, an item
     /// without its link (of a `warn` rule too) that is no known gap (`tyr known-gaps`), links
-    /// into a project not available, and a file or tag that could not be read, whose items are
-    /// in no count, fail it.
+    /// into a project not available, a file or tag that could not be read, whose items are
+    /// in no count, and a copy of another project that is not the version the model names fail it.
     #[arg(long, conflicts_with = "tui")]
     pub strict: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model

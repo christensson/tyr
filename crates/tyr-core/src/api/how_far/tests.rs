@@ -224,6 +224,7 @@ fn rule(from: &[&str], link: &str, to: &[&str], covered: usize, total: usize) ->
         unavailable: Vec::new(),
         unchecked: 0,
         may_be_in: Vec::new(),
+        other_version: Vec::new(),
         covered_from: Vec::new(),
         not_needed: Vec::new(),
         uncovered_query: None,
@@ -317,12 +318,30 @@ fn the_words_of_what_is_linked() {
     let met = |n: usize| (0..n).map(|k| rule(&[&format!("t{k}")], "l", &["u"], 1, 1));
     let mut unchecked = rule(&["part"], "l", &["u"], 1, 1);
     unchecked.unavailable = vec!["up".into()];
-    let more: Vec<RuleCoverage> = met(3).chain([same[0].clone(), unchecked]).collect();
+    // Nor is one counted by a copy that is another version met, however full.
+    let mut doubted = rule(&["cap"], "l", &["u"], 1, 1);
+    let other = |n: usize| crate::api::coverage::OtherVersion {
+        project: format!("lib{n}"),
+        version: "v1".into(),
+        copy: crate::api::version::named::CopyIs::Lacks,
+    };
+    doubted.other_version = vec![other(1)];
+    assert_eq!(tones(&doubted), [Tone::Plain, Tone::Warn]);
+    let mut many = doubted.clone();
+    many.other_version = (1..=20).map(other).collect();
+    assert_eq!(
+        text(&[many]),
+        [
+            "1 of 1 cap has an u, the copies of lib1, lib2, lib3 and 17 more here are not the versions the model names, or not known to be"
+        ]
+    );
+    let more: Vec<RuleCoverage> = (met(3).chain([same[0].clone(), unchecked, doubted])).collect();
     assert_eq!(
         text(&more),
         [
             "1 of 2 req has a test",
             "1 of 1 part has an u, up not available",
+            "1 of 1 cap has an u, the copy of lib1 here is without version v1, which the model names",
             "3 more rules met by every item"
         ]
     );

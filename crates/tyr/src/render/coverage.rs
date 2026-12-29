@@ -191,7 +191,7 @@ pub(super) fn coverage_lines(
         if let Some(line) = c.covered_from_line() {
             out.push_str(&format!("    {line}\n"));
         }
-        if let Some(line) = c.may_be_in_line() {
+        for line in c.may_be_in_line().into_iter().chain(c.doubt_lines()) {
             out.push_str(&format!("    {}\n", s.warn(&line)));
         }
         // `tyr info` says how many only.

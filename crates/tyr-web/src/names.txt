@@ -176,6 +176,7 @@ DocView.key
 DocView.title
 DocumentCounts.total
 DocumentCounts.with_items
+Doubts.other_version
 EditDocResult.changed
 EditDocResult.file
 EditDocResult.files
@@ -491,6 +492,8 @@ ObsoleteResult.obsolete
 OpAnswer.error
 OpAnswer.result
 OpAnswer.revision
+OtherVersion.project
+OtherVersion.version
 OutcomeRule.field
 Pin.doc
 Pin.end_line
@@ -626,6 +629,7 @@ RuleCoverage.link
 RuleCoverage.may_be_in
 RuleCoverage.not_needed
 RuleCoverage.other_types
+RuleCoverage.other_version
 RuleCoverage.percent
 RuleCoverage.rule
 RuleCoverage.severity

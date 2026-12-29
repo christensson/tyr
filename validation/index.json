@@ -321,6 +321,16 @@
       ]
     },
     {
+      "case": "coverage-other-version",
+      "hash": "4eb04bbd2a82e16b",
+      "id": "ecfb7c7d-e35c-4654-b99b-bf700eb510cf",
+      "title": "A full coverage counted by a copy not known to be the version named",
+      "verifies": [
+        "SW-PROJ-14",
+        "SW-CHECK-3"
+      ]
+    },
+    {
       "case": "coverage-outgoing",
       "hash": "016482200f5294ac",
       "id": "186a04cd-3205-49fd-bb77-f5cc3f6fb9e3",
@@ -2727,11 +2737,11 @@
         "SW-CHECK-9"
       ],
       "found_in": "0.2.0",
-      "hash": "ed145afbcabd9885",
+      "hash": "3395581f6aa1e88c",
       "id": "64fb6d7c-af79-4705-98cb-f7a38ef50737",
       "key": "KI-20",
       "kind": "limit",
-      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Where the model names the `version` of that project, `tyr check` warns `external-version-differs` when the copy is not that version, and so does `tyr events` of a project the run is judged by; without it, notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: name the version and gate with `--require-externals`, hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
+      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Where the model names the `version` of that project, `tyr check` warns `external-version-differs` when the copy is not that version, so does `tyr events` of a project the run is judged by, and `tyr coverage` says it of each rule that counts by it, failing with `--strict`; without it, notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: name the version and gate with `--require-externals`, hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
       "title": "Links and values are judged against the copy of another project that is there",
       "uses": [
         "U2",
@@ -2832,6 +2842,7 @@
         "coverage-none-written",
         "coverage-obsolete-ends",
         "coverage-obsolete-target",
+        "coverage-other-version",
         "coverage-outgoing",
         "coverage-path-scope",
         "coverage-several-types",
@@ -4289,17 +4300,19 @@
     },
     {
       "cases": [
+        "coverage-other-version",
         "events-change-version-code",
         "events-change-version-items",
         "external-version-differs",
         "report-change-external-version"
       ],
-      "hash": "90d0513fd9e83ca7",
+      "hash": "24899ca54866b6c4",
       "id": "4ecf029e-dda6-4ada-b243-509f25394b64",
       "key": "SW-PROJ-14",
       "title": "The version of another project",
       "uses": [
         "U2",
+        "U3",
         "U5",
         "U7"
       ]
@@ -4615,6 +4628,7 @@
         "SW-PROJ-10",
         "SW-PROJ-11",
         "SW-PROJ-12",
+        "SW-PROJ-14",
         "SW-PROJ-15"
       ],
       "use": "U3"
