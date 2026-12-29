@@ -9763,6 +9763,20 @@ fn model_source_opens_at_the_entry() {
     }
     assert_eq!(ours, 1);
 
+    // From a type, over to the coverage rules in the outline: the first rule, `satisfies`.
+    app.handle_key(key(KeyCode::Tab));
+    let rules = data
+        .sections
+        .iter()
+        .position(|s| s.label == "Coverage rules");
+    while Some(app.model.outline_sel) != rules {
+        app.handle_key(key(KeyCode::Char('k')));
+    }
+    app.handle_key(key(KeyCode::Char('v')));
+    let line = data.line_of(app.model.place.as_ref().unwrap()).unwrap();
+    assert_eq!(text.lines().nth(line - 1), Some("  - name: satisfies"));
+    app.handle_key(key(KeyCode::Char('v')));
+
     // The mark follows its entry.
     app.handle_key(key(KeyCode::Char('v')));
     let line = |app: &App| app.model_data().line_of(app.model.place.as_ref().unwrap());

@@ -410,9 +410,9 @@ added here and what was left out of a taken link type.
 `↑` `↓` move from rule to type, and `Enter` opens Search with a rule's items that lack the
 link (`Esc` comes back) or with a type's items. `v` shows `tyr-model.yaml` as written, with
 its lines numbered, at the rule or type the cursor went to, or the section chosen in the
-outline, and that line marked; `v` again comes back. An outline of the sections sits at the left from 120 columns (`t` shows or hides it, `Tab` goes
-to it, `Enter` shows a section). The model is changed with `tyr model --replace` or in the
-web UI.
+outline, and that line marked; `v` again comes back. An outline of the sections sits at the
+left from 120 columns (`t` shows or hides it, `Tab` goes to it, `Enter` shows a section).
+The model is changed with `tyr model --replace` or in the web UI.
 
 ## Everyday tasks
 

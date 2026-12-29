@@ -147,10 +147,13 @@ impl Data {
             "Autolinks" => "autolinks",
             _ => return None,
         };
-        let name = match (s.label.as_str(), self.stops.get(stop)) {
-            ("Coverage rules", Some(Stop::Rule { written, .. })) => Some(written.clone()?),
-            // No rule: no entry asks for a link.
-            ("Coverage rules", _) => return None,
+        // The rule under the cursor, or the first where it is elsewhere.
+        let is_rule = |s: &&Stop| matches!(s, Stop::Rule { .. });
+        let rule = (self.stops.get(stop).filter(is_rule))
+            .or_else(|| self.stops.iter().find(is_rule))
+            .filter(|_| s.label == "Coverage rules");
+        let name = match rule {
+            Some(Stop::Rule { written, .. }) => Some(written.clone()?),
             _ => None,
         };
         Some(Place { section, name })
@@ -341,7 +344,8 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         stop_section: Vec::new(),
         rules: Vec::new(),
         source: tyr_core::api::edit_model::raw(&m.root)
-            .map(|r| r.text)
+            // Lines as an editor counts them, also with lone CR ends.
+            .map(|r| tyr_core::diff::in_text_box(&r.text))
             .map_err(|e| e.message),
         lines: OnceCell::new(),
         file: m

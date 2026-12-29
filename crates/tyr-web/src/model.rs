@@ -160,10 +160,24 @@ pub fn model() -> AnyView {
     // `again` reads the file again on demand: a model broken otherwise than before
     // publishes no change of the project.
     let again = RwSignal::new(0u32);
+    // Each read of the file has its number, in the order asked: an answer older than one
+    // followed already, or than a save, says nothing of the file now.
+    let asked = StoredValue::new(0u32);
+    let ask = move || {
+        asked.update_value(|n| *n += 1);
+        asked.get_value()
+    };
+    // The project and the number of the read `raw` holds, set with it.
+    let came = StoredValue::new((String::new(), 0u32));
     let raw = crate::effects::resource(move || {
         let p = project.get();
         let _ = (s.rev.get(), broken.get(), again.get());
-        async move { api::read(&p, "model", json!({"raw": true})).await }
+        let n = ask();
+        async move {
+            let r = api::read(&p, "model", json!({"raw": true})).await;
+            let _ = came.try_set_value((p, n));
+            r
+        }
     });
     // The text being edited, with what it started from, and the last check.
     let draft = RwSignal::new(None::<Edit>);
@@ -172,19 +186,20 @@ pub fn model() -> AnyView {
     let leave = Leave::new();
     let editing = crate::effects::memo(move || draft.with(Option::is_some));
     let verdict = RwSignal::new(None::<(String, bool)>);
-    // The file as last read from the disk that was looked at: an older answer that is still
-    // there is no change.
-    let seen = StoredValue::new(String::new());
+    // The last read that was followed; older ones are not.
+    let seen = StoredValue::new(0u32);
     let busy = RwSignal::new(false);
     // What is busy: saving (Save), else checking (Check).
     let saving = RwSignal::new(false);
     let fetch_raw = move |then: Box<dyn FnOnce(String, String)>| {
         let p = s.project();
+        let n = ask();
         spawn_local(async move {
             // The answer for a project no longer shown is nobody's.
             if let Ok(v) = api::read(&p, "model", json!({"raw": true})).await
                 && s.project() == p
             {
+                let _ = seen.try_update_value(|s| *s = n.max(*s));
                 then(
                     v["text"].as_str().unwrap_or("").to_string(),
                     v["hash"].as_str().unwrap_or("").to_string(),
@@ -197,7 +212,6 @@ pub fn model() -> AnyView {
     crate::effects::effect(move || {
         let (p, writable) = of.get();
         let before = drafts::open(&p, &Of::Model).filter(|_| writable);
-        seen.set_value(String::new());
         verdict.set(None);
         leave.stay();
         restored.set(before.is_some());
@@ -291,8 +305,10 @@ pub fn model() -> AnyView {
         }) else {
             return;
         };
-        if seen.with_value(|s| *s != h) {
-            seen.set_value(h.clone());
+        // Another project's is still there until this one's is read.
+        let (p, n) = came.get_value();
+        if p == project.get() && n > seen.get_value() {
+            seen.set_value(n);
             follow(t, h);
         }
     });
@@ -319,14 +335,15 @@ pub fn model() -> AnyView {
         }
     });
     // The text the Source shows: the one being edited, else the file's.
-    let shown = move || {
-        (draft.with_untracked(|d| d.as_ref().map(|d| d.text.clone()))).or_else(|| {
-            raw.with_untracked(|r| match r {
-                Some(Ok(v)) => v["text"].as_str().map(str::to_string),
-                _ => None,
-            })
+    let file = move || {
+        let here = came.with_value(|(p, _)| *p == s.project());
+        raw.with_untracked(|r| match r {
+            Some(Ok(v)) if here => v["text"].as_str().map(str::to_string),
+            _ => None,
         })
     };
+    let shown =
+        move || (draft.with_untracked(|d| d.as_ref().map(|d| d.text.clone()))).or_else(file);
     let to_line = Callback::new(move |line: usize| {
         show_view(true);
         if editing.get_untracked() {
@@ -340,15 +357,18 @@ pub fn model() -> AnyView {
     });
     let to_entry = Callback::new(move |entry: Option<ModelEntry>| {
         show_view(true);
-        if let (Some(entry), Some(text)) = (entry, shown()) {
+        // The Summary counts the entries of the file: found there, then in the text edited.
+        if let (Some(entry), Some(text)) = (entry, file()) {
             let of = text.clone();
             place::of_entry(&way, &text, &entry, move |line| {
-                if shown().as_ref() == Some(&of) {
+                if let Some(line) = shown().and_then(|now| caret::line_now(&of, &now, line)) {
                     to_line.run(line);
                 }
             });
         }
     });
+    // The text the verdict is about: more may be typed before it is said.
+    let judged = StoredValue::new(String::new());
     let run = move |write: bool| {
         let Some(d) = draft.get_untracked() else {
             return;
@@ -362,6 +382,7 @@ pub fn model() -> AnyView {
         saving.set(write);
         leave.stay();
         let (sent, on_disk) = (drafts::load(&p, &Of::Model), text.clone());
+        judged.set_value(text.clone());
         let args = match write {
             true => json!({"content": text, "expected": hash}),
             // Of the text alone, whatever the file holds by now.
@@ -376,6 +397,8 @@ pub fn model() -> AnyView {
                 let here = s.project() == p;
                 let mut more = false;
                 if r.is_ok() && here {
+                    // What was asked until now may be from before the save; `again` reads anew.
+                    seen.set_value(asked.get_value());
                     draft.try_update(|d| {
                         if let Some(d) = d.as_mut().filter(|d| d.text != on_disk) {
                             d.saved(on_disk);
@@ -501,7 +524,7 @@ pub fn model() -> AnyView {
                             </div>
                             <div role="status" aria-live="polite">
                                 {part(move || verdict.get().map(|(t, err)| match err {
-                                    true => place::error(t, shown(), to_line),
+                                    true => place::error(t, shown().filter(|t| *t == judged.get_value()), to_line),
                                     false => view! { <pre class="verdict">{crate::shell::said(&t)}</pre> }.into_any(),
                                 }))}
                             </div>
@@ -602,5 +625,32 @@ mod tests {
         assert!(part("<textarea class", "on:input").contains("prop:value=move || draft.with("));
         // The dot on the tab says so in every perspective.
         assert!(crate::shell::SOURCE.contains("(p == Persp::Model && unsaved.get())"));
+    }
+
+    /// <tyr-item id="edbf29dd-dbb0-4002-8103-e1a686c04535" type="unittest">
+    /// Whoever brings the file as it is now, the project's change or a refused save, has it
+    /// followed by the text being edited; not another project's file, nor a read asked before
+    /// one already followed or before a save. A refused save writes nothing by itself.
+    /// <tyr-link type="verifies" target="e7e9e35f-4f97-4b39-9ea1-54efe54e0585"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_file_is_followed_in_order() {
+        let src = include_str!("model.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        let part = |from: &str, to: &str| {
+            let s = &src[src.find(from).unwrap_or_else(|| panic!("{from}"))..];
+            &s[..s.find(to).unwrap()]
+        };
+        let refused = part("e.kind == \"conflict\"", "Err(e) => {");
+        assert!(refused.contains("fetch_raw(") && refused.contains("follow(t, h);"));
+        assert!(!refused.contains("run(") && !refused.contains("edit_model"));
+        let change = part("let (p, n) = came.get_value();", "\n    });");
+        assert!(change.contains("p == project.get() && n > seen.get_value()"));
+        assert!(change.contains("follow(t, h);"));
+        let fetched = part("let fetch_raw = move", "\n    };");
+        assert!(fetched.contains("let n = ask();") && fetched.contains("n.max(*s)"));
+        assert!(fetched.contains("s.project() == p"));
+        let saved = part("if r.is_ok() && here {", "d.saved(on_disk)");
+        assert!(saved.contains("seen.set_value(asked.get_value());"));
     }
 }

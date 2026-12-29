@@ -121,6 +121,8 @@ impl Edit {
 
     /// `written` is in the file, and more was typed since.
     pub fn saved(&mut self, written: String) {
+        // The file as it is now: put back by somebody else as it was, it is another one.
+        self.base = tyr_core::scan::text_hash(&written);
         self.from = Some(written);
         self.theirs = None;
         self.merged.clear();
@@ -173,7 +175,7 @@ impl Edit {
     }
 
     /// Their lines, by heading, as pairs of texts; a pair without the first: not known.
-    fn they_changed(&self) -> Vec<(&'static str, Vec<(Option<&str>, &str)>)> {
+    fn they_changed(&self) -> Vec<(&'static str, Vec<Pair<'_>>)> {
         if let Some((now, _)) = &self.theirs {
             return vec![("They changed", vec![(self.from.as_deref(), now)])];
         }
@@ -191,6 +193,9 @@ impl Edit {
         .collect()
     }
 }
+
+/// A text before and after, the first where it is known.
+type Pair<'a> = (Option<&'a str>, &'a str);
 
 /// What is said of their changes, each with its number of lines.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -379,7 +384,16 @@ mod tests {
         // Saved while more was typed: from the text just written, nothing left to say.
         let written = e.text.clone();
         e.typed(&format!("{written}  - name: later\n"));
+        let before = e.base.clone();
         e.saved(written.clone());
+        // The file put back as it was is a change of theirs, not the one already known.
+        let mut back = e.clone();
+        back.typed(&format!("{written}  - name: more\n"));
+        back.follow(FILE.into(), before);
+        assert!(
+            back.told() != Told::default() && back.text != written,
+            "{back:?}"
+        );
         follow(&mut e, &written, "h3");
         assert!(e.told() == Told::default() && e.base == "h3" && e.text.ends_with("later\n"));
     }
