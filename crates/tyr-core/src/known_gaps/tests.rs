@@ -1,3 +1,5 @@
+//! The tests of the list of known gaps (ADR 0065): matched, stale and written.
+
 use super::*;
 use crate::api::check::{CheckArgs, CheckResult};
 use crate::api::{Access, Workspace, check};

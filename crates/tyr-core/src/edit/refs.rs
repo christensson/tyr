@@ -1,3 +1,6 @@
+//! What tyr writes of references, link text, queries and tables, put back into a file (ADR
+//! 0015).
+
 use super::*;
 
 // ---------------------------------------------------------------------------------------------

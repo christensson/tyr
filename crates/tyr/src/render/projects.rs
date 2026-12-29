@@ -1,3 +1,5 @@
+//! The text of `tyr projects`.
+
 use super::*;
 
 impl Text for ProjectsResult {

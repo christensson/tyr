@@ -1,3 +1,5 @@
+//! Titles, read from headings and written into them.
+
 use super::*;
 
 /// Titles as written, with the row, the anchor and the fingerprint that tyr wrote for an item

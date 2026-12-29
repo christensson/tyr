@@ -1,3 +1,5 @@
+//! Every write: what it reports after, refusals, moves and deletions, and one at a time.
+
 use super::*;
 
 /// <tyr-item id="32dbcc8f-155b-4069-b9f9-e5e7c384129b" type="integrationtest">

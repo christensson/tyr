@@ -423,7 +423,8 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     Ok(all)
 }
 
-/// `report` with the arguments of a case's `args` it takes: `--strict` and the paths.
+/// `report` with the arguments of a case's `args` it takes: `--strict`, `--events`,
+/// `--group-by`, `--head` and the paths.
 fn report_command(args: &[String]) -> Vec<String> {
     let mut report = vec!["report".to_string()];
     let mut it = args.iter();

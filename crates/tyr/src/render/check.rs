@@ -1,3 +1,5 @@
+//! The text of `tyr check`.
+
 use super::*;
 
 /// Up to how many absent projects each have a line of their own.

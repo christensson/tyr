@@ -1,3 +1,5 @@
+//! Which project a command opens and which of its paths it looks at, and `tyr projects`.
+
 use super::*;
 
 /// <tyr-item id="7567d75e-1a5e-4afc-822e-6f7294a68e22" type="integrationtest">

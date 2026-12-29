@@ -1,3 +1,5 @@
+//! The keys of the Document perspective, its selection and its outline.
+
 use super::seen::Value;
 use super::*;
 

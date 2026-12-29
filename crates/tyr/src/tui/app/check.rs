@@ -1,3 +1,5 @@
+//! The keys of the Check perspective.
+
 use super::*;
 
 impl App {

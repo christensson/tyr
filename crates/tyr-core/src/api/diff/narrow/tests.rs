@@ -1,3 +1,5 @@
+//! The tests of a diff limited by a query (ADR 0066).
+
 use std::path::Path;
 
 use super::*;

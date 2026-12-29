@@ -1,10 +1,12 @@
 //! The decision tables of `validation/cases`: a small project per diagnostic code and per
-//! coverage rule shape, each with the report expected of `check`, `coverage` and `info`.
+//! coverage rule shape, each with the reports expected of `check`, `coverage`, `info` and
+//! `report`.
 //!
 //! A case is a directory holding its own `tyr-model.yaml` (so tyr's own scan skips it as a
 //! nested project) and `expected.json`: `args` (written by hand: `--strict`,
-//! `--unscanned`, `--require-externals`, `--type T`, `--rule R`, `--events PATH` and
-//! paths, each operation taking those it knows) and the three reports, compared whole,
+//! `--unscanned`, `--require-externals`, `--type T`, `--rule R`, `--events PATH`,
+//! `--query Q`, `--group-by F`, `--head REV` and paths, each operation taking those it
+//! knows) and the four reports, compared whole,
 //! with `review`, the list of links to review, where the case's model reviews a link
 //! type, and `events`, what `events` gives on the files of `--events` (ADR 0044). `TYR_BLESS=1 cargo test
 //! -p tyr-core cases` rewrites the reports and keeps `args`. Absolute paths are written

@@ -1,3 +1,5 @@
+//! `tyr review`: links marked, the reviewed version and what changed since.
+
 use super::*;
 
 /// <tyr-item id="500f3421-1ce4-42d6-b19e-11ea688837e2" type="integrationtest">

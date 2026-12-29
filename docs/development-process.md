@@ -11,9 +11,10 @@ missing.
 tyr is an open-source project (MIT licence) with one maintainer, who decides what is built,
 approves every change and merges it into the main branch. There is no second person in the
 process. Every change follows the written procedure in [AGENTS.md](../AGENTS.md) ("Every
-change", "Pitfalls"): requirement first, tests with their trace, one verification command,
-a review pass against a checklist before merging, and rules for commit messages. The
-procedure describes what a change must contain and how it is checked, whoever writes it.
+change", "Pitfalls"; the pitfalls of a crate stand in an `AGENTS.md` beside it): requirement
+first, tests with their trace, one verification command, a review pass against a checklist
+before merging, and rules for commit messages. The procedure describes what a change must
+contain and how it is checked, whoever writes it.
 
 ## Requirements
 

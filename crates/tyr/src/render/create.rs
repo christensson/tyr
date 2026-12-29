@@ -1,3 +1,5 @@
+//! The text of `tyr create`.
+
 use super::link::full_name;
 use super::*;
 use tyr_core::api::create::like::Like;

@@ -1,3 +1,5 @@
+//! The text of `tyr log` and `tyr impact`.
+
 use super::*;
 use tyr_core::api::from_text::Prose;
 use tyr_core::api::history;

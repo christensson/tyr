@@ -1,3 +1,5 @@
+//! The text of `tyr delete`.
+
 use super::*;
 
 impl Text for DeleteResult {

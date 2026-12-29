@@ -1,3 +1,5 @@
+//! The palette: items, documents, pins and commands found by what is typed.
+
 use super::*;
 
 /// Fuzzy score of `needle` in `hay` (both lower case): consecutive and word-start

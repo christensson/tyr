@@ -1,3 +1,5 @@
+//! `tyr list`: queries, words, columns, groups and pages.
+
 use super::*;
 
 /// <tyr-item id="6d6555b4-9353-4f4a-9a7b-03e00287df44" type="integrationtest">

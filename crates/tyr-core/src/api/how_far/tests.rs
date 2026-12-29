@@ -1,3 +1,5 @@
+//! The tests of how far a project is, its lines and their numbers (ADR 0063).
+
 use super::*;
 use crate::api::{Access, info};
 

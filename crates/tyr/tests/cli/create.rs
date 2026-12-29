@@ -1,3 +1,5 @@
+//! `tyr create`: one item, many from a file, templates and places.
+
 use super::*;
 
 /// <tyr-item id="c8540660-ea02-4b1b-8be4-6ac409e797d6" type="integrationtest">

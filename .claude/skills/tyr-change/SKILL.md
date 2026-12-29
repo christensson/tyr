@@ -18,6 +18,8 @@ description: How to make a change in the tyr repository from plan to report — 
   its `git diff`.
 
 ## 1. Plan
+- Read the `AGENTS.md` of each crate the change touches (`crates/tyr-core`, `crates/tyr`,
+  `crates/tyr-web`) first: the map of its files and its pitfalls are there, not in the root's.
 - Name the stakeholder requirement (`reqs/stakeholder`) the wish serves. List in the plan
   which STK is added or extended and which sw-reqs (`reqs/sw/<area>.md`) change.
 - Ask real choices with AskUserQuestion: previews for layouts, the first option marked
@@ -61,34 +63,34 @@ Without `--full` two things are left out, and named; CI and `--full` run them, `
   time. A new `#[cfg(feature = …)]` inside code both builds have goes into its `GATES`, which
   a test asks for. clippy looks at `tyr` alone there, as CI's: the libraries have no features.
 
-`--web` adds the browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --quick`,
-in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
-feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
-when rustup has it (`rustup toolchain install 1.93.1 --profile minimal -c clippy`; an
-older clippy flags what a newer one may not), as CI's clippy step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
-linted), and for Windows and macOS too (`--target`, in `target/cross`: `cfg` code Linux
-never compiles; it needs `rustup target add --toolchain 1.93.1 x86_64-pc-windows-gnu
-x86_64-apple-darwin`), and with `--web` the app's clippy on that Rust, native and wasm32
-(`rustup target add --toolchain 1.93.1 wasm32-unknown-unknown`), and its release build
-and its budgets (6 MB, 2.4 MB gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need
-the release build on that Rust and wasm-opt of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
-the end of its output; all of it is in `target/verify/`. Its last step, "test events",
-writes the tests' results as events per test item in `target/tyr-events/` and judges them
-with `tyr events` (`--strict` with `--web`): a test without an item or an item whose test
-never reported fails it (`cargo xtask test-events --check` lists them).
-Leave `--jobs` at its default (70 % of the cores, split over the lanes, half
-of them to the web lane with `--web`); when several
-agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
-It limits cargo's build jobs; each lane's tests run on 8 threads (or its jobs, if more),
-since most tests wait rather than compute; `TYR_TEST_THREADS` sets that count.
-Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
-Never verify inside `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md
-Pitfalls): rebase first, then verify the result; spawn git or tyr in a test through
-`tyr_core::vcs::command_outside_repository`.
-A change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after; to
-what the hub reads or looks at, `cargo xtask bench linked 20` too.
-For a write or a TUI change, try it on a copy, never on `examples/`, with the runtime and
-state directories in scratch too (else a pin made while trying lands in the user's list):
+`--web` adds the browser app (fmt, test, clippy native and wasm32, its quick build, `xtask
+web --quick`, in seconds after a change, with its size shown; tyr rebuilt with it); `--full`
+CI's feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
+when rustup has it (`rustup toolchain install 1.93.1 --profile minimal -c clippy`; an older
+clippy flags what a newer one may not), as CI's clippy step runs it: without the web app
+(`TYR_NO_WEB=1`, so build.rs's placeholder code is linted), and for Windows and macOS too
+(`--target`, in `target/cross`: `cfg` code Linux never compiles; it needs `rustup target add
+--toolchain 1.93.1 x86_64-pc-windows-gnu x86_64-apple-darwin`), and with `--web` the app's
+clippy on that Rust, native and wasm32 (`rustup target add --toolchain 1.93.1
+wasm32-unknown-unknown`), and its release build and its budgets (6 MB, 2.4 MB gzipped)
+instead of the quick build (sizes raw and gzip shown; the budgets need the release build on
+that Rust and wasm-opt of binaryen as CI pins it, `crates/tyr-web/AGENTS.md`). A failing
+step shows the end of its output; all of it is in `target/verify/`. Its last step, "test
+events", writes the tests' results as events per test item in `target/tyr-events/` and
+judges them with `tyr events` (`--strict` with `--web`): a test without an item or an item
+whose test never reported fails it (`cargo xtask test-events --check` lists them). Leave
+`--jobs` at its default (70 % of the cores, split over the lanes, half of them to the web
+lane with `--web`); when several agents verify at once, the orchestrator gives each
+`TYR_VERIFY_JOBS` = cores ÷ agents. It limits cargo's build jobs; each lane's tests run on 8
+threads (or its jobs, if more), since most tests wait rather than compute;
+`TYR_TEST_THREADS` sets that count. Rerun one test with `cargo test -p tyr --bin tyr NAME`
+or `--test cli NAME`. Never verify inside `git rebase --exec` or with
+`GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md Pitfalls): rebase first, then verify the
+result; spawn git or tyr in a test through `tyr_core::vcs::command_outside_repository`. A
+change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after;
+to what the hub reads or looks at, `cargo xtask bench linked 20` too. For a write or a TUI
+change, try it on a copy, never on `examples/`, with the runtime and state directories in
+scratch too (else a pin made while trying lands in the user's list):
 ```sh
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
 # vcs features: cd $S/brake && git init -q && git add -A && git commit -qm base

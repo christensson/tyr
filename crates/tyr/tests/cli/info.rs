@@ -1,3 +1,5 @@
+//! `tyr info` and `tyr coverage`, `--summary` and `--stamp`.
+
 use super::*;
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">

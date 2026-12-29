@@ -1,3 +1,5 @@
+//! The text of a change of the model (`tyr model --replace` and the like).
+
 use super::*;
 
 impl Text for tyr_core::api::edit_model::EditModelResult {

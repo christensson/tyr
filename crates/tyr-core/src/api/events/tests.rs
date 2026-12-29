@@ -1,3 +1,5 @@
+//! The tests of `tyr events`: outcomes, file types, other commits and runs.
+
 use super::*;
 use crate::api::Access;
 

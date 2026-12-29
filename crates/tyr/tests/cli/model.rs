@@ -1,3 +1,5 @@
+//! `tyr init`, `tyr model` (also changing it) and `tyr schema`.
+
 use super::*;
 
 /// <tyr-item id="97f005a1-42fd-49e8-8e7f-9932b6c493d0" type="integrationtest">

@@ -1,3 +1,5 @@
+//! The text of `tyr show`, as written or rendered.
+
 use super::*;
 use std::collections::BTreeMap;
 

@@ -1,3 +1,5 @@
+//! The text of `tyr review`, and the marks of a link to review in every view.
+
 use super::*;
 use tyr_core::api::review::{ONE_BY_ONE, ONLY_SMALL, ReviewGroup};
 

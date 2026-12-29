@@ -1,3 +1,5 @@
+//! The last line of a report with `--stamp`: tyr's version, the model and the commit.
+
 use super::*;
 use tyr_core::api::stamp::{ModelStamp, Stamp};
 use tyr_core::vcs::Revision;

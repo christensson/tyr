@@ -1,3 +1,5 @@
+//! Impact: what changed since a version and which items that reaches, the diff beside it.
+
 use super::*;
 use tyr_core::api::history;
 

@@ -1,3 +1,5 @@
+//! Find (Ctrl+F) in an item's text, a document and the help.
+
 use super::*;
 
 impl App {

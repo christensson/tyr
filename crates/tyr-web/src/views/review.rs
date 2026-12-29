@@ -1,3 +1,5 @@
+//! Review: the links whose target changed since they were reviewed, and what marks them.
+
 use tyr_core::api::review::card::Judged;
 
 use super::*;

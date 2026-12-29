@@ -1,3 +1,5 @@
+//! `tyr doc`: documents read, and their text changed.
+
 use super::*;
 
 /// <tyr-item id="1adb2a19-df46-4c68-a10e-b39c8f50320a" type="integrationtest">

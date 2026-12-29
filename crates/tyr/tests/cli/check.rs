@@ -1,3 +1,5 @@
+//! `tyr check`: what it reports, words and fixes.
+
 use super::*;
 
 /// <tyr-item id="53bd4205-d934-4394-9d7e-ecd1c5aae7b3" type="integrationtest">

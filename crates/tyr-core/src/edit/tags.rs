@@ -1,3 +1,6 @@
+//! Tags rewritten in another style, hidden or in a fence, and long ones wrapped; the items
+//! read the same after.
+
 use super::*;
 
 // ---------------------------------------------------------------------------------------------

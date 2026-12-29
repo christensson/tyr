@@ -6,7 +6,7 @@
 //!
 //! One non-generic view, [`combobox`], for fixed choices ([`choice_box`]) and for items
 //! the server finds (`finder::target_box`), whose callers pass a [`Callback`]: each closure
-//! type would copy the whole view into the wasm (AGENTS.md).
+//! type would copy the whole view into the wasm (this crate's AGENTS.md).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

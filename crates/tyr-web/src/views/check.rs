@@ -1,3 +1,5 @@
+//! Check: the problems of the project in groups, the coverage and the results of a run.
+
 use super::*;
 use crate::state::{COVERAGE, RESULTS};
 use crate::state::{KnownGaps, known_count};

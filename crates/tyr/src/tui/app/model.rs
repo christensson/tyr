@@ -1,3 +1,5 @@
+//! The keys of the Model perspective.
+
 use super::*;
 use crate::tui::model::{Data, Stop};
 use std::rc::Rc;

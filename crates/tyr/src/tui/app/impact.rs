@@ -1,3 +1,5 @@
+//! The keys of the Impact perspective, and the choice of the version it compares with.
+
 use super::*;
 use tyr_core::vcs::{Ref, RefKind};
 

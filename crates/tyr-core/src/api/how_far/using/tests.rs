@@ -1,3 +1,5 @@
+//! The tests of a project in one row, for the page of one it uses.
+
 use super::*;
 use crate::api::info::{CheckCounts, ReviewCounts};
 use crate::api::{Access, info};

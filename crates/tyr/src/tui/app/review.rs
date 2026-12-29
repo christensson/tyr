@@ -1,3 +1,5 @@
+//! The keys of the Review perspective, and links marked as reviewed.
+
 use super::*;
 
 /// What tells link `l` from every other.

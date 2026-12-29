@@ -1,3 +1,5 @@
+//! The text of `tyr coverage`.
+
 use super::*;
 use tyr_core::api::known_gaps;
 

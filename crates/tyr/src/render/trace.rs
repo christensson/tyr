@@ -1,3 +1,5 @@
+//! The text of `tyr trace`, a tree of links in both directions.
+
 use super::*;
 
 impl Text for TraceResult {

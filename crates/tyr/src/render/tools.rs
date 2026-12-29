@@ -1,3 +1,5 @@
+//! Messages reworded for MCP: a command in backticks as the tool and its arguments.
+
 /// The prefix of the MCP tools' names.
 pub const TOOL_PREFIX: &str = "tyr_";
 

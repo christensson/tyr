@@ -1,3 +1,5 @@
+//! The tree: its filter, its rows (only those in sight are built) and its keys.
+
 use tyr_core::query::{QueryMode, check_syntax, classify};
 
 use super::*;

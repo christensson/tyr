@@ -1,3 +1,5 @@
+//! The text of `tyr known-gaps`.
+
 use super::*;
 use tyr_core::api::known_gaps::{KnownGapsResult, counted};
 

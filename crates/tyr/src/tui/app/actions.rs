@@ -1,3 +1,6 @@
+//! The actions menu (`space`): what can be done with the chosen items, the focused one, a
+//! heading or a document.
+
 use super::place::NonItem;
 use super::*;
 

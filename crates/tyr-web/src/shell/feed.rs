@@ -1,3 +1,5 @@
+//! The activity: what changed while the page is open, by whom, and what is new of it.
+
 use super::*;
 
 #[component]

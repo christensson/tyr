@@ -1,3 +1,6 @@
+//! Keys of items written as plain text where a reference could stand (ADR 0018), found and
+//! replaced.
+
 use super::*;
 
 /// A key of this project's item written as plain text where a reference could stand.

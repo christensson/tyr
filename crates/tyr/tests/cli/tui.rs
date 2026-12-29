@@ -1,3 +1,5 @@
+//! What `tyr tui` and `--tui` refuse, and that it ends with its terminal.
+
 use super::*;
 
 /// <tyr-item id="e83cfc72-4d0e-4de2-bda7-305e42c9bff3" type="integrationtest">

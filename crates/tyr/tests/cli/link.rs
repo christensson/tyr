@@ -1,3 +1,5 @@
+//! `tyr link` and `tyr unlink`, links by key and link text.
+
 use super::*;
 
 /// <tyr-item id="8f98a9b5-1af0-48c7-9d7a-c8c916260093" type="integrationtest">

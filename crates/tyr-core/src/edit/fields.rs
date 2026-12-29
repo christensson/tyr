@@ -1,3 +1,6 @@
+//! Edits of an item's own attributes, fields and text: ids, obsolete, reviewed fingerprints,
+//! values (also of several lines, ADR 0027) and the wording of its prose.
+
 use super::*;
 
 // ---------------------------------------------------------------------------------------------

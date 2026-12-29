@@ -1,3 +1,6 @@
+//! The index of the project's items: what the tree, the lists and the cards show, by id and
+//! key.
+
 use super::*;
 
 /// An item as the index keeps it: what the tree, the lists and the cards show, read with

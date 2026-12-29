@@ -1,3 +1,6 @@
+//! The tests of the command line, one binary with a module per command or theme, and the
+//! helpers they share.
+
 #[path = "../common/mod.rs"]
 mod common;
 

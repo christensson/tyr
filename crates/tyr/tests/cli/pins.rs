@@ -1,3 +1,5 @@
+//! `tyr pin`, `tyr unpin` and `tyr pins`.
+
 use super::*;
 
 /// <tyr-item id="dd41bbc2-fd4b-4700-a7e5-a41d72c662de" type="integrationtest">

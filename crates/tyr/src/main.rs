@@ -1,3 +1,6 @@
+//! The program `tyr`: each command read (`cli.rs`), run through the core and its result
+//! printed (`render.rs`), with the write lock around a write, the hints and the exit codes.
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

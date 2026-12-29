@@ -1,3 +1,5 @@
+//! The text of `tyr move`.
+
 use super::*;
 
 impl Text for tyr_core::api::moving::MoveResult {

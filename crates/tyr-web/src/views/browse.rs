@@ -1,3 +1,6 @@
+//! Browse: the focused item with the items it links to and those that link to it, its text
+//! editor, and the page a new item is written on.
+
 use super::*;
 
 /// A Browse card of a linked item that is not in this project.

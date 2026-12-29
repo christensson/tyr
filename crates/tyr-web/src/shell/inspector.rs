@@ -1,3 +1,5 @@
+//! The item pane: an item's problems, results, fields, links, actions and references.
+
 use super::*;
 use crate::drafts::Of;
 use crate::pictures::Images;

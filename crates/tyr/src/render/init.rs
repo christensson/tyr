@@ -1,3 +1,5 @@
+//! The text of `tyr init`.
+
 use super::*;
 
 impl Text for InitResult {

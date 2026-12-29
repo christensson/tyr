@@ -1,3 +1,5 @@
+//! The tests of a run as the UIs show it (ADR 0060).
+
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 

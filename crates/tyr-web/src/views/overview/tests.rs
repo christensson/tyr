@@ -1,3 +1,5 @@
+//! The tests of the first page.
+
 use super::*;
 
 /// <tyr-item id="ff4d364b-8053-42ea-ab17-95b2f448b94f" type="unittest">

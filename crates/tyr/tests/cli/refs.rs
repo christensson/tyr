@@ -1,3 +1,5 @@
+//! References, lists, queries and tables in text (ADR 0015).
+
 use super::*;
 
 /// <tyr-item id="67aa2cf3-54a4-4914-bc6d-c78d25a87ddc" type="integrationtest">

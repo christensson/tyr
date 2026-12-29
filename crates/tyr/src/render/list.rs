@@ -1,3 +1,5 @@
+//! The text of `tyr list`.
+
 use super::*;
 
 impl Text for ListResult {

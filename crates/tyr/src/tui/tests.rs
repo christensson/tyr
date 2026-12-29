@@ -1,3 +1,6 @@
+//! Most of the terminal UI's tests, with the helpers they share; those of a concern of its own
+//! are in `tests/`.
+
 use super::app::{Mode, Pane, Side, Split};
 use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

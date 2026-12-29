@@ -1,3 +1,5 @@
+//! The text of `tyr events`: a run's items, their verdicts and what it leaves open.
+
 use std::collections::BTreeMap;
 
 use super::*;

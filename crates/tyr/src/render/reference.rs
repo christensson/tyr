@@ -1,3 +1,5 @@
+//! The text of `tyr ref`.
+
 use super::*;
 
 impl Text for RefResult {

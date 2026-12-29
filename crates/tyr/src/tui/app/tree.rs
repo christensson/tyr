@@ -1,3 +1,5 @@
+//! The keys of the tree, its filter and its quick filters.
+
 use super::*;
 
 impl App {

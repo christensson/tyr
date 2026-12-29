@@ -1,3 +1,5 @@
+//! Fields of several lines (ADR 0027): read whole, and edited in the user's editor.
+
 use super::*;
 
 impl App {

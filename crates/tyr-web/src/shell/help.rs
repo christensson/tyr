@@ -1,3 +1,6 @@
+//! The help: the keys of the app (`KEYS`, which the user guide is held to) and how they are
+//! drawn.
+
 use super::*;
 
 /// The app's keys, as the help lists them.

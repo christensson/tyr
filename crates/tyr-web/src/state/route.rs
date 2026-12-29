@@ -1,3 +1,6 @@
+//! The addresses of the app: perspective, item, file and what a view has chosen, read and
+//! written.
+
 use super::*;
 
 /// The perspectives, in the order of the header and keys 1–8.

@@ -1,3 +1,5 @@
+//! Check's view of a test run (ADR 0060): its files named, judged on a thread, and its keys.
+
 use super::*;
 use crate::tui::results::Found;
 use tyr_core::api::events::results::{

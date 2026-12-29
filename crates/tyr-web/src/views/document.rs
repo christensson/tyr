@@ -1,3 +1,5 @@
+//! Document: a whole file with its items laid out as its model says, the outline beside it.
+
 use super::*;
 use crate::build::{Prose, ProseEdit};
 use crate::drafts::Of;

@@ -1,3 +1,5 @@
+//! `tyr set`: fields, title and text.
+
 use super::*;
 
 /// <tyr-item id="e3ce78cc-7724-4143-bbea-a0ea601c62ce" type="integrationtest">

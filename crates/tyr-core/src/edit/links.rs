@@ -1,3 +1,5 @@
+//! Links added to an item and removed from it, and where a new tag goes among those it has.
+
 use super::*;
 
 // ---------------------------------------------------------------------------------------------

@@ -1,3 +1,5 @@
+//! The diff panel: a change's hunks in one column or two, with the changed words marked.
+
 use super::*;
 
 use tyr_core::api::diff::{FieldDiff, Moved, TextDiff};

@@ -1,3 +1,5 @@
+//! Clicks and the wheel, by where things were drawn last.
+
 use super::*;
 
 impl App {

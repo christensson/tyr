@@ -1,3 +1,6 @@
+//! The requests of agents to look at places (ADR 0023), and the notices with them in the
+//! corner.
+
 use super::*;
 
 /// Requests from agents (`tyr point`) to look at places: offered, never followed on their

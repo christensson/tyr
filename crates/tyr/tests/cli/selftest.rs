@@ -1,3 +1,5 @@
+//! `tyr self-test`, on its own cases and on a team's.
+
 use super::*;
 
 /// <tyr-item id="24ee66a0-464f-4c0b-81d4-3bfdf7ef1f4d" type="integrationtest">

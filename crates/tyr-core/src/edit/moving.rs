@@ -1,3 +1,6 @@
+//! Items taken out of a file, turned back into text, and moved within their file or to another
+//! (ADR 0019).
+
 use super::*;
 use crate::lock::cut_off::{self, Planned};
 use crate::parse::{RawField, RawLink};

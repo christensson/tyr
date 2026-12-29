@@ -115,8 +115,8 @@ all of them at once, and do not count it as done until each one has it.
   `impact`, `log`, `diff`, `review`); what counts as a problem or a change is decided
   there, not in the TUI.
 - **Opened from the CLI.** A command with a view takes `--tui` (`list`, `show`, `doc`,
-  `trace`, `check`, `coverage`, `review`, `impact`, `log`, `diff`, `model`; `tyr tui ITEM`) with
-  the same arguments and defaults.
+  `trace`, `check`, `coverage`, `events`, `review`, `impact`, `log`, `diff`, `model`; `tyr
+  tui ITEM`) with the same arguments and defaults.
 - **Keys stay put.** Perspective numbers are fixed (1–8 in both UIs: Browse, Document,
   Search, Check, Review, Impact, Log, Model); one the project cannot use leaves a gap. A key means the
   same in every perspective (SW-TUI-33): space actions, `z` view menu (settings, with
@@ -185,7 +185,8 @@ TUI shows, with the same words, rows and keys where a browser allows:
 3. The CLI flags, named and shaped as above, and the MCP tool, from the registry. The
    user's own state (pins) is read-only over MCP: the pin operations are `personal`
    (`api/pins.rs` `PERSONAL`) and `mcp.rs`'s `offered` drops the personal writes; an
-   agent points instead (ADR 0023).
+   agent points instead (ADR 0023). What only a person may decide is `by_people`
+   (`known_gaps`): no tool, and the server refuses the write.
 4. The text renderer, the JSON, and the TUI if it shows the data or runs the operation:
    words, rows, keys, footer, help, the keys table in `docs/guide/terminal-ui.md` and
    `reqs/sw/tui.md`; the web UI likewise (help, palette, `docs/guide/web-ui.md`,

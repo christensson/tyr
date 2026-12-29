@@ -1,3 +1,6 @@
+//! How files are written: whole and atomically, several as one change that is taken back when
+//! it fails, and the journal of the files tyr wrote, by which a front end knows its own.
+
 use super::*;
 use crate::lock::cut_off::{self, Planned};
 

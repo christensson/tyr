@@ -1,3 +1,5 @@
+//! The tests of definitions taken from other projects' models (ADR 0048).
+
 use std::path::Path;
 
 use super::*;

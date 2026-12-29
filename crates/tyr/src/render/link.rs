@@ -1,3 +1,5 @@
+//! The text of `tyr link` and `tyr unlink`.
+
 use super::*;
 use tyr_core::api::{ItemSummary, command_word};
 

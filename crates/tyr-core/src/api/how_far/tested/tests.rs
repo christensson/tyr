@@ -1,3 +1,5 @@
+//! The tests of the line that says how much of a project is tested, by a run.
+
 use super::super::{HowFar, lines};
 use super::*;
 use crate::api::cases;

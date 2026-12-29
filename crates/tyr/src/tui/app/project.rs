@@ -1,3 +1,6 @@
+//! The project's row in Browse and its page: how far the project is, and the projects that use
+//! it.
+
 use super::place::{A_PROJECT, NonItem};
 use super::*;
 use crate::tui::project::{self, Page};

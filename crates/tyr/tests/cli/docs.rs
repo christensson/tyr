@@ -55,12 +55,13 @@ fn markdown_under(dir: &str) -> Vec<String> {
     out
 }
 
-/// The documents whose links are checked: README, the changelog, AGENTS.md, the shipped
-/// skills, `docs/` and each example's README.
+/// The documents whose links are checked: README, the changelog, AGENTS.md (the root's and
+/// each crate's), the shipped skills, `docs/` and each example's README.
 fn documents() -> Vec<String> {
     let mut out: Vec<String> = ["README.md", "CHANGELOG.md", "AGENTS.md"]
         .map(String::from)
         .into();
+    out.extend((markdown_under("crates").into_iter()).filter(|f| f.ends_with("/AGENTS.md")));
     out.extend(markdown_under("skills"));
     out.extend(markdown_under("docs"));
     out.extend(
@@ -71,7 +72,7 @@ fn documents() -> Vec<String> {
 }
 
 /// <tyr-item id="2e641160-225a-4ebc-99db-a729d9d8f34d" type="integrationtest">
-/// Every relative link and image (`src`, `srcset`) in README, the changelog, AGENTS.md,
+/// Every relative link and image (`src`, `srcset`) in README, the changelog, each AGENTS.md,
 /// `skills/` and `docs/` leads to a file of the repository, and a link with an anchor to a
 /// Markdown file to one of that file's headings, by the core's own link resolution and
 /// anchors (a line anchor `#L12` taken as it is). Web addresses are not fetched.
@@ -120,6 +121,33 @@ fn documentation_links_resolve() {
     }
     assert!(count > 100, "only {count} relative links found");
     assert!(broken.is_empty(), "broken links:\n{}", broken.join("\n"));
+}
+
+/// <tyr-item id="0b7de227-f237-4756-a169-2d43dc6674af" type="integrationtest">
+/// The root's AGENTS.md says in its first lines that a crate's is read before that crate is
+/// changed, and names each there is; beside each stands a CLAUDE.md that takes it in.
+/// <tyr-link type="verifies" target="faed23c0-f1d3-4930-a789-edc328865630"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_notes_of_each_crate_are_named_first() {
+    let read = |f: &str| std::fs::read_to_string(repo().join(f)).unwrap_or_default();
+    let crates: Vec<String> = (markdown_under("crates").into_iter())
+        .filter(|f| f.ends_with("/AGENTS.md"))
+        .collect();
+    assert_eq!(crates.len(), 3, "{crates:?}");
+    let root = read("AGENTS.md");
+    let first = root.split("\n\n").nth(1).unwrap();
+    assert!(first.starts_with("**Before you change a crate, read its `AGENTS.md`:**"));
+    for f in &crates {
+        assert!(first.contains(&format!("`{f}`")), "{f}: {first}");
+    }
+    for dir in crates
+        .iter()
+        .map(|f| f.trim_end_matches("AGENTS.md"))
+        .chain([""])
+    {
+        assert_eq!(read(&format!("{dir}CLAUDE.md")), "@AGENTS.md\n", "{dir}");
+    }
 }
 
 /// The repository-relative files the links of `section` of the Markdown file `doc` lead to.

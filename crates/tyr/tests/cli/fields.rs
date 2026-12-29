@@ -1,3 +1,5 @@
+//! Derived fields (ADR 0026).
+
 use super::*;
 
 /// The brake example with a document field `domain`, an item field `sequence` and three

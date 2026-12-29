@@ -1,3 +1,5 @@
+//! The text of `tyr info`.
+
 use super::*;
 use tyr_core::api::events::results::Tone;
 use tyr_core::api::how_far::{Kind, Part};

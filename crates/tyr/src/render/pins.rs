@@ -1,3 +1,5 @@
+//! The text of `tyr pins`, `tyr pin` and `tyr unpin`.
+
 use super::*;
 
 impl Text for tyr_core::api::pins::PinsResult {

@@ -1,3 +1,5 @@
+//! `tyr diff` limited by a query, and as release notes (ADR 0066).
+
 use super::history::git_at;
 use super::*;
 

@@ -1,3 +1,5 @@
+//! `tyr show` and `tyr trace`, plain and rendered.
+
 use super::*;
 
 /// <tyr-item id="84981147-e30c-416e-bb24-3432b5549658" type="integrationtest">

@@ -38,8 +38,8 @@
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs (the web lane, which has the most to
 //! build, takes half): several runs at once (agents in their own worktrees) then share the
-//! machine instead of each taking all of it. The 70 % costs a run alone no measurable time
-//! (the plan's Results). The tests take their own count of threads (`TYR_TEST_THREADS`,
+//! machine instead of each taking all of it. The 70 % costs a run alone no measurable time.
+//! The tests take their own count of threads (`TYR_TEST_THREADS`,
 //! else [`TEST_THREADS`] or the lane's share if more): most of them wait (sleeps, child
 //! processes, watchers) rather than compute.
 //!

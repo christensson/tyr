@@ -1,3 +1,5 @@
+//! The keys of the Log perspective, of one item or of all, with the diff beside it.
+
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::model::DOC_TYPE;

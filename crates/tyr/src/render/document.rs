@@ -1,3 +1,6 @@
+//! The text of `tyr doc`: a document, a part of it or its outline, and what an edit of its
+//! text did.
+
 use super::*;
 
 /// A document's own id, layout and fields on one line (`id=…  tyr-layout=…  owner=…`),

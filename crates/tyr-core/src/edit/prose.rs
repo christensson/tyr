@@ -1,3 +1,5 @@
+//! Changes of the text of a document outside its items: headings and paragraphs.
+
 use super::*;
 
 /// Where prose goes in a document: [`edit_prose`].

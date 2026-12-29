@@ -18,4 +18,5 @@ stakeholder requirement for it first (AGENTS.md "Every change").
   without `>`; and footnotes of a whole document, whose prose is read part by part between items.
 - `tyr obsolete ITEM --replaced-by OTHER`: the item that took its place, kept on the obsolete
   one, so that `link-to-obsolete` names it and a command moves the links there. Today the
-  message says to link the replacement and leaves it to the reader to know which that is.
+  message gives the command that points the link at a replacement (`tyr link … --instead-of`,
+  ADR 0064) and leaves it to the reader to know which item that is.

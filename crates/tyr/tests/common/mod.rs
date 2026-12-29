@@ -1,3 +1,6 @@
+//! What the tests of the command line, of MCP and of the web server share: copies of the
+//! examples and tyr run on them.
+
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};

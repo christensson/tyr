@@ -1,3 +1,5 @@
+//! Projects that link to, take from and use each other.
+
 use super::*;
 
 /// <tyr-item id="4ac55f21-5236-4338-8ee6-33c9fac10697" type="integrationtest">

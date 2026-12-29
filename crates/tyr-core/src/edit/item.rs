@@ -1,3 +1,6 @@
+//! A new item written into a file, and where the code of a line starts: one rule for every
+//! place above code.
+
 use super::declaration::{Declarations, Declared, Unclear};
 use super::*;
 

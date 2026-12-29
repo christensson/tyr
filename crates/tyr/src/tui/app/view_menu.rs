@@ -1,3 +1,5 @@
+//! The view menu (`z`): the settings of the current perspective.
+
 use super::*;
 
 impl App {

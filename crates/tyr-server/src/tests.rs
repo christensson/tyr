@@ -1,3 +1,5 @@
+//! The server's tests: its routes and checks, live updates, writes, results and pins.
+
 use super::*;
 use std::io::{Read, Write};
 use std::path::Path;

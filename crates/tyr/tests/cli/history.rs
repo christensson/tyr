@@ -1,3 +1,5 @@
+//! `tyr log`, `tyr impact` and `tyr diff`, with and without git.
+
 use super::*;
 
 /// Run git as [`git`] does, with author and commit date `date`.

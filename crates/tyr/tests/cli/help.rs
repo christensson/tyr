@@ -1,3 +1,5 @@
+//! The help, shell completion, the user's configuration and the logo.
+
 use super::*;
 
 /// <tyr-item id="9e4eb8d1-25c2-467d-85f4-146db815ce15" type="integrationtest">

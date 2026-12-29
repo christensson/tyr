@@ -1,3 +1,5 @@
+//! Log: the commits that changed items, page by page, the diff beside them.
+
 use super::*;
 
 /// Commits listed, and looked at, a page at most: as the TUI reads them.

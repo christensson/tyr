@@ -1,3 +1,6 @@
+//! The wizards that ask for an answer after another before a write: a new item, a link, a
+//! field, a move.
+
 use super::itemize::Links;
 use super::many::counted;
 use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, read_outline, title_hint};

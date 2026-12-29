@@ -36,7 +36,7 @@ pub fn needs(file: &str) -> Needs {
     // Documents, which no crate includes: not the examples and the validation cases (the
     // cases are built into tyr) nor the guide it serves (`skills/`).
     let document = file.ends_with(".md")
-        && (!file.contains('/') || below(&["docs/", "reqs/", ".claude/skills/"]));
+        && (!file.contains('/') || below(&["docs/", "reqs/", ".claude/skills/"]) || notes(file));
     if document {
         return Needs {
             lint: false,
@@ -63,6 +63,16 @@ pub fn needs(file: &str) -> Needs {
         };
     }
     ALL
+}
+
+/// Whether `file` is the notes for agents of a crate (`crates/NAME/AGENTS.md`, and the
+/// `CLAUDE.md` that names them).
+fn notes(file: &str) -> bool {
+    let mut parts = file.split('/');
+    parts.next() == Some("crates")
+        && parts.next().is_some()
+        && matches!(parts.next(), Some("AGENTS.md" | "CLAUDE.md"))
+        && parts.next().is_none()
 }
 
 /// The steps a run needs, and a sentence that says from what.
@@ -218,6 +228,10 @@ mod tests {
             ("validation/cases.md", ALL),
             ("validation/cases/wording/expected.json", ALL),
             ("examples/brake/requirements/overview.md", ALL),
+            // Notes for agents, in no build; a file of that name elsewhere is not one of them.
+            ("crates/tyr-core/AGENTS.md", NONE),
+            ("crates/tyr-web/CLAUDE.md", NONE),
+            ("crates/tyr/src/AGENTS.md", PROGRAM),
             // No rule knows them.
             ("docs/tyr-logo.svg", ALL),
             ("crates/tyr/README.md", ALL),
@@ -302,13 +316,15 @@ mod tests {
             assert!(crates.contains("tyr-core"), "{step}: {crates:?}");
             for c in &crates {
                 let dir = format!("crates/{c}/");
-                for file in files.iter().filter(|f| f.starts_with(&dir)) {
+                // A crate's notes for agents are built into nothing.
+                for file in files.iter().filter(|f| f.starts_with(&dir) && !notes(f)) {
                     assert!(runs(needs(file)), "{file} is built into {step}");
                     if !file.ends_with(".rs") {
                         continue;
                     }
                     let text = std::fs::read_to_string(root.join(file)).unwrap();
                     for (what, other) in included(file, &text) {
+                        assert!(!notes(&other), "{file}: {what} {other}");
                         if other.starts_with(&dir) || runs(needs(&other)) {
                             continue;
                         }

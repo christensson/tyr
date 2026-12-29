@@ -511,4 +511,4 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   The browser checks a query's syntax with `query::check_syntax`, CEL's parser without the
   interpreter (`Env::stdlib`), which keeps the interpreter out of the wasm; it uses cel's
   hidden `PrattParser` (feature `parser_pratt`), so `cel` is pinned and a bump runs the
-  test that it agrees with `Query::compile` (AGENTS.md Pitfalls).
+  test that it agrees with `Query::compile` (`crates/tyr-core/AGENTS.md`, Pitfalls).

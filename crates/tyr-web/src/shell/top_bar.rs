@@ -1,3 +1,6 @@
+//! The top bar: the project, the perspectives, what the check found, and the banner under it
+//! when a project can't be read.
+
 use super::*;
 
 /// The project selector's tooltip for project `p` chosen, of the opened project `home` (its

@@ -1,3 +1,5 @@
+//! The text of `tyr obsolete`.
+
 use super::*;
 
 impl Text for ObsoleteResult {

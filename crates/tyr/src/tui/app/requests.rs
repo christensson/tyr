@@ -1,3 +1,5 @@
+//! The requests of agents to look at places (ADR 0023): offered, shown and gone through.
+
 use super::*;
 use tyr_core::api::known_gaps;
 

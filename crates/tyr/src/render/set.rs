@@ -1,3 +1,5 @@
+//! The text of `tyr set`: one item, many, and what a new key rewrote.
+
 use super::*;
 
 impl Text for SetResult {
