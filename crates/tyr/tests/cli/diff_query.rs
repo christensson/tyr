@@ -276,12 +276,25 @@ fn release_notes_as_markdown() {
         r.stdout
     );
 
+    // Of a new item, what the draft does not show is named: it needs an option.
+    let new = req(7, " needs=\"radio\"", "The pump rings.");
+    std::fs::write(p.join("ring.md"), format!("# Ring\n\n{new}")).unwrap();
+    let r = tyr(p, &["diff", "--markdown"]);
+    assert!(
+        r.stdout.contains("## New\n\n### Limit 7 (R-7)")
+            && r.stdout.contains("Not shown of new items: needs (1)\n"),
+        "{}",
+        r.stdout
+    );
+    std::fs::remove_file(p.join("ring.md")).unwrap();
+
     // An item that only moved is named, not shown.
     std::fs::rename(p.join("lamp.md"), p.join("light.md")).unwrap();
     let r = tyr(p, &["diff", "--markdown"]);
     assert!(
         r.stdout
-            .contains("Not shown: moved, or only written in another way: R-6\n"),
+            .contains("Not shown: moved, or only written in another way: R-6\n")
+            && !r.stdout.contains("Nothing else changed"),
         "{}",
         r.stdout
     );

@@ -69,6 +69,9 @@ pub struct NotShown {
     /// Those parts (`links`, `text`, a field's name), with the items found that changed there.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<String, usize>,
+    /// Parts that new items have and that are not shown, with how many of them have each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub of_new: BTreeMap<String, usize>,
     /// Changes of the models.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub model: usize,
@@ -285,6 +288,8 @@ struct Compared {
     limited: Vec<ItemDiff>,
     /// The items of the files compared.
     ids: HashSet<String>,
+    /// The files that differ, whether or not the project reads them.
+    files: HashSet<String>,
     model: usize,
     notes: Vec<String>,
 }
@@ -342,6 +347,7 @@ impl Asking<'_> {
             whole,
             limited,
             ids: v.before.keys().chain(v.now.keys()).cloned().collect(),
+            files: changes.all.iter().map(|f| f.path.clone()).collect(),
             model: model_lines.len(),
             notes,
         })
@@ -448,10 +454,14 @@ pub(super) fn diff(
     let asked = [&then, &now].map(|s| s.snapshot().map(|snap| ask(snap, 0, q)));
     all.push((None, own, asked));
 
-    // The other projects, each between its versions of the two; none with paths, which are
-    // of this one.
+    // The other projects, each between its versions of the two. Paths are of this one: then
+    // none is compared, but the query may still follow links into one that is not known.
+    let far = ([&then, &now].iter()).any(|s| s.snapshot().is_some_and(|s| asking.follows_links(s)));
     let mut phantom = Vec::new();
-    for pid in projects(ws, &then, &now, scope) {
+    for pid in projects(ws, &then, &now) {
+        if !scope.is_all() && !far {
+            continue;
+        }
         let (a, b) = (then.external(&pid), now.external(&pid));
         if let (Err(Away::NotListed), Err(Away::NotListed)) = (&a, &b) {
             // The working tree lists it, neither of the versions does.
@@ -460,6 +470,7 @@ pub(super) fn diff(
         let snaps =
             || ([then.snapshot(), now.snapshot(), Some(ws.snapshot())].into_iter()).flatten();
         let why = match (&a, &b) {
+            (Ok(_), Ok(_)) if !scope.is_all() => continue,
             (Ok(a), Ok(b)) => match external(&asking, &pid, vcs.as_ref(), args, (a, b)) {
                 Ok((c, left)) => {
                     notes.extend(c.notes.iter().map(|n| format!("project '{pid}': {n}")));
@@ -482,7 +493,7 @@ pub(super) fn diff(
                 format!("{} this project's model does not list it", s.at)
             }
         };
-        let matters = (snaps())
+        let matters = (snaps().filter(|_| scope.is_all()))
             .map(|s| s.world().index_of(&pid).map(|k| asking.matters(s, k)))
             .fold(None, |m: Option<bool>, x| m.max(x));
         match matters {
@@ -503,7 +514,11 @@ pub(super) fn diff(
                 {
                     phantom.push(pid.clone());
                 }
-                out.incomplete.add(&pid, format!("is not compared: {why}"));
+                let what = match scope.is_all() {
+                    true => "is not compared",
+                    false => "cannot be asked for its links",
+                };
+                out.incomplete.add(&pid, format!("{what}: {why}"));
             }
         }
     }
@@ -516,10 +531,7 @@ pub(super) fn diff(
     {
         bail!(InvalidInput, "{first}");
     }
-    out.unsure = !phantom.is_empty()
-        && [&then, &now]
-            .iter()
-            .any(|s| s.snapshot().is_some_and(|s| asking.follows_links(s)));
+    out.unsure = !phantom.is_empty() && far;
     // What the selections changed in, for the items they brought in or out.
     let selecting = selecting(ws, q, &all[0].1.whole);
     out.left_out.model = all.iter().map(|(_, c, _)| c.model).sum();
@@ -624,16 +636,13 @@ fn refuse(q: &Query, sides: &[&Side]) -> Result<()> {
     }
 }
 
-/// The other projects of the working tree and of both versions; none with paths, which are
-/// this project's.
-fn projects(ws: &Workspace, then: &Side, now: &Side, scope: &Scope) -> Vec<String> {
+/// The other projects of the working tree and of both versions.
+fn projects(ws: &Workspace, then: &Side, now: &Side) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    if scope.is_all() {
-        for snap in [Some(&**ws.snapshot()), then.snapshot(), now.snapshot()] {
-            for e in snap.iter().flat_map(|s| &s.externals) {
-                if !out.contains(&e.id) {
-                    out.push(e.id.clone());
-                }
+    for snap in [Some(&**ws.snapshot()), then.snapshot(), now.snapshot()] {
+        for e in snap.iter().flat_map(|s| &s.externals) {
+            if !out.contains(&e.id) {
+                out.push(e.id.clone());
             }
         }
     }
@@ -822,7 +831,7 @@ impl<'a> Compare<'a> {
             out.incomplete.add(
                 this.name(),
                 format!(
-                    "is not compared whole: {n} item{s} that the query finds {have} no id of                      {} own (`tyr check` names {})",
+                    "is not compared whole: {n} item{s} that the query finds {have} no id of {} own (`tyr check` names {})",
                     if n == 1 { "its" } else { "their" },
                     if n == 1 { "it" } else { "them" }
                 ),
@@ -886,7 +895,14 @@ impl<'a> Compare<'a> {
             }
             let parts = match w.change {
                 ItemChange::Modified => not_shown(w, &d),
-                // Listed as new or gone.
+                // What a new item has besides may matter as much, such as an option it needs.
+                ItemChange::Added => {
+                    for p in not_shown(w, &d).into_iter().filter(|p| p != "key") {
+                        *out.left_out.of_new.entry(p).or_default() += 1;
+                    }
+                    Vec::new()
+                }
+                // Gone with all it had.
                 _ => Vec::new(),
             };
             for p in &parts {
@@ -901,6 +917,7 @@ impl<'a> Compare<'a> {
             }
         }
         this.unlisted(found, all, &mut seen, &documents, &mut items, out);
+        this.unread(found, &seen, &whole, out);
         items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
         out.items.append(&mut items);
     }
@@ -969,16 +986,24 @@ impl<'a> Compare<'a> {
                     // Its file is read in this version only.
                     if self.in_scope(&it.file) {
                         seen.insert(id.to_string());
+                        // The diff goes by the files the model here reads.
+                        let changed = self.compared.files.contains(&it.file);
+                        not_read += usize::from(changed);
                         items.push(ItemDiff {
                             change: match i {
                                 1 => ItemChange::Added,
                                 _ => ItemChange::Removed,
                             },
-                            because: Some(format!(
-                                "its file did not change: it is read {} only (the model or an \
-                                 ignore file changed)",
-                                self.sides[i].at
-                            )),
+                            because: Some(match changed {
+                                true => "the model here does not read its file: its content is \
+                                         not shown"
+                                    .to_string(),
+                                false => format!(
+                                    "its file did not change: it is read {} only (the model or \
+                                     an ignore file changed)",
+                                    self.sides[i].at
+                                ),
+                            }),
                             ..self.bare(it)
                         });
                     }
@@ -1029,6 +1054,83 @@ impl<'a> Compare<'a> {
                      the model here does not read {their}"
                 ),
             );
+        }
+    }
+
+    /// Counts what changed in files that the diff does not read, or that one version alone
+    /// reads, and that the query does not find: `seen` are the items told of.
+    fn unread(
+        &self,
+        found: [Option<&Ids>; 2],
+        seen: &HashSet<String>,
+        whole: &[ItemDiff],
+        out: &mut Out,
+    ) {
+        let sides = self.asked.each_ref().map(Option::as_ref);
+        // One version alone is no change, but where there was nothing before.
+        let ([Some(_), Some(_)] | [None, Some(_)]) = sides else {
+            return;
+        };
+        if sides[0].is_none() && !matches!(self.sides[0].state, State::Nothing) {
+            return;
+        }
+        let item = |i: usize, id: &str| {
+            let a = sides[i]?;
+            a.all.get(id).map(|&at| &a.project.items[at])
+        };
+        for i in [1, 0] {
+            let Some(a) = sides[i] else { continue };
+            for (&id, &at) in &a.all {
+                #[cfg(test)]
+                crate::growth::step();
+                let here = &a.project.items[at];
+                let there = item(1 - i, id);
+                // One in both is counted once, where it is now.
+                if i == 0 && there.is_some() || seen.contains(id) || self.compared.ids.contains(id)
+                {
+                    continue;
+                }
+                if there.is_some_and(|there| same(here, there))
+                    || !self.in_scope(&here.file)
+                        && !there.is_some_and(|there| self.in_scope(&there.file))
+                {
+                    continue;
+                }
+                let unknown = found[i].is_none() || there.is_some() && found[1 - i].is_none();
+                let counts = match unknown {
+                    true => &mut out.left_out.not_asked,
+                    false => &mut out.left_out.types,
+                };
+                *counts.entry(here.item_type.clone()).or_default() += 1;
+            }
+        }
+        // Documents likewise, by their own fields.
+        let told: HashSet<&str> = (whole.iter())
+            .filter(|d| d.item.item_type == crate::model::DOC_TYPE)
+            .flat_map(|d| {
+                let from = d.moved.as_ref().map(|m| m.from.as_str());
+                from.into_iter().chain([d.item.file.as_str()])
+            })
+            .collect();
+        let fields = |i: usize| -> BTreeMap<&str, Vec<(&str, &str)>> {
+            (sides[i].iter().flat_map(|a| &a.project.docs))
+                .map(|d| {
+                    let fields = d.raw_fields.iter();
+                    let fields = fields.map(|f| (f.name.as_str(), f.value.as_str()));
+                    (d.key.as_str(), fields.collect())
+                })
+                .collect()
+        };
+        let (was, now) = (fields(0), fields(1));
+        let paths: BTreeSet<&str> = was.keys().chain(now.keys()).copied().collect();
+        let none = Vec::new();
+        let n = (paths.into_iter())
+            .filter(|p| !told.contains(p) && self.in_scope(p))
+            .filter(|p| was.get(p).unwrap_or(&none) != now.get(p).unwrap_or(&none))
+            .count();
+        if n > 0 {
+            let doc = crate::model::DOC_TYPE.to_string();
+            *out.left_out.types.entry(doc).or_default() += n;
         }
     }
 

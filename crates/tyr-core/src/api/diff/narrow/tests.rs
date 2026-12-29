@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use crate::api::list::{ListArgs, list};
 use crate::api::{Access, diff::diff};
@@ -254,8 +256,6 @@ fn listed(dir: &Path, query: &str) -> BTreeSet<String> {
     assert!(asked > 0, "{query} is refused in {}", dir.display());
     out
 }
-
-use std::path::Path;
 
 /// <tyr-item id="6ddb9561-4591-408d-bd4d-5ed324087bdf" type="unittest">
 /// What changed for the pump without options between two versions: an item reworded, new,
@@ -664,6 +664,24 @@ fn links_into_what_is_not_known_move_nothing() {
     assert!(n.incomplete[0].starts_with("t/user is not compared: at h1 "));
     assert!(n.incomplete[1].starts_with("1 item found in one version only is not listed"));
     assert_eq!(n.found.change, None);
+    // With paths no other project is compared, but its links count as much.
+    let within = |q: &str| DiffArgs {
+        paths: vec!["reqs.md".into()],
+        ..args("h1", "h2", q)
+    };
+    let d = diff(&ws, &within(q)).unwrap();
+    assert!(d.items.is_empty(), "{:?}", rows(&d));
+    let n = of(&d);
+    assert!(
+        n.incomplete[0].starts_with("t/user cannot be asked for its links: at h1 "),
+        "{:?}",
+        n.incomplete
+    );
+    assert_eq!((n.incomplete.len(), &n.found.change), (2, &None));
+    assert!(d.differs());
+    // A query that follows no link needs it not.
+    let d = diff(&ws, &within("type == \"req\"")).unwrap();
+    assert!(of(&d).incomplete.is_empty() && !d.differs());
 }
 
 /// <tyr-item id="bcee8f71-b8b3-412c-a1dd-eb89daa3937c" type="unittest">
@@ -734,7 +752,6 @@ fn a_file_read_in_one_version_only() {
         return;
     }
     let r = Repos::pump();
-    r.write(".keep", "");
     r.write("pump/.tyrignore", "power.md\n");
     r.commit("pump", "v3");
     let ws = r.open("pump");
@@ -746,6 +763,35 @@ fn a_file_read_in_one_version_only() {
     assert_eq!(gone, ["R-20", "R-10"], "{:?}", rows(&d));
     let c = of(&d).found.change.clone().unwrap();
     assert_eq!((c.fewer, c.removed), (2, 2));
+    // Those it does not find are counted, though no file of items changed.
+    let d = diff(&ws, &args("v2", "v3", "key == \"R-1\"")).unwrap();
+    assert_eq!(of(&d).left_out.types.get("req"), Some(&2), "{:?}", of(&d));
+
+    // Files that the model here does not read: what changed in them is counted, and an item
+    // found there is not said to be in an unchanged file.
+    let power = |text: &str, more: &[String]| {
+        let items = [&[item(70, "req", "", text, "")], more].concat();
+        r.write("pump/old.mdx", &doc("", &items));
+    };
+    let model = std::fs::read_to_string(r.d.path().join("pump/tyr-model.yaml")).unwrap();
+    let mdx = "files:\n  - {name: markdown, extensions: [.md, .mdx]}\n";
+    r.write("pump/tyr-model.yaml", &format!("{model}{mdx}"));
+    power("It is loud.", &[]);
+    r.commit("pump", "v4");
+    power("It is silent.", &[item(71, "req", "", "It is new.", "")]);
+    r.commit("pump", "v5");
+    r.write("pump/tyr-model.yaml", &model);
+    let ws = r.open("pump");
+    let d = diff(&ws, &args("v4", "v5", "key == \"R-1\"")).unwrap();
+    assert_eq!(of(&d).left_out.types.get("req"), Some(&2), "{:?}", of(&d));
+    let d = diff(&ws, &args("v4", "v5", &format!("id == \"{}\"", id(71)))).unwrap();
+    let because = d.items[0].because.as_deref().unwrap();
+    assert!(
+        because.starts_with("the model here does not read its file"),
+        "{because}"
+    );
+    assert!(!of(&d).incomplete.is_empty() && d.differs());
+    std::fs::remove_file(r.d.path().join("pump/old.mdx")).unwrap();
 
     let new = "```xml tyr\n<tyr-item type=\"req\">\n```\n\nNew.\n\n```xml tyr\n</tyr-item>\n```\n";
     r.write("pump/new.md", &format!("# New\n\n{new}"));

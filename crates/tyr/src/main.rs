@@ -2598,7 +2598,10 @@ fn run_project(
                 r => r?,
             };
             if a.markdown {
-                let given: Vec<String> = std::env::args().skip(1).map(|a| shell_word(&a)).collect();
+                // Lossy: a path that is no Unicode is one here too.
+                let given: Vec<String> = (std::env::args_os().skip(1))
+                    .map(|a| shell_word(&a.to_string_lossy()))
+                    .collect();
                 let since = match &args.commit {
                     Some(c) => format!("the version before {c}"),
                     None => args.base.clone().unwrap_or_else(|| r.base.label.clone()),

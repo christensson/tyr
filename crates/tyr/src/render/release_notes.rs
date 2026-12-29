@@ -48,6 +48,7 @@ pub fn release_notes(r: &DiffResult, made_by: &str, between: (&str, &str)) -> St
 
     let mut last = narrowed.map_or(Vec::new(), |n| crate::difftext::summary(r, n));
     if !quiet.is_empty() {
+        last.retain(|l| l != crate::difftext::NOTHING_ELSE);
         let names: Vec<String> = quiet.iter().map(|d| name(d)).collect();
         last.push(format!(
             "Not shown: moved, or only written in another way: {}",

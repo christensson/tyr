@@ -36,6 +36,9 @@ pub struct DiffText<'a> {
     pub styles: &'a Styles,
 }
 
+/// The last line of a diff by a query that shows all that changed.
+pub const NOTHING_ELSE: &str = "Nothing else changed";
+
 /// What a diff by a query ends with, a line each: how many items it finds in the versions,
 /// then what changed and is not shown.
 pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
@@ -103,6 +106,10 @@ pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
             }
         )),
     }
+    if !l.of_new.is_empty() {
+        let all: Vec<String> = l.of_new.iter().map(|(p, n)| format!("{p} ({n})")).collect();
+        out.push(format!("Not shown of new items: {}", all.join(", ")));
+    }
     let types = |m: &std::collections::BTreeMap<String, usize>| {
         let all: Vec<String> = m.iter().map(|(t, n)| format!("{n} {t}")).collect();
         all.join(", ")
@@ -129,7 +136,7 @@ pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
     }
     match rest.is_empty() {
         false => out.push(format!("Not shown: {}", rest.join("; "))),
-        true if l.items == 0 && l.also == 0 => out.push("Nothing else changed".into()),
+        true if out.len() == 1 => out.push(NOTHING_ELSE.into()),
         true => {}
     }
     out
