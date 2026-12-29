@@ -4895,3 +4895,23 @@ Malfunction it reveals: A gate that passes, its requirement no longer ordered, b
 <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="972a9b6c-09c7-47d5-8c63-dcea8205fc3a" type="case">
+```
+
+### A selected requirement that the product deleted
+
+Fault: The product deleted `PRD-2` and its test; the row of `PRD-2` is still written in `SCOPE-1`.
+
+Near miss: `PRD-1`, written too, is there and passes; `PRD-3` in the file that held `PRD-2` is not ordered.
+
+Expected: `events` warns `stale-selection` at `scope.md:1` naming `PRD-2` alone, as no longer there, and fails with `--strict` though every item left passes. `check` gives `stale-table`.
+
+Malfunction it reveals: A requirement that leaves the project's gate, since the product dropped it, without a word.
+
+```xml tyr
+<tyr-field name="case">events-selection-item-gone</tyr-field>
+<tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
+</tyr-item>
+```

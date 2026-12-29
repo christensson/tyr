@@ -134,7 +134,7 @@ An event type's `outcome.through` may name a link type of a listed external proj
 
 ### A selection out of date
 
-`tyr events` and `tyr report --events` shall warn (`stale-selection`) for each selection item of a type that an `out_of_scope` rule of an event type shown reads with `selected("TYPE")`, when its lists or tables are not written as its queries find them now, naming the items added and removed since they were written; and, for what such a selection names in the projects judged that is not there, as `tyr check` does: `unknown-key` for a key or file, `dangling-ref` for a reference. The run shall be judged by the selection as its queries find it now, and `--strict` shall fail on the warning, so that a change of the product never moves a requirement into or out of a project's gate unseen.
+`tyr events` and `tyr report --events` shall warn (`stale-selection`) for each selection item of a type that an `out_of_scope` rule of an event type shown reads with `selected("TYPE")`, when its lists or tables are not written as its queries find them now, naming the items added and removed since they were written, a written key or id that no loaded project has any more as no longer there (of a table without such a column the number of rows that are gone), and calling no row gone while a query or reference of the item cannot be read; and, for what such a selection names in the projects judged that is not there, as `tyr check` does: `unknown-key` for a key or file, `dangling-ref` for a reference. The run shall be judged by the selection as its queries find it now, and `--strict` shall fail on the warning, so that a change of the product never moves a requirement into or out of a project's gate unseen.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-11</tyr-field>

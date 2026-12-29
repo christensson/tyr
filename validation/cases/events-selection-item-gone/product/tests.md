@@ -1,0 +1,9 @@
+<tyr-item id="aaaaaaaa-0000-4000-8000-000000000011" type="test" key="T-1">
+The test of PRD-1.
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000001"/>
+</tyr-item>
+
+<tyr-item id="aaaaaaaa-0000-4000-8000-000000000013" type="test" key="T-3">
+The test of PRD-3.
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000003"/>
+</tyr-item>

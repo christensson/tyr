@@ -535,3 +535,108 @@ fn a_selection_that_names_something_gone() {
         assert_eq!(judged(&boat, &["--strict"]).0, 1);
     }
 }
+
+/// <tyr-item id="e8b41c60-95d2-4f7a-8c3e-7f06a2d9b514" type="integrationtest">
+/// A written row whose item no project has any more is named by `events`: a requirement the
+/// product deleted, the old key of one whose key changed, in a table and in a list, beside
+/// one that is still there and left out; a table without a key column gives their number, and
+/// a row of a project no query asks any more has its key alone. `--strict` fails until the
+/// rows are written again. Rows of a product that is not there are not called gone.
+/// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn rows_whose_item_is_gone() {
+    let changed = |boat: &Path| -> String {
+        let (code, _, said) = judged(boat, &["--strict"]);
+        assert_eq!(code, 1, "{said}");
+        let l = (said.lines().find(|l| l.contains("[stale-selection]")))
+            .unwrap_or_else(|| panic!("{said}"));
+        let (_, l) = l.split_once("written (").unwrap();
+        l.split_once("): ").unwrap().0.to_string()
+    };
+    let whole = "<tyr-query project=\"demo/lamp\" q='type == \"req\"'/>";
+    let storm = " variants=\"storm\"";
+    let three = req(3, "Flash.", storm);
+    let four = req(4, "Withstand rain.", storm);
+    for (columns, want) in [
+        ("columns=\"key, title\"", "−L-3 (no longer there)"),
+        (
+            "columns=\"title, id\"",
+            "−aaaaaaaa-0000-4000-8000-000000000003 (no longer there)",
+        ),
+        ("columns=\"type, file\"", "−1 row whose item is gone"),
+        ("", "−L-3 (no longer there)"),
+    ] {
+        let (_d, lamp, boat) = pair(&[whole]);
+        let tag = match columns {
+            "" => "tyr-list".to_string(),
+            c => format!("tyr-table {c}"),
+        };
+        let text = read(&boat, "scope.md")
+            .replace("<tyr-table columns=\"key, title\"", &format!("<{tag}"));
+        let text = match columns {
+            "" => text
+                .replace("</tyr-table>", "</tyr-list>")
+                .replace("| ", "")
+                .replace(" |", ""),
+            _ => text,
+        };
+        // (Rows written by hand as text of a list are not tyr's: start without any.)
+        let text = match columns {
+            "" => format!(
+                "{}{whole}\n</tyr-list>\n</tyr-item>\n",
+                text.split_once(whole).unwrap().0
+            ),
+            _ => text,
+        };
+        write_file(&boat, "scope.md", &text);
+        let r = tyr(&boat, &["check", "--fix", "--strict"]);
+        assert_eq!(r.code, 0, "{columns}: {}", r.stdout);
+        write_file(&lamp, "storm.md", &four);
+        let got = changed(&boat);
+        // Without a key column nothing says which rows are there.
+        assert!(
+            got == want || got.ends_with(&format!(", {want}")),
+            "{columns}: {got}"
+        );
+        tyr(&boat, &["check", "--fix"]);
+        assert!(!judged(&boat, &["--strict"]).2.contains("stale-selection"));
+    }
+
+    // A changed key, and one left out beside it that is still there.
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    write_file(
+        &lamp,
+        "storm.md",
+        &(three.replace("L-3", "L-8") + &four.replace(storm, "")),
+    );
+    assert_eq!(changed(&boat), "+L-8, −L-3 (no longer there), −L-4");
+
+    // The rows of a product that is not there may be right; one no query asks is left out.
+    let horn = "<tyr-query project=\"demo/horn\" q='type == \"req\"'/>";
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    let two = "readonly: true}\n  - {id: demo/horn, path: ../horn, readonly: true}";
+    change(&boat, "tyr-model.yaml", "readonly: true}", two);
+    let other = lamp.with_file_name("horn");
+    write_file(
+        &other,
+        "tyr-model.yaml",
+        &LAMP.replace("demo/lamp", "demo/horn"),
+    );
+    let text = req(7, "Blow.", "").replace("L-7", "H-1");
+    write_file(&other, "h.md", &text);
+    change(&boat, "scope.md", LIGHT, &format!("{LIGHT}\n{horn}"));
+    tyr(&boat, &["check", "--fix"]);
+    let written = read(&boat, "scope.md");
+    assert!(written.contains("| [H-1]"), "{written}");
+    write_file(
+        &boat,
+        "scope.md",
+        &written.replace(&format!("{horn}\n"), ""),
+    );
+    assert_eq!(changed(&boat), "−H-1");
+    write_file(&boat, "scope.md", &written);
+    std::fs::rename(&other, other.with_extension("away")).unwrap();
+    write_file(&lamp, "storm.md", &(three + &four.replace(storm, "")));
+    assert_eq!(changed(&boat), "−L-4");
+}

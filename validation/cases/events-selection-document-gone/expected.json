@@ -42,7 +42,7 @@
         "file": "scope.md",
         "item": "SCOPE-1",
         "line": 1,
-        "message": "its selection changed since it was written (−PRD-2): the rules judge the run by what it selects now; review it, then `tyr check --fix`",
+        "message": "its selection changed since it was written (−PRD-2): the rules judge the run by what it selects now; review it, and mend what it names that is not there: `tyr check --fix` writes the rows after that",
         "severity": "warning"
       },
       {
@@ -289,7 +289,7 @@
           "file": "scope.md",
           "item": "SCOPE-1",
           "line": 1,
-          "message": "its selection changed since it was written (−PRD-2): the rules judge the run by what it selects now; review it, then `tyr check --fix`",
+          "message": "its selection changed since it was written (−PRD-2): the rules judge the run by what it selects now; review it, and mend what it names that is not there: `tyr check --fix` writes the rows after that",
           "severity": "warning"
         },
         {

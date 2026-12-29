@@ -190,8 +190,9 @@ The selection's queries run live: a requirement the product adds to a selected d
 is expected at once (it must be verified), and one whose `needs` changed leaves the scope
 at once. Neither goes unseen: `tyr check` warns that the table's rows are out of date
 (`stale-table`), and `tyr events` and `tyr report --events` warn `stale-selection`, naming
-the requirements added and removed (`+PRD-WASH-5, −PRD-WASH-4`; a changed title alone
-is only `stale-table`), so a gate with
+the requirements added and removed (`+PRD-WASH-5, −PRD-WASH-4`, and `−PRD-WASH-4 (no longer
+there)` for one the product deleted or gave another key; a changed title alone is only
+`stale-table`), so a gate with
 `--strict` fails until the project has reviewed the change and written the rows again
 (`tyr check --fix`).
 

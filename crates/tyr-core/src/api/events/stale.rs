@@ -5,7 +5,7 @@
 //! product change moves a requirement into or out of the project's gate at once; the warnings
 //! make sure that it does not do so unseen.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::scope::judged_projects;
 use crate::diagnostic::{Code, Diagnostic, Severity};
@@ -126,58 +126,89 @@ fn gone(world: &World, s: &Selecting, projects: &BTreeSet<usize>) -> Vec<Diagnos
 }
 
 /// `stale-selection` for selection item `s`, when its lists or tables are not written as they
-/// are now, naming the items added (`+`) and removed (`−`) since; nothing of a project of which
-/// it is not known what `s` selects.
+/// are now, naming the items added (`+`) and removed (`−`) since, also those that are no longer
+/// there; nothing of a project of which it is not known what `s` selects.
 fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
     let own = world.own().project;
     let it = &own.items[s.item];
-    let known = |k: usize| !(sel.unknown.iter()).any(|u| u.item == s.item && u.concerns(k));
-    let lists: Vec<usize> = (own.lists.iter().enumerate())
-        .filter(|(_, l)| l.item == Some(s.item))
-        .map(|(li, _)| li)
-        .collect();
-    // What is written: the key (or id) cells of a table's rows; else the text of its
-    // rows and of a query's lines, read for keys as words.
-    let mut cells: HashSet<String> = HashSet::new();
+    let unknown: Vec<&crate::query::Unknown> =
+        (sel.unknown.iter()).filter(|u| u.item == s.item).collect();
+    let known = |k: usize| !unknown.iter().any(|u| u.concerns(k));
+    // Rows of what cannot be asked now name nothing that is found, and may be right.
+    let mut all_read = unknown.is_empty();
+    // Whether `check --fix` leaves the rows until what is named is there.
+    let mut waits = false;
+    // What is written: the key (or id) cells of a table's rows and the keys of a query's lines;
+    // else the text of the rows, read for keys as words.
+    let mut cells: BTreeSet<String> = BTreeSet::new();
     let mut written = String::new();
+    // Rows more than there are now, in tables without such a cell.
+    let mut more = 0;
     let mut stale = false;
     let mut projects: HashSet<usize> = s.selected.iter().map(|r| r.project).collect();
-    for &li in &lists {
-        let l = &own.lists[li];
+    let mut references: Vec<ItemRef> = Vec::new();
+    for (li, l) in (own.lists.iter().enumerate()).filter(|(_, l)| l.item == Some(s.item)) {
         if let Some(columns) = l.columns.as_ref().filter(|c| !c.is_empty()) {
-            stale |= !table_current(world, li);
-            match columns
+            let current = table_current(world, li);
+            stale |= !current;
+            waits |= !current && crate::refs::table_left_as_written(world, li);
+            let key = columns
                 .iter()
-                .position(|c| c.trim() == "key" || c.trim() == "id")
-            {
-                Some(ix) => cells.extend(l.content.iter().filter_map(|x| key_cell(x, ix))),
-                None => written.extend(l.content.iter().map(|x| format!("{x}\n"))),
+                .position(|c| c.trim() == "key" || c.trim() == "id");
+            let rows: Vec<Vec<String>> = l.content.iter().filter_map(|x| cells_of(x)).collect();
+            match key {
+                // Below the headings and their rule.
+                Some(ix) if !rows.is_empty() => {
+                    cells.extend(rows.iter().skip(2).filter_map(|r| r.get(ix).cloned()));
+                }
+                _ => {
+                    written.extend(l.content.iter().map(|x| format!("{x}\n")));
+                    if !current {
+                        let now = crate::refs::table_rows(world, 0, li).len();
+                        more += rows.len().saturating_sub(2).saturating_sub(now);
+                    }
+                }
             }
         }
         for c in crate::refs::children(own, li) {
-            let Child::Query(q) = c else { continue };
-            let q = &own.queries[q];
+            let q = match c {
+                Child::Query(q) => &own.queries[q],
+                // A reference is written whatever its rows say: it counts as named.
+                Child::Ref(r) => {
+                    let x = &own.refs[r];
+                    match crate::refs::target(world, x) {
+                        Target::Found { item, .. } => references.push(item),
+                        _ => all_read = false,
+                    }
+                    continue;
+                }
+            };
             match q.spec.project.as_deref() {
                 None => {
                     projects.insert(0);
                 }
                 Some(p) => projects.extend(world.index_of(p)),
             }
-            let Some(content) = &q.content else {
-                if l.columns.as_ref().is_none_or(|c| c.is_empty())
-                    && q.valid
-                    && let Ok(rows) = rows_of(world, 0, q)
-                {
-                    stale |= !query_lines(world, q, &rows).is_empty();
+            if crate::refs::unanswered(world, q).is_some() {
+                all_read = false;
+            }
+            let in_table = l.columns.is_some();
+            let lines = q.content.as_deref().unwrap_or_default();
+            // (A query in a table holds no text.)
+            for x in lines {
+                match in_table {
+                    true => written.extend([x, "\n"]),
+                    false => {
+                        cells.insert(key_of_line(x));
+                    }
                 }
-                continue;
-            };
-            written.extend(content.iter().map(|x| format!("{x}\n")));
+            }
             if q.valid
                 && let Ok(rows) = rows_of(world, 0, q)
-                && query_lines(world, q, &rows) != *content
+                && query_lines(world, q, &rows) != lines
             {
                 stale = true;
+                waits |= !in_table && crate::refs::left_as_written(world, q);
             }
         }
     }
@@ -185,8 +216,9 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
         return None;
     }
     // The items whose key the written text names, of the projects concerned.
-    let mut named: HashSet<ItemRef> = HashSet::new();
-    let mut keys: Vec<(String, ItemRef)> = Vec::new();
+    let mut named: HashSet<ItemRef> = references.into_iter().collect();
+    let mut keys: HashMap<ItemRef, String> = HashMap::new();
+    let mut found: HashSet<&String> = HashSet::new();
     for &k in &projects {
         let Some(m) = world.member(k) else { continue };
         for (i, x) in m.project.items.iter().enumerate() {
@@ -195,50 +227,64 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
                 item: i,
             };
             let key = key_or_short(m.project, x);
-            if cells.contains(&key) || cells.contains(&x.id) || names(&written, &key) {
+            let cell = cells.get(&key).or_else(|| cells.get(&x.id));
+            found.extend(cell);
+            if cell.is_some() || !written.is_empty() && names(&written, &key) {
                 named.insert(r);
             }
-            keys.push((key, r));
+            keys.insert(r, key);
         }
     }
-    // A reference is written whatever its rows say: it counts as named.
-    for &li in &lists {
-        for c in crate::refs::children(own, li) {
-            if let Child::Ref(r) = c {
-                let x = &own.refs[r];
-                if let crate::refs::Target::Found { item, .. } =
-                    crate::refs::target_in(world, 0, &x.target, x.project.as_deref())
-                {
-                    named.insert(item);
-                }
-            }
-        }
-    }
-    let name = |r: ItemRef| {
-        (keys.iter())
-            .find(|(_, x)| *x == r)
-            .map(|(k, _)| k.clone())
-            .unwrap_or_default()
-    };
+    let name = |r: &ItemRef| keys.get(r).cloned().unwrap_or_default();
     let mut added: Vec<String> = (s.selected.iter())
         .filter(|r| !named.contains(r))
-        .map(|&r| name(r))
+        .map(name)
         .collect();
     let mut removed: Vec<String> = (named.iter())
         .filter(|r| !s.selected.contains(r) && known(r.project))
-        .map(|&r| name(r))
+        .map(name)
         .collect();
+    if all_read {
+        // One of another project is of a query taken out.
+        let elsewhere: HashSet<String> = (0..world.members.len())
+            .filter(|k| !projects.contains(k))
+            .filter_map(|k| world.member(k))
+            .flat_map(|m| {
+                (m.project.items.iter())
+                    .flat_map(|x| [key_or_short(m.project, x), x.id.clone()])
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        removed.extend((cells.iter()).filter(|c| !found.contains(c)).map(|c| {
+            match elsewhere.contains(c) {
+                true => c.clone(),
+                false => format!("{c} (no longer there)"),
+            }
+        }));
+    }
     added.sort_by(|a, b| crate::refs::natural_cmp(a, b));
     removed.sort_by(|a, b| crate::refs::natural_cmp(a, b));
-    // Rows rewritten for another reason (a title changed) are `stale-table` in check.
-    if added.is_empty() && removed.is_empty() {
-        return None;
-    }
-    let changes: Vec<String> = (added.iter().map(|k| format!("+{k}")))
+    let mut changes: Vec<String> = (added.iter().map(|k| format!("+{k}")))
         .chain(removed.iter().map(|k| format!("−{k}")))
         .collect();
+    if all_read && more > 0 {
+        changes.push(match more {
+            1 => "−1 row whose item is gone".to_string(),
+            n => format!("−{n} rows whose items are gone"),
+        });
+    }
+    // Rows rewritten for another reason (a title changed) are `stale-table` in check.
+    if changes.is_empty() {
+        return None;
+    }
     let what = format!(" ({})", changes.join(", "));
     let key = key_or_short(own, it);
+    let then = match waits {
+        true => {
+            "review it, and mend what it names that is not there: `tyr check --fix` writes the rows after that"
+        }
+        false => "review it, then `tyr check --fix`",
+    };
     Some(Diagnostic {
         file: it.file.clone(),
         line: it.line,
@@ -246,21 +292,53 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
         severity: Severity::Warning,
         code: Code::StaleSelection,
         message: format!(
-            "its selection changed since it was written{what}: the rules judge the run by what it selects now; review it, then `tyr check --fix`"
+            "its selection changed since it was written{what}: the rules judge the run by what it selects now; {then}"
         ),
         item: Some(key),
     })
 }
 
-/// The cell `ix` of a table row `line`, without the link around it (`[KEY](…)`).
-fn key_cell(line: &str, ix: usize) -> Option<String> {
+/// The cells of a pipe table's row `line` as text: without the link around one
+/// (`[KEY](…)`) and what Markdown escapes.
+fn cells_of(line: &str) -> Option<Vec<String>> {
     let row = line.trim().strip_prefix('|')?;
-    let cell = row.split('|').nth(ix)?.trim();
-    let cell = match cell.strip_prefix('[').and_then(|c| c.split_once("](")) {
+    let mut cells = vec![String::new()];
+    let mut escaped = false;
+    for c in row.chars() {
+        match c {
+            '|' if !escaped => cells.push(String::new()),
+            _ => cells.last_mut()?.push(c),
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    Some(cells.iter().map(|c| label(c)).collect())
+}
+
+/// The key a line of a query's text starts with: `- [KEY: Title](…)` or `- KEY`.
+fn key_of_line(line: &str) -> String {
+    let text = label(line.trim().strip_prefix("- ").unwrap_or(line));
+    match text.split_once(": ") {
+        Some((key, _)) => key.to_string(),
+        None => text,
+    }
+}
+
+/// `cell` without the link around it and the escapes of Markdown.
+fn label(cell: &str) -> String {
+    let cell = cell.trim();
+    let text = match cell.strip_prefix('[').and_then(|c| c.split_once("](")) {
         Some((text, _)) => text,
         None => cell,
     };
-    Some(cell.replace('\\', ""))
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        out.extend(match c {
+            '\\' => chars.next(),
+            c => Some(c),
+        });
+    }
+    (out.replace("&lt;", "<").replace("&gt;", ">")).replace("&amp;", "&")
 }
 
 /// Whether `text` names `key` as a word of its own: not as the start of a longer key
@@ -355,8 +433,13 @@ mod tests {
         assert!(!super::names("PRD-1.2", "PRD-1"));
         assert!(super::names("PRD-1.", "PRD-1"));
         assert_eq!(
-            super::key_cell("| [PRD-1](p.md#a) | Replaces PRD-3 |", 0).as_deref(),
-            Some("PRD-1")
+            super::cells_of("| [PRD-1](p.md#a) | Replaces \\| PRD-3 |").unwrap()[..2],
+            ["PRD-1", "Replaces | PRD-3"]
         );
+        assert_eq!(
+            super::key_of_line("- [PRD-1: Replaces PRD-3](p.md)"),
+            "PRD-1"
+        );
+        assert_eq!(super::key_of_line("- PRD-1"), "PRD-1");
     }
 }

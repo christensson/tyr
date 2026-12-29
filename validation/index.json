@@ -1092,6 +1092,15 @@
       ]
     },
     {
+      "case": "events-selection-item-gone",
+      "hash": "2ddf013bd4a8f8ee",
+      "id": "972a9b6c-09c7-47d5-8c63-dcea8205fc3a",
+      "title": "A selected requirement that the product deleted",
+      "verifies": [
+        "SW-EVT-11"
+      ]
+    },
+    {
       "case": "events-selection-one-of-two",
       "hash": "ad07d04ca1d723c2",
       "id": "96f6f5ad-dd08-46fc-824f-230e00852c5a",
@@ -3264,9 +3273,10 @@
     {
       "cases": [
         "events-selection-document-gone",
+        "events-selection-item-gone",
         "events-selection-stale"
       ],
-      "hash": "9c36bbdd09bb703a",
+      "hash": "f931472be5556aec",
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
