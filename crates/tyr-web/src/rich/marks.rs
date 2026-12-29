@@ -13,8 +13,8 @@ pub(super) struct Shape<'a> {
     pub ordered: bool,
     /// Its line up to its text.
     pub mark: &'a str,
-    /// A blank line stands before it.
-    pub blank: bool,
+    /// The blank lines before it.
+    pub gap: Vec<&'a str>,
     /// Its lines, without the marker.
     pub lines: Vec<&'a str>,
 }
@@ -136,7 +136,7 @@ pub(super) fn places(
         lists[at].push(k);
         list_of.push(at);
     }
-    let blanks = |l: &[usize]| l.len() > 1 && l[1..].iter().all(|k| was[*k].blank);
+    let blanks = |l: &[usize]| l.len() > 1 && l[1..].iter().all(|k| !was[*k].gap.is_empty());
     let all_blank = blanks(&(0..was.len()).collect::<Vec<_>>());
     // A depth past the one above is one deeper.
     let mut depths: Vec<usize> = Vec::new();
@@ -291,7 +291,7 @@ pub(super) fn places(
             _ if k == 0 => false,
             // Right under a line of text only a list that starts at 1 is one.
             _ if first && o.numbered && o.number != 1 => true,
-            Some(w) if was.len() == items.len() => was[w].blank,
+            Some(w) if was.len() == items.len() => !was[w].gap.is_empty(),
             // What stood before the list stands before its new first item.
             Some(w) if !first && lists[list_of[w]][0] == w => {
                 all_blank || blanks(&lists[list_of[w]])
@@ -299,7 +299,7 @@ pub(super) fn places(
             at => {
                 let last = from[..k].iter().rev().find_map(|f| *f).map_or(0, |f| f + 1);
                 let left = at.is_some_and(|w| {
-                    (last..=w).any(|x| was[x].blank && was[x].depth <= was[w].depth)
+                    (last..=w).any(|x| !was[x].gap.is_empty() && was[x].depth <= was[w].depth)
                 });
                 let new = at.is_none() || from[k - 1].is_none();
                 left || new && (all_blank || !first && o.like.is_some_and(|l| blanks(l)))
@@ -359,11 +359,16 @@ mod tests {
             "  - a\n- b\n   - c",
             "- a\n\n- b\n- c\n\n  * d",
             "08. a\n09. b",
+            "- a\n\n\n- b\n  \n- c",
             "-      a\n- b",
         ] {
             assert_eq!(edited(src, |_| ()), src);
-            for (k, l) in src.lines().enumerate().filter(|(_, l)| !l.is_empty()) {
-                let at = src.lines().take(k).filter(|l| !l.is_empty()).count();
+            for (k, l) in src
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| !l.trim().is_empty())
+            {
+                let at = src.lines().take(k).filter(|l| !l.trim().is_empty()).count();
                 let out = edited(src, |i| i[at] = new(&i[at], "new words"));
                 let own = format!("{}new words", &l[..l.len() - 1]);
                 let lines = src.lines().enumerate();
@@ -371,6 +376,9 @@ mod tests {
                 assert_eq!(out, want.join("\n"));
             }
         }
+        // Spaces at the ends of the lines of an item not changed.
+        let out = edited("- a  \n- b \n- c", |i| i[2] = new(&i[2], "x"));
+        assert_eq!(out, "- a  \n- b \n- x");
         // Added at the start, in the middle and at the end, and taken out.
         let add = |src: &str, at: usize| {
             edited(src, |i| {

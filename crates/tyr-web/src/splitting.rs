@@ -1198,6 +1198,8 @@ fn go() {
     }
     state.busy.set(true);
     state.said.set(String::new());
+    let of = Of::Split(id.clone());
+    let draft = drafts::mine(&project, &of);
     leptos::task::spawn_local(async move {
         let r = crate::api::op_as::<Done>(&project, "split", sent.args()).await;
         s.waited();
@@ -1207,7 +1209,8 @@ fn go() {
         let here = store().project() == project && untrack(|| is_open(&id));
         match r {
             Ok((v, _)) => {
-                drafts::drop(&project, &Of::Split(id));
+                // Not another window's, gone on with meanwhile.
+                drafts::saved(&project, &of, draft.as_ref());
                 let new = v.new.clone();
                 say_done(Some((project, v)));
                 s.written();
@@ -1396,7 +1399,7 @@ mod tests {
         let go = body("fn go() {");
         let refused = &go[go.find("Err(e) if here").unwrap()..];
         assert!(!refused.contains("drafts::") && !refused.contains("put("));
-        assert_eq!(go.matches("drafts::drop").count(), 1);
+        assert_eq!(go.matches("drafts::saved(").count(), 1);
         // Drawn again, a text that differs only at its ends is left to who types it.
         assert!(body("fn form() ").contains("t.trim() != now.trim()"));
     }

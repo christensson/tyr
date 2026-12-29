@@ -152,15 +152,16 @@ fn list_shape(src: &str) -> Option<Vec<Shape<'_>>> {
     let mut top: Option<MarkerKind> = None;
     // After a blank line only the next item may follow: a second paragraph of an item is
     // more than a line of text here.
-    let mut blank = false;
+    let mut gap: Vec<&str> = Vec::new();
     let lines: Vec<&str> = src.split('\n').collect();
     // The line after a `$$` block, in which a marker is none.
     let mut math = 0;
     for (n, l) in lines.iter().copied().enumerate() {
         if l.trim().is_empty() {
-            blank = true;
+            gap.push(l);
             continue;
         }
+        let blank = !gap.is_empty();
         let indent = l.len() - l.trim_start_matches(' ').len();
         let t = &l[indent..];
         if t.starts_with('\t') {
@@ -227,7 +228,7 @@ fn list_shape(src: &str) -> Option<Vec<Shape<'_>>> {
             depth: open.len(),
             ordered: m.ordered(),
             mark: &l[..l.len() - rest.trim_start().len()],
-            blank: std::mem::take(&mut blank),
+            gap: std::mem::take(&mut gap),
             lines: vec![rest],
         });
         open.push(Open {
@@ -1115,8 +1116,26 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                 .iter()
                 .enumerate()
             {
+                let stays = at.stays.map(|w| (w, &shape[w]));
                 if k > 0 {
-                    out.push_str(if at.blank { "\n\n" } else { "\n" });
+                    out.push('\n');
+                    // As many as there were.
+                    match stays.filter(|(_, s)| at.blank && !s.gap.is_empty()) {
+                        Some((_, s)) => s.gap.iter().for_each(|l| {
+                            out.push_str(l);
+                            out.push('\n');
+                        }),
+                        None if at.blank => out.push('\n'),
+                        None => {}
+                    }
+                }
+                // Not changed: its lines as they are.
+                if let Some((w, s)) = stays
+                    && read[w].as_ref() == Some(&norm(&items[k].runs))
+                {
+                    out.push_str(&at.first);
+                    out.push_str(s.lines.join("\n").trim_start());
+                    continue;
                 }
                 let as_was = Like {
                     texts: own[k].clone(),

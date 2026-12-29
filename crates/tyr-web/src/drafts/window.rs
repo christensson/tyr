@@ -205,12 +205,15 @@ impl Window {
         let from = (held.filter(|h| !h.written)).map(|h| (h.place.clone(), h.draft.clone()));
         let place = own.unwrap_or_else(|| format!("{key}~{}", (self.name)()));
         let begun = self.raw(&place).is_none();
-        let kept = self.write(&place, &written(&draft, now));
+        let text = written(&draft, now);
+        let mut kept = self.write(&place, &text);
         // Taken over, unless something else was typed there meanwhile.
         if let Some((from, was)) = from
             && self.at(&from) == Some(was)
         {
             self.remove(&from);
+            // There was no room for both.
+            kept = kept || self.write(&place, &text);
         }
         self.tab.set(&format!("{AT}{key}"), &place);
         let held = Held {
@@ -535,7 +538,8 @@ mod tests {
 
     /// <tyr-item id="a60a8bbd-736b-4fe8-9465-34a8b00f0dfd" type="unittest">
     /// Where the browser has no room a draft lives with the page, and says so; the state
-    /// before it is not found in its place. A place is told from a file whose name has a `~`.
+    /// before it is not found in its place. With room for one, it is kept when it is gone on
+    /// with. A place is told from a file whose name has a `~`.
     /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -548,6 +552,14 @@ mod tests {
         assert_eq!(a.places(K).len(), 1);
         assert!(!a.heard(None, &|_| true, 1.0));
         assert!(a.drop(K) && a.load(K).is_none());
+        // Room for one: loaded again and typed on, it takes the place of what it was.
+        shared.room = 1;
+        let tab = Kept::new();
+        assert!(window(&shared, &tab).keep(K, d("AAA"), 1.0).kept);
+        let mut a = window(&shared, &tab);
+        a.open(K);
+        assert!(a.keep(K, d("AAAB"), 2.0).kept);
+        assert_eq!(shared.texts(), ["AAAB"]);
 
         let n = name(1_766_990_000_000.0, 0.1234567);
         assert_eq!(n, "17669900000001234567");
