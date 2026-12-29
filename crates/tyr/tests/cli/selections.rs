@@ -1325,3 +1325,92 @@ fn the_rows_of_a_selection_are_always_written() {
         assert!(said.contains("[stale-selection]"), "{said}");
     }
 }
+
+/// <tyr-item id="94c1e7d8-5b20-4a6f-8d39-f02b6e8a1c57" type="integrationtest">
+/// `check` notes a query of a selection that leaves out items without a value though it reads as
+/// if it found them, with its line and what takes them in, and no gate fails: not of `==`, nor of
+/// one another query of the item finds, of the way out, of a list that is no selection's, of a
+/// selection that no rule reads or that is not known. `tyr ref` gives the note with a query it
+/// writes into a selection, and none elsewhere.
+/// <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_that_drops_items_without_a_value() {
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    change(
+        &lamp,
+        "tyr-model.yaml",
+        "      - {name: variants,",
+        "      - {name: status, type: {type: enum, values: [open, rejected]}}\n      - {name: variants,",
+    );
+    change(
+        &lamp,
+        "light.md",
+        "key=\"L-1\"",
+        "key=\"L-1\" status=\"open\"",
+    );
+    let not = LIGHT.replace("light.md\"", "light.md\" && status != \"rejected\"");
+    let way_out = LIGHT.replace(
+        "light.md\"",
+        "light.md\" && (!has(fields.status) || status != \"rejected\")",
+    );
+    let scope = read(&boat, "scope.md");
+    let write = |query: &str| {
+        write_file(&boat, "scope.md", &scope.replace(LIGHT, query));
+        tyr(&boat, &["check", "--fix"]);
+    };
+    let words = "1 item without a status is not found, though status != \"rejected\" reads as if it was. To take it in: (!has(fields.status) || status != \"rejected\")\n";
+    let noted = |want: bool| {
+        let r = tyr(&boat, &["check", "--strict"]);
+        let note = format!("note: SCOPE-1, line 5: {words}");
+        assert_eq!(r.stdout.contains(&note), want, "{}", r.stdout);
+        assert_eq!(r.stdout.contains("without a status"), want, "{}", r.stdout);
+        r.code
+    };
+    write_file(
+        &boat,
+        "notes.md",
+        &format!("<tyr-table columns=\"key\">\n{not}\n</tyr-table>\n"),
+    );
+    write(LIGHT);
+    assert_eq!(noted(false), 0);
+    write(&not);
+    assert_eq!(noted(true), 0);
+    let model = read(&boat, "tyr-model.yaml");
+    let unread = model.replace(" && !selected(\"scope\")", " && title == \"Flash.\"");
+    write_file(&boat, "tyr-model.yaml", &unread);
+    assert_eq!(noted(false), 0);
+    write_file(&boat, "tyr-model.yaml", &model);
+    write(&way_out);
+    assert_eq!(noted(false), 0);
+    write(&not.replace("!=", "=="));
+    assert_eq!(noted(false), 0);
+    write(&format!(
+        "{not}\n{}",
+        LIGHT.replace("light.md\"", "light.md\" && title == \"Dim.\"")
+    ));
+    assert_eq!(noted(false), 0);
+    write(&not);
+    change(&boat, "scope.md", "\"storm\" in", "\"strom\" in");
+    assert_eq!(noted(false), 1);
+
+    write_file(&boat, "scope.md", &scope.replace(&format!("{LIGHT}\n"), ""));
+    let q = not.split_once("q='").unwrap().1.trim_end_matches("'/>");
+    let args = |to| {
+        [
+            "ref",
+            to,
+            "--table",
+            "-q",
+            q,
+            "--query-project",
+            "demo/lamp",
+        ]
+    };
+    let r = tyr(&boat, &args("SCOPE-1"));
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains(&format!("note: {words}")), "{}", r.stdout);
+    let r = tyr(&boat, &args("N-1"));
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("without a status"), "{}", r.stdout);
+}

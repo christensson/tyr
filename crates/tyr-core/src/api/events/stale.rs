@@ -174,6 +174,49 @@ pub(crate) fn empty(world: &World, defs: &[&EventType]) -> Vec<(String, String)>
     out
 }
 
+/// The queries of the selections that a rule of `defs` reads which leave items out for want of a
+/// value though they read as if they found them ([`Query::unset`]), each with its file: only the
+/// author knows what was meant, so a note. Items that another query of the selection finds are
+/// none, nor is anything said while the selection is not known.
+pub(crate) fn unset(world: &World, defs: &[&EventType]) -> Vec<(String, String)> {
+    let own = world.own().project;
+    let asked = asked(world, defs);
+    if asked.is_empty() {
+        return Vec::new();
+    }
+    let Ok(sel) = Selections::of(world) else {
+        return Vec::new();
+    };
+    let known = |s: &&Selecting| !sel.unknown.iter().any(|u| u.item == Some(s.item));
+    let mut out = Vec::new();
+    for s in sel.items.iter().filter(known) {
+        let it = &own.items[s.item];
+        if !asked.contains_key(&it.item_type) {
+            continue;
+        }
+        let its = own.queries.iter().filter(|q| q.item == Some(s.item));
+        for q in its.filter(|q| crate::refs::unanswered(world, q).is_none()) {
+            let k = match q.spec.project {
+                None => Some(0),
+                Some(_) => crate::refs::asked(world, q),
+            };
+            let note = k
+                .filter(|&k| !world.other_version(k))
+                .zip(Query::compile(&q.spec.q).ok())
+                .and_then(|(k, query)| query.unset(world, k, &|r| !s.selected.contains(&r)));
+            let key = key_or_short(own, it);
+            out.extend(note.map(|n| (it.file.clone(), format!("{key}, line {}: {n}", q.line))));
+        }
+    }
+    out
+}
+
+/// Whether a rule of the opened project reads the selections of type `ty`.
+pub(crate) fn is_asked(world: &World, ty: &str) -> bool {
+    let events: Vec<&EventType> = world.own().project.model.events.iter().collect();
+    asked(world, &events).contains_key(ty)
+}
+
 /// What is not read or has no answer, on which what is selected of a project in `asked` depends:
 /// each place once.
 fn unread(world: &World, sel: &Selections, asked: &BTreeMap<String, Asked>) -> Vec<Diagnostic> {
@@ -365,5 +408,44 @@ mod tests {
             "{:?}",
             r.diagnostics
         );
+    }
+
+    /// <tyr-item id="d3a95e61-7c08-4b2f-9e14-58f0c7b2d6a3" type="unittest">
+    /// What `check` and `events` say of the selections costs a look at the product they are of:
+    /// with 16 times as many items there, all of them left out for want of a status, and 16 more
+    /// listed projects as large, the work grows as the product does.
+    /// <tyr-link type="verifies" target="d757a4fc-09fe-4c73-941a-ce82f29269e6"></tyr-link>
+    /// <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn selections_cost_a_look_at_their_product() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let model = "items:
+  - {name: scope, selection: true}
+event_sources: [{name: rig, default_event: result}]
+events:
+  - name: result
+    sources: [rig]
+    targets: ['demo/p0:req']
+    fields: [{name: status, type: string}]
+    outcome: {field: status, pass: [passed]}
+    out_of_scope: [{items: '!selected(\"scope\")', reason: Not ordered.}]
+";
+        let text = "<tyr-item id=\"ffff0000-0000-4000-8000-0000000000d1\" type=\"scope\">\nPart\n\n<tyr-table columns=\"key\">\n<tyr-query project=\"demo/p0\" q='status != \"rejected\"'/>\n</tyr-table>\n</tyr-item>\n";
+        let make = |n, others| crate::growth::with_projects(&top, (n, others), model, text);
+        let (small, large) = (make(20, 1), make(320, 16));
+        let look = |ws: &Workspace, n: usize| {
+            let snap = ws.snapshot();
+            let world = snap.world();
+            let defs: Vec<_> = ws.project().model.events.iter().collect();
+            assert_eq!(super::selections(&world, &defs), []);
+            assert_eq!(super::empty(&world, &defs).len(), 1);
+            let notes = super::unset(&world, &defs);
+            let want = format!(": {n} items without a status are not found");
+            assert!(notes[0].1.contains(&want), "{notes:?}");
+        };
+        let g = crate::growth::growth(20, || look(&small, 20), || look(&large, 320));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 }

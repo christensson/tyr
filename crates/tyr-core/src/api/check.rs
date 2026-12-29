@@ -1199,8 +1199,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         notes.extend(unworded(ws, &scope));
     }
     let events: Vec<_> = ws.project().model.events.iter().collect();
-    let empty = super::events::stale::empty(&ws.snapshot().world(), &events);
-    notes.extend((empty.into_iter()).filter_map(|(f, n)| scope.contains(&f).then_some(n)));
+    let world = ws.snapshot().world();
+    let mut selections = super::events::stale::empty(&world, &events);
+    selections.extend(super::events::stale::unset(&world, &events));
+    notes.extend((selections.into_iter()).filter_map(|(f, n)| scope.contains(&f).then_some(n)));
     let hidden = if args.errors { warnings } else { 0 };
     if hidden > 0 {
         diagnostics.retain(|d| d.severity == Severity::Error);
@@ -1774,34 +1776,9 @@ pub(crate) mod tests {
     fn links_into_a_selection_grow_with_the_links() {
         let d = tempfile::tempdir().unwrap();
         let top = crate::store::canonical(d.path()).unwrap();
-        let id = |k: usize, n: usize| format!("{k:04x}{n:04x}-0000-4000-8000-0000000000d1");
+        let id = crate::growth::id_in;
         let make = |n: usize, others: usize| {
-            let top = top.join(n.to_string());
-            let mut externals = String::new();
-            for k in 0..=others {
-                let dir = top.join(format!("p{k}"));
-                std::fs::create_dir_all(&dir).unwrap();
-                let model = format!(
-                    "id: demo/p{k}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n"
-                );
-                std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
-                let items: String = (0..n)
-                    .map(|i| {
-                        format!(
-                            "<tyr-item id=\"{}\" type=\"req\">\nR{i}\n</tyr-item>\n\n",
-                            id(k, i)
-                        )
-                    })
-                    .collect();
-                std::fs::write(dir.join("r.md"), items).unwrap();
-                externals += &format!("  - {{id: demo/p{k}, path: ../p{k}, readonly: true}}\n");
-            }
-            let dir = top.join("main");
-            std::fs::create_dir_all(&dir).unwrap();
-            let model = format!(
-                "id: demo/main\nfiles:\n  - {{name: markdown, tags: hidden}}\nexternals:\n{externals}items:\n  - name: need\n  - {{name: scope, selection: true}}\nlinks:\n  - {{name: allocates, from: need, to: 'demo/p0:req'}}\n"
-            );
-            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+            let model = "items:\n  - name: need\n  - {name: scope, selection: true}\nlinks:\n  - {name: allocates, from: need, to: 'demo/p0:req'}\n";
             let mut text = format!(
                 "<tyr-item id=\"{}\" type=\"scope\">\nPart\n\n<tyr-list>\n<tyr-query project=\"demo/p0\" q='title != \"R0\"'/>\n</tyr-list>\n</tyr-item>\n\n",
                 id(0xfffe, 0)
@@ -1813,8 +1790,7 @@ pub(crate) mod tests {
                     id(0, i)
                 );
             }
-            std::fs::write(dir.join("m.md"), text).unwrap();
-            Workspace::open(&dir, Access::ReadOnly).unwrap()
+            crate::growth::with_projects(&top, (n, others), model, &text)
         };
         let (small, large) = (make(20, 1), make(320, 16));
         let check = |ws: &Workspace| {

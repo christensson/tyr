@@ -84,6 +84,13 @@ excused what it had ordered.
   what was reviewed; a setting for quiet files would switch off the only guard. While anything
   the item selects is not known, all its rows wait, so that one review sees the whole change.
 
+- **An item left out for want of a value is noted.** `status != "rejected"` fails on an item
+  without a status, which then is not selected; that is how every query reads a missing value, and
+  another meaning in selections alone would be worse. Only the author knows what was meant, so
+  `check` gives a note with the condition that takes them in. It counts exactly: the query is asked
+  again of the items on which it failed for a missing value, with `null` there, which differs from
+  every value and equals none.
+
 Turned down: a warning per empty query (noise in every project without an option); the rows last
 written as the selection while it is not known (a judgement by text that may be old, without
 anybody's decision); a count in the item that it has to meet (one more number to keep).

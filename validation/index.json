@@ -2175,6 +2175,15 @@
       ]
     },
     {
+      "case": "selection-unset-value",
+      "hash": "d57f984bae40cba8",
+      "id": "4d616877-d907-48ce-b62b-1fcaa0b50290",
+      "title": "A condition that drops a requirement for want of a value",
+      "verifies": [
+        "SW-CHECK-43"
+      ]
+    },
+    {
       "case": "self-closing-tag",
       "hash": "3e72160b2f4edc55",
       "id": "9f935466-1851-421b-abef-135b87f26ca0",
@@ -3200,9 +3209,10 @@
     {
       "cases": [
         "events-selection-stale",
-        "selection-rows-kept-out"
+        "selection-rows-kept-out",
+        "selection-unset-value"
       ],
-      "hash": "8a32e86dd5b3a724",
+      "hash": "9b434005ebd20384",
       "id": "c8e4df6c-c4d1-46e9-9835-c02f00b10ec8",
       "key": "SW-CHECK-43",
       "title": "What changed in a selection",

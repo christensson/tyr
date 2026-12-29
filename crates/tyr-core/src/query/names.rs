@@ -622,7 +622,7 @@ fn unknown_type<'a>(reads: &'a Reads, known: &[&str]) -> Option<(&'a str, String
 
 /// The fields whose values `e` is: the field it reads, or those a macro's variable goes
 /// over.
-fn one_place(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
+pub(super) fn one_place(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
     if let Expr::Ident(n) = &e.expr
         && let Some((_, p)) = bound.iter().rev().find(|(b, _)| b == n)
     {
@@ -687,7 +687,7 @@ fn in_fields_of_doc(e: &IdedExpr) -> bool {
 }
 
 /// A string written in the query.
-fn text(e: &IdedExpr) -> Option<&str> {
+pub(super) fn text(e: &IdedExpr) -> Option<&str> {
     match &e.expr {
         Expr::Literal(LiteralValue::String(s)) => Some(s.inner()),
         _ => None,

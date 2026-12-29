@@ -803,7 +803,8 @@ or as `PROJECT:REF`, and follow the links between the two; the paths stay inside
 project. `tyr list -q 'reaches("CUS-BRK-1")'` lists everything here that leads to that
 customer requirement.
 
-An item that lacks a field used in the query does not match; a multiple field it lacks is an
+An item that lacks a field used in the query does not match, also with `!=` (`!has(fields.status) ||
+status != "rejected"` takes those without a status in); a multiple field it lacks is an
 empty list, so `"uk" in market` is false for it. A name that is neither a built-in variable
 nor a field of the model is an error, so typos are caught. `selected("TYPE")` is refused while
 a query of that selection can't be answered ([selections](items.md#selections)).

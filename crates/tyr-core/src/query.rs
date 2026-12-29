@@ -26,6 +26,7 @@ use crate::scan::Project;
 use crate::users::Listed;
 
 mod steps;
+mod unset;
 use steps::Steps;
 pub(crate) use steps::refused_value;
 mod names;
@@ -436,7 +437,7 @@ impl Query {
         candidates: &[usize],
     ) -> Result<Vec<usize>> {
         Ok(self
-            .filter_with(world, k, graph, candidates, Given::Read)?
+            .filter_with(world, k, graph, candidates, Given::Read, None)?
             .0)
     }
 
@@ -454,7 +455,7 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<(Vec<usize>, Option<String>)> {
-        self.filter_with(world, k, graph, candidates, Given::Values)
+        self.filter_with(world, k, graph, candidates, Given::Values, None)
     }
 
     /// [`Query::filter`] over one of several projects whose items are asked together, the
@@ -469,7 +470,7 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<(Vec<usize>, Option<String>)> {
-        self.filter_with(world, k, graph, candidates, Given::Across)
+        self.filter_with(world, k, graph, candidates, Given::Across, None)
     }
 
     /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
@@ -482,7 +483,8 @@ impl Query {
         }
     }
 
-    /// [`Query::filter`], with what `given` says.
+    /// [`Query::filter`], with what `given` says. With `missing`, the items that match only when
+    /// a value they lack is `null`, and there what was missing ([`Query::unset`]).
     fn filter_with(
         &self,
         world: &World,
@@ -490,6 +492,7 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
         given: Given,
+        mut missing: Option<&mut BTreeSet<Place>>,
     ) -> Result<(Vec<usize>, Option<String>)> {
         #[cfg(test)]
         let everything = given == Given::Everything;
@@ -576,8 +579,14 @@ impl Query {
             given != Given::Values || v.as_array().is_none_or(|l| !l.is_empty())
         };
         let steps = Steps::of_query(candidates.len());
+        let in_maps = match missing.is_some() {
+            true => self.reads_of(),
+            false => Reads::default(),
+        };
         for &i in candidates {
             crate::stop::here();
+            #[cfg(test)]
+            crate::growth::step();
             let it = &project.items[i];
             let mut fails = |e: String| {
                 problem.get_or_insert_with(|| format!("{e} (on {})", key_or_short(project, it)));
@@ -613,6 +622,8 @@ impl Query {
             if key {
                 ctx.add_variable_from_value("key", key_or_short(project, it));
             }
+            // For `missing`: `fields` and `doc` as given.
+            let mut maps: (HashMap<Key, Value>, HashMap<Key, Value>) = Default::default();
             if doc && let Some(doc) = docs.get(it.doc) {
                 let doc = match given {
                     Given::Values => (values.entry(it.doc))
@@ -620,6 +631,9 @@ impl Query {
                         .clone(),
                     _ => doc.clone(),
                 };
+                if let (Some(_), Value::Map(m)) = (&missing, &doc) {
+                    maps.1.clone_from(&m.map);
+                }
                 ctx.add_variable_from_value("doc", doc);
             }
             // A multiple field that is not set is an empty list, so that `"uk" in market`
@@ -648,6 +662,9 @@ impl Query {
                     }
                 }
                 if fields_var {
+                    if missing.is_some() {
+                        maps.0.clone_from(&fields);
+                    }
                     ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
                 }
             }
@@ -694,7 +711,55 @@ impl Query {
                 )?;
             }
 
-            match self.program.execute(&ctx) {
+            let mut answer = self.program.execute(&ctx);
+            if let Some(missing) = &mut missing {
+                let mut nulls: BTreeSet<Place> = BTreeSet::new();
+                // A value at a time, as the query comes to need it.
+                loop {
+                    let null = |map: &mut HashMap<Key, Value>, name: &Arc<String>| {
+                        map.insert(Key::String(name.clone()), Value::Null).is_none()
+                    };
+                    let place = match &answer {
+                        Err(ExecutionError::UndeclaredReference(name))
+                            if field_names.contains(name.as_str()) =>
+                        {
+                            ctx.add_variable_from_value(name.to_string(), Value::Null);
+                            Place::Item(name.to_string())
+                        }
+                        Err(ExecutionError::NoSuchKey(name)) => {
+                            let key = Key::String(name.clone());
+                            if in_maps.in_fields.contains(name.as_str())
+                                && !maps.0.contains_key(&key)
+                            {
+                                null(&mut maps.0, name);
+                                let fields = Value::Map(Map::from(maps.0.clone()));
+                                ctx.add_variable_from_value("fields", fields);
+                                Place::Item(name.to_string())
+                            } else if in_maps.doc.contains(name.as_str()) && null(&mut maps.1, name)
+                            {
+                                let doc = Value::Map(Map::from(maps.1.clone()));
+                                ctx.add_variable_from_value("doc", doc);
+                                Place::Doc(name.to_string())
+                            } else {
+                                break;
+                            }
+                        }
+                        _ => break,
+                    };
+                    nulls.insert(place);
+                    answer = self.program.execute(&ctx);
+                }
+                match answer {
+                    Ok(Value::Bool(true)) if !nulls.is_empty() => {
+                        out.push(i);
+                        missing.extend(nulls);
+                    }
+                    Err(ExecutionError::Interrupted) => return Err(steps.refusal()),
+                    _ => {}
+                }
+                continue;
+            }
+            match answer {
                 Ok(Value::Bool(true)) => out.push(i),
                 Ok(Value::Bool(false)) => {}
                 Ok(other) => {
@@ -1866,7 +1931,7 @@ mod tests {
                 for q in queries {
                     let Ok(c) = Query::compile(q) else { continue };
                     let full = c
-                        .filter_with(&bare, k, graph, &all, Given::Everything)
+                        .filter_with(&bare, k, graph, &all, Given::Everything, None)
                         .map(|f| f.0)
                         .map_err(|e| e.message);
                     for round in 0..2 {
@@ -1937,7 +2002,7 @@ mod tests {
                         .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
                         .collect();
                     let found = c
-                        .filter_with(&bare, k, m.graph, &candidates, Given::Everything)
+                        .filter_with(&bare, k, m.graph, &candidates, Given::Everything, None)
                         .map(|f| f.0);
                     for sort in [crate::refs::Sort::File, crate::refs::Sort::Key] {
                         for limit in [None, Some(0), Some(1), Some(3)] {

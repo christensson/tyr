@@ -103,6 +103,7 @@ change needs, common pitfalls.
   opened project can reach; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
   fields and enum values; `query/steps.rs` the limit on a query's steps;
+  `query/unset.rs` the items a query leaves out for want of a value, noted for selections;
   `query/selection.rs` `selected()`, ADR 0047; `query/selection/changes.rs` what came into one
   since its rows were written, for `events`, `check` and `--fix`), `query_builder.rs` (Search's builder; ADR 0025),
   `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`

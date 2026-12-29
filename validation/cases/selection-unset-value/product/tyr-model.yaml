@@ -1,0 +1,13 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: prd_req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: status, type: {type: enum, values: [approved, rejected]}}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: prd_req}

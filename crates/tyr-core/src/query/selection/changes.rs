@@ -511,35 +511,12 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn a_row_that_is_gone_is_looked_up_in_every_project() {
-        use crate::api::{Access, Workspace};
+        use crate::api::Workspace;
+        let model = "items:\n  - {name: scope, selection: true}\n";
         let d = tempfile::tempdir().unwrap();
         let top = crate::store::canonical(d.path()).unwrap();
-        let make = |n: usize, others: usize| {
-            let top = top.join(n.to_string());
-            let mut externals = String::new();
-            for k in 0..=others {
-                let dir = top.join(format!("p{k}"));
-                std::fs::create_dir_all(&dir).unwrap();
-                let model = format!(
-                    "id: demo/p{k}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n    fields: [{{name: key, type: string, unique: true}}]\n"
-                );
-                std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
-                let items: String = (0..n)
-                    .map(|i| format!("<tyr-item id=\"{k:04x}{i:04x}-0000-4000-8000-0000000000d1\" type=\"req\" key=\"P{k}-{i}\">\nR{i}\n</tyr-item>\n\n"))
-                    .collect();
-                std::fs::write(dir.join("r.md"), items).unwrap();
-                externals += &format!("  - {{id: demo/p{k}, path: ../p{k}, readonly: true}}\n");
-            }
-            let dir = top.join("main");
-            std::fs::create_dir_all(&dir).unwrap();
-            let model = format!(
-                "id: demo/main\nfiles:\n  - {{name: markdown, tags: hidden}}\nexternals:\n{externals}items:\n  - {{name: scope, selection: true}}\n"
-            );
-            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
-            let text = "<tyr-item id=\"ffff0000-0000-4000-8000-0000000000d1\" type=\"scope\">\nPart\n\n<tyr-table columns=\"key\">\n<tyr-query project=\"demo/p0\" q='key == \"P0-1\"'/>\n\n| Key |\n| --- |\n| P0-1 |\n| P1-3 |\n| GONE-1 |\n\n</tyr-table>\n</tyr-item>\n";
-            std::fs::write(dir.join("m.md"), text).unwrap();
-            Workspace::open(&dir, Access::ReadOnly).unwrap()
-        };
+        let text = "<tyr-item id=\"ffff0000-0000-4000-8000-0000000000d1\" type=\"scope\">\nPart\n\n<tyr-table columns=\"key\">\n<tyr-query project=\"demo/p0\" q='key == \"P0-1\"'/>\n\n| Key |\n| --- |\n| P0-1 |\n| P1-3 |\n| GONE-1 |\n\n</tyr-table>\n</tyr-item>\n";
+        let make = |n, others| crate::growth::with_projects(&top, (n, others), model, text);
         let (small, large) = (make(20, 1), make(320, 16));
         let changes = |ws: &Workspace| {
             let changes = super::Changes::of(&ws.snapshot().world(), 0).unwrap();

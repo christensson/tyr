@@ -5224,3 +5224,23 @@ Malfunction it reveals: A setting for quiet files that hides a change of the sel
 <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4d616877-d907-48ce-b62b-1fcaa0b50290" type="case">
+```
+
+### A condition that drops a requirement for want of a value
+
+Fault: `SCOPE-1` selects of `wipe.md` what is not rejected, by `status != "rejected"`, and `PRD-2` has no status: the query does not find it, and the run leaves it out of scope.
+
+Near miss: of `wash.md` it selects what is approved, by `status == "approved"`: that `PRD-5`, which has no status, is not found is what the query says. `PRD-3` is rejected.
+
+Expected: One note in `check`, on the first query, that 1 item without a status is not found, with the condition that takes it in; no warning.
+
+Malfunction it reveals: A requirement that leaves the project's gate since nobody gave it a status, without a word; or a note on every query that reads a value.
+
+```xml tyr
+<tyr-field name="case">selection-unset-value</tyr-field>
+<tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
+</tyr-item>
+```

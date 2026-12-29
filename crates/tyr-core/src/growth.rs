@@ -74,3 +74,44 @@ pub(crate) fn growth(n: u64, small: impl FnOnce(), large: impl FnOnce()) -> Grow
         allocations: [a, b],
     }
 }
+
+/// A project under `top` that lists `others` projects beside the product `demo/p0`, each with `n`
+/// items `P0-0`, … of type `req` with the id [`id_in`]; its own `model` below what lists them,
+/// and `text` in `m.md`.
+pub(crate) fn with_projects(
+    top: &std::path::Path,
+    (n, others): (usize, usize),
+    model: &str,
+    text: &str,
+) -> crate::api::Workspace {
+    let top = top.join(n.to_string());
+    let write = |dir: &str, model: String, name: &str, text: &str| {
+        std::fs::create_dir_all(top.join(dir)).unwrap();
+        std::fs::write(top.join(dir).join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(top.join(dir).join(name), text).unwrap();
+    };
+    let files = "files:\n  - {name: markdown, tags: hidden}\n";
+    let mut externals = String::new();
+    for k in 0..=others {
+        let items: String = (0..n)
+            .map(|i| {
+                let id = id_in(k, i);
+                format!(
+                    "<tyr-item id=\"{id}\" type=\"req\" key=\"P{k}-{i}\">\nR{i}\n</tyr-item>\n\n"
+                )
+            })
+            .collect();
+        let fields = "    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: string}\n";
+        let model = format!("id: demo/p{k}\n{files}items:\n  - name: req\n{fields}");
+        write(&format!("p{k}"), model, "r.md", &items);
+        externals += &format!("  - {{id: demo/p{k}, path: ../p{k}, readonly: true}}\n");
+    }
+    let model = format!("id: demo/main\n{files}externals:\n{externals}{model}");
+    write("main", model, "m.md", text);
+    crate::api::Workspace::open(&top.join("main"), crate::api::Access::ReadOnly).unwrap()
+}
+
+/// The id of item `n` of project `k` in [`with_projects`].
+pub(crate) fn id_in(k: usize, n: usize) -> String {
+    format!("{k:04x}{n:04x}-0000-4000-8000-0000000000d1")
+}

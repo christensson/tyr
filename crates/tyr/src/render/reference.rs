@@ -57,6 +57,9 @@ impl Text for RefResult {
                 q.q,
                 count_of(q.found, "item")
             ));
+            if let Some(n) = &q.note {
+                out.push_str(&format!("    note: {n}\n"));
+            }
         }
         out.push_str(&format!(
             "  {}\n",

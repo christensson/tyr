@@ -118,6 +118,28 @@ pub struct QueryWritten {
     pub q: String,
     /// How many items it finds now (at most `limit`).
     pub found: usize,
+    /// In a selection item that a rule reads: the items it leaves out for want of a value,
+    /// though it reads as if it found them, as `check` notes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// What `check` will note of the query `spec` in item `host`: [`QueryWritten::note`].
+fn unset(ws: &Workspace, host: Option<usize>, spec: &crate::refs::QuerySpec) -> Option<String> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let host = host.filter(|&i| crate::refs::in_selection(&w, Some(i)))?;
+    if !super::events::stale::is_asked(&w, &ws.item(host).item_type) {
+        return None;
+    }
+    let k = match spec.project.as_deref() {
+        Some(id) => w.index_of(id)?,
+        None => 0,
+    };
+    let sel = crate::query::Selections::of(&w).ok()?;
+    let s = sel.items.iter().find(|s| s.item == host);
+    let query = crate::query::Query::compile(&spec.q).ok()?;
+    query.unset(&w, k, &|r| s.is_none_or(|s| !s.selected.contains(&r)))
 }
 
 /// How many items the query `q` finds for a list in item `host` (in a document: None), or why
@@ -565,6 +587,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 QueryWritten {
                     q: q.clone(),
                     found,
+                    note: unset(ws, host_item, &spec),
                 },
             ))
         }

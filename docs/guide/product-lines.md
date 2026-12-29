@@ -115,6 +115,17 @@ tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("pla
 
 A type that is no selection type is refused, so a typo never selects everything.
 
+An item without a value doesn't match a query that reads it, also by `!=`: with `status !=
+"rejected"` a requirement that has no status yet is left out, and so out of the gates. `tyr
+check` says so in a note, which fails no gate, and so does `tyr ref` when it writes the query:
+
+```text
+note: SCOPE-1, line 5: 1 item without a status is not found, though status != "rejected" reads as if it was. To take it in: (!has(fields.status) || status != "rejected")
+```
+
+Write the condition as the note says to take such requirements in, or `status == "approved"` to
+say that only decided ones count.
+
 ## Which projects a change reaches
 
 List the projects that use the product under the product's `externals`, and `tyr impact`
