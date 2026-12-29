@@ -330,13 +330,13 @@ fn ask(chosen: Option<(usize, usize)>, opened: bool) {
         if opened {
             crate::keyboard::to(&[".split-form input"]);
         }
-        // A draft follows its item, but none comes back that was dropped in another window.
+        // A draft follows its item, but none comes back that was dropped.
         let of = Of::Split(
             state
                 .open
                 .with_untracked(|o| o.as_ref().map_or(String::new(), |o| o.id.clone())),
         );
-        if first || drafts::load(&store().project(), &of).is_some() {
+        if first || drafts::mine(&store().project(), &of).is_some() {
             keep();
         }
     });
@@ -384,12 +384,11 @@ fn close() {
     crate::keyboard::after(&["[data-split]"]);
 }
 
-/// Drop what was answered for item `id`, wherever its form is.
-pub fn drop_draft(project: &str, id: &str) {
+/// The form of item `id` goes, wherever it is; its draft stays.
+pub fn let_go(id: &str) {
     if untrack(|| is_open(id)) {
         put(None);
     }
-    drafts::discard(project, &Of::Split(id.into()));
 }
 
 /// What a draft holds, to copy it where its item is gone.
@@ -1208,7 +1207,7 @@ fn go() {
         let here = store().project() == project && untrack(|| is_open(&id));
         match r {
             Ok((v, _)) => {
-                drafts::discard(&project, &Of::Split(id));
+                drafts::drop(&project, &Of::Split(id));
                 let new = v.new.clone();
                 say_done(Some((project, v)));
                 s.written();
@@ -1397,7 +1396,7 @@ mod tests {
         let go = body("fn go() {");
         let refused = &go[go.find("Err(e) if here").unwrap()..];
         assert!(!refused.contains("drafts::") && !refused.contains("put("));
-        assert_eq!(go.matches("drafts::discard").count(), 1);
+        assert_eq!(go.matches("drafts::drop").count(), 1);
         // Drawn again, a text that differs only at its ends is left to who types it.
         assert!(body("fn form() ").contains("t.trim() != now.trim()"));
     }

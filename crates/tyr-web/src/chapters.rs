@@ -431,8 +431,8 @@ pub fn open(kind: Kind, line: usize, pick: bool) {
         };
         let m = Asking::open(&project, kind, outline, line, pick);
         // Gone on with, where it was asked for before.
-        if let Some((name, _)) = kept().into_iter().find(|(_, k)| k.same(&m)) {
-            return go_on(name, pick);
+        if let Some((left, _)) = kept().into_iter().find(|(_, k)| k.same(&m)) {
+            return go_on(left.place, pick);
         }
         put(m, drafts::name());
         draw();
@@ -540,54 +540,64 @@ fn close() {
     }
 }
 
-/// What is not finished in the project shown: the drafts' names and the forms.
-fn kept() -> Vec<(String, Asking)> {
+/// What is not finished in the project shown: the drafts, named by their keys, and the forms.
+fn kept() -> Vec<(drafts::Left, Asking)> {
     (drafts::all(&store().project(), drafts::CHAPTER).into_iter())
-        .filter_map(|(n, d)| Some((n, serde_json::from_str(&d.text).ok()?)))
+        .filter_map(|l| {
+            let form = serde_json::from_str(&l.draft.text).ok()?;
+            Some((l, form))
+        })
         .collect()
 }
 
 /// What is not finished in the project shown (followed), but not the form that is shown: the
-/// draft's name, and what it is and has.
+/// draft's place, and what it is and has.
 pub fn unfinished() -> Vec<(String, String, &'static str)> {
     drafts::follow();
     let doc = store().route.with(|r| r.persp == Persp::Document);
     let shown = (doc && is_open()).then(|| st().draft.get());
     (untrack(kept).into_iter())
-        .filter(|(n, _)| Some(n) != shown.as_ref())
-        .map(|(n, m)| {
+        .filter(|(l, _)| !l.mine || Some(&l.key) != shown.as_ref())
+        .map(|(l, m)| {
             let did = if m.kind == Kind::Move {
                 "chose"
             } else {
                 "typed"
             };
-            (n, m.title(), did)
+            (l.place, m.title(), did)
         })
         .collect()
 }
 
-/// The draft `name` goes, and the form with it.
-pub fn drop_draft(name: &str) {
-    drafts::discard(&store().project(), &Of::Chapter(name.to_string()));
-    if st().draft.with_untracked(|d| d == name) {
+/// The draft at `place` goes, and the form with it.
+pub fn drop_draft(place: &str) {
+    if is_ours(place) {
         leave(true);
     }
+    drafts::discard(place);
 }
 
-/// **Continue**: the form of the draft `name` again, in both files as they are now; `pick`:
+/// Whether the draft at `place` is of the form that is open, or put aside, here.
+fn is_ours(place: &str) -> bool {
+    let name = st().draft.get_untracked();
+    kept()
+        .iter()
+        .any(|(l, _)| l.place == place && l.mine && l.key == name)
+}
+
+/// **Continue**: the form of the draft at `place` again, in both files as they are now; `pick`:
 /// with the list of the chapters.
-pub fn go_on(name: String, pick: bool) {
+pub fn go_on(place: String, pick: bool) {
     let s = store();
     let state = st();
     let shown = state.stand.with_untracked(Option::is_some);
-    if shown && state.draft.with_untracked(|d| *d == name) {
+    if shown && is_ours(&place) {
         return reveal();
     }
     if crate::itemize::in_the_way() {
         return;
     }
-    let project = s.project();
-    let Some(m) = (kept().into_iter().find(|(n, _)| *n == name)).map(|(_, m)| m) else {
+    let Some((left, m)) = kept().into_iter().find(|(l, _)| l.place == place) else {
         return s.toast("That was finished or dropped in another window", false);
     };
     let files = files_of(&m);
@@ -604,8 +614,8 @@ pub fn go_on(name: String, pick: bool) {
             let what = format!("{} in {}", m.name(), m.from.file);
             return s.toast(format!("The chapter {what} is not there now"), true);
         }
-        drafts::open(&project, &Of::Chapter(name.clone()));
-        put(now, name);
+        drafts::take(&place);
+        put(now, left.key);
         draw();
         reveal();
     });

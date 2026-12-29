@@ -565,6 +565,9 @@ pub struct Prose {
     pub text: String,
 }
 
+/// Which draft of a document's text: its name and its place.
+pub type ProseDraft = (String, String);
+
 /// An edit of a document's text, begun now or before.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProseEdit {
@@ -579,11 +582,11 @@ pub struct ProseEdit {
 }
 
 impl ProseEdit {
-    /// Of `part`, going on with its draft `name` where it has one.
-    pub fn open(project: &str, file: &str, part: Prose, name: Option<String>) -> ProseEdit {
-        let before = name.and_then(|n| {
-            let d = drafts::open(project, &Of::Prose(n.clone(), file.to_string()))?;
-            Some((n, serde_json::from_str::<Prose>(&d.base).ok()?, d.text))
+    /// Of `part`, going on with `draft`, its name and place, where it has one.
+    pub fn open(part: Prose, draft: Option<ProseDraft>) -> ProseEdit {
+        let before = draft.and_then(|(name, place)| {
+            let d = drafts::take(&place)?;
+            Some((name, serde_json::from_str::<Prose>(&d.base).ok()?, d.text))
         });
         match before {
             Some((name, base, typed)) => {
@@ -623,15 +626,12 @@ fn alike(was: &str, now: &str) -> bool {
     heading(was).is_some_and(|h| heading(now) == Some(h)) || shared > 0 && shared * 2 >= a.len()
 }
 
-/// The drafts of a document's text, `(name, what it started from, what was typed)`, at the
+/// The drafts of a document's text, `(which, what it started from, what was typed)`, at the
 /// lines of its `parts` they belong to now: the part with the text it started from, the
 /// nearest of equal ones; else that text as changed meanwhile ([`alike`]). `None`: it is
 /// gone. One that is the document's text already, saved from another window, is left out.
-pub fn prose_drafts(
-    parts: &[Prose],
-    drafts: Vec<(String, Prose, String)>,
-) -> Vec<(String, Option<u64>)> {
-    let mut out: Vec<(String, Option<u64>)> = Vec::new();
+pub fn prose_drafts<T>(parts: &[Prose], drafts: Vec<(T, Prose, String)>) -> Vec<(T, Option<u64>)> {
+    let mut out = Vec::new();
     for (name, base, typed) in drafts {
         let nearest = |is: &dyn Fn(&str) -> bool| {
             (parts.iter().filter(|p| is(&p.text)))
@@ -710,7 +710,7 @@ pub fn prose_editor(
         let fix = crate::edit::needs_fix(&text, &now);
         let f = file.get_value();
         let (p, draft_of) = of.get_value();
-        let sent = drafts::load(&p, &draft_of);
+        let sent = drafts::mine(&p, &draft_of);
         let (was, written) = (text.clone(), now.clone());
         busy.set(true);
         write_text(
@@ -1007,7 +1007,7 @@ mod tests {
         let d = |n: &str, line, base: &str, typed: &str| {
             (n.to_string(), p(line, base), typed.to_string())
         };
-        let at = |parts: &[Prose], drafts| prose_drafts(parts, drafts);
+        let at = |parts: &[Prose], drafts| prose_drafts::<String>(parts, drafts);
         let parts = [p(3, "Alpha."), p(20, "Beta."), p(30, "Alpha.")];
         // Moved down, and equal texts.
         assert_eq!(

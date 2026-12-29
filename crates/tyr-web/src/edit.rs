@@ -933,6 +933,11 @@ fn open_form(of: &Of, open: bool) {
     }
 }
 
+/// The form `of` an item's or a document's fields goes; what is typed in it stays its draft.
+pub fn close_fields(of: &Of) {
+    open_form(of, false);
+}
+
 /// The form of the fields of `id`, an item or a document's path, with its draft: where the
 /// item is drawn, also in a pane folded away, its button is pressed (which reads the draft),
 /// else it opens as the item comes.
@@ -1238,7 +1243,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             args["fields"] = json!(pairs);
         }
         let draft = of.get_value();
-        let sent = drafts::load(&draft.0, &draft.1);
+        let sent = drafts::mine(&draft.0, &draft.1);
         let mine =
             typed.with_value(|t| t.iter().map(|t| t.mine.get_untracked()).collect::<Vec<_>>());
         busy.set(true);
@@ -2360,7 +2365,7 @@ pub fn text_editor(
     let item2 = item_id.clone();
     let do_save = move |expected: String| {
         let (p, of) = pid.get_value();
-        let (sent, written) = (drafts::load(&p, &of), text.get_untracked());
+        let (sent, written) = (drafts::mine(&p, &of), text.get_untracked());
         // References, lists and tables added in the editor are tags only: their text is
         // written after the save, as `check --fix` does, in this file. Decided now: the
         // editor may be gone when the answer comes.

@@ -1,5 +1,6 @@
 //! The line over Browse and Document that names the texts and fields typed and not saved,
-//! wherever they wait (SW-WEB-6): their own buttons say so only where the item is shown.
+//! wherever they wait and whichever window they were typed in (SW-WEB-6): their own buttons
+//! say so only where the item is shown.
 
 use crate::prelude::*;
 use serde_json::Value;
@@ -11,10 +12,11 @@ use crate::state::{Persp, Route, store};
 /// How many have a line each; more are a list to open.
 const LINES: usize = 3;
 
-/// One of them: what it is of, in words, and whether that is still there.
+/// One of them: what it is of, where it is, in words, and whether that is still there.
 #[derive(Clone, PartialEq)]
 struct Left {
     of: Of,
+    place: String,
     title: String,
     there: bool,
 }
@@ -32,6 +34,16 @@ fn title(of: &Of, item: Option<&str>, field: &str) -> Option<String> {
         Of::Split(_) => format!("Split of {name}"),
         Of::Link(_) | Of::Many | Of::Model | Of::New(_) | Of::Chapter(_) => return None,
     })
+}
+
+/// The title of a second draft of the same, typed in another window or before.
+fn another(title: &str) -> String {
+    match title.split_once(' ') {
+        Some((first @ ("Text" | "Fields" | "Split"), rest)) => {
+            format!("Another {} {rest}", first.to_lowercase())
+        }
+        _ => format!("Another {title}"),
+    }
 }
 
 /// What stands for `n` of them, where they are too many for a line each.
@@ -71,10 +83,17 @@ fn left() -> Vec<Left> {
     if !crate::edit::writable() || s.index.with(|i| i.rows.is_empty() && i.docs.is_empty()) {
         return Vec::new();
     }
+    // Those named or on the page: a second one of the same is another.
+    let mut seen: Vec<Of> = Vec::new();
     (drafts::all(&r.project, "").into_iter())
-        .filter_map(|(key, _)| {
-            let of = Of::of_key(&key)?;
-            if on_page(&of, &r) {
+        .filter_map(|l| {
+            let of = Of::of_key(&l.key)?;
+            // The form on the page has this window's; a document names each of its own.
+            let first = !seen.contains(&of);
+            if first {
+                seen.push(of.clone());
+            }
+            if on_page(&of, &r) && (l.mine || matches!(of, Of::Prose(..))) {
                 return None;
             }
             let (Of::Text(at)
@@ -94,8 +113,13 @@ fn left() -> Vec<Left> {
                 _ => String::new(),
             };
             let title = title(&of, name.as_deref(), &field)?;
-            let there = name.is_some();
-            Some(Left { of, title, there })
+            let second = !first || on_page(&of, &r);
+            Some(Left {
+                title: if second { another(&title) } else { title },
+                there: name.is_some(),
+                place: l.place,
+                of,
+            })
         })
         .collect()
 }
@@ -150,15 +174,16 @@ fn go_on(of: &Of) {
                 });
             }
         }
-        Of::Prose(name, file) => crate::views::go_on_prose(name, file),
         Of::Split(id) => crate::splitting::open(id),
         _ => {}
     }
 }
 
-/// Dropped, also in an editor open on it where it isn't shown.
-fn let_go(project: &str, of: &Of) {
+/// The form of `of` goes, wherever it is; what is typed in it stays its draft. Whether it was
+/// on the page.
+fn close(of: &Of) -> bool {
     let s = store();
+    let open = on_page(of, &s.route.get_untracked());
     match of {
         Of::Text(id) if s.text_edit.with_untracked(|e| e.as_ref() == Some(id)) => {
             s.text_edit.set(None);
@@ -169,29 +194,56 @@ fn let_go(project: &str, of: &Of) {
         {
             s.field_edit.set(None);
         }
-        Of::Split(id) => return crate::splitting::drop_draft(project, id),
+        Of::Fields(_) => crate::edit::close_fields(of),
+        Of::Split(id) => crate::splitting::let_go(id),
         _ => {}
     }
-    drafts::discard(project, of);
+    open
+}
+
+/// **Continue**: the form of `of` again, with the draft at `place`; what this window had typed
+/// in that form stays another one.
+fn resume(of: &Of, place: &str) {
+    if let Of::Prose(_, file) = of {
+        return crate::views::go_on_prose(place, file);
+    }
+    let was = untrack(|| close(of));
+    drafts::take(place);
+    match was {
+        // Once it is gone from the page.
+        true => {
+            let of = of.clone();
+            request_animation_frame(move || go_on(&of));
+        }
+        false => go_on(of),
+    }
 }
 
 fn line(l: Left) -> AnyView {
     let sure = RwSignal::new(false);
-    let project = store().project();
-    let there = l.there;
-    let (of, of2, p2) = (l.of.clone(), l.of, project.clone());
+    let Left {
+        of,
+        place,
+        title,
+        there,
+    } = l;
+    let (of2, place2) = (of.clone(), place.clone());
     view! {
-        <p class="notice left-form">{format!("{}: not saved.", l.title)}
+        <p class="notice left-form">{format!("{title}: not saved.")}
             <button class="sm" on:click=move |_| match there {
-                true => go_on(&of),
+                true => resume(&of, &place),
                 // Nothing to go on with it in.
-                false => if let Some(d) = drafts::load(&project, &of) {
+                false => if let Some(d) = drafts::at(&place) {
                     crate::shell::copy(&copied(&of, d.text), "the text");
                 }
             }>{if there { "Continue" } else { "Copy it" }}</button>
             <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
                 true => {
-                    let_go(&p2, &of2);
+                    // Also in a form open on it where it isn't shown.
+                    if drafts::is_mine(&place2) {
+                        untrack(|| close(&of2));
+                    }
+                    drafts::discard(&place2);
                     crate::itemize::to_next_line();
                 }
                 false => sure.set(true),
@@ -260,6 +312,9 @@ mod tests {
         ] {
             assert_eq!(named(of), None);
         }
+        // A second one of the same, of another window or from before.
+        assert_eq!(another("Text of SW-7"), "Another text of SW-7");
+        assert_eq!(another("Rationale of SW-7"), "Another Rationale of SW-7");
         assert_eq!((many(0), many(1), many(3)), (None, None, None));
         assert_eq!(many(5).unwrap(), "5 texts not saved");
         // Of an item that is gone, to paste elsewhere: no JSON.

@@ -176,7 +176,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   a key on the bare page goes to the open form, `letters.rs` a typed word is no command,
   `keep.rs` a form drawn again leaves the keyboard and the caret),
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
-  combobox of fields and values), `finder.rs` (items the server finds, also in other
+  combobox of fields and values), `drafts.rs` (what is typed and not saved; `drafts/window.rs` which draft is this window's, of all in the browser), `finder.rs` (items the server finds, also in other
   projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
   of effects, changing parts and sorts, for the wasm's size), `prelude.rs` (Leptos's, with
   `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`),

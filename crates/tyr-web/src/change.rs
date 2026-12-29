@@ -723,24 +723,30 @@ pub fn view() -> AnyView {
     })
 }
 
-/// The line of a form left with a reload.
+/// A line for each form left with a reload, or by another window.
 fn unfinished() -> AnyView {
     drafts::follow();
     let project = store().route.with(|r| r.project.clone());
-    let Some(k) = kept(&project).filter(|_| crate::edit::writable()) else {
+    if !crate::edit::writable() {
         return ().into_any();
-    };
-    let what = format!("Change {}", counted(k.ids.len(), "item", "items"));
-    let sure = RwSignal::new(false);
-    view! {
-        <p class="notice left-form">{format!("{what}: not finished, what you gave is kept.")}
-            <button class="sm" on:click=move |_| open(k.ids.clone())>"Continue"</button>
-            <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
-                true => { drafts::discard(&project, &Of::Many); crate::keyboard::after(&["#search-results"]); }
-                false => sure.set(true),
-            }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button></p>
     }
-    .into_any()
+    (drafts::all(&project, &Of::Many.key()).into_iter())
+        .filter_map(|l| Some((l.place, serde_json::from_str(&l.draft.text).ok()?)))
+        .map(|(place, k): (String, Kept)| {
+            let what = format!("Change {}", counted(k.ids.len(), "item", "items"));
+            let sure = RwSignal::new(false);
+            let at = place.clone();
+            view! {
+                <p class="notice left-form">{format!("{what}: not finished, what you gave is kept.")}
+                    <button class="sm" on:click=move |_| { drafts::take(&at); open(k.ids.clone()); }>"Continue"</button>
+                    <button class="sm ghost" on:click=move |_| match sure.get_untracked() {
+                        true => { drafts::discard(&place); crate::keyboard::after(&["#search-results"]); }
+                        false => sure.set(true),
+                    }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button></p>
+            }
+        })
+        .collect_view()
+        .into_any()
 }
 
 fn form() -> AnyView {
@@ -973,7 +979,7 @@ fn form() -> AnyView {
         };
         let mine = c.turn.get_value();
         let project = c.project.get_value();
-        let sent = drafts::load(&project, &Of::Many);
+        let sent = drafts::mine(&project, &Of::Many);
         c.busy.set(true);
         c.said.set(String::new());
         write_in_form(op, args, word, move |r| {

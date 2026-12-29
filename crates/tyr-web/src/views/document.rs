@@ -591,27 +591,29 @@ fn prose_parts(parts: &[Value]) -> Vec<Prose> {
         .collect()
 }
 
-/// The drafts of the text of `file`: each one's name, what it started from, what was typed.
-fn prose_kept(project: &str, file: &str) -> Vec<(String, Prose, String)> {
+/// The drafts of the text of `file`: each one's name and place, what it started from, what was
+/// typed.
+fn prose_kept(project: &str, file: &str) -> Vec<(crate::build::ProseDraft, Prose, String)> {
     let all = crate::drafts::all(project, crate::drafts::PROSE);
     (all.into_iter())
-        .filter_map(|(key, d)| {
-            let (name, of) = key.split_once('/')?;
-            let base = serde_json::from_str(&d.base).ok().filter(|_| of == file)?;
-            Some((name.to_string(), base, d.text))
+        .filter_map(|l| {
+            let (name, of) = l.key.split_once('/')?;
+            let base = serde_json::from_str(&l.draft.base).ok();
+            let base = base.filter(|_| of == file)?;
+            Some(((name.to_string(), l.place), base, l.draft.text))
         })
         .collect()
 }
 
 thread_local! {
-    /// The draft of a document's text to go on with once that is drawn: its name, the file.
+    /// The draft of a document's text to go on with once that is drawn: its place, the file.
     static GO_ON: ArcRwSignal<Option<(String, String)>> = ArcRwSignal::new(None);
 }
 
-/// Continue of the text typed for `file` and not saved, the draft `name`.
-pub fn go_on_prose(name: &str, file: &str) {
+/// Continue of the text typed for `file` and not saved, the draft at `place`.
+pub fn go_on_prose(place: &str, file: &str) {
     let s = store();
-    GO_ON.with(|g| g.set(Some((name.to_string(), file.to_string()))));
+    GO_ON.with(|g| g.set(Some((place.to_string(), file.to_string()))));
     s.go(crate::state::Route {
         persp: Persp::Document,
         item: None,
@@ -624,15 +626,14 @@ pub fn go_on_prose(name: &str, file: &str) {
 }
 
 /// Said of a draft whose text is no longer in the document: it is there to be copied.
-fn lost_text(of: Of) -> AnyView {
-    let p = store().project();
-    let (p2, of2) = (p.clone(), of.clone());
+fn lost_text(place: String) -> AnyView {
+    let at = place.clone();
     let sure = RwSignal::new(false);
     view! {
         <p class="notice left-form" role="status">"What you typed for this document is kept, but the text it was to change is gone."
-            <button class="sm" on:click=move |_| if let Some(d) = crate::drafts::load(&p, &of) { crate::shell::copy(&d.text, "the text") }>"Copy it"</button>
+            <button class="sm" on:click=move |_| if let Some(d) = crate::drafts::at(&at) { crate::shell::copy(&d.text, "the text") }>"Copy it"</button>
             <button class="sm" on:click=move |_| match sure.get_untracked() {
-                true => { crate::drafts::discard(&p2, &of2); crate::itemize::to_next_line(); }
+                true => { crate::drafts::discard(&place); crate::itemize::to_next_line(); }
                 false => sure.set(true),
             }>{part(move || if sure.get() { "Really drop it" } else { "Drop it" })}</button>
         </p>
@@ -1115,22 +1116,24 @@ fn doc_body(
         }
         false => Vec::new(),
     });
-    let file3 = file.clone();
     let shown = file.clone();
     let ref_file = StoredValue::new(file.clone());
+    // Of two for one text, the one gone on with.
+    let chosen = StoredValue::new(None::<String>);
     crate::effects::effect(move || {
-        let Some((name, _)) = GO_ON.with(|g| g.get()).filter(|(_, f)| *f == shown) else {
+        let Some((place, _)) = GO_ON.with(|g| g.get()).filter(|(_, f)| *f == shown) else {
             return;
         };
         GO_ON.with(|g| g.set(None));
-        let at = unsaved.with_untracked(|u| u.iter().find(|(n, _)| *n == name).map(|u| u.1));
+        let at = unsaved.with_untracked(|u| u.iter().find(|((_, p), _)| *p == place).map(|u| u.1));
         // What was typed is the document's text by now, saved from elsewhere.
         if at.is_none() {
-            crate::drafts::discard(&s.project(), &Of::Prose(name, shown.clone()));
+            crate::drafts::discard(&place);
             s.toast("This text is in the document already", false);
         }
         // One whose text is gone is named above the document.
         if let Some(Some(line)) = at {
+            chosen.set_value(Some(place));
             items_only.set(false);
             request_animation_frame(move || {
                 if let Some(b) = crate::keyboard::shown(&format!("#l{line} > .edit-prose")) {
@@ -1240,7 +1243,7 @@ fn doc_body(
             </div>
             {part(move || {
                 let lost = unsaved.with(|u| u.iter().filter(|(_, at)| at.is_none()).map(|(n, _)| n.clone()).collect::<Vec<_>>());
-                lost.into_iter().map(|n| lost_text(Of::Prose(n, file3.clone()))).collect_view()
+                lost.into_iter().map(|(_, place)| lost_text(place)).collect_view()
             })}
             {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
@@ -1314,17 +1317,20 @@ fn doc_body(
                                 <div class="prose editable" id=format!("l{line}") class:hidden=move || items_only.get()>
                                     {part(move || if editing.get() == Some(line) {
                                         let part = || Prose { line, hash: hash.clone(), text: t.clone() };
-                                        let e = prose.get_value().unwrap_or_else(|| ProseEdit::open(&s.project(), &f, part(), None));
+                                        let e = prose.get_value().unwrap_or_else(|| ProseEdit::open(part(), None));
                                         crate::build::prose_editor(f.clone(), e, draft, close_prose)
                                     } else {
                                         let part = crate::itemize::part(k, line, &t, can_new);
                                         let here = Prose { line, hash: hash.clone(), text: t.clone() };
-                                        let f = f.clone();
-                                        let left = move || unsaved.with(|u| u.iter().find(|(_, at)| *at == Some(line)).map(|(n, _)| n.clone()));
+                                        let left = move || unsaved.with(|u| {
+                                            let mut here: Vec<_> = u.iter().filter(|(_, at)| *at == Some(line)).map(|(d, _)| d).collect();
+                                            here.sort_by_key(|d| chosen.with_value(|c| c.as_ref() != Some(&d.1)));
+                                            here.first().map(|d| (*d).clone())
+                                        });
                                         view! {
                                             <button class="sm ghost edit-prose" class:unsaved=move || left().is_some() title="Edit this text (tyr doc FILE --replace)"
                                                 on:click=move |_| if !crate::itemize::in_the_way() {
-                                                    let e = ProseEdit::open(&s.project(), &f, here.clone(), untrack(left));
+                                                    let e = ProseEdit::open(here.clone(), untrack(left));
                                                     draft.set(e.typed.clone());
                                                     prose.set_value(Some(e));
                                                     // Another part's editor open: this one's in its place.

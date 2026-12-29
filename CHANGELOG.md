@@ -1153,6 +1153,9 @@ pre-release and builds from source.
   the numbered anchors of equal headings, as on GitHub and GitLab.
 - One word changed in a list as rich text changes one line: the web UI numbered `1. 1. 1.` anew, wrote
   `*   ` as `* `, gave nested lists the outer one's bullet, and started a nested list from 3 at 1.
+- Two browser windows with the same form open each keep what is typed in them. One text took the place of
+  the other's in the browser: after a reload, "Your unsaved text from before is back" stood over what had been typed in the
+  other window, and Cancel in one dropped the text of both.
 - Rich text keeps two spaces between words, as after a full stop, when a word beside them is edited.
 - `tyr diff --field NAME` and `tyr log --field NAME` take a field that only another project they compare has;
   it was refused.

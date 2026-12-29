@@ -418,7 +418,7 @@ pub fn model() -> AnyView {
         busy.set(true);
         saving.set(write);
         leave.stay();
-        let (sent, on_disk) = (drafts::load(&p, &Of::Model), text.clone());
+        let (sent, on_disk) = (drafts::mine(&p, &Of::Model), text.clone());
         judged.set_value(text.clone());
         let args = match write {
             true => json!({"content": text, "expected": hash}),

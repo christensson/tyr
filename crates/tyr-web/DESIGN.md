@@ -1114,12 +1114,17 @@ line in it would be another tomorrow.
   the page, and a text of the document shown, which says so at the text. An item that is gone
   has **Copy it** in place of Continue.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
-  key per item, field, form, text of a document or model, in the browser's storage) and drops it
+  key per item, field, form, text of a document or model, in the browser's storage, with a name after it that only one
+  window writes to, `KEY~NAME`) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it
   and says "Your unsaved text from before is back." (`.notice`), with the form's own choice
-  when what it started from changed. A window drops only drafts it showed itself
-  (`drafts::drop`), a save only the draft it sent (`drafts::saved`): what is typed while it
-  is on its way stays, and the form goes on. **Drop it**, for a draft not shown, asks once
+  when what it started from changed. **Each window has its own** (`drafts/window.rs`): the
+  session's storage remembers which, also over a reload. What another window typed is read where it stands (`open`) and taken over by the
+  first letter; the window it was typed in writes it again when its form is still on the page (`data-form`, which every
+  form with a draft carries), and both say once "Another window has this open too: each keeps what is typed in it".
+  Cancel drops this window's (`drafts::drop`), a save the one it sent (`drafts::saved`): what is typed while it
+  is on its way stays, and the form goes on. A line's Continue and Drop it are about the draft at its place (`take`, `discard`);
+  a second one of the same is "Another text of SW-7". **Drop it**, for a draft not shown, asks once
   more in its own words ("Really drop it"). Where it waits, its button says so: "Edit text (unsaved
   draft)", "Edit (unsaved)" (also in a document's margin, `.edit-item.unsaved`; shown without hovering), "Add link (unfinished)", a dot (`.mt-dot`) on the Model tab. A
   draft goes 30 days after it was last typed in; a full or blocked storage is said once,

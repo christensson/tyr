@@ -1,15 +1,19 @@
 //! What is being written and not saved yet, of every form: kept in the browser with each
 //! key, until it is saved or cancelled, so that a reload, another document or another view
-//! takes nothing typed away. One not touched for [`KEEP_DAYS`] days goes when the page is
-//! opened; where the browser keeps nothing (blocked, full), a draft lives with the page and
-//! that is said once.
+//! takes nothing typed away. Each window keeps its own ([`window`]), of every form. (The files
+//! of a run and what a split did are no drafts: they are the tab's alone already, in the
+//! session's storage.) One not touched for [`KEEP_DAYS`] days goes when the page is opened;
+//! where the browser keeps nothing (blocked, full), a draft lives with the page and that is
+//! said once.
+
+mod window;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
 
 use crate::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
+use window::{Shelf, Window};
 
 /// How long a draft nobody goes on with is kept.
 pub const KEEP_DAYS: f64 = 30.0;
@@ -128,26 +132,64 @@ fn age(v: &str, now: f64) -> Age {
     }
 }
 
+/// What the browser keeps for all windows, or (`TAB`) for this one.
+struct Browser<const TAB: bool>;
+
+impl<const TAB: bool> Browser<TAB> {
+    fn storage(&self) -> Option<web_sys::Storage> {
+        let w = web_sys::window()?;
+        if TAB {
+            w.session_storage().ok()?
+        } else {
+            w.local_storage().ok()?
+        }
+    }
+}
+
+impl<const TAB: bool> Shelf for Browser<TAB> {
+    fn get(&self, key: &str) -> Option<String> {
+        self.storage()?.get_item(key).ok()?
+    }
+
+    fn set(&self, key: &str, value: &str) -> bool {
+        self.storage()
+            .is_some_and(|s| s.set_item(key, value).is_ok())
+    }
+
+    fn remove(&self, key: &str) {
+        if let Some(s) = self.storage() {
+            let _ = s.remove_item(key);
+        }
+    }
+
+    fn keys(&self) -> Vec<String> {
+        let Some(s) = self.storage() else {
+            return Vec::new();
+        };
+        let n = s.length().unwrap_or(0);
+        (0..n).filter_map(|k| s.key(k).ok()?).collect()
+    }
+}
+
 thread_local! {
     /// Moves when a draft is begun or gone, here or in another window.
     static MOVED: ArcRwSignal<u32> = ArcRwSignal::new(0);
-    /// What the browser did not take.
-    static HERE: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
+    static HERE: RefCell<Window> = RefCell::new(Window::new(
+        Box::new(Browser::<false>),
+        Box::new(Browser::<true>),
+        Box::new(|| window::name(js_sys::Date::now(), js_sys::Math::random())),
+    ));
     static SAID: Cell<bool> = const { Cell::new(false) };
-    /// Those written or gone on with in this window: only these are its to drop.
-    static OWN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    static SAID_TWO: Cell<bool> = const { Cell::new(false) };
 }
 
-fn storage() -> Option<web_sys::Storage> {
-    web_sys::window()?.local_storage().ok()?
+/// The window's drafts; nothing that `f` calls asks for them again.
+fn here<T>(f: impl FnOnce(&mut Window) -> T) -> T {
+    HERE.with(|h| f(&mut h.borrow_mut()))
 }
 
 fn full_key(project: &str, of: &Of) -> String {
     format!("{PREFIX}{project}:{}", of.key())
-}
-
-fn raw(key: &str) -> Option<String> {
-    (HERE.with(|h| h.borrow().get(key).cloned())).or_else(|| storage()?.get_item(key).ok()?)
 }
 
 fn moved() {
@@ -159,99 +201,107 @@ pub fn follow() {
     MOVED.with(ArcRwSignal::track);
 }
 
-/// The draft of `of`, if any.
+/// The draft that the form of `of` opens with, if any: this window's, else another's.
 pub fn load(project: &str, of: &Of) -> Option<Draft> {
-    read(&raw(&full_key(project, of))?)
+    here(|w| w.load(&full_key(project, of)))
 }
 
-/// The draft of `of`, to go on with here.
+/// The draft of `of` that this window goes on with: what is typed, or shown, here.
+pub fn mine(project: &str, of: &Of) -> Option<Draft> {
+    here(|w| w.mine(&full_key(project, of)).cloned())
+}
+
+/// The draft of `of`, to go on with here ([`load`]).
 pub fn open(project: &str, of: &Of) -> Option<Draft> {
-    let d = load(project, of)?;
-    OWN.with(|o| o.borrow_mut().insert(full_key(project, of)));
-    Some(d)
+    here(|w| w.open(&full_key(project, of)))
+}
+
+/// Whether the draft at `place` is this window's ([`Left::mine`]).
+pub fn is_mine(place: &str) -> bool {
+    here(|w| w.has(place))
+}
+
+/// The draft at `place`, to be copied.
+pub fn at(place: &str) -> Option<Draft> {
+    here(|w| w.at(place))
+}
+
+/// The draft at `place` is the one its form opens with here; the one it had stays.
+pub fn take(place: &str) -> Option<Draft> {
+    let d = here(|w| w.take(place));
+    moved();
+    d
 }
 
 /// Keep what is typed.
 pub fn keep(project: &str, of: &Of, base: &str, text: &str) {
-    let key = full_key(project, of);
-    let begun = raw(&key).is_none();
     let d = Draft {
         base: base.to_string(),
         text: text.to_string(),
     };
-    let v = written(&d, js_sys::Date::now());
-    if storage().is_some_and(|s| s.set_item(&key, &v).is_ok()) {
-        HERE.with(|h| h.borrow_mut().remove(&key));
-    } else {
-        // An older state of it there would come back in place of this one.
-        if let Some(s) = storage() {
-            let _ = s.remove_item(&key);
-        }
-        HERE.with(|h| h.borrow_mut().insert(key, v));
-        if !SAID.with(|s| s.replace(true)) {
-            crate::state::store().toast(
-                "What you type can't be kept in this browser: save it before you reload or close this page",
-                true,
-            );
-        }
+    let r = here(|w| w.keep(&full_key(project, of), d, js_sys::Date::now()));
+    if !r.kept && !SAID.with(|s| s.replace(true)) {
+        crate::state::store().toast(
+            "What you type can't be kept in this browser: save it before you reload or close this page",
+            true,
+        );
     }
-    OWN.with(|o| o.borrow_mut().insert(full_key(project, of)));
-    if begun {
+    if r.moved {
         moved();
     }
 }
 
-/// Cancelled, or as it was before anything was typed. A draft typed in another window
-/// meanwhile, which this one never showed, stays.
+/// Cancelled, written, or as it was before anything was typed. What was typed in another
+/// window stays.
 pub fn drop(project: &str, of: &Of) {
-    let key = full_key(project, of);
-    if OWN.with(|o| o.borrow_mut().remove(&key)) {
-        discard(project, of);
+    if here(|w| w.drop(&full_key(project, of))) {
+        moved();
     }
 }
 
-/// Saved as `sent`, the draft when the save began: gone, unless more was typed since.
+/// Saved as `sent`, the draft ([`mine`]) when the save began: gone, unless more was typed
+/// since.
 pub fn saved(project: &str, of: &Of, sent: Option<&Draft>) {
-    if load(project, of).as_ref() == sent {
-        discard(project, of);
+    if mine(project, of).as_ref() == sent {
+        drop(project, of);
     }
 }
 
-/// The draft goes, wherever it was typed: the user said so of the draft itself.
-pub fn discard(project: &str, of: &Of) {
-    let key = full_key(project, of);
-    if raw(&key).is_none() {
-        return;
+/// The draft at `place` goes, wherever it was typed: the user said so of the draft itself.
+pub fn discard(place: &str) {
+    if here(|w| w.discard(place)) {
+        moved();
     }
-    HERE.with(|h| h.borrow_mut().remove(&key));
-    if let Some(s) = storage() {
-        let _ = s.remove_item(&key);
-    }
-    moved();
 }
 
-/// The drafts of `project` whose keys start with `kind` ([`PROSE`], [`NEW`], [`CHAPTER`]), in the order
-/// they were begun: the rest of the key, and the draft.
-pub fn all(project: &str, kind: &str) -> Vec<(String, Draft)> {
+/// A draft in the browser.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Left {
+    /// Its key without the kind asked for, and where it is, for [`take`] and [`discard`].
+    pub key: String,
+    pub place: String,
+    /// This window's form has it, or had it before a reload.
+    pub mine: bool,
+    pub draft: Draft,
+}
+
+/// The drafts of `project` whose keys start with `kind` ([`PROSE`], [`NEW`], [`CHAPTER`]), in
+/// the order they were begun, those of this window first.
+pub fn all(project: &str, kind: &str) -> Vec<Left> {
     let start = format!("{PREFIX}{project}:{kind}");
-    let mut out: BTreeMap<String, Draft> = BTreeMap::new();
-    for key in keys() {
-        if let Some(rest) = key.strip_prefix(&start)
-            && let Some(d) = raw(&key).and_then(|v| read(&v))
-        {
-            out.insert(rest.to_string(), d);
-        }
-    }
-    out.into_iter().collect()
-}
-
-fn keys() -> Vec<String> {
-    let mut out: Vec<String> = HERE.with(|h| h.borrow().keys().cloned().collect());
-    if let Some(s) = storage() {
-        let n = s.length().unwrap_or(0);
-        out.extend((0..n).filter_map(|k| s.key(k).ok()?));
-    }
-    out.retain(|k| k.starts_with(PREFIX));
+    let mut out: Vec<Left> = here(|w| {
+        (w.places(&start).into_iter())
+            .filter_map(|place| {
+                Some(Left {
+                    key: window::parts(&place).0[start.len()..].to_string(),
+                    mine: w.has(&place),
+                    draft: read(&w.raw(&place)?)?,
+                    place,
+                })
+            })
+            .collect()
+    });
+    out.sort_by_key(|l| !l.mine);
     out
 }
 
@@ -261,35 +311,70 @@ pub fn name() -> String {
     format!("{:013}", js_sys::Date::now())
 }
 
+/// Whether the form of the draft `key` is on the page.
+fn shown(key: &str) -> bool {
+    let Some((project, key)) = key[PREFIX.len()..].split_once(':') else {
+        return false;
+    };
+    if crate::state::store().project() != project {
+        return false;
+    }
+    let form = crate::keyboard::marked("data-form", key);
+    let page = web_sys::window().and_then(|w| w.document());
+    page.is_some_and(|d| matches!(d.query_selector(&form), Ok(Some(_))))
+}
+
+/// Another window wrote or took away the draft at `place` (`None`: any).
+fn heard(place: Option<&str>, wrote: bool) {
+    let again = here(|w| w.heard(place, &shown, js_sys::Date::now()));
+    let other = |p| here(|w| !w.has(p)) && shown(window::parts(p).0);
+    if (again || wrote && place.is_some_and(other)) && !SAID_TWO.with(|s| s.replace(true)) {
+        crate::state::store().toast(
+            "Another window has this open too: each keeps what is typed in it",
+            false,
+        );
+    }
+    if again {
+        moved();
+    }
+}
+
 /// The page is opened: old drafts go, and those of other windows are followed.
 pub fn start() {
-    if let Some(s) = storage() {
-        let now = js_sys::Date::now();
-        for key in keys() {
-            match raw(&key).map(|v| age(&v, now)) {
-                Some(Age::Drop) => {
-                    let _ = s.remove_item(&key);
-                }
-                Some(Age::Stamp(v)) => {
-                    let _ = s.set_item(&key, &v);
-                }
-                _ => {}
+    let now = js_sys::Date::now();
+    let shelf = Browser::<false>;
+    for key in shelf.keys().iter().filter(|k| k.starts_with(PREFIX)) {
+        match shelf.get(key).map(|v| age(&v, now)) {
+            Some(Age::Drop) => shelf.remove(key),
+            Some(Age::Stamp(v)) => {
+                shelf.set(key, &v);
             }
+            _ => {}
         }
     }
-    let heard = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::StorageEvent)>::new(
-        |e: web_sys::StorageEvent| {
-            let ours = e.key().is_none_or(|k| k.starts_with(PREFIX));
-            // Typed on there: only begun and gone ones matter here.
-            if ours && (e.old_value().is_none() || e.new_value().is_none()) {
+    here(|w| w.tidy());
+    let on = |what: &str, f: Box<dyn Fn(web_sys::StorageEvent)>| {
+        let f = wasm_bindgen::closure::Closure::wrap(f).into_js_value();
+        if let Some(w) = web_sys::window() {
+            let _ = w.add_event_listener_with_callback(what, f.unchecked_ref());
+        }
+    };
+    on(
+        "storage",
+        Box::new(|e| {
+            let key = e.key();
+            if !key.as_ref().is_none_or(|k| k.starts_with(PREFIX)) {
+                return;
+            }
+            heard(key.as_deref(), e.new_value().is_some());
+            // Typed on there: only begun and gone ones matter to who follows.
+            if e.old_value().is_none() || e.new_value().is_none() {
                 moved();
             }
-        },
+        }),
     );
-    if let Some(w) = web_sys::window() {
-        let _ =
-            w.add_event_listener_with_callback("storage", heard.into_js_value().unchecked_ref());
-    }
+    // Closed or loaded again before the last of that was heard.
+    on("pagehide", Box::new(|_| heard(None, false)));
 }
 
 #[cfg(test)]
@@ -313,6 +398,8 @@ mod tests {
             Of::Prose("7".into(), "d/a.md".into()),
             Of::Model,
             Of::New("7".into()),
+            Of::Chapter("7".into()),
+            Of::Split(id()),
         ];
         let keys: Vec<String> = of.iter().map(|o| full_key("demo/pump", o)).collect();
         assert_eq!(keys[0], "tyr-draft:demo/pump:8b8e724f");

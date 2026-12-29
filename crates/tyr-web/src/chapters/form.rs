@@ -34,46 +34,19 @@ pub(super) fn follow_project() {
     let s = store();
     let state = st();
     // Kept with each choice, while the form is shown.
-    let had = StoredValue::new(false);
-    {
-        let state = state.clone();
-        crate::effects::effect(move || {
-            let Some(m) = state
-                .asking
-                .get()
-                .filter(|m| m.touched && m.before.is_none())
-            else {
-                return;
-            };
-            let of = Of::Chapter(state.draft.get_untracked());
-            if !GIVEN.replace(false) && drafts::load(&m.project, &of).is_none() {
-                return;
-            }
-            if let Ok(text) = serde_json::to_string(&m.to_keep()) {
-                drafts::keep(&m.project, &of, "", &text);
-                had.set_value(true);
-            }
-        });
-    }
-    {
-        let state = state.clone();
-        crate::effects::effect(move || {
-            drafts::follow();
-            let state = state.clone();
-            // Once this window's own Move or Cancel has let the form go.
-            request_animation_frame(move || {
-                let of = Of::Chapter(state.draft.get_untracked());
-                let left = state.asking.with_untracked(|m| {
-                    (m.as_ref())
-                        .is_some_and(|m| m.touched && drafts::load(&m.project, &of).is_none())
-                });
-                if left && !state.busy.get_untracked() && had.try_get_value() == Some(true) {
-                    had.set_value(false);
-                    (state.said).set("This was finished or dropped in another window".into());
-                }
-            });
-        });
-    }
+    crate::effects::effect(move || {
+        let asking = state.asking.get();
+        let Some(m) = asking.filter(|m| m.touched && m.before.is_none()) else {
+            return;
+        };
+        let of = Of::Chapter(state.draft.get_untracked());
+        if !GIVEN.replace(false) && drafts::mine(&m.project, &of).is_none() {
+            return;
+        }
+        if let Ok(text) = serde_json::to_string(&m.to_keep()) {
+            drafts::keep(&m.project, &of, "", &text);
+        }
+    });
     // Both files again when the project changes, and once the server is back.
     // At once too: they may have changed while the form was not shown.
     crate::effects::effect(move || {
@@ -426,7 +399,7 @@ pub(super) fn go(ready: bool) {
         let here = ours && untrack(is_open);
         match r {
             Ok(v) => {
-                drafts::discard(&project, &of);
+                drafts::drop(&project, &of);
                 if ours {
                     leave(true);
                 }
@@ -570,11 +543,11 @@ pub fn form() -> AnyView {
                 _ => m.of_chapter(l, &fits),
             };
             let now = st().draft.get_untracked();
-            let own = (kept().into_iter()).find(|(n, k)| *n != now && k.same(&next));
-            if let Some((name, _)) = own {
+            let own = (kept().into_iter()).find(|(l, k)| l.key != now && k.same(&next));
+            if let Some((left, _)) = own {
                 // What was chosen for that one before; this one's stays its draft.
                 leave(false);
-                return go_on(name, true);
+                return go_on(left.place, true);
             }
             match m.kind {
                 // What is typed is this heading's.
