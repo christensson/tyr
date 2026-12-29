@@ -3,6 +3,7 @@
 name: tyr
 version: 1
 id: tyr/tyr-product
+broken_links: warn
 vcs: git
 
 # Wrap opening tags longer than 100 characters, one attribute per line.
