@@ -816,11 +816,13 @@ async fn a_missed_event_is_found_in_every_project() {
 
     let hub = f.serve().await;
     crate::watch::start_polling_every(hub.clone(), SOON, NEVER, false);
-    let text = f.read("v1/plain.md");
-    f.write(
-        "v1/plain.md",
-        &format!("{text}{}", item(1, 78, "draft", "")),
-    );
+    // Added at the end, in one write: a look between emptying and writing a file would find it
+    // without a tag, and leave it to the walk, which does not come here.
+    let mut file = (std::fs::File::options().append(true))
+        .open(f.path("v1/plain.md"))
+        .unwrap();
+    std::io::Write::write_all(&mut file, item(1, 78, "draft", "").as_bytes()).unwrap();
+    drop(file);
     assert!(found(&hub, 78).await, "the look finds a file with tags");
 }
 
