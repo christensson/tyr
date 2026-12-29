@@ -133,6 +133,11 @@ impl Two {
     }
 }
 
+/// The notes under the verdict.
+fn notes(r: &EventsResult) -> String {
+    r.notes.join("\n")
+}
+
 fn judge(dir: &Path, paths: Vec<String>, head: Option<&str>) -> EventsResult {
     let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
     let args = EventsArgs {
@@ -416,10 +421,97 @@ fn a_submodule_recorded_at_another_version_is_told() {
     assert!(words.contains(&which), "{words}");
 }
 
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e0a" type="unittest">
+/// Judged at a commit that records a later commit of the other project, in a submodule or in the
+/// same repository, where only code differs from the version named: a run on the version counts,
+/// one on the later commit does not, as without `--head`.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_recorded_commit_with_other_code_is_not_the_version() {
+    if !has_git() {
+        return;
+    }
+    let t = Two::new(1);
+    let later = t.code("int limit = 6;\n");
+    let url = file_url(&t.lib());
+    let app = t.top.join("app");
+    git(&app, &["clone", "-q", &url, "lib"]);
+    t.write("app/tyr-model.yaml", &APP.replace("../lib", "lib"));
+    let link = format!("160000,{later},lib");
+    git(&app, &["update-index", "--add", "--cacheinfo", &link]);
+    t.commit("app");
+    // One repository for both.
+    let one = Two::new(1);
+    let app = one.top.join("app");
+    std::fs::create_dir(app.join("lib")).unwrap();
+    for f in ["tyr-model.yaml", "r.md", "f.c"] {
+        std::fs::copy(one.lib().join(f), app.join("lib").join(f)).unwrap();
+    }
+    one.write("app/tyr-model.yaml", &APP.replace("../lib", "lib"));
+    let version = one.commit("app");
+    git(&app, &["tag", "v1.0"]);
+    one.write("app/lib/f.c", "int limit = 7;\n");
+    let after = one.commit("app");
+    for (t, version, later) in [(&t, &t.one, &later), (&one, &version, &after)] {
+        for head in [None, Some("HEAD")] {
+            let r = t.judged_at(&[version], head);
+            assert!(r.ok, "{head:?} {:?}", said(&r));
+            let r = t.judged_at(&[later], head);
+            let (codes, words) = said(&r);
+            assert_eq!((r.ok, codes), (false, vec![OTHER]), "{head:?} {words}");
+            assert!(words.contains("not version v1.0 of x/lib"), "{words}");
+        }
+    }
+}
+
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e0b" type="unittest">
+/// A change that is not committed, of a file of the other project's repository outside the
+/// project's folder, is told beside a run on the version named, and the copy is not called that
+/// version in a manifest; changes of the opened project in the same repository are its own.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_outside_the_folder_counts() {
+    if !has_git() {
+        return;
+    }
+    let t = Two::new(1);
+    std::fs::create_dir(t.lib().join("reqs")).unwrap();
+    for f in ["tyr-model.yaml", "r.md"] {
+        std::fs::rename(t.lib().join(f), t.lib().join("reqs").join(f)).unwrap();
+    }
+    let one = t.commit("lib");
+    git(&t.lib(), &["tag", "-f", "v1.0"]);
+    t.write("app/tyr-model.yaml", &APP.replace("../lib", "../lib/reqs"));
+    let words = |app: &Path| {
+        let ws = Workspace::open(app, Access::ReadOnly).unwrap();
+        let stamp = crate::api::stamp::stamp(&ws).unwrap();
+        stamp.externals[0].version_words().unwrap()
+    };
+    let app = t.top.join("app");
+    assert_eq!(words(&app), "version v1.0");
+    assert!(!notes(&t.judged(&one)).contains("uncommitted"));
+    t.write("lib/f.c", "int limit = 6;\n");
+    assert!(words(&app).starts_with("with the items and model of version v1.0"));
+    let said = notes(&t.judged(&one));
+    assert!(
+        said.contains("project x/lib has uncommitted changes"),
+        "{said}"
+    );
+
+    // The opened project beside it in its repository.
+    git(&t.lib(), &["checkout", "-q", "f.c"]);
+    let own = t.lib().join("app");
+    std::fs::create_dir(&own).unwrap();
+    std::fs::write(own.join("tyr-model.yaml"), APP.replace("../lib", "../reqs")).unwrap();
+    assert_eq!(words(&own), "version v1.0");
+}
+
 /// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e06" type="unittest">
 /// The warning about a run on another commit says whether items or the model differ and how many
-/// other files do, in the opened project with the first three names, of another project the
-/// number alone. A file with other line ends, and a file that no longer is read, are no item that
+/// other files do, in the opened project with the first three names, of another project, also
+/// one in the same repository, the number alone. A file with other line ends, and a file that no longer is read, are no item that
 /// differs; an ignore file or a submodule that differs leaves it open whether items do.
 /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
 /// </tyr-item>
@@ -499,6 +591,77 @@ fn what_differs_is_said() {
         let at = said(&t.judged_at(&[&last], Some("HEAD"))).1;
         assert!(at.ends_with(&format!("version; {says}")), "{at}");
     }
+    // A file beside the project by name, one of another project not, whose items are another's.
+    let t = Two::new(1);
+    let sub = |f: &str| format!("lib/part/{f}");
+    let model = std::fs::read_to_string(t.lib().join("tyr-model.yaml")).unwrap();
+    let _ = t.with_events();
+    std::fs::create_dir_all(t.lib().join("part")).unwrap();
+    std::fs::create_dir_all(t.lib().join("acme")).unwrap();
+    std::fs::rename(
+        t.lib().join("tyr-model.yaml"),
+        t.lib().join("part/tyr-model.yaml"),
+    )
+    .unwrap();
+    std::fs::rename(t.lib().join("r.md"), t.lib().join("part/r.md")).unwrap();
+    t.write("lib/acme/tyr-model.yaml", &model.replace("x/lib", "x/acme"));
+    let base = t.commit("lib");
+    t.write("lib/acme/secret.c", "x\n");
+    t.write("lib/acme/more.c", "x\n");
+    t.write("lib/report.html", "x\n");
+    t.write(&sub("g.c"), "x\n");
+    t.commit("lib");
+    t.write("app/.git/0.log", &run(1, &base));
+    let part = t.lib().join("part");
+    let words = said(&judge(&part, vec!["../../app/.git/0.log".into()], None)).1;
+    let want = format!("{same}4 other files differ (g.c, ../report.html and 2 more);");
+    assert!(words.contains(&want), "{words}");
+    assert!(!words.contains("acme"), "{words}");
+    // Not known: a result that holds items too, an item in a folder that has a model by now, and
+    // a model that is a link.
+    let t = Two::new(1);
+    let first = t.with_events();
+    let log = run(1, &first);
+    t.write("lib/r.md", &(items(1, "Within 3 s.") + &log));
+    t.commit("lib");
+    let words = said(&judge(&t.lib(), vec!["r.md".into()], None)).1;
+    assert!(
+        words.contains("; 1 file with items differs (r.md);"),
+        "{words}"
+    );
+    let t = Two::new(1);
+    std::fs::create_dir(t.lib().join("p")).unwrap();
+    t.write(
+        "lib/p/x.md",
+        &items(1, "Within 5 s.").replace("0000-4000", "0001-4000"),
+    );
+    let first = t.with_events();
+    t.write(
+        "lib/p/x.md",
+        &items(1, "Within 3 s.").replace("0000-4000", "0001-4000"),
+    );
+    let later = t.commit("lib");
+    t.write("lib/p/tyr-model.yaml", &model.replace("x/lib", "x/p"));
+    t.commit("lib");
+    t.write("app/.git/0.log", &run(1, &first));
+    let paths = vec!["../app/.git/0.log".to_string()];
+    let words = said(&judge(&t.lib(), paths.clone(), Some(&later))).1;
+    assert!(words.contains("another version; 1 file differs"), "{words}");
+    #[cfg(unix)]
+    {
+        let t = Two::new(1);
+        t.with_events();
+        let file = t.lib().join("tyr-model.yaml");
+        std::fs::rename(&file, t.lib().join("real.yaml")).unwrap();
+        std::os::unix::fs::symlink("real.yaml", &file).unwrap();
+        let first = t.commit("lib");
+        let text = std::fs::read_to_string(t.lib().join("real.yaml")).unwrap();
+        t.write("lib/real.yaml", &(text + "# More.\n"));
+        t.commit("lib");
+        t.write("app/.git/0.log", &run(1, &first));
+        let words = said(&judge(&t.lib(), paths, None)).1;
+        assert!(words.contains("; 1 file differs (real.yaml)"), "{words}");
+    }
     let t = Two::new(1);
     t.write("lib/f.c", "int limit = 6;\n");
     t.write("lib/r.md", &items(1, "Within 3 s."));
@@ -530,7 +693,8 @@ fn results_are_known_by_their_text() {
         return;
     }
     // What the release adds to the tested commit, and the copy judged.
-    let counts = |added: &[(&str, &dyn Fn(&str) -> String)], copy: &dyn Fn(&str) -> String| {
+    type Text<'a> = &'a dyn Fn(&str) -> String;
+    let counts = |added: &[(&str, Text)], copy: Text| {
         let t = Two::new(1);
         let log = run(1, &t.one);
         for (file, text) in added {
@@ -599,6 +763,18 @@ fn a_version_that_judges_no_run_is_not_offered() {
             let taken = judge_with(&ws, &args, &mut Default::default());
             assert_eq!(taken.is_ok(), offered);
         }
+    }
+    // Of the version named of another project: only where the last commit has event types.
+    let t = Two::new(1);
+    let (without, _) = APP.split_once("event_sources:").unwrap();
+    t.write("lib/r.md", &items(1, "Within 3 s."));
+    t.commit("lib");
+    for (model, offered) in [(without, false), (APP, true)] {
+        t.write("app/tyr-model.yaml", model);
+        t.commit("app");
+        t.write("app/tyr-model.yaml", APP);
+        let words = said(&t.judged(&t.one)).1;
+        assert_eq!(words.contains("--head HEAD"), offered, "{words}");
     }
 }
 

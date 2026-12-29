@@ -47,6 +47,8 @@ pub(super) struct Head {
     /// has the same items.
     pub(super) version: Option<String>,
     dirty: bool,
+    /// Only outside the project's folder.
+    outside: bool,
     /// How many files of the project the work tree leaves out.
     left_out: usize,
 }
@@ -186,12 +188,21 @@ impl Judged<'_> {
                         .ok_or("it is not in a git repository")?
                 }
             };
-            // A version judged is a commit, which has no uncommitted changes.
-            if let Some(commit) = there {
+            let named = world.versions[k].filter(|v| v.copy == CopyIs::Same);
+            let named = named.and_then(|v| Some((v.commit.clone()?, v.name.clone())));
+            // A version judged is a commit, which has no uncommitted changes. That of the
+            // version named counts, as below: a submodule or this repository may record a later
+            // one with the same items.
+            if let Some(there) = there {
+                let (commit, version) = match named {
+                    Some((commit, name)) if commit != there => (commit, Some(name)),
+                    _ => (there, None),
+                };
                 return Ok(Head {
                     commit,
-                    version: None,
+                    version,
                     dirty: false,
+                    outside: false,
                     left_out: 0,
                     vcs,
                 });
@@ -200,14 +211,18 @@ impl Judged<'_> {
             let reads = Reads::new(&project.model, &project.known_files);
             let r = vcs.revision(&reads).map_err(|e| e.message)?;
             let last = r.commit.ok_or("it has no commit yet")?;
-            let named = world.versions[k].filter(|v| v.copy == CopyIs::Same);
-            let (commit, version) = match named.and_then(|v| Some((v.commit.clone()?, v))) {
-                Some((commit, v)) => (commit, Some(v.name.clone())),
+            let (commit, version) = match named {
+                Some((commit, name)) => (commit, Some(name)),
                 None => (last.clone(), None),
             };
+            // A run on the version named did not see what is changed on top of another commit.
+            let at_it = commit == last;
+            let look = at_it && version.is_some() && !r.dirty;
+            let opened = &ws.project().model.root;
+            let outside = look && vcs.changed_outside(opened).map_err(|e| e.message)?;
             Ok(Head {
-                // A run on the version named did not see what is changed on top of another commit.
-                dirty: r.dirty && commit == last,
+                dirty: at_it && (r.dirty || outside),
+                outside,
                 commit,
                 version,
                 left_out: r.left_out,
@@ -465,10 +480,12 @@ impl Judged<'_> {
             .filter(|p| !p.is_empty())
             .map(crate::api::command_word)
             .collect();
+        let project = (self.ws.home_id()).map(|id| format!(" --project {id}"));
+        let project = project.unwrap_or_default();
         // A shell may have made the list of a pattern.
         match paths.len() {
-            1..=3 => format!("`tyr events {} --head {rev}`", paths.join(" ")),
-            _ => format!("`tyr events PATH… --head {rev}`"),
+            1..=3 => format!("`tyr events {}{project} --head {rev}`", paths.join(" ")),
+            _ => format!("`tyr events PATH…{project} --head {rev}`"),
         }
     }
 
@@ -715,13 +732,14 @@ impl Judged<'_> {
         for k in dirty {
             let Ok(h) = &self.heads[&k] else { continue };
             // The files of the run itself are no change of the project.
-            let changed = self.world.member(k).is_none_or(|m| {
-                let reads = Reads::new(&m.project.model, &m.project.known_files);
-                h.vcs.changed(&h.commit, None, &reads).is_ok_and(|c| {
-                    (c.iter().filter(|c| c.status != FileStatus::LeftOut))
-                        .any(|c| k != 0 || !self.inside.contains(&c.path))
-                })
-            });
+            let changed = h.outside
+                || self.world.member(k).is_none_or(|m| {
+                    let reads = Reads::new(&m.project.model, &m.project.known_files);
+                    h.vcs.changed(&h.commit, None, &reads).is_ok_and(|c| {
+                        (c.iter().filter(|c| c.status != FileStatus::LeftOut))
+                            .any(|c| k != 0 || !self.inside.contains(&c.path))
+                    })
+                });
             if changed {
                 out.push(format!(
                     "{} has uncommitted changes; whether the runs saw them is not known",

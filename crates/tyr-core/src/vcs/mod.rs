@@ -270,7 +270,8 @@ pub struct Revision {
     pub commit: Option<String>,
     /// Files under the project's root differ from the last commit: changed, staged,
     /// deleted, or not added yet. An ignored file counts only when the project reads tags in
-    /// it all the same; a nested project's files count.
+    /// it all the same; a nested project's files count. Of another project whose `version` the
+    /// model names, a file anywhere in its repository.
     pub dirty: bool,
     /// How many files the project would read are left out of the work tree (a sparse
     /// checkout): what they hold is in no report.
@@ -424,6 +425,17 @@ pub trait Vcs {
     fn apart(&self, from: &str, to: &str) -> Result<Vec<Apart>> {
         let _ = (from, to);
         crate::bail!(NotAllowed, "{} cannot compare two commits", self.name())
+    }
+    /// Whether any file of the repository differs from the last commit, also outside the
+    /// project's folder and in a submodule that git is told to ignore; not counting those of the
+    /// project in `but` where it is in the same repository: they are its own change.
+    fn changed_outside(&self, but: &std::path::Path) -> Result<bool> {
+        let _ = but;
+        crate::bail!(
+            NotAllowed,
+            "{} cannot look at the whole repository",
+            self.name()
+        )
     }
     /// Whether the commits after `from` up to `to` stand in one line on it, none of them a
     /// merge, and each changed at least one file and only files as `allowed` takes. What

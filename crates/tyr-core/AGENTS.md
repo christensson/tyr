@@ -39,7 +39,7 @@ change needs, common pitfalls.
   `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
   (`ops/images`, `GET …/images/FILE`; ADR 0020 "Images");
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
-  0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `open.rs` what a run leaves open, one list for every front end;
+  0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `apart.rs` what differs from the commit of a run (ADR 0055), `open.rs` what a run leaves open, one list for every front end;
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
   `known_gaps.rs` how many gaps are accepted and why, in words for every front end, and `tyr known-gaps`
   (`Operation::by_people`: no MCP tool, no UI writes the list);

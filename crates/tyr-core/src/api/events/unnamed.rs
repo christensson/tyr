@@ -168,7 +168,11 @@ impl Judged<'_> {
             return false;
         };
         let id = self.world.ids[k].unwrap_or_default();
-        if v.commit.is_none() || crate::api::version::named::of(then, id) != Some(&*v.name) {
+        // Without an event type there, `--head HEAD` is refused.
+        if v.commit.is_none()
+            || then.events.is_empty()
+            || crate::api::version::named::of(then, id) != Some(&*v.name)
+        {
             return false;
         }
         let top = |root: &Path| crate::vcs::top(&crate::store::canonical(root).ok()?);

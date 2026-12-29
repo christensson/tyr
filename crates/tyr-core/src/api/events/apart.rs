@@ -6,6 +6,7 @@
 //! The dangerous errors: a file taken for a result that is something else, and "its items and
 //! model are the same" said where that was not looked at. What is not known is left unsaid.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use super::outdated::{Other, Run};
@@ -17,12 +18,13 @@ use crate::vcs::{Apart, Held, HeldAs, IGNORE_FILES, Vcs};
 /// How many files a message names.
 const NAMED: usize = 3;
 
-/// The files that differ, results aside, by what they are to the project: their names.
+/// The files that differ, results aside, by what they are to the project: their names, `None`
+/// for a file in the folder of another project.
 #[derive(Default)]
 struct Differ {
     model: bool,
-    items: Vec<String>,
-    others: Vec<String>,
+    items: Vec<Option<String>>,
+    others: Vec<Option<String>>,
     /// Whether the items or the model differ is not known: what says which files are read
     /// differs, or a file that could not be read or is not known to be left out.
     unsure: bool,
@@ -31,8 +33,9 @@ struct Differ {
 impl Judged<'_> {
     /// Whether what `a` has in the new version is a result and nothing else: a plain file that
     /// none of `projects` (their index in the world) reads itself, as its items, its model or its
-    /// settings, and that is read here and holds an event or its source; or that is new there with the text of such a file,
-    /// line ends aside: the results of a release, judged from where they are kept now.
+    /// settings, and that is read here and holds an event or its source; or that is new there with
+    /// the text of such a file, line ends aside: the results of a release, judged from where they
+    /// are kept now.
     fn is_result(&self, vcs: &dyn Vcs, a: &Apart, projects: &[usize]) -> bool {
         let Some(new) = a.new.as_ref().filter(|n| n.is == HeldAs::File) else {
             return false;
@@ -136,8 +139,8 @@ impl Judged<'_> {
 
     /// What differs between the commit `o` and the one compared with, to follow "made on
     /// another version": "; its items and model are the same, 1 other file differs (src/a.c)".
-    /// The files by name in the opened project alone: of another one, whose file names may say
-    /// who else uses it, how many.
+    /// The files of the opened project by name: of another one, whose file names may say who else
+    /// uses it, how many.
     pub(super) fn what_differs(&self, o: &Other) -> String {
         let (Some(apart), Ok(head)) = (&o.apart, &self.heads[&o.project]) else {
             return String::new();
@@ -148,13 +151,18 @@ impl Judged<'_> {
         let Some(d) = self.sorted(o.project, &*head.vcs, apart) else {
             return String::new();
         };
-        let names = |files: &[String]| match o.project {
-            0 => format!(" ({})", super::words::first_of(files, NAMED)),
-            _ => String::new(),
+        let names = |files: &[Option<String>]| {
+            let known: Vec<&str> = files.iter().flatten().map(String::as_str).collect();
+            let known = &known[..known.len().min(NAMED)];
+            match (o.project, known.len()) {
+                (1.., _) | (_, 0) => String::new(),
+                (_, n) if n == files.len() => format!(" ({})", known.join(", ")),
+                (_, n) => format!(" ({} and {} more)", known.join(", "), files.len() - n),
+            }
         };
         let (items, others) = (d.items.len(), d.others.len());
         if d.unsure {
-            let all: Vec<String> = (d.items.iter().chain(&d.others)).cloned().collect();
+            let all: Vec<Option<String>> = (d.items.iter().chain(&d.others)).cloned().collect();
             return format!("; {}{}", differing(all.len(), ""), names(&all));
         }
         if !d.model && items == 0 {
@@ -198,20 +206,46 @@ impl Judged<'_> {
         let model = &m.project.model;
         let root = crate::store::canonical(&model.root).ok()?;
         let model_file = model.rel_path(&model.model_path);
-        let mut d = Differ::default();
+        let mut d = Differ {
+            // What the model is, is then in another file.
+            unsure: matches!(
+                crate::store::stands(&model.model_path),
+                Some(crate::store::Stands::Link)
+            ),
+            ..Differ::default()
+        };
+        // The folders with a model in one of the two versions, or here.
+        let models: BTreeSet<PathBuf> = (apart.iter())
+            .filter(|a| is_model(&a.path))
+            .filter_map(|a| real(a.path.parent()?))
+            .collect();
+        let mut others: HashMap<PathBuf, bool> = HashMap::new();
+        let mut anothers = |file: &Path| {
+            let near = file.ancestors().skip(1).take_while(|dir| *dir != root);
+            near.into_iter().any(|dir| {
+                *others.entry(dir.to_path_buf()).or_insert_with(|| {
+                    models.contains(dir)
+                        || (crate::model::MODEL_NAMES.iter())
+                            .any(|n| crate::store::is_file(&dir.join(n)))
+                })
+            })
+        };
         for a in apart {
             crate::stop::here();
             let file = real(&a.path)?;
-            if self.results.contains(&file) {
+            let inside = file.strip_prefix(&root).ok().map(slashed);
+            let read = (inside.as_ref()).is_some_and(|r| crate::api::history::in_project(model, r));
+            // One with items too is more than a result.
+            if self.results.contains(&file) && !read {
                 continue;
             }
             let name = file
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or_default();
-            let shown =
-                crate::resolver::relative_to(&file, &root).unwrap_or_else(|| slashed(&file));
-            let inside = file.strip_prefix(&root).ok().map(slashed);
+            let shown = (!anothers(&file)).then(|| {
+                crate::resolver::relative_to(&file, &root).unwrap_or_else(|| slashed(&file))
+            });
             if IGNORE_FILES.contains(&name) {
                 d.unsure = true;
             }
@@ -239,11 +273,15 @@ impl Judged<'_> {
                 d.others.push(shown);
                 continue;
             }
-            if !crate::api::history::in_project(model, &rel) {
+            if !read {
+                // Left out for a model in a folder above it, which the version need not have.
+                d.unsure |= shown.is_none()
+                    && model.file_type_for(&file).is_some()
+                    && !matches!(differ_in_text(vcs, a, tagged), Text::Same);
                 d.others.push(shown);
                 continue;
             }
-            match differ_in_text(vcs, a, |t| t.contains("<tyr-")) {
+            match differ_in_text(vcs, a, tagged) {
                 Text::Same => d.others.push(shown),
                 Text::Differs => {
                     // With tags in the version compared with and not read: left out by a rule,
@@ -278,6 +316,15 @@ impl Judged<'_> {
         let short = commit.get(..12).unwrap_or(commit);
         format!("; to judge them at that version: {}", self.command(short))
     }
+}
+
+fn is_model(file: &Path) -> bool {
+    let name = file.file_name().and_then(|n| n.to_str());
+    name.is_some_and(|n| crate::model::MODEL_NAMES.contains(&n))
+}
+
+fn tagged(text: &str) -> bool {
+    text.contains("<tyr-")
 }
 
 /// What the two texts of a file are to each other.

@@ -51,8 +51,10 @@ merge conflicts. One line in the model, written by a person, is neither.
   has that version's items and model: a run on a later commit where only code differs is of
   another version, and one on the version stands though the copy has moved on. Where the copy is
   another version, or this is not known, its own items are judged, so its own commit counts, and
-  `tyr events` gives the warning of `check`. A manifest calls a copy the version only at that
-  commit without changes; else it says that it has the version's items and model.
+  `tyr events` gives the warning of `check`. With `--head`, where a submodule or this repository
+  records a later commit with those items, it is the version's commit all the same. A manifest
+  calls a copy the version only at that commit without changes anywhere in its repository; else
+  it says that it has the version's items and model.
 
 ## Alternatives turned down
 

@@ -143,7 +143,9 @@ pub(crate) fn stamp_with(ws: &Workspace, also: &BTreeSet<String>) -> Result<Stam
                 });
             };
             let model = &m.project.model;
-            let (vcs, problem) = match revision(own, model, &m.project.known_files) {
+            let named = world.versions[k].is_some();
+            let files = &m.project.known_files;
+            let (vcs, problem) = match external_revision(ws, own, model, files, named) {
                 Ok(v) => (v, None),
                 Err(e) => (None, Some(e.message)),
             };
@@ -196,6 +198,24 @@ pub(super) fn revision(
     crate::vcs::open_in(own, model)?
         .map(|v| v.revision(&Reads::new(model, files)))
         .transpose()
+}
+
+/// [`revision`] of another project than the one opened. Where its version is `named`, a change
+/// anywhere in its repository counts, as the version is all of its commit (ADR 0058).
+pub(super) fn external_revision(
+    ws: &Workspace,
+    own: Option<VcsKind>,
+    model: &Model,
+    files: &[String],
+    named: bool,
+) -> Result<Option<Revision>> {
+    let mut r = revision(own, model, files)?;
+    if let Some(r) = r.as_mut().filter(|r| named && !r.dirty)
+        && let Some(vcs) = crate::vcs::open_in(own, model)?
+    {
+        r.dirty = vcs.changed_outside(&ws.project().model.root)?;
+    }
+    Ok(r)
 }
 
 #[cfg(test)]

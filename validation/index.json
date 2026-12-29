@@ -3301,7 +3301,7 @@
         "events-change-version-tested",
         "events-fields"
       ],
-      "hash": "7d38259cf7d4c781",
+      "hash": "7f8887a48051b6e3",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -4149,7 +4149,7 @@
         "external-version-differs",
         "report-change-external-version"
       ],
-      "hash": "e8a797dce20b3740",
+      "hash": "90d0513fd9e83ca7",
       "id": "4ecf029e-dda6-4ada-b243-509f25394b64",
       "key": "SW-PROJ-14",
       "title": "The version of another project",

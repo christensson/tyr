@@ -104,7 +104,7 @@ fn a_run_is_judged_at_its_version() {
         "outdated pass  R-1",
         "no link  R-2",
         &format!(
-            "another version; to judge them at that version: `tyr events run.log --head {short}`"
+            "another version; 1 file with items differs (r.md); to judge them at that version: `tyr events run.log --head {short}`"
         ),
     ] {
         assert!(now.stdout.contains(want), "{want}\n{}", now.stdout);

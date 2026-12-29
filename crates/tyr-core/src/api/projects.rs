@@ -153,8 +153,14 @@ impl ProjectInfo {
 
     /// With the version of the copy at the root of `model`, seen from a project that uses
     /// `own` and found tags there in `files`.
-    fn at(mut self, own: Option<VcsKind>, model: &Model, files: &[String]) -> ProjectInfo {
-        self.vcs = super::stamp::revision(own, model, files).ok().flatten();
+    fn at(self, own: Option<VcsKind>, model: &Model, files: &[String]) -> ProjectInfo {
+        let vcs = super::stamp::revision(own, model, files).ok().flatten();
+        self.with(vcs, own, model)
+    }
+
+    /// With the version `vcs` of the copy at the root of `model`, and its name.
+    fn with(mut self, vcs: Option<Revision>, own: Option<VcsKind>, model: &Model) -> ProjectInfo {
+        self.vcs = vcs;
         if self.vcs.as_ref().is_some_and(|v| v.commit.is_some()) {
             self.describe = (crate::vcs::open_in(own, model).ok().flatten())
                 .and_then(|v| v.describe().ok().flatten());
@@ -212,7 +218,12 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             ..ProjectInfo::new(Some(e.id.clone()), role)
         };
         projects.push(match loaded {
-            Some(l) => info.at(own, &l.project.model, &l.project.known_files),
+            Some(l) => {
+                let (m, named) = (&l.project.model, e.version.is_some());
+                let files = &l.project.known_files;
+                let vcs = super::stamp::external_revision(ws, own, m, files, named);
+                info.with(vcs.ok().flatten(), own, m)
+            }
             None => info,
         });
     }

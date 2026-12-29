@@ -493,13 +493,13 @@ impl Git {
         Ok(out)
     }
 
-    /// Run git and return its standard output; a failure is an error with git's message.
     /// The top of the work tree.
     fn top(&self) -> Result<PathBuf> {
         let top = self.run(&["rev-parse", "--show-toplevel"])?;
         Ok(PathBuf::from(top.trim_end_matches(['\r', '\n'])))
     }
 
+    /// Run git and return its standard output; a failure is an error with git's message.
     fn run(&self, args: &[&str]) -> Result<String> {
         let out = self.run_raw(args)?;
         if !out.status.success() {
@@ -1368,6 +1368,28 @@ impl Vcs for Git {
                 None => bail!(Io, "git diff-tree gave a line tyr cannot read: {l}"),
             })
             .collect()
+    }
+
+    fn changed_outside(&self, but: &Path) -> Result<bool> {
+        let status = self.run(&[
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+            "--",
+            ":/",
+        ])?;
+        let top = self.top()?;
+        let top = crate::store::canonical(&top).unwrap_or(top);
+        let but = crate::store::canonical(but).unwrap_or(but.to_path_buf());
+        // Of a repository in there, such as a submodule, every file counts.
+        let within = top != but && top.starts_with(&but);
+        let left_out = |file: &Path| !within && file.starts_with(&but);
+        Ok((status.split('\0'))
+            .filter_map(|l| l.get(3..))
+            .any(|file| !left_out(&top.join(file))))
     }
 
     fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Apart) -> bool) -> Result<bool> {
