@@ -69,5 +69,6 @@ whether it holds and which later decision amends or replaces it.
 - [0061: What git was told not to look at](0061-what-git-was-told-not-to-look-at.md)
 - [0062: Test items leave their comment, never code](0062-test-items-leave-their-comment.md)
 - [0063: How far a project is](0063-how-far-a-project-is.md)
+- [0064: Links pointed at another item](0064-links-pointed-at-another-item.md)
 
 <!-- End of the generated list -->

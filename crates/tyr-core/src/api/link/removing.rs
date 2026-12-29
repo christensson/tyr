@@ -12,6 +12,9 @@ use crate::{Error, Result, err};
 /// The name of an item in a message, and the word for it in a command.
 type Word = (String, String);
 
+/// An item and the word for it in a command.
+type Source = (usize, String);
+
 /// How many pairs and commands a refusal gives before it only counts the others.
 const NAMED: usize = 10;
 
@@ -23,15 +26,61 @@ pub(super) struct Target<'a> {
     /// written with.
     pub item: Option<ItemRef>,
     pub id: String,
+    /// Only links written with one of these projects, or none, count among those that lead
+    /// nowhere ([`Target::exact`]).
+    pub projects: Option<Vec<Option<String>>>,
 }
 
 impl Target<'_> {
+    /// The target for a write that names no single link of it (a query, or links pointed at
+    /// another item): a link that leads nowhere is one to it only when it is written with its
+    /// project. For one that is gone and named without a project that is this project, else
+    /// the one project its links are written with; refused when there are several.
+    pub fn exact(mut self, ws: &Workspace) -> Result<Self> {
+        let w = ws.snapshot().world();
+        let own = vec![None, w.ids[0].map(str::to_string)];
+        let projects = match self.item {
+            Some(r) if r.is_local() => own,
+            Some(r) => vec![w.ids[r.project].map(str::to_string)],
+            None => {
+                let mut found: Vec<Option<String>> = (ws.project().items.iter())
+                    .flat_map(|it| &it.links)
+                    .filter(|l| written_as(l, self.typed))
+                    .map(|l| l.project.clone())
+                    .collect();
+                found.sort();
+                found.dedup();
+                if found.iter().any(|p| own.contains(p)) {
+                    own
+                } else if found.len() > 1 {
+                    let id = self.typed.rsplit(':').next().unwrap_or(self.typed);
+                    let all: Vec<String> = (found.iter().flatten())
+                        .map(|p| format!("{p}:{id}"))
+                        .collect();
+                    return Err(err!(
+                        Ambiguous,
+                        "'{}' is gone, and links lead to it in several projects; name one: {}",
+                        self.typed,
+                        all.join(", ")
+                    ));
+                } else {
+                    found
+                }
+            }
+        };
+        self.projects = Some(projects);
+        Ok(self)
+    }
+
     /// The links of `it`, written in this project, to it, of `link_type` only when given:
     /// those that lead to it, by its id or by a key that `check --fix` would turn into the
     /// id. Without one, those that lead nowhere and are written as the call names it, or with
     /// its id.
     pub fn links<'i>(&self, w: &World, it: &'i Item, link_type: Option<&str>) -> Vec<&'i Link> {
-        let leads = |l: &Link| leads_to(w, l);
+        let leads = |l: &Link| match self.projects {
+            Some(_) => leads_as_written(w, l),
+            None => leads_to(w, l),
+        };
         let of_type = || (it.links.iter()).filter(|l| link_type.is_none_or(|t| l.link_type == t));
         if let Some(r) = self.item {
             let to: Vec<&Link> = of_type().filter(|l| leads(l) == Some(r)).collect();
@@ -42,6 +91,7 @@ impl Target<'_> {
         of_type()
             .filter(|l| l.target == self.id || written_as(l, self.typed))
             .filter(|l| self.item.is_none() || leads(l).is_none())
+            .filter(|l| (self.projects.as_ref()).is_none_or(|all| all.contains(&l.project)))
             .collect()
     }
 
@@ -75,6 +125,14 @@ impl Target<'_> {
 /// would turn into the id.
 pub(super) fn leads_to(w: &World, l: &Link) -> Option<ItemRef> {
     by_id(w, 0, l).or_else(|| by_key(w, 0, l))
+}
+
+/// The item that link `l` leads to, as [`leads_to`], but never one of another project than the
+/// link is written with: that project may only be unavailable.
+pub(super) fn leads_as_written(w: &World, l: &Link) -> Option<ItemRef> {
+    by_id(w, 0, l).or_else(|| {
+        by_key(w, 0, l).filter(|r| l.project.is_none() || l.project.as_deref() == w.ids[r.project])
+    })
 }
 
 /// Refuse a link type that neither the model has nor a link of this project.
@@ -132,6 +190,7 @@ pub(super) fn targets<'a>(
                 typed,
                 item: Some(r),
                 id: ws.item_ref(r).id.clone(),
+                projects: None,
             },
             Err(e) => {
                 let id = canonical_id(typed);
@@ -146,6 +205,7 @@ pub(super) fn targets<'a>(
                     typed,
                     item: None,
                     id,
+                    projects: None,
                 }
             }
         };
@@ -192,13 +252,13 @@ fn type_between(ws: &Workspace, from: &[String], to: &[String], k: usize) -> Opt
 }
 
 /// The commands that remove the links of `each` item, as a command names it, to the targets
-/// beside it: one for all that lose the same.
+/// beside it: one for all that lose the same, where a query finds each of them.
 fn commands(
     ws: &Workspace,
     link_type: Option<&str>,
     each: Vec<(usize, String, Vec<String>)>,
 ) -> Vec<String> {
-    let mut together: Vec<(Vec<(usize, String)>, Vec<String>)> = Vec::new();
+    let mut together: Vec<(Vec<Source>, Vec<String>)> = Vec::new();
     for (i, word, to) in each {
         match together.iter_mut().find(|(_, t)| *t == to) {
             Some((from, _)) => from.push((i, word)),
@@ -214,6 +274,10 @@ fn commands(
     let key = |i: usize| {
         let (project, it) = (ws.project(), ws.item(i));
         let key = crate::graph::key_or_short(project, it);
+        // A query leaves out an obsolete item.
+        if it.obsolete {
+            return None;
+        }
         (key == crate::graph::unique_name(project, ws.graph(), it)).then(|| format!("{key:?}"))
     };
     (together.iter())
@@ -348,6 +412,7 @@ impl Named<'_> {
                 typed: self.word(ws, f),
                 item: Some(ItemRef::local(f)),
                 id: ws.item(f).id.clone(),
+                projects: None,
             })
             .collect();
         let linked = |i: usize, to: &[&Target]| -> Vec<Word> {

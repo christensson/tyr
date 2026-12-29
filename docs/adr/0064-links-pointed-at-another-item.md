@@ -27,6 +27,9 @@ and is not is the one nobody finds.
   error too.
 - **A link that is there already stays byte for byte**, with its own review, and only the old one
   goes. There are never two of one type to one item.
+- **Only what surely leads to OLD is moved:** a link into a project that is not available may be to
+  another item of the same id. An id that is gone and written with several projects is refused, with
+  each `PROJECT:ID`, and so is a word that is both a link type and an item.
 - **Attributes tyr does not know belong to the old link**, such as who reviewed it: they are not taken
   over, and the answer names them.
 - **The message of a link to an obsolete item gives this one step.** For a link whose target is gone

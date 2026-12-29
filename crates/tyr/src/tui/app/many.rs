@@ -972,7 +972,10 @@ impl App {
 fn counts(findings: &[tyr_core::api::chosen::CodeCount]) -> Vec<String> {
     (findings.iter())
         .map(|c| match c.count {
-            1 => format!("{}[{}]: {}", c.severity, c.code, c.message),
+            1 => {
+                let of = c.item.as_ref().map_or(String::new(), |i| format!("{i}: "));
+                format!("{}[{}]: {of}{}", c.severity, c.code, c.message)
+            }
             n => format!("{}[{}]: {n} now", c.severity, c.code),
         })
         .collect()

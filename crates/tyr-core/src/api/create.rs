@@ -62,7 +62,7 @@ pub struct CreateArgs {
     /// the title.
     #[serde(default)]
     pub text: Option<String>,
-    /// A section heading to write before the item (Markdown).
+    /// A section heading to write before it (Markdown).
     #[serde(default)]
     pub heading: Option<String>,
     /// A new document's title, without the `#`.

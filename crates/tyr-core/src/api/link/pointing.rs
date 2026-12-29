@@ -51,7 +51,7 @@ pub(super) fn run(ws: &mut Workspace, args: &LinkArgs, old: &str) -> Result<Link
     } = made;
     done.findings = write_all(ws, files)?;
     done.instead_of = Some(old.now(ws));
-    Ok(LinkOutput::Many(done))
+    Ok(LinkOutput::Many(Box::new(done)))
 }
 
 impl Old {
@@ -121,7 +121,7 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
     let to = resolve_target(ws, to)?;
     let named = [old.to_string()];
     // It may be gone, or its project not available: the id its links are written with.
-    let old = removing::targets(ws, &[], &named)?.remove(0);
+    let old = removing::targets(ws, &[], &named)?.remove(0).exact(ws)?;
     if old.item == Some(to.item) {
         bail!(
             InvalidInput,
@@ -184,9 +184,20 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
         // Each type on its own: a link keeps the one it has.
         let allowed = match itself {
             true => super::check_link(ws, f, &to, given).map(drop),
-            false => {
-                (types.iter()).try_for_each(|t| super::check_link(ws, f, &to, Some(t)).map(drop))
-            }
+            false => (types.iter()).try_for_each(|t| match model.has_link(t) {
+                true => super::check_link(ws, f, &to, Some(t)).map(drop),
+                false => Err(err!(
+                    InvalidInput,
+                    "{}its link of type '{t}' cannot be pointed, as the model has no such type; \
+                     name the link type of those to point (the model defines: {})",
+                    if one {
+                        format!("{name}: ")
+                    } else {
+                        String::new()
+                    },
+                    model.link_names().join(", ")
+                )),
+            }),
         };
         if let Err(e) = allowed {
             refused.push((name, e));
@@ -259,8 +270,10 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
     let summary = match old.item {
         Some(r) => ws.summary_ref(r),
         None => {
-            let l = (ws.project().items.iter().flat_map(|it| &it.links))
-                .find(|l| removing::written_as(l, old.typed));
+            let l = (ws.project().items.iter().flat_map(|it| &it.links)).find(|l| {
+                removing::written_as(l, old.typed)
+                    && (old.projects.as_ref()).is_none_or(|all| all.contains(&l.project))
+            });
             match l {
                 Some(l) => ItemSummary::missing(&l.target, l.project.clone()),
                 None => ItemSummary::missing(&old.id, None),
@@ -291,7 +304,7 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
 fn leads(w: &World, from: &Item, link_type: Option<&str>, to: ItemRef) -> bool {
     (from.links.iter())
         .filter(|l| link_type.is_none_or(|t| l.link_type == t))
-        .any(|l| removing::leads_to(w, l) == Some(to))
+        .any(|l| removing::leads_as_written(w, l) == Some(to))
 }
 
 /// Add `word` to `all`, once.

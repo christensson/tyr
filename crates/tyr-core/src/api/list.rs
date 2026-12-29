@@ -59,7 +59,7 @@ pub struct ListArgs {
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub group_by: Vec<String>,
-    /// At most this many items; `count` then says how many matched.
+    /// At most this many; `count` says how many matched.
     #[serde(default)]
     pub limit: Option<usize>,
     /// Skip this many first (a page, with `limit`).

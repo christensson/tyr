@@ -543,3 +543,144 @@ fn the_commands_given_can_be_pasted() {
     assert!(e.contains("`tyr unlink -- \"-T 1\" -R`"), "{e}");
     assert!(paste(&e, 1).starts_with("unlinked: "), "{e}");
 }
+
+/// <tyr-item id="6e0a4b1c-52d7-4f3e-9b0a-7c1d2e3f4a62" type="integrationtest">
+/// A link into a project that is not available is no link to an item here of the same id or key:
+/// it is neither pointed nor, by a query, removed, nor taken for the link to TO. An id that is gone means this project's, else
+/// the one project that links write with it; with several nothing is written and each is named as
+/// `PROJECT:ID`, which then points that one.
+/// <tyr-link type="verifies" target="79550e33-eb07-4dea-905d-6292ec243e36"></tyr-link>
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_that_leads_nowhere_is_not_taken_for_another() {
+    let away = |target: &str, project: &str| {
+        link("verifies", target).replace("/>", &format!(" project=\"{project}\"/>"))
+    };
+    let (v2, gone) = (link("verifies", &id(2)), id(99));
+    for links in [away(&id(1), "demo/away"), away("R-1", "demo/away")] {
+        let d = project(&item(16, "test", "T-1", &links), "");
+        let p = &d.path().join("app");
+        let was = read(p, "t.md");
+        let q = ["-q", "key == \"T-1\""];
+        for args in [
+            &["link", "T-1", "R-2", "--instead-of", "R-1"][..],
+            &["link", q[0], q[1], "R-2", "--instead-of", "R-1"],
+            &["unlink", q[0], q[1], "R-1"],
+        ] {
+            let r = tyr(p, args);
+            assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+            assert!(r.stderr.contains("link to R-1"), "{args:?}: {}", r.stderr);
+            assert_eq!(read(p, "t.md"), was, "{args:?}");
+        }
+    }
+    // Nor is it the link to R-2 that is there already.
+    let (there, v1) = (away(&id(2), "demo/away"), link("verifies", &id(1)));
+    let tests = |l: &str| item(16, "test", "T-1", &format!("{there}{l}"));
+    let d = project(&tests(&v1), "");
+    let p = &d.path().join("app");
+    ok(p, &["link", "T-1", "R-2", "--instead-of", "R-1"]);
+    assert_eq!(read(p, "t.md"), tests(&v2));
+    let (lib, other) = (away(&gone, "demo/lib"), away(&gone, "demo/away"));
+    let two = |a: &str, b: &str| item(16, "test", "T-1", a) + &item(17, "test", "T-2", b);
+    let d = project(&two(&lib, &other), "");
+    let p = &d.path().join("app");
+    let q = ["link", "-q", "type == \"test\"", "R-2", "--instead-of"];
+    let r = tyr(p, &[&q[..], &[&gone]].concat());
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let named = format!("name one: demo/away:{gone}, demo/lib:{gone}\n");
+    assert!(r.stderr.ends_with(&named), "{}", r.stderr);
+    assert_eq!(read(p, "t.md"), two(&lib, &other));
+    ok(p, &[&q[..], &[&format!("demo/away:{gone}")]].concat());
+    assert_eq!(read(p, "t.md"), two(&lib, &v2));
+    // Now one project alone writes it.
+    let own = link("verifies", &gone);
+    ok(p, &[&q[..], &[&gone]].concat());
+    assert_eq!(read(p, "t.md"), two(&v2, &v2));
+    write_file(p, "t.md", &two(&lib, &own));
+    ok(p, &[&q[..], &[&gone]].concat());
+    assert_eq!(read(p, "t.md"), two(&lib, &v2));
+}
+
+/// <tyr-item id="6e0a4b1c-52d7-4f3e-9b0a-7c1d2e3f4a63" type="integrationtest">
+/// The answer names OLD when it lost its last test, also when TO, in the same file, lacked one
+/// before and has it now: one missing link in place of another is a new one.
+/// <tyr-link type="verifies" target="79550e33-eb07-4dea-905d-6292ec243e36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_target_left_without_a_test_is_named() {
+    let to_1 = link("verifies", &id(1));
+    let d = project(
+        &(item(16, "test", "T-1", &to_1) + &item(17, "test", "T-2", &to_1)),
+        "",
+    );
+    let p = &d.path().join("app");
+    let model = read(p, "tyr-model.yaml");
+    write_file(
+        p,
+        "tyr-model.yaml",
+        &model.replace("review: true}", "review: true, require_incoming: true}"),
+    );
+    for from in [&["T-1", "T-2"][..], &["T-2"]] {
+        if from.len() == 1 {
+            // T-2 alone holds R-1 now.
+            ok(p, &["unlink", "T-1", "R-2"]);
+            ok(p, &["link", "T-2", "R-1", "--instead-of", "R-2"]);
+        }
+        let out = ok(
+            p,
+            &[&["link"], from, &["R-2", "--instead-of", "R-1"]].concat(),
+        );
+        assert!(
+            out.contains("error[missing-incoming-link]: R-1: needs at least one"),
+            "{out}"
+        );
+    }
+}
+
+/// <tyr-item id="6e0a4b1c-52d7-4f3e-9b0a-7c1d2e3f4a64" type="integrationtest">
+/// A word that is both a link type and an item is refused with the item's id where it could be
+/// either, and points no link. A link of a type the model has not is refused with the item and
+/// what to give. A refused `unlink` names an obsolete item in a command of its own, as a query
+/// would leave it out.
+/// <tyr-link type="verifies" target="79550e33-eb07-4dea-905d-6292ec243e36"></tyr-link>
+/// <tyr-link type="verifies" target="7672280c-7dd3-4aa8-a2e2-07c7232f103c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_word_with_two_meanings_points_no_link() {
+    let to_1 = link("verifies", &id(1));
+    let tests = item(16, "test", "T-1", &to_1)
+        + &item(17, "test", "verifies", &to_1)
+        + &item(
+            18,
+            "test",
+            "T-3",
+            &(to_1.clone() + &link("dropped", &id(1))),
+        )
+        + &item(19, "test", "T-4", &to_1).replace(" type=", " obsolete=\"true\" type=");
+    let d = project(&tests, "");
+    let p = &d.path().join("app");
+    let instead = ["R-2", "--instead-of", "R-1"];
+    for (args, says) in [
+        (
+            &["T-1", "verifies"][..],
+            "'verifies' is a link type and an item: name the item by its id (00000011)",
+        ),
+        (
+            &["T-3"],
+            "T-3: its link of type 'dropped' cannot be pointed, as the model has no such type",
+        ),
+    ] {
+        let r = tyr(p, &[&["link"], args, &instead].concat());
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    let e = tyr(p, &["unlink", "T-1", "T-4", "R-1"]).stderr;
+    assert!(
+        e.contains("`tyr unlink T-1 R-1`, `tyr unlink T-4 R-1`"),
+        "{e}"
+    );
+    assert_eq!(read(p, "t.md"), tests);
+    let out = ok(p, &[&["link", "T-1", "00000011"], &instead[..]].concat());
+    assert!(out.starts_with("pointed 2 links"), "{out}");
+}

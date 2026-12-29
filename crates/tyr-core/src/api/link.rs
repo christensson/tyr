@@ -23,7 +23,7 @@ pub struct LinkArgs {
     /// Instead of `from`: all this CEL query finds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// Optional when the model allows only one.
+    /// Default: the only one allowed; with `instead_of`: any.
     #[serde(default)]
     pub link_type: Option<String>,
     /// The targets.
@@ -145,6 +145,17 @@ pub fn from_positional_instead(ws: &Workspace, args: &[String], query: bool) -> 
     let Some((to, rest)) = args.split_last() else {
         bail!(InvalidInput, "{usage}");
     };
+    // A source taken for the link type would be left out unseen.
+    if let Some(t) = rest.last().filter(|t| !query && model.has_link(t))
+        && let Ok(i) = ws.resolve(t)
+    {
+        bail!(
+            Ambiguous,
+            "'{t}' is a link type and an item: name the item by its id ({}), or give the \
+             sources with --query to name the link type",
+            ws.item(i).short_id()
+        );
+    }
     let (link_type, from) = match rest.split_last() {
         Some((t, from)) if model.has_link(t) || dropped(t) => (Some(t.clone()), from),
         Some((t, _)) if unknown(t) => bail!(
@@ -214,7 +225,7 @@ pub struct LinkResult {
 #[schemars(transform = super::create::object_root)]
 pub enum LinkOutput {
     One(Box<LinkResult>),
-    Many(LinkManyResult),
+    Many(Box<LinkManyResult>),
 }
 
 /// Pick the link type for a link between two item types: the one given (checked), or the only
@@ -396,7 +407,7 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
             };
             Ok(LinkOutput::One(Box::new(link(ws, &one)?)))
         }
-        None => Ok(LinkOutput::Many(many::link(
+        None => Ok(LinkOutput::Many(Box::new(many::link(
             ws,
             &many::Many {
                 from: &args.from,
@@ -406,7 +417,7 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
                 unreviewed: args.unreviewed,
                 expected: &args.expected,
             },
-        )?)),
+        )?))),
     }
 }
 
@@ -419,7 +430,7 @@ pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
             };
             Ok(LinkOutput::One(Box::new(unlink(ws, &one)?)))
         }
-        None => Ok(LinkOutput::Many(many::unlink(
+        None => Ok(LinkOutput::Many(Box::new(many::unlink(
             ws,
             &many::Many {
                 from: &args.from,
@@ -429,7 +440,7 @@ pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
                 unreviewed: false,
                 expected: &args.expected,
             },
-        )?)),
+        )?))),
     }
 }
 

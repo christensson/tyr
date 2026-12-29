@@ -44,10 +44,12 @@ CodeCount.rule
 CodeCount.severity
 CodeCount@link.code
 CodeCount@link.count
+CodeCount@link.item
 CodeCount@link.message
 CodeCount@link.severity
 CodeCount@set.code
 CodeCount@set.count
+CodeCount@set.item
 CodeCount@set.message
 CodeCount@set.severity
 CodeLeft.file

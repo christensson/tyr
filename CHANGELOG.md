@@ -536,6 +536,8 @@ pre-release and builds from source.
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without
   a link to SW-1 is named and nothing is written (ADR 0064). `tyr unlink` takes `-q QUERY` too.
+  What a write of many items reports that is new names the item, and one missing link in place of
+  another is reported.
 - `tyr review --list --all` (MCP `all`) lists the reviewed links too, each with the commit that
   recorded its review, how many it recorded at once, and why where that is not known. Both UIs show
   the commit in Review beside the other links to the target, and `tyr report --events` beside each

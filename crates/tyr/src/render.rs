@@ -121,10 +121,11 @@ fn findings_text(s: &Styles, findings: &[String]) -> String {
 fn counts_text(s: &Styles, findings: &[CodeCount]) -> String {
     (findings.iter())
         .map(|c| {
+            let of = c.item.as_ref().map_or(String::new(), |i| format!("{i}: "));
             let line = match c.count {
-                1 => format!("{}[{}]: {}", c.severity, c.code, c.message),
+                1 => format!("{}[{}]: {of}{}", c.severity, c.code, c.message),
                 n => format!(
-                    "{}[{}]: {n} now, such as: {}",
+                    "{}[{}]: {n} now, such as: {of}{}",
                     c.severity, c.code, c.message
                 ),
             };

@@ -155,7 +155,10 @@ pub struct CodeCount {
     pub severity: String,
     pub code: String,
     pub count: usize,
-    /// The first of them.
+    /// The item the first of them is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// What the first of them says.
     pub message: String,
 }
 
@@ -184,12 +187,12 @@ impl Findings {
     /// words alone changed, since they name an item by its key, is the same one.
     pub(crate) fn new_since(&self, before: &Findings) -> Vec<CodeCount> {
         let mut had: HashMap<_, usize> = HashMap::new();
-        for (d, _) in &before.0 {
-            *had.entry((d.code, &d.file, &d.message)).or_default() += 1;
+        for (d, id) in &before.0 {
+            *had.entry((d.code, &d.file, &d.message, id)).or_default() += 1;
         }
         let mut new = Vec::new();
         for (d, id) in &self.0 {
-            match had.get_mut(&(d.code, &d.file, &d.message)) {
+            match had.get_mut(&(d.code, &d.file, &d.message, id)) {
                 Some(n) if *n > 0 => *n -= 1,
                 _ => new.push((d, id)),
             }
@@ -197,7 +200,7 @@ impl Findings {
         // Those gone, by code and item.
         let mut gone: HashMap<_, usize> = HashMap::new();
         for (d, id) in &before.0 {
-            if let Some(n) = (had.get_mut(&(d.code, &d.file, &d.message))).filter(|n| **n > 0) {
+            if let Some(n) = (had.get_mut(&(d.code, &d.file, &d.message, id))).filter(|n| **n > 0) {
                 *n -= 1;
                 *gone.entry((d.code, id)).or_default() += 1;
             }
@@ -220,6 +223,7 @@ impl Findings {
                     severity: severity.to_string(),
                     code: code.to_string(),
                     count: 1,
+                    item: d.item.clone(),
                     message,
                 }),
             }

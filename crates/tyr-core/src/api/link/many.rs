@@ -60,7 +60,7 @@ pub struct LinkManyResult {
     /// The item that the links pointed at, as `instead_of` named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instead_of: Option<ItemSummary>,
-    /// How many items linked to `to` already: only their link to `instead_of` went, and are
+    /// How many links to `to` were there already: only the one to `instead_of` went, which is
     /// not counted in `links`.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub kept: usize,
@@ -269,7 +269,12 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     if !chosen.refused.is_empty() {
         return Err(chosen::in_the_way(total, chosen.refused));
     }
-    let to = removing::targets(ws, args.from, args.to)?;
+    let mut to = removing::targets(ws, args.from, args.to)?;
+    if args.query.is_some() {
+        to = (to.into_iter())
+            .map(|t| t.exact(ws))
+            .collect::<Result<_>>()?;
+    }
     let named = removing::Named {
         from: &chosen.items,
         words: args.from,
