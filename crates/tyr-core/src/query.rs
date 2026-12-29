@@ -49,6 +49,10 @@ pub(crate) fn no_answer(e: &crate::Error) -> bool {
 /// (ADR 0005): a query may read every project of it, and a rescan keeps the graphs of the
 /// projects that did not change, so none of it is kept by a graph. A world made on its own
 /// keeps nothing ([`World::queries`]).
+///
+/// It holds no project and no graph, neither a copy nor the shared one (ADR 0056): each
+/// workspace of a server keeps one for every project its queries ask, and a snapshot read back
+/// the same goes on with the one of the snapshot before, whose projects would stay with it.
 #[derive(Default)]
 pub struct Memo {
     /// By project (as the world counts them), query and whether sorted by key: the
@@ -63,32 +67,32 @@ pub struct Memo {
 /// The answers of queries, by project, query and whether sorted by key.
 type Answers = HashMap<(usize, String, bool), std::result::Result<Arc<Vec<usize>>, String>>;
 
-/// What every query over one project of a world shares, whatever it asks: the graph data
-/// its functions read and each document's map for the items' `doc`.
+/// What every query over one project of a world shares, whatever it asks, each made when a
+/// query first needs it.
+#[derive(Default)]
 struct Prepared {
-    shared: Arc<Shared>,
-    docs: Vec<Value>,
+    /// For tyr's functions.
+    links: std::sync::OnceLock<Arc<Links>>,
+    /// Each document's map, for the items' `doc`.
+    docs: std::sync::OnceLock<Vec<Value>>,
 }
 
 impl Prepared {
-    fn new(project: &Project, graph: &Arc<Graph>, world: &World, k: usize) -> Prepared {
-        Prepared {
-            shared: Arc::new(Shared::new(project, graph.clone(), world, k)),
-            docs: (project.docs.iter())
-                .map(|d| doc_map(d, Some(&project.model.documents)))
-                .collect(),
-        }
-    }
-
     /// Project `k`'s, kept by the world's memo when it has one.
-    fn of(project: &Project, graph: &Arc<Graph>, world: &World, k: usize) -> Arc<Prepared> {
+    fn of(world: &World, k: usize) -> Arc<Prepared> {
         let Some(memo) = world.queries else {
-            return Arc::new(Prepared::new(project, graph, world, k));
+            return Default::default();
         };
         let mut kept = memo.prepared.lock().unwrap_or_else(|e| e.into_inner());
-        (kept.entry(k))
-            .or_insert_with(|| Arc::new(Prepared::new(project, graph, world, k)))
-            .clone()
+        kept.entry(k).or_default().clone()
+    }
+
+    fn docs(&self, project: &Project) -> &[Value] {
+        self.docs.get_or_init(|| {
+            (project.docs.iter())
+                .map(|d| doc_map(d, Some(&project.model.documents)))
+                .collect()
+        })
     }
 }
 
@@ -505,10 +509,9 @@ impl Query {
         // `graph` is the world's for project `k`: what is kept is kept by `k`.
         debug_assert!(world.member(k).is_some_and(|m| Arc::ptr_eq(m.graph, graph)));
         let prepared = match everything {
-            true => Arc::new(Prepared::new(project, graph, world, k)),
-            false => Prepared::of(project, graph, world, k),
+            true => Default::default(),
+            false => Prepared::of(world, k),
         };
-        let (shared, docs) = (&prepared.shared, &prepared.docs);
         let field_names: BTreeSet<&str> = project
             .model
             .items
@@ -538,6 +541,11 @@ impl Query {
             .filter(|name| !FUNCTIONS.contains(name) && reads(name))
             .collect();
         let calls = everything || FUNCTIONS.iter().any(|f| refs.has_function(f));
+        let asked = calls.then(|| Asked::new(world, k, &prepared));
+        let docs = match doc {
+            true => prepared.docs(project),
+            false => &[],
+        };
         // The opened project's selections, for `selected`: a type that is none of them is
         // refused before any item is read, so that `!selected("typo")` never matches all.
         let selections = match everything || refs.has_function("selected") {
@@ -697,8 +705,8 @@ impl Query {
                     .collect();
                 ctx.add_variable_from_value("links", Value::List(Arc::new(links)));
             }
-            if calls {
-                add_functions(&mut ctx, shared.clone(), i)?;
+            if let Some(asked) = &asked {
+                add_functions(&mut ctx, asked.clone(), i)?;
             }
             if let Some(sel) = &selections {
                 add_selected(
@@ -1070,23 +1078,19 @@ enum Target {
     Elsewhere(ItemRef),
 }
 
-/// What resolves a reference to an item of another loaded project.
+/// What names another loaded project in a reference.
 struct OtherProject {
     k: usize,
     id: Option<String>,
-    graph: Arc<Graph>,
     /// The opened model lists it, or it is the opened one. Its items are meant first.
     listed: bool,
 }
 
-/// Graph data shared by all item contexts of the queries over one project of a state. A link
-/// of another project counts when the opened model lists that project ([`Listed`]): what
-/// another customer of a product writes, or whether it is there, changes no answer here.
-struct Shared {
-    graph: Arc<Graph>,
-    items: Vec<crate::scan::Item>,
-    /// For each item, the types of the links other projects write into it.
-    incoming_from_others: HashMap<usize, Vec<String>>,
+/// The links between one project of a state and the others, as every query over it reads them,
+/// and what it resolved. A link of another project counts when the opened model lists that
+/// project ([`Listed`]): what another customer of a product writes, or whether it is there,
+/// changes no answer here.
+struct Links {
     /// For each item, the links it writes into other projects: (type, target).
     cross_out: HashMap<usize, Vec<(String, ItemRef)>>,
     /// For each item, the links other projects write into it: (type, source).
@@ -1096,10 +1100,39 @@ struct Shared {
     cache: std::sync::Mutex<HashMap<String, Result<Target, String>>>,
 }
 
-impl Shared {
-    fn new(project: &Project, graph: Arc<Graph>, world: &World, k: usize) -> Shared {
+/// What tyr's functions read while a query over one project runs: the projects as the state
+/// asked holds them, shared with it, and only for as long as the query runs.
+struct Asked {
+    project: Arc<Project>,
+    graph: Arc<Graph>,
+    links: Arc<Links>,
+    /// The graph of each of [`Links::others`].
+    others: Vec<Arc<Graph>>,
+}
+
+impl Asked {
+    /// Project `k` of the world, which is loaded.
+    fn new(world: &World, k: usize, prepared: &Prepared) -> Arc<Asked> {
+        let of = |k| world.member(k).expect("a loaded project");
+        let asked = of(k);
+        let links = (prepared.links)
+            .get_or_init(|| Arc::new(Links::new(asked.project, world, k)))
+            .clone();
+        let others = (links.others.iter())
+            .map(|o| of(o.k).graph.clone())
+            .collect();
+        Arc::new(Asked {
+            project: asked.project.clone(),
+            graph: asked.graph.clone(),
+            links,
+            others,
+        })
+    }
+}
+
+impl Links {
+    fn new(project: &Project, world: &World, k: usize) -> Links {
         let listed = Listed::new(world);
-        let mut incoming_from_others: HashMap<usize, Vec<String>> = HashMap::new();
         let mut cross_in: HashMap<usize, Vec<(String, ItemRef)>> = HashMap::new();
         for (dst, sources) in &world.cross.incoming {
             if dst.project != k {
@@ -1107,10 +1140,6 @@ impl Shared {
             }
             for &(src, li) in sources.iter().filter(|(src, _)| listed.sees(src.project)) {
                 let link = &world.item(src).links[li];
-                incoming_from_others
-                    .entry(dst.item)
-                    .or_default()
-                    .push(link.link_type.clone());
                 cross_in
                     .entry(dst.item)
                     .or_default()
@@ -1137,31 +1166,32 @@ impl Shared {
             .collect();
         let others = (0..world.members.len())
             .filter(|&j| j != k && (listed.sees(j) || led_into.contains(&j)))
-            .filter_map(|j| {
-                Some(OtherProject {
-                    k: j,
-                    id: world.ids[j].map(str::to_string),
-                    graph: world.member(j)?.graph.clone(),
-                    listed: listed.sees(j),
-                })
+            .filter(|&j| world.member(j).is_some())
+            .map(|j| OtherProject {
+                k: j,
+                id: world.ids[j].map(str::to_string),
+                listed: listed.sees(j),
             })
             .collect();
-        Shared {
-            graph,
-            items: project.items.clone(),
-            incoming_from_others,
+        Links {
             cross_out,
             cross_in,
             others,
             cache: Default::default(),
         }
     }
+}
+
+impl Asked {
+    fn items(&self) -> &[crate::scan::Item] {
+        &self.project.items
+    }
 
     /// An item of the project asked, or else of another one the opened model lists, or else of
     /// one such a project links into (`PROJECT:REF` names the project), so that a query can
     /// name a library's item by its key.
     fn resolve(&self, r: &str) -> Result<Target, ExecutionError> {
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.links.cache.lock().unwrap_or_else(|e| e.into_inner());
         let res = cache
             .entry(r.to_string())
             .or_insert_with(|| self.resolve_uncached(r.trim()))
@@ -1170,7 +1200,7 @@ impl Shared {
     }
 
     fn resolve_uncached(&self, r: &str) -> Result<Target, String> {
-        let here = match self.graph.resolve(&self.items, r) {
+        let here = match self.graph.resolve(self.items(), r) {
             Ok(i) => return Ok(Target::Here(i)),
             Err(e) if e.kind == crate::ErrorKind::NotFound => e.to_string(),
             Err(e) => return Err(e.to_string()),
@@ -1180,18 +1210,18 @@ impl Shared {
                 .is_some_and(|id| id == p || id.rsplit('/').next() == Some(p))
         };
         let (only, r) = match r.rsplit_once(':') {
-            Some((p, rest)) if self.others.iter().any(|o| named(o, p)) => (Some(p), rest),
+            Some((p, rest)) if self.links.others.iter().any(|o| named(o, p)) => (Some(p), rest),
             _ => (None, r),
         };
         let canon = crate::scan::canonical_id(r);
         let lower = r.to_lowercase();
-        let hits = |o: &OtherProject| -> Vec<usize> {
-            if let Some(&i) = o.graph.by_id.get(&canon) {
+        let hits = |graph: &Graph| -> Vec<usize> {
+            if let Some(&i) = graph.by_id.get(&canon) {
                 vec![i]
-            } else if let Some(v) = o.graph.unique_values.get(r) {
+            } else if let Some(v) = graph.unique_values.get(r) {
                 v.clone()
             } else {
-                (o.graph.by_id.iter())
+                (graph.by_id.iter())
                     .filter(|(id, _)| {
                         id.starts_with(&lower) || id.replace('-', "").starts_with(&lower)
                     })
@@ -1200,9 +1230,11 @@ impl Shared {
             }
         };
         let of = |listed: bool| -> Vec<ItemRef> {
-            (self.others.iter())
-                .filter(|o| o.listed == listed && only.is_none_or(|p| named(o, p)))
-                .flat_map(|o| (hits(o).into_iter()).map(|item| ItemRef { project: o.k, item }))
+            (self.links.others.iter().zip(&self.others))
+                .filter(|(o, _)| o.listed == listed && only.is_none_or(|p| named(o, p)))
+                .flat_map(|(o, graph)| {
+                    (hits(graph).into_iter()).map(|item| ItemRef { project: o.k, item })
+                })
                 .collect()
         };
         let mut found = of(true);
@@ -1221,7 +1253,7 @@ impl Shared {
     /// Whether `from` reaches `to` inside the listed project (or is it), along links of
     /// type `link` when given.
     fn reaches_here(&self, from: usize, to: usize, link: Option<&str>) -> bool {
-        from == to || self.graph.reaches(&self.items, from, to, link)
+        from == to || self.graph.reaches(self.items(), from, to, link)
     }
 }
 
@@ -1250,7 +1282,7 @@ fn arity(args: &[Value], f: &str, min: usize, max: usize) -> Result<(), Executio
     Ok(())
 }
 
-fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
+fn add_functions(ctx: &mut Context, s: Arc<Asked>, me: usize) -> Result<()> {
     let decl = |e: cel::DeclarationError| err!(Internal, "{e:?}");
     {
         let s = s.clone();
@@ -1262,9 +1294,9 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 let link = str_arg(&a, 1, "reaches")?;
                 let link = link.as_deref();
                 Ok(match target {
-                    Target::Here(t) => s.graph.reaches(&s.items, me, t, link),
+                    Target::Here(t) => s.graph.reaches(s.items(), me, t, link),
                     // Through an item here that links into the other project.
-                    Target::Elsewhere(t) => s.cross_out.iter().any(|(&m, out)| {
+                    Target::Elsewhere(t) => s.links.cross_out.iter().any(|(&m, out)| {
                         out.iter()
                             .any(|(lt, to)| *to == t && link.is_none_or(|l| l == lt))
                             && s.reaches_here(me, m, link)
@@ -1284,8 +1316,8 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 let link = str_arg(&a, 1, "reached_by")?;
                 let link = link.as_deref();
                 Ok(match source {
-                    Target::Here(src) => s.graph.reached_by(&s.items, me, src, link),
-                    Target::Elsewhere(src) => s.cross_in.iter().any(|(&m, ins)| {
+                    Target::Here(src) => s.graph.reached_by(s.items(), me, src, link),
+                    Target::Elsewhere(src) => s.links.cross_in.iter().any(|(&m, ins)| {
                         ins.iter()
                             .any(|(lt, from)| *from == src && link.is_none_or(|l| l == lt))
                             && s.reaches_here(m, me, link)
@@ -1308,10 +1340,11 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                         .chain(s.graph.incoming[me].iter())
                         .any(|e| e.other == o),
                     Target::Elsewhere(o) => s
+                        .links
                         .cross_out
                         .get(&me)
                         .into_iter()
-                        .chain(s.cross_in.get(&me))
+                        .chain(s.links.cross_in.get(&me))
                         .flatten()
                         .any(|(_, x)| *x == o),
                 })
@@ -1326,7 +1359,7 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
             move |Arguments(a): Arguments| -> Result<bool, ExecutionError> {
                 arity(&a, "links_to", 1, 1)?;
                 let link = str_arg(&a, 0, "links_to")?.unwrap_or_default();
-                Ok(s.items[me].links.iter().any(|l| l.link_type == link))
+                Ok(s.items()[me].links.iter().any(|l| l.link_type == link))
             },
         )
         .map_err(decl)?;
@@ -1340,10 +1373,9 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 let link = str_arg(&a, 0, "linked_from")?.unwrap_or_default();
                 Ok(s.graph.incoming[me]
                     .iter()
-                    .any(|e| s.graph.link_type(&s.items, me, e) == link)
-                    || s.incoming_from_others
-                        .get(&me)
-                        .is_some_and(|types| types.contains(&link)))
+                    .any(|e| s.graph.link_type(s.items(), me, e) == link)
+                    || (s.links.cross_in.get(&me))
+                        .is_some_and(|ins| ins.iter().any(|(lt, _)| *lt == link)))
             },
         )
         .map_err(decl)?;
@@ -1664,7 +1696,7 @@ mod tests {
     use super::*;
     use crate::model::Model;
 
-    fn project() -> (tempfile::TempDir, Project) {
+    fn project() -> (tempfile::TempDir, Arc<Project>) {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(
             d.path().join("tyr-model.yaml"),
@@ -1684,7 +1716,7 @@ mod tests {
         )
         .unwrap();
         let m = Model::discover(d.path()).unwrap();
-        let p = Project::scan(m);
+        let p = Arc::new(Project::scan(m));
         (d, p)
     }
 
@@ -1759,7 +1791,7 @@ mod tests {
         assert_eq!(in_fields_only(7), ", 7 in fields only");
     }
 
-    fn run(p: &Project, q: &str) -> Result<Vec<String>> {
+    fn run(p: &Arc<Project>, q: &str) -> Result<Vec<String>> {
         let g = Arc::new(Graph::new(p));
         let all: Vec<usize> = (0..p.items.len()).collect();
         Ok(Query::compile(q)?
@@ -1955,7 +1987,7 @@ mod tests {
              <tyr-item id=\"55555555-5555-4555-8555-555555555555\" type=\"req\" tags=\"a, b\">\nTwo\n</tyr-item>\n",
         )
         .unwrap();
-        let shadowed = Project::scan(Model::discover(d.path()).unwrap());
+        let shadowed = Arc::new(Project::scan(Model::discover(d.path()).unwrap()));
         assert!(
             shadowed.diagnostics.is_empty(),
             "{:?}",
@@ -2043,6 +2075,158 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The items that `q` over project `k` of `snap` finds.
+    fn found(snap: &crate::api::Snapshot, k: usize, q: &str) -> Vec<usize> {
+        let (w, q) = (snap.world(), Query::compile(q).unwrap());
+        let m = w.member(k).unwrap();
+        let all: Vec<usize> = (0..m.project.items.len()).collect();
+        q.filter(&w, k, m.graph, &all).unwrap()
+    }
+
+    /// <tyr-item id="e4cf07b9-10d5-4420-b126-198d8f552e8b" type="unittest">
+    /// Queries that ask another project read the one copy the server holds: for four workspaces
+    /// that each ask the product about links, an item and documents, the allocations made
+    /// before the first item is judged are as many with 16 times the items in the product and
+    /// in the three other projects.
+    /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn projects_asking_a_product_copy_none_of_it() {
+        use crate::api::shared::{Round, Shared};
+        use crate::api::{Access, At, Workspace};
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let q = format!(
+            "linked_from(\"uses\") || links_to(\"uses\") || reaches(\"{}\") || doc.dir == \"none\"",
+            crate::growth::id_in(0, 3)
+        );
+        let asked = |n: usize| {
+            crate::growth::with_projects(&top, (n, 3), "items:\n  - name: need\n", "");
+            let main = top.join(n.to_string()).join("main");
+            let shared = Arc::new(Shared::default());
+            let round = Round::new(&shared);
+            let open = || {
+                let own = Default::default();
+                Workspace::open_shared(At::In(&main), Access::ReadOnly, own, &round).unwrap()
+            };
+            let spaces: Vec<Workspace> = (0..4).map(|_| open()).collect();
+            let q = Query::compile(&q).unwrap();
+            let ((), made) = crate::alloc_count::allocations(|| {
+                for ws in &spaces {
+                    let w = ws.snapshot().world();
+                    let m = w.member(1).unwrap();
+                    assert_eq!(m.project.items.len(), n);
+                    assert_eq!(q.filter(&w, 1, m.graph, &[0]).unwrap(), [0; 0]);
+                }
+            });
+            // One copy of the product, and no other hold on it than theirs and the round's.
+            let product = |ws: &Workspace| ws.snapshot().world().member(1).unwrap().project.clone();
+            let one = product(&spaces[0]);
+            assert!(spaces.iter().all(|ws| Arc::ptr_eq(&one, &product(ws))));
+            assert_eq!(Arc::strong_count(&one), spaces.len() + 2);
+            made
+        };
+        let (small, large) = (asked(20), asked(320));
+        assert!(
+            large < small + 40,
+            "{small} allocations for 20 items, {large} for 320"
+        );
+    }
+
+    /// <tyr-item id="1646e3f6-b4d9-499e-9174-a032984e9dd6" type="unittest">
+    /// A query answers from the state it is asked in: after another project changed on disk
+    /// (its items in other places, a link and a key gone) the snapshot before goes on answering
+    /// as it did, asked before or not, and the new one answers as a fresh load; a state that
+    /// nobody holds is freed, also when the files read back the same and what was found is kept.
+    /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_query_answers_from_the_state_it_is_asked_in() {
+        use crate::api::{Snapshot, Workspace};
+        use crate::disk::DiskState;
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let id = |n| crate::growth::id_in(0, n);
+        let model =
+            "items:\n  - name: need\nlinks:\n  - {name: uses, from: need, to: 'demo/p0:req'}\n";
+        let need = |n: usize, to: usize| {
+            format!(
+                "<tyr-item id=\"ffff{n:04x}-0000-4000-8000-0000000000d1\" type=\"need\">\nN{n}\n<tyr-link type=\"uses\" project=\"demo/p0\" target=\"{}\"/>\n</tyr-item>\n",
+                id(to)
+            )
+        };
+        let text = need(1, 1) + &need(2, 2);
+        let mut ws = crate::growth::with_projects(&top, (4, 1), model, &text).watched();
+        ws.refresh().unwrap();
+        let (main, file) = (top.join("4/main"), top.join("4/p0/r.md"));
+        let queries = [
+            "linked_from(\"uses\")",
+            "reached_by(\"ffff0002\")",
+            "related(\"ffff0001\")",
+            "key == \"P0-2\"",
+            "text.contains(\"R3\")",
+        ];
+        let answers = |s: &Snapshot| queries.map(|q| found(s, 1, q));
+        let look = |ws: &mut Workspace, at: &mut DiskState| {
+            let now = DiskState::walk(ws.snapshot());
+            let changes = at.changes(&now);
+            assert!(!changes.is_empty());
+            ws.refresh_files(&now, &changes).unwrap();
+            *at = now;
+        };
+        let mut at = DiskState::walk(ws.snapshot());
+        let first = [vec![1, 2], vec![2], vec![1], vec![2], vec![3]];
+        assert_eq!(answers(ws.snapshot()), first);
+        // One that was asked, and one that was not.
+        let (warm, before) = (
+            ws.snapshot().clone(),
+            std::fs::read_to_string(&file).unwrap(),
+        );
+        ws.refresh().unwrap();
+        let cold = ws.snapshot().clone();
+
+        // The first item goes, so that the others move up, and one has another key.
+        let (_, rest) = before.split_once("</tyr-item>\n\n").unwrap();
+        std::fs::write(&file, rest.replace("P0-2", "P0-22")).unwrap();
+        look(&mut ws, &mut at);
+        let then = [vec![0, 1], vec![1], vec![0], vec![], vec![2]];
+        assert_eq!(answers(ws.snapshot()), then);
+        assert_eq!(answers(&Snapshot::load(&main).unwrap()), then);
+        assert_eq!(answers(&cold), first, "not asked before the change");
+        assert_eq!(answers(&warm), first, "asked before the change");
+        assert_eq!(answers(ws.snapshot()), then);
+
+        // A write in the asking project: its links are others, the product is the same.
+        std::fs::write(main.join("m.md"), need(1, 3) + &need(2, 2)).unwrap();
+        let held = ws.snapshot().clone();
+        look(&mut ws, &mut at);
+        assert_eq!(
+            answers(ws.snapshot()),
+            [vec![1, 2], vec![1], vec![2], vec![], vec![2]]
+        );
+        assert_eq!(answers(&held), then);
+        assert!(Arc::ptr_eq(
+            held.world().member(1).unwrap().project,
+            ws.snapshot().world().member(1).unwrap().project
+        ));
+
+        // Nothing holds a state but who asks it.
+        let project = |s: &Snapshot| Arc::downgrade(s.world().member(1).unwrap().project);
+        let gone = [project(&warm), project(&cold)];
+        drop((warm, cold, held));
+        assert!(gone.iter().all(|p| p.upgrade().is_none()));
+        let (old, answered) = (project(ws.snapshot()), answers(ws.snapshot()));
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, text).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(later).unwrap();
+        look(&mut ws, &mut at);
+        assert!(old.upgrade().is_none(), "kept with what was found in it");
+        assert_eq!(answers(ws.snapshot()), answered);
     }
 
     /// <tyr-item id="cdf4ef2f-06f8-4ee3-ae4d-6480e8327801" type="unittest">

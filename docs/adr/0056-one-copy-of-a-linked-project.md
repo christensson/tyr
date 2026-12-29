@@ -57,6 +57,14 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   change did to such a project is said where it is worse: its windows, and the terminal UI's
   status line, say how much more check finds and which project changed. `model` says that the
   project's model reads otherwise, also by a definition it takes: no file of its own tells.
+- **A query reads the shared copy too, and keeps none.** What the queries over one project share
+  is kept for each state of each workspace that asks: the links between that project and the
+  others, by the asking project's view of whose links count (ADR 0048), the references resolved
+  so far and the documents' fields. The items and the graphs are not in it, but taken from the
+  state that is asked, for as long as the query runs. Before, each workspace kept a copy of all
+  items of every project it asked, made again at each write: with 20 projects asking a product
+  of 1,000 items, 95 of the server's 430 MB. Keeping a hold on the shared copy would not do
+  either: what was found is kept when files read back the same, and would hold the copy before.
 - **The command line, MCP on standard input and the terminal UI keep one view**, so they have
   nothing to share. A missing project no longer makes them read everything again either.
 
@@ -87,3 +95,5 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
 - A new way to read a project in the server must go through a round or compare with the copy.
   The tests `a_family_answers_as_a_fresh_load` and
   `a_change_while_the_projects_are_looked_at_is_read_later` hold this.
+- What is kept with a state (`api::Memo`) may hold no project, for the same reason
+  (`projects_asking_a_product_copy_none_of_it`, `a_query_answers_from_the_state_it_is_asked_in`).

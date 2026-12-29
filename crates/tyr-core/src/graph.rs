@@ -362,8 +362,8 @@ impl ItemRef {
 /// One loaded project of a [`World`].
 #[derive(Clone, Copy)]
 pub struct Member<'a> {
-    pub project: &'a Project,
-    /// Shared, so that a query can hold it while it runs.
+    /// Shared, so that a query can hold it while it runs; so is the graph.
+    pub project: &'a std::sync::Arc<Project>,
     pub graph: &'a std::sync::Arc<Graph>,
 }
 
@@ -442,7 +442,10 @@ pub struct World<'a> {
 
 impl<'a> World<'a> {
     /// A project on its own, with no externals.
-    pub fn single(project: &'a Project, graph: &'a std::sync::Arc<Graph>) -> World<'a> {
+    pub fn single(
+        project: &'a std::sync::Arc<Project>,
+        graph: &'a std::sync::Arc<Graph>,
+    ) -> World<'a> {
         static NONE: std::sync::OnceLock<Cross> = std::sync::OnceLock::new();
         World {
             ids: vec![project.model.id.as_deref()],

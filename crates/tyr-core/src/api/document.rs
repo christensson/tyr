@@ -1476,7 +1476,7 @@ mod tests {
     use crate::graph::Graph;
     use std::sync::Arc;
 
-    fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Project) {
+    fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Arc<Project>) {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
         for (f, t) in files {
@@ -1484,7 +1484,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, t).unwrap();
         }
-        let p = Project::load(d.path()).unwrap();
+        let p = Arc::new(Project::load(d.path()).unwrap());
         (d, p)
     }
 

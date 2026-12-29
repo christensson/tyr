@@ -165,8 +165,18 @@ fn answers(ws: &Workspace, ids: &[String], git: bool) -> Vec<(String, String)> {
         asked.push(("review", json!({"list": true})));
         asked.push(("impact", json!({"base": "HEAD"})));
     }
+    // Who links into an item depends on who asks: a variant sees its own links and those of the
+    // projects it lists, the product every variant's.
+    let queries = [
+        "linked_from(\"uses\")".to_string(),
+        format!("reached_by(\"{}\") || related(\"{}\")", id(1, 1), id(3, 2)),
+        "status == \"review\" || doc.key.contains(\"a.md\") && links_to(\"uses\")".to_string(),
+    ];
     for i in ids {
         asked.push(("list", json!({"full": true, "project": i})));
+        for q in &queries {
+            asked.push(("list", json!({"query": q, "project": i, "obsolete": true})));
+        }
     }
     for it in ws.project().items.iter().step_by(3) {
         asked.push(("show", json!({"item": it.id})));
@@ -244,7 +254,8 @@ fn one_copy_each(hub: &Hub, when: &str) {
 /// <tyr-item id="ca767b35-0bc8-4ada-a033-dc30439139b6" type="unittest">
 /// A server reads each project once however many of its projects use it, when it opens and
 /// when a model changed, and holds one copy of each; a changed file is read once, a copy
-/// nobody holds is freed, and after a write in the product all hold the copy it left.
+/// nobody holds is freed, also after every project asked it a query, and after a write in the
+/// product all hold the copy it left.
 /// Counted with three and with six projects that the product lists.
 /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
 /// </tyr-item>
@@ -276,6 +287,43 @@ async fn linked_projects_are_loaded_once_each() {
         assert_eq!(last(), read(0, 1, projects), "{n}: a file changed");
         one_copy_each(&hub, "a file changed");
         assert!(old.upgrade().is_none(), "{n}: the copy before is held");
+
+        // The same bytes at another time: the copy read again is the one all hold, and what
+        // the queries of every project found in the one before does not keep that.
+        let ask = |when: &str| {
+            let mut users = Vec::new();
+            for p in hub.projects() {
+                let (ws, _) = p.workspace().unwrap();
+                let w = ws.snapshot().world();
+                let Some(k) = w.index_of("x/product") else {
+                    continue;
+                };
+                let m = w.member(k).unwrap();
+                let q = tyr_core::query::Query::compile("linked_from(\"uses\")").unwrap();
+                let all: Vec<usize> = (0..m.project.items.len()).collect();
+                let found = q.filter(&w, k, m.graph, &all).unwrap();
+                users.push((p.id.clone(), found.len()));
+            }
+            assert!(
+                users.contains(&("x/product".into(), 5)) && users.contains(&("x/v1".into(), 5)),
+                "{when}: {users:?}"
+            );
+            // `x/common` lists the product alone, so no variant's link counts there.
+            assert!(users.contains(&("x/common".into(), 0)), "{when}: {users:?}");
+        };
+        ask("changed");
+        let old = Arc::downgrade(&hub.home().workspace().unwrap().0.snapshot().project);
+        let (file, text) = (f.path("product/reqs/a.md"), f.read("product/reqs/a.md"));
+        f.write("product/reqs/a.md", &text);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        let touched = std::fs::File::options().write(true).open(&file).unwrap();
+        touched.set_modified(later).unwrap();
+        drop(touched);
+        hub.rescan(Source::Disk).await;
+        assert_eq!(last(), read(0, 1, projects), "{n}: the same bytes");
+        one_copy_each(&hub, "the same bytes");
+        assert!(old.upgrade().is_none(), "{n}: held by what queries found");
+        ask("the same bytes");
 
         // Written through the server: the others take the copy the write left.
         let args = json!({"items": [id(0, 1)], "fields": ["status=review"]});

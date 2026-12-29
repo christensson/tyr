@@ -491,8 +491,8 @@ every project they load and keep them all open:
 | Projects the product lists | 20 | 50 |
 |---|---|---|
 | Ready to open after | 0.4 s | 2.7 s |
-| Memory at the start | 170 MB | 500 MB |
-| Memory after changes in several projects | 270 MB | 1 GB |
+| Memory at the start | 170 MB | 550 MB |
+| Memory after 15 changes, every project asking the product by queries | 340 MB | 1.1 GB |
 | Processor while nothing changes | under 1 % | 6 % |
 | A change in another program is shown everywhere within | 0.4 s | 2.4 s |
 | A write in the product is answered after | 0.1 s | 0.3 s |
