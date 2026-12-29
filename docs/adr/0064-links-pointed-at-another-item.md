@@ -1,6 +1,7 @@
-# ADR 0064: Links pointed at another item
+# ADR 0064: Links pointed at another item, and an item like another
 
-Status: accepted (2026-12). Extends ADR 0006 (review) and ADR 0052 (many items in one change).
+Status: accepted (2026-12). Extends ADR 0006 (review) and ADR 0052 (many items in one change);
+ADR 0051 (items under a heading) says where the new item goes.
 
 ## Context
 
@@ -35,6 +36,27 @@ and is not is the one nobody finds.
 - **The message of a link to an obsolete item gives this one step.** For a link whose target is gone
   the first advice stays to bring the item back: there it was most often lost by mistake.
 
+### An item like another
+
+Beside a requirement often comes another with the same parent, component and priority. Written
+anew, each is typed again; copied as text, the copy keeps the status, the review and the reason
+that no test is needed, and claims the tests.
+
+- **`create` with `like`**, not a command `copy`: the result is a new item, with its own id, key,
+  title and text, and all that `create` takes stands beside it and wins.
+- **Taken is what the next item has in common**: the type, short values, and the links upstream.
+  Nobody chose these one by one, so each link is written without a fingerprint: the review asks
+  for the look that the copying skipped.
+- **Left out is what somebody decided for the original alone:** its state (fields left out of
+  reviews, or with values that mean decided), whatever an exception reads that excuses it from a
+  link, and links to its tests. A new item starts undecided and untested. So `coverage` lists it
+  as missing its test, which is the truth until somebody says which test covers it.
+- **Nothing silently:** the answer names what was taken, what was not and why, who links to the
+  original, and an exception that excuses the new item all the same. A copied value that nobody
+  noticed is the danger here, and so is a missing one.
+- **One rule in the core** (`api::create::like::taken`) with the reasons as data and in words, so
+  that a form shows what the command would do.
+
 ## Alternatives turned down
 
 - **`link` and `unlink`, better explained:** two writes, a moment with both or neither, and the new
@@ -43,3 +65,7 @@ and is not is the one nobody finds.
   session reads.
 - **`unlink … --and-link NEW`:** what results is a link.
 - **A flag that marks the links reviewed:** `tyr review` does that, after the reading.
+- **Copying the status, or asking for each field:** the first makes approved requirements that
+  nobody approved, the second is the typing again.
+- **Links to the tests of the original for the new item too:** it would count as tested by tests
+  that were not written for it.

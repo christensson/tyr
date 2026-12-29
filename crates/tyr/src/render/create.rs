@@ -1,4 +1,56 @@
+use super::link::full_name;
 use super::*;
+use tyr_core::api::create::like::Like;
+
+/// How many linking items are named.
+const NAMED: usize = 10;
+
+/// What the item `new` took of the one it is like, what not and why, and who links to that one.
+fn like_text(s: &Styles, like: &Like, new: &str) -> String {
+    let old = like.item.name();
+    let mut out = String::new();
+    let fields = (like.fields.iter()).map(|(k, v)| format!("{k}={v}"));
+    let links = like.links.iter().map(|l| {
+        let review = if l.review { " (to review)" } else { "" };
+        format!("{} → {}{review}", l.link_type, full_name(&l.to))
+    });
+    let taken: Vec<String> = fields.chain(links).collect();
+    if !taken.is_empty() {
+        out.push_str(&format!("  as {}: {}\n", s.id(&old), taken.join(", ")));
+    }
+    if !like.left_out.is_empty() {
+        let left = (like.left_out.iter()).map(|l| format!("{} ({})", l.name, l.why.words()));
+        let left: Vec<String> = left.collect();
+        out.push_str(&format!("  not taken: {}\n", left.join(", ")));
+    }
+    for x in &like.excused {
+        let line = format!("  {new} needs no {x}: is that so for {new} too?\n");
+        out.push_str(&s.warn(&line));
+    }
+    let n = like.linked_from.len();
+    if n > 0 {
+        let mut names: Vec<String> = like.linked_from.iter().take(NAMED).map(full_name).collect();
+        if n > NAMED {
+            names.push(format!("and {} more", n - NAMED));
+        }
+        let (items, link) = match n {
+            1 => ("1 item links".to_string(), "not"),
+            n => (format!("{n} items link"), "none"),
+        };
+        out.push_str(&format!(
+            "  {items} to {old}, {link} to {new}: {}\n",
+            names.join(", ")
+        ));
+    }
+    if let Some(how) = &like.hint {
+        out.push_str(&format!("    {}\n", s.cmd(how)));
+    }
+    if !like.unavailable.is_empty() {
+        let projects = tyr_core::users::in_unavailable(&like.unavailable);
+        out.push_str(&format!("  links to {old} may also be {projects}\n"));
+    }
+    out
+}
 
 impl Text for CreateResult {
     fn text(&self, s: &Styles) -> String {
@@ -10,7 +62,10 @@ impl Text for CreateResult {
                     .iter()
                     .map(|(k, v)| format!("  {k}={v}"))
                     .collect();
-                let mut findings = String::new();
+                let new =
+                    (self.key.as_deref()).unwrap_or_else(|| tyr_core::scan::short_id(&self.id));
+                let mut findings =
+                    (self.like.as_deref()).map_or(String::new(), |l| like_text(s, l, new));
                 if let Some(note) = &self.note {
                     findings.push_str(&format!("  {}\n", s.cmd(note)));
                 }

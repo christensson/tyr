@@ -749,7 +749,7 @@ fn tools_in_json(v: &mut Value) {
 /// A `create` call that says where each item goes.
 fn placed(args: &Value) -> bool {
     let here = |a: &Value| {
-        ["file", "after", "before"]
+        ["file", "after", "before", "like"]
             .iter()
             .any(|k| a[*k].is_string())
     };

@@ -16,6 +16,7 @@ use crate::scan::Project;
 use crate::template::{self, TemplateContext};
 
 pub mod key;
+pub mod like;
 pub mod prose;
 
 pub use key::{KeyAt, suggest_key};
@@ -26,6 +27,9 @@ pub struct CreateArgs {
     /// Item type, as in the model.
     #[serde(rename = "type", default)]
     pub item_type: String,
+    /// Take type, fields and upstream links from this item, the links to be reviewed.
+    #[serde(default)]
+    pub like: Option<String>,
     /// File to append to (created if missing). Not needed with `after`/`before`.
     #[serde(default)]
     pub file: Option<PathBuf>,
@@ -121,6 +125,9 @@ pub struct CreateResult {
     /// that adds one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_key: Option<Box<str>>,
+    /// With `like`: what was taken of that item, what not and why, and who links to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub like: Option<Box<like::Like>>,
 }
 
 /// A new item checked before anything is written: its type, place, fields and links.
@@ -136,6 +143,8 @@ pub(crate) struct Prepared<'w> {
     /// The level of its title where the place gives it: one below the heading it goes
     /// under, or that of the item it goes next to (Markdown).
     pub level: Option<u8>,
+    /// What it takes of the item it is like.
+    pub like: Option<Box<like::Like>>,
 }
 
 impl<'w> Prepared<'w> {
@@ -199,6 +208,7 @@ fn run_in_list(
     args: &CreateArgs,
     list: Option<&UnderList>,
 ) -> Result<CreateResult> {
+    let args = &like::placed(ws, args)?;
     if let Some(f) = &args.file
         && let Ok(p) = edit::project_path(&ws.project().model, ws.cwd(), &ws.locate(f))
     {
@@ -215,7 +225,8 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             "`expected` goes with `prose` (the hash of the document's text the item is made of) or, in a source file, with `line` (the code on that line, as read)"
         );
     }
-    let p = prepare(ws, args, &[])?;
+    let mut p = prepare(ws, args, &[])?;
+    let like = p.like.take();
     let (def, ft) = (p.def, p.ft);
     let model = &ws.project().model;
     let id = edit::new_id();
@@ -307,6 +318,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 text: Some(text),
                 assigned,
                 no_key: None,
+                like,
             })
         }
         Some(pl) => {
@@ -375,6 +387,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 text: None,
                 assigned,
                 no_key: None,
+                like,
             })
         }
     }
@@ -408,16 +421,19 @@ struct Given {
 
 /// Check one `NAME=VALUE` of a new item of type `def`: a field of the type, a value it
 /// takes, and for a unique field one no item has, nor any made in the same write (`taken`).
+///
+/// `copied`: the value it has of the item it is like, which `+=` and `-=` change.
 fn given_field(
     ws: &Workspace,
     def: &ItemType,
     f: &str,
     taken: &[(String, String)],
+    copied: Option<&str>,
 ) -> Result<Given> {
     let mut assigned = None;
     let (k, op, mut v) = super::split_field_op(def, f)?;
     let multiple = def.field(&k).is_some_and(|f| f.multiple);
-    if op == crate::model::FieldOp::Remove && multiple {
+    if op == crate::model::FieldOp::Remove && multiple && copied.is_none() {
         bail!(
             InvalidInput,
             "a new item has no values to remove from '{k}': give {k}=VALUE"
@@ -443,7 +459,7 @@ fn given_field(
     crate::derive::refuse_write(fd)?;
     // `+=` on a new item is `=`; a multiple field is written in its fixed order.
     let v = match fd
-        .apply(op, None, &v)
+        .apply(op, copied, &v)
         .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?
     {
         Some(v) => v,
@@ -515,7 +531,7 @@ pub fn check_field(ws: &Workspace, item_type: &str, field: &str) -> Result<()> {
     {
         bail!(InvalidInput, "field '{k}' is required: give it a value");
     }
-    let given = given_field(ws, def, field, &[])?;
+    let given = given_field(ws, def, field, &[], None)?;
     if given.value.is_none() && def.field(&given.name).is_some_and(|f| f.required) {
         bail!(
             InvalidInput,
@@ -534,6 +550,15 @@ pub(crate) fn prepare<'w>(
     taken: &[(String, String)],
 ) -> Result<Prepared<'w>> {
     let model = &ws.project().model;
+    if args.item_type.is_empty() {
+        bail!(
+            InvalidInput,
+            "give the item type (the model defines: {}), or `like`: an item whose type it has",
+            (model.items.iter().map(|i| i.name.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     let def = model.item_type(&args.item_type).ok_or_else(|| {
         err!(
             InvalidInput,
@@ -691,12 +716,31 @@ pub(crate) fn prepare<'w>(
         }
     }
 
+    // What the item it is like gives: below what is typed.
+    let original = (args.like.as_deref())
+        .map(|r| ws.resolve_own(r, "make an item like"))
+        .transpose()?;
+    let mut copied = original.map(|i| like::taken(ws, i)).unwrap_or_default();
+
     // Fields
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
+    // Those typed, `NAME=` among them, which leaves out what the original has.
+    let mut typed: std::collections::BTreeSet<String> = Default::default();
     for f in &args.fields {
-        let g = given_field(ws, def, f, taken)?;
+        if original.is_some()
+            && let Ok((k, crate::model::FieldOp::Set, v)) = super::split_field_op(def, f)
+            && v.trim().is_empty()
+            && def.field(&k).is_some()
+        {
+            typed.insert(k);
+            continue;
+        }
+        let of = |k: &str| (copied.fields.iter()).find(|(n, _)| n == k);
+        let value = (super::split_field_op(def, f).ok()).and_then(|(k, _, _)| of(&k));
+        let g = given_field(ws, def, f, taken, value.map(|(_, v)| v.as_str()))?;
         let k = g.name;
+        typed.insert(k.clone());
         if let Some(a) = g.assigned {
             assigned.insert(k.clone(), a);
         }
@@ -708,25 +752,41 @@ pub(crate) fn prepare<'w>(
             );
         }
     }
-    // A required unique key whose pattern is a fixed prefix and a number gets the next one.
+    copied.fields.retain(|(k, _)| !typed.contains(k));
+    copied.left_out.retain(|l| !typed.contains(&l.name));
+    fields.extend(copied.fields.iter().cloned());
+    // A required unique key whose pattern is a fixed prefix and a number gets the next one,
+    // and so does the key of an item like one whose key ends in a number.
     for fd in &def.fields {
+        let numbered = || {
+            let it = ws.item(original.filter(|_| !typed.contains(&fd.name))?);
+            let key = def.key_field().is_some_and(|k| k.name == fd.name);
+            let value = it.fields.get(&fd.name).filter(|_| key).map(value_text)?;
+            key::number_prefix(&value).map(str::to_string)
+        };
         if fd.required
             && fd.unique
             && !fields.contains_key(&fd.name)
-            && let Some(prefix) = fixed_prefix(&fd.kind)
+            && let Some(prefix) = fixed_prefix(&fd.kind).or_else(numbered)
         {
             let v = next_free_past(ws.project(), &fd.name, &prefix, taken);
             assigned.insert(fd.name.clone(), v.clone());
             fields.insert(fd.name.clone(), v);
         }
     }
+    copied.left_out.retain(|l| !fields.contains_key(&l.name));
     let missing: Vec<String> = def
         .fields
         .iter()
         .filter(|f| f.required && !fields.contains_key(&f.name))
         .map(|f| {
             let several = if f.multiple { ", multiple: a,b" } else { "" };
-            format!("{} ({}{several})", f.name, f.kind.describe())
+            let why =
+                (copied.left_out.iter().find(|l| l.name == f.name)).map_or(String::new(), |l| {
+                    let of = args.like.as_deref().unwrap_or_default();
+                    format!("; not taken from {of}: {}", l.why.words())
+                });
+            format!("{} ({}{several}{why})", f.name, f.kind.describe())
         })
         .collect();
     if !missing.is_empty() {
@@ -748,11 +808,20 @@ pub(crate) fn prepare<'w>(
 
     // Links
     let mut links = Vec::new();
+    // The types typed, `LINKTYPE=` among them: their links are not taken.
+    let mut typed_links: Vec<String> = Vec::new();
     for l in &args.link {
         let (lt, r) = match split_field(l) {
             Ok((t, r)) if model.has_link(&t) => (Some(t), r),
             _ => (None, l.clone()),
         };
+        if let Some(t) = lt
+            .as_ref()
+            .filter(|_| original.is_some() && r.trim().is_empty())
+        {
+            typed_links.push(t.clone());
+            continue;
+        }
         let target = super::link::resolve_target(ws, &r)?;
         let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
         // None on a link to an obsolete item or into a conflict, as for `link`.
@@ -763,6 +832,7 @@ pub(crate) fn prepare<'w>(
         let text = model
             .link_text
             .then(|| crate::linktext::text_for(&ws.snapshot().world(), target.item));
+        typed_links.push(lt.clone());
         links.push(edit::NewLink {
             link_type: lt,
             target: target.id,
@@ -772,6 +842,12 @@ pub(crate) fn prepare<'w>(
             unknown: Vec::new(),
         });
     }
+    (copied.links).retain(|l| !typed_links.contains(&l.link_type));
+    let of_typed = |name: &str| {
+        (name.split_once(" → ")).is_some_and(|(t, _)| typed_links.iter().any(|x| x == t))
+    };
+    copied.left_out.retain(|l| !of_typed(&l.name));
+    links.extend(copied.links.iter().map(|l| l.link.clone()));
 
     // Those into other projects last.
     links.sort_by_key(|l: &edit::NewLink| l.project.is_some());
@@ -786,6 +862,7 @@ pub(crate) fn prepare<'w>(
         assigned,
         links,
         level,
+        like: original.map(|i| Box::new(like::Like::new(ws, i, copied))),
     })
 }
 
@@ -869,6 +946,9 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
     }
     r.key = crate::graph::item_key(ws.project(), ws.item(i));
     r.no_key = key::how_to_key(ws, i).map(Into::into);
+    if let Some(like) = &mut r.like {
+        like.settle(ws, i);
+    }
     Ok(())
 }
 
@@ -914,10 +994,11 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             "an item of `items` cannot have `items` itself"
         );
     }
-    if !args.fields.is_empty() || !args.link.is_empty() || args.heading.is_some() {
+    let own = args.like.is_some() || args.heading.is_some();
+    if own || !args.fields.is_empty() || !args.link.is_empty() {
         bail!(
             InvalidInput,
-            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after`, `before`, `under`, `first` and `line` apply to all, and `doc_title` and `intro` to the first"
+            "with `items`, give fields, links, `like` and headings in each item; only `type`, `file`, `after`, `before`, `under`, `first` and `line` apply to all, and `doc_title` and `intro` to the first"
         );
     }
     place::check_args(

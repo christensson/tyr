@@ -1199,7 +1199,8 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
 /// A `create` told no place to write to only prints its item.
 fn writes(cmd: &Command) -> bool {
     let printed = matches!(cmd, Command::Create(a)
-        if a.file.is_none() && a.after.is_none() && a.before.is_none() && a.from.is_none());
+        if a.file.is_none() && a.after.is_none() && a.before.is_none() && a.from.is_none()
+            && a.like.is_none());
     !printed
         && operation(cmd).is_some_and(|(name, args)| {
             tyr_core::api::ops::find(name).is_ok_and(|op| op.writes(&args))
@@ -2646,7 +2647,8 @@ fn run_project(
         }
         Command::Create(a) => {
             let args = create::CreateArgs {
-                item_type: a.item_type,
+                item_type: a.item_type.unwrap_or_default(),
+                like: a.like,
                 file: a.file,
                 title: a.title,
                 fields: long_values(ws, a.field)?,

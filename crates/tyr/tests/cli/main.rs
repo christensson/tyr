@@ -21,6 +21,7 @@ mod history;
 mod impact;
 mod info;
 mod instead_of;
+mod like;
 mod link;
 mod list;
 mod many;

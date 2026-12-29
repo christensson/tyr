@@ -240,6 +240,43 @@ fn is_about(w: &World, k: usize, rule: &LinkRule, incoming: bool, r: ItemRef) ->
         }
 }
 
+/// An exception that excuses an item from a link: the rule, whether of its links from other
+/// items (`require_incoming`) or to them, and the exception.
+pub struct Excuse<'a> {
+    pub rule: &'a LinkRule,
+    pub incoming: bool,
+    pub exception: &'a Exception,
+}
+
+/// Every exception that is true for item `r`, each asked on its own, in the models of the
+/// projects `sees` names.
+pub fn excusing<'a>(w: &World<'a>, r: ItemRef, sees: &dyn Fn(usize) -> bool) -> Vec<Excuse<'a>> {
+    let mut out = Vec::new();
+    for (k, m) in w.members.iter().enumerate() {
+        let Some(m) = m.as_ref().filter(|_| sees(k)) else {
+            continue;
+        };
+        for rule in &m.project.model.links {
+            for incoming in [true, false] {
+                let except = rule.exceptions(incoming);
+                if except.is_empty() || !is_about(w, k, rule, incoming, r) {
+                    continue;
+                }
+                for x in except {
+                    if !excepted(w, std::slice::from_ref(x), &[r]).by.is_empty() {
+                        out.push(Excuse {
+                            rule,
+                            incoming,
+                            exception: x,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The exceptions that say an item needs no link `name` from another: those of every
 /// `require_incoming` of project `k` that the link meets.
 #[derive(Default)]

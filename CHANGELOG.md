@@ -532,6 +532,11 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr create --like SW-1` (MCP `like`) makes an item like another one, right after it: with its
+  type, short field values and links upstream, and what you give in place of them. It names what it
+  took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1
+  from a link. Each link taken needs a review, and no test comes along: the answer names the items
+  that link to SW-1 and how to point one at the new item (ADR 0064).
 - Links point at another item in one step: `tyr link T-1 T-2 SW-9 --instead-of SW-1` (MCP
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without

@@ -201,6 +201,44 @@ level, and the answer says when the item beside it has another.
 An item that shares a tag block with another, one closed and the next opened in it, gets
 blocks of its own when it moves, and when it is deleted the other keeps its tags.
 
+## An item like another one
+
+For a requirement beside one that is there, with the same parent and values:
+
+```sh
+tyr create --like SW-1 --title "Warn before the limit"                     # right after SW-1
+tyr create --like SW-1 --title "Warn early" -f prio=low -l refines=STK-2   # what you give wins
+```
+
+```
+created SW-9 after SW-1, reqs/sw.md:42
+  as SW-1: component=pump, prio=high, refines → STK-1 (to review)
+  not taken: status (outside a review), acceptance (long text)
+  3 items link to SW-1, none to SW-9: T-1, T-2, T-3
+    one that belongs to SW-9: `tyr link T-1 SW-9 --instead-of SW-1`; to both: `tyr link T-1 verifies SW-9 --unreviewed`
+```
+
+Taken are the type, the short field values and the links upstream. The answer names each, and
+each it left out with the reason:
+
+- **the key** and other unique fields: they get their own (a required key the next free number);
+- **title, text** and fields of several lines: they say what SW-1 says;
+- **the status**: a field with `suspect: false`, or one whose type says which values are `done`.
+  Nobody has approved the new item;
+- **what excuses SW-1 from a link** by an [exception](model.md) (`except`): the new item needs its
+  own test until someone decides otherwise. Where it is excused all the same, by a value you give
+  or by its document, the answer says so;
+- links downstream, and links to an item that is obsolete or gone.
+
+`NAME=` leaves a value out, and `-l refines=` the links of that type. A required field that is
+not taken has to be given, and the refusal says why it was not taken.
+
+**The links taken are not reviewed**: nobody has compared the new text with the parent.
+**No test comes along**: a test of SW-1 is none of SW-9, so `tyr coverage` shows SW-9 without one
+until you write it, or point one of SW-1's there.
+
+In a source file the new item needs a place (`--line N`, the line of its test function).
+
 ## Linking a test to a requirement
 
 ```sh

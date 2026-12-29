@@ -210,7 +210,9 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 `text.matches("(?i)brake|trailer")`.
 
 Create related items in one `tyr_create {type, file, items: [...]}` call: later items may
-link to earlier ones by key, and keys count up in order. Read a whole document, prose and
+link to earlier ones by key, and keys count up in order. A requirement beside one with the same
+parent and values: `tyr_create {like: "SW-1", title, text}`. Read what its answer says was taken
+and what not; its links need a review, and it has no test until you link one. Read a whole document, prose and
 item text in order (and each item's id and layout values, `placed`), with `tyr_doc {file, item_text: true}`.
 A long one comes in parts: go on with the same call and `from_line`, which each part names
 (`next_line`); the first lists the headings with their lines. When an answer says that it is

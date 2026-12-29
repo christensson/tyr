@@ -303,6 +303,16 @@ KeyPlace.line
 KeyProject.command
 KeyProject.project
 KeyProject.shown
+LeftOut.name
+Like.fields
+Like.item
+Like.left_out
+Like.linked_from
+Like.links
+Like.unavailable
+LikeLink.link_type
+LikeLink.review
+LikeLink.to
 Line.op
 Line.segments
 Line.text

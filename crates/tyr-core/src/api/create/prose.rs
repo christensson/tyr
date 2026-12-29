@@ -20,6 +20,7 @@ fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
         ("heading", a.heading.is_some()),
         ("doc_title", a.doc_title.is_some()),
         ("intro", a.intro.is_some()),
+        ("like", a.like.is_some()),
     ]
     .into_iter()
     .filter_map(|(n, g)| g.then_some(n))
@@ -30,6 +31,7 @@ fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
                 "the text is the prose; change it afterwards with `tyr set ITEM --replace OLD --with NEW`"
             }
             "after" | "before" | "under" | "first" => "the item stands where its text stands",
+            "like" => "a piece of an item's text is split off one item per call, without `items`",
             _ => {
                 "the headings around the text stay the document's; give `title` for a heading of the item's own"
             }
@@ -248,6 +250,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 text: None,
                 assigned: assigned[k].clone(),
                 no_key: None,
+                like: None,
             })
             .collect();
         for c in created.iter_mut() {

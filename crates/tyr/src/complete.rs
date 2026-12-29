@@ -269,7 +269,7 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
         &[
             &GLOBAL_OPTS[..],
             &[
-                "--title", "--text", "-f", "--field", "--after", "-l", "--link",
+                "--title", "--text", "-f", "--field", "--after", "-l", "--link", "--like",
             ],
         ]
         .concat(),
@@ -377,7 +377,7 @@ pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
         &[
             &GLOBAL_OPTS[..],
             &[
-                "--title", "--text", "-f", "--field", "--after", "-l", "--link",
+                "--title", "--text", "-f", "--field", "--after", "-l", "--link", "--like",
             ],
         ]
         .concat(),

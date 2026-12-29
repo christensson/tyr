@@ -48,7 +48,7 @@ the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--under HEADING [--first]] [--line N [--expected CODE]] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, at the end of FILE (created if missing) or [where you say](items.md#where-a-new-item-goes). `--prose` makes it of text that stands there already ([more](#tyr-create)). |
+| `tyr create [TYPE] [FILE] [--like ITEM] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--under HEADING [--first]] [--line N [--expected CODE]] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, at the end of FILE (created if missing) or [where you say](items.md#where-a-new-item-goes). `--prose` makes it of text that stands there already ([more](#tyr-create)). `--like` takes the type, fields and upstream links of an item ([more](items.md#an-item-like-another-one)). |
 | `tyr set ITEM…\|-q QUERY [NAME=VALUE…] [--check] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of items: NAME=VALUE, and one's title or text. An empty value removes the field; ITEM may also be a document's path; several items, or all that `-q` finds, change together, and `--check` shows first what would change ([more](#tyr-set)). |
 | `tyr link FROM\|-q QUERY [LINKTYPE] TO… [--instead-of OLD] [--unreviewed]` | Add links: FROM [LINKTYPE] TO…. The link is written into FROM; with several TO, or with `-q` for the sources, every source is linked to every TO, all or nothing, and links that exist are counted. With `--instead-of OLD`, the links of FROM… to OLD point at the one TO instead ([more](items.md#pointing-a-link-at-another-item)). For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
@@ -340,7 +340,8 @@ The place:
   a declaration or statement of several lines stands for all of it, and the item goes above
   its first one, a template's head and attributes included; where an `#if` hides which that
   is, the line is refused, and a macro right above that may be a part of it is named;
-- without FILE, `--after` or `--before`, the item is printed for pasting.
+- without FILE, `--after` or `--before`, the item is printed for pasting; with `--like` it
+  goes right after that item in its Markdown document.
 
 What it holds:
 
@@ -350,6 +351,8 @@ What it holds:
   key=SW-ARCH-#`); an item written without the key its type leaves optional gets the command
   that adds one;
 - `-l [LINKTYPE=]ITEM` links it;
+- `--like ITEM` takes the type, fields and upstream links of ITEM, and says what it took and what
+  not ([an item like another one](items.md#an-item-like-another-one));
 - `--prose TEXT` makes the item of that text of the Markdown FILE where it stands, byte for
   byte ([items of an existing document](items.md#items-of-an-existing-document); `--line N`
   where it stands twice, `--expected HASH` its part's hash from `tyr doc FILE --outline

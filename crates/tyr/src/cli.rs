@@ -1845,6 +1845,7 @@ Under a heading, with the next free key:
 tyr create sw_req reqs/brakes.md --under \"Limits\" --title \"Pedal travel\" -f key=SW-PED-#
 Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
 [{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
+Like another, right after it: tyr create --like SW-PED-1 --title \"Pedal travel in the cold\"
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
 
 /// `tyr point --help` after the flags: the kinds of places, from the one list of them.
@@ -2187,12 +2188,21 @@ pub struct TraceCli {
 
 #[derive(Args, Debug)]
 pub struct CreateCli {
-    /// Item type.
-    #[arg(value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
-    pub item_type: String,
+    /// Item type; may be left out with --like.
+    #[arg(value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types),
+          required_unless_present = "like")]
+    pub item_type: Option<String>,
     /// File to append the item to (created if missing).
     #[arg(value_hint = ValueHint::FilePath)]
     pub file: Option<PathBuf>,
+    /// Make it like this item: with its type, short fields and links upstream, each link to be
+    /// reviewed. Not taken, and named with the reason: unique fields, long texts, links
+    /// downstream or to obsolete items, a status (outside a review, or saying it is decided)
+    /// and what excuses ITEM from a link. What you give wins; NAME= leaves a value out, and
+    /// `-l LINKTYPE=` the links of that type. Without a place it goes right after ITEM in a
+    /// Markdown document. No test comes along: the answer names what links to ITEM.
+    #[arg(long, value_name = "ITEM", conflicts_with_all = ["from", "prose"], add = ArgValueCompleter::new(complete::items))]
+    pub like: Option<String>,
     /// Title: the first line of the item's text.
     #[arg(long)]
     pub title: Option<String>,
@@ -2218,7 +2228,7 @@ pub struct CreateCli {
     /// Put it under this heading of the Markdown document FILE: last in its own text, before
     /// its first subheading. HEADING is its text, or its whole line with the `#`s; the title
     /// is one level below it.
-    #[arg(long, value_name = "HEADING", requires = "file", conflicts_with_all = ["after", "before", "heading", "doc_title", "intro"])]
+    #[arg(long, value_name = "HEADING", conflicts_with_all = ["after", "before", "heading", "doc_title", "intro"])]
     pub under: Option<String>,
     /// With --under: right below the heading, above its text and items.
     #[arg(long, requires = "under")]
@@ -2230,7 +2240,7 @@ pub struct CreateCli {
     /// blank comment line between). Not on a blank line, in a comment or in a string. With
     /// --prose or --under: the first such text or heading on or after line N, when there is
     /// more than one.
-    #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
+    #[arg(long, value_name = "N", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
     /// Make the item of this text of the Markdown document FILE, in its place and byte for
     /// byte, without the template: whole paragraphs, headings, lists, list entries and tables outside

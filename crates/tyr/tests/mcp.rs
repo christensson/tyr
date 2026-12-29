@@ -540,6 +540,60 @@ fn unknown_arguments_are_refused() {
     assert_eq!(r["isError"], false, "{r}");
 }
 
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d05" type="integrationtest">
+/// `tyr_create` with `like` alone writes the item after that one, and with `items` each may be
+/// like another, also like one made in the same call; the answer gives what was taken as data
+/// and its commands as tools. `like` around a list is refused, and nothing written.
+/// <tyr-link type="verifies" target="cd9361b6-be87-4132-b775-186cc5e12726"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_like_over_mcp() {
+    let d = example();
+    let file = "requirements/software/brake-sw.md";
+    let was = read(d.path(), file);
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"like": "SW-BRK-1", "items": [{"title": "A"}]}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(read(d.path(), file), was);
+    let r = c.call(
+        "tyr_create",
+        json!({"like": "SW-BRK-1", "title": "Warn early"}),
+    );
+    let made = &r["structuredContent"];
+    assert_eq!(made["place"]["after"], "SW-BRK-1", "{r}");
+    let like = &made["like"];
+    assert_eq!(
+        like["fields"],
+        json!({"asil": "D", "latency_ms": "10"}),
+        "{r}"
+    );
+    assert_eq!(like["links"][0]["review"], true, "{r}");
+    assert_eq!(
+        like["left_out"],
+        json!([{"name": "status", "why": "decided"}]),
+        "{r}"
+    );
+    let point = like["hint"].as_str().unwrap();
+    assert!(
+        point.contains("`tyr_link (1cb97a70, SW-BRK-3, instead_of: SW-BRK-1)`")
+            && point.contains("`tyr_link (1cb97a70, verifies, SW-BRK-3, unreviewed: true)`"),
+        "{point}"
+    );
+    let r = c.call(
+        "tyr_create",
+        json!({"items": [
+            {"like": "SW-BRK-2", "title": "One", "fields": {"asil": "A"}},
+            {"like": "SW-BRK-4", "title": "Two"}
+        ]}),
+    );
+    let made = &r["structuredContent"]["created"];
+    assert_eq!(made[1]["place"]["after"], "SW-BRK-4", "{r}");
+    assert_eq!(made[1]["like"]["fields"], json!({"asil": "A"}), "{r}");
+}
+
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
 /// One `tyr_create` call with `items` writes them in order with counting keys and fields as
 /// an object, links to an item of the same call, keeps the level of a title given as a

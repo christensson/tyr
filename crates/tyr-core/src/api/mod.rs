@@ -2474,11 +2474,12 @@ pub fn operands<W: AsRef<str>>(words: &[W]) -> String {
 /// The command that points the links of `from` to `old`, of `link_type` when given, at another
 /// item, `NEW` for the user to fill in.
 pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> String {
-    let words = from
-        .iter()
-        .map(String::as_str)
-        .chain(link_type)
-        .chain(["NEW"]);
+    point_at_command(from, link_type, "NEW", old)
+}
+
+/// [`point_command`] with the item the links are to point at.
+pub fn point_at_command(from: &[String], link_type: Option<&str>, to: &str, old: &str) -> String {
+    let words = from.iter().map(String::as_str).chain(link_type).chain([to]);
     let words: Vec<String> = words.map(command_word).collect();
     let (words, word) = (operands(&words), command_word(old));
     let old = match old.starts_with('-') {
@@ -2489,6 +2490,17 @@ pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> Str
     match words.starts_with("-- ") {
         true => format!("tyr link {old} {words}"),
         false => format!("tyr link {words} {old}"),
+    }
+}
+
+/// The command that gives `from` a link of `link_type` to `to`, one that needs a review where
+/// the type is `reviewed`.
+pub fn link_command(from: &str, link_type: &str, to: &str, reviewed: bool) -> String {
+    let words = operands(&[from, link_type, to].map(command_word));
+    match (reviewed, words.starts_with("-- ")) {
+        (false, _) => format!("tyr link {words}"),
+        (true, false) => format!("tyr link {words} --unreviewed"),
+        (true, true) => format!("tyr link --unreviewed {words}"),
     }
 }
 

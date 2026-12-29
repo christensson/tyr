@@ -226,6 +226,20 @@ What was read shall be compared before anything is written: a new item never goe
 ```
 
 ```xml tyr
+<tyr-item id="cd9361b6-be87-4132-b775-186cc5e12726" type="sw-req" status="implemented">
+```
+
+### An item like another one
+
+`tyr create [TYPE] [FILE] --like ITEM` (MCP `like`, also for an item of `items`) shall make an item of ITEM's type with ITEM's field values and links upstream; TYPE may be left out, and another one shall be refused. Not taken shall be: unique fields and derived ones; text over several lines; fields and links that an exception of a loaded model (`except`, ADR 0049) reads that excuses ITEM from a required link, those a derived field is computed from included; fields whose type names values that mean decided (`done`, ADR 0063); fields left out of reviews (`suspect: false`); values and links the model does not know or allow; links downstream, to ITEM itself, and to an item that is obsolete, gone or in a project that is not available; ITEM's title, text and obsolete state. No link shall be written to the new item, and no link taken shall carry a fingerprint. What the call gives shall win: a field given is not taken, `+=` and `-=` change the value taken, `NAME=` leaves it out, a link given stands in place of ITEM's links of its type, and `LINKTYPE=` takes none of that type. A required field that is neither taken nor given shall be refused, saying why it was not taken; the key shall be the next free one after ITEM's prefix where it is required and ends in a number (SW-CREATE-4). Without a place the item shall go right after ITEM in a Markdown document, and `under` and `line` shall mean ITEM's file; for an ITEM in a source file a place shall be asked for. The answer (`like`) shall name each field and link taken, each left out with the reason, the items that link to ITEM, those downstream first, with the commands that point the link of one at the new item or have it link to both, the listed projects that are not available and may hold more, and each exception that excuses the new item from a link. The rule of what is taken shall be one, for every front end.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-16</tyr-field>
+<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 
