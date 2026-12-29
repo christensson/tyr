@@ -1136,6 +1136,9 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The web UI's top bar takes a second line where the window is too narrow for it, also above 760 px. With
+  three-digit counts the whole page scrolled sideways up to about 925 px, and Live, the theme and the
+  help stood outside.
 - A link to an anchor that a document writes itself (`<a id="x"></a>`, `## Title {#x}`), or to a heading in
   HTML, a list or a quote, goes there in both UIs, and a rename or move that takes such an anchor away
   names the links to it.

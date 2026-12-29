@@ -1,10 +1,10 @@
 //! The top bar gives way as the window narrows, by measuring what it needs instead of at
 //! fixed widths: first go the words beside the check's counts (what only the strict check
 //! finds), then the search and the chips lose their labels, then the tabs show only their
-//! icons. Nothing is cut: a label goes before it would be clipped, and comes
-//! back once it fits again with a margin, so that it does not flicker at the edge. Under
-//! 760 px the same steps come first, then the bar wraps onto further lines (`tyr.css`), so
-//! that nothing reaches past the window's edge.
+//! icons, and when that is not enough the bar wraps onto further lines. Nothing is cut: a
+//! label goes before it would be clipped, and comes back once it fits again with a margin,
+//! so that it does not flicker at the edge. Under 760 px the bar always wraps (`tyr.css`),
+//! so that nothing reaches past the window's edge.
 
 use std::cell::Cell;
 
@@ -13,13 +13,18 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 /// The classes of each step, from the full bar to the most compact.
-const STEPS: [&str; 3] = ["compact-notes", "compact-chips", "compact-tabs"];
+const STEPS: [&str; 4] = [
+    "compact-notes",
+    "compact-chips",
+    "compact-tabs",
+    "compact-wraps",
+];
 
 /// The room a label needs beyond its width to come back.
 const MARGIN: i32 = 24;
 
 /// The step after `level` (0: full; 1: without the words beside the check's counts; 2: chips
-/// without labels too; 3: tabs too), given the width the bar needs at `level`, what it needed one step fuller when last seen there,
+/// without labels too; 3: tabs too; 4: on further lines), given the width the bar needs at `level`, what it needed one step fuller when last seen there,
 /// and the width it has; `None` keeps `level`.
 pub fn next_level(level: usize, need: i32, fuller: Option<i32>, avail: i32) -> Option<usize> {
     if need > avail && level < STEPS.len() {
@@ -31,28 +36,47 @@ pub fn next_level(level: usize, need: i32, fuller: Option<i32>, avail: i32) -> O
     }
 }
 
+/// What the bar needs at each step, once it needed `n` at `level`. On further lines each item
+/// is as wide as on one, so that `n` is what one line needs too: when a request is answered or
+/// a count gets shorter, the bar goes back to one line without the window being widened.
+fn noted(mut needs: Needs, level: usize, n: i32) -> Needs {
+    needs[level] = Some(n);
+    if level == STEPS.len() {
+        needs[level - 1] = Some(n);
+    }
+    needs
+}
+
+type Needs = [Option<i32>; STEPS.len() + 1];
+
 thread_local! {
     static LEVEL: Cell<usize> = const { Cell::new(0) };
     /// What the bar needed at each step when it was last laid out so.
-    static NEEDS: Cell<[Option<i32>; 4]> = const { Cell::new([None; 4]) };
+    static NEEDS: Cell<Needs> = const { Cell::new([None; STEPS.len() + 1]) };
+}
+
+/// What an item needs that is `width` wide now and may shrink to `least` (0: it may not): a
+/// name that is cut to fit fills the bar to a fraction of a pixel at every width, so that its
+/// width of the moment says nothing of whether the bar is too narrow.
+fn needed(width: f64, least: f64) -> f64 {
+    if least > 0.0 { least.min(width) } else { width }
 }
 
 /// The width the bar's contents need: each item as wide as it wants (the tabs all of
-/// theirs, though they may scroll) with its margin, the end group's margin nothing, with
-/// the gaps and the padding.
+/// theirs, though they may scroll; the project's name, where it may be cut, the least it is
+/// cut to) with its margin, the end group's margin nothing, with the gaps and the padding.
 /// Under 760 px the tabs wrap instead; a bar that wraps needs more than its width anyway.
 fn need(top: &web_sys::HtmlElement) -> i32 {
     let Some(w) = web_sys::window() else {
         return 0;
     };
-    let px = |e: &web_sys::Element, p: &str| -> i32 {
+    let px = |e: &web_sys::Element, p: &str| -> f64 {
         w.get_computed_style(e)
             .ok()
             .flatten()
             .and_then(|s| s.get_property_value(p).ok())
             .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
             .unwrap_or(0.0)
-            .ceil() as i32
     };
     let kids = top.children();
     let mut sum = px(top, "padding-left") + px(top, "padding-right");
@@ -73,13 +97,18 @@ fn need(top: &web_sys::HtmlElement) -> i32 {
         if !cl.contains("top-end") {
             sum += px(&k, "margin-left");
         }
+        // In fractions: whole pixels, each rounded, can add up to less than what they take.
+        let width = k.get_bounding_client_rect().width();
         sum += if cl.contains("tabs") {
-            k.scroll_width()
+            width.max(k.scroll_width().into())
+        } else if cl.contains("select-wrap") {
+            needed(width, px(&k, "min-width"))
         } else {
-            k.offset_width()
+            width
         };
     }
-    sum + (shown - 1).max(0) * px(top, "column-gap")
+    let gaps = f64::from((shown - 1).max(0)) * px(top, "column-gap");
+    (sum + gaps).ceil() as i32
 }
 
 /// Lay the bar out at the step that fits it.
@@ -91,7 +120,7 @@ fn fit(top: &web_sys::HtmlElement) {
     let cl = top.class_list();
     let mut level = LEVEL.with(Cell::get);
     // Each move measures the bar anew; a few at most settle it.
-    for _ in 0..5 {
+    for _ in 0..STEPS.len() + 2 {
         for (k, c) in STEPS.iter().enumerate() {
             let _ = if k < level {
                 cl.add_1(c)
@@ -100,8 +129,7 @@ fn fit(top: &web_sys::HtmlElement) {
             };
         }
         let n = need(top);
-        let mut needs = NEEDS.with(Cell::get);
-        needs[level] = Some(n);
+        let needs = noted(NEEDS.with(Cell::get), level, n);
         NEEDS.with(|c| c.set(needs));
         let fuller = level.checked_sub(1).and_then(|l| needs[l]);
         match next_level(level, n, fuller, avail) {
@@ -163,7 +191,8 @@ mod tests {
 
     /// <tyr-item id="64b6f403-e4f5-4553-9430-597f3e00826c" type="unittest">
     /// The top bar gives way a step at a time when what it needs exceeds its width (the words
-    /// on what only the strict check finds, the chips' labels, then the tabs'), and takes a step back only when the fuller bar fits
+    /// on what only the strict check finds, the chips' labels, the tabs', then it wraps onto
+    /// further lines, as high as they are), and takes a step back only when the fuller bar fits
     /// with a margin, so that it does not flicker at the edge.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
     /// </tyr-item>
@@ -171,16 +200,22 @@ mod tests {
     fn top_bar_gives_way_by_measure() {
         // Fits: stays full.
         assert_eq!(next_level(0, 1000, None, 1200), None);
-        // Short: the strict check's words go, the chips' labels, then the tabs'; no further.
+        // Short: the strict check's words go, the chips' labels, the tabs', then it wraps; no
+        // further.
         assert_eq!(next_level(0, 1300, None, 1200), Some(1));
         assert_eq!(next_level(1, 1250, Some(1300), 1200), Some(2));
         assert_eq!(next_level(2, 1250, Some(1250), 1200), Some(3));
-        assert_eq!(next_level(3, 1250, Some(1250), 1200), None);
+        assert_eq!(next_level(3, 1250, Some(1250), 1200), Some(4));
+        assert_eq!(next_level(4, 1250, Some(1250), 1200), None);
         let css = include_str!("../static/tyr.css");
         for rule in [
             ".top.compact-notes .chip-note",
             ".top.compact-chips .chip-label",
             ".top.compact-tabs .tab-label",
+            // The frame's first row grows with the bar, so that it covers nothing.
+            "  .app:has(> .top.compact-wraps) { grid-template-rows: auto auto 1fr; }",
+            "  .top.compact-wraps { flex-wrap: wrap;",
+            "  .top.compact-wraps .top-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }",
         ] {
             assert!(css.contains(rule), "{rule}");
         }
@@ -189,6 +224,27 @@ mod tests {
         assert_eq!(next_level(1, 1100, Some(1300), 1310), None);
         assert_eq!(next_level(1, 1100, Some(1300), 1324), Some(0));
         assert_eq!(next_level(2, 900, Some(1100), 1124), Some(1));
+        // On one line again likewise: at no width between does it go to and fro.
+        assert_eq!(next_level(3, 926, Some(1100), 925), Some(4));
+        for avail in 925..950 {
+            assert_eq!(next_level(4, 960, Some(926), avail), None, "{avail}");
+        }
+        assert_eq!(next_level(4, 960, Some(926), 950), Some(3));
+        assert_eq!(next_level(3, 926, Some(1100), 950), None);
+        // A request answered: what one line needs now is known from the lines it stands on.
+        let needs = noted(
+            [None, Some(1400), Some(1200), Some(1040), Some(1040)],
+            4,
+            970,
+        );
+        assert_eq!(next_level(4, 970, needs[3], 1000), Some(3));
+        assert_eq!(needs[..3], [None, Some(1400), Some(1200)]);
+        // The project's name is cut before the bar wraps: it counts with its least width.
+        assert_eq!(needed(131.4, 96.0), 96.0);
+        assert_eq!(needed(131.4, 0.0), 131.4);
+        assert!(
+            css.contains(".top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }")
+        );
         // Not known how much the fuller bar needs: stay.
         assert_eq!(next_level(1, 900, None, 2000), None);
         // A fuller need measured in a narrower bar steps back once, and the new measure

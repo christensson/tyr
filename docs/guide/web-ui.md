@@ -34,7 +34,8 @@ you typed in it.
 
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),
 and at its right end what the check found, the agents' requests, the activity, the theme and
-the help. The tree is at the left, the focused item with its fields and links in the item
+the help. In a window too narrow for all of it the words go first, then the bar takes a second
+line. The tree is at the left, the focused item with its fields and links in the item
 pane at the right.
 
 A click anywhere on a row or card of an item selects it: in the tree, the document, the item

@@ -1090,9 +1090,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .filter-chip { gap: 4px; }
 
 /* A top bar short of room (topbar.rs measures it): the chips and the search lose their
-   labels, then the tabs theirs. Panes close on their own too (panes.rs). Under 760 px the
-   bar then wraps onto further lines, the tabs among themselves and the status and
-   settings together at their line's right end. */
+   labels, then the tabs theirs, then it wraps onto further lines, the status and settings
+   together at their line's right end. Panes close on their own too (panes.rs). Under 760 px
+   the bar always wraps, the tabs among themselves too. */
 .top.compact-notes .chip-note, .top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
 .top.compact-chips .search { min-width: 0; }
 .top.compact-tabs .tab-label, .top.compact-tabs .search kbd { display: none; }
@@ -1105,6 +1105,11 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
    number goes, which the chip beside it has too. */
 .top.compact-tabs:has(.check-chip .known) .select-wrap { min-width: 64px; }
 .top.compact-tabs:has(.check-chip .known) .tab .problems { display: none; }
+@media (min-width: 760px) {
+  .app:has(> .top.compact-wraps) { grid-template-rows: auto auto 1fr; }
+  .top.compact-wraps { flex-wrap: wrap; min-height: 48px; padding: 6px var(--s3); }
+  .top.compact-wraps .top-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+}
 @media (max-width: 759.98px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }

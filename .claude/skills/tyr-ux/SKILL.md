@@ -169,7 +169,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
   to an item carries its address (`href`). The TUI differs where it has no item pane:
   its Review shows the two items itself, and its Log follows the focused item.
 - **Narrow windows.** Nothing is cut: the top bar gives way by measure (labels, then tab
-  labels, then the project's name), its status and settings kept together at its right
+  labels, then the project's name, then onto a second line), its status and settings kept together at its right
   end; panes close to rails on their own (item pane, then tree, then outline) and open
   as drawers; under 760 px they stack. Try 1440, 1150, 900 and 700 px.
 - **Agents point, people decide.** A `tyr point` request shows once (a card, or ⚑ in the

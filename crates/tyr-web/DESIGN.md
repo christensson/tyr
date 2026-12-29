@@ -197,10 +197,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   only for one the model marks so (" · unavailable" for one not loaded); its tooltip
   (`shell::project_title`) names the chosen project, whose external it is, and that
   changes are written to its files, or why it is read-only. Words come back only when they fit with 24 px to spare, so
-  nothing flickers at the edge, and no label is ever clipped. Under 760 px the bar wraps
-  onto further lines in its own order, the tabs wrapping among themselves and the status
-  and settings staying together at their line's right end; nothing in the bar is hidden
-  or scrolled.
+  nothing flickers at the edge, and no label is ever clipped. Where even that is too wide
+  (three-digit counts, an agents' request), and always under 760 px, the bar wraps
+  onto further lines in its own order (`compact-wraps`: the frame's first row grows with it,
+  and the project's name has its room again), the status
+  and settings staying together at their line's right end, under 760 px the tabs wrapping
+  among themselves too; nothing in the bar is hidden or scrolled.
 - Body: navigator (280 px, 200–600) | perspective | inspector (340 px, 260–720); the
   Document outline 200 px (120–480). Each width is set by dragging the pane's edge, a
   `Splitter` (`panes.rs`): a separator with its value, ← → move it (Shift: further), Home or
