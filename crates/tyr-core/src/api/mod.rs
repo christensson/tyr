@@ -46,6 +46,7 @@ pub mod review;
 pub mod scope;
 pub mod set;
 pub mod shared;
+pub mod split;
 pub mod stamp;
 mod used;
 pub mod version;

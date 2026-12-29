@@ -245,10 +245,52 @@ What was read shall be compared before anything is written: a new item never goe
 
 ### Split a piece off an item
 
-`tyr create --like ITEM --prose PIECE` (MCP `prose` with `like`) shall make an item like ITEM (SW-CREATE-16) whose text is PIECE, and take PIECE out of ITEM's text where it stands: both or, on any refusal, neither. A heading that PIECE starts with shall be the title; otherwise the title shall be asked for. PIECE shall be found in the text as it is read, whatever its line ends, spaces at the end of a line and number of blank lines. Refused, with the reason, shall be a PIECE that is not in the text, naming a field that holds it; that occurs several times, naming how many; that starts or ends inside a word, number or sign; that holds ITEM's title where that is a heading, or all of its text; that holds a part of a list entry, table, code, formula, link, reference, comment, quote or emphasised text; that would leave a list entry without its first text; between whose parts a tag of ITEM stands; after which a line would start as a list, quote or heading that was none; and, in another file, one apart from its footnote, from the address of a link's label, or with a relative link that would lead elsewhere. PIECE without the marker of the list entry it is all of shall take the marker too. The lines of PIECE shall go with one of the blank lines around them, a part of a line with one space; every other byte of ITEM, its tags and the code around a comment shall stay. The new item's text shall hold every word of PIECE and ITEM's text every other word, checked before the write is kept. `expected` with ITEM's hash shall refuse the split where ITEM changed since it was read. The answer (`split`) shall give ITEM's text now, its title where that changed, how many links to ITEM need a review, and the items to read again whose links are not reviewed; the findings of both items shall be told, ITEM's with its name.
+`tyr create --like ITEM --prose PIECE` (MCP `prose` with `like`) shall make an item like ITEM (SW-CREATE-16) whose text is PIECE, and take PIECE out of ITEM's text where it stands: both or, on any refusal, neither. A heading that PIECE starts with shall be the title; otherwise the title shall be asked for. With `--text` the new item shall get those words instead of PIECE, and the answer shall name what is in neither text then. PIECE shall be found in the text as it is read, whatever its line ends, spaces at the end of a line and number of blank lines. Refused, with the reason, shall be a PIECE that is not in the text, naming a field that holds it; that occurs several times, naming how many; that starts or ends inside a word, number or sign; that holds ITEM's title where that is a heading, or all of its text; that holds a part of a list entry, table, code, formula, link, reference, comment, quote or emphasised text; that would leave a list entry without its first text; between whose parts a tag of ITEM stands; after which a line would start as a list, quote or heading that was none; and, in another file, one apart from its footnote, from the address of a link's label, or with a relative link that would lead elsewhere. PIECE without the marker of the list entry it is all of shall take the marker too. The lines of PIECE shall go with one of the blank lines around them, a part of a line with one space, or none before the sign that ends a sentence; every other byte of ITEM, its tags and the code around a comment shall stay. The new item's text shall hold every word of PIECE and ITEM's text every other word, checked before the write is kept. `expected` with ITEM's hash shall refuse the split where ITEM changed since it was read. The answer (`split`) shall give ITEM's text now, its title where that changed, the words that led a list which PIECE held all of, how many links to ITEM need a review, and the items to read again whose links are not reviewed; the findings of both items shall be told, ITEM's with its name.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-17</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2073e7e4-ca68-4b7a-994b-c38a53f51cfa" type="sw-req" status="implemented">
+```
+
+### Deal a text out to two items
+
+The core shall cut an item's text into pieces and deal them out to the item and a new one, so that both UIs show the same (`api::split::pieces`).
+
+- A piece shall be a sentence of a paragraph, an entry of a list with what is nested in it, or the whole of any other block, such as a table, code, a formula or a quote. A sentence ends at `.`, `!` or `?` before white space and a capital letter or a reference. Nothing that has a start and an end (code, a formula, a link, a reference, a tag, emphasised text) shall be in two pieces. The heading that is the title is no piece.
+- Each piece shall get one of three answers: it stays, it goes to the new item, or both have it. Without an answer it stays; words that lead a list (they end in a colon, right before it) then follow its entries: to the new item with all of them, to both with some.
+- Every word shall be in each item that it was dealt to, as often as it was there, and in no other, in the order of the text. A text whose parts would read as something else beside each other shall be refused.
+- Words that are in neither text, once one was edited, shall be named as they were written, a number or a `not` that a text has elsewhere too; words only moved shall not.
+- Words left leading a list that went shall be named.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-18</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8206cde1-e4f8-4693-94f0-a35a073f2e70" type="sw-req" status="implemented">
+```
+
+### Split an item with the links to it
+
+The core shall split an item in one write for the UIs (`api::split`): the texts of the item and of a new one like it (SW-CREATE-16), as they were dealt (SW-CREATE-18) or edited, and each link of the project to the item as it was answered: it stays, points at the new item in its place, or leads to both.
+
+- Every file shall be written, or on any refusal or error, also at the last link, none.
+- Nothing shall count as reviewed by it: a link pointed or added, and each link the new item takes, shall have no fingerprint; a link that stays shall not be touched, whether it was answered or not. No link to the new item shall be written that was not answered for.
+- What is not edited of the item's text shall keep every other byte.
+- What it is given shall be what was shown: refused shall be an item, or one with an answered link to it, that changed since, by its hash; a link that is gone; and one that is new and was not shown. The files shall be read again first.
+- A link may be left without an answer where the review asks about it later. Where links of its type are not reviewed, the split shall be refused, naming the items to answer for.
+- Neither text may be empty, and the new item shall have a title.
+- The answer shall count the links that stay, went, lead to both and were not answered, and those that need a review, and name the words in neither text. What is shown before it shall name the items of other projects that link to the item, which nothing is written in.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-19</tyr-field>
 <tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
 </tyr-item>
 ```

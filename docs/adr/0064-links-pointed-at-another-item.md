@@ -78,7 +78,31 @@ original without it. `create` with `like` and `prose` does both in one write.
 - **Checked by reading the result:** the new item holds every word of the piece, the original every
   other word, and each tag and item beside them is as it was; otherwise nothing is written.
 
+### A split in the UIs: dealt, in one write
+
+Two commands leave the hardest part to later: which test covers which part. A person who reads the
+requirement and sees that it says two things can answer that at once.
+
+- **Splitting is dealing.** Each piece of the text and each link to the item gets one of the same
+  three answers: it stays, it goes to the new one, or both have it. "Both" is for a limit two
+  requirements share, the words that lead a list, and a test of both parts.
+- **The core cuts the pieces** (sentences, list entries, whole blocks), and the browser runs that
+  same code. A cut in the wrong place costs an answer more, never a word: every word of the text is
+  in at least one of the two. Once a text is edited, words in neither are named, not refused:
+  putting it another way is the point.
+- **One write** (`api::split`): two commands would leave tests at the wrong part between them.
+- **An answer is no review.** "Stays" leaves the link as it is, to be reviewed, since the text it
+  was reviewed against changed: only Review reviews. A link without an answer may stay where the
+  review asks about it, and has to be answered where nothing would.
+- **These are the first writes outside the registry** (ADR 0003), for the UIs only. An agent and the
+  command line do the same with `create --like --prose` and `link --instead-of`, in three writes; a
+  tool or arguments of their own would be read by every session and have no room in `tools/list`.
+
 ## Alternatives turned down
+
+- **Giving the tests to the parts in Review, after the split:** one test at a time without a view of
+  the new item, no answer for both, and nothing at all where links are not reviewed.
+- **Suggesting an answer by similar words:** right often enough that nobody would check it.
 
 - **`link` and `unlink`, better explained:** two writes, a moment with both or neither, and the new
   link reviewed by nobody.

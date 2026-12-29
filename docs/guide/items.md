@@ -262,7 +262,9 @@ created SW-9 after SW-1, reqs/sw.md:42
 The text goes to SW-9 and out of SW-1, both or neither. Give it as it is written in the file
 (`tyr show SW-1`); `--prose -` reads it from standard input. It has to stand there once, and to be
 whole: words, list entries, tables, code, formulas, links and references are never cut in two. If it
-starts with a heading, that is the title.
+starts with a heading, that is the title. Where the piece doesn't stand alone ("It shall warn …"),
+`--text` gives SW-9 other words; the answer names the words that are in neither text then. It also
+says when SW-1 is left with words that lead a list ("… when:") and the list is gone.
 
 Then **read each test** that links to SW-1, and decide what it tests now:
 

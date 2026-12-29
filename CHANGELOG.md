@@ -563,7 +563,8 @@ pre-release and builds from source.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to
-  SW-1 now need a review.
+  SW-1 now need a review, and when words that led a list are left without it. `--text` gives the
+  new item other words than the piece, and the answer names those in neither text then.
 - `tyr create --from FILE` needs no TYPE where each item names its own, and list items next to the
   same item (`after`, `before`, `like`) stand in the order of the list; they came out in reverse,
   each said to be right after it. `tyr create FILE --like ITEM` reads a single word that is a

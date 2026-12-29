@@ -21,6 +21,13 @@ pub struct Split {
     /// Its title now, where the piece held the words it was taken from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// With `text`: what stood in the text before and stands in neither item now, each run of
+    /// words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
+    /// The words of the original that led a list, which now stand there without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leads_nothing: Option<String>,
 }
 
 /// Whether `args` splits a piece off an item's text.
@@ -35,13 +42,6 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         bail!(
             InvalidInput,
             "one piece is split off an item's text per call: leave out `items`"
-        );
-    }
-    if args.text.is_some() {
-        bail!(
-            InvalidInput,
-            "`text` does not go with `prose`: the piece is the new item's text; change it \
-             afterwards with `tyr set ITEM --text TEXT`"
         );
     }
     let like = args.like.as_deref().unwrap_or_default();
@@ -63,7 +63,6 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         );
     }
     let piece = args.prose.take().unwrap_or_default();
-    let markdown = (ws.project().model.file_type_for(&it.path)).is_some_and(FileType::is_markdown);
     let from_heading = markdown::headings(&it.data).first().map(|h| h.2.clone());
     let cut = find(&it.data, &piece, from_heading.is_some()).map_err(|why| match why {
         Refused::NotThere => not_there(ws, i, &piece, &name),
@@ -76,19 +75,22 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
             "that text cannot be taken out of {name}: {why}"
         ),
     })?;
-    let text = dedented(&it.data, &cut);
+    // The words as given, else the piece's own.
+    let given = args.text.take().filter(|t| !t.trim().is_empty());
+    let what = if given.is_some() { "text" } else { "piece" };
+    let text = given.unwrap_or_else(|| dedented(&it.data, &cut));
     let text = match crate::api::heading_and_rest(&text) {
         Some((title, rest, _)) => {
             if args.title.is_some() {
                 bail!(
                     InvalidInput,
-                    "the title is given twice: in `title` and as the heading that starts the piece; give one of them"
+                    "the title is given twice: in `title` and as the heading that starts the {what}; give one of them"
                 );
             }
             if rest.trim().is_empty() {
                 bail!(
                     InvalidInput,
-                    "the piece is only a heading; give the text below it too"
+                    "the {what} is only a heading; give the text below it too"
                 );
             }
             args.title = Some(title);
@@ -96,49 +98,14 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         }
         None if args.title.as_deref().is_none_or(|t| t.trim().is_empty()) => bail!(
             InvalidInput,
-            "give `title`: the piece does not start with a heading that could be the new item's"
+            "give `title`: the {what} does not start with a heading that could be the new item's"
         ),
         None => text,
     };
     let placed = placed(ws, &args)?;
-    let elsewhere = match (
-        &placed.file,
-        placed.after.as_ref().or(placed.before.as_ref()),
-    ) {
-        (Some(f), _) => ws.project().model.root.join(f) != it.path,
-        (None, Some(next)) => ws.item(ws.resolve(next)?).path != it.path,
-        _ => false,
-    };
-    let to = match (
-        &placed.file,
-        placed.after.as_ref().or(placed.before.as_ref()),
-    ) {
-        (Some(f), _) => {
-            let model = &ws.project().model;
-            model.rel_path(&model.root.join(f))
-        }
-        (None, Some(next)) => ws.item(ws.resolve(next)?).file.clone(),
-        _ => it.file.clone(),
-    };
-    if elsewhere
-        && markdown
-        && let Some(why) = link_apart(&it.data, &cut.text, &it.file, &to)
-    {
-        bail!(
-            InvalidInput,
-            "{why} in another file; put the new item in {}, or change the link first",
-            it.file
-        );
-    }
-    if elsewhere
-        && markdown
-        && let Some(label) = footnote_apart(&it.data, &cut.range)
-    {
-        bail!(
-            InvalidInput,
-            "the footnote [^{label}] would be apart from its text in another file; put the new item in {}, or take both",
-            it.file
-        );
+    let left = it.data[..cut.range.start].to_string() + "\n" + &it.data[cut.range.end..];
+    if let Some(why) = apart_elsewhere(ws, it, &placed, &left, &text)? {
+        bail!(InvalidInput, "{why}");
     }
     let (id, path, data, title) = (
         it.id.clone(),
@@ -152,7 +119,14 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
     args.text = Some(text.clone());
     let cut_out = |ws: &Workspace, dry: bool| -> Result<()> {
         let model = &ws.project().model;
-        edit::cut_text(model, &path, &id, &data, cut.range.clone(), cut.marker, dry)
+        edit::cut_text(
+            model,
+            &path,
+            &id,
+            &data,
+            &[(cut.range.clone(), cut.marker)],
+            dry,
+        )
     };
     // Refused before anything is written, where it can be.
     cut_out(ws, true)?;
@@ -196,7 +170,10 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         r.findings.extend(own);
         if let Some(like) = &mut r.like {
             like.settle(ws, i);
-            like.split = Some(Split::of(ws, ws.resolve(&id)?, &title));
+            let mut split = Split::of(ws, ws.resolve(&id)?, &title);
+            split.gone = pieces::gone(&data, &split.text, &ws.item(i).data);
+            split.leads_nothing = pieces::leads_nothing(&data, &split.text);
+            like.split = Some(split);
         }
         Ok(r)
     })?;
@@ -207,7 +184,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
 
 impl Split {
     /// Of item `i`, which has lost the piece, and had the title `title`.
-    fn of(ws: &Workspace, i: usize, title: &str) -> Split {
+    pub(in crate::api) fn of(ws: &Workspace, i: usize, title: &str) -> Split {
         let w = ws.snapshot().world();
         let (it, me) = (ws.item(i), ItemRef::local(i));
         let listed = Listed::new(&w);
@@ -229,12 +206,48 @@ impl Split {
             to_review,
             read_again: read_again.iter().map(|r| ws.summary_ref(*r)).collect(),
             title: (it.title != title).then(|| it.title.clone()),
+            gone: Vec::new(),
+            leads_nothing: None,
         }
     }
 }
 
+/// Why the texts `left` of item `it` and `taken` cannot stand in two files, where `placed` puts
+/// the new item in another: a link or footnote of one would be apart from its other half.
+pub(in crate::api) fn apart_elsewhere(
+    ws: &Workspace,
+    it: &Item,
+    placed: &CreateArgs,
+    left: &str,
+    taken: &str,
+) -> Result<Option<String>> {
+    let model = &ws.project().model;
+    let next = placed.after.as_ref().or(placed.before.as_ref());
+    let to = match (&placed.file, next) {
+        (Some(f), _) => model.rel_path(&model.root.join(f)),
+        (None, Some(next)) => ws.item(ws.resolve(next)?).file.clone(),
+        _ => it.file.clone(),
+    };
+    if to == it.file || !(model.file_type_for(&it.path)).is_some_and(FileType::is_markdown) {
+        return Ok(None);
+    }
+    if let Some(why) = link_apart(left, taken, &it.file, &to) {
+        return Ok(Some(format!(
+            "{why} in another file; put the new item in {}, or change the link first",
+            it.file
+        )));
+    }
+    Ok(footnote_apart(left, taken).map(|label| {
+        format!(
+            "the footnote [^{label}] would be apart from its text in another file; put the new \
+             item in {}, or take both",
+            it.file
+        )
+    }))
+}
+
 /// `text` without its white space, to compare the words of two texts.
-fn solid(text: &str) -> String {
+pub(in crate::api) fn solid(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
@@ -375,7 +388,7 @@ fn find(data: &str, piece: &str, heading: bool) -> std::result::Result<Cut, Refu
 const ALL_OF_IT: &str = "it is all of its text, and nothing would be left; take a part, or make \
                          an item like it without `prose`";
 
-fn touches(a: &Range<usize>, b: &Range<usize>) -> bool {
+pub(super) fn touches(a: &Range<usize>, b: &Range<usize>) -> bool {
     a.start < b.end && b.start < a.end
 }
 
@@ -436,10 +449,10 @@ fn reads_the_same(data: &str, lines: &Lines, cut: &Cut) -> std::result::Result<(
 }
 
 /// The lines of a text, as byte ranges without their line ends.
-struct Lines(Vec<Range<usize>>);
+pub(super) struct Lines(Vec<Range<usize>>);
 
 impl Lines {
-    fn of(data: &str) -> Lines {
+    pub(super) fn of(data: &str) -> Lines {
         let mut at = 0;
         Lines(
             data.split('\n')
@@ -453,20 +466,19 @@ impl Lines {
     }
 
     /// The bytes of `lines`, from the first one's text on.
-    fn text(&self, lines: &Range<usize>) -> Range<usize> {
+    pub(super) fn text(&self, lines: &Range<usize>) -> Range<usize> {
         let end = lines.end.min(self.0.len());
         self.0[lines.start].start..self.0[end - 1].end
     }
 }
 
-/// Refuse a cut through an entry of the list on `lines`, nested ones included, and take the
-/// marker with an entry of which all else is taken.
-fn entries(
+/// The entries of the list on `lines`, nested ones included, in order: the column of each, where
+/// its text starts, and all of it with its marker.
+pub(super) fn listed(
     data: &str,
     all: &Lines,
     lines: &Range<usize>,
-    cut: &mut Cut,
-) -> std::result::Result<(), Refused> {
+) -> Vec<(usize, usize, Range<usize>)> {
     let mut found: Vec<(usize, usize, Range<usize>)> = Vec::new();
     let mut fence: Option<(char, usize)> = None;
     for k in lines.clone() {
@@ -503,12 +515,25 @@ fn entries(
         }
     }
     let end = all.text(lines).end;
-    // The inner ones first: taking one's marker may make the outer one's piece whole.
-    for (_, from, mut r) in found.into_iter().rev() {
+    for (_, _, r) in &mut found {
         if r.end == 0 {
             r.end = end;
         }
         r.end = r.start + data[r.clone()].trim_end().len();
+    }
+    found
+}
+
+/// Refuse a cut through an entry of the list on `lines`, nested ones included, and take the
+/// marker with an entry of which all else is taken.
+fn entries(
+    data: &str,
+    all: &Lines,
+    lines: &Range<usize>,
+    cut: &mut Cut,
+) -> std::result::Result<(), Refused> {
+    // The inner ones first: taking one's marker may make the outer one's piece whole.
+    for (_, from, r) in listed(data, all, lines).into_iter().rev() {
         if !touches(&r, &cut.range) || cut.range.start <= r.start && r.end <= cut.range.end {
             continue;
         }
@@ -539,7 +564,7 @@ fn entries(
 }
 
 /// The ranges of `data` that are taken whole or not at all, each with what it says of a part.
-fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
+pub(super) fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
     const CODE: &str = "it holds part of a piece of code; take all of it or none";
     const MATH: &str = "it holds part of a formula; take all of it or none";
     const TAG: &str = "it holds part of a reference, a list or a tag; take all of it or none";
@@ -739,28 +764,35 @@ fn styled_len(before: &str, text: &str, c: char, n: usize) -> Option<usize> {
     None
 }
 
-/// The label of a footnote whose mark and text a cut of `piece` would put in two items.
-fn footnote_apart(data: &str, piece: &Range<usize>) -> Option<String> {
-    let marks = data.match_indices("[^").filter_map(|(k, _)| {
-        let label = &data[k + 2..];
-        let end = label.find(']').filter(|e| *e > 0)?;
-        let text = label[end + 1..].starts_with(':') && data[..k].ends_with('\n');
-        Some((&label[..end], text, piece.contains(&k)))
-    });
-    let marks: Vec<(&str, bool, bool)> = marks.collect();
-    (marks.iter().filter(|(_, text, _)| *text))
-        .find(|(label, _, taken)| {
-            let of = |m: &&(&str, bool, bool)| m.0 == *label && !m.1;
-            marks.iter().filter(of).any(|(_, _, t)| t != taken)
-        })
-        .map(|(label, _, _)| label.to_string())
+/// The label of a footnote whose mark is in one of two texts and its text only in the other.
+fn footnote_apart(left: &str, taken: &str) -> Option<String> {
+    // The labels marked in a text, and those whose text it holds.
+    let of = |t: &str| {
+        let (mut marked, mut told) = (Vec::new(), Vec::new());
+        for (k, _) in t.match_indices("[^") {
+            let label = &t[k + 2..];
+            let Some(end) = label.find(']').filter(|e| *e > 0) else {
+                continue;
+            };
+            let text = label[end + 1..].starts_with(':') && (k == 0 || t[..k].ends_with('\n'));
+            let all = if text { &mut told } else { &mut marked };
+            all.push(label[..end].to_string());
+        }
+        (marked, told)
+    };
+    let (a, b) = (of(left), of(taken));
+    let apart = |here: &(Vec<String>, Vec<String>), there: &(Vec<String>, Vec<String>)| {
+        (here.0.iter())
+            .find(|l| there.1.contains(l) && !here.1.contains(l))
+            .cloned()
+    };
+    apart(&a, &b).or_else(|| apart(&b, &a))
 }
 
-/// The first link that would lead elsewhere once `piece` is in the file `to` instead of `from`:
-/// one of either part by a label that the other defines, or one of the piece by a relative address.
-fn link_apart(data: &str, piece: &Range<usize>, from: &str, to: &str) -> Option<String> {
-    let taken = &data[piece.clone()];
-    let left = data[..piece.start].to_string() + "\n" + &data[piece.end..];
+/// The first link that would lead elsewhere once `taken` is in the file `to`, and `left` stays in
+/// `from`: one of either by a label that only the other defines, or one of `taken` by a relative
+/// address.
+fn link_apart(left: &str, taken: &str, from: &str, to: &str) -> Option<String> {
     let labels = |t: &str| -> Vec<String> {
         (t.lines().map(str::trim_start))
             .filter(|l| l.starts_with('[') && !l.starts_with("[^"))
@@ -768,8 +800,9 @@ fn link_apart(data: &str, piece: &Range<usize>, from: &str, to: &str) -> Option<
             .collect()
     };
     let uses = |t: &str, label: &str| t.to_lowercase().contains(&format!("[{label}]"));
-    let apart = (labels(&left).into_iter().filter(|l| uses(taken, l)))
-        .chain(labels(taken).into_iter().filter(|l| uses(&left, l)))
+    let (here, there) = (labels(left), labels(taken));
+    let apart = (here.iter().filter(|l| !there.contains(l) && uses(taken, l)))
+        .chain((there.iter()).filter(|l| !here.contains(l) && uses(left, l)))
         .next();
     if let Some(label) = apart {
         return Some(format!(
@@ -972,7 +1005,8 @@ mod tests {
         let data = "See [a][b]. C [d](e.md). F [g](https://h.i).\n\n[b]: https://b.c";
         let apart = |piece: &str, to: &str| {
             let at = data.find(piece).unwrap();
-            link_apart(data, &(at..at + piece.len()), "x/r.md", to).is_some()
+            let left = data[..at].to_string() + "\n" + &data[at + piece.len()..];
+            link_apart(&left, piece, "x/r.md", to).is_some()
         };
         assert!(apart("See [a][b].", "x/s.md"));
         assert!(apart("[b]: https://b.c", "x/s.md"));

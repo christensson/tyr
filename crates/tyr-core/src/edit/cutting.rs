@@ -66,25 +66,22 @@ fn read_with_places(doc: &Doc, raw: &RawItem) -> Result<(String, Vec<usize>)> {
     Ok((out, places))
 }
 
-/// Take `piece`, a range of the text `data` of item `id` as it was read, out of its file. Whole
-/// lines go with one of the blank lines around them; within a paragraph the rest is joined by a
-/// space. `marker`: the piece starts right after a list marker that stays. Refused where a tag
-/// of the item stands inside the piece, and where the file holds another text by now; `dry`
-/// only looks. The
-/// result is read again before it is written: what is left is the text less the piece, and
-/// every tag and other item is as it was.
+/// Take `pieces`, ranges of the text `data` of item `id` as it was read, in order, out of its
+/// file, in one write. Whole lines go with one of the blank lines around them; within a paragraph
+/// the rest is joined by a space. With `true` beside it a piece starts right after a list marker
+/// that stays. Refused where a tag of the item stands inside a piece, and where the file holds
+/// another text by now; `dry` only looks. The result is read again before it is written: what is
+/// left is the text less the pieces, and every tag and other item is as it was.
 pub(crate) fn cut_text(
     model: &Model,
     path: &Path,
     id: &str,
     data: &str,
-    piece: Range<usize>,
-    marker: bool,
+    pieces: &[(Range<usize>, bool)],
     dry: bool,
 ) -> Result<()> {
-    let doc = Doc::load(model, path)?;
-    let raw = doc.editable(id)?;
-    let (text, at) = read_with_places(&doc, raw)?;
+    let first = Doc::load(model, path)?;
+    let (text, _) = read_with_places(&first, first.editable(id)?)?;
     if text != data {
         bail!(
             Conflict,
@@ -92,6 +89,25 @@ pub(crate) fn cut_text(
             crate::scan::short_id(id)
         );
     }
+    // From the last one on: what stands before a piece is still where it was.
+    let mut now: Option<Doc> = None;
+    for (piece, marker) in pieces.iter().rev() {
+        let doc = now.as_ref().unwrap_or(&first);
+        now = Some(without(model, doc, id, piece.clone(), *marker)?);
+    }
+    match now.filter(|_| !dry) {
+        None => Ok(()),
+        Some(now) => {
+            let text = now.text.clone();
+            first.save_checked(&text, model, now)
+        }
+    }
+}
+
+/// `doc` with `piece` of the text of item `id` taken out, read again ([`cut_text`]).
+fn without(model: &Model, doc: &Doc, id: &str, piece: Range<usize>, marker: bool) -> Result<Doc> {
+    let raw = doc.editable(id)?;
+    let (text, at) = read_with_places(doc, raw)?;
     let close = raw.close.as_ref().map_or(doc.text.len(), |c| c.start);
     let line_from = text[..piece.start].rfind('\n').map_or(0, |p| p + 1);
     let line_to = (text[piece.end..].find('\n')).map_or(text.len(), |p| piece.end + p);
@@ -102,7 +118,14 @@ pub(crate) fn cut_text(
     let kept_to = (!before.trim().is_empty() && !marker)
         .then(|| at[line_from + before.trim_end().len() - 1] + 1);
     let goes_on = piece.end + after.len() - after.trim_start().len();
-    let space = before.ends_with(char::is_whitespace) || after.starts_with(char::is_whitespace);
+    // The end of a sentence stands at its last word.
+    let closes = (after.trim_start_matches(['.', ',', ';', ':', '!', '?', ')', ']']))
+        .chars()
+        .next();
+    let ends = after.starts_with(['.', ',', ';', ':', '!', '?', ')', ']'])
+        && closes.is_none_or(char::is_whitespace);
+    let space =
+        !ends && (before.ends_with(char::is_whitespace) || after.starts_with(char::is_whitespace));
     let breaks = text[piece.clone()].contains("\n\n");
     let read = doc.format.views(&doc.text).data;
     let blank_line = |ls: usize| {
@@ -182,20 +205,17 @@ pub(crate) fn cut_text(
     }
     let mut out = doc.text.clone();
     out.replace_range(range, &put);
-    let check = Doc::from_text(model, path, out.clone())?;
-    refuse_new_unknown_tags(Some(&doc), &check)?;
+    let check = Doc::from_text(model, &doc.path, out)?;
+    refuse_new_unknown_tags(Some(doc), &check)?;
     let solid = |t: &str| -> String { t.chars().filter(|c| !c.is_whitespace()).collect() };
     let left = solid(&text[..piece.start]) + &solid(&text[piece.end..]);
-    if !fields::only_text_changed(&doc, &check, id)? || solid(&check.item(id)?.data) != left {
+    if !fields::only_text_changed(doc, &check, id)? || solid(&check.item(id)?.data) != left {
         bail!(
             InvalidInput,
             "without that text the rest of the item would read otherwise; take a whole paragraph"
         );
     }
-    match dry {
-        true => Ok(()),
-        false => doc.save_checked(&out, model, check),
-    }
+    Ok(check)
 }
 
 #[cfg(test)]
@@ -214,7 +234,14 @@ mod tests {
         let doc = Doc::load(&model, &path)?;
         let data = doc.item(ID)?.data.clone();
         let at = data.find(piece).expect(piece);
-        let r = cut_text(&model, &path, ID, &data, at..at + piece.len(), false, false);
+        let r = cut_text(
+            &model,
+            &path,
+            ID,
+            &data,
+            &[(at..at + piece.len(), false)],
+            false,
+        );
         let now = std::fs::read_to_string(&path).unwrap();
         if r.is_err() {
             assert_eq!(now, text);
@@ -325,8 +352,7 @@ mod tests {
                                 &it.path,
                                 &it.id,
                                 &it.data,
-                                piece.clone(),
-                                false,
+                                &[(piece.clone(), false)],
                                 false,
                             )?;
                             Doc::load(model, &it.path)

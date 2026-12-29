@@ -2,6 +2,7 @@
 //! upstream of another (ADR 0064). [`taken`] is the one rule of what is taken, for every
 //! front end; nothing is left out or taken that the answer does not name.
 
+pub mod pieces;
 pub mod split;
 
 use std::collections::BTreeSet;
@@ -291,7 +292,7 @@ fn link_like(
 
 /// `args` with what `like` gives where the call says nothing: the type, the file of a heading
 /// or line, and the place right after the original in a Markdown document.
-pub(super) fn placed(ws: &Workspace, args: &CreateArgs) -> Result<CreateArgs> {
+pub(in crate::api) fn placed(ws: &Workspace, args: &CreateArgs) -> Result<CreateArgs> {
     let mut out = args.clone();
     let Some(like) = &args.like else {
         return Ok(out);
@@ -403,7 +404,7 @@ impl Like {
 
     /// Once the new item `made` is written and read: who links to the original, and from
     /// which links an exception excuses the new item.
-    pub(super) fn settle(&mut self, ws: &Workspace, made: usize) {
+    pub(in crate::api) fn settle(&mut self, ws: &Workspace, made: usize) {
         let w = ws.snapshot().world();
         let Some(item) = ws.summary_of(&self.item.id) else {
             return;

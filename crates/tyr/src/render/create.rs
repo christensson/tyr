@@ -74,6 +74,15 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
             "  {old} no longer has this text{}\n",
             s.cmd(&then)
         ));
+        if !split.gone.is_empty() {
+            let gone: Vec<String> = split.gone.iter().map(|g| format!("\"{g}\"")).collect();
+            let line = format!("  in neither text now: {}\n", gone.join(", "));
+            out.push_str(&s.warn(&line));
+        }
+        if let Some(lead) = &split.leads_nothing {
+            let line = format!("  {old} still says \"{lead}\", and the list after it is gone\n");
+            out.push_str(&s.warn(&line));
+        }
     }
     if !like.unavailable.is_empty() {
         let projects = tyr_core::users::in_unavailable(&like.unavailable);

@@ -591,3 +591,49 @@ fn an_item_like_another_says_what_it_displaces() {
     let doc = read(p, "reqs.md");
     assert!(doc.find("#### Sub") < doc.find("### D\n"), "{doc}");
 }
+
+/// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c821" type="integrationtest">
+/// The full stop after a piece stands at the word before it, without a space, and one in the
+/// middle of the text keeps its spaces; with `--text` the new item gets those words, and the
+/// answer names what is in neither text now. A lead-in left without its list is named too.
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_split_leaves_no_loose_ends() {
+    let d = with_text("It turns on the lamp and logs the heat. It stops when:\n\n- one,\n- two.");
+    let p = d.path();
+    let args = [
+        "create",
+        "--like",
+        "R-1",
+        "--title",
+        "Log",
+        "--prose",
+        "and logs the heat",
+        "--text",
+        "The pump shall log the heat.",
+    ];
+    let out = ok(p, &args);
+    assert!(
+        out.contains("  in neither text now: \"and logs\"\n"),
+        "{out}"
+    );
+    assert!(read(p, "reqs.md").contains("It turns on the lamp. It stops when:"));
+    let shown = ok(p, &["show", "R-3"]);
+    assert!(shown.contains("The pump shall log the heat."), "{shown}");
+    assert!(!out.contains("still says"), "{out}");
+
+    let args = [
+        "create",
+        "--like",
+        "R-1",
+        "--title",
+        "Rest",
+        "--prose",
+        "- one,\n- two.",
+    ];
+    let out = ok(p, &args);
+    let says = "  R-1 still says \"It stops when:\", and the list after it is gone\n";
+    assert!(out.contains(says), "{out}");
+    assert!(!out.contains("in neither"), "{out}");
+}

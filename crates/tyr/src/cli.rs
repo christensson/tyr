@@ -2300,13 +2300,9 @@ pub struct CreateCli {
     /// With --like ITEM: a piece of ITEM's text, which is taken out of it and becomes the text of
     /// the new item; --title is needed unless the piece starts with a heading. Refused is a piece
     /// that occurs more than once, or cuts a word, list entry, table, code, formula, link
-    /// or reference in two. Both items are written, or neither.
-    #[arg(
-        long,
-        value_name = "TEXT",
-        allow_hyphen_values = true,
-        conflicts_with = "text"
-    )]
+    /// or reference in two. Both items are written, or neither. --text gives the new item other
+    /// words than the piece; what is in neither text then is named.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub prose: Option<String>,
     /// Refuse to write if what the item is about changed since it was read. With --prose: the
     /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it; with --like
