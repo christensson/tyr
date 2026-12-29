@@ -582,6 +582,8 @@ fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
         }
     }
     let solid = out.clone();
+    // The paragraph read, from the character before it, with where that stands.
+    let mut read = (0, 0, markdown::Marks::of(""));
     let mut i = 0;
     while i < data.len() {
         if let Some((r, _)) = solid.iter().find(|(r, _)| r.contains(&i)) {
@@ -592,13 +594,19 @@ fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
         let c = rest.chars().next().unwrap_or(' ');
         // The rest of the paragraph: nothing in a line goes on after a blank one.
         let para = &rest[..rest.find("\n\n").unwrap_or(rest.len())];
+        let end = i + para.len();
+        if matches!(c, '`' | '$') && read.1 != end {
+            let from = data[..i].char_indices().next_back().map_or(0, |(k, _)| k);
+            read = (from, end, markdown::Marks::of(&data[from..end]));
+        }
+        let (from, _, marks) = &read;
         match c {
             '\\' => {
                 i += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
                 continue;
             }
             '`' => {
-                if let Some(n) = markdown::code_len(&data[..i + para.len()], i) {
+                if let Some(n) = marks.code_len(i - from) {
                     out.push((i..i + n, CODE));
                     i += n;
                     continue;
@@ -607,7 +615,7 @@ fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
                 continue;
             }
             '$' => {
-                if let Some(m) = markdown::math_at(&data[..i + para.len()], i) {
+                if let Some(m) = marks.math_at(i - from) {
                     out.push((i..i + m.len, MATH));
                     i += m.len;
                     continue;

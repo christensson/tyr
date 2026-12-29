@@ -754,7 +754,7 @@ fn not_linkable(text: &str) -> Vec<bool> {
             format!(r#"<tyr-{n}\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:/>|>(?s:.*?)</tyr-{n}\s*>)"#)
         };
         Regex::new(&format!(
-            r"(?s)<!--.*?-->|{}|{}|{}|{}|</?[A-Za-z][^<>\n]*>|\[\^[^\]\n]*\]|\$\$.+?\$\$|\$[^$\s](?:[^$\n]*[^$\s])?\$(?:[^0-9]|$)",
+            r"(?s)<!--.*?-->|{}|{}|{}|{}|</?[A-Za-z][^<>\n]*>|\[\^[^\]\n]*\]",
             tag("ref"),
             tag("query"),
             tag("table"),
@@ -785,6 +785,9 @@ fn not_linkable(text: &str) -> Vec<bool> {
     for m in crate::markdown::LINKS.find_iter(&blanked) {
         block(m.range());
     }
+    for r in formulas_and_addresses(text, &blanked) {
+        block(r);
+    }
     // Line by line: indented code (after a blank line or more code, not a list item) and
     // link reference definitions.
     let mut code = false;
@@ -806,6 +809,69 @@ fn not_linkable(text: &str) -> Vec<bool> {
         ls = le;
     }
     blocked
+}
+
+/// The formulas and the bare addresses of `text`, whose code is blank in `blanked` ([`crate::markdown::math_at`] and
+/// [`crate::markdown::address_at`]), which the views read paragraph by paragraph.
+fn formulas_and_addresses(text: &str, blanked: &str) -> Vec<Range<usize>> {
+    use crate::markdown::{Marks, address_at, math_block};
+    if !text.contains('$') && !text.contains("www.") && !text.contains("http") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let code = |i: usize| text.as_bytes()[i] != blanked.as_bytes()[i];
+    let mut ls = 0;
+    let lines: Vec<&str> = text.lines().collect();
+    // Where each line starts, and the text's end.
+    let mut at: Vec<usize> = Vec::with_capacity(lines.len() + 1);
+    for l in text.split_inclusive('\n') {
+        at.push(ls);
+        ls += l.len();
+    }
+    at.push(ls);
+    let entry = |l: &str| {
+        let t = l.trim_start();
+        let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+        ["- ", "* ", "+ "].iter().any(|m| t.starts_with(m))
+            || digits > 0 && t[digits..].starts_with(['.', ')'])
+    };
+    let mut k = 0;
+    while k < lines.len() {
+        if lines[k].trim_start().starts_with("$$")
+            && !code(at[k] + lines[k].len() - lines[k].trim_start().len())
+            && let Some((_, end)) = math_block(&lines, k)
+        {
+            out.push(at[k]..at[end]);
+            k = end;
+            continue;
+        }
+        // The lines of one paragraph or list item; a table's rows are read cell by cell.
+        let mut end = k + 1;
+        while end < lines.len()
+            && !lines[end].trim().is_empty()
+            && !lines[end].trim_start().starts_with(['|', '#'])
+            && !entry(lines[end])
+        {
+            end += 1;
+        }
+        let (from, part) = (at[k], &text[at[k]..at[end]]);
+        let marks = Marks::of(part);
+        for (i, c) in part.char_indices() {
+            if code(from + i) {
+                continue;
+            }
+            let len = match c {
+                '$' => marks.math_at(i).map(|m| m.len),
+                'h' | 'w' => address_at(part, i).map(|a| a.len),
+                _ => None,
+            };
+            if let Some(n) = len {
+                out.push(from + i..from + i + n);
+            }
+        }
+        k = end;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1039,6 +1105,11 @@ mod tests {
             "<!-- BUG-1 -->",
             "<span title=\"BUG-1\">x</span>",
             "$x = BUG-1$",
+            "$x =\nBUG-1$",
+            "$`BUG-1 $`$",
+            "$$\nBUG-1\n$$",
+            "www.example.com/BUG-1",
+            "https://example.com/(BUG-1)/x",
             "<tyr-ref target=\"1234abcd\">BUG-1</tyr-ref>",
             "<tyr-query q=\"BUG-1\"/>",
             "<tyr-table columns=\"key\">\n| BUG-1 |\n</tyr-table>",
@@ -1048,6 +1119,10 @@ mod tests {
         // Underscores alone are emphasis, not a word; nor is a dollar amount math.
         assert_eq!(linked(&a, "_BUG-1_"), format!("_[BUG-1]({url})_"));
         assert_eq!(linked(&a, "__BUG-1__"), format!("__[BUG-1]({url})__"));
+        assert_eq!(
+            linked(&a, "- $5\n- BUG-1 10$"),
+            format!("- $5\n- [BUG-1]({url}) 10$")
+        );
         assert_eq!(
             linked(&a, "costs $5 and BUG-1 costs $6"),
             format!("costs $5 and [BUG-1]({url}) costs $6")

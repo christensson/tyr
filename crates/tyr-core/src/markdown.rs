@@ -1,7 +1,12 @@
 //! The few Markdown rules the core needs, shared with the frontends that render Markdown.
 
+mod footnotes;
 mod inline;
-pub use inline::{BLOCK_CASES, MATH_CASES, Math, code_len, math_at, math_block};
+pub use footnotes::{Note, Notes, footnote, footnote_reference};
+pub use inline::{
+    ADDRESS_CASES, Address, BLOCK_CASES, Link, MATH_CASES, Marks, Math, address_at,
+    bracketed_address, fence_words, link_address, math_at, math_block,
+};
 
 /// The alert types GitHub and GitLab know, in their spelling for a label.
 pub const ALERT_TYPES: [&str; 5] = ["Note", "Tip", "Important", "Warning", "Caution"];

@@ -347,7 +347,7 @@ The Markdown view shall show a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IM
 
 ### Footnotes
 
-The Markdown view shall show footnotes as GitHub and GitLab do: a reference `[^label]` that has a definition as `[n]`, numbered in the order of first reference, and the definitions (`[^label]: text`, with indented continuation lines) taken out of the text and listed at its end under a short rule, numbered, with their Markdown rendered. A reference without a definition shall be shown as written, and a definition without a reference shall still be listed.
+The Markdown view shall show footnotes as GitHub and GitLab do: a reference `[^label]` that has a definition as `[n]`, numbered in the order of first reference, and the definitions (`[^label]: text`, with indented continuation lines) taken out of the text and listed at its end under a short rule, numbered, with their Markdown rendered; a note that only another note refers to is numbered after it. The rule is the core's, one for both UIs. A reference without a definition shall be shown as written, and a definition without a reference shall still be listed.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-22</tyr-field>
@@ -361,7 +361,7 @@ The Markdown view shall show footnotes as GitHub and GitLab do: a reference `[^l
 
 ### Bare web addresses
 
-The Markdown view shall show a web address written without brackets, starting with `https://`, `http://` or `www.` at the start of a word or after `(`, `*`, `_` or `~`, as a link to that address, as GitHub and GitLab do: underlined and clickable like a bracketed address, ending at a space or `<`, without the punctuation that ends a sentence or an unbalanced closing parenthesis; `www.` addresses open with `http://`. Addresses in code stay code.
+The Markdown view shall show a web address written without brackets, starting with `https://`, `http://` or `www.` where no letter, digit, `/`, `.`, `-` or `@` stands before, as a link to that address, as GitHub and GitLab do: underlined and clickable like a bracketed address, ending at a space, `<`, `>`, `"` or a backtick, without the punctuation that ends a sentence or a closing bracket without its opening one; `www.` addresses, which have another dot, open with `http://`. A mail address in angle brackets (`<me@example.org>`) shall be a link that writes to it, a bare one text. Addresses in code and in a formula stay as they are, and a link's label holds no second link. The rule is the core's, one for both UIs and for what the model's autolinks leave alone.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-23</tyr-field>
@@ -376,7 +376,7 @@ The Markdown view shall show a web address written without brackets, starting wi
 
 ### Math and diagrams
 
-The Markdown view shall show math and diagrams, which GitHub and GitLab draw and a terminal cannot, as their source, marked: inline math (`$…$` with no space inside either `$` and no digit after the closing one, or GitLab's ``$`…`$``) without its delimiters, in the code colour and italic, so that prices such as $5 and $10 stay text; `$$` blocks and ```` ```math ```` blocks as code labelled `math (source)`; ```` ```mermaid ```` and ```` ```plantuml ```` blocks as code labelled as a diagram whose source is shown, naming which forge draws it.
+The Markdown view shall show math and diagrams, which GitHub and GitLab draw and a terminal cannot, as their source, marked: inline math (`$…$` with no space inside either `$` and no letter, digit or `$` outside, GitLab's ``$`…`$``, or `$$…$$` in a line) without its delimiters, in the code colour and italic, so that prices such as $5 and $10 and a shell's `$HOME/bin:$PATH` stay text; `$$` blocks, up to the `$$` that ends a line with no blank line before it, and ```` ```math ```` blocks as code labelled `math (source)`; ```` ```mermaid ```` and ```` ```plantuml ```` blocks as code labelled as a diagram whose source is shown, naming which forge draws it. What a formula is shall be one rule of the core for both UIs, and many dollars or backticks without an end shall cost no more each in a long text than in a short one.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-24</tyr-field>

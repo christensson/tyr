@@ -8,7 +8,10 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use tyr_core::markdown::{alert, fence, heading};
+use tyr_core::markdown::{
+    Marks, Notes, address_at, alert, bracketed_address, fence, fence_words, footnote_reference,
+    heading, math_block,
+};
 use tyr_core::scan::Item;
 
 use super::view::Visualization;
@@ -222,81 +225,8 @@ pub fn is_link(style: Style) -> bool {
 }
 
 thread_local! {
-    /// While [`render`] runs: the footnote labels that have a definition, with their
-    /// number (0 until first referenced).
-    static FOOTNOTES: std::cell::RefCell<Option<Vec<(String, usize)>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// A footnote definition `[^label]: text` at the start of `line`: (label, text).
-fn footnote_def(line: &str) -> Option<(&str, &str)> {
-    if line.len() - line.trim_start().len() > 3 {
-        return None;
-    }
-    let rest = line.trim_start().strip_prefix("[^")?;
-    let end = rest.find("]:")?;
-    let label = &rest[..end];
-    (!label.is_empty() && !label.contains(char::is_whitespace))
-        .then(|| (label, rest[end + 2..].trim()))
-}
-
-/// The text without its footnote definitions (outside code blocks), and the definitions:
-/// (label, text with its continuation lines).
-fn take_footnotes(text: &str) -> (String, Vec<(String, String)>) {
-    let mut body = String::new();
-    let mut defs: Vec<(String, String)> = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut in_def = false;
-    let lines: Vec<&str> = text.lines().collect();
-    for (k, line) in lines.iter().enumerate() {
-        if let Some((c, n)) = fence {
-            if let Some((c2, n2, rest)) = self::fence(line)
-                && c2 == c
-                && n2 >= n
-                && rest.is_empty()
-            {
-                fence = None;
-            }
-        } else if let Some((c, n, _)) = self::fence(line) {
-            fence = Some((c, n));
-            in_def = false;
-        } else if let Some((label, t)) = footnote_def(line) {
-            defs.push((label.to_string(), t.to_string()));
-            in_def = true;
-            continue;
-        } else if in_def {
-            let indented = line.starts_with("  ") || line.starts_with('\t');
-            // A blank line goes on only if an indented line follows it.
-            let next_indented = lines
-                .get(k + 1)
-                .is_some_and(|l| l.starts_with("  ") || l.starts_with('\t'));
-            if indented || (line.trim().is_empty() && next_indented) {
-                let d = &mut defs.last_mut().expect("in a definition").1;
-                d.push('\n');
-                d.push_str(line.trim());
-                continue;
-            }
-            in_def = false;
-        }
-        body.push_str(line);
-        body.push('\n');
-    }
-    (body, defs)
-}
-
-/// The number of footnote `label`, numbering it if it is referenced for the first time;
-/// `None` if it has no definition.
-fn footnote_number(label: &str) -> Option<usize> {
-    FOOTNOTES.with(|f| {
-        let mut f = f.borrow_mut();
-        let notes = f.as_mut()?;
-        let next = notes.iter().map(|(_, n)| *n).max().unwrap_or(0) + 1;
-        let (_, n) = notes.iter_mut().find(|(l, _)| l == label)?;
-        if *n == 0 {
-            *n = next;
-        }
-        Some(*n)
-    })
+    /// While [`render`] runs: the footnotes of its text.
+    static FOOTNOTES: std::cell::RefCell<Option<Notes>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A width no rendered line reaches: [`render_unwrapped`].
@@ -321,39 +251,24 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
         // Inside an alert: the footnotes belong to the whole text.
         return render_blocks(text, width);
     }
-    let (body, defs) = take_footnotes(text);
-    if defs.is_empty() {
+    let (body, notes) = Notes::take(text);
+    if notes.is_empty() {
         return render_blocks(text, width);
     }
-    FOOTNOTES.with(|f| *f.borrow_mut() = Some(defs.iter().map(|(l, _)| (l.clone(), 0)).collect()));
+    FOOTNOTES.with(|f| *f.borrow_mut() = Some(notes));
     let mut out = render_blocks(&body, width);
-    // Referenced notes by number, then any that are never referenced.
-    let mut order: Vec<(usize, &str)> = defs
-        .iter()
-        .filter_map(|(l, t)| footnote_number_if_used(l).map(|n| (n, t.as_str())))
-        .collect();
-    order.sort_by_key(|(n, _)| *n);
-    let mut next = order.len();
-    for (l, t) in &defs {
-        if footnote_number_if_used(l).is_none() {
-            next += 1;
-            order.push((next, t.as_str()));
-        }
-    }
     if !out.is_empty() {
         out.push(Line::default());
     }
     out.push(Line::styled("─".repeat(8.min(width)), dim()));
-    for (n, t) in order {
-        let mark = format!("{n}. ");
+    // By number; what a note refers to is numbered while that one is rendered.
+    while let Some((note, _)) = FOOTNOTES.with(|f| f.borrow_mut().as_mut()?.next_listed()) {
+        let mark = format!("{}. ", note.number);
         let first = vec![Span::styled(mark.clone(), Style::new().fg(ACCENT))];
         let rest = vec![Span::raw(" ".repeat(mark.len()))];
-        // Rendered inline after the numbering of the text, so links and emphasis work.
+        let lines: Vec<String> = note.text.lines().map(|l| l.trim().to_string()).collect();
         out.extend(wrap(
-            inline(
-                &join_para(&t.lines().map(String::from).collect::<Vec<_>>()),
-                Style::new(),
-            ),
+            inline(&join_para(&lines), Style::new()),
             width,
             first,
             rest,
@@ -366,20 +281,9 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
 /// A footnote reference `[^label]` at `i` whose label has a definition: (its number,
 /// length of the reference).
 fn footnote_ref(text: &str, i: usize) -> Option<(usize, usize)> {
-    let rest = text[i..].strip_prefix("[^")?;
-    let end = rest.find(']')?;
-    Some((footnote_number(&rest[..end])?, end + 3))
-}
-
-/// The number footnote `label` was given in the text, if it was referenced.
-fn footnote_number_if_used(label: &str) -> Option<usize> {
-    FOOTNOTES.with(|f| {
-        f.borrow()
-            .as_ref()?
-            .iter()
-            .find(|(l, n)| l == label && *n > 0)
-            .map(|(_, n)| *n)
-    })
+    let label = footnote_reference(&text[i..])?;
+    let n = FOOTNOTES.with(|f| f.borrow_mut().as_mut()?.number(label))?;
+    Some((n, label.len() + 3))
 }
 
 fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
@@ -405,7 +309,7 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
         if let Some((c, n, info)) = fence(line) {
             flush(&mut para, &mut out);
             if !info.is_empty() {
-                out.push(Line::styled(format!("  {}", fence_label(info)), dim()));
+                out.push(Line::styled(format!("  {}", fence_words(info)), dim()));
             }
             i += 1;
             while i < lines.len() {
@@ -426,18 +330,16 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
             continue;
         }
         // A `$$` math block: shown as written, like ```math.
-        if line.trim() == "$$" && lines[i + 1..].iter().any(|l| l.trim() == "$$") {
+        if let Some((src, end)) = math_block(&lines, i) {
             flush(&mut para, &mut out);
-            out.push(Line::styled(format!("  {}", fence_label("math")), dim()));
-            i += 1;
-            while lines[i].trim() != "$$" {
-                out.push(Line::from(vec![
+            out.push(Line::styled(format!("  {}", fence_words("math")), dim()));
+            out.extend(src.lines().map(|l| {
+                Line::from(vec![
                     Span::styled("▏ ", dim()),
-                    Span::styled(lines[i].to_string(), code_style()),
-                ]));
-                i += 1;
-            }
-            i += 1;
+                    Span::styled(l.to_string(), code_style()),
+                ])
+            }));
+            i = end;
             continue;
         }
         if line.trim().is_empty() {
@@ -734,6 +636,12 @@ impl Fmt {
 
 /// Inline Markdown to styled spans. A newline in `text` is a hard line break.
 fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
+    inline_in(text, base, false)
+}
+
+/// [`inline`], `label`: of a link's label, in which no other link is made.
+fn inline_in(text: &str, base: Style, label: bool) -> Vec<Span<'static>> {
+    let marks = Marks::of(text);
     let mut out: Vec<Span<'static>> = Vec::new();
     let mut cur = String::new();
     let mut f = Fmt::default();
@@ -745,6 +653,11 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
         }
     };
     let prev_char = |i: usize| text[..i].chars().next_back();
+    let linked = |f: Fmt| {
+        f.style(base)
+            .fg(Color::Blue)
+            .add_modifier(Modifier::UNDERLINED)
+    };
     while i < b.len() {
         let c = b[i];
         match c {
@@ -759,34 +672,19 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             }
             b'`' => {
                 let n = b[i..].iter().take_while(|&&x| x == b'`').count();
-                let open = i + n;
-                let mut j = open;
-                let mut close = None;
-                while j < b.len() {
-                    if b[j] == b'`' {
-                        let m = b[j..].iter().take_while(|&&x| x == b'`').count();
-                        if m == n {
-                            close = Some(j);
-                            break;
-                        }
-                        j += m;
-                    } else {
-                        j += 1;
-                    }
-                }
-                match close {
-                    Some(j) => {
+                match marks.code_len(i) {
+                    Some(len) => {
                         flush(&mut cur, &mut out, f);
-                        let mut code = &text[open..j];
+                        let mut code = &text[i + n..i + len - n];
                         if code.len() > 2 && code.starts_with(' ') && code.ends_with(' ') {
                             code = &code[1..code.len() - 1];
                         }
                         out.push(Span::styled(code.to_string(), base.patch(code_style())));
-                        i = j + n;
+                        i += len;
                     }
                     None => {
-                        cur.push_str(&text[i..open]);
-                        i = open;
+                        cur.push_str(&text[i..i + n]);
+                        i += n;
                     }
                 }
             }
@@ -840,11 +738,11 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                 }
                 i += 2;
             }
-            b'!' if b.get(i + 1) == Some(&b'[') => match link(text, i + 1) {
-                Some((alt, _, end)) => {
+            b'!' if b.get(i + 1) == Some(&b'[') => match marks.link_at(i + 1) {
+                Some(l) => {
                     flush(&mut cur, &mut out, f);
-                    out.push(Span::styled(format!("[image: {alt}]"), dim()));
-                    i = end;
+                    out.push(Span::styled(format!("[image: {}]", l.label), dim()));
+                    i += 1 + l.len;
                 }
                 None => {
                     cur.push('!');
@@ -857,74 +755,51 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                 out.push(Span::styled(format!("[{n}]"), base.fg(ACCENT)));
                 i += len;
             }
-            b'[' => match link(text, i) {
-                Some((label, url, end)) => {
+            b'[' => match marks.link_at(i) {
+                Some(l) => {
                     flush(&mut cur, &mut out, f);
-                    let style = f
-                        .style(base)
-                        .fg(Color::Blue)
-                        .add_modifier(Modifier::UNDERLINED);
-                    let label = if label.is_empty() { url.clone() } else { label };
-                    let spans = inline(&label, Style::new());
-                    let shown: String = spans.iter().map(|s| s.content.as_ref()).collect();
-                    note_link(&shown, &url);
+                    let shown = if l.label.is_empty() { &l.url } else { l.label };
+                    let spans = inline_in(shown, Style::new(), true);
+                    let style = match label {
+                        // A link in another's label is that one's.
+                        true => f.style(base),
+                        false => {
+                            let shown: String = spans.iter().map(|s| s.content.as_ref()).collect();
+                            note_link(&shown, &l.url);
+                            linked(f)
+                        }
+                    };
                     for s in spans {
                         out.push(Span::styled(s.content.into_owned(), s.style.patch(style)));
                     }
-                    i = end;
+                    i += l.len;
                 }
                 None => {
                     cur.push('[');
                     i += 1;
                 }
             },
-            b'$' if inline_math(&text[i..]).is_some() => {
-                let (formula, n) = inline_math(&text[i..]).expect("checked");
+            b'$' if marks.math_at(i).is_some() => {
+                let m = marks.math_at(i).expect("checked");
                 flush(&mut cur, &mut out, f);
                 out.push(Span::styled(
-                    formula.to_string(),
+                    m.src.trim().to_string(),
                     base.patch(code_style()).add_modifier(Modifier::ITALIC),
                 ));
-                i += n;
+                i += m.len;
             }
-            b'h' | b'w'
-                if prev_char(i).is_none_or(|p| p.is_whitespace() || "*_~(".contains(p))
-                    && bare_url(&text[i..]).is_some() =>
+            b'h' | b'w' | b'<'
+                if !label
+                    && (address_at(text, i).or_else(|| bracketed_address(text, i))).is_some() =>
             {
-                let n = bare_url(&text[i..]).expect("checked");
-                let shown = &text[i..i + n];
-                let url = if shown.starts_with("www.") {
-                    format!("http://{shown}")
-                } else {
-                    shown.to_string()
-                };
+                let a = address_at(text, i)
+                    .or_else(|| bracketed_address(text, i))
+                    .expect("checked");
                 flush(&mut cur, &mut out, f);
-                note_link(shown, &url);
-                out.push(Span::styled(
-                    shown.to_string(),
-                    f.style(base)
-                        .fg(Color::Blue)
-                        .add_modifier(Modifier::UNDERLINED),
-                ));
-                i += n;
+                note_link(&a.shown, &a.url);
+                out.push(Span::styled(a.shown, linked(f)));
+                i += a.len;
             }
-            b'<' if text[i + 1..].starts_with("http") => match text[i..].find('>') {
-                Some(e) => {
-                    flush(&mut cur, &mut out, f);
-                    note_link(&text[i + 1..i + e], &text[i + 1..i + e]);
-                    out.push(Span::styled(
-                        text[i + 1..i + e].to_string(),
-                        f.style(base)
-                            .fg(Color::Blue)
-                            .add_modifier(Modifier::UNDERLINED),
-                    ));
-                    i += e + 1;
-                }
-                None => {
-                    cur.push('<');
-                    i += 1;
-                }
-            },
             _ => {
                 let ch = text[i..].chars().next().unwrap_or(' ');
                 cur.push(ch);
@@ -934,131 +809,6 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     }
     flush(&mut cur, &mut out, f);
     out
-}
-
-/// The label above a code block: its info string, saying for math and diagrams that the
-/// source is shown where GitHub and GitLab draw it.
-fn fence_label(info: &str) -> String {
-    match info.split_whitespace().next().unwrap_or("") {
-        "math" => "math (source)".to_string(),
-        "mermaid" => "mermaid diagram (source; GitHub and GitLab draw it)".to_string(),
-        "plantuml" => "plantuml diagram (source; GitLab draws it)".to_string(),
-        _ => info.to_string(),
-    }
-}
-
-/// Inline math at the start of `text` (a `$`), as GitHub and GitLab find it: `$…$` with no
-/// space inside either `$` and no digit after the closing one, the closing one being the
-/// next `$`, or GitLab's ``$`…`$``.
-/// Gives (the formula, length with the delimiters).
-fn inline_math(text: &str) -> Option<(&str, usize)> {
-    if let Some(rest) = text.strip_prefix("$`") {
-        let end = rest.find("`$")?;
-        return (end > 0).then(|| (&rest[..end], end + 4));
-    }
-    let rest = text.strip_prefix('$')?;
-    if rest.starts_with(|c: char| c.is_whitespace() || c == '$') {
-        return None;
-    }
-    let b = rest.as_bytes();
-    let mut j = 0;
-    while j < b.len() {
-        match b[j] {
-            b'\\' => j += 1,
-            // The next `$` closes the formula, or the `$` was not math.
-            b'$' => {
-                let closes = !(b[j - 1] as char).is_whitespace()
-                    && !b.get(j + 1).is_some_and(u8::is_ascii_digit);
-                return closes.then(|| (&rest[..j], j + 2));
-            }
-            _ => {}
-        }
-        j += 1;
-    }
-    None
-}
-
-/// The length of a bare web address at the start of `text`, as GitHub and GitLab find
-/// them: `https://`, `http://` or `www.` and a name, up to a space or `<`, without the
-/// punctuation that ends a sentence or an unbalanced closing parenthesis.
-fn bare_url(text: &str) -> Option<usize> {
-    let prefix = ["https://", "http://", "www."]
-        .iter()
-        .find(|p| text.starts_with(*p))?;
-    if !text[prefix.len()..]
-        .chars()
-        .next()
-        .is_some_and(char::is_alphanumeric)
-    {
-        return None;
-    }
-    let mut end = text
-        .find(|c: char| c.is_whitespace() || c == '<')
-        .unwrap_or(text.len());
-    loop {
-        let u = &text[..end];
-        let last = u.chars().next_back()?;
-        if "?!.,:*_~'\"".contains(last)
-            || (last == ')' && u.matches(')').count() > u.matches('(').count())
-        {
-            end -= last.len_utf8();
-        } else {
-            break;
-        }
-    }
-    (end > prefix.len()).then_some(end)
-}
-
-/// The byte of the `)` closing a link's address in `s` (what follows its `(`), counting
-/// balanced parentheses in it (`x_(1).png`).
-fn address_end(s: &str) -> Option<usize> {
-    let mut depth = 0usize;
-    for (k, c) in s.bytes().enumerate() {
-        match c {
-            b'(' => depth += 1,
-            b')' if depth == 0 => return Some(k),
-            b')' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// A link `[label](url)` starting at `start` (the `[`): (label, url, index after it).
-fn link(text: &str, start: usize) -> Option<(String, String, usize)> {
-    let b = text.as_bytes();
-    let mut depth = 0;
-    let mut j = start;
-    let close = loop {
-        match b.get(j)? {
-            b'\\' => j += 1,
-            // Brackets in code are text.
-            b'`' => {
-                let n = b[j..].iter().take_while(|&&c| c == b'`').count();
-                let ends = text[j + n..].find(&text[j..j + n]);
-                j += n - 1 + ends.map_or(0, |e| e + n);
-            }
-            b'[' => depth += 1,
-            b']' => {
-                depth -= 1;
-                if depth == 0 {
-                    break j;
-                }
-            }
-            _ => {}
-        }
-        j += 1;
-    };
-    if b.get(close + 1) != Some(&b'(') {
-        return None;
-    }
-    let end = close + 2 + address_end(&text[close + 2..])?;
-    let url = text[close + 2..end]
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_string();
-    Some((text[start + 1..close].to_string(), url, end + 1))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1342,14 +1092,6 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn bare_web_addresses() {
-        assert_eq!(bare_url("https://a.b/c."), Some(13));
-        assert_eq!(bare_url("https://a.b/(c)"), Some(15));
-        assert_eq!(bare_url("https://a.b/c)."), Some(13));
-        assert_eq!(bare_url("www.a.b, more"), Some(7));
-        assert_eq!(bare_url("http://a<b"), Some(8));
-        assert_eq!(bare_url("https:// x"), None);
-        assert_eq!(bare_url("www."), None);
-        assert_eq!(bare_url("when"), None);
         let md = "See https://a.b/c. Or (www.d.e) and **https://f.g** but `https://h.i` and xhttps://j.k stay.";
         let (lines, links) = render_links(md, 200);
         assert_eq!(
@@ -1379,12 +1121,6 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn math_and_diagrams() {
-        assert_eq!(inline_math("$a+b$ x"), Some(("a+b", 5)));
-        assert_eq!(inline_math("$`a $ b`$"), Some(("a $ b", 9)));
-        assert_eq!(inline_math("$ a$"), None);
-        assert_eq!(inline_math("$a $"), None);
-        assert_eq!(inline_math("$5 and $10"), None);
-        assert_eq!(inline_math("$$"), None);
         let md = "The time $t_{brake} \\le 150$ ms, costing $5 and $10, or $`x^2`$.\n\n$$\nt = d / v\n$$\n\n```math\na^2\n```\n\n```mermaid\nstateDiagram-v2\n```\n\n```plantuml\n@startuml\n```";
         let lines = render(md, 200);
         let t = text(&lines);
@@ -1410,6 +1146,50 @@ mod tests {
         assert_eq!(t[d + 1], "▏ stateDiagram-v2");
         label("  plantuml diagram (source; GitLab draws it)");
         assert!(!t.iter().any(|l| l.contains("$$")), "{t:#?}");
+    }
+
+    /// <tyr-item id="21e09749-a376-435f-b96a-7d7b4eff37b0" type="unittest">
+    /// The shared tables of texts read here as in the core and the web UI: the formulas of each,
+    /// its `$$` block and its addresses, and a link's label holds no second link.
+    /// <tyr-link type="verifies" target="888cb8d6-80bd-45eb-ac2d-1073be2d751d"></tyr-link>
+    /// <tyr-link type="verifies" target="bbd3e950-da7a-4ddb-b17c-029215dbca32"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn formulas_and_addresses_by_the_shared_rule() {
+        use tyr_core::markdown::{ADDRESS_CASES, BLOCK_CASES, MATH_CASES};
+        for (md, want) in MATH_CASES {
+            let spans = inline(md, Style::new());
+            let found: Vec<&str> = (spans.iter())
+                .filter(|s| s.style.fg == Some(Color::Yellow))
+                .filter(|s| s.style.add_modifier.contains(Modifier::ITALIC))
+                .map(|s| s.content.as_ref())
+                .collect();
+            let want: Vec<&str> = (want.iter())
+                .map(|w| w.trim_matches('$').trim_matches('`').trim())
+                .collect();
+            if !md.contains("<tyr-") {
+                assert_eq!(found, want, "{md}");
+            }
+        }
+        for (md, want) in BLOCK_CASES {
+            let t = text(&render(md, 80));
+            let found = t.first().is_some_and(|l| l == "  math (source)");
+            assert_eq!(found, want.is_some(), "{md}: {t:?}");
+            if let Some((src, _)) = want {
+                let lines: Vec<String> = src.lines().map(|l| format!("▏ {l}")).collect();
+                assert_eq!(t[1..=lines.len()], lines, "{md}");
+            }
+        }
+        for (md, want) in ADDRESS_CASES {
+            let (_, links) = render_links(md, 200);
+            let want: Vec<(String, String)> = (want.iter())
+                .map(|(s, u)| (s.to_string(), u.to_string()))
+                .collect();
+            assert_eq!(links, want, "{md}");
+        }
+        let (_, links) = render_links("[https://a.b](https://a.b/x_(1)) [see [c](d)](<e f>)", 80);
+        let want = [("https://a.b", "https://a.b/x_(1)"), ("see c", "e f")];
+        assert_eq!(links, want.map(|(s, u)| (s.to_string(), u.to_string())));
     }
 
     /// <tyr-item id="693fcfd4-e21b-4c45-b133-b5788a12f2b8" type="unittest">

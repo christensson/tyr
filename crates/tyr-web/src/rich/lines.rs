@@ -3,7 +3,7 @@
 //! formulas).
 
 use super::{Inline, interrupts, marked, starts_block};
-use tyr_core::markdown::{code_len, math_at};
+use tyr_core::markdown::Marks;
 
 /// What stands at one place of a line.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,15 +17,15 @@ pub(super) enum Piece {
     Char,
 }
 
-/// The piece at byte `i` of `s`, and its length.
-pub(super) fn piece(s: &str, i: usize) -> (Piece, usize) {
+/// The piece at byte `i` of `s`, whose `marks` these are, and its length.
+fn piece(s: &str, marks: &Marks, i: usize) -> (Piece, usize) {
     let mut c = s[i..].chars();
     let Some(ch) = c.next() else {
         return (Piece::Char, 0);
     };
     match ch {
         '\\' => (Piece::Escape, 1 + c.next().map_or(0, char::len_utf8)),
-        '`' => match code_len(s, i) {
+        '`' => match marks.code_len(i) {
             Some(n) => (Piece::Code, n),
             None => (
                 Piece::Char,
@@ -33,7 +33,7 @@ pub(super) fn piece(s: &str, i: usize) -> (Piece, usize) {
             ),
         },
         // Around one of [`Whole`] it is none: that one's dollars would end it.
-        '$' => match math_at(s, i).filter(|m| !m.src.contains(|c| c as u32 >= PLANE)) {
+        '$' => match (marks.math_at(i)).filter(|m| !m.src.contains(|c| c as u32 >= PLANE)) {
             Some(m) => (Piece::Formula, m.len),
             None => (Piece::Char, 1),
         },
@@ -43,9 +43,9 @@ pub(super) fn piece(s: &str, i: usize) -> (Piece, usize) {
 
 /// Every piece of `s`, with its text.
 pub(super) fn pieces(s: &str) -> impl Iterator<Item = (Piece, &str)> {
-    let mut i = 0;
+    let (marks, mut i) = (Marks::of(s), 0);
     std::iter::from_fn(move || {
-        let (p, n) = piece(s, i);
+        let (p, n) = piece(s, &marks, i);
         i += n;
         (n > 0).then(|| (p, &s[i - n..i]))
     })
@@ -137,9 +137,9 @@ pub(super) fn words(s: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut cur = String::new();
     let (mut starts, mut link, mut tag) = (None, 0i32, false);
-    let mut i = 0;
+    let (marks, mut i) = (Marks::of(s), 0);
     while i < s.len() {
-        let (p, n) = piece(s, i);
+        let (p, n) = piece(s, &marks, i);
         let t = &s[i..i + n];
         i += n;
         let mut end = t == "\\\n";

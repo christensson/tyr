@@ -13,7 +13,7 @@ pub use kept::{CARET, HELD, caret_in, differs_at, lost, unsafe_at};
 
 use crate::md::{self, Marker, MarkerKind};
 use lines::{Like, Whole, laid_as, soft};
-use tyr_core::markdown::{math_at, math_block, setext_underline};
+use tyr_core::markdown::{Marks, math_block, setext_underline};
 
 /// What a block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,6 +442,7 @@ pub fn content(b: &Block) -> Option<Vec<Vec<Inline>>> {
 pub fn inline(s: &str) -> Option<Vec<Inline>> {
     let c: Vec<char> = s.chars().collect();
     let at: Vec<usize> = s.char_indices().map(|(k, _)| k).collect();
+    let marks = Marks::of(s);
     let mut out: Vec<Inline> = Vec::new();
     let mut buf = String::new();
     let (mut bold, mut italic) = (false, false);
@@ -460,7 +461,7 @@ pub fn inline(s: &str) -> Option<Vec<Inline>> {
         let ch = c[i];
         // A formula, and a dollar that is written so as to be none.
         let whole = match ch {
-            '$' => math_at(s, at[i]).map(|m| m.len),
+            '$' => marks.math_at(at[i]).map(|m| m.len),
             '\\' if c.get(i + 1) == Some(&'$') => Some(2),
             _ => None,
         };
@@ -803,12 +804,13 @@ fn tag_at(c: &[char], k: usize) -> bool {
 /// after a backslash too, as `&lt;`. A formula typed as text is written as typed.
 fn escape_text(t: &str) -> String {
     let c: Vec<char> = t.chars().collect();
+    let marks = Marks::of(t);
     let mut out = String::new();
     let mut formula = 0;
     for (k, (at, ch)) in t.char_indices().enumerate() {
         if ch == '$'
             && at >= formula
-            && let Some(m) = math_at(t, at)
+            && let Some(m) = marks.math_at(at)
         {
             formula = at + m.len;
         }
