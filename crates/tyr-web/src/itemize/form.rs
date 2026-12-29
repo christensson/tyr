@@ -314,7 +314,7 @@ fn body() -> AnyView {
             for l in far {
                 let ask = |words: String| FindArgs {
                     words,
-                    from: Some(t.clone()),
+                    from: vec![t.clone()],
                     link: Some(l.name.clone()),
                     limit: Some(1),
                     ..Default::default()
@@ -1471,7 +1471,7 @@ fn far_row(
 ) -> AnyView {
     let name = StoredValue::new(l.name.clone());
     let ask = FindArgs {
-        from: Some(t.to_string()),
+        from: vec![t.to_string()],
         link: Some(l.name.clone()),
         ..Default::default()
     };

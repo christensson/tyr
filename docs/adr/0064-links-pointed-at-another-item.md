@@ -26,6 +26,9 @@ and is not is the one nobody finds.
 - **All or nothing.** A source named without the link is an error, as for `unlink`; one that a query
   finds is counted, since a query describes and does not name. A target no found item links to is an
   error too.
+- **The UIs send every chosen item**, with the hashes of all of them, though only some have the link:
+  "3 of 5 items" was shown, and an item that got or lost the link since refuses the write. So these
+  calls count the items without it, as a query does (`count_without`, which no tool offers).
 - **A link that is there already stays byte for byte**, with its own review, and only the old one
   goes. There are never two of one type to one item.
 - **Only what surely leads to OLD is moved:** a link into a project that is not available may be to

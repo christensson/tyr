@@ -368,8 +368,11 @@ impl Named<'_> {
         let lt = self.link_type.map_or(String::new(), |t| format!("'{t}' "));
         Err(err!(
             NotFound,
-            "nothing was changed: none of the items the query finds ({}) has a {lt}link to {}",
-            self.from.len(),
+            "nothing was changed: none of the items{} has a {lt}link to {}",
+            match self.words {
+                [] => format!(" the query finds ({})", self.from.len()),
+                words => format!(" ({})", words.len()),
+            },
             none.join(", ")
         ))
     }

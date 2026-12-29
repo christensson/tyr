@@ -25,6 +25,12 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
     let model = &ws.project().model;
     // Whether the link may go to a type: asked once per type.
     let mut allowed: HashMap<(usize, &str), bool> = HashMap::new();
+    let left_out = |k: usize, id: &str| {
+        (args.without.iter()).any(|x| match x.rsplit_once(':') {
+            Some((p, x)) => x == id && w.ids[k] == Some(p),
+            None => k == 0 && x == id,
+        })
+    };
     let words = args.words.trim();
     let named = (!words.is_empty())
         .then(|| ws.resolve_any(words).ok())
@@ -37,13 +43,16 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
         for (item, it) in m.project.items.iter().enumerate() {
             crate::stop::here();
             let r = ItemRef { project: k, item };
-            if it.obsolete || k == 0 && args.without.as_deref() == Some(it.id.as_str()) {
+            if it.obsolete || left_out(k, &it.id) {
                 continue;
             }
-            if let Some(from) = &args.from
+            if !args.from.is_empty()
                 && !*allowed.entry((k, &it.item_type)).or_insert_with(|| {
-                    let links = model.links_between(from, &w.type_name(r, 0));
-                    (args.link.as_deref()).map_or(!links.is_empty(), |l| links.contains(&l))
+                    let to = w.type_name(r, 0);
+                    (args.from.iter()).all(|from| {
+                        let links = model.links_between(from, &to);
+                        (args.link.as_deref()).map_or(!links.is_empty(), |l| links.contains(&l))
+                    })
                 })
             {
                 continue;
@@ -165,7 +174,8 @@ mod tests {
     /// Items are found in the project and in those its model lists: one named by its key, id
     /// or `PROJECT:KEY` first, the project's own first among equals, obsolete ones never,
     /// and no more than asked for, with how many more there are. For a link only the items
-    /// its rules allow are given, and not the item itself. A listed project that is not
+    /// its rules allow from each of the types asked of are given, and
+    /// not the item itself nor the one it leads to now. A listed project that is not
     /// available is named. A customer finds nothing of another customer, whom only the
     /// product lists, not even by its key.
     /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
@@ -206,9 +216,9 @@ mod tests {
         // From a customer: the targets of its link are the product's.
         let a = open("a");
         let link = |link: &str| FindArgs {
-            from: Some("sw".into()),
+            from: vec!["sw".into()],
             link: Some(link.into()),
-            without: Some(format!("aaaaaaaa-{ID}")),
+            without: vec![format!("aaaaaaaa-{ID}")],
             ..FindArgs::default()
         };
         assert_eq!(
@@ -216,6 +226,18 @@ mod tests {
             ["demo/pump:PRD-1", "demo/pump:PRD-12"]
         );
         assert!(find(&a, &link("refines")).items.is_empty());
+        // Nor the item it leads to now, and only what every type may link to.
+        let mut more = link("satisfies");
+        more.without.push(format!("demo/pump:10000001-{ID}"));
+        assert_eq!(names(&find(&a, &more)), ["demo/pump:PRD-12"]);
+        let mut both = FindArgs {
+            from: vec!["test".into()],
+            link: Some("verifies".into()),
+            ..FindArgs::default()
+        };
+        assert_eq!(names(&find(&pump, &both)), ["PRD-1", "PRD-12"]);
+        both.from.push("prd".into());
+        assert!(find(&pump, &both).items.is_empty());
         // Nothing of the other customer, which the product's loading brought along.
         assert!(a.snapshot().world().index_of("demo/b").is_some());
         for words in ["", "flow", "B-1", "demo/b:B-1", "bbbbbbbb", "demo/b"] {

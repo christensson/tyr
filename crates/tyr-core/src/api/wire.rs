@@ -238,15 +238,16 @@ pub struct FindArgs {
     /// Words of the item, or its key, id or `PROJECT:KEY`; none: the items as they stand,
     /// those with a key first.
     pub words: String,
-    /// Only items that an item of this type may link to.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
+    /// Only items that an item of each of these types may link to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<String>,
     /// With `from`: by a link of this type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    /// The id of an item of the project to leave out: the one the link is written on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub without: Option<String>,
+    /// The items to leave out, each by its id, `PROJECT:ID` in another project: the one the
+    /// link is written on, and the one it leads to now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
     /// How many to give at most; none: 50.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,

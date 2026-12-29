@@ -762,7 +762,7 @@ async fn items_to_link_to_are_found() {
             )
         })
     };
-    let r = find(r#"{"from": "sys_req", "link": "satisfies", "words": "CUS-BRK-1"}"#).await;
+    let r = find(r#"{"from": ["sys_req"], "link": "satisfies", "words": "CUS-BRK-1"}"#).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
     assert_eq!(v["revision"], hub.home().revision());
@@ -775,6 +775,63 @@ async fn items_to_link_to_are_found() {
     let r = find(r#"{"word": "x"}"#).await;
     assert_eq!(r.status, 400, "{}", r.body);
     assert!(tyr_core::api::ops::find("find").is_err());
+}
+
+/// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a21" type="unittest">
+/// The web UI asks which links some items have and what pointing them at another item would
+/// do; the call it is given writes just that, and the link has no fingerprint after it. The
+/// question itself writes nothing, and is in no registry.
+/// <tyr-link type="verifies" target="96f0fc87-55c2-4079-ad08-44d40c85ee0e"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn links_are_looked_at_and_pointed() {
+    let (_d, root) = example();
+    let (port, token, _, _hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |op: &'static str, body: serde_json::Value| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                &format!("/api/v1/projects/_/ops/{op}"),
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            )
+        })
+    };
+    let get = |r: &str| serde_json::from_str::<serde_json::Value>(r).unwrap();
+    let file = root.join("requirements/software/brake-sw.md");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let before = read();
+    let r = post("links", serde_json::json!({"items": ["SW-BRK-1"]})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let link = get(&r.body)["result"]["links"][0].clone();
+    assert_eq!(link["to"]["key"], "SYS-BRK-1", "{link}");
+    let ask = serde_json::json!({"items": ["SW-BRK-1"], "ask": {
+        "link_type": link["link_type"], "old": link["target"], "to": "SYS-BRK-2"}});
+    let look = get(&post("links", ask).await.body)["result"]["look"].clone();
+    assert_eq!(look["main"], "SW-BRK-1 refines SYS-BRK-1 → SYS-BRK-2.");
+    assert_eq!(look["warns"][0], "It will need a review.");
+    assert_eq!(read(), before);
+    let r = post("link", look["args"].clone()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let after = read();
+    let old = link["target"].as_str().unwrap();
+    let was = before.lines().find(|l| l.contains(old)).unwrap();
+    assert!(was.contains(" reviewed="), "{was}");
+    let now = after
+        .lines()
+        .find(|l| l.contains("type=\"refines\""))
+        .unwrap();
+    assert!(
+        now.contains("90d90628") && !now.contains("reviewed"),
+        "{now}"
+    );
+    assert_eq!(before.replacen(was, now, 1), after);
+    let r = post("links", serde_json::json!({"item": "x"})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("links").is_err());
 }
 
 /// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">

@@ -3,10 +3,7 @@ use tyr_core::api::{ItemSummary, command_word};
 
 /// An item as a list of links names it: with its project, when it is another one.
 pub(super) fn full_name(it: &ItemSummary) -> String {
-    match &it.project {
-        Some(p) => format!("{p}:{}", it.name()),
-        None => it.name(),
-    }
+    it.full_name()
 }
 
 /// What else there is to say of links that point at `to` instead of `old`.

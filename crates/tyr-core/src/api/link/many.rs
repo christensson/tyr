@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{LinkOne, removing};
 use crate::api::chosen::{self, CodeCount};
@@ -18,7 +18,7 @@ const GROUPS: usize = 50;
 const NAMED: usize = 20;
 
 /// The links of one type to one item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LinkChange {
     pub link_type: String,
     /// The target's key or short id, `PROJECT:KEY` in another project.
@@ -30,7 +30,7 @@ pub struct LinkChange {
 }
 
 /// What `link` or `unlink` of several items changed.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LinkManyResult {
     /// How many links were written, or removed; with `instead_of` how many point at `to` now.
     pub links: usize,
@@ -89,6 +89,8 @@ pub(super) struct Many<'a> {
     pub to: &'a [String],
     pub unreviewed: bool,
     pub expected: &'a [String],
+    /// Sources without a link to remove are counted, as with a query.
+    pub count_without: bool,
 }
 
 /// The links of a call as they are planned, before a file is written.
@@ -259,6 +261,13 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
 
 pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> {
     ws.require_write("remove links")?;
+    let made = unlinked(ws, args)?;
+    write(ws, made)
+}
+
+/// The links a call removes, and the files without them made in memory.
+pub(super) fn unlinked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, FilesPlan)> {
+    let counts = args.query.is_some() || args.count_without;
     if args.to.is_empty() {
         bail!(InvalidInput, "name the items whose links to remove");
     }
@@ -270,7 +279,7 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
         return Err(chosen::in_the_way(total, chosen.refused));
     }
     let mut to = removing::targets(ws, args.from, args.to)?;
-    if args.query.is_some() {
+    if counts {
         to = (to.into_iter())
             .map(|t| t.exact(ws))
             .collect::<Result<_>>()?;
@@ -281,9 +290,9 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
         to: &to,
         link_type: args.link_type,
     };
-    match args.query {
-        Some(_) => named.each_found(ws)?,
-        None => named.all_linked(ws)?,
+    match counts {
+        true => named.each_found(ws)?,
+        false => named.all_linked(ws)?,
     }
     let names: Vec<String> = (to.iter())
         .map(|t| (t.item).map_or(t.typed.to_string(), |r| ws.name_across(r)))
@@ -312,7 +321,7 @@ pub(super) fn unlink(ws: &mut Workspace, args: &Many) -> Result<LinkManyResult> 
     let mut made = plan.made(ws, 0, chosen.obsolete, total)?;
     made.0.without = without;
     removing::as_looked_at(&made.1, made.0.links)?;
-    write(ws, made)
+    Ok(made)
 }
 
 /// The one link a call names, when it names one: the answer is then about that link.

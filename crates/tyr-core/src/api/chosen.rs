@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::Workspace;
 use crate::{Error, ErrorKind, Result, bail};
@@ -149,7 +149,7 @@ pub(crate) fn in_the_way(total: usize, refused: Vec<(String, Error)>) -> Error {
 }
 
 /// What `check --strict` reports of one code that it did not before a change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CodeCount {
     /// `error` or `warning`.
     pub severity: String,
@@ -160,6 +160,21 @@ pub struct CodeCount {
     pub item: Option<String>,
     /// What the first of them says.
     pub message: String,
+}
+
+impl CodeCount {
+    /// What the first of them says, with the item it is about before it: `SW-1: has no test`.
+    pub fn said(&self) -> String {
+        named(self.item.as_deref(), &self.message)
+    }
+}
+
+/// What a finding says, with the item it is about before it, where that is known.
+pub fn named(item: Option<&str>, message: &str) -> String {
+    match item {
+        Some(i) => format!("{i}: {message}"),
+        None => message.to_string(),
+    }
 }
 
 /// What the check of the whole project says, each finding with the id of its item.

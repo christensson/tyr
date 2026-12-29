@@ -38,7 +38,7 @@ pub(super) fn look(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<LinkMan
 
 pub(super) fn run(ws: &mut Workspace, args: &LinkArgs, old: &str) -> Result<LinkOutput> {
     ws.require_write("point links at another item")?;
-    let one = many::one(&args.from, args.query.as_deref(), &args.to, &args.expected).is_some();
+    let one = names_one(args);
     let made = planned(ws, args, old)?;
     if one {
         return Ok(LinkOutput::One(Box::new(write_one(ws, made)?)));
@@ -52,6 +52,12 @@ pub(super) fn run(ws: &mut Workspace, args: &LinkArgs, old: &str) -> Result<Link
     done.findings = write_all(ws, files)?;
     done.instead_of = Some(old.now(ws));
     Ok(LinkOutput::Many(Box::new(done)))
+}
+
+/// Whether the call names one link: the answer is then about that one.
+fn names_one(args: &LinkArgs) -> bool {
+    !args.count_without
+        && many::one(&args.from, args.query.as_deref(), &args.to, &args.expected).is_some()
 }
 
 impl Old {
@@ -134,7 +140,9 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
     let what = "write a link into";
     let query = args.query.as_deref();
     let chosen = chosen::chosen(ws, &args.from, query, &args.expected, what)?;
-    let one = many::one(&args.from, query, &args.to, &args.expected).is_some();
+    let one = names_one(args);
+    // Those without the link are counted, not refused.
+    let counts = query.is_some() || args.count_without;
     let total = chosen.items.len() + chosen.refused.len();
     let mut refused = chosen.refused;
 
@@ -153,8 +161,8 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
         let name = chosen::name(ws, f);
         let links = old.links(&w, from, given);
         let itself = to.item == ItemRef::local(f);
-        if links.is_empty() && !(itself && query.is_none()) {
-            if query.is_some() {
+        if links.is_empty() && !(itself && !counts) {
+            if counts {
                 without += 1;
                 continue;
             }
@@ -261,7 +269,11 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
         };
         bail!(
             NotFound,
-            "none of the items the query finds ({without}) has a {none} to {}",
+            "none of the items{} has a {none} to {}",
+            match query {
+                Some(_) => format!(" the query finds ({without})"),
+                None => format!(" ({without})"),
+            },
             old.name(ws)
         );
     }

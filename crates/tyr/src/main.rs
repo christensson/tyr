@@ -2739,6 +2739,7 @@ fn run_project(
                 instead_of,
                 unreviewed,
                 expected,
+                count_without: false,
             };
             let r = link::run_link(ws, &args)?;
             emit(f, &r, |s| r.text(s, false))?;
@@ -2796,6 +2797,7 @@ fn run_project(
                 link_type,
                 to,
                 expected,
+                count_without: false,
             };
             let r = link::run_unlink(ws, &args)?;
             emit(f, &r, |s| r.text(s, true))?;

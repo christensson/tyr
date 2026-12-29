@@ -2094,6 +2094,14 @@ impl ItemSummary {
     pub fn name(&self) -> String {
         self.key.clone().unwrap_or_else(|| self.short_id.clone())
     }
+
+    /// Its name with its project, when that is another one: `PROJECT:KEY`.
+    pub fn full_name(&self) -> String {
+        match &self.project {
+            Some(p) => format!("{p}:{}", self.name()),
+            None => self.name(),
+        }
+    }
 }
 
 /// What a refusal says of an item whose hash is not the one expected, after its name; the web

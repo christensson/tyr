@@ -1686,9 +1686,9 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     });
     let from2 = from.clone();
     let ask = crate::effects::memo(move || tyr_core::api::wire::FindArgs {
-        from: Some(item_type.clone()),
+        from: vec![item_type.clone()],
         link: Some(ty.get()),
-        without: Some(from2.clone()),
+        without: vec![from2.clone()],
         ..Default::default()
     });
     let submit = NodeRef::<leptos::html::Button>::new();

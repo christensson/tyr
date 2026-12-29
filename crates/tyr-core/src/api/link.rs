@@ -7,13 +7,14 @@ use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::Model;
 
+pub mod asking;
 pub(super) mod many;
 mod pointing;
 mod removing;
 pub use many::{LinkChange, LinkManyResult};
 
 /// What `link` takes: every item of `from` is linked to every item of `to`.
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkArgs {
     /// Items holding the links.
@@ -44,10 +45,15 @@ pub struct LinkArgs {
     )]
     #[schemars(with = "Vec<String>")]
     pub expected: Vec<String>,
+    /// Items of `from` without such a link are left as they are and counted, as those a query
+    /// finds: for a UI that has shown how many there are, so in no schema (ADR 0064).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub count_without: bool,
 }
 
 /// What `unlink` takes: the links' ends, and their type when only links of that type go.
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnlinkArgs {
     /// Items holding the links.
@@ -72,6 +78,10 @@ pub struct UnlinkArgs {
     )]
     #[schemars(with = "Vec<String>")]
     pub expected: Vec<String>,
+    /// See [`LinkArgs::count_without`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub count_without: bool,
 }
 
 /// One link, to write or to remove.
@@ -178,7 +188,7 @@ pub fn from_positional_instead(ws: &Workspace, args: &[String], query: bool) -> 
     Ok((from.to_vec(), link_type, vec![to.clone()]))
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LinkResult {
     pub from: ItemSummary,
     pub link_types: Vec<String>,
@@ -390,8 +400,26 @@ pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
         to: &args.to,
         unreviewed: args.unreviewed,
         expected: &args.expected,
+        count_without: false,
     };
     Ok(many::linked(ws, &many)?.0)
+}
+
+/// The links `args` would remove, to show before; the project stays as it is.
+pub fn look_unlink(ws: &Workspace, args: &UnlinkArgs) -> Result<LinkManyResult> {
+    Ok(many::unlinked(ws, &many_to_remove(args))?.0)
+}
+
+fn many_to_remove(args: &UnlinkArgs) -> many::Many<'_> {
+    many::Many {
+        from: &args.from,
+        query: args.query.as_deref(),
+        link_type: args.link_type.as_deref(),
+        to: &args.to,
+        unreviewed: false,
+        expected: &args.expected,
+        count_without: args.count_without,
+    }
 }
 
 pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
@@ -416,13 +444,15 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
                 to: &args.to,
                 unreviewed: args.unreviewed,
                 expected: &args.expected,
+                count_without: false,
             },
         )?))),
     }
 }
 
 pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
-    match many::one(&args.from, args.query.as_deref(), &args.to, &args.expected) {
+    let one = many::one(&args.from, args.query.as_deref(), &args.to, &args.expected);
+    match one.filter(|_| !args.count_without) {
         Some(one) => {
             let one = LinkOne {
                 link_type: args.link_type.clone(),
@@ -432,14 +462,7 @@ pub fn run_unlink(ws: &mut Workspace, args: &UnlinkArgs) -> Result<LinkOutput> {
         }
         None => Ok(LinkOutput::Many(Box::new(many::unlink(
             ws,
-            &many::Many {
-                from: &args.from,
-                query: args.query.as_deref(),
-                link_type: args.link_type.as_deref(),
-                to: &args.to,
-                unreviewed: false,
-                expected: &args.expected,
-            },
+            &many_to_remove(args),
         )?))),
     }
 }

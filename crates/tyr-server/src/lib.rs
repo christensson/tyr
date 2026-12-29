@@ -252,6 +252,7 @@ impl Server {
                 )
                 .route("/api/v1/projects/{project}/ops/judged", post(judged))
                 .route("/api/v1/projects/{project}/ops/deleting", post(deleting))
+                .route("/api/v1/projects/{project}/ops/links", post(links))
                 .route("/api/v1/projects/{project}/ops/groups", post(groups))
                 .route("/api/v1/projects/{project}/ops/narrow", post(narrow))
                 .route("/api/v1/projects/{project}/ops/shown", post(shown))
@@ -629,6 +630,27 @@ async fn deleting(
             .map_err(|e| tyr_core::err!(InvalidInput, "deleting: {e}"))?;
         let look = tyr_core::api::delete::look(ws, &args.item)?;
         serde_json::to_value(look).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/links`: the links of some items, and what pointing some of them at another item,
+/// or removing them, would do ([`LinksArgs`]), for the web UI's forms.
+///
+/// [`LinksArgs`]: tyr_core::api::link::asking::LinksArgs
+async fn links(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let ask = match asked("links", &body) {
+        Ok(ask) => ask,
+        Err(refused) => return *refused,
+    };
+    let read = move |ws: &tyr_core::api::Workspace| {
+        serde_json::to_value(tyr_core::api::link::asking::asked(ws, &ask))
+            .map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

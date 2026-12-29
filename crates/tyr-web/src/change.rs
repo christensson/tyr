@@ -1089,7 +1089,7 @@ fn link_rows(types: Memo<BTreeMap<String, Vec<String>>>) -> AnyView {
         }
     });
     let ask = crate::effects::memo(move || tyr_core::api::wire::FindArgs {
-        from: types.with(|t| t.keys().next().cloned()),
+        from: types.with(|t| t.keys().cloned().collect()),
         link: Some(c.link.get()),
         ..Default::default()
     });
