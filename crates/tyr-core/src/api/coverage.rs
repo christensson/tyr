@@ -3,6 +3,10 @@
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+mod doubts;
+
+pub use doubts::Doubts;
+
 use super::known_gaps::{self, RuleKnownGaps};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
@@ -316,6 +320,9 @@ pub fn exception_lines(rows: &[Excused]) -> Vec<String> {
 pub struct CoverageResult {
     /// One entry per `require_incoming` / `require_outgoing` rule (of those asked for).
     pub rules: Vec<RuleCoverage>,
+    /// Why the numbers may promise too much although no link is missing: `--strict` fails on it.
+    #[serde(skip_serializing_if = "Doubts::is_empty")]
+    pub doubts: Doubts,
     /// Present when paths limited the counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<super::info::ScopeInfo>,
@@ -334,9 +341,10 @@ pub struct CoverageResult {
 impl CoverageResult {
     /// Whether every rule shown is met in full, as `tyr coverage --strict` judges: at least
     /// one rule, each with items, every item covered (of `warn` rules too) or a known gap, and
-    /// nothing left unchecked in a project that is not available.
+    /// nothing left unchecked in a project that is not available, and none of the [`Doubts`].
     pub fn complete(&self) -> bool {
-        !self.rules.is_empty()
+        self.doubts.is_empty()
+            && !self.rules.is_empty()
             && (self.rules.iter())
                 .all(|r| r.total > 0 && r.missing() == r.known() && r.unavailable.is_empty())
     }
@@ -372,6 +380,7 @@ pub fn run(ws: &Workspace, args: &CoverageArgs) -> Result<CoverageResult> {
     let rules = rules(ws, &scope, &args.types, &args.rules, !args.summary);
     let in_scope = |it: &crate::scan::Item| !it.obsolete && scope.contains(&it.file);
     Ok(CoverageResult {
+        doubts: Doubts::of(ws, &rules),
         rules,
         narrowed: !args.rules.is_empty() || !args.types.is_empty(),
         strict: false,

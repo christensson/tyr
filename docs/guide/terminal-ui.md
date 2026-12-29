@@ -169,6 +169,7 @@ items in Search, the problems, the coverage or the results in Check, the links i
 comes back to the page, and from there to the tree; a click on a number chooses it, a second one
 opens its list. With paths given to `tyr tui`, the page counts what they hold, and says so.
 
+**Not read** stands above the numbers when a file or a tag could not be read: they may then lack items.
 **Tested** stands there when the files of a test run are named, with `tyr events FILE… --tui` or
 with `z f` in Check: how many requirements pass and fail, for which commit, and how long ago tyr
 judged it. When the project or a file changed since, it first says that it may be out of date.

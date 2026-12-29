@@ -391,6 +391,16 @@
       ]
     },
     {
+      "case": "coverage-unread",
+      "hash": "fdd8bf9b204653b1",
+      "id": "c4b6a3e3-566f-4290-bbf0-31198a86819e",
+      "title": "Coverage over a file that cannot be read is not complete",
+      "verifies": [
+        "SW-CHECK-44",
+        "SW-CHECK-3"
+      ]
+    },
+    {
       "case": "coverage-warn",
       "hash": "c0bb042cbcd42a2d",
       "id": "fc447ffe-9c10-47a6-ae4f-44df84be84a4",
@@ -1283,6 +1293,16 @@
       ]
     },
     {
+      "case": "events-unread",
+      "hash": "7e45a2fb6b9b2ce5",
+      "id": "b3d4bdc9-9a7f-4134-b32f-f5d187962a4b",
+      "title": "A run judged while a requirement could not be read",
+      "verifies": [
+        "SW-CHECK-44",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-xml-forms",
       "hash": "6265ee8a922742e0",
       "id": "ab3884cd-2aed-40b3-bfdd-30926b656e38",
@@ -1312,6 +1332,16 @@
       "verifies": [
         "SW-PROJ-4",
         "SW-PROJ-10"
+      ]
+    },
+    {
+      "case": "external-unread",
+      "hash": "8ad38c3070f452bf",
+      "id": "05ac4699-d626-45e5-b2c0-6c1535733511",
+      "title": "What another project could not read is told where it is used",
+      "verifies": [
+        "SW-CHECK-44",
+        "SW-CHECK-3"
       ]
     },
     {
@@ -2809,13 +2839,15 @@
         "coverage-strict-met",
         "coverage-two-rules-one-name",
         "coverage-type",
+        "coverage-unread",
         "declared-comments",
         "duplicate-id",
+        "external-unread",
         "link-not-allowed",
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "798e027afb9aa9fe",
+      "hash": "33b8bb4322389b93",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -3223,6 +3255,22 @@
     },
     {
       "cases": [
+        "coverage-unread",
+        "events-unread",
+        "external-unread"
+      ],
+      "hash": "f2f38dc78236a81f",
+      "id": "689d930b-f8b9-447d-a8f9-222d4b887329",
+      "key": "SW-CHECK-44",
+      "title": "Items that could not be read",
+      "uses": [
+        "U2",
+        "U3",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "653abe608aead110",
@@ -3382,9 +3430,10 @@
         "events-change-version-code",
         "events-change-version-results",
         "events-change-version-tested",
-        "events-fields"
+        "events-fields",
+        "events-unread"
       ],
-      "hash": "7f8887a48051b6e3",
+      "hash": "83abcf60ac22015e",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -4506,6 +4555,7 @@
         "SW-CHECK-40",
         "SW-CHECK-42",
         "SW-CHECK-43",
+        "SW-CHECK-44",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",
@@ -4553,6 +4603,7 @@
         "SW-CHECK-28",
         "SW-CHECK-39",
         "SW-CHECK-40",
+        "SW-CHECK-44",
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",
@@ -4619,6 +4670,7 @@
       "requirements": [
         "SW-CHECK-36",
         "SW-CHECK-43",
+        "SW-CHECK-44",
         "SW-EVT-1",
         "SW-EVT-2",
         "SW-EVT-3",

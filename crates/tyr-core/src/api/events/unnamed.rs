@@ -3,7 +3,8 @@
 //! warning each, so that `--strict` never passes on evidence that cannot be made again.
 //!
 //! And of any run: those whose copy is not the version the model names, or not known to be,
-//! as `check` says it (ADR 0058), since the items judged are then that copy's.
+//! as `check` says it (ADR 0058), since the items judged are then that copy's; and where items
+//! may stand that were not read, in this project or in one the judgement rests on.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -134,6 +135,42 @@ impl Judged<'_> {
             ));
         }
         out
+    }
+
+    /// An `items-not-read` warning for this project, whose own check names each place, and one for
+    /// each of those `check` warns of that the sections `types` rest on: an item in such a place
+    /// is in no list of what has no result.
+    pub(super) fn not_read(
+        &self,
+        types: &[TypeSection],
+        judged: &BTreeSet<String>,
+    ) -> Vec<Diagnostic> {
+        let all = crate::not_read::of(&self.world);
+        if all.is_empty() {
+            return Vec::new();
+        }
+        let own = self.world.own().project;
+        let used = self.rests_on(types, judged);
+        // (`tyr check` reads the project as it is now, not as it was at a version.)
+        let see = if self.at.is_some() {
+            ""
+        } else {
+            " (`tyr check`)"
+        };
+        (all.into_iter())
+            .filter(|n| n.project.as_deref().is_none_or(|id| used.contains(id)))
+            .map(|n| {
+                let message = n.text() + see;
+                let (code, warning) = (Code::ItemsNotRead, Severity::Warning);
+                let mut d = crate::check::model_diag(&own.model, warning, code, message);
+                if n.project.is_none()
+                    && let Some((file, line)) = crate::not_read::places(own).first()
+                {
+                    (d.file, d.line) = (file.to_string(), *line);
+                }
+                d
+            })
+            .collect()
     }
 
     /// The version control of the opened project, its last commit, and its model there.

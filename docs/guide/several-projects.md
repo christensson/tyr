@@ -241,6 +241,21 @@ your machine-wide file, so several agents can work on different branches of the 
 projects at once. Keep `tyr-projects.yml` out of version control unless every checkout
 has the same layout.
 
+### A file that is broken there
+
+An item of the other project that could not be read, because its file is not UTF-8 or its tag is
+misspelt, is missing here without a trace: no rule counts it. `tyr check` says so once for each
+project, whatever the number of places, and `coverage`, `events`, `info` and `report` repeat it:
+
+```text
+tyr-model.yaml:1:1: warning[items-not-read]: 2 places of acme/regulations could not be read, so items of it may be missing here; `tyr --project acme/regulations check` names what is wrong
+```
+
+It is a warning, so `tyr check --strict`, `tyr coverage --strict` and `tyr events --strict` fail.
+Repair it there, or get a copy that is sound. You hear only of a project that an item here links
+to, or that a link rule or event type of your model names. A product that lists the projects using
+it hears nothing of their mistakes.
+
 ## Definitions from another project
 
 A model can take field types, item types, link types, event sources and event types from a

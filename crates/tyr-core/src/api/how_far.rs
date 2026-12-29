@@ -17,7 +17,7 @@ pub use tested::{Run, Tested, TestedSources, TestedType};
 pub use using::{NOT_SERVED, UNREAD, Using, UsingRow, in_order, not_available, short};
 
 use super::Workspace;
-use super::coverage::RuleCoverage;
+use super::coverage::{Doubts, RuleCoverage};
 use super::events::results::Tone;
 use super::info::InfoResult;
 use super::scope::Scope;
@@ -117,6 +117,7 @@ pub struct HowFar {
 /// Which line it is; they come in this order, and one that does not apply is left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    NotRead,
     Decided,
     Linked,
     Tested,
@@ -125,7 +126,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
+        Kind::NotRead,
         Kind::Decided,
         Kind::Linked,
         Kind::Tested,
@@ -136,6 +138,7 @@ impl Kind {
     /// The line's name, as every front end writes it.
     pub fn name(self) -> &'static str {
         match self {
+            Kind::NotRead => "Not read",
             Kind::Decided => "Decided",
             Kind::Linked => "Linked",
             Kind::Tested => "Tested",
@@ -196,6 +199,7 @@ pub enum Open {
 pub fn lines(ws: &Workspace, info: &InfoResult, run: Run) -> HowFar {
     let decided = decided(&ws.project().model, &info.progress);
     let all = [
+        (Kind::NotRead, not_read(&info.doubts)),
         (Kind::Decided, decided),
         (Kind::Linked, linked(&info.coverage)),
         (Kind::Tested, tested::rows_of(&run, info.scope.is_some())),
@@ -208,6 +212,28 @@ pub fn lines(ws: &Workspace, info: &InfoResult, run: Run) -> HowFar {
             .map(|(kind, rows)| Line { kind, rows })
             .collect(),
     }
+}
+
+/// The rows of `Not read`, before the numbers that may lack an item for it: none when every place
+/// is read.
+fn not_read(doubts: &Doubts) -> Vec<Row> {
+    let row = |n: &crate::not_read::NotRead| {
+        let places = super::events::words::count_of(n.places, "place");
+        let (text, tone) = match &n.project {
+            None => (
+                format!("{places}: the numbers below may lack items"),
+                Tone::Failed,
+            ),
+            Some(p) => (
+                format!("{places} of {p}: the numbers below may lack items of it"),
+                Tone::Warn,
+            ),
+        };
+        Row {
+            parts: vec![problem(n.places, text, tone, Open::Problems)],
+        }
+    };
+    doubts.not_read.iter().map(row).collect()
 }
 
 fn part(text: String, open: Open) -> Part {

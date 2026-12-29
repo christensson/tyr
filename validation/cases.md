@@ -712,6 +712,27 @@ Malfunction it reveals: A gate that passes with a `warn` rule's gap or a link to
 ```
 
 ```xml tyr
+<tyr-item id="c4b6a3e3-566f-4290-bbf0-31198a86819e" type="case">
+```
+
+### Coverage over a file that cannot be read is not complete
+
+Fault: `R-2`, which no test verifies, stands in `latin1.md`, a file in Latin-1: it is in no total, and `R-1` is covered.
+
+Near miss: `plain.md` is Latin-1 too and holds no tag, so it is no such place.
+
+Expected: `coverage` counts 1 of 1, says in `doubts` that 1 place could not be read, and with `--strict` exits 1, as `check` does; the report's verdict and `info` say it too.
+
+Malfunction it reveals: a gate on coverage alone that is green while a requirement without a test stands in a file nobody read.
+
+```xml tyr
+<tyr-field name="case">coverage-unread</tyr-field>
+<tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="24ba390e-bc67-49bd-a9de-e57a58a0ea1c" type="case">
 ```
 
@@ -1247,6 +1268,27 @@ Malfunction it reveals: A gate in CI that passes while a requirement has no evid
 <tyr-field name="case">events-strict</tyr-field>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b3d4bdc9-9a7f-4134-b32f-f5d187962a4b" type="case">
+```
+
+### A run judged while a requirement could not be read
+
+Fault: `R-2`, which no test verifies, stands in `latin1.md`, a file in Latin-1, so no list shows it without a result.
+
+Near miss: `plain.md` is Latin-1 too and holds no tag; `T-1` and `R-1` pass.
+
+Expected: every status is `pass`, and one `items-not-read` warning, at `latin1.md`, makes `events --strict` fail.
+
+Malfunction it reveals: a release judged by a run that says all passed, while a requirement is missing from it.
+
+```xml tyr
+<tyr-field name="case">events-unread</tyr-field>
+<tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
 </tyr-item>
 ```
 
@@ -4685,6 +4727,27 @@ Malfunction it reveals: a copy called the version the project needs when nothing
 ```xml tyr
 <tyr-field name="case">external-version-differs</tyr-field>
 <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="05ac4699-d626-45e5-b2c0-6c1535733511" type="case">
+```
+
+### What another project could not read is told where it is used
+
+Fault: of the project `lib`, whose needs a rule here asks tests for, `N-2` stands in a Latin-1 file and `N-4` has a misspelt type, so neither is counted.
+
+Near miss: `other` is listed too and has a Latin-1 file with an item, but nothing here links to it and no rule names it: not a word.
+
+Expected: one `items-not-read` warning at `tyr-model.yaml:1` with 2 places of `lib`; `coverage` counts 1 of 1, says the same in `doubts`, and with `--strict` exits 1.
+
+Malfunction it reveals: a requirement of a product that disappears here without a word because its file broke there, or a product that hears of every mistake of the projects that use it.
+
+```xml tyr
+<tyr-field name="case">external-unread</tyr-field>
+<tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
 </tyr-item>
 ```
 

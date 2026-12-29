@@ -390,13 +390,14 @@ fn report_ends_with_the_worst_verdict() {
         " · **Events:** failed (1 error, 0 warnings) · ",
         "failed: check ok (0 errors, 0 warnings); events failed (1 error, 0 warnings)",
     );
-    // The check's own failure is not hidden by a run that passes.
+    // The check's own failure is not hidden by a run that passes. The run is warned of the
+    // place that could not be read.
     write_file(p, "requirements/more.md", "A misspelt <tyr-itme>.\n");
     let out = run(&["--events", "pass.log"]);
     let last = out.lines().last().unwrap();
     assert!(
         last.starts_with("failed: check failed (")
-            && last.ends_with("; events ok (0 errors, 0 warnings)"),
+            && last.ends_with("; events ok (0 errors, 1 warning)"),
         "{last}"
     );
 }

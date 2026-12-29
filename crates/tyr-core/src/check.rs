@@ -1154,6 +1154,18 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
         }
     }
 
+    for n in crate::not_read::elsewhere(w) {
+        let id = n.project.as_deref().unwrap_or_default();
+        let which = format!("; `tyr --project {id} check` names what is wrong");
+        let message = n.text() + &which;
+        out.push(model_diag(
+            model,
+            Severity::Warning,
+            Code::ItemsNotRead,
+            message,
+        ));
+    }
+
     // Required links
     // Links written by key, with the item each names: reported as `link-by-key` already,
     // so the rule they would meet is not reported too.

@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::check::CheckArgs;
-use super::coverage::RuleCoverage;
+use super::coverage::{Doubts, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
 use super::history::recorded;
@@ -310,6 +310,9 @@ pub struct CoverageVerdict {
     /// Rules nothing of which could be checked (their projects are not available).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_checked: usize,
+    /// Why the counts may promise too much, as `coverage` says it.
+    #[serde(skip_serializing_if = "Doubts::is_empty")]
+    pub doubts: Doubts,
 }
 
 /// What the change did, in counts.
@@ -1029,6 +1032,7 @@ struct State {
     findings: Vec<Diagnostic>,
     check: CheckVerdict,
     rules: Vec<RuleCoverage>,
+    doubts: Doubts,
     /// Suspect and unreviewed links, when the model reviews a link type.
     links: Option<Vec<(LinkId, OpenLink)>>,
     progress: Vec<Progress>,
@@ -1106,6 +1110,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
             strict: args.strict,
         },
         findings: checked.diagnostics.unwrap_or_default(),
+        doubts: Doubts::of(ws, &rules),
         rules,
         links,
         decided: decided_short(&ws.project().model, &progress),
@@ -1113,7 +1118,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
     })
 }
 
-fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
+fn coverage_verdict(rules: &[RuleCoverage], doubts: &Doubts) -> CoverageVerdict {
     CoverageVerdict {
         ok: !rules
             .iter()
@@ -1129,6 +1134,7 @@ fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
         none_needed: rules.iter().filter(|r| r.none_needed()).count(),
         excepted: rules.iter().map(RuleCoverage::excepted).sum(),
         not_checked: rules.iter().filter(|r| r.not_checked()).count(),
+        doubts: doubts.clone(),
     }
 }
 
@@ -1138,7 +1144,7 @@ fn verdict(s: &State) -> Verdict {
     };
     Verdict {
         check: s.check.clone(),
-        coverage: coverage_verdict(&s.rules),
+        coverage: coverage_verdict(&s.rules, &s.doubts),
         suspect: count("suspect"),
         unreviewed: count("unreviewed"),
         progress: s.progress.clone(),

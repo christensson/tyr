@@ -1,0 +1,214 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "not-utf8",
+        "col": 25,
+        "file": "latin1.md",
+        "line": 2,
+        "message": "file is not valid UTF-8 and holds `<tyr-`: its items are not read; save it as UTF-8",
+        "severity": "error"
+      },
+      {
+        "code": "not-utf8",
+        "col": 27,
+        "file": "plain.md",
+        "line": 1,
+        "message": "file is not valid UTF-8 and holds no tyr tag; it was skipped",
+        "severity": "warning"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 4,
+    "items": 2,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 1
+  },
+  "codes": [
+    "not-utf8"
+  ],
+  "coverage": {
+    "doubts": {
+      "not_read": [
+        {
+          "places": 1
+        }
+      ]
+    },
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 100.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 1
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "doubts": {
+      "not_read": [
+        {
+          "places": 1
+        }
+      ]
+    },
+    "files_scanned": 4,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "7edc9dde7c653300",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Tested, and in a file that is read.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "e6b95a21fd76406b",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 5,
+          "title": "The test of it.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ec0d5f5340975d384a325cf64ec7153a407785432f7450110907de424b90b724"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "not-utf8",
+            "col": 25,
+            "file": "latin1.md",
+            "line": 2,
+            "message": "file is not valid UTF-8 and holds `<tyr-`: its items are not read; save it as UTF-8",
+            "severity": "error"
+          },
+          {
+            "code": "not-utf8",
+            "col": 27,
+            "file": "plain.md",
+            "line": 1,
+            "message": "file is not valid UTF-8 and holds no tyr tag; it was skipped",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The test of it."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Tested, and in a file that is read."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "strict": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "doubts": {
+          "not_read": [
+            {
+              "places": 1
+            }
+          ]
+        },
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

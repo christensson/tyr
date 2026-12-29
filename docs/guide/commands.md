@@ -326,11 +326,22 @@ be.
 - `--strict` is a gate for CI. The report is printed all the same, and the exit status is 1
   unless every rule shown is met in full, known gaps apart. These fail it: no rule, a rule with
   no items (`none written yet`, `none in scope`) or none that needs the link, an item without
-  its link (of a `warn` rule too) that is no known gap and a rule `not checked` in whole or in part. Without
-  `--strict`, `tyr check` is what fails on missing links.
+  its link (of a `warn` rule too) that is no known gap, a rule `not checked` in whole or in part, and
+  each reason to doubt the numbers, below. Without `--strict`, `tyr check` is what fails on missing links.
 - `--stamp` names the report's source, as `check` does.
 - `--tui` opens the terminal UI's Check perspective showing the same coverage (`z c` there
   switches to the problems).
+
+The numbers can be full and promise too much all the same. The last line then says why, with or
+without `--strict` (`doubts` in JSON), and so do `tyr info`, `tyr report` and the first pages of
+both UIs:
+
+- **Items may be missing**: `1 place could not be read, so items may be missing here`. A file
+  that cannot be read or is not UTF-8, a misspelt or unclosed tag, an item without a type the
+  model has: no rule counts such an item, so nothing misses it. `tyr check` names each place. They
+  are those of the whole project, also with PATHs. Of [another
+  project](several-projects.md#a-file-that-is-broken-there) you link into or have a rule about,
+  the line says how many it has.
 
 [Known gaps](model.md#a-rule-that-starts-softly) are among the total and never covered. They stand
 under their rule by reason, `missing:` lists the others, and the last line says how many of the
@@ -691,6 +702,8 @@ To review   3 links changed since their review, 2 never reviewed  (`tyr review`)
 To repair   2 errors, 3 warnings  (`tyr check`)
 ```
 
+- **Not read**: only when a file or a tag could not be read, so that the numbers below may lack
+  items (`tyr check` names the places).
 - **Decided**: the items per value of each field whose type says with `done` which values mean that
   an item is decided ([Which values mean done](model.md#which-values-mean-done)); no line without
   one. An item without a value, or with one the model doesn't have, stands apart.

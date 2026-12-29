@@ -902,7 +902,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "coverage",
             title: "Coverage",
-            description: "How far each required-link rule is met: covered and total per rule, the items its exceptions excuse (`not_needed`), then those without the link; `unavailable` projects are not counted.",
+            description: "How far each required-link rule is met: covered and total per rule, the items its exceptions excuse (`not_needed`), then those without the link; `unavailable` projects are not counted; `doubts`: why the numbers may promise too much.",
             kind: Kind::Read,
             args_schema: schema::<CoverageArgs>,
             result_schema: schema::<CoverageResult>,

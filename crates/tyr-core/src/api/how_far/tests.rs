@@ -94,7 +94,8 @@ fn only_a_value_that_means_done_is_done() {
             "req: 8, 2 draft, 1 approved, 1 built, 2 without a status, 2 with a value the model doesn't have"
         ]
     );
-    let tones: Vec<Tone> = (r.how_far.lines[0].rows[0].parts.iter())
+    let decided = r.how_far.lines.iter().find(|l| l.kind == Kind::Decided);
+    let tones: Vec<Tone> = (decided.unwrap().rows[0].parts.iter())
         .map(|p| p.tone)
         .collect();
     let plain = [Tone::Plain; 5];

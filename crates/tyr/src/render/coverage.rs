@@ -1,6 +1,7 @@
 //! The text of `tyr coverage`.
 
 use super::*;
+use tyr_core::api::coverage::Doubts;
 use tyr_core::api::known_gaps;
 
 /// The last line of `tyr coverage` (also the TUI's status line in coverage mode): like
@@ -10,8 +11,28 @@ use tyr_core::api::known_gaps;
 /// available) is not counted as met: the line ends with what was not checked. Nor is a rule
 /// over no items: they are counted apart (`no items yet`), and when every rule has none
 /// the line says there is nothing to cover. Missing links that are known gaps are counted
-/// among the missing, and the line begins with `known gaps` when no other is left.
-pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
+/// among the missing, and the line begins with `known gaps` when no other is left. It ends with
+/// each of the `doubts`.
+pub fn coverage_verdict(
+    s: &Styles,
+    rules: &[RuleCoverage],
+    doubts: &Doubts,
+    narrowed: bool,
+) -> String {
+    let mut out = counted(s, rules, narrowed);
+    let lines = doubts.lines();
+    if !lines.is_empty() {
+        out.truncate(out.trim_end().trim_end_matches('.').len());
+        for line in lines {
+            out.push_str(&format!("; {}", s.warn(&line)));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The line of [`coverage_verdict`] without the doubts.
+fn counted(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
     if rules.is_empty() {
         return if narrowed {
             "No coverage rule of those link names or item types applies.\n"
@@ -243,7 +264,11 @@ fn strict_failure(s: &Styles, r: &CoverageResult) -> Option<String> {
     let not_checked = not_checked_into(&r.rules).map(|into| format!("not checked: {into}"));
     let known: usize = r.rules.iter().map(RuleCoverage::known).sum();
     let known = (known > 0).then(|| known_gaps::counted(known));
-    let all: Vec<String> = asks.into_iter().chain(not_checked).chain(known).collect();
+    let all: Vec<String> = (asks.into_iter())
+        .chain(not_checked)
+        .chain(r.doubts.lines())
+        .chain(known)
+        .collect();
     Some(format!("{}: {}\n", s.err("failed"), all.join("; ")))
 }
 
@@ -265,7 +290,12 @@ impl Text for CoverageResult {
         }
         match strict_failure(s, self) {
             Some(line) => out.push_str(&line),
-            None => out.push_str(&coverage_verdict(s, &self.rules, self.narrowed)),
+            None => out.push_str(&coverage_verdict(
+                s,
+                &self.rules,
+                &self.doubts,
+                self.narrowed,
+            )),
         }
         out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out

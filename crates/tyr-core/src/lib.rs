@@ -30,6 +30,7 @@ pub mod linktext;
 pub mod lock;
 pub mod markdown;
 pub mod model;
+pub mod not_read;
 pub mod parse;
 pub mod pins;
 pub mod query;

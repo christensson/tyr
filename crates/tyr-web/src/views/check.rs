@@ -4,6 +4,7 @@ use super::*;
 use crate::state::{COVERAGE, RESULTS};
 use crate::state::{KnownGaps, known_count};
 use tyr_core::api::check::shown;
+use tyr_core::api::coverage::Doubts;
 use tyr_core::api::known_gaps;
 use tyr_core::diagnostic::{BROKEN_LINKS, Code};
 
@@ -388,6 +389,7 @@ fn coverage_view(v: Value) -> AnyView {
                 }
             }).collect_view()}</tbody>
         </table>
+        {Doubts::read(&v["doubts"]).lines().into_iter().map(|t| view! { <p class="warn">{crate::shell::said(&t)}</p> }).collect_view()}
     }
     .into_any()
 }

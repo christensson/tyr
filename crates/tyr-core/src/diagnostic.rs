@@ -115,6 +115,7 @@ codes! {
     StaleLinkText = "stale-link-text": "With `link_text: true` in the model, the text between a link's tags is missing or is not its target's key; `tyr check --fix` writes it (ADR 0016).",
     UnknownProject = "unknown-project": "A link names a project (`project=\"…\"`) that the model does not list under `externals`.",
     ExternalUnavailable = "external-unavailable": "A project listed under `externals` could not be found or read, so links into it were not checked, and links from it do not count: an item here that needs one is reported as without it. `tyr projects` shows where it is looked for; `tyr check --require-externals` makes this an error.",
+    ItemsNotRead = "items-not-read": "Items may be missing from what is counted, since a place where they may stand could not be read: a file that is not UTF-8, a tag that is misspelt or never closed, an item without a type the model has. `tyr check` says it of another project that this one links into or has a rule about, once for each, and `tyr events` also of this one, whose own check names each place (a warning, so that `--strict` never passes over an item nobody read). Repair what `tyr check` names there.",
     ExternalVersionDiffers = "external-version-differs": "The copy found of a project is not the version this project's model names (`version:` under `externals`), as far as can be told: a file with tyr tags or its model differs from that version, or its history has no such version (an older copy, a shallow clone), or the two cannot be compared (no git repository, no `vcs:`, a name that can move, such as a branch). Links and values were judged against the copy that is there. `tyr events` warns the same of each project the run is judged by. `tyr projects` shows where it is and at which commit; `tyr check --require-externals` makes this an error. A project without `version:` gets no such warning.",
     LinkToObsolete = "link-to-obsolete": "An item that is not obsolete links to an obsolete one: point the link at the item that replaced it (`tyr link ITEM NEW --instead-of OLD`); without a replacement, removing it ends the trace. Such a link does not satisfy a required-link rule.",
     LinkOutsideSelection = "link-outside-selection": "A link into an external project that a selection item of this project asks (an item type marked `selection: true`, ADR 0047) names an item that no selection item selects, such as a need allocated to a part of a product the project does not use (a warning). Select the item in a selection item, or link to a selected one. Not checked: links into an external project no selection asks, and to an item of a type that no selection selects or asks for and no `out_of_scope` rule that reads the selection names, such as a test.",
@@ -190,6 +191,26 @@ pub const ONLY_STRICT: &[Code] = &[
     Code::MissingParagraph,
     Code::SeveralRequirements,
 ];
+
+impl Code {
+    /// Whether an error of this code says that an item may stand there that is not read, so that
+    /// every count of items may lack it ([`crate::not_read`]). None is `duplicate-id` or
+    /// `conflict-marker`: those items are read.
+    pub fn hides_items(self) -> bool {
+        matches!(
+            self,
+            Code::NotUtf8
+                | Code::Unreadable
+                | Code::UnclosedCode
+                | Code::MalformedTag
+                | Code::UnknownTag
+                | Code::NestedItem
+                | Code::UnterminatedItem
+                | Code::MissingType
+                | Code::UnknownItemType
+        )
+    }
+}
 
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

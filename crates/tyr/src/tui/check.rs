@@ -131,6 +131,8 @@ pub struct Check {
     pub options: Options,
     /// The coverage of each rule in the scope, as `tyr coverage` gives it.
     pub coverage: Vec<RuleCoverage>,
+    /// Why its numbers may promise too much.
+    doubts: coverage::Doubts,
     /// Why the coverage could not be computed (an unknown rule or item type).
     pub coverage_error: Option<String>,
     /// The items each rule of [`Check::coverage`] finds without its link and nobody accepted,
@@ -270,7 +272,7 @@ impl Check {
                 stamp: false,
             },
         ) {
-            Ok(r) => check.coverage = r.rules,
+            Ok(r) => (check.coverage, check.doubts) = (r.rules, r.doubts),
             Err(e) => check.coverage_error = Some(e.message),
         }
         let w = snap.world();
@@ -315,7 +317,7 @@ impl Check {
         }
         let narrowed = !self.options.rules.is_empty() || !self.options.types.is_empty();
         let plain = crate::render::Styles::PLAIN;
-        crate::render::coverage_verdict(&plain, &self.coverage, narrowed)
+        crate::render::coverage_verdict(&plain, &self.coverage, &self.doubts, narrowed)
             .trim_end()
             .to_string()
     }

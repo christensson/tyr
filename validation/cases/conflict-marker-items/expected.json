@@ -92,6 +92,13 @@
     "nested-item"
   ],
   "coverage": {
+    "doubts": {
+      "not_read": [
+        {
+          "places": 2
+        }
+      ]
+    },
     "rules": []
   },
   "info": {
@@ -106,6 +113,13 @@
       "total": 5,
       "with_items": 5,
       "without_items": 0
+    },
+    "doubts": {
+      "not_read": [
+        {
+          "places": 2
+        }
+      ]
     },
     "files_scanned": 5,
     "items": 9,
@@ -304,6 +318,13 @@
         "warnings": 0
       },
       "coverage": {
+        "doubts": {
+          "not_read": [
+            {
+              "places": 2
+            }
+          ]
+        },
         "gaps": 0,
         "met": 0,
         "ok": true,

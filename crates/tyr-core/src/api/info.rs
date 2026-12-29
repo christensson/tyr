@@ -8,7 +8,7 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 
 use super::Workspace;
-use super::coverage::RuleCoverage;
+use super::coverage::{Doubts, RuleCoverage};
 use super::how_far::{HowFar, Progress, Run, Tested};
 use super::scope::Scope;
 
@@ -148,6 +148,9 @@ pub struct InfoResult {
     pub how_far: HowFar,
     /// Each rule's numbers; `coverage` lists the items without the link.
     pub coverage: Vec<RuleCoverage>,
+    /// Why the numbers may promise too much, as `coverage` says it.
+    #[serde(skip_serializing_if = "Doubts::is_empty")]
+    pub doubts: Doubts,
     /// How long reading and indexing the project took for this result.
     pub timing: Timing,
     /// Present when paths limited the counts.
@@ -362,6 +365,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         progress: super::how_far::progress(p, &scope),
         tested: tested(ws, args)?,
         how_far: HowFar::default(),
+        doubts: Doubts::of(ws, &coverage),
         coverage,
         timing: Timing::new(&ws.snapshot().timing, p.bytes_scanned),
         scope: (!scope.is_all()).then(|| ScopeInfo {

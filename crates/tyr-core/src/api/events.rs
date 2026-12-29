@@ -1517,6 +1517,8 @@ impl<'a> Judged<'a> {
         self.diagnostics.extend(unnamed);
         let differ = self.other_versions(&types, &judged);
         self.diagnostics.extend(differ);
+        let not_read = self.not_read(&types, &judged);
+        self.diagnostics.extend(not_read);
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
         let mut notes = std::mem::take(&mut self.versions_told);

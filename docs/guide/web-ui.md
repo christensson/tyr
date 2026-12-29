@@ -176,6 +176,7 @@ To repair   2 errors, 3 warnings
 
 - A number is a link to what it counts: the requirements in Search, Check's Problems, Coverage or
   Results, Review.
+- **Not read** stands above them all when a file or a tag could not be read: the numbers may then lack items.
 - **Decided** needs a type that says [which values mean done](model.md#which-values-mean-done), and
   **To review** `review: true` in the model.
 - **Tested** is there once this browser tab has [a run's files](#results-of-a-test-run), and says when

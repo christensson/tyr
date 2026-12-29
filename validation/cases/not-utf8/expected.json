@@ -35,6 +35,13 @@
     "warnings": 1
   },
   "coverage": {
+    "doubts": {
+      "not_read": [
+        {
+          "places": 2
+        }
+      ]
+    },
     "rules": []
   },
   "info": {
@@ -49,6 +56,13 @@
       "total": 1,
       "with_items": 1,
       "without_items": 0
+    },
+    "doubts": {
+      "not_read": [
+        {
+          "places": 2
+        }
+      ]
     },
     "files_scanned": 5,
     "items": 1,
@@ -123,6 +137,13 @@
         "warnings": 1
       },
       "coverage": {
+        "doubts": {
+          "not_read": [
+            {
+              "places": 2
+            }
+          ]
+        },
         "gaps": 0,
         "met": 0,
         "ok": true,

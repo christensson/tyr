@@ -615,6 +615,8 @@ fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
                     .sum()
             };
             rules.is_empty()
+                // Items that may be missing from the counts, and the like.
+                || v.get("doubts").is_some()
                 || rules.iter().any(|r| {
                     let total = r["total"].as_u64().unwrap_or(0);
                     total == 0

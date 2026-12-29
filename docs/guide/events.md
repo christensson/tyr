@@ -337,7 +337,10 @@ recorded then. Then check that version out in a directory of its own.
 `tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
 warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or
 no events at all; 0 otherwise. The last line then starts with `ok:`, or, where `--strict`
-would fail, with `not all pass:` or, for files without any event, `no events:`. An error, such as a query it refuses or
+would fail, with `not all pass:` or, for files without any event, `no events:`. A requirement in a
+file that cannot be read would be missing from the result without a trace, so one warning
+(`items-not-read`) says how many places `tyr check` could not read, here or in another project the run is
+judged by, and `--strict` fails. An error, such as a query it refuses or
 a file that is not there, exits 2.
 
 ### What a run leaves open, first

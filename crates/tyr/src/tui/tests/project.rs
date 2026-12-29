@@ -789,3 +789,45 @@ fn check_keeps_the_options_it_was_started_with() {
         assert_eq!(app.check.options.types, ["sys_req"]);
     }
 }
+
+/// <tyr-item id="c2b97a40-1d3e-4f58-9a6b-0e7d5c8f3b12" type="unittest">
+/// A file that cannot be read is told on the first page before every number, where Enter opens
+/// Check's problems, and in the status line of Check's coverage, in the words of `tyr coverage`.
+/// <tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"></tyr-link>
+/// <tyr-link type="verifies" target="ae14707d-291a-4299-90d3-6377edb140f1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_page_says_first_what_was_not_read() {
+    let (d, mut app) = unfinished();
+    assert!(numbers(&app).iter().all(|n| n.0 != Kind::NotRead));
+    let file = d.path().join("requirements/latin1.md");
+    let item = "<tyr-item id=\"99999999-0000-4000-8000-000000000001\" type=\"sw_req\">\n20 ";
+    std::fs::write(file, [item.as_bytes(), b"\xb0C\n</tyr-item>\n"].concat()).unwrap();
+    app.rescan().unwrap();
+    page(&mut app);
+    press(&mut app, KeyCode::Char('g'));
+    let (kind, text, open) = numbers(&app).remove(0);
+    let first = (kind, text.as_str(), open);
+    let says = "1 place: the numbers below may lack items";
+    assert_eq!(first, (Kind::NotRead, says, Open::Problems));
+    let rows = page_text(&app, 160, 40);
+    let at = |t: &str| rows.iter().position(|r| r.starts_with(t)).unwrap();
+    assert!(at("Not read") < at("Decided"), "{rows:#?}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.perspective, Perspective::Check);
+    assert!(
+        app.check
+            .problems
+            .iter()
+            .any(|p| p.diagnostic.code.as_str() == "not-utf8")
+    );
+    press(&mut app, KeyCode::Char('z'));
+    press(&mut app, KeyCode::Char('c'));
+    let end = "; 1 place could not be read, so items may be missing here (`tyr check`)";
+    let said = app.check.coverage_summary();
+    assert!(
+        said.ends_with(end) && app.status == said,
+        "{said} / {}",
+        app.status
+    );
+}

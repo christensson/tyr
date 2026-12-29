@@ -46,6 +46,8 @@ change needs, common pitfalls.
   runs in an external never looks for its model with `Model::find` or `discover`;
   `known_gaps.rs` how many gaps are accepted and why, in words for every front end, and `tyr known-gaps`
   (`Operation::by_people`: no MCP tool, no UI writes the list);
+  `coverage/doubts.rs` why full numbers may promise too much, one list for `coverage --strict`, `info`,
+  `report` and both UIs;
   `how_far.rs` how far a project is, in lines for every front end, each number with the place that
   lists it (ADR 0063; `how_far/using.rs` a project in one row, for the page of one it uses; `model/done.rs` which values mean done and which fields count);
   `version.rs` a project at a revision (`version/whole.rs` one judged in place of the working
@@ -93,6 +95,8 @@ change needs, common pitfalls.
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down, the trace trees' roots),
   `check.rs` (`check/messages.rs` what it says of links and what to do, `check/broken_links.rs` of
   ordinary ones, with the command that changes that one alone), `diagnostic.rs`,
+  `not_read.rs` (the places where an item may stand that no read gives, here and in the projects this
+  one rests on: whatever counts items asks it),
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
   `known_gaps.rs` (the list beside the model of gaps a project accepts for now: read, matched, and
   what of it is none any more, for every reader; `known_gaps/write.rs` lines added and taken out,

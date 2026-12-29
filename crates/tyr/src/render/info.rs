@@ -82,6 +82,7 @@ impl Text for InfoResult {
         for line in &self.how_far.lines {
             // The command that lists what the line counts.
             let command = match line.kind {
+                Kind::NotRead => Some("(`tyr check`)".to_string()),
                 Kind::Decided => None,
                 Kind::Linked => Some(format!("(`tyr coverage{paths}`)")),
                 Kind::Tested => (self.tested.as_ref()).map(|t| format!("(`{}`)", t.command)),

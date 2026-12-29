@@ -712,6 +712,9 @@ impl Text for ReportResult {
                     count(v.coverage.not_checked, "rule")
                 ));
             }
+            for line in v.coverage.doubts.lines() {
+                out.push_str(&format!(", **{}**", cell(&line)));
+            }
             if !v.decided.is_empty() {
                 out.push_str(&format!(" · **Decided:** {}", decided_said(&v.decided)));
             }

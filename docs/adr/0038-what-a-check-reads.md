@@ -72,6 +72,13 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   a change that rescans that project. A write's read-back, which does not walk, keeps what
   the last walk found.
 - `--unscanned` leaves walk errors to the scan: one diagnostic per cause.
+- **A gate that counts items is not green while an item may be unread** (2026-12). `coverage --strict`
+  and `events --strict` may be the only gate somebody looks at, and an item in such a file is in no
+  total. They count the places (`not_read.rs`) and fail; without `--strict` they say it. Of another
+  project `check` warns once, only where this one links into it or has a rule about it: a product
+  would else hear every mistake of the projects it lists (ADR 0009).
+- **One list of reasons to doubt a coverage** (`api/coverage/doubts.rs`): `coverage`, its `--strict`,
+  `info`, `report` and both UIs read it, so that no two of them disagree on whether it is complete.
 
 ## Alternatives
 

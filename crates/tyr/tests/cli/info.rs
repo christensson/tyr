@@ -760,3 +760,110 @@ fn exceptions_on_the_command_line() {
     let out = tyr(p, &["events", "run.log"]).stdout;
     assert!(out.contains("    no link needed (a)  R-3 "), "{out}");
 }
+
+/// A copy of the validation case `name`, to change.
+fn case_copy(name: &str) -> tempfile::TempDir {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().map(|e| e.unwrap()) {
+            match e.path().is_dir() {
+                true => copy(&e.path(), &to.join(e.file_name())),
+                false => std::fs::write(to.join(e.file_name()), std::fs::read(e.path()).unwrap())
+                    .unwrap(),
+            }
+        }
+    }
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    let d = tempfile::tempdir().unwrap();
+    copy(&cases.join(name), d.path());
+    d
+}
+
+/// <tyr-item id="3f8f1c0e-6a57-4d1b-b0b2-8e4c5f1d7a96" type="integrationtest">
+/// Over a file that cannot be read `coverage --strict` and `events --strict` fail and say why, in
+/// `coverage` also with paths, a gap beside it and no `--strict`, where both exit 0; `report`
+/// says it beside the coverage and `info` before every number; saved as UTF-8, or without a tag
+/// in it, nothing is said and both gates pass.
+/// <tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"></tyr-link>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// <tyr-link type="verifies" target="b7db494a-6c49-43a6-a53b-d7472e08b1c4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_gate_is_not_green_over_an_unread_file() {
+    let d = case_copy("events-unread");
+    let p = d.path();
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    let rule = model.replace("to: req}", "to: req, require_incoming: true}");
+    assert_ne!(rule, model);
+    std::fs::write(p.join("tyr-model.yaml"), rule).unwrap();
+    let says = "1 place could not be read, so items may be missing here (`tyr check`)";
+    let last = |args: &[&str]| {
+        let r = tyr(p, args);
+        (r.code, r.stdout.lines().last().unwrap().to_string())
+    };
+    let covered = "covered: 1 rule, every item has its links";
+    for paths in [&[][..], &["r.md"]] {
+        let with = |args: &[&'static str]| [args, paths].concat();
+        assert_eq!(
+            last(&with(&["coverage"])),
+            (0, format!("{covered}; {says}"))
+        );
+        let strict = last(&with(&["coverage", "--strict"]));
+        assert_eq!(strict, (1, format!("failed: {says}")));
+    }
+    let events = tyr(p, &["events", "run.log", "--strict"]);
+    assert_eq!(events.code, 1, "{}", events.stdout);
+    let warning = format!("latin1.md:2:1: warning[items-not-read]: {says}\n");
+    assert_eq!(
+        events.stdout.matches(&warning).count(),
+        1,
+        "{}",
+        events.stdout
+    );
+    assert_eq!(tyr(p, &["events", "run.log"]).code, 0);
+    let info = tyr(p, &["info"]).stdout;
+    let lines: Vec<&str> = info.lines().take(3).collect();
+    assert_eq!(
+        lines[1],
+        "Not read    1 place: the numbers below may lack items  (`tyr check`)"
+    );
+    assert!(lines[2].starts_with("Linked "), "{info}");
+    let report = tyr(p, &["report", "--events", "run.log"]).stdout;
+    let beside = format!("1 of 1 rule met, 0 missing links, **{says}** · **Events:**");
+    assert!(report.contains(&beside), "{report}");
+
+    // Two reasons at once: both are told, and JSON says the same.
+    let r = std::fs::read_to_string(p.join("r.md")).unwrap();
+    std::fs::write(p.join("r.md"), r.replace("<tyr-link", "link")).unwrap();
+    let gap = format!("gaps: 1 rule, 0 met; 1 missing link; {says}");
+    assert_eq!(last(&["coverage", "--strict"]), (1, gap));
+    let v = tyr(p, &["coverage", "--strict", "--format", "json"]);
+    assert_eq!(v.code, 1);
+    let v = v.json();
+    assert_eq!(v["doubts"]["not_read"][0]["places"], 1);
+    assert_eq!(v["rules"][0]["covered"], 0);
+    std::fs::write(p.join("r.md"), r).unwrap();
+
+    // Read, or nothing of tyr's in it.
+    let bytes = std::fs::read(p.join("latin1.md")).unwrap();
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    for text in [
+        text.replace("type=\"req\"", "type=\"test\""),
+        "20 °C\n".into(),
+    ] {
+        std::fs::write(p.join("latin1.md"), text).unwrap();
+        assert_eq!(last(&["coverage", "--strict"]), (0, covered.to_string()));
+        assert_eq!(tyr(p, &["events", "run.log", "--strict"]).code, 0);
+        for args in [
+            &["info"][..],
+            &["report", "--events", "run.log"],
+            &["check"],
+        ] {
+            let said = tyr(p, args).stdout;
+            assert!(
+                !said.contains("not be read") && !said.contains("Not read"),
+                "{said}"
+            );
+        }
+    }
+}
