@@ -1,0 +1,6 @@
+gaps:
+  - missing: field acceptance
+    reason: Written before the field was required.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2
+      - aaaaaaaa-0000-4000-8000-000000000004  # R-4

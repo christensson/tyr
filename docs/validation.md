@@ -32,6 +32,9 @@ before citing it: this document does not replace it.
 U3 in detail:
 
 - The items a model rule excepts are counted apart, with its reason.
+- A gap the project lists as known (`tyr-known-gaps.yaml`) passes the gate, stays in the total
+  and is told with its reason. Gate a release with `tyr known-gaps --strict`, and review each
+  change of the file.
 - A link written in another project counts only when that project is listed and loaded, and
   the link type and the item type are this model's own.
 - A project's copy at hand is what is judged. Name the `version` of it in the model, and gate with

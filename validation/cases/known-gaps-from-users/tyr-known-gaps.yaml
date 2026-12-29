@@ -1,0 +1,6 @@
+gaps:
+  - missing: incoming satisfies from req
+    reason: The parts follow.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000001  # PRD-1
+      - aaaaaaaa-0000-4000-8000-000000000002  # PRD-2

@@ -1,0 +1,15 @@
+id: here
+externals:
+  - {id: away, path: missing}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: [req, 'away:prd'], require_incoming: true}
+  - {name: satisfies, from: req, to: 'away:prd', require_outgoing: true}

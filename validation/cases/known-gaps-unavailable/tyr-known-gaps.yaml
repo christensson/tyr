@@ -1,0 +1,10 @@
+gaps:
+  - missing: outgoing satisfies to away:prd
+    reason: The needs follow.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000001  # R-1
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2
+  - missing: incoming verifies from test
+    reason: The tests follow.
+    items:
+      - away:cccccccc-0000-4000-8000-000000000002  # away:P-2

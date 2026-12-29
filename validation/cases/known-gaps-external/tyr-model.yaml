@@ -1,0 +1,11 @@
+id: here
+externals:
+  - {id: product, path: product}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: 'product:prd', require_incoming: true}

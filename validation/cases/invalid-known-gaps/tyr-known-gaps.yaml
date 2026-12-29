@@ -1,0 +1,18 @@
+gaps:
+  - missing: incoming verifies from test
+    reason: Written before the rule.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2
+      - aaaaaaaa-0000-4000-8000-000000000005  # R-5
+  - missing: incoming verifies from test
+    reason: Listed again.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2
+  - missing: incoming verifies from test
+    reason: ""
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000003  # R-3
+  - missing: incoming verifies from test
+    reason: By a short id.
+    items:
+      - aaaaaaaa  # R-4

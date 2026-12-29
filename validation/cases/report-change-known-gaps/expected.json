@@ -1,0 +1,497 @@
+{
+  "args": [],
+  "codes": null,
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9ef33c3e0f8461867a1d885a882f0efca2db11a8baf1b7c1ed47c7dc652b49cf"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 1,
+      "rows": [
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "T-1"
+            }
+          ],
+          "item": {
+            "end_line": 25,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "key": "T-1",
+            "line": 21,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "title": "A test.",
+            "type": "test"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 3,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "key": "R-1",
+                "line": 1,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "title": "Verified later.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000001",
+              "type": "verifies"
+            },
+            {
+              "change": "added",
+              "item": {
+                "end_line": 19,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "key": "R-5",
+                "line": 17,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "title": "Accepted before, and verified later.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000005",
+              "type": "verifies"
+            }
+          ],
+          "text": {
+            "added": 2,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "A test."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "accepted": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "closed": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [
+      {
+        "after": [
+          2,
+          5
+        ],
+        "before": [
+          0,
+          5
+        ],
+        "closed": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "Verified later."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-5",
+              "title": "Accepted before, and verified later."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 0
+        },
+        "known_gaps": [
+          2,
+          3
+        ],
+        "now_known": [
+          {
+            "items": {
+              "count": 2,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Accepted later."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Accepted later."
+                }
+              ]
+            },
+            "reason": "The bench is not built."
+          }
+        ],
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9ef33c3e0f8461867a1d885a882f0efca2db11a8baf1b7c1ed47c7dc652b49cf"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "262971642239d879c9545fbe2dc7841faf02c965e3cdfca6efb9b24ac3d83aa4"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9ef33c3e0f8461867a1d885a882f0efca2db11a8baf1b7c1ed47c7dc652b49cf"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "known gaps of 'incoming verifies from test': 2 → 3 (2 added, 1 taken off)"
+      ],
+      "weakened": [
+        "known gaps of 'incoming verifies from test': 2 more: R-2, R-3: The bench is not built."
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_accepted": 2,
+        "findings_closed": 1,
+        "findings_introduced": 0,
+        "gaps_accepted": 2,
+        "gaps_closed": 2,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "known_gaps": 3,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 3,
+        "known_gaps": 3,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9ef33c3e0f8461867a1d885a882f0efca2db11a8baf1b7c1ed47c7dc652b49cf"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "d03cccbf4e9888b4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified later.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ce5b3b01f6aaa504",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Accepted later.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "2eb9a680a4ddb92f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Accepted later.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "0610df6c62d4e378",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Accepted before.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9895997aa61dc03a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "Accepted before, and verified later.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "e97e3f825624fc8d",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 21,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "262971642239d879c9545fbe2dc7841faf02c965e3cdfca6efb9b24ac3d83aa4"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9ef33c3e0f8461867a1d885a882f0efca2db11a8baf1b7c1ed47c7dc652b49cf"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 1,
+        "rows": [
+          {
+            "change": "added",
+            "item": {
+              "end_line": 25,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 21,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "A test.",
+              "type": "test"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "known gaps of 'incoming verifies from test': 2 → 3 (2 added, 1 taken off)"
+        ],
+        "weakened": [
+          "known gaps of 'incoming verifies from test': 2 more: R-2, R-3: The bench is not built."
+        ]
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 3,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Accepted later."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "Accepted later."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "Accepted before."
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Accepted before."
+                }
+              ]
+            },
+            "reason": "Written before the rule."
+          },
+          {
+            "items": {
+              "count": 2,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Accepted later."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Accepted later."
+                }
+              ]
+            },
+            "reason": "The bench is not built."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-1",
+                "R-5"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified later."
+              },
+              "linked": [
+                "T-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "name": "R-5",
+                "title": "Accepted before, and verified later."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 5
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "known_gaps": 3,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 3,
+        "known_gaps": 3,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

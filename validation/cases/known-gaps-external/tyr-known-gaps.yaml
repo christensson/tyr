@@ -1,0 +1,5 @@
+gaps:
+  - missing: incoming verifies from test
+    reason: The tests follow.
+    items:
+      - product:aaaaaaaa-0000-4000-8000-000000000002  # product:P-2

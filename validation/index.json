@@ -810,6 +810,15 @@
       ]
     },
     {
+      "case": "events-known-gaps",
+      "hash": "15d4ba188dbf9da8",
+      "id": "bbf6d83b-8d54-4d13-bd54-3723a112413a",
+      "title": "A known gap in a run",
+      "verifies": [
+        "SW-CHECK-39"
+      ]
+    },
+    {
       "case": "events-out-of-scope",
       "hash": "9566459aea338f38",
       "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
@@ -1244,6 +1253,16 @@
       ]
     },
     {
+      "case": "invalid-known-gaps",
+      "hash": "da37b785e10f68e2",
+      "id": "87403ad0-8aed-4167-a645-7b56a8cae052",
+      "title": "A list with mistakes accepts nothing",
+      "verifies": [
+        "SW-MODEL-33",
+        "SW-CHECK-39"
+      ]
+    },
+    {
       "case": "invalid-model",
       "hash": "3fa3fca3eabd873e",
       "id": "e22e5bf9-76f0-4a51-a6cf-fbc498402adf",
@@ -1318,6 +1337,93 @@
       "title": "An item in a blockquote is a warning",
       "verifies": [
         "SW-PARSE-6"
+      ]
+    },
+    {
+      "case": "known-gaps",
+      "hash": "7f33ee5355cee638",
+      "id": "5a6b24bc-abb5-405c-92be-cf8c0e7d9533",
+      "title": "A known gap beside new ones",
+      "verifies": [
+        "SW-CHECK-39",
+        "SW-MODEL-33",
+        "SW-REP-10"
+      ]
+    },
+    {
+      "case": "known-gaps-external",
+      "hash": "d71012e629a81fe6",
+      "id": "d5cc9bcc-2684-4cb5-ab1f-703efa88467c",
+      "title": "A known gap of another project's item",
+      "verifies": [
+        "SW-CHECK-39",
+        "SW-MODEL-33"
+      ]
+    },
+    {
+      "case": "known-gaps-field",
+      "hash": "d30338562691ee4b",
+      "id": "0bfba9e3-ef27-4614-93db-e78f5aab725d",
+      "title": "A known gap of a required field",
+      "verifies": [
+        "SW-CHECK-39"
+      ]
+    },
+    {
+      "case": "known-gaps-from-users",
+      "hash": "0685b61f387416d9",
+      "id": "39e01c78-b2e8-4452-98d5-5d94399e6dfa",
+      "title": "A known gap that only a using project closes",
+      "verifies": [
+        "SW-CHECK-40",
+        "SW-CHECK-39"
+      ]
+    },
+    {
+      "case": "known-gaps-shared",
+      "hash": "29e96a2c990d3cb1",
+      "id": "eb68ca66-6c88-460d-b5f6-8dc8b9375066",
+      "title": "The list of a project whose rules are shared",
+      "verifies": [
+        "SW-CHECK-39",
+        "SW-MODEL-33"
+      ]
+    },
+    {
+      "case": "known-gaps-stale",
+      "hash": "c1601d50fd181731",
+      "id": "2b75cad6-e015-42d4-bafc-dd70ba47cd60",
+      "title": "Entries that are no gap any more",
+      "verifies": [
+        "SW-CHECK-40"
+      ]
+    },
+    {
+      "case": "known-gaps-strict",
+      "hash": "ab05c54ab8959a37",
+      "id": "8197e180-8eb8-4273-92ed-bc0bcbcbff47",
+      "title": "With --strict, only known gaps are left",
+      "verifies": [
+        "SW-CHECK-39"
+      ]
+    },
+    {
+      "case": "known-gaps-two-rules",
+      "hash": "77989c3ae0c4d1f2",
+      "id": "09445c00-a237-45a3-a960-513b5357a202",
+      "title": "A known gap of one of two rules",
+      "verifies": [
+        "SW-CHECK-39"
+      ]
+    },
+    {
+      "case": "known-gaps-unavailable",
+      "hash": "f90233870393586a",
+      "id": "8eaf6e1f-eaea-40cf-9bcb-2762beb7ec30",
+      "title": "Known gaps and a project that is not available",
+      "verifies": [
+        "SW-CHECK-40",
+        "SW-CHECK-39"
       ]
     },
     {
@@ -1667,6 +1773,15 @@
         "SW-REP-5",
         "SW-REP-6",
         "SW-VCS-23"
+      ]
+    },
+    {
+      "case": "report-change-known-gaps",
+      "hash": "07b6893420a9c515",
+      "id": "2073d94e-9fda-4705-a55a-c1927df5b359",
+      "title": "Known gaps that a change adds",
+      "verifies": [
+        "SW-REP-10"
       ]
     },
     {
@@ -2710,7 +2825,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "995c4581ef237741",
+      "hash": "ebbffc55edd8be0a",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -3008,7 +3123,7 @@
         "events-except-failing",
         "events-except-off"
       ],
-      "hash": "9a78f343677553aa",
+      "hash": "e50dd7cb16508732",
       "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
       "key": "SW-CHECK-28",
       "title": "Items that need no link",
@@ -3041,6 +3156,43 @@
       "title": "A test item without its test",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "events-known-gaps",
+        "invalid-known-gaps",
+        "known-gaps",
+        "known-gaps-external",
+        "known-gaps-field",
+        "known-gaps-from-users",
+        "known-gaps-shared",
+        "known-gaps-strict",
+        "known-gaps-two-rules",
+        "known-gaps-unavailable"
+      ],
+      "hash": "83819b2534aec774",
+      "id": "af833a13-8d86-4f46-9dfc-3b8752711e00",
+      "key": "SW-CHECK-39",
+      "title": "Known gaps are gaps",
+      "uses": [
+        "U2",
+        "U3"
+      ]
+    },
+    {
+      "cases": [
+        "known-gaps-from-users",
+        "known-gaps-stale",
+        "known-gaps-unavailable"
+      ],
+      "hash": "8041e0d763f82a89",
+      "id": "dcc7d53c-fd02-4c70-8100-3e1dfedd5f04",
+      "key": "SW-CHECK-40",
+      "title": "The list of known gaps only shrinks by itself",
+      "uses": [
+        "U2",
+        "U3"
       ]
     },
     {
@@ -3646,6 +3798,22 @@
     },
     {
       "cases": [
+        "invalid-known-gaps",
+        "known-gaps",
+        "known-gaps-external",
+        "known-gaps-shared"
+      ],
+      "hash": "796d8a2501ecb89c",
+      "id": "749054ae-e0ca-4f56-9e98-e79fb30aa94f",
+      "key": "SW-MODEL-33",
+      "title": "List known gaps in a file",
+      "uses": [
+        "U2",
+        "U3"
+      ]
+    },
+    {
+      "cases": [
         "coverage-except",
         "coverage-except-mixed",
         "coverage-except-outgoing",
@@ -4189,6 +4357,19 @@
     },
     {
       "cases": [
+        "known-gaps",
+        "report-change-known-gaps"
+      ],
+      "hash": "e9af149935bb4c11",
+      "id": "c192f7f2-3a0d-4e84-9462-4c1214cd55c7",
+      "key": "SW-REP-10",
+      "title": "Accepted is not closed",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -4237,6 +4418,8 @@
         "SW-CHECK-27",
         "SW-CHECK-29",
         "SW-CHECK-38",
+        "SW-CHECK-39",
+        "SW-CHECK-40",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",
@@ -4249,6 +4432,7 @@
         "SW-MODEL-22",
         "SW-MODEL-27",
         "SW-MODEL-31",
+        "SW-MODEL-33",
         "SW-OBS-1",
         "SW-OBS-3",
         "SW-PARSE-1",
@@ -4281,10 +4465,13 @@
         "SW-CHECK-23",
         "SW-CHECK-26",
         "SW-CHECK-28",
+        "SW-CHECK-39",
+        "SW-CHECK-40",
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",
         "SW-MODEL-28",
+        "SW-MODEL-33",
         "SW-MODEL-25",
         "SW-OBS-3",
         "SW-PROJ-6",
@@ -4333,6 +4520,7 @@
         "SW-REP-6",
         "SW-REP-7",
         "SW-REP-9",
+        "SW-REP-10",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

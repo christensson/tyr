@@ -1,0 +1,13 @@
+gaps:
+  - missing: incoming verifies from test
+    reason: Written before the rule.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000001  # R-1
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2
+      - aaaaaaaa-0000-4000-8000-000000000003  # R-3
+      - aaaaaaaa-0000-4000-8000-000000000004  # R-4
+      - aaaaaaaa-0000-4000-8000-000000000005  # R-5
+  - missing: incoming checks from test
+    reason: A rule that was renamed.
+    items:
+      - aaaaaaaa-0000-4000-8000-000000000002  # R-2

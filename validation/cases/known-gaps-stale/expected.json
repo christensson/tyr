@@ -1,0 +1,362 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "item": "R-1",
+        "line": 5,
+        "message": "known gap 'incoming verifies from test': it has the link now; `tyr check --fix` takes it off the list",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "item": "R-3",
+        "line": 7,
+        "message": "known gap 'incoming verifies from test': it is obsolete; `tyr check --fix` takes it off the list",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "item": "R-4",
+        "line": 8,
+        "message": "known gap 'incoming verifies from test': an exception of the rule excuses it; `tyr check --fix` takes it off the list",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "line": 9,
+        "message": "known gap of aaaaaaaa 'incoming verifies from test': no item has this id; `tyr check --fix` takes it off the list",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-known-gap",
+        "col": 1,
+        "file": "tyr-known-gaps.yaml",
+        "line": 10,
+        "message": "known gaps: no rule asks for 'incoming checks from test'; the nearest is 'incoming verifies from test'; correct this line, or delete the entry and its 1 item",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 3,
+    "items": 5,
+    "known_gaps": [
+      {
+        "count": 1,
+        "missing": "incoming verifies from test",
+        "reason": "Written before the rule."
+      }
+    ],
+    "links": 1,
+    "obsolete": 1,
+    "ok": true,
+    "warnings": 5
+  },
+  "codes": [
+    "stale-known-gap"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "known_gaps": [
+          {
+            "count": 1,
+            "items": [
+              {
+                "end_line": 7,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "R-2",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "Still has none.",
+                "type": "req"
+              }
+            ],
+            "reason": "Written before the rule."
+          }
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "how == \"review\"",
+            "reason": "Verified by a review."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Still has none.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(\"how\" in fields) || !(how == \"review\"))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "known_gaps": 1,
+      "warnings": 5
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 4,
+    "items_by_type": {
+      "req": 3,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 1
+  },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "1c16e37d3b373ba4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Has its test now.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae58d45407e6f615",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Still has none.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8990c72a08813341",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "obsolete": true,
+          "title": "No longer in force.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "936f4edd12fd28e1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Needs no test now.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8eb1d50904140409",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 17,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "dd8765599e59aaac0daea0894f08f03a1ec3c32924ac9bbb763920adae37c398"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "134b112c8582b8144c177933275d3c2e24d7b8e36b934d458ec86918fb1e9b68"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 5,
+        "rows": [
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "item": "R-1",
+            "line": 5,
+            "message": "known gap 'incoming verifies from test': it has the link now; `tyr check --fix` takes it off the list",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "item": "R-3",
+            "line": 7,
+            "message": "known gap 'incoming verifies from test': it is obsolete; `tyr check --fix` takes it off the list",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "item": "R-4",
+            "line": 8,
+            "message": "known gap 'incoming verifies from test': an exception of the rule excuses it; `tyr check --fix` takes it off the list",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "line": 9,
+            "message": "known gap of aaaaaaaa 'incoming verifies from test': no item has this id; `tyr check --fix` takes it off the list",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-known-gap",
+            "col": 1,
+            "file": "tyr-known-gaps.yaml",
+            "line": 10,
+            "message": "known gaps: no rule asks for 'incoming checks from test'; the nearest is 'incoming verifies from test'; correct this line, or delete the entry and its 1 item",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Still has none."
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Still has none."
+                }
+              ]
+            },
+            "reason": "Written before the rule."
+          }
+        ],
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Needs no test now."
+                }
+              ]
+            },
+            "items": "how == \"review\"",
+            "reason": "Verified by a review."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Has its test now."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "known_gaps": 1,
+        "ok": true,
+        "warnings": 5
+      },
+      "coverage": {
+        "excepted": 1,
+        "gaps": 1,
+        "known_gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

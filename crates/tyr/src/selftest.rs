@@ -553,16 +553,23 @@ fn reports(
 }
 
 /// The exit status each command must give for the reports `want`: 2 for an error, 1 for
-/// a check or `events` that fails and, with `strict`, for a coverage with a rule not met
-/// in full (or none) and a list of links to review that is not empty, else 0. Read from
+/// a check or `events` that fails and, with `strict`, for a coverage with a rule that misses
+/// more than its known gaps (or no rule) and a list of links to review that is not empty, else 0. Read from
 /// the JSON, apart from the code that decides it in tyr.
 fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
     let incomplete = |v: &Value| match v["rules"].as_array() {
         Some(rules) => {
+            // What is neither covered nor listed as known.
+            let known = |r: &Value| -> u64 {
+                (r["known_gaps"].as_array().into_iter().flatten())
+                    .filter_map(|g| g["count"].as_u64())
+                    .sum()
+            };
             rules.is_empty()
                 || rules.iter().any(|r| {
-                    r["total"].as_u64().unwrap_or(0) == 0
-                        || r["covered"] != r["total"]
+                    let total = r["total"].as_u64().unwrap_or(0);
+                    total == 0
+                        || r["covered"].as_u64().map(|c| c + known(r)) != Some(total)
                         || r["unavailable"].as_array().is_some_and(|u| !u.is_empty())
                 })
         }
@@ -751,6 +758,10 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     let mut wrong = Vec::new();
     for d in (after["diagnostics"].as_array().into_iter().flatten())
         .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
+        // An entry of the known gaps that no rule asks for is left to the user.
+        .filter(|d| {
+            !(d["message"].as_str()).is_some_and(|m| m.contains("known gaps: no rule asks"))
+        })
     {
         wrong.push(format!(
             "check --fix: {} is still reported: {}",
@@ -1460,6 +1471,12 @@ mod tests {
         assert_eq!(gates(json!([rule(1, 2)]), json!([])).1, [0, 1, 0, 0]);
         assert_eq!(gates(json!([rule(0, 0)]), json!([])).1, [0, 1, 0, 0]);
         assert_eq!(gates(json!([]), json!([])).1, [0, 1, 0, 0]);
+        // Known gaps pass, and only as many as are listed.
+        let mut known = rule(1, 3);
+        known["known_gaps"] = json!([{"reason": "x", "count": 1}]);
+        assert_eq!(gates(json!([known]), json!([])).1, [0, 1, 0, 0]);
+        known["known_gaps"] = json!([{"reason": "x", "count": 1}, {"reason": "y", "count": 1}]);
+        assert_eq!(gates(json!([known]), json!([])).1, [0, 0, 0, 0]);
         let mut unavailable = rule(2, 2);
         unavailable["unavailable"] = json!(["up"]);
         assert_eq!(gates(json!([unavailable]), json!([])).1, [0, 1, 0, 0]);

@@ -4399,3 +4399,250 @@ Malfunction it reveals: links judged against texts of another version without a 
 <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5a6b24bc-abb5-405c-92be-cf8c0e7d9533" type="case">
+```
+
+### A known gap beside new ones
+
+Fault: `R-3` has no test and is not on the list; `R-4` is listed for its test and also lacks the need it refines, which is not listed.
+
+Near miss: `R-2` lacks the test it is listed for: no diagnostic. `R-1` has a test.
+
+Expected: A missing incoming link on `R-3` and a missing outgoing one on `R-4`, nothing else; `coverage` counts 1 of 4 for the first rule, with `R-2`, `R-3` and `R-4` uncovered and `R-2` and `R-4` as known gaps; `report` lists them with their reason and both verdicts count them.
+
+Malfunction it reveals: A gap that nobody listed passing for a known one, or a known gap that is counted as covered or left out of the total.
+
+```xml tyr
+<tyr-field name="case">known-gaps</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+<tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
+<tyr-link type="verifies" target="c192f7f2-3a0d-4e84-9462-4c1214cd55c7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8197e180-8eb8-4273-92ed-bc0bcbcbff47" type="case">
+```
+
+### With --strict, only known gaps are left
+
+Fault: None; the case runs with `--strict`.
+
+Near miss: `R-2` lacks its test and is on the list.
+
+Expected: `check` and `coverage` exit 0; the rule is not met, its share is 50 % and `R-2` is still uncovered.
+
+Malfunction it reveals: A strict gate that fails over a gap the project has accepted, or one that passes and calls the rule met.
+
+```xml tyr
+<tyr-field name="case">known-gaps-strict</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="09445c00-a237-45a3-a960-513b5357a202" type="case">
+```
+
+### A known gap of one of two rules
+
+Fault: `R-2` is listed for `verifies` from a test and has no analysis either, which nobody listed.
+
+Near miss: `R-3` lacks only the test it is listed for.
+
+Expected: One missing incoming link, on `R-2` for the analysis; one rule with two known gaps, the other with none.
+
+Malfunction it reveals: An entry that excuses an item from every rule.
+
+```xml tyr
+<tyr-field name="case">known-gaps-two-rules</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0bfba9e3-ef27-4614-93db-e78f5aab725d" type="case">
+```
+
+### A known gap of a required field
+
+Fault: `R-3` has no `acceptance` and is not listed; `R-4` is listed for it and has a `level` that is none of the values.
+
+Near miss: `R-2` lacks the field and is listed.
+
+Expected: `missing-field` on `R-3` and `invalid-field-value` on `R-4`; `info` counts two known gaps in required fields.
+
+Malfunction it reveals: A listed item whose other mistakes are not reported, or a new item without the field that passes.
+
+```xml tyr
+<tyr-field name="case">known-gaps-field</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2b75cad6-e015-42d4-bafc-dd70ba47cd60" type="case">
+```
+
+### Entries that are no gap any more
+
+Fault: `R-1` has its test now, `R-3` is obsolete, `R-4` is excepted, `R-5` is gone, and no rule asks for `checks`.
+
+Near miss: `R-2` still lacks its test.
+
+Expected: A `stale-known-gap` warning for each of the four items and one for the entry of the unknown rule; `R-2` stays a known gap.
+
+Malfunction it reveals: A closed gap left on the list, so that the same gap opened again later passes without a word; or an open one called closed, so that taking it off fails the check.
+
+```xml tyr
+<tyr-field name="case">known-gaps-stale</tyr-field>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="39e01c78-b2e8-4452-98d5-5d94399e6dfa" type="case">
+```
+
+### A known gap that only a using project closes
+
+Fault: None.
+
+Near miss: `PRD-1` is satisfied from the project `part` only, and is on the list; `PRD-2` lacks its link and is listed.
+
+Expected: No diagnostic: `PRD-1` is covered and its entry is not called stale; `PRD-2` is the one known gap.
+
+Malfunction it reveals: An entry called stale because a project is at hand, so that the check fails where it is not.
+
+```xml tyr
+<tyr-field name="case">known-gaps-from-users</tyr-field>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8eaf6e1f-eaea-40cf-9bcb-2762beb7ec30" type="case">
+```
+
+### Known gaps and a project that is not available
+
+Fault: The project `away` is not available.
+
+Near miss: `R-1`, listed, links into it, and the list names an item of it: neither can be judged; `R-2` lacks its link and is listed.
+
+Expected: `external-unavailable` alone; `R-1` is not checked, `R-2` a known gap, and nothing is called stale.
+
+Malfunction it reveals: An entry taken for closed, and removed, because a project could not be read; or an unchecked link counted as a known gap.
+
+```xml tyr
+<tyr-field name="case">known-gaps-unavailable</tyr-field>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d5cc9bcc-2684-4cb5-ab1f-703efa88467c" type="case">
+```
+
+### A known gap of another project's item
+
+Fault: `P-3` of `product` has no test here and is not listed.
+
+Near miss: `P-2`, listed as `product:` and its id, has none either.
+
+Expected: One missing incoming link, on `P-3`; `coverage` counts 1 of 3 with one known gap.
+
+Malfunction it reveals: An entry that excuses every item of the other project, or none.
+
+```xml tyr
+<tyr-field name="case">known-gaps-external</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+<tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="eb68ca66-6c88-460d-b5f6-8dc8b9375066" type="case">
+```
+
+### The list of a project whose rules are shared
+
+Fault: `R-2` has no test; only the list of `product`, whose rule this project uses, names it.
+
+Near miss: `R-1` has its test; the product's own gap is not of this project.
+
+Expected: One missing incoming link, on `R-2`, and no known gap.
+
+Malfunction it reveals: The list of another project that excuses a gap here.
+
+```xml tyr
+<tyr-field name="case">known-gaps-shared</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+<tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="87403ad0-8aed-4167-a645-7b56a8cae052" type="case">
+```
+
+### A list with mistakes accepts nothing
+
+Fault: `R-2` is listed twice for one rule, the entry of `R-3` has an empty reason, and `R-4` is named by its short id.
+
+Near miss: `R-5` is listed as it should be, in the same file.
+
+Expected: `invalid-known-gaps` for each mistake at its line, and a missing incoming link on each of `R-2` to `R-5`.
+
+Malfunction it reveals: A list that is read in part, or as if it were empty of mistakes, so that a gap passes that nobody accepted.
+
+```xml tyr
+<tyr-field name="case">invalid-known-gaps</tyr-field>
+<tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bbf6d83b-8d54-4d13-bd54-3723a112413a" type="case">
+```
+
+### A known gap in a run
+
+Fault: None.
+
+Near miss: `R-2` has no test and is on the list; the test of `R-1` passed.
+
+Expected: `check` reports nothing; `events` gives `no_link` to `R-2` as without the list, and `pass` to `R-1`.
+
+Malfunction it reveals: A requirement shown as tested, or as needing no test, because its gap is accepted.
+
+```xml tyr
+<tyr-field name="case">events-known-gaps</tyr-field>
+<tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2073d94e-9fda-4705-a55a-c1927df5b359" type="case">
+```
+
+### Known gaps that a change adds
+
+Fault: The change puts `R-2` and `R-3`, which had no test before either, on the list.
+
+Near miss: `R-1` and `R-5` have a test now: closed; `R-4` was on the list before.
+
+Expected: `report --base HEAD` names two findings accepted and one closed, the two gaps accepted with their reason among the weakened rules, `R-1` and `R-5` as gaps closed, and the count of known gaps 2 to 3; the model file did not change.
+
+Malfunction it reveals: A gap that was only accepted told as closed in the review of the change that accepts it.
+
+```xml tyr
+<tyr-field name="case">report-change-known-gaps</tyr-field>
+<tyr-link type="verifies" target="c192f7f2-3a0d-4e84-9462-4c1214cd55c7"/>
+</tyr-item>
+```

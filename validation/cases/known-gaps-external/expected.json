@@ -1,0 +1,266 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "[product] p.md",
+        "item": "product:P-3",
+        "line": 9,
+        "message": "P-3 of project 'product' needs at least one incoming 'verifies' link from test of this project",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 3,
+    "items": 1,
+    "known_gaps": [
+      {
+        "count": 1,
+        "missing": "incoming verifies from test",
+        "reason": "The tests follow."
+      }
+    ],
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "product:prd"
+        ],
+        "known_gaps": [
+          {
+            "count": 1,
+            "items": [
+              {
+                "end_line": 7,
+                "file": "p.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "P-2",
+                "line": 5,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "Not, and listed.",
+                "type": "prd"
+              }
+            ],
+            "reason": "The tests follow."
+          }
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 33.3,
+        "rule": "product:prd ← verifies from test",
+        "sentence": "Every product:prd needs a verifies link from test",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "P-2",
+            "line": 5,
+            "project": "product",
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Not, and listed.",
+            "type": "prd"
+          },
+          {
+            "end_line": 11,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "P-3",
+            "line": 9,
+            "project": "product",
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Not, and not listed.",
+            "type": "prd"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "known_gaps": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 3,
+        "links": 1,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 3,
+    "items": 1,
+    "items_by_type": {
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "t.md",
+          "hash": "19a37bb505616c5f",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 1,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "d1e1716a420d97d6c4a20c3b5d3074bd513da0a4b148f42690710e4bf8eeaf60"
+          }
+        }
+      ],
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "3a5b15b2a5a2febd56b005455d18bc2e58be066f6564cea8f37085e9063f296d"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "983a792aa5c0c51443b69c4aa9e2aa18935be4c43b5f22e1315d39ee92591b67"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[product] p.md",
+            "item": "product:P-3",
+            "line": 9,
+            "message": "P-3 of project 'product' needs at least one incoming 'verifies' link from test of this project",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "product:P-2",
+              "title": "Not, and listed."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "product:P-3",
+              "title": "Not, and not listed."
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "product:P-2",
+                  "title": "Not, and listed."
+                }
+              ]
+            },
+            "reason": "The tests follow."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "product:P-1"
+              ]
+            }
+          ]
+        },
+        "rule": "product:prd ← verifies from test",
+        "sentence": "Every product:prd needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "product:P-1",
+                "title": "Verified here."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "known_gaps": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "known_gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

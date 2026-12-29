@@ -212,11 +212,12 @@ fn assert_same_numbers(ws: &mut Workspace, paths: &[String], r: &super::info::In
         ..Default::default()
     };
     let checked = super::check::run(ws, &check).unwrap();
-    assert_eq!(
-        info["check"],
-        json!({"errors": checked.errors, "warnings": checked.warnings}),
-        "info and check in {paths:?}"
-    );
+    let mut counts = json!({"errors": checked.errors, "warnings": checked.warnings});
+    let known: usize = checked.known_gaps.iter().map(|g| g.count).sum();
+    if known > 0 {
+        counts["known_gaps"] = json!(known);
+    }
+    assert_eq!(info["check"], counts, "info and check in {paths:?}");
     if ws.project().model.reviewed_types().is_empty() {
         assert!(info.get("review").is_none(), "{info}");
         return;
@@ -596,6 +597,8 @@ fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
         FIXED
             .iter()
             .any(|c| l.contains(&format!(" {} ", c.as_str())))
+            // An entry that no rule asks for, which it leaves to the user.
+            && !l.contains("known gaps: no rule asks for")
     };
     let mut wrong: Vec<String> = after.iter().filter(|l| fixed(l)).cloned().collect();
     let kept = |v: &[String]| -> Vec<String> {

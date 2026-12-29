@@ -1,0 +1,232 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 3,
+    "items": 3,
+    "known_gaps": [
+      {
+        "count": 1,
+        "missing": "incoming verifies from test",
+        "reason": "Written before the rule."
+      }
+    ],
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "known_gaps": [
+          {
+            "count": 1,
+            "items": [
+              {
+                "end_line": 11,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "R-2",
+                "line": 7,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "Two",
+                "type": "req"
+              }
+            ],
+            "reason": "Written before the rule."
+          }
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 11,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 7,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Two",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "known_gaps": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 3,
+    "items_by_type": {
+      "req": 2,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "891bcb9483c28095",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "One",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c75d9a077cf3d61a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "Two",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "01e4a000f4806d36",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 13,
+          "title": "Test",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "8f694e10045f720b9d04220b655cbab001370b71b1fc114ee3dd41a7f47f5c5a"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5b43035a89980b68d2c3edba4dc9c407386e43e3ec7ddd82289984dd4fa7e149"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Two"
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Two"
+                }
+              ]
+            },
+            "reason": "Written before the rule."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "Test"
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "One"
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "known_gaps": 1,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "known_gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}
