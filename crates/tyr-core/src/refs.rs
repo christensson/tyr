@@ -862,20 +862,6 @@ pub(crate) fn asked(w: &World, q: &RefQuery) -> Option<usize> {
     query_project(w, 0, Some(p)).ok()
 }
 
-/// Whether what table `li` of the opened project shows cannot be told now: a query of it is
-/// [`unanswered`], or a reference of it is into a project not listed or not available.
-pub(crate) fn table_unanswered(w: &World, li: usize) -> bool {
-    let own = w.own().project;
-    (own.queries.iter()).any(|q| q.list == li && unanswered(w, q).is_some())
-        || (own.refs.iter()).any(|r| {
-            r.list == Some(li)
-                && matches!(
-                    target(w, r),
-                    Target::Unavailable(_) | Target::UnknownProject(_)
-                )
-        })
-}
-
 /// The selection type of item `item` of `project` when it is one and query `q` calls
 /// `selected`, which such a query may not (ADR 0047).
 pub fn selection_calling_selected<'a>(
@@ -957,13 +943,43 @@ fn of_another_version(w: &World, q: &RefQuery) -> bool {
 /// Whether the text of query `q` of the opened project is left as it is written: what it
 /// finds now is not what it asks for.
 fn query_waits(w: &World, q: &RefQuery) -> bool {
-    of_another_version(w, q) || unanswered(w, q).is_some()
+    of_another_version(w, q) || left_as_written(w, q)
+}
+
+/// Whether the text of query `q` of the opened project stays, and is not stale, since what it
+/// asks for is not there: it is [`unanswered`], or, in a selection item, names a key or a file
+/// that its project lacks. What a selection lost by that is to be seen until somebody says
+/// that it is right (ADR 0047).
+pub(crate) fn left_as_written(w: &World, q: &RefQuery) -> bool {
+    unanswered(w, q).is_some()
+        || in_selection(w, q.item)
+            && !names_gone(
+                w,
+                q,
+                &mut Present::default(),
+                &crate::check::Conflicts::of(w),
+            )
+            .is_empty()
+}
+
+/// As [`left_as_written`], of table `li`: for one of its queries, or a reference into a project
+/// not listed or not available, in a selection item also one to an item that is not there.
+pub(crate) fn table_left_as_written(w: &World, li: usize) -> bool {
+    let own = w.own().project;
+    let selection = in_selection(w, own.lists[li].item);
+    let lost = |r: &Ref| match target(w, r) {
+        Target::Unavailable(_) | Target::UnknownProject(_) => true,
+        Target::Dangling => selection,
+        Target::Found { .. } | Target::Missing => false,
+    };
+    (own.queries.iter()).any(|q| q.list == li && left_as_written(w, q))
+        || (own.refs.iter()).any(|r| r.list == Some(li) && lost(r))
 }
 
 /// Whether the text of table `li` of the opened project is left as it is written, as
 /// [`query_waits`].
 fn table_waits(w: &World, li: usize) -> bool {
-    table_of_another_version(w, li) || table_unanswered(w, li)
+    table_of_another_version(w, li) || table_left_as_written(w, li)
 }
 
 /// As [`of_another_version`], of table `li`.
@@ -1008,28 +1024,92 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
     out
 }
 
-/// The keys that query `spec` of the opened project names and no item of project `k` has,
-/// in words with what to do; `None` when each is there, be it an obsolete item's. `keys`
-/// holds the projects' keys, read once for all queries.
-fn gone_keys(
+/// The keys of the items of the projects asked, and the files that hold them, each read once
+/// for all queries.
+#[derive(Default)]
+pub(crate) struct Present {
+    keys: HashMap<usize, HashSet<String>>,
+    files: HashMap<usize, HashSet<String>>,
+}
+
+/// What a query names that its project may lack.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Key,
+    File,
+}
+
+/// `unknown-key` for each kind of name that query `q` of the opened project needs and its
+/// project lacks: a key no item has, a file no item is in. None for a query that is
+/// [`unanswered`].
+pub(crate) fn names_gone(
+    w: &World,
+    q: &RefQuery,
+    present: &mut Present,
+    conflicts: &crate::check::Conflicts,
+) -> Vec<Diagnostic> {
+    let Ok(k) = query_project(w, 0, q.spec.project.as_deref()) else {
+        return Vec::new();
+    };
+    let Ok(query) = crate::query::Query::compile(&q.spec.q) else {
+        return Vec::new();
+    };
+    // Its rows wait then (`left_as_written`).
+    let wait = match in_selection(w, q.item) && !w.other_version(k) {
+        true => ". Until then its rows stay as they are written",
+        false => "",
+    };
+    [Named::Key, Named::File]
+        .into_iter()
+        .filter_map(|what| gone(w, k, &q.spec, (&query, what), present, conflicts))
+        .map(|m| Diagnostic {
+            item: None,
+            file: q.file.clone(),
+            line: q.line,
+            col: q.col,
+            severity: Severity::Warning,
+            code: Code::UnknownKey,
+            message: format!("<tyr-query q='{}'>: {m}{wait}", q.spec.q),
+        })
+        .collect()
+}
+
+/// Whether item `item` of the opened project is a selection item.
+fn in_selection(w: &World, item: Option<usize>) -> bool {
+    let own = w.own().project;
+    item.and_then(|i| own.model.item_type(&own.items[i].item_type))
+        .is_some_and(|t| t.selection)
+}
+
+/// The keys or files that `query`, written as `spec` in the opened project, names and no item
+/// of project `k` has or is in, in words with what to do; `None` when each is there, be it an
+/// obsolete item's.
+fn gone(
     w: &World,
     k: usize,
     spec: &QuerySpec,
-    keys: &mut HashMap<usize, HashSet<String>>,
+    (query, what): (&crate::query::Query, Named),
+    present: &mut Present,
     conflicts: &crate::check::Conflicts,
 ) -> Option<String> {
-    let query = crate::query::Query::compile(&spec.q).ok()?;
-    let named = query.keys_named();
+    let named = match what {
+        Named::Key => query.keys_named(),
+        Named::File => query.files_named(),
+    };
     if named.is_empty() {
         return None;
     }
     let mut lacks = |j: usize| -> Option<Vec<&str>> {
         let p = w.member(j)?.project;
-        let all = keys.entry(j).or_insert_with(|| {
-            (p.items.iter())
-                .map(|it| crate::graph::key_or_short(p, it))
-                .collect()
-        });
+        let all = match what {
+            Named::Key => present.keys.entry(j).or_insert_with(|| {
+                (p.items.iter())
+                    .map(|it| crate::graph::key_or_short(p, it))
+                    .collect()
+            }),
+            Named::File => (present.files.entry(j))
+                .or_insert_with(|| p.items.iter().map(|it| it.file.clone()).collect()),
+        };
         Some(
             named
                 .iter()
@@ -1058,21 +1138,31 @@ fn gone_keys(
         true => last,
         false => format!("{} or {last}", words.join(", ")),
     };
+    let (which, thing) = match what {
+        Named::Key => (format!("has the key {which}"), "key"),
+        Named::File => (format!("is in {which}"), "path"),
+    };
     let present = match gone.len() {
-        1 => "Write the present key, or take it out (the whole query, if it asks for nothing else)",
-        _ => {
-            "Write the present keys, or take them out (the whole query, if it asks for nothing else)"
-        }
+        1 => format!(
+            "Write the present {thing}, or take it out (the whole query, if it asks for nothing else)"
+        ),
+        _ => format!(
+            "Write the present {thing}s, or take them out (the whole query, if it asks for nothing else)"
+        ),
     };
     if let Some(p) = pid.filter(|_| w.other_version(k)) {
         return Some(format!(
-            "no item of project '{p}' as found here has the key {which}{}",
+            "no item of project '{p}' as found here {which}{}",
             crate::check::FIRST_GET_IT
         ));
     }
     if let Some(p) = pid {
+        let moved = match what {
+            Named::Key => ".",
+            Named::File => ": was the file renamed or moved?",
+        };
         return Some(format!(
-            "no item of project '{p}' as found here has the key {which}. Is that copy up to \
+            "no item of project '{p}' as found here {which}{moved} Is that copy up to \
              date (`tyr projects` shows where it is and its commit)? If it is: {}{}",
             present[..1].to_lowercase(),
             &present[1..]
@@ -1091,16 +1181,21 @@ fn gone_keys(
                     x.id
                 ),
             };
+            let has = match what {
+                Named::Key => "does",
+                Named::File => "has one there",
+            };
             return Some(format!(
-                "no item here has the key {which}, but project {} does: {how}",
+                "no item here {which}, but project {} {has}: {how}",
                 x.id
             ));
         }
     }
-    Some(format!(
-        "no item has the key {which}: the key was changed, the item deleted, or it never was \
-         there. {present}"
-    ))
+    let why = match what {
+        Named::Key => "the key was changed, the item deleted, or it never was there",
+        Named::File => "the file was renamed or moved, holds no item any more, or never was there",
+    };
+    Some(format!("no item {which}: {why}. {present}"))
 }
 
 /// The diagnostics about the queries of the opened project. Adds to `unchecked` the queries
@@ -1112,7 +1207,7 @@ pub fn check_queries(
 ) {
     let own = w.own().project;
     let conflicts = crate::check::Conflicts::of(w);
-    let mut keys = HashMap::new();
+    let mut present = Present::default();
     for q in own.queries.iter().filter(|q| q.valid) {
         let d = |sev, code, message| Diagnostic {
             item: None,
@@ -1158,16 +1253,12 @@ pub fn check_queries(
                 format!("<tyr-query q='{}'>: {m}", q.spec.q),
             ));
         }
-        if !cannot_match
-            && let Ok(k) = query_project(w, 0, q.spec.project.as_deref())
-            && let Some(m) = gone_keys(w, k, &q.spec, &mut keys, &conflicts)
-        {
-            out.push(d(
-                Severity::Warning,
-                Code::UnknownKey,
-                format!("<tyr-query q='{}'>: {m}", q.spec.q),
-            ));
-        }
+        let gone = match cannot_match {
+            true => Vec::new(),
+            false => names_gone(w, q, &mut present, &conflicts),
+        };
+        let waits = cannot_match || !gone.is_empty() && in_selection(w, q.item);
+        out.extend(gone);
         // `text` is the text as read, without tyr's tags: looking for one there finds
         // nothing, which the query's rows would not show.
         if q.spec.q.contains("<tyr-")
@@ -1183,8 +1274,8 @@ pub fn check_queries(
             ));
         }
         let holds = holds_rows(own, q);
-        // The rows of what cannot be there: said above, and the text stays.
-        if cannot_match && holds {
+        // The rows of what is not there: said above, and the text stays.
+        if waits && holds {
             continue;
         }
         let lines = query_lines(w, q, &rows);
@@ -1781,7 +1872,7 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
         }
         let writes = own.model.writes_results(&l.file);
         // The query, the reference or the missing project is reported, and the text stays.
-        if writes && table_unanswered(w, li) {
+        if writes && table_left_as_written(w, li) {
             continue;
         }
         let n = match rows.len() {

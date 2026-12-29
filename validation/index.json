@@ -1081,6 +1081,17 @@
       ]
     },
     {
+      "case": "events-selection-document-gone",
+      "hash": "245860d5e684663d",
+      "id": "6b21acec-0212-49ef-9693-57f1d3da7f93",
+      "title": "A selection of a document that the product renamed",
+      "verifies": [
+        "SW-TREF-12",
+        "SW-EVT-11",
+        "SW-TREF-16"
+      ]
+    },
+    {
       "case": "events-selection-one-of-two",
       "hash": "ad07d04ca1d723c2",
       "id": "96f6f5ad-dd08-46fc-824f-230e00852c5a",
@@ -3252,9 +3263,10 @@
     },
     {
       "cases": [
+        "events-selection-document-gone",
         "events-selection-stale"
       ],
-      "hash": "9edb369cb48d5cd9",
+      "hash": "9c36bbdd09bb703a",
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
@@ -4083,9 +4095,10 @@
     },
     {
       "cases": [
+        "events-selection-document-gone",
         "unknown-key"
       ],
-      "hash": "e47ebc87a2c4fbf0",
+      "hash": "27e621a8831b3a4d",
       "id": "e623cc2d-7e75-4e4a-a8fa-02f73210ff3a",
       "key": "SW-TREF-12",
       "title": "Queries in lists",

@@ -319,7 +319,15 @@ impl Query {
     /// a part of one (`key.startsWith("SW-")`) or a comparison within anything else.
     pub fn keys_named(&self) -> BTreeSet<&str> {
         let mut out = BTreeSet::new();
-        keys_named(self.program.expression(), true, &mut out);
+        needed(self.program.expression(), true, &is_key, &mut out);
+        out
+    }
+
+    /// The files it needs an item to be in, `doc.key == "…"` and `file == "…"`, also with `in`:
+    /// as [`Query::keys_named`].
+    pub fn files_named(&self) -> BTreeSet<&str> {
+        let mut out = BTreeSet::new();
+        needed(self.program.expression(), true, &is_file, &mut out);
         out
     }
 
@@ -684,26 +692,44 @@ fn texts(e: &IdedExpr) -> Vec<&str> {
     }
 }
 
-/// [`Query::keys_named`] in `e`, which has to hold, or not to (`holds`).
-fn keys_named<'a>(e: &'a IdedExpr, holds: bool, out: &mut BTreeSet<&'a str>) {
-    let Expr::Call(c) = &e.expr else { return };
-    let is_key = |e: &IdedExpr| match &e.expr {
+/// Whether `e` reads the item's key.
+fn is_key(e: &IdedExpr) -> bool {
+    match &e.expr {
         Expr::Ident(n) => n == "key",
         _ => place(e, &Vec::new()) == Some(Place::Item("key".into())),
-    };
+    }
+}
+
+/// Whether `e` reads the path of the item's file: a document's `key` is that, a field of the
+/// name is `doc.fields.key`.
+fn is_file(e: &IdedExpr) -> bool {
+    match &e.expr {
+        Expr::Ident(n) => n == "file",
+        _ => place(e, &Vec::new()) == Some(Place::Doc("key".into())) && !in_fields_of_doc(e),
+    }
+}
+
+/// The values `e`, which has to hold, or not to (`holds`), needs what `is` finds to have.
+fn needed<'a>(
+    e: &'a IdedExpr,
+    holds: bool,
+    is: &dyn Fn(&IdedExpr) -> bool,
+    out: &mut BTreeSet<&'a str>,
+) {
+    let Expr::Call(c) = &e.expr else { return };
     match (c.func_name.as_str(), c.args.as_slice()) {
         (operators::LOGICAL_AND | operators::LOGICAL_OR, args) => {
-            args.iter().for_each(|x| keys_named(x, holds, out));
+            args.iter().for_each(|x| needed(x, holds, is, out));
         }
-        (operators::LOGICAL_NOT, [x]) => keys_named(x, !holds, out),
+        (operators::LOGICAL_NOT, [x]) => needed(x, !holds, is, out),
         (f @ (operators::EQUALS | operators::NOT_EQUALS), [a, b])
             if holds == (f == operators::EQUALS) =>
         {
             for (field, value) in [(a, b), (b, a)] {
-                out.extend(text(value).filter(|v| is_key(field) && !v.trim().is_empty()));
+                out.extend(text(value).filter(|v| is(field) && !v.trim().is_empty()));
             }
         }
-        (operators::IN, [a, list]) if holds && is_key(a) => {
+        (operators::IN, [a, list]) if holds && is(a) => {
             out.extend(texts(list).into_iter().filter(|v| !v.trim().is_empty()));
         }
         _ => {}
@@ -914,6 +940,34 @@ mod tests {
         ] {
             let query = Query::compile(q).unwrap();
             let got: Vec<&str> = query.keys_named().into_iter().collect();
+            assert_eq!(got.join(" "), want, "{q}");
+        }
+    }
+
+    /// <tyr-item id="f27a90c5-1b63-4e8d-a7d4-05c8e3b69f12" type="unittest">
+    /// The files a query needs are those it compares `doc.key` or `file` with, by the rules of
+    /// its keys: none that it leaves out, no part of a path, no document's field of the name
+    /// `key`, and nothing else of a document.
+    /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn files_a_query_needs() {
+        for (q, want) in [
+            ("doc.key == \"a.md\"", "a.md"),
+            ("doc[\"key\"] == \"a.md\"", "a.md"),
+            (
+                "type == \"req\" && file in [\"b.md\", \"a.md\"]",
+                "a.md b.md",
+            ),
+            ("doc.key == \"a.md\" || !(file != \"b.md\")", "a.md b.md"),
+            ("doc.key != \"a.md\" && !(file == \"b.md\")", ""),
+            ("doc.fields.key == \"a.md\"", ""),
+            ("doc.name == \"a.md\" || doc.dir == \"a\"", ""),
+            ("doc.key.startsWith(\"a\") || key == \"a.md\"", ""),
+            ("[\"a.md\"].exists(file, file == \"a.md\")", ""),
+        ] {
+            let query = Query::compile(q).unwrap();
+            let got: Vec<&str> = query.files_named().into_iter().collect();
             assert_eq!(got.join(" "), want, "{q}");
         }
     }

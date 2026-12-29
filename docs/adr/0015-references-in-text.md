@@ -106,7 +106,8 @@ written apart from the text.
     `tyr check --fix`.
 - A query that needs a key no item has is a warning (`unknown-key`, amended 2026-12): its list
   silently lacks an item whose key changed. Only `==` and `in` that have to hold count; a key
-  left out (`!=`), a prefix or a pattern asks for no certain item. `tyr list -q` says nothing:
+  left out (`!=`), a prefix or a pattern asks for no certain item. A file that no item is in
+  (`doc.key ==`, `file ==`) is told by the same rules. `tyr list -q` says nothing:
   whether a key exists is a fair question.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.

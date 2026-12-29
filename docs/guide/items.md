@@ -580,7 +580,10 @@ the text. A query that is answered and finds nothing empties its text.
 
 A query that names items by key (`key in ["SW-BRK-1", "SW-BRK-2"]`) loses an item whose key
 changes, since tyr never rewrites a query. `tyr check` warns of a key that no item has
-(`unknown-key`): write the present key, or take it out. To list certain items
+(`unknown-key`): write the present key, or take it out. So it does of a file that no item is
+in (`doc.key == "requirements/wash.md"`, `file == …`), such as one that was renamed. The rows
+are written as the query finds them now, except in a [selection item](#selections), where they
+stay until the query names what is there. To list certain items
 whatever their keys become, use `<tyr-ref>`s, which name the id. A query by a part of the key
 (`key.startsWith("SW-BRK-")`) lists what has such a key now, and nothing warns when an item
 gets another.
@@ -698,6 +701,10 @@ the item selects of that project is not known: `selected` is refused there, nami
 and the reason, a rule that reads it excuses nothing, and `tyr events` fails. A query in a
 selection item may not call `selected` itself (`invalid-query`), and `tyr ref` refuses to
 write one. A selection whose queries are sound and find nothing is empty, which is an answer.
+
+A query that names a file or key that isn't there (`unknown-key`) is answered: the rules judge
+by what it finds, `tyr check` and `tyr events` warn, and the rows of the selection stay as they
+were reviewed until the query names what is there or the name is taken out of it.
 
 `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query. [Product
 lines](product-lines.md) tells the whole story with an example pair.

@@ -4873,3 +4873,25 @@ Malfunction it reveals: A gate that fails, or a rule that excuses nothing, becau
 <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6b21acec-0212-49ef-9693-57f1d3da7f93" type="case">
+```
+
+### A selection of a document that the product renamed
+
+Fault: The product renamed `wash.md` to `washing.md`; the second query of `SCOPE-1` still names the old file, and its row is written. The run has no result for `T-2`, which verifies `PRD-2` in that file.
+
+Near miss: The first query names `wipe.md`, which is there.
+
+Expected: An `unknown-key` warning at `scope.md:6` in `check` and in `events`, naming `wash.md`; `check` gives no `stale-table`, since the row stays. `events` judges by what is found, `PRD-2` out of scope, names it in `stale-selection` and fails with `--strict`.
+
+Malfunction it reveals: A gate that passes, its requirement no longer ordered, because a file of the product has another name.
+
+```xml tyr
+<tyr-field name="case">events-selection-document-gone</tyr-field>
+<tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
+<tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```

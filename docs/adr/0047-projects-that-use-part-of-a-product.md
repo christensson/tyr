@@ -39,7 +39,7 @@ product lines exist to avoid.
   [PROJECT:LINK]`, the items none reaches found by its link rules) and compare a run's
   commit with that project's.
 
-## Not known, or empty (amended 2026-12)
+## Not known, gone, empty (amended 2026-12)
 
 A query that finds nothing and one that can't be answered are not the same, though both give no
 rows. Taken for the same, an option renamed in the product emptied a selection, and the rules
@@ -52,6 +52,10 @@ excused what it had ordered.
   0015).
 - A project that is listed but not there makes nothing unknown: none of its items is judged,
   and a second product that is missing must not turn the judgement of the first red.
+- **A query that names a document or key that is not there is answered**, with a warning in
+  `check` and in `events` (`unknown-key`); a reference to an item that is not there is an error
+  in both. The rules judge by what is found, and the rows of the selection wait until the query
+  names what is there: they are what was reviewed, and the only trace of what was lost.
 - **A selection that finds nothing is an answer.** A project may use nothing of a product. An
   empty query among several is not told: one query per product document is the pattern of the
   guide.

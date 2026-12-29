@@ -1,8 +1,9 @@
 //! What is wrong with the selections that the rules of a run read (ADR 0047), since what such a
 //! rule leaves out is seen nowhere else. Not known: a query of one has no answer, and the rules
-//! excuse nothing. Out of date: the written rows are not what the queries find now. The rules
-//! read a selection live, so a product change moves a requirement into or out of the project's
-//! gate at once; the warning makes sure that it does not do so unseen.
+//! excuse nothing. Naming something that is not there: judged by what is found. Out of date:
+//! the written rows are not what the queries find now. The rules read a selection live, so a
+//! product change moves a requirement into or out of the project's gate at once; the warnings
+//! make sure that it does not do so unseen.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -11,11 +12,11 @@ use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::{ItemRef, World, key_or_short};
 use crate::model::EventType;
 use crate::query::{Query, Selecting, Selections};
-use crate::refs::{Child, query_lines, rows_of, table_current};
+use crate::refs::{Child, Target, query_lines, rows_of, table_current};
 
 /// The findings about the selection items whose type a rule of `defs` names in
-/// `selected("TYPE")`: queries without an answer (errors), and rows that are not written as
-/// they are now.
+/// `selected("TYPE")`: queries without an answer (errors), names that are not there, and rows
+/// that are not written as they are now.
 pub(super) fn selections(world: &World, defs: &[&EventType]) -> Vec<Diagnostic> {
     let own = world.own().project;
     // By selection type: the projects whose items a rule asks it about.
@@ -41,7 +42,8 @@ pub(super) fn selections(world: &World, defs: &[&EventType]) -> Vec<Diagnostic> 
     };
     let mut out = unread(world, &sel, &asked);
     for s in &sel.items {
-        if asked.contains_key(&own.items[s.item].item_type) {
+        if let Some(projects) = asked.get(&own.items[s.item].item_type) {
+            out.extend(gone(world, s, projects));
             out.extend(stale(world, &sel, s));
         }
     }
@@ -81,6 +83,46 @@ fn unread(
             }
         })
         .collect()
+}
+
+/// What the queries and references of selection item `s` into one of `projects` name that is
+/// not there, as `tyr check` says it.
+fn gone(world: &World, s: &Selecting, projects: &BTreeSet<usize>) -> Vec<Diagnostic> {
+    let own = world.own().project;
+    let asked = |project: &Option<String>| match project.as_deref() {
+        None => true,
+        Some(p) if own.model.id.as_deref() == Some(p) => true,
+        Some(p) => world.index_of(p).is_some_and(|k| projects.contains(&k)),
+    };
+    let mut out = Vec::new();
+    let conflicts = crate::check::Conflicts::of(world);
+    let mut present = Default::default();
+    for q in (own.queries.iter()).filter(|q| q.item == Some(s.item) && asked(&q.spec.project)) {
+        if crate::refs::unanswered(world, q).is_none() {
+            out.extend(crate::refs::names_gone(world, q, &mut present, &conflicts));
+        }
+    }
+    let lost: HashSet<(usize, usize)> = (own.refs.iter())
+        .filter(|r| {
+            r.item == Some(s.item)
+                && r.list.is_some()
+                && asked(&r.project)
+                && matches!(crate::refs::target(world, r), Target::Dangling)
+        })
+        .map(|r| (r.line, r.col))
+        .collect();
+    let it = &own.items[s.item];
+    if !lost.is_empty() {
+        let mut all = Vec::new();
+        crate::refs::check(world, &mut all, &mut BTreeMap::new());
+        out.extend(all.into_iter().filter(|d| {
+            d.code == Code::DanglingRef && d.file == it.file && lost.contains(&(d.line, d.col))
+        }));
+    }
+    for d in &mut out {
+        d.item = Some(key_or_short(own, it));
+    }
+    out
 }
 
 /// `stale-selection` for selection item `s`, when its lists or tables are not written as they

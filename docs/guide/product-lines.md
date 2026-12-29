@@ -204,6 +204,11 @@ fails and leaves no requirement out of the run until the query is mended:
 scope.md:6:1: error[invalid-query]: SCOPE-1: <tyr-query q='… && "storm" in variants'>: 'storm' is no value of variants (basic, gale); what SCOPE-1 selects of demo/lamp is not known, so the rules that read it leave nothing out of this run
 ```
 
+When the product renames a document, the query that names it finds nothing. `tyr check` and
+`tyr events` warn (`unknown-key`), so a gate with `--strict` fails, and the rows stay until the
+query has the present path. A query that finds nothing for another reason, such as an option
+that no requirement of a document needs, is not reported: a project may order nothing there.
+
 A link from the project into a part of the product it does not select (a need allocated
 to the rain function of a vehicle without a rain sensor) is a `link-outside-selection`
 warning in `tyr check`: the item definition or the selection has a gap. Only links to

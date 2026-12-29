@@ -403,7 +403,7 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         stale_tables: tables
             .iter()
             .filter(|&&li| {
-                !crate::refs::table_current(w, li) && !crate::refs::table_unanswered(w, li)
+                !crate::refs::table_current(w, li) && !crate::refs::table_left_as_written(w, li)
             })
             .count(),
         queries: queries.len(),
@@ -431,7 +431,9 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         match rows {
             Ok(rows) => {
                 let lines = crate::refs::query_lines(w, q, &rows);
-                if q.content.as_deref().unwrap_or_default() != lines.as_slice() {
+                if q.content.as_deref().unwrap_or_default() != lines.as_slice()
+                    && !crate::refs::left_as_written(w, q)
+                {
                     stats.stale_queries += 1;
                 }
             }

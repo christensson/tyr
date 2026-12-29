@@ -821,6 +821,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, told at that query; the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
 | `not-utf8` | The file is not UTF-8: none of its events is read |
+| `unknown-key`, `dangling-ref` | A selection a rule reads names a key or a file that no item of its project has or is in (a warning), or refers to an item that is not there (an error): the run is judged by what the selection finds |
 | `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named (a warning; [Product lines](product-lines.md#when-the-product-changes)) |
 
 Fields of sources and events give `unknown-field`, `invalid-field-value` and

@@ -439,3 +439,99 @@ fn a_gate_stays_green_where_less_is_ordered() {
     green(&boat, "a mistake about the second");
     assert_eq!(tyr(&boat, &["check"]).code, 1);
 }
+
+/// <tyr-item id="7c05e9a1-6f3b-4d28-a9b7-12e8d4f6c03a" type="integrationtest">
+/// A query that names a file its project has no item in is a warning, in `check` for every
+/// list and table and in `events` for a selection a rule reads: `--strict` fails while the
+/// run is judged by what is found, also when every document was renamed. The rows of the
+/// selection stay until the query names what is there; those of an ordinary list are
+/// rewritten. It is so for a key too, and for a reference in the selection to an item that is
+/// not there, which is an error in both. With the present path written, the rows are current.
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_selection_that_names_something_gone() {
+    let gone = "no item of project 'demo/lamp' as found here is in storm.md: was the file renamed or moved?";
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    let notes = format!("# Notes\n\n<tyr-list>\n\n{STORM}\n\n</tyr-list>\n");
+    write_file(&boat, "notes.md", &notes);
+    assert_eq!(tyr(&boat, &["check", "--fix", "--strict"]).code, 0);
+    let written = read(&boat, "scope.md");
+    let warned = |said: &str, at: &str, what: &str| {
+        let line = said.lines().find(|l| l.starts_with(at));
+        let line = line.unwrap_or_else(|| panic!("{at}: {said}"));
+        assert!(line.contains(what), "{line}");
+    };
+    std::fs::rename(lamp.join("storm.md"), lamp.join("storms.md")).unwrap();
+    for both in [false, true] {
+        if both {
+            std::fs::rename(lamp.join("light.md"), lamp.join("lights.md")).unwrap();
+        }
+        let r = tyr(&boat, &["check", "--fix"]);
+        assert_eq!(r.code, 0, "{}", r.stdout);
+        assert_eq!(read(&boat, "scope.md"), written);
+        assert!(!read(&boat, "notes.md").contains("- [L-"));
+        warned(&r.stdout, "scope.md:6:1: warning[unknown-key]", gone);
+        warned(&r.stdout, "notes.md:5:1: warning[unknown-key]", gone);
+        assert!(!r.stdout.contains("stale-"), "{}", r.stdout);
+        let waits = "Until then its rows stay as they are written";
+        assert_eq!(r.stdout.matches(waits).count(), 1 + usize::from(both));
+        let (code, none, said) = judged(&boat, &["--strict"]);
+        assert!(code == 1 && !none, "{said}");
+        warned(&said, "scope.md:6:1: warning[unknown-key]", gone);
+        assert!(!said.contains("notes.md"), "{said}");
+        assert_eq!(judged(&boat, &[]).0, 0);
+    }
+    for (from, to) in [("storm.md", "storms.md"), ("light.md", "lights.md")] {
+        change(
+            &boat,
+            "scope.md",
+            &format!("doc.key == \"{from}\""),
+            &format!("doc.key == \"{to}\""),
+        );
+    }
+    tyr(&boat, &["check", "--fix", "scope.md"]);
+    let r = tyr(&boat, &["check", "scope.md", "--strict"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let now = read(&boat, "scope.md");
+    assert!(now.contains("| [L-3](../lamp/storms.md) |"), "{now}");
+    let (code, none, said) = judged(&boat, &["--strict"]);
+    assert!(code == 1 && none && !said.contains("warning["), "{said}");
+
+    // A key, and a reference.
+    let by_key = STORM.replace(
+        "type == \"req\" && doc.key == \"storm.md\" && \"storm\" in variants",
+        "key in [\"L-3\", \"L-4\"]",
+    );
+    let by_ref = format!("<tyr-ref project=\"demo/lamp\" target=\"{}\"/>", id('a', 3));
+    for (query, code, exit) in [
+        (&by_key, "warning[unknown-key]", 0),
+        (&by_ref, "error[dangling-ref]", 1),
+    ] {
+        let (_d, lamp, boat) = pair(&[LIGHT, query]);
+        let written = read(&boat, "scope.md");
+        assert!(written.contains("| [L-3]"), "{written}");
+        let spoiled = match exit {
+            0 => {
+                change(&lamp, "storm.md", "\"L-3\"", "\"L-9\"");
+                written
+            }
+            _ => {
+                change(&boat, "scope.md", &id('a', 3), &id('a', 9));
+                read(&boat, "scope.md")
+            }
+        };
+        let r = tyr(&boat, &["check", "--fix"]);
+        assert_eq!(r.code, exit, "{}", r.stdout);
+        assert_eq!(read(&boat, "scope.md"), spoiled);
+        let at = format!("scope.md:6:1: {code}: SCOPE-1: ");
+        warned(&r.stdout, &at, "");
+        assert!(!r.stdout.contains("stale-table"), "{}", r.stdout);
+        let (code, _, said) = judged(&boat, &[]);
+        assert_eq!(code, exit, "{said}");
+        warned(&said, &at, "");
+        assert_eq!(judged(&boat, &["--strict"]).0, 1);
+    }
+}
