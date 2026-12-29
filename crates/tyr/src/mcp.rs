@@ -890,14 +890,14 @@ tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code 
 Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check at the end also reports missing links to new items.
 
 - `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
-- Refer to items by key (such as STK-12), id or unique id prefix.
-- tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
-- Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
-- Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` shows either first; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
+- Refer to items by key (STK-12), id or unique id prefix.
+- tyr_create takes `items` to write several in one call (later may link to earlier), `fields` as an object, and `key: PREFIX-#` for the next free number. tyr writes no code: write the test function first.
+- Document text into items: tyr_create {file, items: [{prose, fields}]}.
+- Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` previews either; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete (then tyr_link {instead_of}); tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on many items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need first.";
+- tyr_guide holds a longer guide by section (types and fields, phrasing requirements, coverage queries): read the one you need first.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
 /// these tools".

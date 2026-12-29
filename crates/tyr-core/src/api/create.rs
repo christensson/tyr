@@ -382,7 +382,15 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             }
             let code_below = edit::code_below(model, &p, &id)?;
             let note = match &pl {
-                Placement::AtLine { .. } => edit::unsure_above(model, &p, &id)?,
+                Placement::AtLine { .. } => {
+                    let unsure = edit::unsure_above(model, &p, &id)?;
+                    let has = match def.test_function {
+                        true => has_an_item(ws, &edit::places::outline(model, &p)?, &def.name, &id),
+                        false => None,
+                    };
+                    let all: Vec<String> = unsure.into_iter().chain(has).collect();
+                    (!all.is_empty()).then(|| all.join("; "))
+                }
                 _ => None,
             };
             let place = if ft.is_markdown() {
@@ -408,6 +416,16 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             })
         }
     }
+}
+
+/// That the test which the new item `id` of type `ty` stands above has one of the type already:
+/// nothing refuses it, but two are more often one test described twice.
+fn has_an_item(ws: &Workspace, o: &edit::places::Outline, ty: &str, id: &str) -> Option<String> {
+    let (code, others) = o.others_at_test(id)?;
+    let of_type =
+        |id: &str| (ws.project().items.iter()).any(|it| it.id == id && it.item_type == ty);
+    let (_, name) = others.into_iter().find(|(id, _)| of_type(id))?;
+    Some(format!("`{}` has the item {name} already", code.label()))
 }
 
 /// The place an item was given in Markdown, for the words of the result; with `heading`
@@ -509,7 +527,9 @@ fn given_field(
             .iter()
             .find(|it| it.fields.get(&k).map(value_text).as_deref() == Some(text.as_str()))
         {
-            let next = key::free_instead(ws.project(), &k, &text, taken)
+            let next = (!key::may_name_code(def, fd))
+                .then(|| key::free_instead(ws.project(), &k, &text, taken))
+                .flatten()
                 .map(|n| format!("; the next free is {n}"))
                 .unwrap_or_default();
             bail!(
@@ -786,7 +806,8 @@ pub(crate) fn prepare<'w>(
     for fd in &def.fields {
         let numbered = || {
             let it = ws.item(original.filter(|_| !typed.contains(&fd.name))?);
-            let key = def.key_field().is_some_and(|k| k.name == fd.name);
+            let key =
+                def.key_field().is_some_and(|k| k.name == fd.name) && !key::may_name_code(def, fd);
             let value = it.fields.get(&fd.name).filter(|_| key).map(value_text)?;
             key::number_prefix(&value).map(str::to_string)
         };

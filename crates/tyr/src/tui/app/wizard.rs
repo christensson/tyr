@@ -416,7 +416,10 @@ impl App {
             return Ok(());
         }
         create::check_field(&self.ws, ty, &format!("{}={answer}", f.name)).map_err(|e| {
-            let free = create::key::free_instead(self.ws.project(), &f.name, answer, &[]);
+            let def = self.ws.project().model.item_type(ty);
+            let free = (!def.is_some_and(|d| create::key::may_name_code(d, f)))
+                .then(|| create::key::free_instead(self.ws.project(), &f.name, answer, &[]))
+                .flatten();
             match free {
                 Some(free) if e.kind == tyr_core::ErrorKind::Conflict => Taken {
                     message: e.message,

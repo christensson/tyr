@@ -54,6 +54,18 @@ impl Outline {
         })
     }
 
+    /// The test that the item `id` stands above, and the ids and names of the other items there.
+    pub fn others_at_test(&self, id: &str) -> Option<(&Code, Vec<(&str, &str)>)> {
+        let (c, _) = self.find(id)?;
+        let chapter = &self.chapters[c];
+        let others = (chapter.parts.iter()).filter_map(|p| match p {
+            Part::Item { id: i, name, .. } if i != id => Some((i.as_str(), name.as_str())),
+            _ => None,
+        });
+        let code = chapter.code.as_ref().filter(|c| c.test)?;
+        Some((code, others.collect()))
+    }
+
     /// Whether the item `id` stands at a test: above it, or first in its body.
     pub fn at_test(&self, id: &str) -> bool {
         let Some((c, _)) = self.find(id) else {

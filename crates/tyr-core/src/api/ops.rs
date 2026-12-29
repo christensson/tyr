@@ -1017,7 +1017,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item.",
+            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item. It writes no code: write a test's function first.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,

@@ -1,5 +1,5 @@
 //! Items whose test function is gone or switched off: what `check`, `coverage`, the list of known
-//! gaps make of them (ADR 0062, 0065).
+//! gaps and `create` make of them (ADR 0062, 0065).
 
 use super::*;
 use std::path::Path;
@@ -207,4 +207,94 @@ fn a_test_that_is_gone_closes_no_known_gap() {
     let r = tyr(p, &[&add[..], &["The bench comes in May."]].concat());
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(read().contains(&id(1)));
+}
+
+/// <tyr-item id="92c6e0d7-5b18-4fa3-8e4c-a7d3f1b60e25" type="integrationtest">
+/// The name of a function is never counted up: a new item of a type with `test_function` whose key
+/// field has no pattern gets no number offered, neither when its name is taken nor when it is made
+/// like another; one with a pattern does. Above a test that has an item of the type the answer
+/// says so, and writes the second all the same.
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_functions_name_is_not_counted_up() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let code = "void test_steps_of_5(void) {}\n\nvoid test_flap(void) {}\n";
+    let new = [
+        "create",
+        "test",
+        "--text",
+        "Flaps.",
+        "-f",
+        "function=test_steps_of_5",
+    ];
+    let run = |model: &str| {
+        write_file(p, "tyr-model.yaml", model);
+        write_file(p, "r.md", &reqs(1));
+        write_file(p, "t.c", code);
+        let r = tyr(p, &[&new[..], &["t.c", "--line", "1"]].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(!r.stdout.contains("already"), "{}", r.stdout);
+    };
+    let line_of = |code: &str| {
+        let text = std::fs::read_to_string(p.join("t.c")).unwrap();
+        let n = text.lines().position(|l| l.contains(code)).unwrap();
+        (n + 1).to_string()
+    };
+    let named = |r: &Run| {
+        let all = r.stdout.clone() + &r.stderr;
+        assert!(
+            !all.contains("test_steps_of_6") && !all.contains('#'),
+            "{all}"
+        );
+    };
+    let model = MODEL.replace(
+        "type: string, unique: true}]}\nlinks",
+        "type: string, unique: true, required: true}]}\nlinks",
+    );
+    assert_ne!(model, MODEL);
+    for (model, required) in [(MODEL, false), (&*model, true)] {
+        run(model);
+        let flap = line_of("void test_flap");
+        let below = ["t.c", "--line", &flap];
+        let r = tyr(p, &[&new[..], &below].concat());
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        named(&r);
+        let like = ["create", "--like", "test_steps_of_5", "--text", "Flaps."];
+        let r = tyr(p, &[&like[..], &below].concat());
+        assert_eq!(
+            r.code,
+            if required { 2 } else { 0 },
+            "{}{}",
+            r.stdout,
+            r.stderr
+        );
+        let all = r.stdout.clone() + &r.stderr;
+        assert!(!all.contains("test_steps_of_6"), "{all}");
+    }
+    // With a pattern it is a number.
+    let numbered = model.replace(
+        "{name: function, type: string",
+        "{name: function, type: {type: pattern, regex: 'T-\\d+'}",
+    );
+    assert_ne!(numbered, model);
+    write_file(p, "tyr-model.yaml", &numbered);
+    write_file(p, "t.c", code);
+    let new = ["create", "test", "--text", "Flaps.", "t.c", "--line", "1"];
+    let r = tyr(p, &new);
+    assert!(
+        r.stdout.contains("T-1") && !r.stdout.contains("already"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    let r = tyr(p, &[&new[..6], &[&line_of("void test_steps")]].concat());
+    let note = "`void test_steps_of_5` has the item T-1 already";
+    assert!(
+        r.stdout.contains("T-2") && r.stdout.contains(note),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
 }

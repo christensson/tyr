@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use crate::api::Workspace;
 use crate::graph::value_text;
-use crate::model::Direction;
+use crate::model::{Direction, FieldDef, FieldKind, ItemType};
 use crate::scan::Project;
 
 /// An item with a value in the key field, as [`next_key`] reads it.
@@ -108,11 +108,29 @@ pub fn next_key(
     Some(free_after(items.iter().map(|k| k.value.as_ref()), prefix))
 }
 
+/// Whether the key field of an item type is no number to count up: its items stand at test functions
+/// (`test_function`), and without a pattern the field may hold the function's name. The next free
+/// number after `test_steps_of_5` would name a function that isn't there.
+pub fn names_code(test_function: bool, has_pattern: bool) -> bool {
+    test_function && !has_pattern
+}
+
+/// [`names_code`] of the field `f` of `def`.
+pub fn may_name_code(def: &ItemType, f: &FieldDef) -> bool {
+    names_code(def.test_function, matches!(f.kind, FieldKind::Pattern(_)))
+}
+
 /// The value to offer for the unique field `field` of a new item of type `item_type` that
 /// goes `at`: [`next_key`] over the project's items. `None` when no item of the type has a
-/// numbered value and the field's pattern gives no prefix.
+/// numbered value and the field's pattern gives no prefix, or the field may hold the name of a
+/// test function ([`names_code`]).
 pub fn suggest_key(ws: &Workspace, item_type: &str, field: &str, at: &KeyAt) -> Option<String> {
     let project = ws.project();
+    let def = project.model.item_type(item_type);
+    let def = def.and_then(|d| Some((d, d.field(field)?)));
+    if def.is_some_and(|(d, f)| may_name_code(d, f)) {
+        return None;
+    }
     let siblings: Vec<usize> = (at.upstream)
         .map(|u| ws.graph().neighbours(project, u, Direction::Down))
         .into_iter()
@@ -133,9 +151,7 @@ pub fn suggest_key(ws: &Workspace, item_type: &str, field: &str, at: &KeyAt) -> 
         .collect();
     let beside = at.beside.map(|i| &project.items[i]);
     let file = (at.file.as_deref()).or(beside.map(|b| b.file.as_str()));
-    let fixed = (project.model.item_type(item_type))
-        .and_then(|d| d.field(field))
-        .and_then(|f| super::fixed_prefix(&f.kind));
+    let fixed = def.and_then(|(_, f)| super::fixed_prefix(&f.kind));
     next_key(
         &items,
         item_type,
@@ -172,8 +188,9 @@ pub fn says_taken(message: &str, field: &str, value: &str) -> bool {
 /// another unique field names it: how to give it one (`` no key: `tyr set 1a2b3c4d key=SW-BRK-#` gives it the next free one ``).
 pub(crate) fn how_to_key(ws: &Workspace, i: usize) -> Option<String> {
     let it = ws.item(i);
-    let f = ws.project().model.item_type(&it.item_type)?.key_field()?;
-    if it.fields.contains_key(&f.name) {
+    let def = ws.project().model.item_type(&it.item_type)?;
+    let f = def.key_field()?;
+    if it.fields.contains_key(&f.name) || may_name_code(def, f) {
         return None;
     }
     let at = KeyAt {
