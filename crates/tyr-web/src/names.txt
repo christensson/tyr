@@ -544,6 +544,7 @@ QueryView.item
 QueryView.line
 QueryView.q
 QueryWritten.found
+QueryWritten.note
 QueryWritten.q
 Reached.items
 Reached.project

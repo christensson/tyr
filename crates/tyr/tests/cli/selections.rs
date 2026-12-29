@@ -893,7 +893,7 @@ fn a_selection_item_that_is_not_read() {
     }
 }
 
-/// <tyr-item id="d7b1f5e8-3a60-4c94-8b2d-96f04e5a1c7b" type="integrationtest">
+/// <tyr-item id="d7b1f5e8-3a60-4c94-8b2d-96f04e5a1c7b" type="integrationtest" runs_on="linux, macos">
 /// A file that may not be read may hold the selection: `events` fails and leaves nothing out.
 /// One of a type that no selection stands in says nothing of it.
 /// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
