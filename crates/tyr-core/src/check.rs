@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, Member, World, value_text};
 use crate::known_gaps::{Accepted, Known, Missing};
+use crate::markdown::Words;
 use crate::model::TagStyle;
 use crate::scan::{Item, Project};
 
@@ -1527,7 +1528,7 @@ fn to_text(types: &[String]) -> String {
 /// item follows its type's wording rules: one of `required_words` as a whole word, in any
 /// case; none of `forbidden_words`; a paragraph starting with each of
 /// `required_paragraphs`; with `one_requirement`, one sentence holding a required word.
-/// Text in alerts (`> [!NOTE]`) does not count. Its codes are
+/// Text in alerts (`> [!NOTE]`), code and HTML comments do not count. Its codes are
 /// [`crate::diagnostic::ONLY_STRICT`].
 pub fn strict(project: &Project) -> Vec<Diagnostic> {
     let of = |items: &[Item]| {
@@ -1580,30 +1581,32 @@ fn strict_of(project: &Project, it: &Item, out: &mut Vec<Diagnostic>) {
     let mut push = |code, message| {
         out.push(diag(it, it.line, it.col, Severity::Error, code, message));
     };
-    // The obligation belongs in the item's own text, not in a note beside it.
-    let own = crate::markdown::without_alerts(&it.data);
+    // The obligation belongs in the item's own text, not in a note beside it, nor in code or a
+    // comment. Those go first: what looks like an alert in them is none.
+    let text = Words::of(&it.data);
+    let own = crate::markdown::without_alerts(&text.text);
     let has_word =
         |text: &str| words(text).any(|w| def.required_words.iter().any(|r| is_lower_of(r, w)));
     if !def.required_words.is_empty() && !has_word(&own) {
-        let only_in_alert = if has_word(&it.data) {
+        let only_there = if has_word(&text.text) {
             " (words in a note or other alert do not count)"
+        } else if has_word(&it.data) {
+            " (words in code or an HTML comment do not count)"
         } else {
             ""
         };
         push(
             Code::MissingRequiredWord,
             format!(
-                "the text has none of the words {} (required_words of {}){only_in_alert}",
+                "the text has none of the words {} (required_words of {}){only_there}",
                 def.required_words.join(", "),
                 def.name
             ),
         );
     }
     let blocks = blocks(&own);
-    let prose: String = (blocks.iter().map(|b| b.text.as_str()))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let forbidden = forbidden_in(&prose, &def.forbidden_words);
+    let words_of: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+    let forbidden = forbidden_in(&words_of.join("\n"), &def.forbidden_words);
     if !forbidden.is_empty() {
         push(
             Code::ForbiddenWord,
@@ -1663,7 +1666,10 @@ fn strict_of(project: &Project, it: &Item, out: &mut Vec<Diagnostic>) {
             }
         }
         if found.len() > 1 {
-            let starts: Vec<String> = found.iter().map(|s| sentence_start(s)).collect();
+            let starts: Vec<String> = found
+                .iter()
+                .map(|s| text.as_written(&sentence_start(s)))
+                .collect();
             push(
                 Code::SeveralRequirements,
                 format!(
@@ -1687,7 +1693,8 @@ fn quoted_list(items: &[impl AsRef<str>]) -> String {
     quoted.join(", ")
 }
 
-/// The text's words, as written, in order: runs of letters and digits.
+/// The text's words, as written, in order: runs of letters and digits. Code within a line
+/// ([`Words::is_code`]) is none.
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -1714,20 +1721,25 @@ fn same_word(a: &str, b: &str) -> bool {
 }
 
 /// The entries of `forbidden` (words or phrases, as the model writes them) that occur in
-/// `text` as whole words, in any case, in the model's order.
+/// `text` as whole words, in any case, in the model's order. Code within a line parts a phrase.
 fn forbidden_in<'a>(text: &str, forbidden: &'a [String]) -> Vec<&'a str> {
     if forbidden.is_empty() {
         return Vec::new();
     }
-    let ws: Vec<&str> = words(text).collect();
+    let parts: Vec<Vec<&str>> = (text.split(Words::is_code))
+        .map(|part| words(part).collect())
+        .collect();
     (forbidden.iter())
         .filter(|f| {
             let Some(first) = words(f).next() else {
                 return false;
             };
             let rest = words(f).count() - 1;
-            (0..ws.len().saturating_sub(rest)).any(|at| {
-                same_word(ws[at], first) && words(f).zip(&ws[at..]).all(|(f, w)| same_word(f, w))
+            parts.iter().any(|ws| {
+                (0..ws.len().saturating_sub(rest)).any(|at| {
+                    same_word(ws[at], first)
+                        && words(f).zip(&ws[at..]).all(|(f, w)| same_word(f, w))
+                })
             })
         })
         .map(String::as_str)
@@ -1749,43 +1761,20 @@ struct Block {
     text: String,
 }
 
-/// The text's blocks, with what is not prose left out: code (fenced and indented), HTML
-/// comments, setext underlines and a blockquote's `>`.
+/// The blocks of a [`Words`]'s text, setext underlines and a blockquote's `>` left out.
 fn blocks(text: &str) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
-    let (mut open, mut fence, mut comment) = (false, false, false);
+    let mut open = false;
     // Lines in the open block, to tell a setext heading's text.
     let mut lines = 0;
     for line in text.lines() {
-        if comment {
-            comment = !line.contains("-->");
-            continue;
-        }
         let mut t = line.trim();
         while let Some(r) = t.strip_prefix('>') {
             t = r.trim_start();
         }
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = !fence;
-            open = false;
-            continue;
-        }
-        if fence {
-            continue;
-        }
-        if let Some(r) = t.strip_prefix("<!--") {
-            comment = !r.contains("-->");
-            open = false;
-            continue;
-        }
         if t.is_empty() {
             open = false;
             continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        let in_list = out.last().is_some_and(|b| b.kind == BlockKind::ListItem);
-        if !open && indent >= 4 && !in_list {
-            continue; // indented code
         }
         if t.len() >= 2 && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-')) {
             // A setext underline makes the line above a heading; a rule otherwise.
@@ -2659,12 +2648,15 @@ mod tests {
             forbidden_in("Done EASILY, as\nappropriate; breakfast, e.g. this.", &f),
             ["Easily", "as appropriate", "e.g."]
         );
-        let b = blocks(concat!(
-            "### Title\n\nThe pump shall run.\nIt shall stop.\n\n",
-            "```\nshall\n```\n- **Acceptance:** one\n- two\n  more\n1. three\n\n",
-            "| a | b |\n|---|---|\n\n<!-- it shall\nnot -->\n> Quoted text.\n\n",
-            "    indented code\n\nSetext\n------\n\n[^n]: A note\n  that goes on.\n",
-        ));
+        let b = blocks(
+            &crate::markdown::Words::of(concat!(
+                "### Title\n\nThe pump shall run.\nIt shall stop.\n\n",
+                "```\nshall\n```\n- **Acceptance:** one\n- two\n  more\n1. three\n\n",
+                "| a | b |\n|---|---|\n\n<!-- it shall\nnot -->\n> Quoted text.\n\n",
+                "    indented code\n\nSetext\n------\n\n[^n]: A note\n  that goes on.\n",
+            ))
+            .text,
+        );
         let (p, l, o) = (BlockKind::Paragraph, BlockKind::ListItem, BlockKind::Other);
         let want = [
             (o, "### Title"),

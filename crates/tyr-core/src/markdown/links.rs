@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use super::{BlockKind, Marks, blocks, entry_marker, fence, math_block};
+use super::{
+    BlockKind, Marks, block_from, entry_marker, fence, front_matter_lines, html_comment, math_block,
+};
 
 /// How a link is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +101,8 @@ pub(super) struct Piece {
     pub nested: bool,
     /// A paragraph can start here, and so a definition.
     pub opens: bool,
+    /// A `$$` block, a formula's source.
+    pub math: bool,
 }
 
 /// Whether the HTML that starts with `line` holds no Markdown up to the next blank line: a tag
@@ -188,6 +192,14 @@ fn raw_html(line: &str) -> bool {
 /// The pieces of `text` that are read for links and anchors, in order: nothing in code, in
 /// front matter or in a `$$` block.
 pub(super) fn pieces(text: &str) -> Vec<Piece> {
+    let mut out = pieces_from(text, front_matter_lines(text));
+    out.retain(|p| !p.math);
+    out
+}
+
+/// The pieces of `text` from line `k` on, in order: every line that is not code, a rule or in
+/// a comment that starts a line. Comments within a piece are left to its reader.
+pub(super) fn pieces_from(text: &str, mut k: usize) -> Vec<Piece> {
     let lines: Vec<&str> = text.lines().collect();
     let mut starts = Vec::with_capacity(lines.len() + 1);
     let mut at = 0;
@@ -197,78 +209,246 @@ pub(super) fn pieces(text: &str) -> Vec<Piece> {
     }
     starts.push(text.len());
     let mut out: Vec<Piece> = Vec::new();
-    for b in blocks(text) {
-        let whole = |raw: bool, opens: bool| Piece {
-            at: starts[b.lines.start],
-            text: text[starts[b.lines.start]..starts[b.lines.end]].to_string(),
+    loop {
+        k += (lines[k.min(lines.len())..].iter())
+            .take_while(|l| l.trim().is_empty())
+            .count();
+        if lines.get(k).is_some_and(|l| html_comment(l)) {
+            k = comment(&lines, &starts, k, &mut out);
+            continue;
+        }
+        let Some(b) = block_from(&lines, k) else {
+            return out;
+        };
+        let (mut from, end) = (b.lines.start, b.lines.end);
+        #[cfg(test)]
+        crate::growth::step_by(end - from);
+        k = end;
+        let piece = |lines: Range<usize>, raw: bool, opens: bool| Piece {
+            at: starts[lines.start],
+            text: text[starts[lines.start]..starts[lines.end]].to_string(),
             raw,
             nested: false,
             opens,
+            math: false,
         };
         match b.kind {
-            BlockKind::Code | BlockKind::FrontMatter | BlockKind::Rule => {}
-            BlockKind::Heading(_) => out.push(whole(false, false)),
-            BlockKind::Html => {
-                let raw = raw_html(lines[b.lines.start]);
-                out.push(whole(raw, !raw));
+            BlockKind::Code | BlockKind::FrontMatter | BlockKind::Rule => continue,
+            BlockKind::List | BlockKind::Quote => {
+                if nested(text, &lines, &starts, b.lines, &mut out) {
+                    k = comment_ends(&lines, &starts, end, &mut out);
+                }
+                continue;
             }
-            BlockKind::Paragraph if math_block(&lines, b.lines.start).is_some() => {}
-            BlockKind::Paragraph => out.push(whole(false, true)),
-            BlockKind::Table => {
-                for k in b.lines.clone() {
-                    let mut from = starts[k];
-                    let ends = lines[k].match_indices('|').map(|(p, _)| starts[k] + p);
-                    for end in ends.chain([starts[k] + lines[k].len()]) {
-                        if text[..end].ends_with('\\') {
+            BlockKind::Html if raw_html(lines[from]) => {
+                // It goes on to a blank line, but a comment open there goes on after that.
+                let mut open = None;
+                for k in from..end {
+                    if open.is_none() && html_comment(lines[k]) {
+                        open = Some(k);
+                    }
+                    open = open.filter(|_| !lines[k].contains("-->"));
+                }
+                k = open.unwrap_or(end);
+                out.push(piece(from..k, true, false));
+                continue;
+            }
+            _ => {}
+        }
+        // Text, which a comment that starts a line parts.
+        while from < end {
+            let to = (from + 1..end)
+                .find(|&k| html_comment(lines[k]))
+                .unwrap_or(end);
+            match b.kind {
+                BlockKind::Heading(_) => out.push(piece(from..to, false, false)),
+                BlockKind::Table => {
+                    (from..to).for_each(|k| cells(text, starts[k], lines[k], &mut out))
+                }
+                _ => {
+                    if let Some((_, after)) = math_block(&lines[..to], from) {
+                        let mut math = piece(from..after, true, false);
+                        math.math = true;
+                        out.push(math);
+                        from = after;
+                        if from < to {
                             continue;
                         }
-                        out.push(Piece {
-                            at: from,
-                            text: text[from..end].to_string(),
-                            raw: false,
-                            nested: false,
-                            opens: false,
-                        });
-                        from = (end + 1).min(text.len());
+                    } else {
+                        out.push(piece(from..to, false, true));
                     }
                 }
             }
-            BlockKind::List | BlockKind::Quote => nested(text, &lines, &starts, b.lines, &mut out),
+            from = to;
+            while from < end && html_comment(lines[from]) {
+                from = comment(&lines, &starts, from, &mut out);
+                // Far in below it is code.
+                from += (lines[from.min(end)..end].iter())
+                    .take_while(|l| column(l) >= 4)
+                    .count();
+            }
         }
+        k = from.max(end);
     }
-    out
 }
 
-/// The pieces of a list or quote, which may hold any other block.
-fn nested(text: &str, lines: &[&str], starts: &[usize], block: Range<usize>, out: &mut Vec<Piece>) {
-    let mut open: Option<(char, usize)> = None;
+/// The cells of a table's row, `line`, which starts at byte `at`.
+fn cells(text: &str, at: usize, line: &str, out: &mut Vec<Piece>) {
+    let mut from = at;
+    let ends = line.match_indices('|').map(|(p, _)| at + p);
+    let ends = ends.filter(|end| !text[..*end].ends_with('\\'));
+    for end in ends.chain([at + line.len()]) {
+        out.push(Piece {
+            at: from,
+            text: text[from..end].to_string(),
+            raw: false,
+            nested: false,
+            opens: false,
+            math: false,
+        });
+        from = (end + 1).min(text.len());
+    }
+}
+
+/// Past the comment that starts line `k`, to the line after the one that ends it, whatever is
+/// between. A line that holds all of it is a piece, for what follows it there.
+fn comment(lines: &[&str], starts: &[usize], k: usize, out: &mut Vec<Piece>) -> usize {
+    if !lines[k].contains("-->") {
+        return comment_ends(lines, starts, k + 1, out);
+    }
+    out.push(Piece {
+        at: starts[k],
+        text: lines[k].to_string(),
+        raw: true,
+        nested: false,
+        opens: false,
+        math: false,
+    });
+    k + 1
+}
+
+/// Past the end of a comment that is open on line `k`: what stands after it there is a piece.
+fn comment_ends(lines: &[&str], starts: &[usize], k: usize, out: &mut Vec<Piece>) -> usize {
+    let end = (k..lines.len()).find(|&k| {
+        #[cfg(test)]
+        crate::growth::step();
+        lines[k].contains("-->")
+    });
+    out.extend(end.and_then(|end| after_comment(lines, starts, end)));
+    end.map_or(lines.len(), |k| k + 1)
+}
+
+/// What stands on line `k` after the end of the comment that ends there, if anything.
+fn after_comment(lines: &[&str], starts: &[usize], k: usize) -> Option<Piece> {
+    let from = lines[k].find("-->")? + 3;
+    let rest = &lines[k][from..];
+    (!rest.trim().is_empty()).then(|| Piece {
+        at: starts[k] + from,
+        text: rest.to_string(),
+        raw: true,
+        nested: true,
+        opens: false,
+        math: false,
+    })
+}
+
+/// How far in the text of `line` stands, a tab going to the next fourth column.
+fn column(line: &str) -> usize {
+    let mut n = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => n += 1,
+            '\t' => n += 4 - n % 4,
+            _ => break,
+        }
+    }
+    n
+}
+
+/// Where the text of `line` starts after the marks of the quotes it is in; 0 for none.
+fn past_quotes(line: &str) -> usize {
+    let mut from = 0;
+    // Further in within a quote it is code.
+    while line[from..].trim_start().starts_with('>') && (from == 0 || column(&line[from..]) < 4) {
+        from += line[from..].len() - line[from..].trim_start().len() + 1;
+        // With the space after it.
+        from += usize::from(line[from..].starts_with(' '));
+    }
+    from
+}
+
+/// Code or a comment in a list or quote, open until it ends or the list entry or quote does.
+struct Open {
+    /// The mark of a fence and how many; `None` for a comment.
+    fence: Option<(char, usize)>,
+    quoted: bool,
+    /// How far in a line of the same list entry stands.
+    inner: usize,
+    /// It is a comment below the list or quote, which only `-->` ends.
+    below: bool,
+}
+
+/// The pieces of a list or quote, which may hold any other block, and whether a comment that is
+/// below it, not in it, goes on after its last line.
+fn nested(
+    text: &str,
+    lines: &[&str],
+    starts: &[usize],
+    block: Range<usize>,
+    out: &mut Vec<Piece>,
+) -> bool {
+    let quote = past_quotes(lines[block.start]) > 0;
+    let mut open: Option<Open> = None;
     // How far in the text of the last list entry stands, and whether a blank line or code
     // stands above, after which a line far enough in is code.
     let mut inner = 0;
-    let mut gap = false;
+    let mut gap = true;
     let mut piece: Option<Piece> = None;
     for k in block {
+        #[cfg(test)]
+        crate::growth::step();
         let line = lines[k];
+        if let Some(o) = &open {
+            let from = past_quotes(line);
+            let rest = &line[from..];
+            let t = rest.trim_start();
+            let closes = o.fence.is_some_and(|(c, n)| {
+                fence(t).is_some_and(|(c2, n2, words)| c2 == c && n2 >= n && words.is_empty())
+            });
+            let left = o.quoted && from == 0 || !closes && !t.is_empty() && column(rest) < o.inner;
+            if !left {
+                if closes {
+                    open = None;
+                } else if o.fence.is_none() && t.contains("-->") {
+                    open = None;
+                    out.extend(after_comment(lines, starts, k));
+                }
+                gap = true;
+                continue;
+            }
+            open = None;
+            gap = true;
+        }
         // Past the marks of quotes and list entries, which the line may start with.
         let mut from = 0;
-        let mut marker = false;
+        let (mut marker, mut quoted) = (false, false);
         loop {
             let rest = &line[from..];
+            let past = past_quotes(rest);
             let lead = rest.len() - rest.trim_start().len();
-            if rest.trim_start().starts_with('>') {
-                // With the space after it.
-                from += lead + 1;
-                from += usize::from(line[from..].starts_with(' '));
-                inner = if open.is_none() { 0 } else { inner };
-            } else if open.is_none()
-                && let Some(w) = entry_marker(rest.trim_start())
-                && (lead < inner + 4 || !gap)
+            if past > 0 && !(quoted && column(rest) >= 4) {
+                from += past;
+                inner = 0;
+                quoted = true;
+            } else if let Some(w) = entry_marker(rest.trim_start())
+                && (column(rest) < inner + 4 || !gap)
+                && !(marker && column(rest) >= 4)
             {
                 from = (from + lead + w).min(line.len());
                 while !line.is_char_boundary(from) {
                     from -= 1;
                 }
-                inner = lead + w;
+                inner = column(rest) + w;
                 marker = true;
             } else {
                 break;
@@ -276,25 +456,58 @@ fn nested(text: &str, lines: &[&str], starts: &[usize], block: Range<usize>, out
         }
         let rest = &line[from..];
         let t = rest.trim_start();
-        if let Some((c, n)) = open {
-            if fence(t).is_some_and(|(c2, n2, words)| c2 == c && n2 >= n && words.is_empty()) {
-                open = None;
-            }
-            gap = true;
-            continue;
-        }
         if t.is_empty() {
             out.extend(piece.take());
             gap = true;
             continue;
         }
-        if let Some((c, n, _)) = fence(t) {
+        let lead = column(rest);
+        // What a fence or comment here is in.
+        let need = if marker || lead >= inner { inner } else { 0 };
+        let within = move |fence| Open {
+            fence,
+            below: false,
+            quoted,
+            inner: need,
+        };
+        let code = if marker {
+            lead >= 4
+        } else {
+            gap && lead >= inner + 4
+        };
+        if let Some((c, n, _)) = fence(t).filter(|_| !code) {
             out.extend(piece.take());
-            open = Some((c, n));
+            open = Some(within(Some((c, n))));
             continue;
         }
-        let lead = rest.len() - t.len();
-        if gap && !marker && lead >= inner + 4 {
+        if code {
+            out.extend(piece.take());
+            gap = true;
+            continue;
+        }
+        if t.starts_with("<!--") && (marker || lead < inner + 4) {
+            out.extend(piece.take());
+            let below = !marker && !quoted && (quote || lead < 2);
+            if below {
+                inner = 0;
+            }
+            match t.contains("-->") {
+                true => out.push(Piece {
+                    at: starts[k],
+                    text: " ".repeat(from) + &text[starts[k] + from..starts[k + 1]],
+                    raw: true,
+                    nested: true,
+                    opens: false,
+                    math: false,
+                }),
+                false => {
+                    open = Some(Open {
+                        below,
+                        ..within(None)
+                    })
+                }
+            }
+            gap = true;
             continue;
         }
         if gap && !marker && lead < inner {
@@ -319,6 +532,7 @@ fn nested(text: &str, lines: &[&str], starts: &[usize], block: Range<usize>, out
                     raw: raw_html(t),
                     nested: true,
                     opens: true,
+                    math: false,
                 })
             }
         }
@@ -327,6 +541,7 @@ fn nested(text: &str, lines: &[&str], starts: &[usize], block: Range<usize>, out
         }
     }
     out.extend(piece);
+    open.is_some_and(|o| o.below)
 }
 
 /// `text` with its code spans blanked, every other byte where it stood.
@@ -690,7 +905,8 @@ mod tests {
     /// The links and pictures of a text are found as Markdown and HTML write them, each with its
     /// line, column and address: by a label, around a picture, with a title, in a table, a list
     /// and a quote. Text in brackets before one in parentheses with more than an address is none,
-    /// and nothing in code, a formula, a comment or tyr's own references is.
+    /// and nothing in code, a formula, a comment or tyr's own references is; what stands below
+    /// one of these is read again.
     /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -743,6 +959,15 @@ mod tests {
                 &["1:37 d.md"],
             ),
             ("[^1]: a.md", &[]),
+            // Below a comment or a formula, and after code that ends with its list or quote.
+            ("<!-- a -->\n[x](x.md)", &["2:1 x.md"]),
+            ("$$a$$\n[x](x.md)", &["2:1 x.md"]),
+            ("- ```\n  a\n[x](x.md)", &["3:1 x.md"]),
+            ("> ```\n> a\n[x](x.md)", &["3:1 x.md"]),
+            (
+                "- a\n  <!-- b\n\n  [a](b.md) -->\n- [x](x.md)",
+                &["5:3 x.md"],
+            ),
         ] {
             assert_eq!(read(text), want, "{text}");
         }

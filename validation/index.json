@@ -2281,6 +2281,16 @@
       ]
     },
     {
+      "case": "wording-code",
+      "hash": "d8fbac9f315a74da",
+      "id": "4bebfa81-a207-4180-984e-1b0a43600c87",
+      "title": "Wording rules read no code and no comments",
+      "verifies": [
+        "SW-CHECK-19",
+        "SW-CHECK-7"
+      ]
+    },
+    {
       "case": "written-derived-field",
       "hash": "8676c741c923ba98",
       "id": "b00880d3-cbc1-4133-8356-da9f66e6be8c",
@@ -2950,9 +2960,10 @@
     },
     {
       "cases": [
-        "wording"
+        "wording",
+        "wording-code"
       ],
-      "hash": "d39222123f9a290d",
+      "hash": "4c55cee0af2b294b",
       "id": "ef293417-dbed-49b5-9b27-48318f77792a",
       "key": "SW-CHECK-7",
       "title": "Strict wording check",
@@ -3013,9 +3024,10 @@
     },
     {
       "cases": [
-        "wording"
+        "wording",
+        "wording-code"
       ],
-      "hash": "57c475ec7ea83b94",
+      "hash": "43f5e2be5526bece",
       "id": "693c78c2-335f-498c-b2c8-ce229464651c",
       "key": "SW-CHECK-19",
       "title": "Wording rules per item type",

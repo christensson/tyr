@@ -273,8 +273,9 @@ tags with code between them anew is left out, with such a note ([in source files
 - Every item needs a title, and the item types' wording rules apply: one of `required_words`
   in the text, none of `forbidden_words`, a paragraph starting with each of
   `required_paragraphs` and, with `one_requirement`, only one sentence holding a required
-  word (the required paragraphs, and a list right after one ending in `:`, left out). Code
-  and text inside alerts such as `> [!NOTE]` do not count.
+  word (the required paragraphs, and a list right after one ending in `:`, left out). Code,
+  in a block or within a line, HTML comments and text inside alerts such as `> [!NOTE]` do not
+  count: a `shall` that stands only there is reported as missing.
 
 Check in the [terminal UI](terminal-ui.md#check) and the [web UI](web-ui.md#check) lists what
 `--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**.

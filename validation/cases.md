@@ -3954,6 +3954,27 @@ Malfunction it reveals: A wording rule not applied, applied to a type that does 
 ```
 
 ```xml tyr
+<tyr-item id="4bebfa81-a207-4180-984e-1b0a43600c87" type="case">
+```
+
+### Wording rules read no code and no comments
+
+Fault: The only `shall` or `must` of `R-1` stands in code within a line, that of `R-2` in a code block in a list, that of `R-3` in HTML comments, one over a blank line; the `Acceptance:` paragraphs of `R-4` are an indented code block and one that starts with code.
+
+Near miss: `R-5` has `easily`, `as appropriate` and a second requirement sentence only in code and comments, and `as` and `appropriate` with code between them; in `R-6` the `shall` follows a backtick without an end, far in on a list entry's next paragraph, above a `<!--` in code: neither is reported.
+
+Expected: With `args` `--strict`, `check` gives `missing-required-word` on `R-1`, `R-2` and `R-3`, saying that words in code or a comment do not count, and `missing-paragraph` on `R-4`.
+
+Malfunction it reveals: A requirement passes by a word that is not in its text, a word in code or a comment is reported, or a word of the text is taken for code and missed.
+
+```xml tyr
+<tyr-field name="case">wording-code</tyr-field>
+<tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"/>
+<tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b00880d3-cbc1-4133-8356-da9f66e6be8c" type="case">
 ```
 
