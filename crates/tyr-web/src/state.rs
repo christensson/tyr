@@ -48,6 +48,8 @@ pub struct Store {
     pub results_told: RwSignal<(u64, Option<String>)>,
     /// The files of a run that this tab named.
     pub run_files: crate::views::results::files::Files,
+    /// The link of the item pane that is being pointed at another item.
+    pub pointing: crate::pointing::Pointing,
     /// How many changes of the project shown the server told of, those not read yet included.
     pub changes_told: RwSignal<u64>,
     /// How often the server told of a change of any project it serves, or of which it serves.
@@ -391,6 +393,7 @@ impl Store {
             vcs_rev: RwSignal::new(0),
             results_told: RwSignal::new((0, None)),
             run_files: Default::default(),
+            pointing: crate::pointing::Pointing::new(),
             changes_told: RwSignal::new(0),
             served_told: RwSignal::new(0),
             left_results: StoredValue::new(None),

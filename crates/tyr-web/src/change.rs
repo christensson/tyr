@@ -1,5 +1,5 @@
 //! **Change 32 items…** in Search: a form above the matches that sets a field of the items
-//! chosen, links them to one item or moves them, together (ADR 0052). What would change is looked at first (`set` with `check`), with the
+//! chosen, changes their links or moves them, together (ADR 0052). What would change is looked at first (`set` with `check`), with the
 //! items' hashes, and that is what is written: an item changed meanwhile refuses all, and
 //! the form shows anew. The form keeps the items it was opened for, whatever is searched or
 //! chosen after, and says so.
@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tyr_core::api::link::asking::{LinkAsk, Linked, LinksArgs};
 use wasm_bindgen::JsCast;
 
 use crate::api::ApiError;
@@ -18,6 +19,7 @@ use crate::edit::{FieldSpec, field_input, type_fields_in, write_in_form};
 use crate::itemize::shell_word;
 use crate::leave::Leave;
 use crate::md::escape;
+use crate::pointing::Looking;
 use crate::shell::counted;
 use crate::state::store;
 
@@ -29,6 +31,15 @@ enum Mode {
     Link,
     /// By `moving.rs`, whose form stands in this one.
     Move,
+}
+
+/// What to do with their links.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Links {
+    #[default]
+    Add,
+    Point,
+    Remove,
 }
 
 /// What to do with the field.
@@ -48,6 +59,9 @@ pub struct Change {
     ids: RwSignal<Option<Vec<String>>>,
     project: StoredValue<String>,
     mode: RwSignal<Mode>,
+    links: RwSignal<Links>,
+    /// Which links are pointed or removed: their type and target ([`link_value`]).
+    old: RwSignal<String>,
     /// The link's type, and its target as `finder::value` has it.
     link: RwSignal<String>,
     to: RwSignal<String>,
@@ -76,6 +90,8 @@ impl Change {
             ids: RwSignal::new(None),
             project: StoredValue::new(String::new()),
             mode: RwSignal::new(Mode::Set),
+            links: RwSignal::new(Links::Add),
+            old: RwSignal::new(String::new()),
             link: RwSignal::new(String::new()),
             to: RwSignal::new(String::new()),
             to_hash: StoredValue::new(None),
@@ -95,6 +111,8 @@ impl Change {
     /// Nothing given, nothing said.
     fn clear(&self) {
         self.mode.set(Mode::Set);
+        self.links.set(Links::Add);
+        self.old.set(String::new());
         self.link.set(String::new());
         self.to.set(String::new());
         self.path.set(String::new());
@@ -128,6 +146,7 @@ impl Change {
         self.how.get() == How::Remove
             || self.value.with(|v| !v.trim().is_empty())
             || self.to.with(|t| !t.is_empty())
+            || self.old.with(|t| !t.is_empty())
             || self.path.with(|p| !p.is_empty())
     }
 }
@@ -141,6 +160,8 @@ struct Kept {
     field: String,
     how: How,
     value: String,
+    links: Links,
+    old: String,
     link: String,
     to: String,
     /// What the target is called, where it is another project's.
@@ -191,6 +212,8 @@ fn open(ids: Vec<String>) {
             let _ = drafts::open(&project, &Of::Many);
             crate::finder::remember(k.item.as_slice());
             c.mode.set(k.mode);
+            c.links.set(k.links);
+            c.old.set(k.old);
             c.link.set(k.link);
             c.to.set(k.to);
             c.to_hash.set_value(k.to_hash);
@@ -392,13 +415,14 @@ fn check_html(v: &Value) -> String {
     for f in v["findings"].as_array().into_iter().flatten() {
         if f["code"] != "suspect-link" {
             let m = f.as_str().or(f["message"].as_str()).unwrap_or("");
+            let m = tyr_core::api::chosen::named(f["item"].as_str(), m);
             let more = match f["count"].as_u64().unwrap_or(1) {
                 0 | 1 => String::new(),
                 n => format!(" (and {} more)", n - 1),
             };
             h.push_str(&format!(
                 "<p class=\"turns\">Check: {}{more}</p>",
-                escape(m)
+                escape(&m)
             ));
         }
     }
@@ -461,11 +485,74 @@ fn moved_html(v: &Value) -> String {
     h + &check_html(v)
 }
 
-/// `tyr link` of several items: named by a query, since it takes one source.
-fn link_command(names: &[String], link: &str, to: &str) -> String {
+/// What `link` or `unlink` did to the links pointed at another item, or removed, as HTML.
+fn pointed_html(v: &Value, what: &str) -> String {
+    use tyr_core::api::link::LinkManyResult;
+    use tyr_core::api::link::asking::capital;
+    let many = || serde_json::from_value::<LinkManyResult>(v.clone()).ok();
+    let mut rest = json!({"note": v["note"], "findings": v["findings"]});
+    let said = match crate::edit::pointed(v) {
+        Some((said, _)) => {
+            // Said already.
+            if let Some(f) = rest["findings"].as_array_mut() {
+                f.retain(|f| f["code"] != tyr_core::api::link::asking::SAID && !is_said(f));
+            }
+            said
+        }
+        None => many().map_or_else(
+            || format!("removed the link {what}"),
+            |r| r.said(what, None),
+        ),
+    };
+    let said = escape(&capital(&said));
+    format!("<p><strong>{said}.</strong></p>{}", check_html(&rest))
+}
+
+/// Whether a finding of one item says that its link needs a review.
+fn is_said(f: &Value) -> bool {
+    let said = format!("[{}]", tyr_core::api::link::asking::SAID);
+    f.as_str().is_some_and(|f| f.contains(&said))
+}
+
+/// A link of the items as it is chosen: its type and target.
+fn link_value(l: &Linked) -> String {
+    format!("{}\t{}", l.link_type, l.target)
+}
+
+/// What is asked of the server about the links of `ids`: which they have, and, once it is all
+/// given, what the change would do.
+fn links_asked(ids: Vec<String>, links: Links, old: &str, to: &str) -> Option<LinksArgs> {
+    if links == Links::Add || ids.is_empty() {
+        return None;
+    }
+    let to = (links == Links::Point).then(|| to.to_string());
+    let ask = (old.split_once('\t'))
+        .filter(|_| to.as_ref().is_none_or(|t| !t.is_empty()))
+        .map(|(ty, old)| LinkAsk {
+            link_type: ty.into(),
+            old: old.into(),
+            to,
+        });
+    Some(LinksArgs { items: ids, ask })
+}
+
+/// The command that points the links of the items `l` at `to`, or removes them.
+fn point_command(names: &[String], l: &Linked, to: Option<&str>) -> String {
+    let old = l.to.full_name();
+    match to {
+        Some(to) => {
+            let cmd = link_command("link", names, &l.link_type, to);
+            format!("{cmd} --instead-of {}", shell_word(&old))
+        }
+        None => link_command("unlink", names, &l.link_type, &old),
+    }
+}
+
+/// `tyr link` or `unlink` of several items: named by a query, since it takes one source.
+fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> String {
     let rest = format!("{} {}", shell_word(link), shell_word(to));
     if let [one] = names {
-        return format!("tyr link {} {rest}", shell_word(one));
+        return format!("tyr {verb} {} {rest}", shell_word(one));
     }
     let cut = if names.len() > 6 { 3 } else { names.len() };
     let some: Vec<String> = names[..cut].iter().map(|n| format!("\"{n}\"")).collect();
@@ -474,7 +561,7 @@ fn link_command(names: &[String], link: &str, to: &str) -> String {
         false => String::new(),
     };
     let q = format!("key in [{}{more}]", some.join(", "));
-    format!("tyr link -q {} {rest}", shell_word(&q))
+    format!("tyr {verb} -q {} {rest}", shell_word(&q))
 }
 
 /// The first `n` of `names`, and how many more there are.
@@ -767,6 +854,8 @@ fn form() -> AnyView {
             how: c.how.get(),
             value: c.value.get(),
             mode: c.mode.get(),
+            links: c.links.get(),
+            old: c.old.get(),
             link: c.link.get(),
             to: c.to.get(),
             item: c.to.with(|t| crate::finder::known(t)),
@@ -780,10 +869,24 @@ fn form() -> AnyView {
             _ => drafts::drop(&p, &Of::Many),
         }
     });
+    let adds = move || c.mode.get() == Mode::Link && c.links.get() == Links::Add;
+    // Their links, and what pointing or removing some of them would do.
+    let looking = Looking::new(crate::effects::memo(move || {
+        if c.mode.get() != Mode::Link {
+            return None;
+        }
+        let ids = rows.with(|r| r.iter().map(|r| r.0.clone()).collect());
+        c.old
+            .with(|old| c.to.with(|to| links_asked(ids, c.links.get(), old, to)))
+    }));
+    let old = crate::effects::memo(move || {
+        let l = looking.links();
+        c.old.with(|o| l.into_iter().find(|l| link_value(l) == *o))
+    });
     // The link given: how many items there are, and how many have it already.
     let linking = crate::effects::memo(move || {
         let (link, to) = (c.link.get(), c.to.get());
-        if c.mode.get() != Mode::Link || link.is_empty() || to.is_empty() {
+        if !adds() || link.is_empty() || to.is_empty() {
             return None;
         }
         rows.with(|r| {
@@ -812,6 +915,7 @@ fn form() -> AnyView {
     // How many items the main button writes; it is off without.
     let writes = crate::effects::memo(move || match c.mode.get() {
         Mode::Set => ready.get().map(|n| n as usize),
+        Mode::Link if !adds() => looking.ready().map(|l| l.links),
         Mode::Link => (linking.get())
             .filter(|(n, have)| n > have && !itself.get())
             .map(|(n, have)| n - have),
@@ -819,8 +923,9 @@ fn form() -> AnyView {
     });
     // Another answer: what was said of the one before goes.
     crate::effects::effect(move || {
-        let _ = (c.mode.get(), c.link.get(), c.to.with(String::is_empty));
-        if c.mode.get_untracked() == Mode::Link && c.to.with_untracked(|t| !t.is_empty()) {
+        let _ = (c.mode.get(), c.link.get(), c.links.get());
+        let given = c.old.with(|o| !o.is_empty()) | c.to.with(|t| !t.is_empty());
+        if c.mode.get_untracked() == Mode::Link && given {
             c.done.set(None);
             c.said.set(String::new());
         }
@@ -830,18 +935,35 @@ fn form() -> AnyView {
             return;
         }
         let set = asked.get_untracked();
+        let moves = set.is_none() && !untrack(adds);
         // The link would count as reviewed: of the target the user saw.
         let now = c.to.with_untracked(|t| hash_of(t));
-        if set.is_none() && now != c.to_hash.get_value() {
+        if !moves && set.is_none() && now != c.to_hash.get_value() {
             c.to_hash.set_value(now);
             let to = untrack(to_name);
             return c.said.set(format!(
                 "{to} changed meanwhile: look at it, then press the button again."
             ));
         }
-        let (op, args, word) = match &set {
-            Some(a) => ("set", a.args(false), "Changed"),
-            None => {
+        let call = match moves.then(|| looking.call(&untrack(to_name))) {
+            Some(None) => return,
+            Some(Some(Err(why))) => return c.said.set(why),
+            Some(Some(Ok(look))) => Some(look),
+            None => None,
+        };
+        let what = old.get_untracked().map(|l| l.to.full_name());
+        let many = rows.with_untracked(|r| r.len() > 1);
+        let (op, args, word) = match (&set, call) {
+            (Some(a), _) => ("set", a.args(false), "Changed"),
+            (_, Some(look)) => {
+                let word = match (c.links.get_untracked(), many) {
+                    (Links::Remove, true) => "Removed the link from",
+                    (Links::Remove, false) => "Removed the link",
+                    _ => "Pointed",
+                };
+                (crate::pointing::op(&look), look.args, word)
+            }
+            _ => {
                 let (ids, hashes): (Vec<String>, Vec<String>) =
                     rows.with_untracked(|r| r.iter().map(|r| (r.0.clone(), r.3.clone())).unzip());
                 let a = json!({"from": ids, "to": [c.to.get_untracked()],
@@ -875,6 +997,12 @@ fn form() -> AnyView {
                             c.how.set(How::Set);
                             c.done.set(Some(as_many(&v)));
                         }
+                        false if moves => {
+                            let v = json!({"said": pointed_html(&v, &what.unwrap_or_default())});
+                            c.to.set(String::new());
+                            c.old.set(String::new());
+                            c.done.set(Some(v));
+                        }
                         false => {
                             let mut v = v;
                             v["to_name"] = json!(untrack(to_name));
@@ -887,7 +1015,8 @@ fn form() -> AnyView {
                     focus_after();
                 }
                 Err(e) if e.kind == "conflict" => {
-                    c.said.set(refused(&e.message, set.is_some()));
+                    c.said.set(refused(&e.message, set.is_some() || moves));
+                    looking.again();
                     let _ = told.try_set_value(asked.try_get_untracked().is_some_and(|a| a == set));
                     let _ = again.try_update(|n| *n += 1);
                     focus_after();
@@ -942,7 +1071,7 @@ fn form() -> AnyView {
             {others_chosen(rows)}
             {part(move || c.restored.get().then(|| view! { <p class="notice">"What you gave before is back."</p> }))}
             <div class="seg" role="group" aria-label="What to do with them">
-                {[(Mode::Set, "Set a field"), (Mode::Link, "Add a link"), (Mode::Move, "Move")].map(|(m, w)| view! {
+                {[(Mode::Set, "Set a field"), (Mode::Link, "Links"), (Mode::Move, "Move")].map(|(m, w)| view! {
                     <button type="button" class:active=move || c.mode.get() == m aria-pressed=move || (c.mode.get() == m).to_string()
                         on:click=move |_| if c.mode.get_untracked() != m { c.done.set(None); c.said.set(String::new()); c.mode.set(m); }>{w}</button>
                 })}
@@ -951,7 +1080,7 @@ fn form() -> AnyView {
                 Mode::Set => view! {
                     {field_rows(common, Callback::new(move |()| ty()))}
                 }.into_any(),
-                Mode::Link => link_rows(types),
+                Mode::Link => links_rows(types, looking, old),
                 Mode::Move => move_rows(rows),
             })}
             <div class="answer" role="status">
@@ -960,6 +1089,9 @@ fn form() -> AnyView {
                     let ty = ty();
                     let word = |f: &str, v: &str| crate::words::value_text(&ty, f, &Value::from(v));
                     if let Some(v) = c.done.get() {
+                        if let Some(h) = v["said"].as_str() {
+                            return view! { <div class="done" inner_html=h.to_string()></div> }.into_any();
+                        }
                         let link = v["link_type"].as_str().zip(v["to_name"].as_str());
                         if let Some(h) = link.map(|(l, t)| linked_html(&v, l, t)).or_else(|| v["moved"].is_array().then(|| moved_html(&v))) {
                             return view! { <div class="done" inner_html=h></div> }.into_any();
@@ -972,6 +1104,9 @@ fn form() -> AnyView {
                             return view! { <p class="error-text">{format!("{} is one of these items: choose another target.", to_name())}</p> }.into_any();
                         }
                         return view! { <div inner_html=link_html(&c.link.get(), &to_name(), n, have, reviewed_type(&c.link.get()))></div> }.into_any();
+                    }
+                    if c.mode.get() == Mode::Link {
+                        return looking.view();
                     }
                     look.with(|l| match l {
                         Some((_, Ok(v))) => view! { <div class:old=waiting inner_html=answer_html(v, &word)></div> }.into_any(),
@@ -987,7 +1122,13 @@ fn form() -> AnyView {
             {part(move || writes.get().map(|_| view! {
                 <pre class="cmd">{names.with(|n| match asked.get() {
                     Some(a) => command("set", n, &shell_word(&a.arg)),
-                    None => link_command(n, &c.link.get(), &to_name()),
+                    None => match old.get().filter(|_| !adds()) {
+                        Some(l) => {
+                            let to = (c.links.get() == Links::Point).then(to_name);
+                            point_command(n, &l, to.as_deref())
+                        }
+                        None => link_command("link", n, &c.link.get(), &to_name()),
+                    },
                 })}</pre>
             }))}
             // Move has buttons of its own.
@@ -996,9 +1137,14 @@ fn form() -> AnyView {
                     aria-disabled=move || c.busy.get().then_some("true") disabled=move || !c.busy.get() && writes.get().is_none() aria-busy=move || c.busy.get().to_string()
                     on:click=move |_| go.run(())>{part(move || c.busy.get().then(crate::icons::spinner))}
                     {part(move || {
-                        let verb = if c.mode.get() == Mode::Link { "Link" } else { "Set" };
+                        let (verb, what) = match (c.mode.get(), c.links.get()) {
+                            (Mode::Link, Links::Add) => ("Link", ["item", "items"]),
+                            (Mode::Link, Links::Point) => ("Point", ["link", "links"]),
+                            (Mode::Link, Links::Remove) => ("Remove", ["link", "links"]),
+                            _ => ("Set", ["item", "items"]),
+                        };
                         match writes.get() {
-                            Some(n) => format!("{verb} {}", counted(n, "item", "items")),
+                            Some(n) => format!("{verb} {}", counted(n, what[0], what[1])),
                             None => verb.to_string(),
                         }
                     })}</button>
@@ -1068,6 +1214,96 @@ fn others_chosen(rows: Memo<Rows>) -> AnyView {
             }
         })
     })
+}
+
+/// What to do with their links, and the questions that asks.
+fn links_rows(
+    types: Memo<BTreeMap<String, Vec<String>>>,
+    looking: Looking,
+    old: Memo<Option<Linked>>,
+) -> AnyView {
+    let c = state();
+    const ALL: [(Links, &str); 3] = [
+        (Links::Add, "Add a link"),
+        (Links::Point, "Point at another item"),
+        (Links::Remove, "Remove"),
+    ];
+    view! {
+        <div class="change-rows">
+            <label>"Do"<select class="links-do" on:change=move |ev| {
+                let k = event_target_value(&ev);
+                if let Some((l, _)) = ALL.iter().find(|(l, _)| format!("{l:?}") == k) {
+                    c.done.set(None);
+                    c.said.set(String::new());
+                    c.old.set(String::new());
+                    c.to.set(String::new());
+                    c.links.set(*l);
+                }
+            }>
+                {ALL.iter().map(|(l, w)| {
+                    let l = *l;
+                    view! { <option value=format!("{l:?}") selected=move || c.links.get() == l>{*w}</option> }
+                }).collect_view()}
+            </select></label>
+            {part(move || (c.links.get() != Links::Add).then(|| old_rows(types, looking, old)))}
+        </div>
+        {part(move || (c.links.get() == Links::Add).then(|| link_rows(types)))}
+    }
+    .into_any()
+}
+
+/// Which of the links the items have, each with how many of them have it, and where to.
+fn old_rows(
+    types: Memo<BTreeMap<String, Vec<String>>>,
+    looking: Looking,
+    old: Memo<Option<Linked>>,
+) -> AnyView {
+    let c = state();
+    let all = crate::effects::memo(move || {
+        let n = types.with(|t| t.values().map(Vec::len).sum());
+        (looking.links().iter())
+            .map(|l| {
+                let shown = format!("{}  {}", l.of(n), l.shown());
+                Choice {
+                    written: None,
+                    ..Choice::new(&link_value(l), shown)
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    let pick = Callback::new(move |o: String| {
+        if c.old.with_untracked(|x| *x != o) {
+            c.to.set(String::new());
+            c.old.set(o);
+        }
+    });
+    // Only what every item that has the link may link to, and not where it leads now.
+    let ask = crate::effects::memo(move || match old.get() {
+        Some(l) => tyr_core::api::wire::FindArgs {
+            from: l.types,
+            link: Some(l.link_type),
+            without: vec![l.target],
+            ..Default::default()
+        },
+        None => Default::default(),
+    });
+    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
+        c.to.set(crate::finder::value(&i));
+    });
+    let asks_to =
+        crate::effects::memo(move || c.links.get() == Links::Point && old.with(Option::is_some));
+    view! {
+        {part(move || all.with(|a| match a.is_empty() {
+            true => view! { <p class="muted">"These items have no links of their own."</p> }.into_any(),
+            false => view! {
+                <div class="field-choice wide">"Links"{choice_box("Links".into(), a.clone(), c.old.into(), Some("Choose a link…"), Some("change-links".into()), pick)}</div>
+            }.into_any(),
+        }))}
+        {part(move || asks_to.get().then(|| view! {
+            <div class="field-choice">"Point them at"{crate::finder::target_box("Point them at", ask.into(), c.to.into(), picked)}</div>
+        }.into_any()))}
+    }
+    .into_any()
 }
 
 /// The link's type and its target.
@@ -1290,7 +1526,7 @@ mod tests {
         assert!(refused("K-1 has changed.", false).starts_with("K-1 has changed. Look at"));
         let code = include_str!("change.rs");
         let code = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
-        assert!(code.contains("c.said.set(refused(&e.message, set.is_some()));"));
+        assert!(code.contains("c.said.set(refused(&e.message, set.is_some() || moves));"));
         let anew = code.find("c.said.set(ANEW.into())").unwrap();
         assert!(code[anew - 250..anew].contains("&& !told.try_update_value(std::mem::take)"));
         assert!(code.contains("told.try_set_value(asked.try_get_untracked()"));
@@ -1465,11 +1701,11 @@ mod tests {
         assert!(h.contains("Nothing was linked") && h.contains("1 has it already."));
         let names = types(&["B-1", "B-2"]);
         assert_eq!(
-            link_command(&names, "refines", "S-1"),
+            link_command("link", &names, "refines", "S-1"),
             "tyr link -q 'key in [\"B-1\", \"B-2\"]' refines S-1"
         );
         assert_eq!(
-            link_command(&names[..1], "refines", "S-1"),
+            link_command("link", &names[..1], "refines", "S-1"),
             "tyr link B-1 refines S-1"
         );
         let v = json!({"moved": [{"file": "a.md", "place": {"text": "after S-9"}}, {"file": "a.md"}],
@@ -1480,6 +1716,94 @@ mod tests {
              <p>Removed b.md, which held nothing else.</p>\
              <p>c.rs is empty now; it stays.</p>\
              <p class=\"turns\">Check: stale-query: &lt;x&gt;</p>"
+        );
+    }
+
+    /// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a33" type="unittest">
+    /// The links of the chosen items: which they have is asked first, and nothing is looked at
+    /// before the link and, to point it, the new item are chosen. The command names both. What
+    /// was done is said in the core's words, with the review it needs once, and each other
+    /// finding with the item it is about.
+    /// <tyr-link type="verifies" target="96f0fc87-55c2-4079-ad08-44d40c85ee0e"></tyr-link>
+    /// <tyr-link type="verifies" target="12954266-19b4-4c7a-9fa6-4eebe2567ff7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_links_pointed_and_removed() {
+        let ids = || types(&["a", "b"]);
+        assert_eq!(links_asked(ids(), Links::Add, "", ""), None);
+        assert_eq!(links_asked(vec![], Links::Point, "verifies\tr", "s"), None);
+        let only_links = Some(LinksArgs {
+            items: ids(),
+            ask: None,
+        });
+        assert_eq!(links_asked(ids(), Links::Point, "", ""), only_links);
+        assert_eq!(
+            links_asked(ids(), Links::Point, "verifies\tr", ""),
+            only_links
+        );
+        assert_eq!(links_asked(ids(), Links::Remove, "", ""), only_links);
+        let ask = |l, to| {
+            links_asked(ids(), l, "verifies\tr", to)
+                .unwrap()
+                .ask
+                .unwrap()
+        };
+        assert_eq!(ask(Links::Point, "s").to.as_deref(), Some("s"));
+        assert_eq!(
+            (ask(Links::Remove, "s").to, &*ask(Links::Remove, "").old),
+            (None, "r")
+        );
+
+        let summary = json!({"id": "r", "short_id": "r", "key": "R-1", "type": "req",
+            "title": "Old", "file": "r.md", "line": 1, "end_line": 2, "obsolete": false});
+        let l: Linked = serde_json::from_value(json!({"link_type": "verifies", "to": summary,
+            "target": "r", "items": 2, "types": ["test"]}))
+        .unwrap();
+        let names = types(&["T-1", "T-2"]);
+        assert_eq!(
+            point_command(&names, &l, Some("R-2")),
+            "tyr link -q 'key in [\"T-1\", \"T-2\"]' verifies R-2 --instead-of R-1"
+        );
+        assert_eq!(
+            point_command(&names[..1], &l, None),
+            "tyr unlink T-1 verifies R-1"
+        );
+
+        let finding = |code: &str, item: &str, m: &str, n: u32| json!({"severity": "warning", "code": code, "count": n, "item": item, "message": m});
+        let v = json!({"links": 2, "items": 2, "files": 1, "unchanged": 0, "without": 1,
+            "instead_of": summary, "unreviewed": 2,
+            "changed": [{"link_type": "verifies", "to": "R-2", "count": 2, "from": ["T-1", "T-2"]}],
+            "findings": [finding("unreviewed-link", "T-1", "to review", 2),
+                         finding("missing-link", "R-1", "needs <one>", 2)]});
+        assert_eq!(
+            pointed_html(&v, "R-1"),
+            "<p><strong>Pointed 2 links at R-2 (was R-1) in 1 file: to review; \
+             1 item without such a link.</strong></p>\
+             <p class=\"turns\">Check: R-1: needs &lt;one&gt; (and 1 more)</p>"
+        );
+        let (told, warn) = crate::edit::told(&v, "Pointed", None);
+        assert_eq!(
+            told,
+            "Pointed 2 links at R-2 (was R-1) in 1 file: to review; \
+             1 item without such a link — check: R-1: needs <one> (+1 more: Check)"
+        );
+        assert!(warn);
+        let v = json!({"links": 2, "items": 2, "files": 1, "unchanged": 0, "changed": []});
+        assert_eq!(
+            pointed_html(&v, "R-1"),
+            "<p><strong>Removed 2 links to R-1 in 1 file.</strong></p>"
+        );
+        // One item: its answer is about the link.
+        let from = json!({"id": "t", "short_id": "t", "key": "T-1", "type": "test",
+            "title": "", "file": "t.md", "line": 1, "end_line": 2, "obsolete": false});
+        let v = json!({"from": from, "link_types": ["verifies"], "to": {"id": "s",
+            "short_id": "s", "key": "R-2", "type": "req", "title": "", "file": "r.md",
+            "line": 5, "end_line": 6, "obsolete": false}, "changed": true, "unreviewed": true,
+            "instead_of": summary, "findings": ["[unreviewed-link] to review", "R-1: no test"]});
+        let (told, _) = crate::edit::told(&v, "Pointed", None);
+        assert_eq!(
+            told,
+            "T-1 verifies → R-2 (was R-1): to review — check: R-1: no test"
         );
     }
 

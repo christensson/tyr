@@ -354,6 +354,7 @@ LinkManyResult.changed
 LinkManyResult.dropped
 LinkManyResult.files
 LinkManyResult.findings
+LinkManyResult.instead_of
 LinkManyResult.items
 LinkManyResult.links
 LinkManyResult.more
@@ -370,6 +371,7 @@ LinkResult.changed
 LinkResult.dropped
 LinkResult.findings
 LinkResult.from
+LinkResult.instead_of
 LinkResult.link_types
 LinkResult.reviewed
 LinkResult.to

@@ -83,6 +83,9 @@ impl App {
             }
             WizardKind::SetMany
             | WizardKind::LinkMany
+            | WizardKind::Point
+            | WizardKind::PointMany
+            | WizardKind::UnlinkMany
             | WizardKind::MoveMany
             | WizardKind::Delete
             | WizardKind::MoveChapter => match &w.prompt {

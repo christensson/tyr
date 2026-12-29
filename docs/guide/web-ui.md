@@ -285,8 +285,11 @@ reviewed links turn suspect, and the command. If one item can't take the change,
 written and the form says which and why. An item somebody changes meanwhile stops the write
 too: the form shows the change anew.
 
-**Add a link** links every chosen item to one target; those that have the link already are
-counted, not refused. **Move** asks for the place as [for one item](#move-an-item) and keeps
+**Links** adds, points or removes. **Add a link** links every chosen item to one target; those that
+have the link already are counted, not refused. **Point at another item** and **Remove** first ask
+which links, by type and item, each with how many of the items have it (`3 of 5 items  verifies →
+SW-1 …`); what would change is shown before you write, and the items without such a link are
+counted. A link pointed at another item needs a review there. **Move** asks for the place as [for one item](#move-an-item) and keeps
 the items in the order of the matches.
 
 There is no undo: after setting a field the form lists the old values. It is about the items you
@@ -392,8 +395,9 @@ meanwhile, nothing is marked, a message says so, and the card shows the new text
 then `R`.
 
 **No…** (`x`) is the other answer, for a link that does not hold: change the item's title or text,
-change the linked item, remove the link, or leave it suspect and go on. Click one or press its
-letter; `Esc` closes the menu. Leaving it writes nothing: the link stays suspect, and `tyr check`
+change the linked item, point the link at another item, remove it, or leave it suspect and go on.
+Click one or press its letter; `Esc` closes the menu. A link you point at another item leaves the list
+and comes back under that one, to be reviewed there. Leaving it writes nothing: the link stays suspect, and `tyr check`
 goes on saying so.
 
 A linked item with no change since the review is shown as it is now, saying so. When what changed cannot be shown (never reviewed, no
@@ -687,6 +691,9 @@ In the item pane, or in Browse:
   those the type may reach, in this project or in another one the model lists (its id stands
   after the title). The list says when more items match than it shows, and which projects are
   not available. × beside a link removes it, which asks first;
+- the pencil beside a link (**Point at another item…**) has it lead to another item instead, as `tyr
+  link … --instead-of` does: the form says where it leads now, offers what the type may reach, and
+  shows what **Point** will do. The link needs a review after that, whatever it had before;
 - **New after** and **New downstream** make an item ([Add an item](#add-an-item)), and
   **Move…** moves one ([Move an item](#move-an-item));
 - **Mark obsolete** asks first when active items still link to the item, and names them;
@@ -828,7 +835,7 @@ form open, to copy from.
 
 It is kept in the browser until you save or cancel it, and cancelling asks once more: the first
 `Escape` or **Cancel** says that another one drops what you typed; with nothing typed the form
-closes at once. **Add link** and **Move…**, where you only choose, ask nothing. Kept are an item's text
+closes at once. **Add link**, **Point at another item…** and **Move…**, where you only choose, ask nothing. Kept are an item's text
 and fields, a link
 you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
@@ -899,7 +906,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves; not within a typed word |
 | `R` | Mark the link reviewed (Review), a group of links after a question; not within a typed word |
 | → ←, Enter | In Review, show or hide the links of the group |
-| `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `x` remove the link, `g` leave it and go on, `Esc` close; of a group: `o` judge its links one by one, `g` leave them and go on |
+| `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `i` point the link at another item, `x` remove the link, `g` leave it and go on, `Esc` close; of a group: `o` judge its links one by one, `g` leave them and go on |
 | `r` | Read the project again |
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |

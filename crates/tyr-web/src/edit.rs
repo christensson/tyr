@@ -131,6 +131,9 @@ pub fn say_read_only(note: Option<&str>) -> bool {
 /// when that is not the opened one (`project`, its name), and the first line of what the
 /// check now finds about it (`findings`), with how many more, as the TUI's status line.
 pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
+    if let Some(t) = links_told(v, project) {
+        return t;
+    }
     // `move` of one item: said as `create` says where, with its answer's findings.
     let one = (v["moved"].as_array()).filter(|m| m.len() == 1).map(|m| {
         let mut one = m[0].clone();
@@ -196,9 +199,10 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
             a.iter()
                 .filter_map(|f| {
                     let m = f.as_str().or(f["message"].as_str())?;
+                    let m = tyr_core::api::chosen::named(f["item"].as_str(), m);
                     // Counted by code where several items changed.
                     let n = f["count"].as_u64().unwrap_or(1) as usize;
-                    Some(std::iter::repeat_n(m.to_string(), n))
+                    Some(std::iter::repeat_n(m, n))
                 })
                 .flatten()
                 .collect()
@@ -259,12 +263,53 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     if let Some(c) = v["code_left"][0]["name"].as_str() {
         t.push_str(&format!("; {c} stays, without a test item"));
     }
-    match findings.as_slice() {
+    with_findings(t, &findings)
+}
+
+/// `t` and the first of the `findings` after it; whether there is one.
+fn with_findings(mut t: String, findings: &[String]) -> (String, bool) {
+    match findings {
         [] => {}
         [one] => t.push_str(&format!(" — check: {one}")),
         [one, more @ ..] => t.push_str(&format!(" — check: {one} (+{} more: Check)", more.len())),
     }
     (t, !findings.is_empty())
+}
+
+/// [`told`] of links pointed at another item, in the core's words, which say already that they
+/// need a review; `None` for any other answer.
+fn links_told(v: &Value, project: Option<&str>) -> Option<(String, bool)> {
+    if !v["instead_of"].is_object() {
+        return None;
+    }
+    let (said, findings) = pointed(v)?;
+    let place = project.map_or(String::new(), |p| format!(" in {p}"));
+    Some(with_findings(
+        format!("{}{place}", tyr_core::api::link::asking::capital(&said)),
+        &findings,
+    ))
+}
+
+/// What `link` says it pointed at another item, and what else the check finds.
+pub fn pointed(v: &Value) -> Option<(String, Vec<String>)> {
+    use tyr_core::api::link::{LinkManyResult, LinkResult};
+    if v["from"].is_object() {
+        let r: LinkResult = serde_json::from_value(v.clone()).ok()?;
+        return Some((r.pointed()?, r.other_findings()));
+    }
+    let r: LinkManyResult = serde_json::from_value(v.clone()).ok()?;
+    let old = r.instead_of.as_ref()?.full_name();
+    // Where every item linked to it already, no link names it.
+    let to = r.changed.first().map(|c| c.to.as_str());
+    let said = r.said(&old, Some(to.unwrap_or("the item chosen")));
+    let mut findings: Vec<String> = r.note.iter().cloned().collect();
+    let found = r.other_findings();
+    findings.extend(
+        found
+            .iter()
+            .flat_map(|f| std::iter::repeat_n(f.said(), f.count)),
+    );
+    Some((said, findings))
 }
 
 /// Run a write operation on the current project, tell its result, read the project again.
@@ -931,6 +976,7 @@ pub fn leave_forms(id: &str) {
     for of in [Of::Fields(id.to_string()), Of::Link(id.to_string())] {
         open_form(&of, false);
     }
+    crate::pointing::leave(id);
 }
 
 /// How a field of an open form follows the item.

@@ -281,7 +281,7 @@ impl App {
         let blocked = |a: Answer| match a {
             Answer::Leave => None,
             Answer::Title => self.focus.and_then(|f| self.title_blocked(f)),
-            Answer::Text | Answer::Unlink => self.write_blocked(),
+            Answer::Text | Answer::Point | Answer::Unlink => self.write_blocked(),
             Answer::Target if self.ws.access() == tyr_core::api::Access::ReadOnly => {
                 Some(self.read_only())
             }
@@ -332,6 +332,7 @@ impl App {
                 self.open_actions();
                 return action;
             }
+            Answer::Point => self.start_point(&l.link_type, &super::review::target(&l)),
             Answer::Unlink => {
                 self.start(WizardKind::Unlink);
                 self.choose_link(&l.link_type, &l.target.id);
@@ -596,7 +597,7 @@ impl App {
     }
 
     /// Item `r` as arguments name it: its id, with its project for one of another project.
-    fn qualified(&self, r: ItemRef) -> String {
+    pub(super) fn qualified(&self, r: ItemRef) -> String {
         let s = self.ws.summary_ref(r);
         match s.project {
             Some(p) => format!("{p}:{}", s.id),

@@ -572,6 +572,11 @@ pre-release and builds from source.
   Browse, Document and Search; a click opens one in full size. One that is missing says so. An image
   of another website is still a label with a link, never loaded. A changed picture makes no link
   suspect (ADR 0020 "Images"). `doc` with `item_text` also gives each item's `file`.
+- Both UIs point links at another item: one link of an item (terminal `space` `i`, web the pencil beside
+  it), links of the items chosen in Search, where they are now also removed together, and as an answer in
+  Review to a link that does not hold. What would change is shown first, with how many of the items
+  have the link; the link always needs a review after it. The web UI names the item a finding is about after a change of
+  many items, and offers only targets that every chosen item's type may link to.
 - Links point at another item in one step: `tyr link T-1 T-2 SW-9 --instead-of SW-1` (MCP
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without

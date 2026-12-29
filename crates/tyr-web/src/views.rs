@@ -1305,10 +1305,10 @@ mod tests {
             ANSWERS.map(|a| blocked(a, here, there))
         };
         let why = |w: &str| Some(w.to_string());
-        assert_eq!(all(None, None), [None, None, None, None, None]);
+        assert_eq!(all(None, None), [const { None }; 6]);
         assert_eq!(
             all(Some("no"), None),
-            [why("no"), why("no"), why("no"), why("no"), None]
+            [why("no"), why("no"), why("no"), why("no"), why("no"), None]
         );
         assert_eq!(blocked(Answer::Target, Some("no"), Some(None)), None);
         assert_eq!(

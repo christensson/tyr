@@ -67,6 +67,11 @@ impl Look {
         &self.expected
     }
 
+    /// With the hash of the item that links are to lead to, as it was shown.
+    pub(super) fn with_target(self, target: Option<String>) -> Look {
+        Look { target, ..self }
+    }
+
     pub(super) fn new(title: String, lines: Vec<(Tone, String)>, go: Option<String>) -> Look {
         Look {
             title,
@@ -179,6 +184,8 @@ impl App {
         let mut items = vec![
             item('s', "set a field"),
             item('a', "add a link"),
+            item('p', "point links at another item"),
+            item('x', "remove a link"),
             item('m', "move"),
         ];
         if let Some(f) = self.focus {
@@ -245,6 +252,9 @@ impl App {
         match w.kind {
             WizardKind::SetMany => self.set_many_prompt(w, &items),
             WizardKind::LinkMany => self.link_many_prompt(w, &items),
+            WizardKind::Point | WizardKind::PointMany | WizardKind::UnlinkMany => {
+                self.links_prompt(w, &items)
+            }
             _ => self.move_prompt(w, &items),
         }
         .map(Some)
@@ -292,6 +302,10 @@ impl App {
         };
         w.error = Some(format!("{e:#}"));
         if answer != WRITE {
+            // The link asked about is gone: which one is open again.
+            if self.next_prompt(w).is_err() {
+                return self.ask_earlier(w);
+            }
             return true;
         }
         // One deleted meanwhile, which the refusal named: the others go on.
@@ -304,12 +318,24 @@ impl App {
             Ok(None) => {}
             // The items as they are now do not take it.
             Err(e) => {
-                let answer = w.answers.pop().unwrap_or_default();
-                self.reopen(w, &answer);
                 w.error = Some(format!("{e:#}"));
+                return self.ask_earlier(w);
             }
         }
         true
+    }
+
+    /// Open the last question that can still be asked, with what was answered and why it is
+    /// asked again; false when there is none.
+    fn ask_earlier(&self, w: &mut Wizard) -> bool {
+        let why = w.error.take();
+        while let Some(answer) = w.answers.pop() {
+            if self.reopen(w, &answer) {
+                w.error = why;
+                return true;
+            }
+        }
+        false
     }
 
     /// The fields of the types of `items`, in the model's order.
@@ -558,7 +584,7 @@ impl App {
         items.iter().map(|&i| self.ws.item(i).id.clone()).collect()
     }
 
-    fn hashes(&self, items: &[usize]) -> Vec<String> {
+    pub(super) fn hashes(&self, items: &[usize]) -> Vec<String> {
         items.iter().map(|&i| self.ws.item(i).hash()).collect()
     }
 
@@ -892,6 +918,16 @@ impl App {
         }))
     }
 
+    /// Refuse when item `to`, which links are to lead to, is not the one that was shown.
+    fn as_shown(&self, to: &str, hash: Option<String>) -> Result<()> {
+        let to = self.ws.resolve_any(to)?;
+        if hash.is_some_and(|h| h != self.ws.item_ref(to).hash()) {
+            let name = self.ws.summary_ref(to).name();
+            anyhow::bail!("nothing was changed: {name} changed since it was shown");
+        }
+        Ok(())
+    }
+
     /// Write what was looked at last, and say so.
     pub(super) fn make_many(&mut self, w: &Wizard, expected: Vec<String>) -> Result<String> {
         let Prompt::Look(look) = &w.prompt else {
@@ -923,11 +959,7 @@ impl App {
                     expected,
                     ..self.link_many_args(w, &items)?
                 };
-                let to = self.ws.resolve_any(&args.to[0])?;
-                if target.is_some_and(|t| t != self.ws.item_ref(to).hash()) {
-                    let name = self.ws.summary_ref(to).name();
-                    anyhow::bail!("nothing was changed: {name} changed since it was shown");
-                }
+                self.as_shown(&args.to[0], target)?;
                 let r = link::run_link(&mut self.ws, &args)?;
                 self.reload_written()?;
                 Ok(match r {
@@ -937,6 +969,12 @@ impl App {
                         with_findings("added 1 link in 1 file".into(), &r.findings)
                     }
                 })
+            }
+            WizardKind::Point | WizardKind::PointMany | WizardKind::UnlinkMany => {
+                if let Some(to) = w.answers.get(1).filter(|a| *a != WRITE) {
+                    self.as_shown(to, target)?;
+                }
+                self.make_links(w, &items, expected)
             }
             _ => {
                 let args = MoveArgs {
@@ -969,13 +1007,10 @@ impl App {
 }
 
 /// What the check now says besides, a line per code.
-fn counts(findings: &[tyr_core::api::chosen::CodeCount]) -> Vec<String> {
+pub(super) fn counts(findings: &[tyr_core::api::chosen::CodeCount]) -> Vec<String> {
     (findings.iter())
         .map(|c| match c.count {
-            1 => {
-                let of = c.item.as_ref().map_or(String::new(), |i| format!("{i}: "));
-                format!("{}[{}]: {of}{}", c.severity, c.code, c.message)
-            }
+            1 => format!("{}[{}]: {}", c.severity, c.code, c.said()),
             n => format!("{}[{}]: {n} now", c.severity, c.code),
         })
         .collect()

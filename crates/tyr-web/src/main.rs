@@ -27,6 +27,7 @@ mod moving;
 mod panes;
 mod pictures;
 mod pins;
+mod pointing;
 mod prelude;
 mod rdiff;
 mod rich;

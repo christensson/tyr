@@ -290,8 +290,9 @@ nothing is written, the status line says so and the new text is shown; look agai
 When the change cannot be compared, the target is shown as it is now under the reason.
 
 `x` is the other answer, for a link that does not hold: change the item's title or text, change
-the target (its actions open in Browse, `Esc` twice comes back), remove the link, or leave it
-suspect and go on. Leaving it writes nothing: the link stays suspect, and `tyr check` goes on
+the target (its actions open in Browse, `Esc` twice comes back), point the link at another item,
+remove it, or leave it suspect and go on. Pointing it asks where to and shows what it does first; the
+link then waits for its review at the new item, and the next one is selected. Leaving it writes nothing: the link stays suspect, and `tyr check` goes on
 saying so.
 
 `Enter` goes to the item, `d` opens the target's log with the
@@ -601,6 +602,9 @@ The actions under `space`:
 - change its title (`space` `T`), as `tyr set --title` does;
 - read its fields of several lines whole (`space` `v`);
 - add or remove a link;
+- point a link at another item (`space` `i`), as `tyr link … --instead-of` does: which link, when
+  the item has several, then where to, among what the model allows; what changes is shown before
+  `Enter` writes it. The link needs a review after that, whatever it had before;
 - a new child or sibling;
 - mark the item obsolete, or bring it back;
 - delete the item from its file (`space` `D`), as `tyr delete` does, after showing what goes, a
@@ -632,7 +636,7 @@ answered is left so, and a list that changed is not removed before you have seen
 ### Change many items
 
 In [Search](#search), choose the items (`*` takes every match) and press `space`: `s` sets a
-field of all of them, `a` adds a link, `m` moves them, and `i` opens the actions of the
+field of all of them, `a` adds a link, `p` points links at another item, `x` removes a link, `m` moves them, and `i` opens the actions of the
 focused item alone. The questions are those for one item. Before anything is written you see
 what would change:
 
@@ -660,10 +664,13 @@ someone changed one of the items while you looked: you see what would change now
   of several lines and other fields each item has its own value of are set one item at a time.
 - A field of several values is set, added to or taken from.
 - A link goes to one item that each of them may link to.
+- Links to point elsewhere or to remove are listed by type and item, each with how many of the
+  items have it (`3 of 5 items  verifies → SW-1 …`). Only these change, and the others are counted. If
+  one of the items got or lost a link meanwhile, nothing is written and you see the new number.
 - Moved items go to their new place in the order of the matches.
 
 There is no undo: look first, or use version control. On the command line these are [`tyr set
--q`, `tyr link -q` and `tyr move -q`](commands.md).
+-q`, `tyr link -q`, `tyr unlink -q` and `tyr move -q`](commands.md).
 
 ### Make items of existing text
 
@@ -724,7 +731,7 @@ window manager takes for itself.
 | Key | Action |
 |---|---|
 | `1` … `8` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (these two need `vcs:`), Model |
-| `space` | actions for the focused item, in every perspective; in Search with several rows chosen, for all of them: `s` set a field, `a` add a link, `m` move, `i` the focused item alone |
+| `space` | actions for the focused item, in every perspective; in Search with several rows chosen, for all of them: `s` set a field, `a` add a link, `p` point links at another item, `x` remove a link, `m` move, `i` the focused item alone |
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
 | `Esc` | back: closes a menu, removes a mark you set in the Log, returns to the document a link of its text left (Document), else to the perspective you came from |
 | `q` / `Ctrl+C` | quit |
@@ -759,7 +766,7 @@ window manager takes for itself.
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |
-| in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, remove the link, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
+| in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, point the link at another item, remove it, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the project's row in the tree (the focused item's project); with `--mcp`, also the MCP address and token / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](configuration.md#pinned-items); the item pane says `(pinned)` |

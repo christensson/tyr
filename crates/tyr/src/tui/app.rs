@@ -38,6 +38,7 @@ mod groups;
 pub(in crate::tui) mod heading;
 mod item;
 mod itemize;
+mod links;
 pub(in crate::tui) mod many;
 mod mouse;
 pub(in crate::tui) mod place;
@@ -209,12 +210,17 @@ impl Opt {
         }
     }
 
+    /// The id of the item it stands for, without its project.
+    fn id(&self) -> &str {
+        self.value.rsplit(':').next().unwrap_or(&self.value)
+    }
+
     /// Whether this option is the item with the key, id or short id `name` (in lower case).
     fn named(&self, name: &str) -> bool {
         let key = (self.search.to_lowercase())
             .strip_prefix(name)
             .is_some_and(|rest| rest.starts_with(' '));
-        !name.is_empty() && (key || name.len() >= 8 && self.value.starts_with(name))
+        !name.is_empty() && (key || name.len() >= 8 && self.id().starts_with(name))
     }
 
     /// The option whose label shows `written` as `shown`: found by typing either, with
@@ -549,6 +555,8 @@ pub enum WizardKind {
     SetField,
     /// Remove one of the focused item's own links.
     Unlink,
+    /// Point one of the focused item's own links at another item.
+    Point,
     /// Mark the focused item obsolete, or bring it back.
     Obsolete,
     /// Change the focused item's title.
@@ -583,6 +591,10 @@ pub enum WizardKind {
     LinkMany,
     /// Move the items chosen in Search.
     MoveMany,
+    /// Point links of the items chosen in Search at another item.
+    PointMany,
+    /// Remove links of the items chosen in Search.
+    UnlinkMany,
 }
 
 impl WizardKind {
@@ -599,7 +611,10 @@ impl WizardKind {
         self.of_many()
             || matches!(
                 self,
-                WizardKind::Delete | WizardKind::MoveChapter | WizardKind::Rename
+                WizardKind::Delete
+                    | WizardKind::MoveChapter
+                    | WizardKind::Rename
+                    | WizardKind::Point
             )
     }
 
@@ -607,7 +622,11 @@ impl WizardKind {
     pub(super) fn of_many(&self) -> bool {
         matches!(
             self,
-            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany
+            WizardKind::SetMany
+                | WizardKind::LinkMany
+                | WizardKind::MoveMany
+                | WizardKind::PointMany
+                | WizardKind::UnlinkMany
         )
     }
 }
@@ -1470,8 +1489,11 @@ impl App {
         }
     }
 
-    /// The item with this id, here or in an external project.
+    /// The item with this id, here or in an external project, which `PROJECT:ID` names.
     pub fn by_id(&self, id: &str) -> Option<ItemRef> {
+        if id.contains(':') {
+            return self.ws.resolve_any(id).ok();
+        }
         if let Some(&i) = self.ws.graph().by_id.get(id) {
             return Some(ItemRef::local(i));
         }
@@ -3635,7 +3657,7 @@ impl App {
                 it.short_id(),
                 it.data
             ),
-            value: it.id.clone(),
+            value: self.qualified(r),
         }
     }
 

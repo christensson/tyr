@@ -3,7 +3,7 @@
 use super::*;
 
 /// Run `query` in Search and choose every match.
-fn choose(app: &mut App, query: &str) {
+pub(super) fn choose(app: &mut App, query: &str) {
     press(app, KeyCode::Char('3'));
     app.search.clear_choice();
     app.search.part = search::Part::Input;
@@ -13,7 +13,7 @@ fn choose(app: &mut App, query: &str) {
 }
 
 /// What a change would do, as shown: the lines, and what Enter does.
-fn look(app: &App) -> (Vec<String>, Option<String>) {
+pub(super) fn look(app: &App) -> (Vec<String>, Option<String>) {
     match &app.mode {
         Mode::Wizard(w) => match &w.prompt {
             app::Prompt::Look(l) => (
@@ -125,6 +125,8 @@ fn the_menu_of_the_chosen_items() {
         [
             "s set a field",
             "a add a link",
+            "p point links at another item",
+            "x remove a link",
             "m move",
             &format!("i only {focused}, the focused item…")
         ]

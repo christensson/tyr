@@ -7,6 +7,7 @@ mod document_fields;
 mod groups;
 mod heading;
 mod known_gaps;
+mod links;
 mod many;
 mod project;
 mod questions;
@@ -2712,7 +2713,7 @@ fn a_new_key_from_the_actions_menu() {
 /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">
 /// The actions menu: opened with space, from the tree too; each action by its key or
 /// by the arrows; setting a field from its allowed values, from an input, and removing
-/// it; removing one of the item's own links; marking it obsolete and back; copying its
+/// it; removing one of the item's own links, or pointing it at another item; marking it obsolete and back; copying its
 /// key and id; actions that cannot be used dimmed with the reason, for an external
 /// item and in a read-only session, which also refuses the direct keys. Each write's
 /// status line adds the first line of what it changed in the check, and how many more.
@@ -2728,7 +2729,7 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "sTaxcnoDbmflwtrpueyY");
+    assert_eq!(keys, "sTaxicnoDbmflwtrpueyY");
     // All can be used but reviewing links (they are reviewed), and turning it back into
     // text and deleting it (items link to it); u goes to the reference from overview.md.
     assert!(
@@ -2923,7 +2924,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "sTaxcnoDbmflwtr");
+    assert_eq!(blocked, "sTaxicnoDbmflwtr");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));
@@ -6171,7 +6172,7 @@ fn renders() {
     assert!(text.contains("select in the active pane"));
     // The help scrolls with the arrows and closes on any other key.
     assert!(!text.contains("scroll this help"));
-    for _ in 0..400 {
+    for _ in 0..500 {
         app.handle_key(key(KeyCode::Down));
     }
     assert!(matches!(app.mode, Mode::Help));

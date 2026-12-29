@@ -147,6 +147,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   actions, "KEY is in PROJECT: edit it there" with a chip to it there ("read-only from
   here: view it there" for a marked external), and no Edit, Add link or remove (×); a
   link written in another project has no × either.
+- Point at another item… (`pointing.rs`, ADR 0064): a pencil before the × of each link the item
+  writes, shown as the ×. Its form (`.edit-form.point-form`) stands above Add link, one at a time: "verifies now
+  SW-1", the target box (none chosen), what would change with "It will need a review." in `--warn`,
+  **Point** (off until an item is chosen) and Cancel. It is kept while the item is shown, not over a reload: a
+  choice, nothing typed.
 - A write in an external project names it in its notice, after what changed and before
   the check's first line: "Marked reviewed: CUS-1 allocated_to SYS-1 in Customer
   requirements — check: …". The item
@@ -398,7 +403,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   the user scrolled it (`rows::scrolls`), and the box keeps what is typed. **No…** opens
   `.no-menu` (`review/no.rs`) between head and body, pushing the body down, so that it covers
   nothing and is never cut: a row per answer with its letter in a `kbd`, one that cannot be
-  given `aria-disabled` with its reason; removing asks in its place. It belongs to the link it
+  given `aria-disabled` with its reason; removing asks in its place, and pointing the link at
+  another item has its form there (`pointing::form`; the link leaves the list then, uncounted: `leave_list`). It belongs to the link it
   was asked of (`stands`) and closes with it, or once that link is being marked. After the last link no card is left.
   Under the list's intro (or the empty state), `.review-elsewhere` (muted, as the intro, the
   External icon) says per other project "N links from NAME wait for review there." from
@@ -462,11 +468,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - Change N items… (`change.rs`, ADR 0052; Lucide `pencil`, after Pin chosen, from two chosen
   items on): an `.edit-form` between the search box and the matches, at most half the height,
   scrolling within under its buttons, which stay in view; under 760 px as tall as it is. Top down: the items (five names, all in a
-  `details`), a line when others are chosen now, the `.seg` Set a field / Add a link / Move
+  `details`), a line when others are chosen now, the `.seg` Set a field / Links / Move
   (Move is `moving.rs`'s form in this one, its buttons in place of these), Field / Do / the value in one wrapping row
   of up to 220 px each, the preview (`set` with `check`, 200 ms after typing rests; half as
   strong while a newer one is awaited; its counts before its list), the fields not offered,
-  the command, the buttons. The
+  the command, the buttons. Links has a Do of its own (Add a link / Point at another item / Remove);
+  the last two ask which links ("3 of 5 items  verifies → SW-1 …", none chosen) and preview what
+  `ops/links` says (`pointing::Looking`), whose call is the one made. The
   main button counts the items that change ("Set 9 items") and is enabled only by a preview
   of just what is given; after the write the preview's place lists old → new and Cancel reads
   Close. It keeps its ids apart from Search's choice, for as long as the app is open.
@@ -1045,6 +1053,7 @@ line in it would be another tomorrow.
   | A chapter's form, and the bar after a chapter's change | the ⋯ of its heading |
   | New item, Make items: made; cancelled | the new item; the button |
   | Move…; Change N items… | the item, else the button; **Change N items…**, else the matches |
+  | Point at another item…: done; cancelled | the pencil of that link |
   | A link removed | the next link's ×, else the one before, else Add link |
   | An item deleted | the tree, on the row of the item now focused |
   | A list or table removed | the block after it |

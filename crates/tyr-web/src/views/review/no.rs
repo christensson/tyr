@@ -23,7 +23,10 @@ pub(super) struct No {
     list: rows::List,
     /// The link it was asked of; open while that is the one chosen.
     asked: RwSignal<Option<String>>,
-    removing: RwSignal<bool>,
+    /// What the answer still asks: that the link is to go, or where it is to lead.
+    asks: RwSignal<Option<Answer>>,
+    to: RwSignal<String>,
+    said: RwSignal<String>,
 }
 
 /// `R-1 verifies → K-7`.
@@ -80,7 +83,9 @@ impl No {
             writing,
             list,
             asked: RwSignal::new(None),
-            removing: RwSignal::new(false),
+            asks: RwSignal::new(None),
+            to: RwSignal::new(String::new()),
+            said: RwSignal::new(String::new()),
         };
         // Another link is chosen, by whatever means, or this one is marked: closed.
         crate::effects::effect(move || {
@@ -110,7 +115,7 @@ impl No {
         if crate::keyboard::is_in(MENU) {
             crate::keyboard::after(if to_list { &[LIST] } else { &[BUTTON, LIST] });
         }
-        self.removing.set(false);
+        self.asks.set(None);
         self.asked.set(None);
     }
 
@@ -155,9 +160,10 @@ impl No {
     pub(super) fn menu(self) -> AnyView {
         crate::effects::part(move || {
             let l = self.chosen.with_untracked(Clone::clone)?;
-            self.open().then(|| match self.removing.get() {
-                true => self.remove_view(l),
-                false => self.menu_view(l),
+            self.open().then(|| match self.asks.get() {
+                Some(Answer::Point) => self.point_view(l),
+                Some(_) => self.remove_view(l),
+                None => self.menu_view(l),
             })
         })
     }
@@ -254,8 +260,14 @@ impl No {
         let id = |v: &Value| v["id"].as_str().unwrap_or("").to_string();
         let item = id(&l["item"]);
         if a == Answer::Unlink {
-            self.removing.set(true);
+            self.asks.set(Some(a));
             return crate::keyboard::to(&["[data-keep]"]);
+        }
+        if a == Answer::Point {
+            self.to.set(String::new());
+            self.said.set(String::new());
+            self.asks.set(Some(a));
+            return crate::keyboard::to(&[".no-menu .choice-btn"]);
         }
         self.asked.set(None);
         match a {
@@ -284,11 +296,33 @@ impl No {
                 s.toast(format!("{}.", left(&link_words(&l), state, !moved)), false);
                 crate::keyboard::after(&[LIST]);
             }
-            Answer::Unlink => {}
+            Answer::Point | Answer::Unlink => {}
         }
     }
 
     fn remove(self, l: &Value) {
+        let args = json!({"from": l["item"]["id"], "to": target_of(l), "link_type": l["type"]});
+        self.write(l, "unlink", args, "Removed the link");
+    }
+
+    /// Where the link is to lead. Not judged by that: it comes back, to be reviewed there.
+    fn point_view(self, l: Value) -> AnyView {
+        let form = crate::pointing::form(crate::pointing::Form {
+            link: crate::pointing::Link::to_review(&l),
+            to: self.to,
+            busy: RwSignal::new(false),
+            said: self.said,
+            gone: Signal::stored(false),
+            leave: Callback::new(move |()| self.close(false)),
+            go: Callback::new(move |(look, _): (tyr_core::api::link::asking::Look, _)| {
+                self.write(&l, crate::pointing::op(&look), look.args, "Pointed");
+            }),
+        });
+        view! { <div class="no-menu">{form}</div> }.into_any()
+    }
+
+    /// Write what changes link `l`, which leaves the list with the answer.
+    fn write(self, l: &Value, op: &'static str, args: Value, done: &'static str) {
         if !untrack(|| self.stands()) {
             return;
         }
@@ -296,14 +330,14 @@ impl No {
         self.writing.set(Some(id.clone()));
         self.list.wrote.set_value(Some(id.clone()));
         self.close(true);
-        let args = json!({"from": l["item"]["id"], "to": target_of(l), "link_type": l["type"]});
-        let l = l.clone();
-        crate::edit::write("unlink", args, "Removed the link", move |r| {
+        crate::edit::write(op, args, done, move |r| {
             written(self.writing, &id);
-            if r.is_ok() {
-                taken_out(&[link_id(&l)]);
-            } else {
-                self.list.refused(&id);
+            match (r.is_ok(), op) {
+                (true, "unlink") => taken_out(&[id]),
+                (true, _) => {
+                    leave_list(&[id]);
+                }
+                (false, _) => self.list.refused(&id),
             }
             crate::keyboard::after(&[LIST]);
         });

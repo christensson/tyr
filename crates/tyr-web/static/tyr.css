@@ -473,6 +473,9 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .links button.x { margin-left: auto; color: var(--muted); opacity: 0; }
 .links .link:hover button.x, .links button.x:focus-visible { opacity: 1; }
 .links button.x:hover { color: var(--err); background: var(--err-soft); }
+.links button.x.at:hover { color: var(--accent); background: var(--accent-soft); }
+.links button.x.at[aria-expanded="true"] { opacity: 1; color: var(--accent); }
+.links button.x + button.x, .links button.x.at + .confirm { margin-left: 0; }
 @media (hover: none) { .links button.x { opacity: 1; } }
 .confirm { display: inline-flex; gap: 6px; align-items: center; color: var(--err); font-size: var(--t-sm); font-weight: 500; flex: none; margin-left: auto; }
 .actions > .confirm { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; }
@@ -1600,11 +1603,18 @@ button.primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .change-form .move-item .row { padding: 0; }
 .change-rows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); }
 .change-rows > * { flex: 0 1 220px; min-width: 0; }
+.change-rows > .wide { flex-basis: 380px; }
+.changes.looked li { white-space: pre-wrap; }
 .change-form .of-items p { max-height: 8em; overflow: auto; overflow-wrap: anywhere; }
 .change-form .answer .old { opacity: .5; }
 .change-form .changes { list-style: none; margin: var(--s1) 0; padding: 0; max-height: 12em; overflow: auto; }
 .change-form .changes li { padding: 2px 0; overflow-wrap: anywhere; }
-.change-form .turns { color: var(--warn); }
+.change-form .turns, .point-form .turns { color: var(--warn); }
+.point-form p { margin: 0; overflow-wrap: anywhere; }
+.point-form .answer { display: grid; gap: 4px; font-size: var(--t-ui); }
+.point-form .answer:empty { display: none; }
+.point-form .answer p + p { margin-top: 4px; }
+.no-menu .point-form { margin: 0; padding: 0; border: 0; background: none; }
 .change-form pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
 .change-form[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }
 .change-form .notice.others, .change-form .lacks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

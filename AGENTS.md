@@ -43,7 +43,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   fields changed; `history/reach.rs` what a change
   reaches; `history/recorded.rs` the commit that recorded a link's review), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
   question, `ops/deleting`; ADR 0062), `link/pointing.rs` links pointed at
-  another item (`link --instead-of`, ADR 0064), `chapter.rs` a chapter's move and the look before it
+  another item (`link --instead-of`, ADR 0064), `link/asking.rs` which links some items have and
+  what pointing or removing them would do, in words and with the call, for both UIs (`ops/links`), `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
   them are not mended yet, `ops/still_lost`);
   `create/key.rs` the key a new item is offered, for every front end; `create/like.rs` what an
@@ -169,6 +170,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
   of effects, changing parts and sorts, for the wasm's size), `prelude.rs` (Leptos's, with
   `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`),
+  `pointing.rs` (Point at another item…, in the item pane and in Review; `Looking`, what links
+  would become, also for `change.rs`),
   `pictures.rs` (the images in a text: their sizes asked for before it is drawn), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
@@ -202,7 +205,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key
   dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in
   a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
-  `wizard.rs` `fields.rs` (wizards, long values), `many.rs` (the items chosen in Search
+  `wizard.rs` `fields.rs` (wizards, long values), `links.rs` (links pointed at another item, or removed from the chosen items), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
   Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `results.rs` (Check's view of a test run: looked at and
   judged on a thread, `tui/results.rs`), `project.rs` (the project's row in Browse and its page, how

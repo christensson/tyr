@@ -378,7 +378,7 @@ fn review_on_narrow_screens() {
 
 /// <tyr-item id="7903a7b1-3926-473c-8a06-40622aed1839" type="unittest">
 /// `x` in Review offers what to do about a link that does not hold: its item's title or text,
-/// the target, taking the link out, or going on; each opens the action that exists, the
+/// the target, pointing the link at another item, taking it out, or going on; each opens the action that exists, the
 /// target's in Browse, from where Esc comes back to the same link, and the question which link
 /// to remove stands at the one judged. Going on writes nothing, says that the link stays
 /// suspect and selects the next one, at the last one says so. Esc closes the menu.
@@ -404,6 +404,7 @@ fn no_offers_what_to_do() {
             ('T', "change the title of b0110001"),
             ('e', "change the text of b0110001"),
             ('C', "change K-7"),
+            ('i', "point the link at another item"),
             ('x', "remove the link, which ends this trace"),
             ('g', "leave it suspect and go on"),
         ]
@@ -507,7 +508,7 @@ fn no_where_nothing_may_be_written() {
     let free: Vec<char> = (m.items.iter().filter(|i| i.blocked.is_none()))
         .map(|i| i.key)
         .collect();
-    assert_eq!((free, m.selected), (vec!['g'], 4));
+    assert_eq!((free, m.selected), (vec!['g'], 5));
     press(&mut app, KeyCode::Char('x'));
     assert!(app.status.contains("read-only"), "{}", app.status);
     press(&mut app, KeyCode::Enter);
@@ -531,7 +532,7 @@ fn no_where_nothing_may_be_written() {
     );
     press(&mut app, KeyCode::Char('x'));
     let m = menu(&app);
-    assert_eq!(m.items[4].label, "leave it unreviewed and go on");
+    assert_eq!(m.items[5].label, "leave it unreviewed and go on");
     let why = m.items[2].blocked.as_deref().unwrap();
     assert!(why.contains("belongs to project"), "{why}");
 }

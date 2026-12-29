@@ -142,15 +142,17 @@ pub enum Answer {
     Title,
     Text,
     Target,
+    Point,
     Unlink,
     Leave,
 }
 
 /// The answers, in the order both UIs offer them.
-pub const ANSWERS: [Answer; 5] = [
+pub const ANSWERS: [Answer; 6] = [
     Answer::Title,
     Answer::Text,
     Answer::Target,
+    Answer::Point,
     Answer::Unlink,
     Answer::Leave,
 ];
@@ -162,6 +164,7 @@ impl Answer {
             Answer::Title => 'T',
             Answer::Text => 'e',
             Answer::Target => 'C',
+            Answer::Point => 'i',
             Answer::Unlink => 'x',
             Answer::Leave => 'g',
         }
@@ -174,6 +177,7 @@ impl Answer {
             Answer::Title => format!("change the title of {item}"),
             Answer::Text => format!("change the text of {item}"),
             Answer::Target => format!("change {target}"),
+            Answer::Point => "point the link at another item".to_string(),
             Answer::Unlink => "remove the link, which ends this trace".to_string(),
             Answer::Leave if suspect => "leave it suspect and go on".to_string(),
             Answer::Leave => "leave it unreviewed and go on".to_string(),

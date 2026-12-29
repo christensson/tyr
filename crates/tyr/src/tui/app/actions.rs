@@ -89,6 +89,12 @@ impl App {
                 on: None,
                 key: 'x',
                 label: "remove a link".into(),
+                blocked: w(no_links.clone()),
+            },
+            MenuItem {
+                on: None,
+                key: 'i',
+                label: "point a link at another item".into(),
                 blocked: w(no_links),
             },
             MenuItem {
@@ -400,6 +406,8 @@ impl App {
             match c {
                 's' => self.start_many(WizardKind::SetMany),
                 'a' => self.start_many(WizardKind::LinkMany),
+                'p' => self.start_many(WizardKind::PointMany),
+                'x' => self.start_many(WizardKind::UnlinkMany),
                 'm' => self.start_many(WizardKind::MoveMany),
                 _ => self.open_item_actions(),
             }
@@ -427,6 +435,7 @@ impl App {
             's' => self.start(WizardKind::SetField),
             'a' => self.start(WizardKind::Link),
             'x' => self.start(WizardKind::Unlink),
+            'i' => self.start(WizardKind::Point),
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
             'o' => self.start(WizardKind::Obsolete),

@@ -717,17 +717,25 @@ pub fn after_title(text: &str, title: &str) -> String {
 /// they leave the list at once: the next is chosen without waiting for the list to be read
 /// again (it follows the change, and corrects this when another write came between).
 fn taken_out(marked: &[String]) {
+    let left = leave_list(marked);
+    if let Some(n) = left {
+        store().review_count.set(n);
+    }
+}
+
+/// The links called `gone` leave the list at once, as [`taken_out`]'s; how many are left. One
+/// pointed at another item is still to be reviewed, there: it is not counted out.
+fn leave_list(marked: &[String]) -> Option<usize> {
     let s = store();
     let left = s.review.with_untracked(|l| match l {
         Some(Ok(v)) => without_links(v, marked),
         _ => None,
     });
-    if let Some(v) = left {
-        s.review_count
-            .set(v["links"].as_array().map_or(0, Vec::len));
-        s.in_review.awaited.set_value(true);
-        s.review.set(Some(Ok(v)));
-    }
+    let v = left?;
+    let n = v["links"].as_array().map_or(0, Vec::len);
+    s.in_review.awaited.set_value(true);
+    s.review.set(Some(Ok(v)));
+    Some(n)
 }
 
 thread_local! {

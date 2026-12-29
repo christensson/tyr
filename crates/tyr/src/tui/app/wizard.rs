@@ -82,6 +82,9 @@ impl App {
         let mut w = Wizard::new(kind, origin);
         if let Some(i) = self.origin(&w) {
             w.name = self.name_of(i);
+            if w.kind == WizardKind::Point {
+                self.of_one(&mut w);
+            }
             if w.kind == WizardKind::Sibling {
                 w.beside = Some(Box::new(self.beside(i)));
             }
@@ -766,9 +769,12 @@ impl App {
                 }
                 Ok(None)
             }
-            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany => {
-                self.many_prompt(w)
-            }
+            WizardKind::SetMany
+            | WizardKind::LinkMany
+            | WizardKind::MoveMany
+            | WizardKind::Point
+            | WizardKind::PointMany
+            | WizardKind::UnlinkMany => self.many_prompt(w),
             WizardKind::FromText => self.text_items_prompt(w),
             WizardKind::Under => Ok(match self.under_step(w)? {
                 Step::Ask(p) => Some(*p),
@@ -1098,7 +1104,12 @@ impl App {
                 ));
             }
             WizardKind::Move => return self.make_move(w),
-            WizardKind::SetMany | WizardKind::LinkMany | WizardKind::MoveMany => {
+            WizardKind::SetMany
+            | WizardKind::LinkMany
+            | WizardKind::MoveMany
+            | WizardKind::Point
+            | WizardKind::PointMany
+            | WizardKind::UnlinkMany => {
                 return self.make_many(w, read);
             }
             WizardKind::Obsolete => {
@@ -1246,6 +1257,9 @@ impl App {
             | WizardKind::SetMany
             | WizardKind::LinkMany
             | WizardKind::MoveMany
+            | WizardKind::Point
+            | WizardKind::PointMany
+            | WizardKind::UnlinkMany
             | WizardKind::Unlink
             | WizardKind::Obsolete
             | WizardKind::Title

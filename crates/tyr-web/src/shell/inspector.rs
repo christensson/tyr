@@ -174,7 +174,9 @@ fn is_gone(r: &Result<Value, api::ApiError>) -> bool {
 /// Whether a form of the item `id` is open in the pane.
 fn has_form(id: &str) -> bool {
     let id = id.to_string();
-    crate::edit::form_open(&Of::Fields(id.clone())) || crate::edit::form_open(&Of::Link(id))
+    crate::edit::form_open(&Of::Fields(id.clone()))
+        || crate::pointing::is_open(&id)
+        || crate::edit::form_open(&Of::Link(id))
 }
 
 fn link_row(this: &Value, l: &Value) -> AnyView {
@@ -234,6 +236,7 @@ fn link_row(this: &Value, l: &Value) -> AnyView {
                 {title}
             </span>
             {review.map(|r| review_badge(r, views::review_place(this, l, &available(), &s.project())))}
+            {crate::pointing::button(this, l)}
             {crate::edit::unlink_button(this, l)}
         </li>
     }
@@ -330,6 +333,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
         let of = v.with_untracked(|v| v["project"].as_str().map(str::to_string));
         move || (!doc).then(|| crate::views::results::item::of_item(id, of))
     };
+    let link_of = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
     let referring = RwSignal::new(false);
     let asking = crate::edit::Asking::new();
     let gone = Signal::from(gone);
@@ -340,6 +344,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
             {crate::edit::fields_editor(v.into(), gone)}
             <section>
                 {part(move || v.with(|v| links_list(v, true)))}
+                {crate::pointing::in_pane(link_of, gone)}
                 {crate::edit::add_link(v.into(), gone)}
             </section>
             <section>{part(move || v.with(|v| links_list(v, false)))}</section>

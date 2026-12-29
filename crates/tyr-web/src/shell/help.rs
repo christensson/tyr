@@ -80,7 +80,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "x",
-        "what to do when the link does not hold (Review): T e change its item's title or text, C change the linked item, x remove the link, g leave it and go on, Esc close; of a group: o judge its links one by one, g leave them and go on",
+        "what to do when the link does not hold (Review): T e change its item's title or text, C change the linked item, i point the link at another item, x remove the link, g leave it and go on, Esc close; of a group: o judge its links one by one, g leave them and go on",
     ),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),
