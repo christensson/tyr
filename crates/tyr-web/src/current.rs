@@ -414,8 +414,11 @@ pub fn CurrentSection() -> impl IntoView {
     // The focused item, by project and id: its rows are marked.
     let focused = crate::effects::memo(move || {
         let (project, item) = focus.get();
-        let id = item.and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())));
-        id.map(|id| (project, id))
+        let item = item?;
+        let own = s.index.with(|x| x.find(&item).map(|r| r.id.clone()));
+        // Another project's is named with it, `PROJECT:ID`.
+        let other = || (item.rsplit_once(':')).map(|(p, id)| (p.to_string(), id.to_string()));
+        own.map(|id| (project, id)).or_else(other)
     });
     let measure = move || {
         if let Some(t) = list.get_untracked() {
@@ -631,7 +634,7 @@ pub fn CurrentSection() -> impl IntoView {
                     .with(|i| i.find(&r.item).map(crate::state::Row::name));
                 match (r.project == project, n) {
                     (true, Some(n)) => n,
-                    (true, None) => r.item.clone(),
+                    (true, None) => crate::shell::called(r.item.clone()),
                     (false, _) => format!("{}:{}", r.project, r.item),
                 }
             })
@@ -656,7 +659,7 @@ pub fn CurrentSection() -> impl IntoView {
         (!same).then(|| {
             s.index
                 .with(|i| i.find(&item).map(crate::state::Row::name))
-                .unwrap_or(item)
+                .unwrap_or_else(|| crate::shell::called(item))
         })
     };
     let body = move || {

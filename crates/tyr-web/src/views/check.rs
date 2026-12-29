@@ -204,7 +204,7 @@ fn section(
             {more}
             <ul class="diags">{list.into_iter().map(|x| {
                 let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
-                let target = item.as_ref().map(|r| r.name());
+                let target = item.as_ref().map(|r| r.name()).or_else(|| x.of_another());
                 let (file, line) = (x.file.clone(), x.line);
                 let at = format!("{}:{}", x.file, x.line);
                 // A link to review: Review at its item, the link's source.
@@ -231,7 +231,7 @@ fn section(
                         }
                     }>
                         <span class="sev">{(!only_strict).then(|| icon(if x.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
-                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{crate::shell::said(&x.message)}</span>
+                        <span class="msg">{target.clone().map(|n| item_chip(n, item.map(|r| r.title()).unwrap_or_default()))}{crate::shell::said(&x.message)}</span>
                         {review}
                         <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
                     </li>
@@ -374,7 +374,7 @@ fn coverage_view(v: Value) -> AnyView {
                             None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
                         }}
                         <td>
-                            {missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
+                            {missing.iter().map(|m| item_chip(whole_name(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                             {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
                             {crate::model::may_be_in(&r).map(|t| view! { <div class="warn">{t}</div> })}

@@ -373,14 +373,17 @@ pub fn row_for(
 
 /// The focused item (the route names it by key, id or prefix): `focus_of`.
 fn focus() -> Focus {
+    focus_on(store().route.with(|r| r.item.clone()).as_deref())
+}
+
+/// The focus an address naming `name` gives now (tracked).
+fn focus_on(name: Option<&str>) -> Focus {
     let s = store();
-    let name = s.route.with(|r| r.item.clone());
     // This project's read failed (`checked` says whose), not one shown before.
     let failed = s.reading.with(|w| matches!(w, Wait::Failed(_)))
         && s.checked
             .with(|(p, w)| *p == s.project() && matches!(w, Wait::Failed(_)));
-    s.index
-        .with(|i| focus_of(name.as_deref(), i, s.index_here(), failed))
+    s.index.with(|i| focus_of(name, i, s.index_here(), failed))
 }
 
 /// This file's code, for the tests that read it: once it is split, its parts first, then
@@ -770,6 +773,32 @@ mod tests {
         assert!(code.contains("{part(move || many.get().then(narrow::view))}"));
     }
 
+    /// <tyr-item id="b5c53c9b-25a9-4186-a0e7-5e7217cfb804" type="unittest">
+    /// An item of another project that Check names, in a problem or as one without the link of a
+    /// coverage rule, is focused by its project and key, not opened as a file of this project
+    /// nor taken for this project's item of that key.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn check_names_another_projects_items_whole() {
+        let of = |file: &str, item: &str| {
+            let d = json!({"file": file, "line": 1, "severity": "warning",
+                "code": "missing-incoming-link", "message": "", "item": item});
+            (serde_json::from_value::<crate::state::Diag>(d).unwrap()).of_another()
+        };
+        assert_eq!(of("[a/b] r.md", "a/b:R-1").as_deref(), Some("a/b:R-1"));
+        assert_eq!(of("r.md", "R-1"), None);
+        assert_eq!(of("[a/b] r.md", "R-1"), None);
+        assert_eq!(
+            whole_name(&json!({"key": "R-1", "project": "a/b"})),
+            "a/b:R-1"
+        );
+        assert_eq!(whole_name(&json!({"key": "R-1"})), "R-1");
+        let check = include_str!("views/check.rs");
+        assert!(check.contains(".or_else(|| x.of_another())"));
+        assert!(check.contains("missing.iter().map(|m| item_chip(whole_name(m),"));
+    }
+
     /// <tyr-item id="83779edb-2159-4742-adf9-95a027e1a404" type="unittest">
     /// Check lays out only the problems near the view (`content-visibility: auto`, each
     /// row's height kept once seen), so that a focus move with thousands of problems does
@@ -825,7 +854,10 @@ mod tests {
         );
         at(pane, "{(!muted).then(|| icon(");
         // The known gaps of the item stand before what only `--strict` finds.
-        at(pane, "let known = muted.then(|| known_gaps_of(&id_k));");
+        at(
+            pane,
+            "let known = muted.then(|| known_gaps_of(&id_k, of_k.as_deref()));",
+        );
         let state = include_str!("state.rs");
         let read = &state[at(state, "\"shown\", json!({})")..at(state, "s.only_strict.set(")];
         assert!(
@@ -2875,7 +2907,7 @@ mod tests {
         );
         // Between the message and the place.
         let row = &views[views
-            .find("<span class=\"msg\">{item.map")
+            .find("<span class=\"msg\">{target")
             .expect("the message")..];
         assert!(
             row.find("{review}").expect("the button")

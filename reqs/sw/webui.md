@@ -978,6 +978,8 @@ What is shown shall never be more than it is:
 
 While a window is open, the files shall be looked at every 2 s and the view follow their change; a run still being written is waited for as in the terminal UI. The selected row stays what it was when they are judged again, and so does the keyboard; no form the user writes in is closed. ↑ ↓ and `j` `k` step the rows. Only the rows in sight are drawn, so that a run of thousands of results opens and scrolls as a short one. The view is in the address, so that a reload stays on it.
 
+Choosing a row, here or in Check's problems and coverage, shall focus its item, which the item pane shows, also one of a project used: the project opened stays opened, and the pane shows of that item what it shows of it elsewhere, follows its changes and offers no write to it. Of two items with the same id in two projects the row's shall be shown. Where the item can't be shown the pane shall say why, never keep another item's actions. Results shall open on the focused item's row, else focus the first row's item as soon as the rows are there; an item that the user focused meanwhile keeps the focus.
+
 ```xml tyr
 <tyr-field name="key">SW-WEB-65</tyr-field>
 <tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>

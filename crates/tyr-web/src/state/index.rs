@@ -281,6 +281,14 @@ pub fn known_count(list: &[KnownGaps]) -> usize {
 }
 
 impl Diag {
+    /// Its item, `PROJECT:KEY`, when that is another project's, which this one must cover: the
+    /// check then names the file as `[PROJECT] path`, none of this project's.
+    pub fn of_another(&self) -> Option<String> {
+        let (project, _) = self.file.strip_prefix('[')?.split_once("] ")?;
+        let item = self.item_name()?;
+        item.strip_prefix(project)?.starts_with(':').then_some(item)
+    }
+
     pub fn reported(&self) -> tyr_core::api::left::Reported<'_> {
         let (file, code, message) = (&self.file, &self.code, &self.message);
         tyr_core::api::left::Reported {

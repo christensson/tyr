@@ -18,18 +18,9 @@ pub(super) fn Inspector() -> impl IntoView {
     let signature = crate::effects::memo(move || {
         let item = s.route.with(|r| r.item.clone())?;
         s.index.with(|i| {
-            let row = (i.find(&item)).or_else(|| i.find(&was(&item)?))?;
-            // Moved, or its document given other fields: neither changes its hash.
-            let at = s
-                .file_revs
-                .with_value(|v| [v.get(&row.file).copied(), v.get("").copied()]);
-            let mut sig = format!("{} {} {at:?} ", row.hash, row.file);
-            for r in &i.rows {
-                if r.links.iter().any(|l| l.target == row.id) {
-                    sig.push_str(&r.hash);
-                }
-            }
-            Some(sig)
+            let row = (i.find(&item)).or_else(|| i.find(&was(&item)?));
+            let at = |f: &str| s.file_revs.with_value(|v| v.get(f).copied());
+            Some(changes_with(i, row, at, || s.rev.get()))
         })
     });
     // Another item chosen ends the read of the one before.
@@ -119,21 +110,22 @@ pub(super) fn Inspector() -> impl IntoView {
         },
         Some(Some(Ok(v))) => Shows::Item {
             id: v["id"].as_str().unwrap_or("").to_string(),
-            of: format!("{} {}\n{}", v["project"], v["type"], served.get()),
+            project: v["project"].as_str().map(str::to_string),
+            of: format!("{}\n{}", v["type"], served.get()),
             model: s.model.get(),
         },
     });
     // The forms of an item left are closed, their drafts kept.
-    let left = StoredValue::new(String::new());
+    let left = StoredValue::new((String::new(), None));
     crate::effects::effect(move || {
-        let id = what.with(|w| match w {
-            Shows::Item { id, .. } => id.clone(),
-            _ => String::new(),
+        let item = what.with(|w| match w {
+            Shows::Item { id, project, .. } => (id.clone(), project.clone()),
+            _ => Default::default(),
         });
         let before = left.get_value();
-        if before != id {
-            crate::edit::leave_forms(&before);
-            left.set_value(id);
+        if before != item {
+            crate::edit::leave_forms(&before.0);
+            left.set_value(item);
         }
     });
     view! {
@@ -162,10 +154,36 @@ enum Shows {
     Failed(String),
     Item {
         id: String,
-        /// Its project and type, and the projects served.
+        /// Another one than the project shown, which may hold an item of the same id.
+        project: Option<String>,
+        /// Its type, and the projects served.
         of: String,
         model: Value,
     },
+}
+
+/// What changes with the item shown, whose row in the index `row` is; `at`: the revision of a
+/// file, `rev`: the project's.
+pub(super) fn changes_with(
+    i: &crate::state::Index,
+    row: Option<&crate::state::Row>,
+    at: impl Fn(&str) -> Option<u64>,
+    rev: impl FnOnce() -> u64,
+) -> String {
+    let Some(row) = row else {
+        // Another project's item: a change of it, or of a link to it here, is a new revision of
+        // this project too.
+        return rev().to_string();
+    };
+    // Moved, or its document given other fields: neither changes its hash.
+    let at = [at(&row.file), at("")];
+    let mut sig = format!("{} {} {at:?} ", row.hash, row.file);
+    for r in &i.rows {
+        if r.links.iter().any(|l| l.target == row.id) {
+            sig.push_str(&r.hash);
+        }
+    }
+    sig
 }
 
 /// Whether an answer says that there is no such item; any other error says nothing of it.
@@ -324,7 +342,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
     // Another item read has a body of its own: nothing of it comes in here.
     let v = Memo::new(move |prev: Option<&Value>| {
         now.with(|n| match prev {
-            Some(p) if n["id"] != id.as_str() => p.clone(),
+            Some(p) if n["id"] != id.as_str() || n["project"] != p["project"] => p.clone(),
             _ => n.clone(),
         })
     });
@@ -394,8 +412,16 @@ fn insp_head(v: Value) -> AnyView {
     let ty_pin = ty.clone();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
+    // What this project's index, check and pins say by an id is of its own items: another
+    // project's may have the same one.
+    let of = v["project"].as_str().map(str::to_string);
+    let own = of.is_none();
     let (id_d, id_k) = (id.clone(), id.clone());
+    let of_k = of.clone();
     let about = move |of: RwSignal<Vec<crate::state::Diag>>| -> Vec<crate::state::Diag> {
+        if !own {
+            return Vec::new();
+        }
         // Named by key or short id: matched against the item's row.
         let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
             return Vec::new();
@@ -406,9 +432,7 @@ fn insp_head(v: Value) -> AnyView {
     // Where it is now: the pane is not read again when lines are written above the item, or
     // when it is moved. Another project's is where it was read.
     let read_at = (file.clone(), line);
-    let row_id = v["project"]
-        .is_null()
-        .then(|| v["id"].as_str().unwrap_or("").to_string());
+    let row_id = own.then(|| id.clone());
     let where_ = crate::effects::memo(move || {
         let row = row_id.as_ref().and_then(|id| {
             s.index
@@ -423,18 +447,19 @@ fn insp_head(v: Value) -> AnyView {
                     <span class="type">{ty}</span>
                     {
                         // Marked obsolete: said, as the TUI says "(obsolete)".
-                        let id_o = id.clone();
-                        move || s.index.with(|i| i.find(&id_o).is_some_and(|r| r.obsolete)).then(|| view! {
+                        let (id_o, there) = (id.clone(), v["obsolete"] == true);
+                        move || (if own { s.index.with(|i| i.find(&id_o).is_some_and(|r| r.obsolete)) } else { there }).then(|| view! {
                             <span class="obsolete-tag" title="Marked obsolete (tyr obsolete); Bring back undoes it">"obsolete"</span>
                         })
                     }
-                    {marks(&id)}
+                    {own.then(|| marks(&id))}
                     {
                         // Pin or unpin it (p): a document by its path.
                         let doc = (ty_pin == tyr_core::model::DOC_TYPE).then(|| file.clone());
-                        let (id_p, doc_p) = (id.clone(), doc.clone());
+                        let named = of.as_ref().map_or_else(|| id.clone(), |p| format!("{p}:{id}"));
+                        let (id_p, doc_p) = (named.clone(), doc.clone());
                         let pinned = crate::effects::memo(move || crate::pins::is_pinned(&id_p, doc_p.as_deref()));
-                        let id_t = id.clone();
+                        let id_t = named;
                         view! {
                             <button class="icon sm ghost pin-toggle" class:active=move || pinned.get()
                                 aria-pressed=move || pinned.get().to_string() aria-label="Pinned"
@@ -448,18 +473,22 @@ fn insp_head(v: Value) -> AnyView {
                 <h2 class="insp-title">{title}</h2>
                 {
                     // Its document, with an address of its own (opens in a new tab too).
-                    let to = move || {
-                        let mut r = s.route.get();
-                        r.persp = Persp::Document;
-                        r.file = Some(where_.get().0);
-                        r
-                    };
-                    let to2 = to;
+                    // Another project's in that project, whose document it is; named only, where
+                    // that is not served.
+                    let there = of.as_ref().map(|p| other_route(p, &id));
+                    let goes = of.as_ref().is_none_or(|p| s.served_ids().contains(p));
+                    let at = part(move || where_.with(|(f, l)| format!("{f}:{l}")));
+                    let to = move || in_document(there.clone().unwrap_or_else(|| s.route.get()), where_.get().0);
+                    let to2 = to.clone();
+                    if !goes {
+                        view! { <span class="where">{at}</span> }.into_any()
+                    } else {
                     view! { <a class="where" href=move || to().url() title="Show it in its document" on:click=move |ev| {
                         if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
                         ev.prevent_default();
                         s.go(to2());
-                    }>{part(move || where_.with(|(f, l)| format!("{f}:{l}")))}</a> }
+                    }>{at}</a> }.into_any()
+                    }
                 }
                 {doc_about(&v)}
             </div>
@@ -473,7 +502,7 @@ fn insp_head(v: Value) -> AnyView {
                     let ours = crate::effects::memo(move || s.index.with(|i| i.find(&id_e).is_some()));
                     let (id_e, id_u) = (id.clone(), id.clone());
                     let unsaved = crate::effects::memo(move || crate::edit::unsaved_text(&id_u));
-                    (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
+                    (own && crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
                         <Show when=move || ours.get()>
                             <button class="sm ghost" aria-keyshortcuts="e" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
                                 title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
@@ -487,7 +516,7 @@ fn insp_head(v: Value) -> AnyView {
             // it what is still missing and accepted, with the reason.
             {part(move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
                 let (diags, muted) = (about(of), of == s.only_strict);
-                let known = muted.then(|| known_gaps_of(&id_k));
+                let known = muted.then(|| known_gaps_of(&id_k, of_k.as_deref()));
                 let found = (!diags.is_empty()).then(|| view! {
                     <section class:only-strict=muted><h3>{heading}</h3><ul class="diags">
                         {diags.into_iter().map(|d| view! {
@@ -505,11 +534,25 @@ fn insp_head(v: Value) -> AnyView {
     .into_any()
 }
 
-/// What the item `id` lacks that the project knows and accepts, and why.
-fn known_gaps_of(id: &str) -> AnyView {
+/// `r` in Document, at `file`.
+pub(super) fn in_document(r: crate::state::Route, file: String) -> crate::state::Route {
+    crate::state::Route {
+        persp: Persp::Document,
+        file: Some(file),
+        ..r
+    }
+}
+
+/// What the item `id`, of project `of` if that is another one, lacks that the project knows and
+/// accepts, and why.
+fn known_gaps_of(id: &str, of: Option<&str>) -> AnyView {
     let said: Vec<String> = store().known_gaps.with(|g| {
         (g.iter())
-            .filter(|g| g.items.iter().any(|m| m["id"] == id))
+            .filter(|g| {
+                g.items
+                    .iter()
+                    .any(|m| m["id"] == id && m["project"].as_str() == of)
+            })
             .map(crate::state::KnownGaps::said)
             .collect()
     });

@@ -462,6 +462,21 @@ pub fn item_chip(name: String, title: String) -> AnyView {
     .into_any()
 }
 
+/// The key of the item `v`, as `show` gave it, if `name` is `PROJECT:ID` of it.
+fn shown_key(v: &serde_json::Value, name: &str) -> Option<String> {
+    let id = name
+        .strip_prefix(v["project"].as_str()?)?
+        .strip_prefix(':')?;
+    (v["id"] == id).then(|| views::name_of(v))
+}
+
+/// The item `name` of an address as people read it (tracked): another project's stands there by
+/// its id, and has the key that the item pane shows.
+pub fn called(name: String) -> String {
+    let key = (store().shown).with(|v| v.as_ref().and_then(|v| shown_key(v, &name)));
+    key.unwrap_or(name)
+}
+
 /// Browse at item `name` of the served project `project`.
 pub fn other_route(project: &str, name: &str) -> crate::state::Route {
     crate::state::Route {
@@ -509,6 +524,7 @@ pub fn App() -> impl IntoView {
     crate::effects::effect(move || {
         let (persp, item, file) = s.route.with(|r| (r.persp, r.item.clone(), r.file.clone()));
         let project = s.served().map(|p| p.name).unwrap_or_default();
+        let item = item.map(called);
         let what = item.or(file.filter(|_| persp == Persp::Document));
         let title = match what {
             Some(w) => format!("{w} · {} · {project} — tyr", persp.name()),
@@ -826,15 +842,21 @@ fn keys() {
                 }
             }
             "y" | "Y" => {
-                if let Some(r) = s
-                    .route
-                    .with_untracked(|r| r.item.clone())
-                    .and_then(|i| s.index.with_untracked(|x| x.find(&i).cloned()))
-                {
-                    if k == "y" {
-                        copy(&r.name(), "key");
-                    } else {
-                        copy(&r.id, "id");
+                let Some(i) = s.route.with_untracked(|r| r.item.clone()) else {
+                    return;
+                };
+                let row =
+                    (s.index).with_untracked(|x| x.find(&i).map(|r| (r.name(), r.id.clone())));
+                // Another project's item, as the pane shows it.
+                let shown = || {
+                    let (_, id) = i.rsplit_once(':')?;
+                    let key = s.shown.with_untracked(|v| shown_key(v.as_ref()?, &i))?;
+                    Some((key, id.to_string()))
+                };
+                if let Some((key, id)) = row.or_else(shown) {
+                    match k == "y" {
+                        true => copy(&key, "key"),
+                        false => copy(&id, "id"),
                     }
                 }
             }
@@ -1003,6 +1025,43 @@ pub(crate) const SOURCE: &str = concat!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="c438bda3-1823-4af2-bbae-9f685a49abd9" type="unittest">
+    /// An item of another project in the item pane is read again with every new revision of the
+    /// project shown, which a change there makes too, one of this project only with a change
+    /// that concerns it. Its place is in its own project's document, and nothing that this
+    /// project says by an id is said of it: no problem, mark or Edit text of an item of this
+    /// project that has the same id, whose form does not stay open either.
+    /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_projects_item_is_shown_as_its_own() {
+        use crate::state::{Index, Row};
+        let index = Index::new(
+            vec![Row::test("one", "R-1", "a.md", 1, &[])],
+            Default::default(),
+            1,
+        );
+        let read = |row, rev: u64| inspector::changes_with(&index, row, |_| None, || rev);
+        assert_ne!(read(None, 1), read(None, 2));
+        let own = index.find("R-1");
+        assert!(own.is_some());
+        assert_eq!(read(own, 1), read(own, 2));
+        let there = inspector::in_document(other_route("other", "one"), "b.md".into());
+        assert_eq!(there.url(), "/p/other/doc/b.md?item=one");
+        let code = include_str!("shell/inspector.rs");
+        let head = &code[code.find("fn insp_head(").unwrap()..];
+        for only in [
+            "if !own {\n            return Vec::new();",
+            "{own.then(|| marks(&id))}",
+            "(own && crate::edit::writable()",
+            "m[\"id\"] == id && m[\"project\"].as_str() == of",
+        ] {
+            assert!(head.contains(only), "{only}");
+        }
+        assert!(code.contains("|| n[\"project\"] != p[\"project\"] => p.clone()"));
+        assert!(code.contains("(id.clone(), project.clone())"));
+    }
 
     /// <tyr-item id="c3e8f1a6-2d94-4b7e-8a15-7f0c9d6e4b28" type="unittest">
     /// In a document's prose, a relative link to a Markdown file of the project is an

@@ -18,6 +18,7 @@ pub mod item;
 use super::review::rows::{ROW_H, in_sight, scrolled};
 use super::*;
 use crate::effects::{memo, part};
+use crate::state::Store;
 
 /// The list, a scrolling part of its own.
 const LIST: &str = "#results-list";
@@ -77,21 +78,55 @@ pub fn doubt(
 /// The row to select in `r`, and whether its item takes the focus: `k`, the one selected, until
 /// another item is focused (`moved`) that has a row; without one, the first.
 pub fn settle(r: &Results, k: Option<usize>, focus: &Focus, moved: bool) -> Option<(usize, bool)> {
-    let of = |k: usize| r.item_row(k).filter(|i| i.project.is_none());
-    let first = |id: &str| {
-        let is = |&n: &usize| r.rows[n].level > 0 && of(n).is_some_and(|i| i.id == id);
-        (0..r.rows.len()).find(is)
-    };
+    let about = |k: usize| r.item_row(k).is_some_and(|i| is_on(focus, i));
+    let first = || (0..r.rows.len()).find(|&n| r.rows[n].level > 0 && about(n));
     let k = k.filter(|&k| k < r.rows.len());
     match (focus, k) {
-        (Focus::Id(f), Some(k)) if moved && of(k).is_none_or(|i| i.id != *f) => {
-            Some((first(f).unwrap_or(k), false))
-        }
+        (Focus::Id(_), Some(k)) if moved && !about(k) => Some((first().unwrap_or(k), false)),
         (_, Some(k)) => Some((k, false)),
-        (Focus::Id(f), None) if first(f).is_some() => Some((first(f)?, false)),
+        (Focus::Id(_), None) if first().is_some() => Some((first()?, false)),
         // Its item is not known yet.
         (Focus::Pending(_), None) => None,
         (_, None) => Some((r.nearest(0, true)?, true)),
+    }
+}
+
+/// What names the item of a row in an address and to the server: its id, `PROJECT:ID` for one
+/// of another project, since two projects may hold an item of one id.
+fn named(i: &OpenRow) -> String {
+    match &i.project {
+        Some(p) => format!("{p}:{}", i.id),
+        None => i.id.clone(),
+    }
+}
+
+/// [`named`], this project's item as people read it, once `index` has it.
+fn in_address(i: &OpenRow, index: &Index) -> String {
+    let own = index.find(&i.id).filter(|_| i.project.is_none());
+    own.map_or_else(|| named(i), Row::name)
+}
+
+/// Whether the focus is on the item of the row `i`: this project's by its id, another's as
+/// [`named`] or by its key, `PROJECT:KEY`, as its row says it.
+fn is_on(focus: &Focus, i: &OpenRow) -> bool {
+    let (Focus::Id(f) | Focus::Pending(f)) = focus else {
+        return false;
+    };
+    named(i) == *f || (i.project.is_some() && i.name == *f)
+}
+
+/// Whether the user focused another item than `ours`, the one that the results were opened on or
+/// whose row was selected last: a row that is selected by itself leaves it focused.
+fn chosen_since(ours: &Focus, now: &Focus) -> bool {
+    *now != Focus::None && now != ours
+}
+
+/// Focuses the item of row `k`, if it is about one: with `focus`, by the name it has in the
+/// address.
+fn focus_item(r: &Results, k: usize, focus: fn(&Store, &str)) {
+    if let Some(i) = r.item_row(k) {
+        let s = store();
+        focus(&s, &(s.index).with_untracked(|x| in_address(i, x)));
     }
 }
 
@@ -138,15 +173,14 @@ impl List {
             .unwrap_or(0)
     }
 
-    /// The user selects row `k`: its item is focused, where it is one of this project.
+    /// The user selects row `k`: its item is focused, of whichever project. One that can't be
+    /// shown is focused too: the item pane says why, and offers nothing of the item before.
     fn choose(self, k: usize) {
         let Some(shown) = self.shown.get_untracked() else {
             return;
         };
         self.sel.set(Some(k));
-        if let Some(i) = here(&shown.results, k) {
-            store().focus_row(&i);
-        }
+        focus_item(&shown.results, k, Store::focus_row);
     }
 
     fn step(self, down: bool) -> bool {
@@ -175,6 +209,9 @@ impl List {
     /// The selected row follows the answers and the focused item, and stays in sight.
     fn follow(self) {
         let last = StoredValue::new(None::<(Arc<Shown>, Option<Focus>)>);
+        // What the address named as the view opened, then what it named as the selected row was
+        // the focused item's: any other item is one that the user chose elsewhere.
+        let ours = StoredValue::new(store().route.with_untracked(|r| r.item.clone()));
         crate::effects::effect(move || {
             let Some(shown) = self.shown.get() else {
                 return;
@@ -190,11 +227,19 @@ impl List {
                 _ => k.ok_or(0),
             };
             let moved = focused.flatten().is_none_or(|f| f != focus);
+            if let (Some(w), Some(k)) = (&was, k)
+                && w.results.item_row(k).is_some_and(|i| is_on(&focus, i))
+            {
+                ours.set_value(store().route.with_untracked(|r| r.item.clone()));
+            }
+            let chosen = chosen_since(&focus_on(ours.get_value().as_deref()), &focus);
             last.set_value(Some((shown.clone(), Some(focus.clone()))));
             let to = match (again, was.is_some() && k.is_some()) {
                 (Err(k), true) => r.nearest(k, true).map(|k| (k, true)),
                 (again, _) => settle(r, again.ok(), &focus, moved),
             };
+            // Beside an item the user chose meanwhile no row is marked as if it were shown.
+            let to = to.filter(|(_, first)| !(*first && chosen && k.is_none()));
             self.sel.set(to.map(|(k, _)| k));
             // As in the terminal UI: no form is closed and no keyboard moved from elsewhere.
             let keyboard = match was.is_none() {
@@ -205,10 +250,10 @@ impl List {
             };
             let writes = crate::keyboard::drawn_one(".edit-form").is_some();
             if let Some((k, true)) = to
+                && !chosen
                 && may_focus(keyboard, writes)
-                && let Some(i) = here(r, k)
             {
-                store().follow_row(&i);
+                focus_item(r, k, Store::follow_row);
             }
         });
         // Scrolled to when another row is selected, not when the user scrolled away from it.
@@ -333,14 +378,6 @@ fn foot_view(row: &OpenRow, path: Option<String>, item: &OpenRow) -> AnyView {
         </div>
     }
     .into_any()
-}
-
-/// The name of the item that row `k` is about, where it is one of this project as it is now.
-fn here(r: &Results, k: usize) -> Option<String> {
-    let i = r.item_row(k).filter(|i| i.project.is_none())?;
-    store()
-        .index
-        .with_untracked(|x| x.find(&i.id).map(Row::name))
 }
 
 /// The files of this window in a question, and which window it is.
@@ -511,7 +548,8 @@ pub(super) fn results() -> AnyView {
                 }))}
             </div>
             // Not drawn again with the answers: the keyboard in it stays, and where it is scrolled.
-            <div id="results-list" tabindex="0" role="region" aria-label="Results" on:scroll=move |_| list.look()>{list.view()}</div>
+            <div id="results-list" tabindex="0" role="region" aria-label="Results" on:scroll=move |_| list.look()
+                on:keydown=move |e| if e.key() == "Enter" { list.sel.get_untracked().into_iter().for_each(|k| list.choose(k)) }>{list.view()}</div>
             {list.foot()}
         </div>
     }
@@ -580,7 +618,8 @@ mod tests {
         // Every row selected by itself asks.
         let code = include_str!("results.rs");
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert_eq!(code.matches("follow_row(").count(), 1);
+        assert_eq!(code.matches("follow_row").count(), 1);
+        assert!(code.contains("&& !chosen\n"));
         assert!(code.contains("&& may_focus(keyboard, writes)"));
         // An answer from before the server was silent is asked for again as it is heard.
         let main = include_str!("../main.rs");
@@ -605,14 +644,17 @@ mod tests {
             row(1, "", None),
             row(1, "req-2", None),
         ];
+        r.rows[4].name = "other:REQ-1".into();
         r
     }
 
     /// <tyr-item id="7a9731a8-4983-4cf1-8ae6-3ea42c4bd5ac" type="unittest">
     /// The results open on the row of the focused item, or on the first row, whose item then
-    /// takes the focus; a heading is never selected, nor an item of another project taken for
-    /// one of this. The selected row stays while no other item is focused, and where the item
-    /// focused has no row.
+    /// takes the focus, also before the items are read; a heading is never selected. A row of
+    /// another project is selected and stays so by its project and id, or its key, and of two
+    /// items of one id in two projects neither is taken for the other. The selected row stays
+    /// while no other item is focused, and where the item focused has no row. An item that the
+    /// user focused before the results came, or while a row was selected, keeps the focus.
     /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -628,6 +670,30 @@ mod tests {
         assert_eq!(settle(&r, Some(3), &id("req-2"), false), Some((3, false)));
         assert_eq!(settle(&r, Some(3), &id("none"), true), Some((3, false)));
         assert_eq!(settle(&r, Some(4), &id("req-1"), true), Some((1, false)));
+        // The same id in the other project.
+        for other in ["other:req-1", "other:REQ-1"] {
+            assert_eq!(settle(&r, None, &id(other), true), Some((4, false)));
+            assert_eq!(settle(&r, Some(1), &id(other), true), Some((4, false)));
+            assert_eq!(settle(&r, Some(4), &id(other), true), Some((4, false)));
+        }
+        assert_eq!(settle(&r, None, &id("third:req-1"), true), Some((1, true)));
+        // What the address then names, which selects the same row again.
+        let mut row = Row::test("req-1", "OWN-1", "a.md", 1, &[]);
+        let index = Index::new(vec![row.clone()], Default::default(), 1);
+        assert_eq!(in_address(&r.rows[1], &index), "OWN-1");
+        assert_eq!(in_address(&r.rows[4], &index), "other:req-1");
+        assert_eq!(in_address(&r.rows[1], &Index::default()), "req-1");
+        // A key that is the other item's id names it neither.
+        row.key = Some("other:req-1".into());
+        row.id = "x".into();
+        let index = Index::new(vec![row], Default::default(), 1);
+        assert_eq!(in_address(&r.rows[4], &index), "other:req-1");
+        // The user's own choice, and none.
+        assert!(chosen_since(&Focus::None, &id("req-2")));
+        assert!(chosen_since(&id("req-1"), &id("other:req-1")));
+        assert!(!chosen_since(&id("req-1"), &id("req-1")));
+        assert!(!chosen_since(&id("req-1"), &Focus::None));
+        assert_eq!(settle(&r, None, &Focus::None, true), Some((1, true)));
         assert_eq!(
             settle(&Results::default(), Some(2), &id("req-1"), true),
             None

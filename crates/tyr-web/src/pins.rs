@@ -461,20 +461,21 @@ fn target() -> Option<(String, String, bool)> {
 }
 
 /// Whether the pin `p` is of the item `id`: of this project or of another shown here (an
-/// external project's item in the Log), by its id, which is unique across projects.
+/// external project's item in the Log), by its id, or by `PROJECT:ID` of that one alone.
 fn by_id(p: &PinRow, id: &str) -> bool {
-    p.ty != tyr_core::model::DOC_TYPE && !id.is_empty() && p.id == id
+    p.ty != tyr_core::model::DOC_TYPE && !id.is_empty() && (p.id == id || p.reference == id)
 }
 
-/// Whether item `id` (or, for a document, the file `doc`) is pinned (tracked).
+/// Whether item `id` (`PROJECT:ID` another project's; or, for a document, the file `doc`) is
+/// pinned (tracked).
 pub fn is_pinned(id: &str, doc: Option<&str>) -> bool {
     shown().iter().any(|p| match doc {
         Some(f) => p.at == At::Doc && p.file == f,
-        None => by_id(p, id),
+        None => p.reference == id,
     })
 }
 
-/// The item pane's toggle: pin item `id` (a document by its path, `doc`), or unpin it.
+/// The item pane's toggle: pin item `id` (named as for [`is_pinned`]; a document by its path, `doc`), or unpin it.
 pub fn toggle(id: &str, doc: Option<&str>) {
     let pinned = untrack(|| is_pinned(id, doc));
     let reference = doc.unwrap_or(id);
@@ -931,7 +932,8 @@ mod tests {
         doc.item.file = "requirements/customer.md".into();
         let r = rows(&[pin(c, "CUS-1", Some("tyr/cus")), doc], &index, true);
         assert_eq!(r[0].at, At::Other("tyr/cus".into()));
-        assert!(by_id(&r[0], c));
+        assert!(by_id(&r[0], c) && by_id(&r[0], &format!("tyr/cus:{c}")));
+        assert!(!by_id(&r[0], &format!("tyr/other:{c}")));
         assert!(!by_id(&r[0], ""));
         let name = "tyr/cus:requirements/customer.md";
         assert_eq!(

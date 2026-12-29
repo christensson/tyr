@@ -900,6 +900,9 @@ line in it would be another tomorrow.
 - **The item pane follows the chosen row.** It shows the focused item, the one the
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
   Check: the row's item); a row about no item (a commit, a file's problem) does not.
+  Another project's item is focused in the project shown, as `PROJECT:ID` (or `PROJECT:KEY`)
+  in the address, since both may hold one id; what the index, the check and the pins say by an
+  id is not said of it, and its place leads into its own project.
   Entering Review or Impact chooses the focused item's row, else the first row, focusing
   its item (`row_for`); the Log chooses its first row (the uncommitted changes, else the
   last commit). A row is chosen once the project's items are read: an address naming the

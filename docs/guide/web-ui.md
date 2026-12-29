@@ -351,8 +351,9 @@ tyr webui --events 'build/logs/*.log'       # opens on the results
 run and the line in the log, in the words and order of `tyr events --strict` and of the
 [terminal UI](events.md#in-the-terminal-ui). Further down are the problems in the events, the
 notes, the files read and what is not open. A click on a row, or ↑ ↓, focuses its item, which the
-item pane shows; the selected row stands whole below the list, with **Copy the place** for the
-file and line, to open it in your editor.
+item pane shows, also when it is of a project that yours uses: your project stays open, and the
+item is edited in its own. The selected row stands whole below the list, with **Copy the place**
+for the file and line, to open it in your editor.
 
 **Beside the item you read**, in any perspective, the item pane then has a part Results below the
 problems: a requirement's status, its tests with their outcome and each result with its run and line in
