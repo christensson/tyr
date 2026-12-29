@@ -130,4 +130,5 @@ Rejected alternatives:
 - With stored query results, a change to any item can make a query in another file stale:
   creating a draft makes the "not yet approved" list stale until `tyr check --fix` runs.
   That is the price of a list the code host shows and a diff that tells; projects that
-  prefer quiet files set `write_results: false`.
+  prefer quiet files set `write_results: false`. The rows of a selection item are written all
+  the same (amended 2026-12): they are what was reviewed (ADR 0047).

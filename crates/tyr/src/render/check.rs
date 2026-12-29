@@ -90,20 +90,29 @@ impl Text for CheckResult {
                     plural(f.refs)
                 ));
             }
+            // Which items came into a selection or left it, at the last of the two lines.
+            let selections = match f.selections.is_empty() {
+                true => String::new(),
+                false => {
+                    let each: Vec<String> = f.selections.iter().map(|c| c.text()).collect();
+                    format!(" ({})", each.join("; "))
+                }
+            };
             if f.queries > 0 {
                 out.push_str(&format!(
-                    "{}: rewrote the items of {}\n",
+                    "{}: rewrote the items of {}{}\n",
                     f.file,
                     if f.queries == 1 {
                         "1 query".to_string()
                     } else {
                         format!("{} queries", f.queries)
-                    }
+                    },
+                    if f.tables > 0 { "" } else { &selections }
                 ));
             }
             if f.tables > 0 {
                 out.push_str(&format!(
-                    "{}: rewrote the rows of {} table{}\n",
+                    "{}: rewrote the rows of {} table{}{selections}\n",
                     f.file,
                     f.tables,
                     plural(f.tables)

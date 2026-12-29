@@ -15,7 +15,7 @@ version: 1
 # Also optional: `id` and `externals` (see the chapter Several projects), `description`, `author`.
 vcs: git              # optional: git or none (default); `tyr log`, `diff`, `impact` and
                       # `report --base` or `--since` need git
-write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
+write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true; those of a selection item always)
 line_width: 100       # optional: the default line_width of every file type that sets none
 link_text: true       # optional: each link carries its target's key between its tags (default false)
 plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text, in Items)

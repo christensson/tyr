@@ -2234,6 +2234,7 @@ Malfunction it reveals: A product change that moves a requirement into or out of
 
 ```xml tyr
 <tyr-field name="case">events-selection-stale</tyr-field>
+<tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
 <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
 </tyr-item>
 ```
@@ -5200,5 +5201,26 @@ Malfunction it reveals: The last requirement to leave a selection takes the warn
 ```xml tyr
 <tyr-field name="case">link-outside-selection-type</tyr-field>
 <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fd584a13-bd25-4f7a-bdef-4c99d2240967" type="case">
+```
+
+### A selection's rows where the model keeps rows out of files
+
+Fault: the model says `write_results: false`, and since `SCOPE-1` was reviewed the product gained `PRD-7` and `PRD-6` needs the rain sensor too.
+
+Near miss: the table of `notes.md`, which asks the same document, holds no rows, as the model says.
+
+Expected: `stale-table` in check and `stale-selection` in events, both naming `+PRD-7` and `−PRD-6`; nothing on `notes.md`.
+
+Malfunction it reveals: A setting for quiet files that hides a change of the selection, so that a requirement leaves the gate unseen.
+
+```xml tyr
+<tyr-field name="case">selection-rows-kept-out</tyr-field>
+<tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"/>
+<tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
 </tyr-item>
 ```

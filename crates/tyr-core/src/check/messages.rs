@@ -24,6 +24,7 @@ pub(crate) fn without_the_copy(message: &str) -> &str {
         ": read both items, then confirm",
         " (link_text: true; `tyr check --fix`",
         "; `tyr check --fix`",
+        "; review it, then `tyr check --fix`",
     ];
     let at = ends.iter().filter_map(|e| message.find(e)).min();
     &message[..at.unwrap_or(message.len())]

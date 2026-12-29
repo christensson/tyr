@@ -940,8 +940,7 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 /// `- ` and the row as a reference in that file reads it (a Markdown link in a Markdown
 /// file). None when the text of `q` is to be empty ([`holds_rows`]).
 pub fn query_lines(w: &World, q: &RefQuery, rows: &[ItemRef]) -> Vec<String> {
-    let own = w.own().project;
-    if !holds_rows(own, q) {
+    if !holds_rows(w, q) {
         return Vec::new();
     }
     rows.iter()
@@ -949,10 +948,20 @@ pub fn query_lines(w: &World, q: &RefQuery, rows: &[ItemRef]) -> Vec<String> {
         .collect()
 }
 
-/// Whether the rows of query `q` stand between its tags: not when `write_results` is false for
-/// the file, nor in a table, which shows them. Its text is to be empty then, whatever it finds.
-fn holds_rows(own: &Project, q: &RefQuery) -> bool {
-    own.model.writes_results(&q.file) && own.lists[q.list].columns.is_none()
+/// Whether the rows of query `q` stand between its tags: not when they are kept out of files
+/// ([`writes_rows`]), nor in a table, which shows them. Its text is to be empty then, whatever it
+/// finds.
+fn holds_rows(w: &World, q: &RefQuery) -> bool {
+    writes_rows(w, q.item, &q.file, q.line) && w.own().project.lists[q.list].columns.is_none()
+}
+
+/// Whether tyr writes the rows of the list or table at `line` of `file`, in item `item`: as the
+/// model says for the file (`write_results`), and always those of a selection item, which are
+/// what was reviewed: without them nobody sees that a selection changed (ADR 0047).
+pub(crate) fn writes_rows(w: &World, item: Option<usize>, file: &str, line: usize) -> bool {
+    w.own().project.model.writes_results(file)
+        || in_selection(w, item)
+        || in_unread(w, item, file, line)
 }
 
 /// What `tyr check --fix` writes in one query: the lines between its tags.
@@ -977,11 +986,12 @@ pub(crate) fn query_waits(w: &World, q: &RefQuery) -> bool {
 
 /// Whether the text of query `q` of the opened project stays, and is not stale, since what it
 /// asks for is not there: it is [`unanswered`] or [`in_unread`], or, in a selection item, names a
-/// key or a file that its project lacks. What a selection lost by that is to be seen until
-/// somebody says that it is right (ADR 0047).
+/// key or a file that its project lacks, or another query of the item has no answer. What a
+/// selection lost by that is to be seen until somebody says that it is right (ADR 0047).
 pub(crate) fn left_as_written(w: &World, q: &RefQuery) -> bool {
     unanswered(w, q).is_some()
         || in_unread(w, q.item, &q.file, q.line)
+        || selection_not_known(w, q.item)
         || in_selection(w, q.item)
             && !names_gone(
                 w,
@@ -1005,6 +1015,7 @@ pub(crate) fn table_left_as_written(w: &World, li: usize) -> bool {
         Target::Found { .. } => false,
     };
     in_unread(w, l.item, &l.file, l.line)
+        || selection_not_known(w, l.item)
         || unread_tag(own, &l.file, l.line..=l.end_line).is_some()
         || (own.queries.iter()).any(|q| q.list == li && left_as_written(w, q))
         || (own.refs.iter()).any(|r| r.list == Some(li) && lost(r))
@@ -1048,7 +1059,7 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
         };
         let lines = query_lines(w, q, &rows);
         if q.content.as_deref().unwrap_or_default() != lines.as_slice()
-            && (!holds_rows(own, q) || !query_waits(w, q))
+            && (!holds_rows(w, q) || !query_waits(w, q))
         {
             out.entry(q.file.clone())
                 .or_default()
@@ -1089,7 +1100,7 @@ pub(crate) fn names_gone(
         return Vec::new();
     };
     // Its rows wait then (`left_as_written`), where there are any.
-    let rows = w.own().project.model.writes_results(&q.file);
+    let rows = writes_rows(w, q.item, &q.file, q.line);
     let wait = match rows && in_selection(w, q.item) && !w.other_version(k) {
         true => ". Until then its rows stay as they are written",
         false => "",
@@ -1127,8 +1138,16 @@ fn in_unread(w: &World, item: Option<usize>, file: &str, line: usize) -> bool {
         })
 }
 
+/// Whether `item` is a selection item of which it is not known what it selects: its rows wait
+/// together, so that what came and went is told of the whole of it.
+fn selection_not_known(w: &World, item: Option<usize>) -> bool {
+    in_selection(w, item)
+        && crate::query::Selections::of(w)
+            .is_ok_and(|s| s.unknown.iter().any(|u| u.item.is_some() && u.item == item))
+}
+
 /// Whether item `item` of the opened project is a selection item.
-fn in_selection(w: &World, item: Option<usize>) -> bool {
+pub(crate) fn in_selection(w: &World, item: Option<usize>) -> bool {
     let own = w.own().project;
     item.and_then(|i| own.model.item_type(&own.items[i].item_type))
         .is_some_and(|t| t.selection)
@@ -1252,11 +1271,13 @@ fn gone(
 }
 
 /// The diagnostics about the queries of the opened project. Adds to `unchecked` the queries
-/// over each external project that is not loaded.
+/// over each external project that is not loaded, and to `told` the selection items whose
+/// changes are said.
 pub fn check_queries(
     w: &World,
     out: &mut Vec<Diagnostic>,
     unchecked: &mut BTreeMap<String, usize>,
+    told: &mut HashSet<usize>,
 ) {
     let own = w.own().project;
     let conflicts = crate::check::Conflicts::of(w);
@@ -1312,7 +1333,8 @@ pub fn check_queries(
         };
         let waits = cannot_match
             || !gone.is_empty() && in_selection(w, q.item)
-            || in_unread(w, q.item, &q.file, q.line);
+            || in_unread(w, q.item, &q.file, q.line)
+            || selection_not_known(w, q.item);
         out.extend(gone);
         // `text` is the text as read, without tyr's tags: looking for one there finds
         // nothing, which the query's rows would not show.
@@ -1328,7 +1350,7 @@ pub fn check_queries(
                 ),
             ));
         }
-        let holds = holds_rows(own, q);
+        let holds = holds_rows(w, q);
         // The rows of what is not there: said above, and the text stays.
         if waits && holds {
             continue;
@@ -1345,12 +1367,14 @@ pub fn check_queries(
         let message = if own.lists[q.list].columns.is_some() {
             "<tyr-query> in a table holds text, which the table shows; `tyr check --fix` removes it"
                 .to_string()
-        } else if !own.model.writes_results(&q.file) {
+        } else if !holds {
             "<tyr-query> holds text, which the model keeps out of files (`write_results: false`); \
              `tyr check --fix` removes it"
                 .to_string()
         } else if have.is_empty() {
             format!("<tyr-query> has no text; `tyr check --fix` writes the {found} it finds")
+        } else if let Some(changed) = selection_changed(w, q.item, told) {
+            changed
         } else {
             format!(
                 "<tyr-query>'s text is out of date: {}; `tyr check --fix` rewrites it",
@@ -1715,7 +1739,7 @@ pub fn table_cells(w: &World, columns: &[String], rows: &[Row]) -> Vec<Vec<Strin
 pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
     let own = w.own().project;
     let columns = l.columns.as_deref().unwrap_or_default();
-    if !own.model.writes_results(&l.file) || columns.is_empty() {
+    if !writes_rows(w, l.item, &l.file, l.line) || columns.is_empty() {
         return Vec::new();
     }
     let ft = own.model.file_type_for(Path::new(&l.file));
@@ -1898,7 +1922,7 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
         }
         let lines = table_lines(w, l, &table_rows(w, 0, li));
         if compared(&lines) != l.content
-            && (!own.model.writes_results(&l.file) || !table_waits(w, li))
+            && (!writes_rows(w, l.item, &l.file, l.line) || !table_waits(w, li))
         {
             out.entry(l.file.clone())
                 .or_default()
@@ -1915,8 +1939,20 @@ pub fn table_current(w: &World, li: usize) -> bool {
         || compared(&table_lines(w, l, &table_rows(w, 0, li))) == l.content
 }
 
-/// The diagnostics about the tables of the opened project: text not what tyr writes.
-pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
+/// What a stale text in `item` says when that is a selection item which selects something else
+/// than is written: once for the item, whose changes are found over all its lists and tables.
+fn selection_changed(w: &World, item: Option<usize>, told: &mut HashSet<usize>) -> Option<String> {
+    let item = item.filter(|&i| in_selection(w, Some(i)) && told.insert(i))?;
+    let changes = crate::query::Changes::of(w, item)?;
+    Some(format!(
+        "its selection changed since it was written ({}); review it, then `tyr check --fix`",
+        changes.words()
+    ))
+}
+
+/// The diagnostics about the tables of the opened project: text not what tyr writes. Leaves out
+/// the changes of the selection items `told` already.
+pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>, told: &mut HashSet<usize>) {
     let own = w.own().project;
     for (li, l) in own.lists.iter().enumerate() {
         if l.columns.as_ref().is_none_or(|c| c.is_empty()) {
@@ -1927,7 +1963,7 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
         if compared(&table_lines(w, l, &rows)) == l.content {
             continue;
         }
-        let writes = own.model.writes_results(&l.file);
+        let writes = writes_rows(w, l.item, &l.file, l.line);
         // The query, the reference or the missing project is reported, and the text stays.
         if writes && table_left_as_written(w, li) {
             continue;
@@ -1942,6 +1978,8 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
                 .to_string()
         } else if l.content.is_empty() {
             format!("<tyr-table> has no text; `tyr check --fix` writes its {n}")
+        } else if let Some(changed) = selection_changed(w, l.item, told) {
+            changed
         } else {
             format!(
                 "<tyr-table>'s text is out of date: its {n} {} not written as they are now; \

@@ -597,7 +597,8 @@ gets another.
 
 With `write_results: false` in the model, or on the file type (which wins), the text stays
 empty and tyr shows the items only in its own views. The text is left out of the item's
-fingerprint; the query itself counts.
+fingerprint; the query itself counts. The rows of a [selection item](#selections) are written
+whatever `write_results` says: they are what was reviewed.
 
 ### Tables
 
@@ -653,8 +654,8 @@ When the grid is too wide for the line, each row is a record:
 ```
 
 `tyr check` warns when the rows are not as tyr writes them now (`stale-table`; they stay as
-they are while a query of the table can't be answered), and `write_results` keeps them out of files as it does a query's items. The rows are left out
-of the item's fingerprint; the columns and children count.
+they are while a query of the table can't be answered), and `write_results` keeps them out of
+files as it does a query's items. The rows are left out of the item's fingerprint; the columns and children count.
 
 ### What check, show and doc say
 
@@ -696,6 +697,10 @@ The vehicle uses the platform's wiping and washing, with a heated nozzle.
 the opened project selects, whichever project the query runs over: lists, tables,
 `tyr list --project ID -q 'selected("platform_scope")'` and the `out_of_scope` rules of
 [events](events.md#out-of-scope-of-a-run) read it.
+
+The rows are written even with `write_results: false`, and when the item selects something else
+than they say, `tyr check` names what came and went (`+PRD-WASH-5, −PRD-WASH-4`), as `tyr check
+--fix` does of what it writes.
 
 The queries run live, never from the rows written; an obsolete selection item selects
 nothing, and where no other is in force, `tyr check` and `tyr events` warn (`no-selection`). A type that is no selection type of the opened model is refused, naming the

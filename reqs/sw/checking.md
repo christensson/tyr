@@ -626,3 +626,19 @@ The report shall be the same on every system: the letter case of a path shall co
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8" type="sw-req"
+  status="implemented"
+  uses="U2, U7">
+```
+
+### What changed in a selection
+
+When the text of a list or table of a selection item (SW-LIST-15) is out of date and the item selects something else than is written, `tyr check` shall name in place of the difference what came and what went (`+L-5, −L-3`, `(no longer there)` for an item that no project has any more, the number of rows of a table without a `key` or `id` column), once for the item, and shall ask to review it before `tyr check --fix`; `tyr check --fix` shall name the same of the rows it wrote (JSON: `selections` of the file in `fixed`), and `stale-selection` (SW-EVT-11) shall too. At most ten items shall be named, some of those that went among them, then how many more there are. A title that changed alone shall read as in any other table. While it is not known what the item selects (SW-LIST-19), nothing shall be said to have come or gone, and none of its rows shall be written.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-43</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```

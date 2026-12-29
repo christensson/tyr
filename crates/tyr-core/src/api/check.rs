@@ -95,6 +95,9 @@ pub struct Fixed {
     /// Tables whose text (their rows) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub tables: usize,
+    /// The selection items (ADR 0047) whose rows these are, and what came into each or left it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub selections: Vec<SelectionChange>,
     /// Tags in documentation comments written paired instead of self-closing.
     #[serde(skip_serializing_if = "is_zero")]
     pub paired: usize,
@@ -104,6 +107,45 @@ pub struct Fixed {
     /// Of the list of known gaps: items taken off it, whose gap is closed (ADR 0065).
     #[serde(skip_serializing_if = "is_zero")]
     pub known_gaps: usize,
+}
+
+/// What the rows written in a selection item gained and lost: the first ten items.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct SelectionChange {
+    /// The selection item, by key or short id.
+    pub item: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub came: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub went: Vec<String>,
+    /// How many more items came or went.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more: usize,
+    /// Rows of tables without a key column.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rows_came: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rows_went: usize,
+}
+
+impl SelectionChange {
+    /// `SCOPE-1: +L-5, −L-3`.
+    pub fn text(&self) -> String {
+        let rows = (self.rows_came, self.rows_went);
+        let words = crate::query::change_words(&self.came, &self.went, rows, self.more);
+        format!("{}: {words}", self.item)
+    }
+}
+
+/// What came into the selections of the files in `scope` and left them since their rows were
+/// written, by the selection item.
+fn selection_changes(ws: &Workspace, scope: &Scope) -> BTreeMap<usize, crate::query::Changes> {
+    let world = ws.snapshot().world();
+    let project = ws.project();
+    (project.items.iter().enumerate())
+        .filter(|&(i, it)| scope.contains(&it.file) && crate::refs::in_selection(&world, Some(i)))
+        .filter_map(|(i, _)| Some((i, crate::query::Changes::of(&world, i)?)))
+        .collect()
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -973,6 +1015,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 }
             }
         }
+        // What the rows of the selections say until now, which is what somebody reviewed.
+        let reviewed = selection_changes(ws, &scope);
         // Queries after the references: the titles they show are final.
         let stale = crate::refs::query_fixes(&ws.snapshot().world());
         let mut rewrote = false;
@@ -1029,6 +1073,29 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         }
         if rewrote {
             ws.refresh_written()?;
+        }
+        // Of the selections, what is written now that was not: a text that waits stays.
+        if !reviewed.is_empty() {
+            let mut left = selection_changes(ws, &scope);
+            for (i, before) in reviewed {
+                let changes = before.without(&left.remove(&i).unwrap_or_default());
+                let it = ws.item(i);
+                let Some(f) = fixed.iter_mut().find(|f| f.file == it.file) else {
+                    continue;
+                };
+                if changes.is_empty() {
+                    continue;
+                }
+                let (came, went, more) = changes.named();
+                f.selections.push(SelectionChange {
+                    item: crate::graph::key_or_short(ws.project(), it),
+                    came: came.to_vec(),
+                    went: went.to_vec(),
+                    more,
+                    rows_came: changes.rows_came,
+                    rows_went: changes.rows_went,
+                });
+            }
         }
         // Fingerprints of an older form that still match: the same review, written in the
         // current form, once the targets' text is final.

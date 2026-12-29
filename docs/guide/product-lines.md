@@ -190,13 +190,19 @@ product's results in the product's directory.
 The selection's queries run live: a requirement the product adds to a selected document
 is expected at once (it must be verified), and one whose `needs` changed leaves the scope
 at once. Neither goes unseen: `tyr check` warns that the table's rows are out of date
-(`stale-table`), and `tyr events` and `tyr report --events` warn `stale-selection`, naming
+(`stale-table`), and `tyr events` and `tyr report --events` warn `stale-selection`, both naming
 the requirements added and removed (`+PRD-WASH-5, −PRD-WASH-4`, and `−PRD-WASH-4 (no longer
-there)` for one the product deleted or gave another key; of a table without a `key` or `id` column the
-number of rows; a changed title alone is only
-`stale-table`), so a gate with
-`--strict` fails until the project has reviewed the change and written the rows again
-(`tyr check --fix`).
+there)` for one the product deleted or gave another key; ten at most, then how many more; of a
+table without a `key` or `id` column the number of rows). A changed title alone is only
+`stale-table`. So a gate with `--strict` fails until the project has reviewed the change and
+written the rows again. `tyr check --fix` says once more what it wrote:
+
+```text
+scope.md: rewrote the rows of 1 table (SCOPE-1: +PRD-WASH-5, −PRD-WASH-4)
+```
+
+The rows of a selection are written also where the model keeps others out of files
+(`write_results: false`).
 
 A selection that can't be read counts for nothing. When the product renames an option that
 the project's query asks for, or the query has a mistake, `tyr check` reports it

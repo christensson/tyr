@@ -12,7 +12,7 @@
         "file": "scope.md",
         "item": "SCOPE-1",
         "line": 5,
-        "message": "<tyr-table>'s text is out of date: its 4 rows are not written as they are now; `tyr check --fix` rewrites all text after its last child",
+        "message": "its selection changed since it was written (+PRD-7, −PRD-6); review it, then `tyr check --fix`",
         "severity": "warning"
       }
     ],
@@ -844,7 +844,7 @@
             "file": "scope.md",
             "item": "SCOPE-1",
             "line": 5,
-            "message": "<tyr-table>'s text is out of date: its 4 rows are not written as they are now; `tyr check --fix` rewrites all text after its last child",
+            "message": "its selection changed since it was written (+PRD-7, −PRD-6); review it, then `tyr check --fix`",
             "severity": "warning"
           }
         ]

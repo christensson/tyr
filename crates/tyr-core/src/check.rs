@@ -1040,8 +1040,9 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unchecked_refs = std::collections::BTreeMap::new();
     crate::refs::check(w, &mut out, &mut unchecked_refs);
     let mut unchecked_queries = std::collections::BTreeMap::new();
-    crate::refs::check_queries(w, &mut out, &mut unchecked_queries);
-    crate::refs::check_tables(w, &mut out);
+    let mut told = HashSet::new();
+    crate::refs::check_queries(w, &mut out, &mut unchecked_queries, &mut told);
+    crate::refs::check_tables(w, &mut out, &mut told);
     if model.plain_keys.is_some() {
         out.extend(plain_keys(project));
     }

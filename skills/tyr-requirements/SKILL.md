@@ -408,7 +408,7 @@ in a text, a list or table is written as its tags with `tyr_set {item, replace, 
 what they find into the file (a pipe table in Markdown, plain ASCII in a source comment,
 in a text fence in a documentation comment such as `///`)
 and `tyr_assign_ids` keeps it up to date, unless `write_results: false` (model-wide or per
-file type) keeps it out. Never write between their tags yourself. In a documentation
+file type) keeps it out (the rows of a selection item are always written). Never write between their tags yourself. In a documentation
 comment (`///`, `/**`) tyr writes empty tags paired (`<tyr-link …></tyr-link>`), which
 rustdoc accepts; write them so too, or let `tyr_assign_ids` do it. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes

@@ -33,6 +33,8 @@ pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
 mod selection;
 pub use names::{Place, Reads};
 pub(crate) use selection::refused_unknown;
+pub(crate) use selection::words as change_words;
+pub use selection::{Changes, Waits};
 pub use selection::{Selecting, Selections, Unknown, calls_selected, unknown_type};
 
 /// Whether `e` says that a query has no answer about any item, rather than that something is

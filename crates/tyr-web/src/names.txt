@@ -642,6 +642,8 @@ ScopeRule.items
 ScopeRule.reason
 Seg.changed
 Seg.text
+SelectionChange.item
+SelectionChange.more
 SetManyResult.changed
 SetManyResult.checked
 SetManyResult.files

@@ -76,6 +76,14 @@ excused what it had ordered.
   requirement to leave a selection took the warning about links to requirements with it. Every
   type would be too many: a link to a hazard or a test is no part of the project's scope.
 
+- **What changed is told in words, once written and once more when it is.** `stale-table`,
+  `stale-query` and `stale-selection` name the items that came and went, and `check --fix` names
+  those it wrote: it is the last time that anybody sees what left. Ten names at most, some of what
+  left among them.
+- **The rows of a selection item are always written**, whatever `write_results` says. They are
+  what was reviewed; a setting for quiet files would switch off the only guard. While anything
+  the item selects is not known, all its rows wait, so that one review sees the whole change.
+
 Turned down: a warning per empty query (noise in every project without an option); the rows last
 written as the selection while it is not known (a judgement by text that may be old, without
 anybody's decision); a count in the item that it has to meet (one more number to keep).

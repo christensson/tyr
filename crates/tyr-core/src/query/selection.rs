@@ -22,6 +22,10 @@ use cel::common::ast::{Expr, LiteralValue};
 use crate::graph::{ItemRef, World};
 use crate::refs::{Child, QueryError, Target};
 
+mod changes;
+pub(crate) use changes::words;
+pub use changes::{Changes, Waits};
+
 /// The selections of the opened project of one state.
 #[derive(Debug, Default)]
 pub struct Selections {

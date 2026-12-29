@@ -1207,10 +1207,11 @@
     },
     {
       "case": "events-selection-stale",
-      "hash": "1970a7166f6eb861",
+      "hash": "e12f2382a35e2830",
       "id": "89956a5e-3adf-4415-8374-e01dd83839cf",
       "title": "A change of the product that moves the project's scope is not missed",
       "verifies": [
+        "SW-CHECK-43",
         "SW-EVT-11"
       ]
     },
@@ -2161,6 +2162,16 @@
       "verifies": [
         "SW-TREF-16",
         "SW-TREF-13"
+      ]
+    },
+    {
+      "case": "selection-rows-kept-out",
+      "hash": "d801724c12fa850f",
+      "id": "fd584a13-bd25-4f7a-bdef-4c99d2240967",
+      "title": "A selection's rows where the model keeps rows out of files",
+      "verifies": [
+        "SW-TREF-18",
+        "SW-CHECK-43"
       ]
     },
     {
@@ -3184,6 +3195,20 @@
       "title": "Links that lead nowhere",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "events-selection-stale",
+        "selection-rows-kept-out"
+      ],
+      "hash": "8a32e86dd5b3a724",
+      "id": "c8e4df6c-c4d1-46e9-9835-c02f00b10ec8",
+      "key": "SW-CHECK-43",
+      "title": "What changed in a selection",
+      "uses": [
+        "U2",
+        "U7"
       ]
     },
     {
@@ -4470,6 +4495,7 @@
         "SW-CHECK-39",
         "SW-CHECK-40",
         "SW-CHECK-42",
+        "SW-CHECK-43",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",
@@ -4582,6 +4608,7 @@
       "name": "U7 outcomes from events",
       "requirements": [
         "SW-CHECK-36",
+        "SW-CHECK-43",
         "SW-EVT-1",
         "SW-EVT-2",
         "SW-EVT-3",

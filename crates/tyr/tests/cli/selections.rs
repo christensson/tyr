@@ -696,8 +696,8 @@ fn a_tag_that_is_not_read_excuses_nothing() {
 /// The rows of a selection in a source comment, as a grid and as records, are read as those
 /// in Markdown: a requirement the product deleted is named as no longer there and the old key
 /// of one whose key changed too, beside a sound one that is not named. An item that got a key
-/// since is not called gone. Rows that `write_results: false` keeps out are not promised to
-/// stay.
+/// since is not called gone. With `write_results: false` the rows wait as well while the
+/// product has no such document.
 /// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
 /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
 /// </tyr-item>
@@ -765,7 +765,11 @@ fn rows_in_a_source_comment() {
     std::fs::rename(lamp.join("storm.md"), lamp.join("storms.md")).unwrap();
     let r = tyr(&boat, &["check"]);
     assert!(r.stdout.contains("[unknown-key]"), "{}", r.stdout);
-    assert!(!r.stdout.contains("rows stay"), "{}", r.stdout);
+    assert!(r.stdout.contains("rows stay"), "{}", r.stdout);
+    let written = read(&boat, "scope.md");
+    assert!(written.contains("| [L-4]"), "{written}");
+    tyr(&boat, &["check", "--fix"]);
+    assert_eq!(read(&boat, "scope.md"), written);
 }
 
 /// <tyr-item id="0c4e7a93-5d18-4b26-9f6a-2e81c7d3b05f" type="integrationtest">
@@ -1141,4 +1145,183 @@ fn links_to_a_type_of_which_nothing_is_selected() {
     told(1);
     tyr(&boat, &["obsolete", "SCOPE-1"]);
     told(0);
+}
+
+/// <tyr-item id="8f3d6b20-4e17-4c95-a1d8-60b2e7f4c9a3" type="integrationtest">
+/// `check` names what came into a selection and left it since its rows were written, once for a
+/// selection item with several texts, and `check --fix` names what it wrote, also as JSON: of
+/// lists as of tables, the first ten items and how many more there are, rows alone where a table
+/// has no key column. A title that changed alone, and a table that is no selection's, read as
+/// before, and nothing is said once the rows are written.
+/// <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_came_into_a_selection_is_named() {
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    let list = format!("</tyr-table>\n\n<tyr-list>\n\n{STORM}\n\n</tyr-list>\n");
+    change(&boat, "scope.md", "</tyr-table>\n", &list);
+    let table = format!("<tyr-table columns=\"key\">\n{STORM}\n</tyr-table>\n");
+    write_file(&boat, "notes.md", &table);
+    let r = tyr(&boat, &["check", "--fix", "--strict"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(!r.stdout.contains("SCOPE-1:"), "{}", r.stdout);
+
+    // A title alone.
+    change(&lamp, "storm.md", "Flash.", "Flash at night.");
+    let r = tyr(&boat, &["check"]);
+    assert!(!r.stdout.contains("its selection"), "{}", r.stdout);
+    assert!(r.stdout.contains("[stale-table]"), "{}", r.stdout);
+    let r = tyr(&boat, &["check", "--fix"]);
+    let said = "scope.md: rewrote the items of 1 query\nscope.md: rewrote the rows of 1 table\n";
+    assert!(r.stdout.contains(said), "{}", r.stdout);
+
+    let storm = " variants=\"storm\"";
+    let four = req(4, "Withstand rain.", storm);
+    write_file(&lamp, "storm.md", &(four.clone() + &req(5, "Honk.", storm)));
+    let r = tyr(&boat, &["check"]);
+    let said = "its selection changed since it was written (+L-5, −L-3 (no longer there)); review it, then `tyr check --fix`";
+    assert_eq!(r.stdout.matches(said).count(), 1, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("[stale-").count(), 3, "{}", r.stdout);
+    let copy = read(&boat, "scope.md");
+    let r = tyr(&boat, &["check", "--fix"]);
+    let said = "scope.md: rewrote the items of 1 query\nscope.md: rewrote the rows of 1 table (SCOPE-1: +L-5, −L-3 (no longer there))\n";
+    assert!(r.stdout.contains(said), "{}", r.stdout);
+    assert!(r.stdout.contains("notes.md: rewrote the rows of 1 table\n"));
+    write_file(&boat, "scope.md", &copy);
+    let r = tyr(&boat, &["check", "--fix", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(
+        v["fixed"][0]["selections"],
+        serde_json::json!([{"item": "SCOPE-1", "came": ["L-5"], "went": ["L-3 (no longer there)"]}])
+    );
+    let r = tyr(&boat, &["check", "--fix", "--strict"]);
+    assert_eq!((r.code, r.stdout.contains("SCOPE-1:")), (0, false));
+
+    // Many, of which what left is named all the same.
+    let many: String = (10..25)
+        .map(|n| {
+            let id = format!("eeeeeeee-0000-4000-8000-0000000000{n}");
+            req(1, "More.", storm)
+                .replace(&crate::selections::id('a', 1), &id)
+                .replace("L-1", &format!("L-{n}"))
+        })
+        .collect();
+    write_file(&lamp, "storm.md", &(four.clone() + &many));
+    let said = "+L-10, +L-11, +L-12, +L-13, +L-14, +L-15, +L-16, +L-17, +L-18, −L-5 (no longer there) and 6 more)";
+    let (_, _, events) = judged(&boat, &["--strict"]);
+    assert!(events.contains(said), "{events}");
+    let r = tyr(&boat, &["check", "--fix"]);
+    assert!(
+        r.stdout.contains(&format!("(SCOPE-1: {said}\n")),
+        "{}",
+        r.stdout
+    );
+
+    // Without a key nothing names a row.
+    change(
+        &boat,
+        "scope.md",
+        "columns=\"key, title\"",
+        "columns=\"title\"",
+    );
+    let text = read(&boat, "scope.md");
+    let (head, rest) = text.split_once("<tyr-list>").unwrap();
+    let (_, end) = rest.split_once("</tyr-list>").unwrap();
+    write_file(&boat, "scope.md", &format!("{head}{end}"));
+    tyr(&boat, &["check", "--fix"]);
+    write_file(&lamp, "storm.md", &(four + &req(5, "Honk.", storm)));
+    let r = tyr(&boat, &["check", "--fix"]);
+    let said = "scope.md: rewrote the rows of 1 table (SCOPE-1: 1 row found that is not written, 15 rows written that are not found now)\n";
+    assert!(r.stdout.contains(said), "{}", r.stdout);
+}
+
+/// <tyr-item id="1d7a4e95-b80c-4f26-93e1-5a6c2d8b7f04" type="integrationtest">
+/// Nothing is said to have come into a selection that is not known, or to have left it, and
+/// `check --fix` writes none of its rows, also not those of a sound query beside the one without
+/// an answer: they are named together once it is mended. The rows of an ordinary table beside it
+/// are written.
+/// <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"></tyr-link>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_selection_not_known_names_no_change() {
+    let (_d, lamp, boat) = pair(&[LIGHT]);
+    let list = format!("</tyr-table>\n\n<tyr-list>\n\n{STORM}\n\n</tyr-list>\n");
+    change(&boat, "scope.md", "</tyr-table>\n", &list);
+    let table = format!("<tyr-table columns=\"key\">\n{LIGHT}\n</tyr-table>\n");
+    write_file(&boat, "notes.md", &table);
+    assert_eq!(tyr(&boat, &["check", "--fix", "--strict"]).code, 0);
+    let written = read(&boat, "scope.md");
+    let light = req(1, "Shine.", "") + &req(5, "Glow.", "");
+    write_file(&lamp, "light.md", &light);
+    rename_option(&lamp);
+    for fix in [&["check"][..], &["check", "--fix"]] {
+        let r = tyr(&boat, fix);
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        assert!(!r.stdout.contains("its selection changed"), "{}", r.stdout);
+        assert!(!r.stdout.contains("SCOPE-1: +"), "{}", r.stdout);
+        assert_eq!(read(&boat, "scope.md"), written);
+    }
+    assert!(read(&boat, "notes.md").contains("| [L-5]"));
+    change(&boat, "scope.md", "\"storm\" in", "\"gale\" in");
+    let r = tyr(&boat, &["check", "--fix"]);
+    let said = "scope.md: rewrote the rows of 1 table (SCOPE-1: +L-5, −L-2 (no longer there))\n";
+    assert!(r.stdout.contains(said), "{}", r.stdout);
+    assert_eq!(tyr(&boat, &["check", "--strict"]).code, 0);
+}
+
+/// <tyr-item id="c52e8f17-3a6d-4b09-8e74-d19f0b5a2c68" type="integrationtest">
+/// The rows of a selection item are written whatever `write_results` says, for the model or for
+/// the file type, in a table and in a list, so that `check --strict` and `events --strict` fail
+/// when the product changed; those of an ordinary item and of a document stay out.
+/// <tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_rows_of_a_selection_are_always_written() {
+    for (from, to) in [
+        ("files:", "write_results: false\nfiles:"),
+        ("tags: hidden}", "tags: hidden, write_results: false}"),
+    ] {
+        let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+        let list = format!("</tyr-table>\n\n<tyr-list>\n\n{STORM}\n\n</tyr-list>\n");
+        change(&boat, "scope.md", "</tyr-table>\n", &list);
+        let table = format!("<tyr-table columns=\"key\">\n{STORM}\n</tyr-table>\n");
+        write_file(&boat, "notes.md", &table);
+        change(
+            &boat,
+            "needs.md",
+            "</tyr-item>",
+            &format!("\n{table}</tyr-item>"),
+        );
+        assert_eq!(tyr(&boat, &["check", "--fix", "--strict"]).code, 0);
+        let scope = read(&boat, "scope.md");
+        assert!(read(&boat, "needs.md").contains("[L-3]"));
+        change(&boat, "tyr-model.yaml", from, to);
+        let r = tyr(&boat, &["check", "--fix", "--strict"]);
+        assert_eq!(r.code, 0, "{}", r.stdout);
+        assert_eq!(read(&boat, "scope.md"), scope);
+        assert!(
+            scope.contains("| [L-3]") && scope.contains("- [L-3: "),
+            "{scope}"
+        );
+        for other in ["notes.md", "needs.md"] {
+            assert!(!read(&boat, other).contains("[L-3]"));
+        }
+        change(&lamp, "storm.md", "Flash.\n", "Flash.\n\nOften.\n");
+        let (_, _, said) = judged(&boat, &["--strict"]);
+        assert!(!said.contains("[stale-selection]"), "{said}");
+        // All of what is left passes: only the warning keeps the gate red.
+        change(
+            &lamp,
+            "storm.md",
+            " key=\"L-3\" variants=\"storm\"",
+            " key=\"L-3\"",
+        );
+        let r = tyr(&boat, &["check", "--strict"]);
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        assert!(r.stdout.contains("(−L-3)"), "{}", r.stdout);
+        let (code, _, said) = judged(&boat, &["--strict"]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("[stale-selection]"), "{said}");
+    }
 }
