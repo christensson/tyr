@@ -2820,6 +2820,57 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="e260a80d-1f0d-4880-8c88-d477ed11df85" type="unittest">
+    /// Of an item without a type its links are checked, each that leads nowhere, stands twice
+    /// or is of an unknown type reported, but not what a type decides: its fields, its place, its
+    /// wording, and whether the model allows a link from it.
+    /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_of_an_item_without_a_type_are_checked() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    paths: ['reqs/**']\n    \
+             required_words: [shall]\n    fields: [{name: owner, type: string, required: true}]\n  - name: test\n\
+             links:\n  - {name: verifies, from: test, to: req}\n",
+        )
+        .unwrap();
+        let id = |n: u8| format!("{n:08}-0000-4000-8000-000000000000");
+        let link = |ty: &str, n: u8| format!("<tyr-link type=\"{ty}\" target=\"{}\"/>\n", id(n));
+        std::fs::create_dir(d.path().join("reqs")).unwrap();
+        let req = format!(
+            "<tyr-item id=\"{}\" type=\"req\" owner=\"ann\">\nIt shall.\n</tyr-item>\n",
+            id(1)
+        );
+        std::fs::write(d.path().join("reqs/r.md"), req).unwrap();
+        let links = [
+            link("verifies", 1),
+            link("verifies", 1),
+            link("verifies", 9),
+            link("proves", 1),
+        ];
+        let bare = format!(
+            "<tyr-item id=\"{}\" size=\"3\">\nNo type.\n{}</tyr-item>\n",
+            id(2),
+            links.concat()
+        );
+        std::fs::write(d.path().join("a.md"), bare).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let mut all = super::check(&ws.snapshot().world());
+        all.extend(super::strict(ws.project()));
+        let found: Vec<(Code, usize)> = all.into_iter().map(|d| (d.code, d.line)).collect();
+        assert_eq!(
+            found,
+            [
+                (Code::MissingType, 1),
+                (Code::DuplicateLink, 4),
+                (Code::DanglingLink, 5),
+                (Code::UnknownLinkType, 6),
+            ]
+        );
+    }
+
     /// <tyr-item id="3e8b1c47-5a2d-4f69-9b0e-7c4d2a1f8e63" type="unittest">
     /// A requirement counts a link of its name under any rule of that name, and a link of
     /// any name in its `any_of`; the diagnostic names every counted link, the model reads

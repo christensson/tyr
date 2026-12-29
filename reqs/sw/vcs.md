@@ -145,6 +145,7 @@ tyr shall compare the two versions of an item itself, not through the version co
 ```xml tyr
 <tyr-field name="key">SW-VCS-8</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="f18049b0-19ee-4c5d-a367-7ef132c1f64d"/>
 </tyr-item>
 ```
 
@@ -241,7 +242,7 @@ Finding the version a suspect link was reviewed against (SW-CLI-14) shall start 
 
 ### Items made from a document's text in diff and log
 
-`diff`, `log`, `impact` and `report --base` shall mark an item added to a Markdown document whose text stood there as prose in the version compared with (`prose`), with the words removed and added on the way and a title heading the item added, and shall diff its text against that prose, so that a reviewer sees which words changed, if any, not the whole text as new; and likewise an item removed whose text stays there as prose. A text counts when its blocks, compared without whitespace differences, are the same as the blocks no longer prose, or keep at least two thirds of the words of both (above 200 such blocks in one file, only the same); several items made from one block, split by hand first, count together. An item from another file, or in a file added by the change, shall not be marked. Every front end shall say it in the same words, from the core: "made from the text, wording unchanged" (or "N words changed", ", title added") under the item, "(made from the text)" in a row of changes, and "turned back into text" for the reverse.
+`diff`, `log`, `impact` and `report --base` shall mark an item added to a Markdown document whose text stood there as prose in the version compared with (`prose`), with the words removed and added on the way and a title heading the item added, and shall diff its text against that prose, so that a reviewer sees which words changed, if any, not the whole text as new; and likewise an item removed whose text stays there as prose. A text counts when its blocks, compared without whitespace differences, are the same as the blocks no longer prose, or keep at least two thirds of the words of both (above 200 such blocks in one file, only the same); several items made from one block, split by hand first, count together (at most 8, in a file with at most 50 such blocks and 20 items not matched alone). An item from another file, or in a file added by the change, shall not be marked. Every front end shall say it in the same words, from the core: "made from the text, wording unchanged" (or "N words changed", ", title added") under the item, "(made from the text)" in a row of changes, and "turned back into text" for the reverse.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-15</tyr-field>

@@ -20,7 +20,7 @@ The core library (`tyr-core`) shall not depend on command-line, terminal, MCP or
 
 ### Operations registry
 
-The core library shall list every operation in one registry with its name, title, description, kind (read, write or destructive) and a function that runs it on JSON arguments, in the opened project or, for the operations that need none (init, the model reference), in a directory; every operation shall be available as an MCP tool and as a CLI command, whose flags and positionals carry the operation's argument names (snake_case as kebab-case, a repeatable flag in the singular, a batch as `--from`), apart from listed exceptions with their reason. A software requirement shall name every operation by its command. Commands that ask no project anything but are about tyr itself or the user's settings (`guide`, `completions`, `config`, `self-test`) shall be commands, not operations.
+The core library shall list every operation in one registry with its name, title, description, kind (read, write or destructive) and a function that runs it on JSON arguments, in the opened project or, for the operations that need none (init, the model reference), in a directory; every operation shall be available as a CLI command, and as an MCP tool but for those that change only the user's own state (`pin`, `unpin`: SW-MCP-11) or are a person's decision (`known_gaps`, SW-CLI-30); the command's flags and positionals carry the operation's argument names (snake_case as kebab-case, a repeatable flag in the singular, a batch as `--from`), apart from listed exceptions with their reason. The writes that only the user interfaces offer (splitting an item with its links and taking that back: SW-CREATE-19, SW-CREATE-21) shall be in no registry. A software requirement shall name every operation by its command. Commands that ask no project anything but are about tyr itself or the user's settings (`guide`, `completions`, `config`, `self-test`) shall be commands, not operations.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-2</tyr-field>
@@ -162,7 +162,7 @@ The server shall know the principal of every request, publish its changes under 
 
 ### Project files through one module
 
-The core library shall read, write, create, look at and walk the project's files and directories (items, documents, the model, the index, templates, the projects file) only through its store module, and record every write of a project file for the read after it (except `init`'s, after which the project is read whole), so that another storage can later be added in one place; only the write lock and the user's pins use the file system directly.
+The core library shall read, write, create, look at and walk the project's files and directories (items, documents, the model, the index, templates, the projects file) only through its store module, and record every write of a project file for the read after it (except `init`'s, after which the project is read whole), so that another storage can later be added in one place; only the write lock, the note of a write under way (SW-PLAT-10) and the user's pins, none of them a project file, use the file system directly.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-12</tyr-field>

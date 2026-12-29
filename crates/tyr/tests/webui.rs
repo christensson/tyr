@@ -426,6 +426,61 @@ fn web_writes_refuse_stale_hashes() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
+/// <tyr-item id="323f0bef-fbfb-4f0f-b088-dd190c8dfe39" type="integrationtest">
+/// A write that still waits for the project's write lock at its limit is refused as `busy`, by the
+/// web API with HTTP status 503 and by a tool of MCP alike, and changes no file; once the
+/// lock is free both write.
+/// <tyr-link type="verifies" target="968627a8-cf9e-4104-bc7a-e4ac76f8c148"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_past_the_limit_is_refused_as_busy() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let args = ["webui", "--no-open", "--port", "0", "--mcp"];
+    let limit = [("TYR_LOCK_WAIT", "0.5")];
+    let (_s, port, token, bearer) = with_mcp(
+        start_with(d.path(), runtime.path(), &args, 4, &limit),
+        runtime.path(),
+    );
+    let mcp = Mcp::open(port, &token);
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let title = |t: &str| serde_json::json!({"item": "SW-BRK-2", "title": t});
+    let web = |t: &str| {
+        let path = "/api/v1/projects/_/ops/set";
+        http(port, "POST", path, &headers, &title(t).to_string())
+    };
+    // The first write makes the lock file, which another process then holds.
+    let (status, answer) = web("Brake at once");
+    assert_eq!(status, 200, "{answer}");
+    let lock = (std::fs::read_dir(runtime.path().join("tyr")).unwrap())
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "lock"))
+        .expect("a lock file");
+    let held = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(lock)
+        .unwrap();
+    held.lock().unwrap();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read(&file).unwrap();
+    let (status, answer) = web("Brake later");
+    assert_eq!(status, 503, "{answer}");
+    assert_eq!(body(&answer)["error"]["kind"], "busy", "{answer}");
+    let r = mcp.call("tyr_set", title("Brake later"));
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(r["structuredContent"]["error"]["kind"], "busy", "{r}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    held.unlock().unwrap();
+    let (status, answer) = web("Brake again");
+    assert_eq!(status, 200, "{answer}");
+    let r = mcp.call("tyr_set", title("Brake last"));
+    assert_ne!(r["isError"], true, "{r}");
+}
+
 /// <tyr-item id="5c1e9a47-d0b3-4f2e-a86c-71e4b9d2f308" type="integrationtest">
 /// The Document perspective edits the text between items with the hash of that text as
 /// read (`doc` gives it): the edit is made once, and made again with that hash (the text
@@ -978,7 +1033,11 @@ fn pins_shown_in_every_project() {
 fn webui_with_mcp(dir: &Path, runtime: &Path, extra: &[&str]) -> (Running, u16, String, String) {
     let mut args = vec!["webui", "--no-open", "--port", "0", "--mcp"];
     args.extend(extra);
-    let s = start(dir, runtime, &args, 4);
+    with_mcp(start(dir, runtime, &args, 4), runtime)
+}
+
+/// `s`, a `tyr webui --mcp`, with its port, its MCP token and the web API's bearer header.
+fn with_mcp(s: Running, runtime: &Path) -> (Running, u16, String, String) {
     let port = port_of(&s.lines[0]);
     let mcp = (s.lines.iter())
         .find_map(|l| Some(l.split("Bearer ").nth(1)?.trim_end_matches('"').to_string()))

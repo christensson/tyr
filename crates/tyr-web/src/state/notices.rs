@@ -148,15 +148,18 @@ mod tests {
 
     /// <tyr-item id="84747002-7581-4e7e-a471-ec955bec2854" type="unittest">
     /// A notice that a write waits for another writer outlasts the longest wait for the lock; other
-    /// messages go after a while, those that ask for a look later.
+    /// messages go after a while: one that asks for a look after 9 s, any other after 5 s.
     /// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
+    /// <tyr-link type="verifies" target="ce0fc7af-b4b6-479c-aa79-5b38a0124be2"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_wait_is_said_until_it_ends() {
         let limit = tyr_core::lock::WAIT.as_millis() as i32;
         assert!(toast_time(true, true) > limit);
-        assert!(toast_time(false, false) < toast_time(true, false));
-        assert!(toast_time(true, false) < limit);
+        assert_eq!(
+            (toast_time(true, false), toast_time(false, false)),
+            (9000, 5000)
+        );
     }
 
     /// <tyr-item id="55e14895-13de-41a4-afee-03636bad223f" type="unittest">

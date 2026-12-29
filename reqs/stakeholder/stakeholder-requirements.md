@@ -295,7 +295,7 @@ As a requirements engineer, I need the tasks I do every day to be found in the t
 
 ### Maintain items without an editor
 
-As a requirements author, I need to change a field such as an item's status, remove a link, point one at another item without a moment in which it is missing, retire an item and move items or a document's sections elsewhere from tyr itself, for one item or for many at once, seeing first what a change of many would do, with the model enforced and the rest of the file untouched, so that routine maintenance does not need an editor and cannot break the file.
+As a requirements author, I need to change a field such as an item's status, remove a link, point one at another item without a moment in which it is missing, retire an item and move items or a document's sections elsewhere from tyr itself, for one item or for many at once, seeing first what a change of the fields of many would do, and in the terminal UI and the web UI also what pointing or removing their links would, with the model enforced and the rest of the file untouched, so that routine maintenance does not need an editor and cannot break the file.
 
 ```xml tyr
 <tyr-field name="key">STK-24</tyr-field>
@@ -685,7 +685,7 @@ As a requirements author, I need to put a new requirement, or one I move, under 
 
 ### Restructure a document by its chapters
 
-As a requirements author, I need to move a chapter with everything in it to another place of its document or to another document, to add one and to rename one, in the terminal UI, the web UI, on the command line and through an assistant, and to see before I do it what goes along, which level it gets, which places cannot take it and why, and which links would lead nowhere, so that a document can grow and be put in order without an editor, and no requirement ends up under another heading unseen.
+As a requirements author, I need to move a chapter with everything in it to another place of its document or to another document, to add one and to rename one, in the terminal UI, the web UI, on the command line and through an assistant, and to be told what goes along, which level it gets, which places cannot take it and why, and which links lead nowhere, in the terminal UI and the web UI before I do it, elsewhere in the answer, so that a document can grow and be put in order without an editor, and no requirement ends up under another heading unseen.
 
 ```xml tyr
 <tyr-field name="key">STK-53</tyr-field>

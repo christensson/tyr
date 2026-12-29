@@ -44,19 +44,24 @@ pub(super) fn keep(
     made: Vec<(String, String)>,
 ) -> String {
     let token = uuid::Uuid::new_v4().to_string();
-    let mut all = kept();
-    all.push_back(Kept {
+    let split = Kept {
         token: token.clone(),
         root: ws.project().model.root.clone(),
         item: item.to_string(),
         old: old.to_string(),
         made,
         back,
-    });
+    };
+    add(&mut kept(), split);
+    token
+}
+
+/// `split` is the last one kept; the oldest go where there are more than [`MOST`].
+fn add(all: &mut VecDeque<Kept>, split: Kept) {
+    all.push_back(split);
     while all.len() > MOST {
         all.pop_front();
     }
-    token
 }
 
 /// What `ops/undo_split`, a write of the UIs alone, and the read `ops/may_undo_split` take.
@@ -387,6 +392,29 @@ mod tests {
         ws.refresh().unwrap();
         run(&mut ws, &args).unwrap();
         assert_eq!(files(d.path()), was);
+    }
+
+    /// <tyr-item id="62e243c5-920f-4c90-b4ba-ab4aadbc206d" type="unittest">
+    /// Of eleven splits the last ten are kept, in their order; the first is forgotten.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_last_ten_splits_are_kept() {
+        // Not the list of the process, which the other tests' splits are in.
+        let mut all = VecDeque::new();
+        for n in 1..=11 {
+            // Kept as a split keeps it, then taken from there.
+            let (d, mut ws) = project(TEXT);
+            let (_, args) = done(d.path(), &mut ws);
+            let mut ours = kept();
+            let at = ours.iter().position(|k| k.token == args.undo).unwrap();
+            let mut split = ours.remove(at).unwrap();
+            drop(ours);
+            split.token = n.to_string();
+            add(&mut all, split);
+        }
+        let left: Vec<&str> = all.iter().map(|k| k.token.as_str()).collect();
+        assert_eq!(left, ["2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]);
     }
 
     /// <tyr-item id="041d1669-10c1-4bd2-910c-38cfbeae8931" type="unittest">

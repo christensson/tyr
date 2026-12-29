@@ -470,7 +470,8 @@ fn stale(r: &CheckResult) -> Vec<String> {
 /// <tyr-item id="7c7f6a1c-9e1d-4c55-8f7e-3d1f7a2b6c08" type="unittest">
 /// An entry whose item has the link or the field now, is obsolete, excepted or gone is a
 /// warning at its line with the command that takes it out, and fails `--strict`; one that
-/// still lacks it is not told. So a gap that is closed and opened again is never forgiven
+/// still lacks it is not told, also an obsolete item without a required field, which it needs
+/// too. So a gap that is closed and opened again is never forgiven
 /// unseen. An item the rule is not about, or of a project the model does not list, is told
 /// without that command.
 /// <tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"></tyr-link>
@@ -489,9 +490,11 @@ fn a_closed_gap_is_told() {
     let obsolete = item(4, "req", &(field("key", "R-4") + &field("wants", "x")))
         .replace("type=\"req\"", "type=\"req\" obsolete=\"true\"");
     let open = item(6, "req", &(field("key", "R-6") + &field("wants", "x")));
+    let bare = item(7, "req", &field("key", "R-7"))
+        .replace("type=\"req\"", "type=\"req\" obsolete=\"true\"");
     d.write(
         "p/r.md",
-        &(text + &obsolete + &open + &item(95, "analysis", &link("studies", 6))),
+        &(text + &obsolete + &open + &bare + &item(95, "analysis", &link("studies", 6))),
     );
     let elsewhere = format!("      - t/gone:{}\n", id(1));
     d.list(&[
@@ -500,7 +503,7 @@ fn a_closed_gap_is_told() {
             "Later.",
             &[1, 2, 3, 4, 5, 6, 90],
         ) + &elsewhere,
-        entry("field wants", "New.", &[1, 2]),
+        entry("field wants", "New.", &[1, 2, 7]),
     ]);
     let r = d.check();
     let fix = "`tyr check --fix` takes it off the list";
@@ -517,7 +520,8 @@ fn a_closed_gap_is_told() {
             format!("17: R-2: known gap 'field wants': the field has a value now; {fix}"),
         ]
     );
-    assert_eq!((r.errors, count(&r), r.ok), (0, 3, false));
+    // Of R-2 and R-6 the test, of R-1 and the obsolete R-7 the field.
+    assert_eq!((r.errors, count(&r), r.ok), (0, 4, false));
 
     // What a merge conflict, a broken tag or a file not read may hide is not called gone.
     d.list(&[entry("incoming verifies from test", "Later.", &[2, 5, 6])]);
