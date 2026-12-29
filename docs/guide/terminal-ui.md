@@ -499,6 +499,29 @@ a digit is found only as you typed it, and the key of an item that is not offere
 (`N-7 is obsolete`) instead of choosing another. When what you type is in the title of
 obsolete items that are not shown, the last line says how many. Setting a field opens on the value it has.
 
+### Add an item like another
+
+`space` `N` makes an item like the focused one, right after it. It asks for the title, the key and
+what the type requires and that item has none of, in a source file first for the place, and then
+shows what it takes and what not:
+
+```text
+╭ New item like SW-BRK-1 ─────────────────────────────────────────────────────╮
+│ SW-BRK-3  Release latency                                                   │
+│   after SW-BRK-1, requirements/software/brake-sw.md                         │
+│   as SW-BRK-1: Asil D, Latency ms 10.0, refines → SYS-BRK-1 (to review)     │
+│   not taken: Status (says it is decided), Key (unique)                      │
+│   text: the template's. e: write it now, starting from that of SW-BRK-1     │
+│ 2 items link to SW-BRK-1, none will link to SW-BRK-3.                       │
+╰─────────────────────── enter: create  e: text  backspace: back  esc: cancel ╯
+```
+
+`Enter` writes it. `e` opens your editor on the text of SW-BRK-1; what you save there is written
+with the item, and `e` again goes on with it. When SW-BRK-1 changes on disk meanwhile, nothing is
+written: the page is shown anew, with your answers and your text. `Esc` writes nothing, and names
+the file your text is kept in. To give another value or link than SW-BRK-1's, change it on the new
+item, or use [`tyr create --like`](items.md#an-item-like-another-one).
+
 ### Move an item
 
 `space` `m` moves the item as `tyr move` does. It lists the places of the item's own
@@ -606,6 +629,8 @@ The actions under `space`:
   the item has several, then where to, among what the model allows; what changes is shown before
   `Enter` writes it. The link needs a review after that, whatever it had before;
 - a new child or sibling;
+- a new item like this one (`space` `N`), as [`tyr create --like`](items.md#an-item-like-another-one) does:
+  see [Add an item like another](#add-an-item-like-another);
 - mark the item obsolete, or bring it back;
 - delete the item from its file (`space` `D`), as `tyr delete` does, after showing what goes, a
   requirement left without a test, and where the item is named, since those references then dangle.
@@ -763,6 +788,7 @@ window manager takes for itself.
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
 | `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z f` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Check: name the files of a test run / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
+| `space` `N` | new item like the focused one, with its short fields and links upstream ([Add an item like another](#add-an-item-like-another)) |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |

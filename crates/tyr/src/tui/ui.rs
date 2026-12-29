@@ -3415,7 +3415,8 @@ fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, asked: &Aske
     let enter = (l.go.as_ref()).map_or(String::new(), |go| format!("enter: {go}  "));
     let more = if max > 0 { "↑↓: scroll  " } else { "" };
     let back = if asked.back { "backspace: back  " } else { "" };
-    let keys = format!(" {enter}{more}{back}esc: cancel ");
+    let own = l.keys.map_or(String::new(), |k| format!("{k}  "));
+    let keys = format!(" {enter}{own}{more}{back}esc: cancel ");
     let title = cut_middle(&l.title, usize::from(width).saturating_sub(4));
     let b = block(format!(" {title} "), true)
         .title_bottom(Line::styled(keys, faint).right_aligned())
@@ -3688,7 +3689,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                lines in your editor; a derived one, ref = …, is never set),\n",
             "                read its fields of several lines whole (v), add or remove a\n",
             "                link, point one at another item (i), which then needs a review,\n",
-            "                new child or sibling,\n",
+            "                new child or sibling, or one like this one (N: its type, short\n",
+            "                fields and links upstream; e on its last page writes the text),\n",
             "                mark obsolete or bring back, move\n",
             "                it (m) to a place in its document or in another; turn it back\n",
             "                into text (b), refer to an item the text mentions or list one,\n",

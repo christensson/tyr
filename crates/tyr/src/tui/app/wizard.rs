@@ -94,6 +94,15 @@ impl App {
             if w.kind == WizardKind::Sibling {
                 w.beside = Some(Box::new(self.beside(i)));
             }
+            if w.kind == WizardKind::Like {
+                match self.like_ask(i) {
+                    Ok(ask) => w.like = Some(Box::new(ask)),
+                    Err(e) => {
+                        self.status = format!("error: {e:#}");
+                        return;
+                    }
+                }
+            }
         }
         if let Some(given) = given {
             w.answers = vec![given];
@@ -130,7 +139,7 @@ impl App {
     pub(super) fn wizard_place(&self, w: &Wizard) -> Option<Place> {
         let creates = matches!(
             w.kind,
-            WizardKind::Under | WizardKind::Sibling | WizardKind::Child
+            WizardKind::Under | WizardKind::Sibling | WizardKind::Like | WizardKind::Child
         );
         if creates && w.asks_place() {
             return None;
@@ -138,7 +147,8 @@ impl App {
         if let Some(spot) = w.placed().filter(|_| creates) {
             let place = spot.place();
             // Of a file only just chosen: with its name, which the end has.
-            let named = w.kind == WizardKind::Sibling || spot.at == At::End;
+            let named =
+                matches!(w.kind, WizardKind::Sibling | WizardKind::Like) || spot.at == At::End;
             let text = match named {
                 true => place.text,
                 false => format!("{} in {}", place.text, spot.file),
@@ -147,6 +157,7 @@ impl App {
         }
         match w.kind {
             WizardKind::Under => Some(w.spot.as_ref()?.place()),
+            WizardKind::Like => self.origin(w).map(|i| self.place_after(i)),
             WizardKind::Sibling => match self.origin(w) {
                 Some(i) => Some(self.place_after(i)),
                 None => Some(w.spot.as_ref()?.place()),
@@ -312,6 +323,7 @@ impl App {
         }
         let asked = match w.kind {
             _ if e.is::<Stop>() => false,
+            WizardKind::Like => self.ask_like_again(&mut w, &e),
             // What would change is looked at anew.
             _ if w.kind.shows_first() => self.ask_many_again(&mut w, &e),
             // Gone, or its row is an entry of its own now, which `space d` takes out.
@@ -333,7 +345,7 @@ impl App {
     /// key taken since it was suggested), else the last. It is asked of the project as it is
     /// now, with what was answered in it, or for a taken key the next free one. False when
     /// nothing was answered.
-    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
+    pub(super) fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
         if w.answers.is_empty() {
             return false;
         }
@@ -786,6 +798,7 @@ impl App {
             | WizardKind::PointMany
             | WizardKind::UnlinkMany => self.many_prompt(w),
             WizardKind::FromText => self.text_items_prompt(w),
+            WizardKind::Like => self.like_prompt(w),
             WizardKind::Under => Ok(match self.under_step(w)? {
                 Step::Ask(p) => Some(*p),
                 Step::Make(_) => None,
@@ -1159,6 +1172,7 @@ impl App {
             }
             WizardKind::FromText => return self.make_from_text(w, read),
             WizardKind::Under => return self.make_under(w),
+            WizardKind::Like => return self.make_like(w, read),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 let name = base.clone().unwrap_or_else(|| "the last commit".into());
@@ -1285,6 +1299,7 @@ impl App {
             | WizardKind::Rename
             | WizardKind::RemoveList
             | WizardKind::Under
+            | WizardKind::Like
             | WizardKind::FromText => {
                 unreachable!("handled above")
             }

@@ -7,6 +7,7 @@ mod document_fields;
 mod groups;
 mod heading;
 mod known_gaps;
+mod like;
 mod links;
 mod many;
 mod project;
@@ -2729,7 +2730,7 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "sTaxicnoDbmflwtrpueyY");
+    assert_eq!(keys, "sTaxicnNoDbmflwtrpueyY");
     // All can be used but reviewing links (they are reviewed), and turning it back into
     // text and deleting it (items link to it); u goes to the reference from overview.md.
     assert!(
@@ -2924,7 +2925,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "sTaxicnoDbmflwtr");
+    assert_eq!(blocked, "sTaxicnNoDbmflwtr");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));

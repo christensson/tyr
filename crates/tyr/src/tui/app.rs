@@ -38,6 +38,7 @@ mod groups;
 pub(in crate::tui) mod heading;
 mod item;
 mod itemize;
+mod like;
 mod links;
 pub(in crate::tui) mod many;
 mod mouse;
@@ -551,6 +552,8 @@ pub enum WizardKind {
     Child,
     /// New item of the same type after the focused item.
     Sibling,
+    /// New item after the focused one, filled in from it (`tyr create --like`).
+    Like,
     /// New item under the heading selected, or at the end of the document selected.
     Under,
     /// Set or remove a field of the focused item.
@@ -604,7 +607,11 @@ impl WizardKind {
     pub(super) fn creates(&self) -> bool {
         matches!(
             self,
-            WizardKind::Child | WizardKind::Sibling | WizardKind::Under | WizardKind::FromText
+            WizardKind::Child
+                | WizardKind::Sibling
+                | WizardKind::Like
+                | WizardKind::Under
+                | WizardKind::FromText
         )
     }
 
@@ -617,6 +624,7 @@ impl WizardKind {
                     | WizardKind::MoveChapter
                     | WizardKind::Rename
                     | WizardKind::Point
+                    | WizardKind::Like
             )
     }
 
@@ -732,6 +740,8 @@ pub struct Wizard {
     pub name: String,
     /// What a new item takes from the one it goes after ([`WizardKind::Sibling`]).
     pub beside: Option<Box<place::Beside>>,
+    /// What a new item takes from the one it is like ([`WizardKind::Like`]).
+    pub like: Option<Box<like::LikeAsk>>,
     /// What the question open shows of what the answer writes over.
     pub(in crate::tui) seen: Option<Seen>,
 }
@@ -751,6 +761,7 @@ impl Wizard {
             place: None,
             name: String::new(),
             beside: None,
+            like: None,
             seen: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
@@ -914,6 +925,8 @@ pub enum Action {
     EditField(FieldEdit),
     /// Write a text under a heading in your editor, then add it to the document.
     WriteText(Box<heading::TextEdit>),
+    /// Write the text of a new item like another in your editor, then go on with its page.
+    LikeText(Box<like::LikeText>),
     /// Turn the terminal's mouse capture on or off.
     Mouse(bool),
 }
@@ -2084,8 +2097,9 @@ impl App {
             Mode::Wizard(mut w) => {
                 match key.code {
                     KeyCode::Esc => {
+                        let kept = self.like_left(&w);
                         self.status = match w.kind.creates() || w.kind.shows_first() {
-                            true => "cancelled: nothing written".into(),
+                            true => kept.unwrap_or("cancelled: nothing written".into()),
                             false => "cancelled".into(),
                         }
                     }
@@ -2139,6 +2153,11 @@ impl App {
                                 self.mode = Mode::Wizard(w);
                             }
                         }
+                    }
+                    KeyCode::Char('e') if self.like_edit(&w).is_some() => {
+                        let e = self.like_edit(&w).map(Box::new);
+                        self.mode = Mode::Wizard(w);
+                        return e.map_or(Action::None, Action::LikeText);
                     }
                     KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                         self.other_place(&mut w);

@@ -563,6 +563,8 @@ pre-release and builds from source.
 - The web UI makes an item like another one: **New like this…** in the item pane, or **Fill in as
   SW-1** in the form of New after. What is filled in is marked `as SW-1` until you change it, a
   link `to review`, and the form says what was not taken, why, and how many items link to SW-1.
+- The terminal UI makes one with `space` `N`: it asks for the title and the key, then shows what is
+  taken and what not before it writes. `e` there writes the text first, from SW-1's.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to

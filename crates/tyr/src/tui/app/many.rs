@@ -42,6 +42,8 @@ pub struct Look {
     expected: Vec<String>,
     /// Where the item to delete was named, as shown.
     named: Vec<String>,
+    /// Another key of this page, as its frame says it: `e: text`.
+    pub keys: Option<&'static str>,
     /// The hash of the item they get a link to, which counts as reviewed as it was shown.
     target: Option<String>,
     pub scroll: u16,
@@ -79,9 +81,18 @@ impl Look {
             go,
             expected: Vec::new(),
             named: Vec::new(),
+            keys: None,
             target: None,
             scroll: 0,
             max: Rc::default(),
+        }
+    }
+
+    /// With another key that the page takes.
+    pub(super) fn with_keys(self, keys: &'static str) -> Look {
+        Look {
+            keys: Some(keys),
+            ..self
         }
     }
 

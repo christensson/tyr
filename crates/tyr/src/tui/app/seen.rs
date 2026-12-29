@@ -88,6 +88,7 @@ impl App {
             | WizardKind::UnlinkMany
             | WizardKind::MoveMany
             | WizardKind::Delete
+            | WizardKind::Like
             | WizardKind::MoveChapter => match &w.prompt {
                 Prompt::Look(l) => Some(Seen::Hash(l.expected().to_vec())),
                 _ => None,

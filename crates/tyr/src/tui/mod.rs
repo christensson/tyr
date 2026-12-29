@@ -531,6 +531,18 @@ fn event_loop(
                     Err(err) => format!("error: {err:#}"),
                 };
             }
+            Action::LikeText(e) => {
+                set_mouse(false);
+                ratatui::restore();
+                let r =
+                    typed_in_editor(&e.name, &e.kept, &e.start, |p| crate::editor::open(p, 1, 1));
+                *terminal = ratatui::init();
+                set_mouse(app.mouse);
+                app.status = match r {
+                    Ok(t) => app.like_text(&e, t),
+                    Err(err) => format!("error: {err:#}"),
+                };
+            }
             Action::Edit(path, line, col) => {
                 // Changes made outside before are theirs, not put down to your editing.
                 app.files_changed();
@@ -605,9 +617,20 @@ fn text_in_editor(
     e: &app::heading::TextEdit,
     open: impl FnOnce(&std::path::Path) -> anyhow::Result<()>,
 ) -> anyhow::Result<Typed> {
-    let path = match &e.kept {
+    typed_in_editor(&e.name, &e.kept, "", open)
+}
+
+/// Write a text for what `name` names in your editor, from `start` on in a file of its own, or
+/// in the one it was `kept` in.
+fn typed_in_editor(
+    name: &str,
+    kept: &Option<std::path::PathBuf>,
+    start: &str,
+    open: impl FnOnce(&std::path::Path) -> anyhow::Result<()>,
+) -> anyhow::Result<Typed> {
+    let path = match kept {
         Some(p) => p.clone(),
-        None => own_file(&[&e.name, "text"], "md", "")?,
+        None => own_file(&[name, "text"], "md", start)?,
     };
     let failed = open(&path).err().map(|err| format!("{err:#}"));
     let text = std::fs::read_to_string(&path)

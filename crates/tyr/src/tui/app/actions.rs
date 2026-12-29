@@ -111,6 +111,12 @@ impl App {
             },
             MenuItem {
                 on: None,
+                key: 'N',
+                label: "new item like this one".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
                 key: 'o',
                 label: obsolete.into(),
                 blocked: w(None),
@@ -438,6 +444,7 @@ impl App {
             'i' => self.start(WizardKind::Point),
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
+            'N' => self.start(WizardKind::Like),
             'o' => self.start(WizardKind::Obsolete),
             'T' => self.start(WizardKind::Title),
             'D' => self.start(WizardKind::Delete),
