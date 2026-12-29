@@ -29,7 +29,7 @@ tyr list -q 'status == "draft"'
 | MD-13 | alerts |
 | MD-14 | footnotes |
 | MD-15 | bare web addresses, shown as links |
-| MD-16 | math, shown as its source |
+| MD-16 | math: drawn in the web UI, shown as its source in a terminal; one formula is not drawn on purpose |
 | MD-17 | diagrams, shown as their source |
 | MD-18 | references to other items, inline and as a list |
 | MD-19 | the model's autolinks: `BUG-42` shown as a link to the issue tracker (example.com) |

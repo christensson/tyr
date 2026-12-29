@@ -34,6 +34,7 @@ mod search;
 mod shell;
 mod sort;
 mod state;
+mod tex;
 mod topbar;
 mod tree;
 mod unsaved;

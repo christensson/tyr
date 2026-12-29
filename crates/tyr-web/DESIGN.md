@@ -45,10 +45,22 @@ flash.
   smaller than the text, in every Markdown view and the rich editor. A code block's code
   is 12.5 px, the block's own size.
 
+- Formulas in STIX Two Math at 1.1 of the text around them; words in one (`\text`) in the serif.
 
 The fonts ship with tyr (`static/fonts/`, SIL Open Font License; `fonts.css` from the
 official releases: IBM Plex in latin subsets, Source Serif 4 whole) and are served under the
-Content-Security-Policy's `font-src 'self'`, cached for a year.
+Content-Security-Policy's `font-src 'self'`, cached for a year: a font that changes gets another
+file name. STIX Two Math 2.13 b171 (`STIXTwoMath-Regular.woff2` of github.com/stipub/stixfonts) is
+cut to what `tex.rs` writes, 39 KB of 552. The same characters are the `unicode-range` in
+`fonts.css`, which keeps it off pages without a formula and which `the_font_has_every_sign` checks;
+`TEXT` below are the non-ASCII characters of `tex.rs`:
+
+```sh
+pyftsubset STIXTwoMath-Regular.woff2 --flavor=woff2 --layout-features=math,kern,dtls,flac \
+  --desubroutinize --no-hinting --name-IDs=0,1,2,3,4,5,6,13,14 --text="$TEXT" \
+  --unicodes=20-7E,A0-FF,131,210E,221A,1D434-1D467,1D6A4,1D6E2-1D71B,302-304,307,308,20D7,2032,2212 \
+  --output-file=STIXTwoMath-Subset.woff2
+```
 
 ## Icons
 
@@ -884,6 +896,12 @@ line in it would be another tomorrow.
   tables and lists, and for another website's image (never loaded; a link to it) it is a muted
   chip, `image: alt`, its address as the tip. A view that shows images passes the file its text
   is written in (`markdown_read`'s `from`); the others pass none.
+- **A formula is drawn where a text is read** (`tex::mathml`, ADR 0020 "Formulas"), as pieces between
+  which its line may break (before `=`, `+`, `−`), a block centred; a piece still too wide
+  (`.math-wide`) scrolls by itself. Its source stands before it unseen (`.math-src`,
+  `aria-hidden`, `.no-find`): that is what is copied, since the drawing can't be selected. One
+  that isn't known is its source as code with a dashed line below and the reason as its tip, a
+  block with the reason in its label. Editors and diffs show the source with its dollars.
 - **A code block's label** (`.code-label`, `--t-xs` mono, muted) is its language and title, as in the
   terminal UI (`markdown::fence_words`). Editors show none.
 - **Footnotes** (`md/notes.rs`): the number leads to the note and `↩` back, by

@@ -146,7 +146,8 @@ jobs:
           # The licences of what the web UI embeds: Lucide icons, IBM Plex and Source Serif.
           cp crates/tyr-web/static/LICENSE-lucide.txt \
             crates/tyr-web/static/fonts/LICENSE-IBM-Plex.txt \
-            crates/tyr-web/static/fonts/LICENSE-Source-Serif.md "dist/$dir/licenses/"
+            crates/tyr-web/static/fonts/LICENSE-Source-Serif.md \
+            crates/tyr-web/static/fonts/LICENSE-STIX-Two-Math.txt "dist/$dir/licenses/"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         shell: bash

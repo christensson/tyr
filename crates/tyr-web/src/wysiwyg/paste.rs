@@ -166,6 +166,10 @@ fn html_as_markdown(html: &str) -> Option<(String, Vec<&'static str>)> {
     for e in all("script, style, noscript, template, title") {
         e.remove();
     }
+    // A formula as tyr draws it: its source is beside it.
+    for e in all("[data-src] math") {
+        e.remove();
+    }
     // The editor's marks count in its own blocks only: a page's `atom` is no block of
     // Markdown, and its text would be passed over.
     for e in all("[class], [data-b], [data-gap]") {

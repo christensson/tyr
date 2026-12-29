@@ -546,6 +546,9 @@ pre-release and builds from source.
   model, and `--add --reason` accepts today's of the rules and fields named, so that a new rule
   can start without an error for every old item. `--strict` is for a release that may have none.
   `check`, `coverage`, `info` and `report` count them; `check --fix` takes the closed ones out.
+- The web UI draws formulas (`$v^2$`, ``$`v^2`$``, `$$` and ```` ```math ````): a stated part of LaTeX,
+  named in the guide. One with anything that tyr doesn't know shows its source and says why, never a
+  part of it. Copying gives the source; the text editor and diffs show it.
 - The web UI reads Markdown as the terminal UI and the code hosts do where it did not: bare web
   addresses are links, a code block has its language and title above it, footnotes are numbered and
   listed at the end of the text with links there and back, and two spaces at a line's end break it in

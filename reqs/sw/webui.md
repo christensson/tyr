@@ -1078,3 +1078,23 @@ An image of the project (PNG, JPEG, GIF, WebP, SVG) in an item's text or Markdow
 <tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="20ec2334-efbe-45c9-ad6d-08df5c617260" type="sw-req" status="implemented">
+```
+
+### Draw formulas
+
+Where a text is read, the web UI shall draw its formulas, inline (`$…$`, ``$`…`$``) and on lines of their own (`$$…$$`, ```` ```math ````), as MathML with tyr's own converter for a stated part of LaTeX, which the user guide names, in a font that tyr brings and that only a page with a formula loads.
+
+- A formula of which anything is not understood, or could be meant otherwise than LaTeX reads it (`10^-3`, `t_max`, two words side by side, a line that goes on without a sign), shall never be drawn in part or by a guess: its source shall stand in its place as code, and say what tyr doesn't draw.
+- All text of a formula shall be escaped, and a formula nested too deeply or too long shall show its source.
+- A drawn formula shall be copied as its source, and its anchor in a heading be made from it; the search in the page shall find what is drawn.
+- A long formula shall break before a relation or a `+` or `−` outside brackets, and what is still too wide shall scroll by itself, never the page.
+- The text editor and a diff shall show the source.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-73</tyr-field>
+<tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
+</tyr-item>
+```

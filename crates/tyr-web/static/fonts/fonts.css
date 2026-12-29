@@ -1,5 +1,7 @@
 /* IBM Plex Sans and Mono (split subsets, from the official IBM/plex release) and Source
- * Serif 4 (Adobe), all under the SIL Open Font License 1.1: see the LICENSE files here. */
+ * Serif 4 (Adobe), all under the SIL Open Font License 1.1: see the LICENSE files here. STIX
+ * Two Math (the STIX Fonts Project, the same license), cut to the characters tex.rs writes,
+ * at the file's end: only a page with a formula loads it. */
 @font-face {
   font-family: 'IBM Plex Sans';
   font-style: normal;
@@ -205,4 +207,12 @@
   font-display: swap;
   font-weight: 600;
   src: url("SourceSerif4-Semibold.woff2") format("woff2");
+}
+@font-face {
+  font-family: 'STIX Two Math';
+  font-style: normal;
+  font-display: block;
+  font-weight: 400;
+  src: url("STIXTwoMath-Subset.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+02C6, U+02D9, U+02DC, U+0302-0304, U+0307-0308, U+0393-0394, U+0398, U+039B, U+039E, U+03A0, U+03A3, U+03A6, U+03A8-03A9, U+03B1-03BE, U+03C0-03C1, U+03C3-03C9, U+03D1, U+03D5, U+03F5, U+2016, U+2026, U+2032, U+20D7, U+210E, U+2113, U+2190, U+2192, U+21A6, U+21D0, U+21D2, U+21D4, U+2200, U+2202-2203, U+2205, U+2207-2209, U+220B-220C, U+220F, U+2211-2213, U+2216-2218, U+221A, U+221D-221E, U+2223, U+2227-222B, U+223C-223D, U+2243, U+2248, U+2260-2261, U+2264-2265, U+226A-226B, U+2282-2283, U+2286-2287, U+22C5, U+22CD, U+22EF, U+2308-230B, U+27E8-27E9, U+27F9-27FA, U+1D434-1D454, U+1D456-1D467, U+1D6A4, U+1D6E2-1D71B;
 }

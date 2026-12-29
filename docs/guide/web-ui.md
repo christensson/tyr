@@ -222,6 +222,23 @@ items: tyr reads an item's text without the spaces at its lines' ends), and foot
 and listed at the end of the text; a number leads to its note, and `↩` back. In a document that
 you can edit the notes stay where they are written.
 
+Formulas are drawn: `$v^2$` in a line (also in GitLab's form, with a backtick inside each dollar),
+and on lines of their own `$$ … $$` and a code block of the language `math`.
+Copying one gives its source, and the search in the page (`Ctrl+F`) finds what is drawn. The text
+editor and diffs show the source. tyr knows this part of LaTeX:
+
+- `^`, `_` and `'`; `\frac`, `\dfrac`, `\tfrac`, `\sqrt` and `\sqrt[3]{…}`; `\left` … `\right`
+- the Greek letters; `\le`, `\ge`, `\ne`, `\approx`, `\times`, `\cdot`, `\pm`, `\in`, `\to`,
+  `\Rightarrow`, `\infty`, `\sum`, `\prod`, `\int` and others alike, `\%`, `\degree`
+- `\sin`, `\log`, `\max`, `\lim` and others, `\operatorname{…}`
+- `\text{…}`, `\mathrm{…}`, `\mathbf{…}`; `\hat`, `\bar`, `\overline`, `\dot`, `\ddot`, `\vec`, `\tilde`
+- the spaces `\,` `\:` `\;` `\quad` `\qquad`
+- `\begin{…}` with `cases`, `aligned`, `align`, `split`, `matrix`, `pmatrix`, `bmatrix` or `vmatrix`
+
+A formula with anything else is never drawn in part: its source stands in its place, underlined
+with dashes, and its tip says what tyr doesn't draw. So does one that may mean something else than
+LaTeX reads: `10^-3` is 10⁻ and then 3, so write `10^{-3}`, and `t_{max}` for `t_max`.
+
 ### Search
 
 Search finds items by words from their titles, keys, text or text fields such as acceptance

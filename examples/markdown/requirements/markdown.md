@@ -325,9 +325,9 @@ part of it, and an address in code, such as `https://example.com`, stays code.
 ### Math
 
 A formula, such as the stopping distance $d = v^2 / (2a)$ or, in GitLab's form,
-$`t_{react} \le 150`$ ms, shall be shown as its source in the code colour, since a
-terminal cannot typeset it. A price such as $5 or $10 is not a formula. A block of math
-is shown as written and labelled:
+$`t_{react} \le 150`$ ms, shall be drawn in the web UI, and shown as its source in the
+code colour in the terminal UI, which cannot typeset it. A price such as $5 or $10 is not
+a formula. A block of math is drawn on lines of its own, or shown as written and labelled:
 
 $$
 t_{total} = t_{sensor} + t_{filter} + t_{actuator}
@@ -336,6 +336,9 @@ $$
 ```math
 a_{max} = \mu g
 ```
+
+A formula with a command that tyr does not know, such as $\SI{5}{ms}$, is never drawn in
+part: the web UI shows its source too, and says why.
 
 ```xml tyr
 <tyr-field name="key">MD-16</tyr-field>

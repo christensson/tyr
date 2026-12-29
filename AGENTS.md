@@ -178,7 +178,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor, `rich/lines.rs` an edited block written like the text it came from,
   `wysiwyg/chip.rs` the caret beside a formula or reference, `wysiwyg/height.rs` its height; a list is nested `rich::Item`s, an edited paragraph keeps its line
-  breaks), `md.rs` (escaping Markdown renderer, through a `Sink`; `md/notes.rs` footnotes), `static/` (page, CSS);
+  breaks), `md.rs` (escaping Markdown renderer, through a `Sink`; `Resolve::reads`:
+  only where a text is read are formulas drawn; `md/notes.rs` footnotes), `tex.rs` (formulas as
+  MathML: all of one understood, or refused with the reason; a new character goes into the font
+  too, `DESIGN.md`), `static/` (page, CSS);
   `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts; the one before ends its request),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&

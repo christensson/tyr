@@ -533,7 +533,25 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .md .code-block { margin: .8em 0; }
 .md .code-block pre.code { margin: 0; }
 .code-label { font: var(--t-xs) var(--mono); color: var(--muted); margin-bottom: 2px; }
+/* A formula (ADR 0020): its source is there to be copied, never seen; the drawing can't be
+   selected, since a browser copies it one sign per line. A line breaks between its pieces. */
+math { font-family: 'STIX Two Math', math; font-size: 1.1em; }
+math mtext { font-family: var(--serif); }
+math .math-line { border-top: .06em solid; padding-top: .12em; }
+math .math-vec { font-size: .7em; }
+math .math-bold { font-weight: 600; }
+math mtable.cases mtd, math mtable.aligned mtd:nth-child(even) { text-align: left; }
+math mtable.aligned mtd:nth-child(odd) { text-align: right; }
+math mtable.aligned mtd { padding-inline: 0; }
+math mtable.cases mtd:first-child { padding-left: 0; }
+.math { position: relative; }
+.math > math, .math-wide { user-select: none; -webkit-user-select: none; }
+.math-src { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre; }
+.math-wide { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; }
+.math-block { text-align: center; margin: .8em 0; }
+.math-block math { padding-block: .2em; }
 .md code.math-written { white-space: pre-wrap; }
+.md code.math-written[title] { border-bottom: 1px dashed var(--muted); cursor: help; }
 .md sup.fn { color: var(--accent); }
 .md sup.fn a, .fn-back { padding: 0 2px; }
 .footnote, .footnotes { font-size: 12.5px; color: var(--muted); }

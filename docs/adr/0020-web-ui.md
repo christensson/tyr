@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every
 request ("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each
-project). Amended 2026-12-29: the project's images are served ("Images").
+project). Amended 2026-12-29: the project's images are served ("Images"), and formulas are drawn
+("Formulas").
 
 ## Context
 
@@ -131,6 +132,26 @@ written.
 - **Not done:** a changed picture makes no link suspect, since a fingerprint covers the text
   (ADR 0006); images of other websites; pictures in diffs, where today's would stand beside a
   text of before.
+
+## Formulas
+
+Added 2026-12-29. Code hosts draw `$v^2$`, and a requirement is read here as there. The web UI
+draws it as MathML, which every browser knows, where a text is read.
+
+- **All of a formula or none.** `tyr-web/src/tex.rs` converts a stated part of LaTeX. What it does
+  not know, and what people write meaning something else than LaTeX reads (`10^-3`, `t_max`), shows
+  the source and the reason. Someone implements what is drawn: a sign too few is worse than no
+  drawing.
+- **No crate.** Those looked at (`math-core`, `pulldown-latex`) draw nearly all of LaTeX, but some
+  faulty formulas as something else, and are larger than the part requirements need. The price: a
+  rare command shows as source until it is added.
+- **A font comes with it.** Without a math font on the computer letters became boxes. STIX Two
+  Math (SIL Open Font License), cut to the characters the converter writes, is loaded only by a
+  page with a formula (`unicode-range`; DESIGN.md has the command).
+- **What a formula is** is the core's rule for both UIs (`markdown/inline.rs`), so that a price or
+  `$HOME` is text in both.
+- **The source is never lost**: it is what is copied, and what the editor, a diff, files and
+  agents have.
 
 ## Who asks, as built
 

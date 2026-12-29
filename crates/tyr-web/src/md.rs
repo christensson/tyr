@@ -259,6 +259,11 @@ pub enum Block<'a> {
         code: &'a str,
         label: Option<&'a str>,
     },
+    /// A formula on lines of its own, drawn.
+    Math {
+        src: &'a str,
+        html: &'a str,
+    },
     Rule,
     /// The title of an alert or of a tyr block, its class naming which.
     Label {
@@ -389,6 +394,8 @@ impl Sink for Leaves {
             Block::Para { html, .. } => self.push(Kind::Para, html),
             Block::Heading(n, html) => self.push(Kind::Heading(n), html),
             Block::Footnote(html) => self.push(Kind::Footnote, html),
+            // A diff shows the source: `leaves` has none drawn.
+            Block::Math { src, .. } => self.push(Kind::Code("math".into()), &escape(src)),
             Block::Rule => self.push(Kind::Rule, ""),
             Block::Label { class, html, .. } => self.push(Kind::Label(class), html),
             Block::Row(cells) => self.push(Kind::Row, cells),
@@ -440,6 +447,11 @@ impl Sink for String {
                     ),
                     None => pre,
                 });
+            }
+            Block::Math { src, html } => {
+                self.push_str("<div class=\"math-block\">");
+                self.push_str(&drawn(&format!("$$ {src} $$"), html));
+                self.push_str("</div>");
             }
             Block::Rule => self.push_str("<hr>"),
             Block::Label { class, icon, html } => {
@@ -1003,18 +1015,40 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
     flush(&mut para, out);
 }
 
-/// A formula on lines of its own: its source.
+/// A formula on lines of its own: drawn, or its source and why it isn't.
 fn formula(src: &str, out: &mut dyn Sink) {
-    out.block(Block::Code {
-        lang: "math",
-        code: src,
-        label: Some(&fence_words("math")),
-    });
+    match crate::tex::mathml(src, true) {
+        Ok(html) => out.block(Block::Math { src, html: &html }),
+        Err(why) => out.block(Block::Code {
+            lang: "math",
+            code: src,
+            label: Some(&format!("{}: {why}", fence_words("math"))),
+        }),
+    }
 }
 
-/// A formula in a line, `written` with its dollars: its source.
-fn formula_in_line(written: &str) -> String {
-    format!("<code class=\"math-written\">{}</code>", escape(written))
+/// A drawn formula, `html`, with its source as written: that is what is copied, and what is
+/// neither seen nor found nor read aloud.
+fn drawn(written: &str, html: &str) -> String {
+    let src = escape(written);
+    format!(
+        "<span class=\"math\" data-src=\"{src}\"><span class=\"math-src no-find\" aria-hidden=\"true\">{src}</span>{html}</span>"
+    )
+}
+
+/// A formula in a line, `written` with its dollars: drawn where the text is read, else its source.
+fn formula_in_line(src: &str, written: &str, r: &dyn Resolve) -> String {
+    let code = |more: &str| {
+        format!(
+            "<code class=\"math-written\"{more}>{}</code>",
+            escape(written)
+        )
+    };
+    match r.reads().map(|_| crate::tex::mathml(src, false)) {
+        None => code(""),
+        Some(Ok(html)) => drawn(written, &html),
+        Some(Err(why)) => code(&format!(" title=\"Shown as written: {}\"", escape(&why))),
+    }
 }
 
 fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
@@ -1200,7 +1234,7 @@ fn piece(s: &str, i: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, u
         }
         b'$' => {
             let m = marks.math_at(i)?;
-            Some((formula_in_line(&s[i..i + m.len]), m.len))
+            Some((formula_in_line(m.src, &s[i..i + m.len], r), m.len))
         }
         b'h' | b'w' if !r.in_link() => address_at(s, i).map(web_link),
         b'<' => {
@@ -2786,9 +2820,87 @@ mod tests {
         assert!(Noted::take("No note[^a].", "t").is_none());
     }
 
+    /// <tyr-item id="2429f107-339f-4dc4-aa21-2fd1d9fc5852" type="unittest">
+    /// What is a formula is the core's table's; where a text is read it is drawn, with its source
+    /// beside it as written, and one that isn't known stands as its source and says why. A price
+    /// and a shell's variables stay text.
+    /// <tyr-link type="verifies" target="20ec2334-efbe-45c9-ad6d-08df5c617260"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn formulas_are_drawn_where_read() {
+        use tyr_core::markdown::{BLOCK_CASES, MATH_CASES};
+        for (md, want) in MATH_CASES {
+            for r in [&Read as &dyn Resolve, &()] {
+                let html = inline(md, r);
+                let n = html.matches("<span class=\"math\"").count()
+                    + html.matches("<code class=\"math-written\"").count();
+                assert_eq!(n, want.len(), "{md}: {html}");
+                for w in want.iter() {
+                    assert!(html.contains(&escape(w)), "{md}: {html}");
+                }
+            }
+        }
+        for (md, want) in BLOCK_CASES {
+            let html = render(md, &Read, false);
+            let n = html.contains("<div class=\"math-block\"") || html.contains(">math (source)");
+            assert_eq!(n, want.is_some(), "{md}: {html}");
+        }
+        let html = inline("$v^2$", &Read);
+        assert_eq!(
+            html,
+            "<span class=\"math\" data-src=\"$v^2$\"><span class=\"math-src no-find\" aria-hidden=\"true\">$v^2$</span><math><msup><mi>v</mi><mn>2</mn></msup></math></span>"
+        );
+        assert_eq!(
+            inline("$\\SI{5}{ms}$", &Read),
+            "<code class=\"math-written\" title=\"Shown as written: tyr doesn&#39;t draw \\SI\">$\\SI{5}{ms}$</code>"
+        );
+        let html = render("$$\n\\SI{5}{ms}\n$$", &Read, false);
+        assert!(
+            html.contains("math (source): tyr doesn&#39;t draw \\SI</div>"),
+            "{html}"
+        );
+        assert_eq!(
+            render("```math\nv^2\n```", &Read, false),
+            render("$$\nv^2\n$$", &Read, false)
+        );
+        let css = include_str!("../static/tyr.css");
+        for rule in [
+            ".math > math, .math-wide { user-select: none;",
+            ".math-wide { display: inline-block; max-width: 100%; overflow-x: auto;",
+        ] {
+            assert!(css.contains(rule), "{rule}");
+        }
+    }
+
+    /// <tyr-item id="9e969815-4f52-484a-91e4-2d722c4860ca" type="unittest">
+    /// An editor and a diff show a formula's source, with its dollars: a changed exponent is
+    /// seen, and nothing drawn is written back.
+    /// <tyr-link type="verifies" target="20ec2334-efbe-45c9-ad6d-08df5c617260"></tyr-link>
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn formulas_are_source_in_editors_and_diffs() {
+        let md = "a $v^2$ b\n\n$$\nv^2\n$$\n\n```math\nv^3\n```";
+        assert_eq!(
+            render(md, &(), false),
+            "<p>a <code class=\"math-written\">$v^2$</code> b</p><pre class=\"code\"><code>$$\nv^2\n$$</code></pre><pre class=\"code\" data-lang=\"math\"><code>v^3</code></pre>"
+        );
+        let all: String = leaves(md, &())
+            .iter()
+            .map(|l| l.html.clone() + "\n")
+            .collect();
+        assert!(
+            all.contains("$v^2$") && all.contains("$$\nv^2\n$$\nv^3"),
+            "{all}"
+        );
+        assert!(!all.contains("<math"));
+    }
+
     /// <tyr-item id="08252006-3411-47da-af62-aa24dc4d169b" type="unittest">
     /// Marks that never end, many of them, cost a paragraph no more than a time in proportion to
     /// its length: 80 kB of each is drawn at once.
+    /// <tyr-link type="verifies" target="20ec2334-efbe-45c9-ad6d-08df5c617260"></tyr-link>
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
     #[test]
