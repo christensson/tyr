@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::{App, Entry, Hits, Mode, NonItem, Pane, Perspective, Picker, Prompt, Side, Split};
 use super::check;
@@ -330,7 +330,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let known_gaps =
         (known > 0).then(|| Part::new(tyr_core::api::known_gaps::counted(known), faint, 4));
     if errors + gaps + warnings == 0 {
-        // The number first, and with one no ✓.
+        // With known gaps, their number first and no ✓.
         match known_gaps {
             Some(k) => parts.extend([k, Part::new("no problems", Style::new(), 2)]),
             None => parts.push(Part::new("✓ no problems", Style::new().fg(Color::Green), 2)),
@@ -363,18 +363,27 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             .sum::<usize>()
         + 3
         + ui_header::width(&parts);
-    if wide > area.width as usize {
+    let width = area.width as usize;
+    let shorten = |label: &mut String| {
+        let n = label.split(' ').next().unwrap_or_default().to_string();
+        *label = match label.find('(') {
+            Some(i) => format!("{n} {}", &label[i..]),
+            None => n,
+        };
+    };
+    if wide > width {
         for (p, label) in &mut tabs {
             if *p != app.perspective {
-                let n = label.split(' ').next().unwrap_or_default().to_string();
-                *label = match label.find('(') {
-                    Some(i) => format!("{n} {}", &label[i..]),
-                    None => n,
-                };
+                shorten(label);
             }
         }
+        let all: usize = tabs.iter().map(|(_, l)| l.chars().count() + 2).sum();
+        if 6 + all > width {
+            // Its colours still say which one is open.
+            (tabs.iter_mut().filter(|(p, _)| *p == app.perspective))
+                .for_each(|(_, label)| shorten(label));
+        }
     }
-    let width = area.width as usize;
     let n = tabs.len();
     let mut drawn = 0;
     for (i, (p, label)) in tabs.into_iter().enumerate() {
@@ -450,12 +459,11 @@ fn chars(spans: &[Span]) -> usize {
 
 /// As much of `text` as fits in `width` columns, and `…`.
 fn cut(text: &str, width: usize) -> String {
-    let mut used = 1;
-    let kept = text.chars().take_while(|c| {
-        used += c.width().unwrap_or(0);
-        used <= width
-    });
-    kept.chain(['…']).collect()
+    // The string's width, as it is drawn: a character and its variation selector may take
+    // more than both of them alone.
+    let ends = text.char_indices().map(|(i, c)| i + c.len_utf8());
+    let fits = ends.take_while(|end| text[..*end].width() < width);
+    format!("{}…", &text[..fits.last().unwrap_or(0)])
 }
 
 /// A row of `width` columns: `left`, cut with `…` when it is too long, and `right` at the

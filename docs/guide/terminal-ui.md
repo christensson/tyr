@@ -65,8 +65,8 @@ it has one; else the row selected there last stays, and its item is focused.
 ### Rows and marks
 
 The header counts errors, gaps and warnings (a gap is a [missing link](model.md#coverage)), and apart from them [known gaps](#check) (`10 known` where there is little room).
-A count that has no room is left out whole, the errors last, and the header ends in `…`: a wider
-terminal shows it, and Check (`4`), whose tab keeps the number of all problems.
+A count that has no room is left out whole, the errors last, and the header ends in `…` (only the
+number of items, at the end, may go without it): a wider terminal shows it, and Check (`4`), whose tab keeps the number of all problems.
 
 Wherever items are listed, a mark says what an item has:
 

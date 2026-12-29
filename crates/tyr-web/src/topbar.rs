@@ -65,7 +65,7 @@ fn needed(width: f64, least: f64) -> f64 {
 /// The width the bar's contents need: each item as wide as it wants (the tabs all of
 /// theirs, though they may scroll; the project's name, where it may be cut, the least it is
 /// cut to) with its margin, the end group's margin nothing, with the gaps and the padding.
-/// Under 760 px the tabs wrap instead; a bar that wraps needs more than its width anyway.
+/// Under 760 px the tabs wrap instead; there it is on further lines at every step.
 fn need(top: &web_sys::HtmlElement) -> i32 {
     let Some(w) = web_sys::window() else {
         return 0;
@@ -192,7 +192,7 @@ mod tests {
     /// <tyr-item id="64b6f403-e4f5-4553-9430-597f3e00826c" type="unittest">
     /// The top bar gives way a step at a time when what it needs exceeds its width (the words
     /// on what only the strict check finds, the chips' labels, the tabs', then it wraps onto
-    /// further lines, as high as they are), and takes a step back only when the fuller bar fits
+    /// further lines, the frame's row and the outline making room), and takes a step back only when the fuller bar fits
     /// with a margin, so that it does not flicker at the edge.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
     /// </tyr-item>
@@ -214,6 +214,7 @@ mod tests {
             ".top.compact-tabs .tab-label",
             // The frame's first row grows with the bar, so that it covers nothing.
             "  .app:has(> .top.compact-wraps) { grid-template-rows: auto auto 1fr; }",
+            "  .app:has(> .top.compact-wraps) .outline { max-height: calc(100vh - 133px); }",
             "  .top.compact-wraps { flex-wrap: wrap;",
             "  .top.compact-wraps .top-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }",
         ] {

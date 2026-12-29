@@ -18,8 +18,8 @@ const MODEL: &str = concat!(
 );
 
 /// <tyr-item id="9091930e-48b3-4ecd-8f7e-c319f86878b1" type="unittest">
-/// A project with 12 errors, 34 gaps and 23 warnings, in every terminal from 20 to 220 columns,
-/// in Browse and in Check: the top line shows each number whole and with its word, or ends in
+/// A project with 12 errors, 34 gaps and 23 warnings, in every terminal from 1 to 220 columns,
+/// in Browse, Check and Model: the top line shows each number whole and with its word, or ends in
 /// `…`, the errors staying longest; the Check tab keeps the number of them all; and a click on
 /// any part of a tab shown opens that one. At 60 columns the project's name gives way for the
 /// errors, and at 160 all of it is there.
@@ -44,11 +44,14 @@ fn top_line_is_whole_at_every_width() {
     let mut app = App::new(ws, None).unwrap();
     let counts = ["12 errors", "34 gaps", "23 warnings"];
     let digits = |s: &str| s.chars().any(|c| c.is_ascii_digit());
-    for tab in ['1', '4'] {
+    for tab in ['1', '4', '8'] {
         app.handle_key(key(KeyCode::Char(tab)));
-        for w in 20..=220 {
+        for w in 1..=220 {
             let s = screen(&app, w, 12);
             let line = s.lines().next().unwrap();
+            if w < 8 {
+                continue;
+            }
             let (tabs, rest) = line.split_once(" │ ").unwrap_or((line, "…"));
             assert!(tabs.contains("(69)") || tabs.ends_with('…'), "{w}: {line}");
             assert!(w < 60 || tabs.contains("(69)"), "{w}: {line}");
@@ -90,6 +93,10 @@ fn top_line_is_whole_at_every_width() {
             }
         }
     }
+    // The current tab loses its name before a tab is left out.
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 32, 12);
+    assert!(s.starts_with(" tyr   1  2  3  4 (69)  8"), "{s}");
     let hits = |app: &App| app.hits.borrow().tabs.clone();
     for w in [30, 60, 97, 160] {
         app.handle_key(key(KeyCode::Char('1')));

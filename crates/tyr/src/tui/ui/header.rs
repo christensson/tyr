@@ -174,6 +174,16 @@ mod tests {
         }
         assert_eq!(before, 4);
         let at = |room| line(&parts, room).0;
+        // A sign that is wider than its characters each: measured as drawn.
+        let sign = [
+            Part::new("⚠️⚠️⚠️⚠️⚠️ lamps", s, u8::MAX).name(),
+            Part::new("9 errors", s, 9),
+        ];
+        for room in 0..30 {
+            let (spans, _) = fitted(sign.to_vec(), room);
+            let used: usize = spans.iter().map(Span::width).sum();
+            assert!(used <= room + GAP, "{room}: {spans:?}");
+        }
         assert_eq!(at(23), "lamps/s…  212 errors  …");
         assert_eq!(at(21), "lamps/street-ligh…  …");
     }
