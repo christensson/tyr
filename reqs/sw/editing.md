@@ -263,7 +263,7 @@ The core shall cut an item's text into pieces and deal them out to the item and 
 
 - A piece shall be a sentence of a paragraph, an entry of a list with what is nested in it, or the whole of any other block, such as a table, code, a formula or a quote. A sentence ends at `.`, `!` or `?` before white space and a capital letter or a reference. Nothing that has a start and an end (code, a formula, a link, a reference, a tag, emphasised text) shall be in two pieces. The heading that is the title is no piece.
 - Each piece shall get one of three answers: it stays, it goes to the new item, or both have it. Without an answer it stays; words that lead a list (they end in a colon, right before it) then follow its entries: to the new item with all of them, to both with some.
-- Every word shall be in each item that it was dealt to, as often as it was there, and in no other, in the order of the text. A text whose parts would read as something else beside each other shall be refused.
+- Every word shall be in each item that it was dealt to, as often as it was there, and in no other, in the order of the text. A text whose parts would read as something else beside each other, two lists as one too, shall be refused. A heading below the title is a part like another, also as the first of the new text.
 - Words that are in neither text, once one was edited, shall be named as they were written, a number or a `not` that a text has elsewhere too; words only moved shall not.
 - Words left leading a list that went shall be named.
 
@@ -287,7 +287,7 @@ The core shall split an item in one write for the UIs (`api::split`): the texts 
 - What it is given shall be what was shown: refused shall be an item, or one with an answered link to it, that changed since, by its hash; a link that is gone; and one that is new and was not shown. The files shall be read again first.
 - A link may be left without an answer where the review asks about it later. Where links of its type are not reviewed, the split shall be refused, naming the items to answer for.
 - Neither text may be empty, and the new item shall have a title.
-- The answer shall count the links that stay, went, lead to both and were not answered, and those that need a review, and name the words in neither text. What is shown before it shall name the items of other projects that link to the item, which nothing is written in.
+- The answer shall count the links that stay, went, lead to both and were not answered, and those that need a review, and name the words in neither text and the attributes of links that went which tyr does not know and which are not on the new link. What is shown before it shall name the items of other projects that link to the item, which nothing is written in.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-19</tyr-field>

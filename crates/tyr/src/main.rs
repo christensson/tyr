@@ -2696,6 +2696,7 @@ fn run_project(
                 text: text_or_stdin(a.text, "the item text")?,
                 prose: text_or_stdin(a.prose, "the document's text")?,
                 expected: a.expected,
+                expected_like: None,
             };
             let r = match create::run_any(ws, &args)? {
                 create::CreateOutput::One(r) => r,

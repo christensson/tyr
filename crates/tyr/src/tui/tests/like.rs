@@ -170,6 +170,70 @@ fn its_text_is_written_first() {
     assert_eq!(read(&d, SW), now);
 }
 
+/// The text `text` saved in an editor that then fails.
+fn fails(app: &mut App, text: &str) -> std::path::PathBuf {
+    let app::Action::LikeText(e) = app.handle_key(super::key(KeyCode::Char('e'))) else {
+        panic!("{}", app.status);
+    };
+    let t = crate::tui::typed_in_editor(&e.name, &e.kept, &e.start, |p| {
+        std::fs::write(p, text)?;
+        anyhow::bail!("it ended with 1")
+    });
+    let t = t.unwrap();
+    let path = t.path.clone();
+    app.status = app.like_text(&e, t);
+    path
+}
+
+/// <tyr-item id="5b1e7c42-9d3a-4f60-8a17-c2e94d0b6f04" type="unittest">
+/// A text saved in an editor that then failed is not lost: its file stays, and is named, when
+/// the dialog is left, when the item is made without it, and when the item it is like is gone.
+/// One left as it was leaves no file.
+/// <tyr-link type="verifies" target="5b1e7c42-9d3a-4f60-8a17-c2e94d0b6f00"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_text_not_written_is_kept() {
+    let (d, mut app) = example();
+    let ask = |app: &mut App| {
+        like(app, "SW-BRK-1");
+        press(app, KeyCode::Enter);
+        press(app, KeyCode::Enter);
+    };
+    let kept = |app: &App, path: &Path| {
+        let said = format!("your text is kept in {}", path.display());
+        assert!(app.status.contains(&said), "{}", app.status);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "Mine.");
+        std::fs::remove_file(path).unwrap();
+    };
+    ask(&mut app);
+    let path = fails(&mut app, "Mine.");
+    press(&mut app, KeyCode::Esc);
+    kept(&app, &path);
+
+    ask(&mut app);
+    let path = fails(&mut app, "Mine.");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("is new"), "{}", app.status);
+    kept(&app, &path);
+
+    ask(&mut app);
+    let start = tyr_core::api::create::like::look::look(&app_ws(&d), "SW-BRK-1").unwrap();
+    let path = fails(&mut app, &start.text);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.status, "cancelled: nothing written");
+    assert!(!path.exists());
+
+    ask(&mut app);
+    write(&mut app, |_| "Mine.".into());
+    let Mode::Wizard(w) = &app.mode else { panic!() };
+    let path = app.like_edit(w).unwrap().kept.unwrap();
+    let id = app.ws.item(app.focus.unwrap().item).id.clone();
+    edit_later(&d, SW, &id, "8b8e724f-0000-4000-8000-000000000000");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("is gone: nothing written"));
+    kept(&app, &path);
+}
+
 fn app_ws(d: &Example) -> Workspace {
     Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap()
 }

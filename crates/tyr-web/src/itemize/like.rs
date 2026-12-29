@@ -213,9 +213,8 @@ pub(super) fn args(l: &LikeLook, asks: &[Asked], beside: bool, a: &mut Value) {
     }));
     a["link"] = json!(only(&a["link"], targets(l), &|_| true));
     a["like"] = json!(l.item.id);
-    if a["expected"].is_null() {
-        a["expected"] = json!(l.hash);
-    }
+    // Beside `expected`, which is the code on a source file's line.
+    a["expected_like"] = json!(l.hash);
     if let Some(a) = a.as_object_mut() {
         a.remove("type");
         if beside && a.get("after").is_some_and(|x| *x == l.item.id) {
@@ -279,12 +278,17 @@ pub(super) fn is_own(l: &LikeLook, key: &str, held: &str) -> bool {
     }
 }
 
-/// The lines over the form: what is filled in, what not and why, and that nothing will link
-/// to the new item.
-fn lines(l: &LikeLook) -> String {
+/// The lines over the form: what is filled in and still the original's by `own` ([`is_own`]),
+/// what not and why, and that nothing will link to the new item.
+fn lines(l: &LikeLook, own: impl Fn(&str) -> bool) -> String {
     let name = l.item.name();
-    let shown = l.fields.iter().map(|f| f.shown.0.clone());
-    let taken: Vec<String> = shown.chain(l.link_words().map(|(w, _)| w)).collect();
+    let shown = (l.fields.iter())
+        .filter(|f| own(&f.name))
+        .map(|f| f.shown.0.clone());
+    let links = (l.links.iter().zip(l.link_words()))
+        .filter(|(x, _)| own(&format!("→{}", x.link_type)))
+        .map(|(_, (w, _))| w);
+    let taken: Vec<String> = shown.chain(links).collect();
     let mut h = match taken.is_empty() {
         true => format!("Nothing but the type is filled in as {name}."),
         false => format!("Filled in as {name}: {}.", taken.join(", ")),
@@ -300,9 +304,9 @@ fn lines(l: &LikeLook) -> String {
 }
 
 /// Over the form: [`lines`], or in New after the button that fills it in.
-pub(super) fn head() -> AnyView {
-    let html = || {
-        if let Some(h) = with(lines) {
+pub(super) fn head(own: impl Fn(&str) -> bool + Copy + Send + 'static) -> AnyView {
+    let html = move || {
+        if let Some(h) = with(|l| lines(l, own)) {
             return h;
         }
         let after = st().new.with(|n| match n.as_ref().map(|n| &n.ask) {
@@ -476,7 +480,7 @@ mod tests {
         let a = sent(&["key=SW-2", "level=B", "modes=cold,wet"], &own, true);
         assert_eq!(
             a,
-            json!({"like": "id-1", "expected": "0123456789abcdef", "fields": ["key=SW-2"], "link": [], "title": "New"})
+            json!({"like": "id-1", "expected_like": "0123456789abcdef", "fields": ["key=SW-2"], "link": [], "title": "New"})
         );
         let name = |id: &str| id.replace("id-", "SW-");
         assert_eq!(
@@ -491,6 +495,7 @@ mod tests {
         args(&look(), &[ask("level")], true, &mut a);
         assert_eq!(a["fields"], json!(["level="]));
         assert_eq!(a["expected"], "fn a() {");
+        assert_eq!(a["expected_like"], "0123456789abcdef");
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c835" type="unittest">
@@ -516,9 +521,11 @@ mod tests {
             "<label>x<span class=\"muted as\" data-as=\"level\" hidden>as SW-1</span></label>"
         );
         assert_eq!(
-            lines(&l),
+            lines(&l, |_| true),
             "<p>Filled in as SW-1: Level, Modes, refines → SYS-1, refines → SYS-2, about → p/q:N-1. Not taken: Status (says it is decided).</p><p>4 items link to SW-1, none will link to this one.</p>"
         );
+        let some = lines(&l, |k| k == "modes" || k == "→about");
+        assert!(some.starts_with("<p>Filled in as SW-1: Modes, about → p/q:N-1. Not"));
         assert!(is_text(&l, "It\nstops.") && !is_text(&l, "It stops now."));
         let mut answer = json!({"id": "id-2", "key": "SW-2", "like": {"item": l.item, "links": l.links, "linked_from": [l.item]}});
         assert_eq!(

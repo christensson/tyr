@@ -82,6 +82,11 @@ pub struct CreateArgs {
     /// the code at `line`.
     #[serde(default)]
     pub expected: Option<String>,
+    /// The `hash` of the `like` item where `expected` is the code at `line`: refused if that
+    /// item changed since. For a UI that has shown it, so in no schema (ADR 0064).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub expected_like: Option<String>,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
     /// is as before the call.
     #[serde(default)]
@@ -228,6 +233,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
         args.to_mut().expected = None;
     }
     let args = &*args;
+    if let (Some(like), Some(hash)) = (&args.like, &args.expected_like) {
+        ws.check_expected(ws.resolve_own(like, "make an item like")?, Some(hash))?;
+    }
     if args.expected.is_some() && (args.line.is_none() || args.under.is_some()) {
         bail!(
             InvalidInput,

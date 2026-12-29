@@ -337,7 +337,10 @@ impl App {
             self.mode = Mode::Wizard(Box::new(w));
             self.status = self.after_write(String::new());
         } else {
-            self.status = self.after_write(format!("error: {e:#}"));
+            let kept = self
+                .like_left(&w)
+                .map_or(String::new(), |k| format!("; {k}"));
+            self.status = self.after_write(format!("error: {e:#}{kept}"));
         }
     }
 

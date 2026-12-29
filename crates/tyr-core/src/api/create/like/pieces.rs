@@ -60,8 +60,12 @@ pub struct Piece {
 /// title. Between them is only white space. Nothing that has a start and an end (code, a formula,
 /// a link, a reference, bold text) is in two pieces.
 pub fn pieces(data: &str) -> Vec<Piece> {
+    cut(data, markdown::headings(data).first().map(|h| h.0))
+}
+
+/// [`pieces`] of `data`, whose title, if it has one, is on the line `title`.
+fn cut(data: &str, title: Option<usize>) -> Vec<Piece> {
     let lines = Lines::of(data);
-    let title = markdown::headings(data).first().map(|h| h.0);
     let solid = spans(data);
     let mut out: Vec<Piece> = Vec::new();
     let mut lists = Vec::new();
@@ -204,8 +208,9 @@ pub fn deal(data: &str, pieces: &[Piece], answers: &[Answer]) -> (String, String
     (text(Answer::stays), text(Answer::goes))
 }
 
-/// Whether `text` reads as the pieces of `data` that `takes` chooses: none became part of
-/// another, or something else, by what it stands beside now.
+/// Whether `text`, which has no title, reads as the pieces of `data` that `takes` chooses: none
+/// became part of another, or something else, by what it stands beside now, and no two lists or
+/// paragraphs became one.
 pub fn reads_as(
     data: &str,
     pieces_of: &[Piece],
@@ -213,16 +218,19 @@ pub fn reads_as(
     takes: fn(Answer) -> bool,
     text: &str,
 ) -> bool {
-    let of = |text: &str, all: &[Piece]| -> Vec<(Kind, String)> {
-        (all.iter())
-            .map(|p| (p.kind, solid(&text[p.range.clone()])))
+    let of = |text: &str, all: &[Piece]| -> Vec<(Kind, bool, String)> {
+        (all.iter().enumerate())
+            .map(|(k, p)| {
+                let goes_on = k > 0 && all[k - 1].block == p.block;
+                (p.kind, goes_on, solid(&text[p.range.clone()]))
+            })
             .collect()
     };
     let all: Vec<Piece> = (pieces_of.iter().zip(answers))
         .filter(|(_, a)| takes(**a))
         .map(|(p, _)| p.clone())
         .collect();
-    of(data, &all) == of(text, &pieces(text))
+    of(data, &all) == of(text, &cut(text, None))
 }
 
 /// The words of a text with where each stands, and as they are compared: without the signs
@@ -392,8 +400,21 @@ mod tests {
                     assert_eq!(solid(&text), due, "{given:?} of {data}");
                 }
             }
-            // All that stays is as it was.
+            // All that stays is as it was, and sentences go alone.
             let (kept, new) = deal(&data, &all, &[]);
+            assert!(
+                reads_as(&data, &all, &vec![Stays; all.len()], Answer::stays, &kept),
+                "{data}"
+            );
+            for k in (0..all.len()).filter(|&k| all[k].kind == Kind::Sentence) {
+                let mut one = vec![Stays; all.len()];
+                one[k] = New;
+                let (_, new) = deal(&data, &all, &one);
+                assert!(
+                    reads_as(&data, &all, &one, Answer::goes, &new),
+                    "{new} of {data}"
+                );
+            }
             let leads = data.starts_with('#');
             assert!(new.is_empty(), "{data}");
             assert!(!leads || data.trim_end().ends_with(&kept), "{data}");
@@ -495,6 +516,12 @@ mod tests {
         assert!(kept.starts_with("The brake shall be released when:\n\n- the actuator"));
         assert!(reads_as(data, &all, &given, Answer::goes, &new));
         assert!(!reads_as(data, &all, &given, Answer::stays, &new));
+        // Two lists that would become one, and so be counted on.
+        let data = "1. One\n2. Two\n\nMid text.\n\n1. Three";
+        let all = pieces(data);
+        let given = [Stays, Stays, New, Stays];
+        let (kept, _) = deal(data, &all, &given);
+        assert!(!reads_as(data, &all, &given, Answer::stays, &kept));
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c804" type="unittest">

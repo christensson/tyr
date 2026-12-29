@@ -172,6 +172,10 @@ pub struct SplitResult {
     pub open: usize,
     /// How many links to the two items, and from the new one, need a review.
     pub to_review: usize,
+    /// The attributes of links that went which tyr does not know, such as who reviewed them:
+    /// they belong to the old link and are not on the new one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<String>,
 }
 
 /// Split the item: every file written, or on any error none. Nothing is reviewed by it: each
@@ -253,14 +257,21 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     {
         bail!(InvalidInput, "give the new item a `title`");
     }
-    let new = placed(
-        ws,
-        &CreateArgs {
-            like: Some(id.clone()),
-            text: Some(text.clone()),
-            ..args.new.clone()
-        },
-    )?;
+    let mut new = CreateArgs {
+        like: Some(id.clone()),
+        text: Some(text.clone()),
+        ..args.new.clone()
+    };
+    // A heading that goes there first is one below its title, not another title.
+    let below = args.new.text.is_none() && super::heading_and_rest(&text).is_some();
+    let level = crate::markdown::headings(&data).first().map(|h| h.1);
+    let given = args.new.title.as_deref().map(str::trim);
+    if let (true, Some(level), Some(t)) = (below, level, given.filter(|t| !t.is_empty())) {
+        new.text = Some(format!("{} {t}\n\n{text}", "#".repeat(level)));
+        new.title = None;
+    }
+    let titled = new.title.is_none() && !(below && given.is_some());
+    let new = placed(ws, &new)?;
     if let Some(why) = apart_elsewhere(ws, it, &new, keeps, &text)? {
         bail!(InvalidInput, "{why}");
     }
@@ -313,13 +324,17 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         if heading(&old.data) != had || body != keeps && solid(&old.data) != keeps {
             return Err(lost(&name));
         }
-        let own = super::heading_and_rest(&text).map_or(text.clone(), |(_, rest, _)| rest);
+        let own = super::heading_and_rest(&text).filter(|_| titled);
+        let own = own.map_or(text.clone(), |(_, rest, _)| rest);
         if !solid(&new.data).contains(&solid(&own)) {
             return Err(lost("the new item"));
         }
         (made.line, made.end_line) = (Some(new.line), Some(new.end_line));
         let mut split = Split::of(ws, i, &title);
-        split.gone = pieces::gone(&data, &split.text, &new.data);
+        // Dealt as they were, every word is there.
+        if args.kept.is_some() || args.new.text.is_some() {
+            split.gone = pieces::gone(&data, &split.text, &new.data);
+        }
         split.leads_nothing = pieces::leads_nothing(&data, &split.text);
         if let Some(like) = &mut made.like {
             like.settle(ws, n);
@@ -341,6 +356,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             both: count(Answer::Both),
             open: args.links.iter().filter(|l| l.answer.is_none()).count(),
             to_review: to_review(ws, i, n),
+            dropped: changes.dropped(),
             new: made,
         })
     })?;
@@ -448,6 +464,15 @@ fn changes(ws: &Workspace, i: usize, name: &str, answers: &[LinkAnswer]) -> Resu
 }
 
 impl Changes {
+    /// The unknown attributes of the links that go.
+    fn dropped(&self) -> Vec<String> {
+        let went = self.0.values().flatten().filter(|(_, goes)| *goes);
+        let all = went.flat_map(|(l, _)| l.unknown.iter().map(|(a, _)| a.clone()));
+        all.collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
     /// The changes with the new item `id` as the target, by the files as they are now.
     fn of(&self, ws: &Workspace, id: &str) -> Result<Vec<(std::path::PathBuf, ItemChanges)>> {
         let new = ItemRef::local(ws.resolve(id)?);
@@ -796,6 +821,39 @@ mod tests {
         };
         assert_eq!(untested(&ws), ["R-3"]);
         drop(d);
+    }
+
+    /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c816" type="unittest">
+    /// Parts below headings of their own are dealt with them: a heading that stays or goes, also
+    /// as the first of the new text, stays a heading below the title. An attribute tyr does not
+    /// know, such as who reviewed a link, does not go with it, and the answer names it.
+    /// <tyr-link type="verifies" target="2073e7e4-ca68-4b7a-994b-c38a53f51cfa"></tyr-link>
+    /// <tyr-link type="verifies" target="8206cde1-e4f8-4693-94f0-a35a073f2e70"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn headings_in_a_text_are_dealt() {
+        let text = "One. Two.\n\n### Notes\n\nN.";
+        let split = |answers: &[Answer]| {
+            let (d, mut ws) = project(text);
+            let t = test(11, &link("verifies", 1, true).replace("/>", " by=\"me\"/>"));
+            std::fs::write(d.path().join("t11.md"), t).unwrap();
+            ws.refresh().unwrap();
+            let a = args(&ws, answers, &TESTS.map(|_| Some(New)));
+            let r = run(&mut ws, &a).unwrap();
+            assert_eq!(r.dropped, ["by"]);
+            assert!(!files(d.path())["t11.md"].contains("by="));
+            let gone = r.new.like.unwrap().split.unwrap().gone;
+            assert!(gone.is_empty(), "{gone:?}");
+            ["R-1", "R-3"].map(|i| ws.item(ws.resolve(i).unwrap()).data.clone())
+        };
+        assert_eq!(
+            split(&[Stays, New, Stays, Stays]),
+            ["## Title 1\n\nOne.\n\n### Notes\n\nN.", "## Log it\n\nTwo."]
+        );
+        assert_eq!(
+            split(&[Stays, Stays, New, New]),
+            ["## Title 1\n\nOne. Two.", "## Log it\n\n### Notes\n\nN."]
+        );
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c815" type="unittest">

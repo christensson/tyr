@@ -60,6 +60,8 @@ that no test is needed, and claims the tests.
   noticed is the danger here, and so is a missing one.
 - **One rule in the core** (`api::create::like::taken`) with the reasons as data and in words, so
   that a form shows what the command would do.
+- **What the form showed is what is taken:** it sends the hash of the original (`expected_like`,
+  which no tool offers), since `expected` is the code on the line in a source file.
 
 ### A piece of a text, split off
 

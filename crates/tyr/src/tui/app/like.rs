@@ -18,6 +18,8 @@ pub struct LikeAsk {
     text: Option<String>,
     /// The file it is in, until the item is written.
     kept: Option<PathBuf>,
+    /// The editor failed after it saved: what is in the file is not in `text`.
+    unread: bool,
 }
 
 /// The text of a new item, to be written in your editor.
@@ -41,6 +43,7 @@ impl App {
             look: look::look(&self.ws, &self.ws.item(i).id)?,
             text: None,
             kept: None,
+            unread: false,
         })
     }
 
@@ -222,7 +225,7 @@ impl App {
     }
 
     /// `e` on the last page: your editor on the text so far, else on the other item's.
-    pub(super) fn like_edit(&self, w: &Wizard) -> Option<LikeText> {
+    pub(in crate::tui) fn like_edit(&self, w: &Wizard) -> Option<LikeText> {
         let ask = w.like.as_ref()?;
         matches!(w.prompt, Prompt::Look(_)).then(|| LikeText {
             name: w.name.clone(),
@@ -240,8 +243,12 @@ impl App {
         let mut said = String::new();
         if let Some(ask) = &mut w.like {
             ask.kept = Some(t.path.clone());
+            ask.unread = t.failed.is_some() && t.text != e.start.trim();
             if let Some(why) = &t.failed {
-                said = format!("error: {why}; your text is kept in {}", t.path.display());
+                said = match ask.unread {
+                    true => format!("error: {why}; your text is kept in {}", t.path.display()),
+                    false => format!("error: {why}"),
+                };
             } else if ask.text.is_none() && t.text == e.start.trim() {
                 said = "nothing changed in it: the text stays the template's".into();
             } else {
@@ -255,20 +262,15 @@ impl App {
         said
     }
 
-    /// Escape: a text written is not thrown away.
+    /// The dialog closes without an item: a text written is not thrown away, and named.
     pub(super) fn like_left(&self, w: &Wizard) -> Option<String> {
         let ask = w.like.as_ref()?;
         let kept = ask.kept.as_ref()?;
-        match ask.text {
-            Some(_) => Some(format!(
-                "cancelled: nothing written; your text is kept in {}",
-                kept.display()
-            )),
-            None => {
-                let _ = std::fs::remove_file(kept);
-                None
-            }
+        if ask.text.is_none() && !ask.unread {
+            let _ = std::fs::remove_file(kept);
+            return None;
         }
+        Some(format!("your text is kept in {}", kept.display()))
     }
 
     /// `tyr create --like`, refused when that item is not as it was shown.
@@ -307,9 +309,6 @@ impl App {
             create::CreateOutput::One(r) => r,
             create::CreateOutput::Many(_) => anyhow::bail!("one item was asked for"),
         };
-        if let Some(kept) = &ask.kept {
-            let _ = std::fs::remove_file(kept);
-        }
         let name = (r.key.clone()).unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string());
         let mut said = (r.like.as_ref()).map_or(format!("created {name}"), |l| l.said(&name));
         if let Some(note) = r.place.as_ref().and_then(|p| p.note.as_ref()) {
@@ -317,6 +316,15 @@ impl App {
         }
         if ask.text.is_none() {
             said.push_str(" · e writes its text");
+        }
+        match &ask.kept {
+            Some(kept) if ask.unread => {
+                said.push_str(&format!(" · your text is kept in {}", kept.display()));
+            }
+            Some(kept) => {
+                let _ = std::fs::remove_file(kept);
+            }
+            None => {}
         }
         Ok(match self.after_create(w, &r, None) {
             Ok(findings) => with_findings(said, &findings),

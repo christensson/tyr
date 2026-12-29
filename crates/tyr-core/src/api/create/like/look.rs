@@ -274,8 +274,20 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         let changed = text.replace("Text of R-2.", "Another text.");
         std::fs::write(&file, &changed).unwrap();
-        let e = run(&ws, &args).unwrap_err();
-        assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), changed);
+        // Beside the code on a line, as a source file's place has it, which no tool offers.
+        let beside = CreateArgs {
+            expected: Some("fn a() {".into()),
+            line: Some(1),
+            expected_like: args.expected.clone(),
+            ..args.clone()
+        };
+        for args in [args, beside] {
+            let e = run(&ws, &args).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
+            assert!(e.message.contains("R-2 changed since"), "{e}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), changed);
+        }
+        let schema = serde_json::to_string(&schemars::schema_for!(CreateArgs)).unwrap();
+        assert!(!schema.contains("expected_like"));
     }
 }

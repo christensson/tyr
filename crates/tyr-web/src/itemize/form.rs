@@ -928,7 +928,7 @@ fn body() -> AnyView {
         );
         view! {
             <h4>{crate::effects::part(move || st().new.with(|n| n.as_ref().map(|n| n.title())))}</h4>
-            {like::head()}
+            {like::head(is_own)}
             {st().restored.get_untracked().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
             {file_row}
             <div class="asked" inner_html=place></div>

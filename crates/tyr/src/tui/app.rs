@@ -2099,7 +2099,10 @@ impl App {
                     KeyCode::Esc => {
                         let kept = self.like_left(&w);
                         self.status = match w.kind.creates() || w.kind.shows_first() {
-                            true => kept.unwrap_or("cancelled: nothing written".into()),
+                            true => match kept {
+                                Some(kept) => format!("cancelled: nothing written; {kept}"),
+                                None => "cancelled: nothing written".into(),
+                            },
                             false => "cancelled".into(),
                         }
                     }
