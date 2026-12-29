@@ -383,7 +383,8 @@ fn an_unread_selection_excuses_nothing() {
 
 /// <tyr-item id="5e90b3c8-27da-4f16-b1c5-8a4d63f7e209" type="integrationtest">
 /// A gate stays green where a project rightly orders less, or nothing, of a product, its
-/// queries sound: `events --strict` passes and leaves out what is not ordered. So it does
+/// queries sound: `events --strict` passes and leaves out what is not ordered, without a
+/// warning. So it does
 /// while a second product, which the run is not judged by, is not there, and while a query
 /// over that one has a mistake, which `check` reports.
 /// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
@@ -765,4 +766,379 @@ fn rows_in_a_source_comment() {
     let r = tyr(&boat, &["check"]);
     assert!(r.stdout.contains("[unknown-key]"), "{}", r.stdout);
     assert!(!r.stdout.contains("rows stay"), "{}", r.stdout);
+}
+
+/// <tyr-item id="0c4e7a93-5d18-4b26-9f6a-2e81c7d3b05f" type="integrationtest">
+/// A selection item that is not read itself is not taken for no selection: its tag is misspelt,
+/// cut short or has a broken quote, stands in an item before it that is not closed, has no type
+/// or one the model has not, or its file is not UTF-8, holds a merge conflict or a code fence
+/// that is never closed. `events` fails without `--strict`, at the place, and leaves nothing out;
+/// `list` refuses a query by the selection, `check` gives no `no-selection`, and `check --fix`
+/// leaves the rows, also of a document the product renamed meanwhile. The same mistakes in
+/// another item say nothing of the selection, nor does one in a selection item that is obsolete.
+/// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_selection_item_that_is_not_read() {
+    type Way = (&'static str, usize, fn(&str) -> Vec<u8>);
+    let ways: [Way; 11] = [
+        ("misspelt", 1, |t| {
+            t.replacen("<tyr-item", "<tyr-itme", 1).into()
+        }),
+        ("underscore", 1, |t| {
+            t.replacen("<tyr-item", "<tyr_item", 1).into()
+        }),
+        ("cut short", 1, |t| t.replacen("\">\n", "\"\n", 1).into()),
+        ("broken quote", 1, |t| {
+            t.replacen("type=\"", "type=", 1).into()
+        }),
+        ("nested", 5, |t| {
+            let open = format!(
+                "<tyr-item id=\"{}\" type=\"need\">\nOpen.\n\n\n",
+                id('d', 1)
+            );
+            (open + t).into()
+        }),
+        ("no such type", 1, |t| {
+            t.replace("\"scope\"", "\"scpoe\"")
+                .replace("\"need\"", "\"nede\"")
+                .into()
+        }),
+        ("no type", 1, |t| {
+            t.replace("type=\"scope\" ", "")
+                .replace("type=\"need\" ", "typ=\"need\" ")
+                .into()
+        }),
+        ("latin 1", 1, |t| {
+            let mut b = t.as_bytes().to_vec();
+            b.splice(0..0, *b"\xe5 ");
+            b
+        }),
+        ("utf-16", 1, |t| {
+            let units = std::iter::once(0xfeff).chain(t.encode_utf16());
+            units.flat_map(u16::to_le_bytes).collect()
+        }),
+        ("conflict", 1, |t| {
+            format!("<<<<<<< HEAD\nOne.\n=======\nTwo.\n>>>>>>> b\n\n{t}").into()
+        }),
+        ("fence", 1, |t| format!("```text\nOpen.\n\n{t}").into()),
+    ];
+    for (way, line, spoil) in ways {
+        // Not of the selection: the same in a need.
+        let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+        let need = read(&boat, "needs.md");
+        std::fs::write(boat.join("needs.md"), spoil(&need)).unwrap();
+        let (code, _, said) = judged(&boat, &[]);
+        // (Nothing says of an item without a type that it is a need.)
+        let any = usize::from(way == "no type");
+        assert_eq!(
+            said.matches("is not known, so the rules").count(),
+            any,
+            "{way}: {said}"
+        );
+        assert_eq!(code, any as i32, "{way}: {said}");
+        write_file(&boat, "needs.md", &need);
+
+        let sound = read(&boat, "scope.md");
+        let obsolete = sound.replace("type=\"scope\"", "type=\"scope\" obsolete=\"true\"");
+        std::fs::write(boat.join("scope.md"), spoil(&obsolete)).unwrap();
+        if !["no type", "conflict"].contains(&way) {
+            let said = judged(&boat, &[]).2;
+            assert!(
+                !said.contains("is not known, so the rules"),
+                "{way}: {said}"
+            );
+        }
+
+        let spoiled = spoil(&sound);
+        std::fs::write(boat.join("scope.md"), &spoiled).unwrap();
+        for renamed in [false, true] {
+            if renamed {
+                std::fs::rename(lamp.join("storm.md"), lamp.join("storms.md")).unwrap();
+            }
+            let r = tyr(&boat, &["check", "--fix"]);
+            assert_eq!(r.code, 1, "{way}: {}{}", r.stdout, r.stderr);
+            assert!(!r.stdout.contains("no-selection"), "{way}: {}", r.stdout);
+            assert!(!r.stdout.contains("[stale-"), "{way}: {}", r.stdout);
+            assert_eq!(
+                std::fs::read(boat.join("scope.md")).unwrap(),
+                spoiled,
+                "{way}"
+            );
+            let (code, none, said) = judged(&boat, &[]);
+            assert!(code == 1 && none, "{way}: {said}");
+            let at = format!("scope.md:{line}:");
+            let told: Vec<&str> = (said.lines())
+                .filter(|l| l.contains("error[invalid-query]"))
+                .collect();
+            assert!(told.len() == 1 && told[0].starts_with(&at), "{way}: {said}");
+            let what = "his may be an item of type 'scope': what the project selects is not known";
+            assert!(told[0].contains(what), "{way}: {said}");
+            assert!(!said.contains("no-selection"), "{way}: {said}");
+        }
+        let query = ["--project", "demo/lamp", "-q", "!selected(\"scope\")"];
+        let r = tyr(&boat, &[&["list"], &query[..]].concat());
+        assert_eq!(r.code, 2, "{way}: {}", r.stdout);
+        assert!(
+            r.stderr
+                .contains("the selection is not known (type 'scope'): "),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+/// <tyr-item id="d7b1f5e8-3a60-4c94-8b2d-96f04e5a1c7b" type="integrationtest">
+/// A file that may not be read may hold the selection: `events` fails and leaves nothing out.
+/// One of a type that no selection stands in says nothing of it.
+/// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_selection_in_a_file_that_may_not_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, _lamp, boat) = pair(&[LIGHT, STORM]);
+    let hide = |rel: &str, mode| {
+        let p = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(boat.join(rel), p).unwrap();
+    };
+    change(
+        &boat,
+        "tyr-model.yaml",
+        "tags: hidden}",
+        "tags: hidden}\n  - {name: python, extensions: [py], syntax: python}",
+    );
+    change(
+        &boat,
+        "tyr-model.yaml",
+        "selection: true",
+        "selection: true\n    files: [markdown]",
+    );
+    write_file(&boat, "tool.py", "# Nothing.\n");
+    hide("tool.py", 0o000);
+    if std::fs::read(boat.join("tool.py")).is_ok() {
+        return; // As root every file is read.
+    }
+    let (code, none, said) = judged(&boat, &[]);
+    assert!(code == 0 && none, "{said}");
+    hide("scope.md", 0o000);
+    let (code, none, said) = judged(&boat, &[]);
+    assert!(code == 1 && none, "{said}");
+    assert!(
+        said.contains("scope.md:1:1: error[invalid-query]: cannot read file: "),
+        "{said}"
+    );
+    hide("scope.md", 0o644);
+}
+
+/// <tyr-item id="92e6a0c4-7f3b-4d15-a8e1-4b5c0d7f9e26" type="integrationtest">
+/// A rule that reads a selection type of which no item is in force is a `no-selection` warning
+/// in `check` and in `events`, once for a type that several rules read, naming the item that is
+/// obsolete: `--strict` fails in both. With a second item in force there is none, nor in a
+/// project whose rules read no selection, or that has no rule.
+/// <tyr-link type="verifies" target="d757a4fc-09fe-4c73-941a-ce82f29269e6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_selection_in_force() {
+    let said = |boat: &Path| {
+        let r = tyr(boat, &["check", "--strict"]);
+        let (code, _, events) = judged(boat, &["--strict"]);
+        ((r.code, r.stdout), (code, events))
+    };
+    let warned = |boat: &Path, what: &str| {
+        let (check, events) = said(boat);
+        for (code, out) in [check, events] {
+            assert_eq!(code, 1, "{out}");
+            assert_eq!(
+                out.matches("tyr-model.yaml:1:1: warning[no-selection]")
+                    .count(),
+                1,
+                "{out}"
+            );
+            assert!(out.contains(what), "{out}");
+        }
+        let (code, _, out) = judged(boat, &[]);
+        assert!(code == 0 && out.contains("out of scope (a)  L-3 "), "{out}");
+    };
+    let (_d, _lamp, boat) = pair(&[LIGHT]);
+    let scope = read(&boat, "scope.md");
+    let r = tyr(&boat, &["obsolete", "SCOPE-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    warned(
+        &boat,
+        "events 'result': out_of_scope (a): no item of type 'scope' is in force (SCOPE-1 is obsolete), so selected(\"scope\") is true of nothing",
+    );
+    let gone = read(&boat, "scope.md");
+    let two = "ordered.\n      - items: 'type == \"req\" && obsolete && !selected(\"scope\")'\n        reason: Never.";
+    let model = read(&boat, "tyr-model.yaml");
+    write_file(
+        &boat,
+        "tyr-model.yaml",
+        &model.replace("not order it.", two),
+    );
+    warned(&boat, "out_of_scope (a) and 1 more rule: no item");
+    write_file(&boat, "tyr-model.yaml", &model);
+
+    // A second item in force.
+    let second = scope
+        .replace(&id('c', 1), &id('c', 3))
+        .replace("SCOPE-1", "SCOPE-2");
+    write_file(&boat, "more.md", &second);
+    let (check, events) = said(&boat);
+    assert_eq!((check.0, events.0), (0, 0), "{}{}", check.1, events.1);
+    std::fs::remove_file(boat.join("more.md")).unwrap();
+
+    std::fs::remove_file(boat.join("scope.md")).unwrap();
+    warned(&boat, "is in force, so selected(");
+
+    // Nothing reads it.
+    write_file(&boat, "scope.md", &gone);
+    write_file(
+        &boat,
+        "tyr-model.yaml",
+        &model.replace(" && !selected(\"scope\")", " && obsolete"),
+    );
+    let (check, events) = said(&boat);
+    assert_eq!(check.0, 0, "{}", check.1);
+    assert!(!events.1.contains("no-selection"), "{}", events.1);
+    let (head, _) = model.split_once("    out_of_scope:").unwrap();
+    write_file(&boat, "tyr-model.yaml", head);
+    let (check, events) = said(&boat);
+    assert_eq!(check.0, 0, "{}", check.1);
+    assert!(!events.1.contains("no-selection"), "{}", events.1);
+}
+
+/// <tyr-item id="b85d3f17-c9e2-46a0-9d74-1f6e8a2b5c03" type="integrationtest">
+/// A selection in force whose queries are sound and find nothing is a note in `check` and
+/// `events`, naming how many queries over which project, and `--strict` passes in both; not
+/// where one of its queries finds something, where a query names a file that is gone or the
+/// product is not there, which is told itself, in an item without a query, nor in a project
+/// without a rule that reads it.
+/// <tyr-link type="verifies" target="d757a4fc-09fe-4c73-941a-ce82f29269e6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_selection_that_finds_nothing_is_noted() {
+    let note = "note: SCOPE-1 selects nothing: ";
+    let (_d, lamp, boat) = pair(&[LIGHT, STORM]);
+    let noted = |what: Option<&str>, codes: (i32, i32)| {
+        let r = tyr(&boat, &["check", "--strict"]);
+        let (code, _, events) = judged(&boat, &["--strict"]);
+        assert_eq!((r.code, code), codes, "{}{events}", r.stdout);
+        for out in [r.stdout, events] {
+            assert_eq!(out.contains(note), what.is_some(), "{out}");
+            assert!(what.is_none_or(|w| out.contains(w)), "{out}");
+        }
+    };
+    let light = r#"q='type == "req" && doc.key == "light.md""#;
+    let none = light.replace("light.md\"", "light.md\" && \"storm\" in variants");
+    change(&lamp, "storm.md", " variants=\"storm\"", "");
+    tyr(&boat, &["check", "--fix"]);
+    noted(None, (0, 0));
+    change(&boat, "scope.md", light, &none);
+    tyr(&boat, &["check", "--fix"]);
+    let words =
+        "its 2 queries over demo/lamp find no item. Right only if this project uses nothing of it";
+    noted(Some(words), (0, 0));
+    let r = tyr(&boat, &["check", "needs.md"]);
+    assert!(!r.stdout.contains(note), "{}", r.stdout);
+    let both = read(&boat, "scope.md");
+    change(&boat, "scope.md", &format!("{STORM}\n"), "");
+    noted(Some("its query over demo/lamp finds no item"), (0, 0));
+
+    // Told by itself, or nothing asked.
+    write_file(&boat, "scope.md", &both.replace("storm.md", "gale.md"));
+    noted(None, (1, 1));
+    let (head, _) = both.split_once("\n<tyr-table").unwrap();
+    write_file(
+        &boat,
+        "scope.md",
+        &format!("{head}\nNothing of the lamp.\n</tyr-item>\n"),
+    );
+    noted(None, (0, 0));
+    write_file(&boat, "scope.md", &both);
+    std::fs::rename(&lamp, lamp.with_extension("away")).unwrap();
+    noted(None, (1, 1));
+    std::fs::rename(lamp.with_extension("away"), &lamp).unwrap();
+    noted(Some(words), (0, 0));
+    change(
+        &boat,
+        "tyr-model.yaml",
+        " && !selected(\"scope\")",
+        " && title == \"Flash.\"",
+    );
+    noted(None, (0, 0));
+}
+
+/// <tyr-item id="3e9c5a71-60d4-4f8b-b2a7-c4d8e1f60b95" type="integrationtest">
+/// A link to an item of the product that no selection includes is told also where nothing of its
+/// type is selected: a query of the selection asks for the type, or the rule that reads the
+/// selection names it. A link to a type that neither names, such as a hazard or a test, is not,
+/// nor one that a query only leaves out (`type != "hazard"`), nor any while the selection is
+/// obsolete.
+/// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_to_a_type_of_which_nothing_is_selected() {
+    let (_d, lamp, boat) = pair(&[STORM]);
+    change(
+        &lamp,
+        "tyr-model.yaml",
+        "  - name: test",
+        "  - name: hazard\n  - name: test",
+    );
+    let hazard = format!(
+        "<tyr-item id=\"{}\" type=\"hazard\">\nDark.\n</tyr-item>\n",
+        id('d', 1)
+    );
+    write_file(&lamp, "hazards.md", &hazard);
+    let link = |target: String| {
+        format!("<tyr-link type=\"allocates\" project=\"demo/lamp\" target=\"{target}\"/>\n")
+    };
+    let links = link(id('a', 1)) + &link(id('b', 1)) + &link(id('d', 1));
+    change(
+        &boat,
+        "needs.md",
+        "</tyr-item>",
+        &format!("{links}</tyr-item>"),
+    );
+    change(&lamp, "storm.md", " variants=\"storm\"", "");
+    tyr(&boat, &["check", "--fix"]);
+    let told = |n: usize| {
+        let r = tyr(&boat, &["check"]);
+        let l1 = "warning[link-outside-selection]: N-1: link 'allocates' to demo/lamp:L-1, which no selection of this project includes (selections from demo/lamp: SCOPE-1); select it in a `scope` item";
+        assert_eq!(r.stdout.matches(l1).count(), n, "{}", r.stdout);
+        assert_eq!(
+            r.stdout.matches("link-outside-selection").count(),
+            n,
+            "{}",
+            r.stdout
+        );
+    };
+    told(1);
+    let (scope, model) = (read(&boat, "scope.md"), read(&boat, "tyr-model.yaml"));
+    // By the query alone, by the rule alone, by neither.
+    write_file(
+        &boat,
+        "tyr-model.yaml",
+        &model.replace("type == \"req\" && !sel", "!sel"),
+    );
+    told(1);
+    write_file(&boat, "scope.md", &scope.replace("type == \"req\" && ", ""));
+    told(0);
+    write_file(&boat, "tyr-model.yaml", &model);
+    told(1);
+    write_file(
+        &boat,
+        "tyr-model.yaml",
+        &model.replace("type == \"req\" && !sel", "!sel"),
+    );
+    let not = scope.replace("type == \"req\"", "type != \"hazard\"");
+    write_file(&boat, "scope.md", &not);
+    told(0);
+    write_file(&boat, "tyr-model.yaml", &model);
+    write_file(&boat, "scope.md", &scope);
+    told(1);
+    tyr(&boat, &["obsolete", "SCOPE-1"]);
+    told(0);
 }

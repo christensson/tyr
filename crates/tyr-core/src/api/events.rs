@@ -34,7 +34,7 @@ pub(crate) mod outdated;
 pub mod results;
 mod runs;
 pub(crate) mod scope;
-mod stale;
+pub(crate) mod stale;
 mod through;
 mod unnamed;
 mod view;
@@ -612,7 +612,8 @@ pub struct EventsResult {
     pub types: Vec<TypeSection>,
     pub diagnostics: Vec<Diagnostic>,
     /// What cannot be known of the run, such as whether an item changed since: why no
-    /// version is compared, and uncommitted changes. No warnings: `strict` accepts them.
+    /// version is compared, and uncommitted changes; and a selection the rules read that finds
+    /// nothing. No warnings: `strict` accepts them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     pub errors: usize,
@@ -827,6 +828,8 @@ pub(crate) fn judge_at(
         .collect();
     let world = ws.snapshot().world();
     result.diagnostics.extend(stale::selections(&world, &shown));
+    let empty = stale::empty(&world, &shown).into_iter();
+    result.notes.extend(empty.map(|(_, note)| note));
     // A rule with a typo over another project's items: `check` says it too.
     result.diagnostics.extend(
         (scope::problems(&world, shown.iter().copied()).into_iter())

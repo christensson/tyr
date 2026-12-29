@@ -9,10 +9,12 @@
 //! another; computing them meets a guard, never a loop.
 //!
 //! A query that cannot be answered finds nothing, which is not what it asks for: what its item
-//! selects of that project is then not known ([`Unknown`]), and `selected` is refused there.
+//! selects of that project is then not known ([`Unknown`]), and `selected` is refused there. An
+//! item that is not read, or whose type the model has not, is in no list: of every type it may be
+//! of nothing is known ([`crate::scan::Unread`]).
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use cel::common::ast::{Expr, LiteralValue};
@@ -35,18 +37,19 @@ pub struct Selections {
     pub unknown: Vec<Unknown>,
 }
 
-/// A query or reference of a selection item that cannot be answered, or a tag in it that is not
-/// read. One into a project that
+/// A query or reference of a selection item that cannot be answered, a tag in it that is not
+/// read, or an item not read that may be a selection. One into a project that
 /// is listed but not available is none: no item of that project is loaded, so no answer about
 /// a loaded one depends on it.
 #[derive(Debug)]
 pub struct Unknown {
-    /// The selection item, its index in the opened project.
-    pub item: usize,
-    /// Its type.
+    /// The selection item, its index in the opened project; `None` where it is not read.
+    pub item: Option<usize>,
+    /// Its type, or one it may be of.
     pub ty: String,
     /// The project whose items it may select; `None` where that cannot be told: any.
     pub project: Option<usize>,
+    pub file: String,
     pub line: usize,
     pub col: usize,
     /// Its tag, and why it has no answer.
@@ -75,6 +78,10 @@ pub struct Selecting {
     /// Its index in the opened project.
     pub item: usize,
     pub selected: HashSet<ItemRef>,
+    /// The projects its queries and references look in, whatever they find.
+    pub looks_in: BTreeSet<usize>,
+    /// The item types its queries ask for, by the project they ask.
+    pub asks_for: BTreeSet<(usize, String)>,
 }
 
 thread_local! {
@@ -113,13 +120,21 @@ impl Selections {
     pub(super) fn refused(&self, world: &World, ty: Option<&str>, k: usize) -> Option<String> {
         let u = (self.unknown.iter()).find(|u| ty.is_none_or(|ty| u.ty == ty) && u.concerns(k))?;
         let own = world.own().project;
-        let item = crate::graph::key_or_short(own, &own.items[u.item]);
+        let item = match u.item {
+            Some(i) => crate::graph::key_or_short(own, &own.items[i]),
+            None => format!("{}:{}", u.file, u.line),
+        };
         Some(format!("{NOT_KNOWN} (type '{}'): {item}: {}", u.ty, u.why))
     }
 
     /// Whether all that is selected of project `k` is known.
     pub fn known(&self, k: usize) -> bool {
         !self.unknown.iter().any(|u| u.concerns(k))
+    }
+
+    /// Whether an item of type `ty` may be there that is not read as one.
+    pub fn unread(&self, ty: &str) -> bool {
+        self.unknown.iter().any(|u| u.ty == ty)
     }
 
     /// Why `ty` cannot be named in `selected`.
@@ -179,16 +194,44 @@ fn compute(world: &World) -> Selections {
     let mut items: Vec<Selecting> = Vec::new();
     let mut unknown = Vec::new();
     if !types.is_empty() {
+        for u in &p.unread {
+            unknown.extend(u.types.iter().map(|ty| Unknown {
+                item: None,
+                ty: ty.clone(),
+                project: None,
+                file: u.file.clone(),
+                line: u.line,
+                col: u.col,
+                why: u.why.clone(),
+            }));
+        }
         // A tag that is not read is in no list, nor is a list that is not closed.
         for (i, it) in p.items.iter().enumerate() {
+            if !it.obsolete && model.item_type(&it.item_type).is_none() {
+                for ty in crate::scan::may_be_selection(model, &it.file, Some(&it.item_type)) {
+                    unknown.push(Unknown {
+                        item: Some(i),
+                        ty,
+                        project: None,
+                        file: it.file.clone(),
+                        line: it.line,
+                        col: it.col,
+                        why: match it.item_type.trim() {
+                            "" => "the item has no type".to_string(),
+                            t => format!("'{t}' is no item type of the model"),
+                        },
+                    });
+                }
+            }
             if !it.obsolete
                 && types.contains(&it.item_type)
                 && let Some(d) = crate::refs::unread_tag(p, &it.file, it.line..=it.end_line)
             {
                 unknown.push(Unknown {
-                    item: i,
+                    item: Some(i),
                     ty: it.item_type.clone(),
                     project: None,
+                    file: it.file.clone(),
                     line: d.line,
                     col: d.col,
                     why: d.message.clone(),
@@ -202,12 +245,14 @@ fn compute(world: &World) -> Selections {
                 continue;
             }
             let mut selected = HashSet::new();
+            let (mut looks_in, mut asks_for) = (BTreeSet::new(), BTreeSet::new());
             let mut cannot = |project, line, col, why| {
                 let ty = it.item_type.clone();
                 unknown.push(Unknown {
-                    item: i,
+                    item: Some(i),
                     ty,
                     project,
+                    file: it.file.clone(),
                     line,
                     col,
                     why,
@@ -219,6 +264,7 @@ fn compute(world: &World) -> Selections {
                         let x = &p.refs[r];
                         match crate::refs::target_in(world, 0, &x.target, x.project.as_deref()) {
                             Target::Found { item, .. } => {
+                                looks_in.insert(item.project);
                                 selected.insert(item);
                             }
                             // Which item was meant cannot be told.
@@ -233,11 +279,27 @@ fn compute(world: &World) -> Selections {
                                 cannot(of, x.line, x.col, "<tyr-ref> without a target".into());
                             }
                             // One that names no item selects none, and is reported.
-                            Target::Dangling | Target::Unavailable(_) => {}
+                            Target::Dangling | Target::Unavailable(_) => {
+                                looks_in.extend(match x.project.as_deref() {
+                                    None => Some(0),
+                                    Some(p) => world.index_of(p),
+                                });
+                            }
                         }
                     }
                     Child::Query(q) => {
                         let x = &p.queries[q];
+                        let project = match x.spec.project.as_deref() {
+                            Some(id) if model.id.as_deref() != Some(id) => world.index_of(id),
+                            _ => Some(0),
+                        };
+                        if let Some(k) = project {
+                            looks_in.insert(k);
+                            if let Ok(q) = crate::query::Query::compile(&x.spec.q) {
+                                let types = q.types_named().into_iter();
+                                asks_for.extend(types.map(|t| (k, t.to_string())));
+                            }
+                        }
                         match crate::refs::unanswered(world, x) {
                             None => selected
                                 .extend(crate::refs::rows_of(world, 0, x).unwrap_or_default()),
@@ -254,8 +316,17 @@ fn compute(world: &World) -> Selections {
                 set.extend(selected.iter().copied());
             }
             match items.iter_mut().find(|s| s.item == i) {
-                Some(s) => s.selected.extend(selected),
-                None => items.push(Selecting { item: i, selected }),
+                Some(s) => {
+                    s.selected.extend(selected);
+                    s.looks_in.extend(looks_in);
+                    s.asks_for.extend(asks_for);
+                }
+                None => items.push(Selecting {
+                    item: i,
+                    selected,
+                    looks_in,
+                    asks_for,
+                }),
             }
         }
     }

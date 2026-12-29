@@ -5121,3 +5121,84 @@ Malfunction it reveals: A slip in a tag that takes an ordered requirement out of
 <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9b101a07-cae2-4b77-a4d3-5be2488b5a59" type="case">
+```
+
+### A selection item whose own tag is misspelt excuses nothing
+
+Fault: The tag of `SCOPE-1` is written `<tyr-itme`, so the item is not read. The run has no result for `T-2`, which verifies `PRD-2`, an item that only `SCOPE-1` orders.
+
+Near miss: `SCOPE-2`, another selection in force, is read; it orders `PRD-1` alone, which passes.
+
+Expected: `check` reports `unknown-tag` at `scope.md:1`, and neither `no-selection` nor `stale-table`. `events` fails without `--strict`: an `invalid-query` error there; `PRD-2` is `none`, and the rule puts 0 items out of scope.
+
+Malfunction it reveals: A slip in the tag of a selection that takes all it orders out of the project's gate, which passes.
+
+```xml tyr
+<tyr-field name="case">events-selection-item-not-read</tyr-field>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1a51192a-b855-47b0-9615-85e6cc6a3cd9" type="case">
+```
+
+### A rule reads a selection, and the only one is obsolete
+
+Fault: `SCOPE-1`, the vehicle's only selection item, is obsolete, so the rule leaves every requirement out of the run that has no result, `PRD-2` among them.
+
+Near miss: None in this case: in `events-selection-empty` the item is in force and selects as little.
+
+Expected: One `no-selection` warning at `tyr-model.yaml:1` in `check` and in `events`, naming the rule and `SCOPE-1`; `events` judges by the empty selection and fails with `--strict`.
+
+Malfunction it reveals: A gate that passes since nothing says any more what the project uses.
+
+```xml tyr
+<tyr-field name="case">events-selection-obsolete</tyr-field>
+<tyr-link type="verifies" target="d757a4fc-09fe-4c73-941a-ce82f29269e6"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="27ae92c8-7234-4186-ac33-c4e390b873ac" type="case">
+```
+
+### A selection that rightly finds nothing
+
+Fault: none; the case holds only a near miss.
+
+Near miss: `SCOPE-1` is in force, both of its queries are sound, and no requirement of the product needs what they ask for.
+
+Expected: No warning in `check` nor in `events`: a note in `events` that `SCOPE-1` selects nothing, with its 2 queries over `product`; `PRD-2` is out of scope.
+
+Malfunction it reveals: A gate that turns red, or an error, for a project that uses nothing of the product.
+
+```xml tyr
+<tyr-field name="case">events-selection-empty</tyr-field>
+<tyr-link type="verifies" target="d757a4fc-09fe-4c73-941a-ce82f29269e6"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="dd0a808b-548c-4699-bc57-1b014ca27e31" type="case">
+```
+
+### A link to a type of which nothing is selected any more
+
+Fault: `VEH-3` allocates a need to `PRD-2`, the product's rain function. The query of `SCOPE-ALPHA` asks for the `prd_req` that need a heated nozzle, and the product has none left.
+
+Near miss: `VEH-2` answers `HAZ-1`, a hazard: no selection is about hazards.
+
+Expected: One `link-outside-selection` warning, on `VEH-3`.
+
+Malfunction it reveals: The last requirement to leave a selection takes the warning about links to requirements with it; or a warning on every link to a hazard.
+
+```xml tyr
+<tyr-field name="case">link-outside-selection-type</tyr-field>
+<tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"/>
+</tyr-item>
+```

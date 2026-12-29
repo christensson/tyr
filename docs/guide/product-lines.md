@@ -211,12 +211,24 @@ When the product renames a document, the query that names it finds nothing. `tyr
 `tyr events` warn (`unknown-key`), so a gate with `--strict` fails, and the rows stay until the
 query has the present path. A query that finds nothing for another reason, such as an option
 that no requirement of a document needs, is not reported: a project may order nothing there.
+Where the whole selection finds nothing, `tyr check` and `tyr events` say so in a note, which
+fails no gate:
+
+```text
+note: SCOPE-1 selects nothing: its 2 queries over demo/lamp find no item. Right only if this project uses nothing of it
+```
+
+A project without a selection item in force, since the only one was made obsolete, is another
+matter: the rule would leave everything out. That is a warning (`no-selection`), and `--strict`
+fails. A project that uses nothing of the product says so in a selection item.
 
 A link from the project into a part of the product it does not select (a need allocated
 to the rain function of a vehicle without a rain sensor) is a `link-outside-selection`
 warning in `tyr check`: the item definition or the selection has a gap. Only links to
-items of the types the selections select from that project are checked so, and not to
-obsolete ones.
+items of the types the selections are about are checked so, and not to obsolete ones: the types
+they select from that project, those their queries ask for (`type == "prd_req"`), and those the
+rule names beside `selected(…)`. So the warning also comes when nothing of a type is selected any
+more, and a link to one of the product's tests or hazards is none.
 
 Which values of a status mean that a requirement is decided ([`done:`](model.md#which-values-mean-done))
 is the product's to say: it holds in every project that takes the type, and `tyr report --base`

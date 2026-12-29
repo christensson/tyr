@@ -25,71 +25,98 @@ fn allowed_text(model: &crate::model::Model, from: &str, allowed: &[&str]) -> St
     model.links_from_text(from)
 }
 
+/// The selections of the opened project and what they are about, for the links into other
+/// projects: each worked out once for a check (ADR 0047).
+struct Outside {
+    sel: std::sync::Arc<crate::query::Selections>,
+    about: HashMap<usize, Option<About>>,
+}
+
+/// What the opened project's selections ask of one project.
+struct About {
+    /// The selection items that look in it, whatever they find, and their types.
+    names: Vec<String>,
+    types: Vec<String>,
+    /// The item types they are about: a link to another, such as a test, is no part of the
+    /// project's scope.
+    items: HashSet<String>,
+}
+
+impl Outside {
+    /// `None` when the model has no selection types.
+    fn new(w: &World) -> Option<Outside> {
+        if w.own().project.model.selection_types().is_empty() {
+            return None;
+        }
+        let sel = crate::query::Selections::of(w).ok()?;
+        Some(Outside {
+            sel,
+            about: HashMap::new(),
+        })
+    }
+
+    /// For a link into item `t` of project `k` (`pid`): what is wrong when some selection item
+    /// looks in that project and none selects `t` (`link-outside-selection`); nothing while
+    /// what they select of it is not known.
+    fn told(&mut self, w: &World, k: usize, t: usize, pid: &str) -> Option<String> {
+        let sel = &self.sel;
+        let about = (self.about.entry(k).or_insert_with(|| About::of(w, sel, k))).as_ref()?;
+        let m = w.member(k)?;
+        let r = ItemRef {
+            project: k,
+            item: t,
+        };
+        if sel.any(r) || !about.items.contains(&m.project.items[t].item_type) {
+            return None;
+        }
+        let target = crate::graph::key_or_short(m.project, &m.project.items[t]);
+        Some(format!(
+            "to {pid}:{target}, which no selection of this project includes (selections from {pid}: {}); select it in a {} item, or link to an item they select",
+            about.names.join(", "),
+            about.types.join(" or ")
+        ))
+    }
+}
+
+impl About {
+    fn of(w: &World, sel: &crate::query::Selections, k: usize) -> Option<About> {
+        let own = w.own().project;
+        let from: Vec<&crate::query::Selecting> = (sel.items.iter())
+            .filter(|s| s.looks_in.contains(&k))
+            .collect();
+        if from.is_empty() || !sel.known(k) {
+            return None;
+        }
+        let m = w.member(k)?;
+        let types: BTreeSet<&str> = (from.iter())
+            .map(|s| own.items[s.item].item_type.as_str())
+            .collect();
+        let mut items: HashSet<String> = HashSet::new();
+        for s in &from {
+            for r in s.selected.iter().filter(|r| r.project == k) {
+                #[cfg(test)]
+                crate::growth::step();
+                let ty = &m.project.items[r.item].item_type;
+                if !items.contains(ty) {
+                    items.insert(ty.clone());
+                }
+            }
+            let asked = s.asks_for.iter().filter(|(p, _)| *p == k);
+            items.extend(asked.map(|(_, ty)| ty.clone()));
+        }
+        items.extend(crate::api::events::scope::types_out_of_scope(w, k, &types));
+        Some(About {
+            names: (from.iter())
+                .map(|s| crate::graph::key_or_short(own, &own.items[s.item]))
+                .collect(),
+            types: types.iter().map(|t| format!("`{t}`")).collect(),
+            items,
+        })
+    }
+}
+
 /// `link-not-allowed`: no rule of the model allows a link of this type from the item's type
 /// to `to` (a type of this project, or qualified with another project's id).
-/// The selections of the opened project, when its model has selection types.
-fn selections_of(w: &World) -> Option<std::sync::Arc<crate::query::Selections>> {
-    if w.own().project.model.selection_types().is_empty() {
-        return None;
-    }
-    crate::query::Selections::of(w).ok()
-}
-
-/// For a link into item `t` of project `k` (`pid`): what is wrong when some selection
-/// item selects from that project and none selects `t` (`link-outside-selection`); nothing
-/// while what they select of it is not known.
-fn outside_selection(
-    w: &World,
-    sel: &crate::query::Selections,
-    k: usize,
-    t: usize,
-    pid: &str,
-) -> Option<String> {
-    let r = ItemRef {
-        project: k,
-        item: t,
-    };
-    let from: Vec<&crate::query::Selecting> = (sel.items.iter())
-        .filter(|s| s.selected.iter().any(|x| x.project == k))
-        .collect();
-    if from.is_empty() || sel.any(r) || !sel.known(k) {
-        return None;
-    }
-    // Only an item of a type the selections select from that project: a link to a test
-    // of the product is no part of the project's scope.
-    let ty = &w.member(k)?.project.items[t].item_type;
-    let selects_type = (from.iter())
-        .flat_map(|s| s.selected.iter())
-        .filter(|x| x.project == k)
-        .any(|x| {
-            w.member(k)
-                .is_some_and(|m| &m.project.items[x.item].item_type == ty)
-        });
-    if !selects_type {
-        return None;
-    }
-    let own = w.own();
-    let names: Vec<String> = (from.iter())
-        .map(|s| crate::graph::key_or_short(own.project, &own.project.items[s.item]))
-        .collect();
-    let mut types: Vec<&str> = (from.iter())
-        .map(|s| own.project.items[s.item].item_type.as_str())
-        .collect();
-    types.sort();
-    types.dedup();
-    let m = w.member(k)?;
-    let target = crate::graph::key_or_short(m.project, &m.project.items[t]);
-    Some(format!(
-        "to {pid}:{target}, which no selection of this project includes (selections from {pid}: {}); select it in a {} item, or link to an item they select",
-        names.join(", "),
-        types
-            .iter()
-            .map(|t| format!("`{t}`"))
-            .collect::<Vec<_>>()
-            .join(" or ")
-    ))
-}
-
 fn not_allowed(
     model: &crate::model::Model,
     it: &Item,
@@ -808,7 +835,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     };
     let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
     // The opened project's selections, once a link into another project asks (ADR 0047).
-    let selections = std::cell::OnceCell::new();
+    let mut outside: Option<Option<Outside>> = None;
     for it in items {
         let mut seen: HashSet<(&str, &str, Option<&str>)> = HashSet::new();
         for l in &it.links {
@@ -925,9 +952,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 }
                 if !it.obsolete
                     && !target.obsolete
-                    && let Some(sel) = selections.get_or_init(|| selections_of(w))
-                    && let Some(k) = w.index_of(pid)
-                    && let Some(m) = outside_selection(w, sel, k, t, pid)
+                    && let Some(outside) = outside.get_or_insert_with(|| Outside::new(w))
+                    && let Some(m) = outside.told(w, k, t, pid)
                 {
                     out.push(diag(
                         it,
@@ -1029,6 +1055,10 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     for (severity, p) in crate::api::events::scope::problems(w, &model.events) {
         out.push(model_diag(model, severity, Code::InvalidQuery, p));
     }
+
+    // Rules that read a selection no item states (ADR 0047).
+    let events: Vec<_> = model.events.iter().collect();
+    out.extend(crate::api::events::stale::without_selection(w, &events));
 
     // Cycles of one link type: reported once each, on the item whose link closes it.
     link_cycles(project, graph, &mut out);

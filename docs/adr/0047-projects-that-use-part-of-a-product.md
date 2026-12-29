@@ -39,7 +39,7 @@ product lines exist to avoid.
 - **A link outside every selection is a warning** (`link-outside-selection`): a
   project that allocates a need to a part of the product it does not select has a gap in
   its item definition or its selection; `check` says so for links into a project that
-  the selections select from, and nothing changes for other externals.
+  the selections look in, and nothing changes for other externals.
 - **Events on an external's items** follow that project's links (`through:
   [PROJECT:LINK]`, the items none reaches found by its link rules) and compare a run's
   commit with that project's.
@@ -53,7 +53,10 @@ excused what it had ordered.
 - **A query that cannot be answered makes the selection *not known*** for the project it asks,
   or for every project where that can't be told (its `project` is not listed or left out, its
   attributes are malformed). So does a tag of the item that is not read at all: not closed,
-  misspelt, with a broken quote. `selected` is refused there, a rule that reads it excuses
+  misspelt, with a broken quote. And so does an item that is not read itself, since its own tag
+  has such a mistake, its type is misspelt or its file can't be read or holds a merge conflict:
+  it is in no list, which looks like no selection at all. The type written there is asked first,
+  so that a mistake in a test says nothing of the selection. `selected` is refused there, a rule that reads it excuses
   nothing, `events` fails with the reason at the query, and no text is rewritten from it (ADR
   0015).
 - A project that is listed but not there makes nothing unknown: none of its items is judged,
@@ -62,9 +65,16 @@ excused what it had ordered.
   `check` and in `events` (`unknown-key`); a reference to an item that is not there is an error
   in both. The rules judge by what is found, and the rows of the selection wait until the query
   names what is there: they are what was reviewed, and the only trace of what was lost.
-- **A selection that finds nothing is an answer.** A project may use nothing of a product. An
-  empty query among several is not told: one query per product document is the pattern of the
-  guide.
+- **A selection that finds nothing is an answer.** A project may use nothing of a product, so it
+  is a note in `check` and `events` and fails no gate. An empty query among several is not told:
+  one query per product document is the pattern of the guide.
+- **An item in force must say so.** A rule that reads a selection type of which no item is in force
+  (`no-selection`: there is none, or the only one was made obsolete) is a warning in both, since
+  such a rule leaves everything out. An obsolete selection still selects nothing.
+- **A link is measured by what the selections are about**, not by what they find now: the types
+  they select, those their queries ask for, and those a rule names beside `selected`. Else the last
+  requirement to leave a selection took the warning about links to requirements with it. Every
+  type would be too many: a link to a hazard or a test is no part of the project's scope.
 
 Turned down: a warning per empty query (noise in every project without an option); the rows last
 written as the selection while it is not known (a judgement by text that may be old, without

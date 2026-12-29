@@ -976,11 +976,12 @@ pub(crate) fn query_waits(w: &World, q: &RefQuery) -> bool {
 }
 
 /// Whether the text of query `q` of the opened project stays, and is not stale, since what it
-/// asks for is not there: it is [`unanswered`], or, in a selection item, names a key or a file
-/// that its project lacks. What a selection lost by that is to be seen until somebody says
-/// that it is right (ADR 0047).
+/// asks for is not there: it is [`unanswered`] or [`in_unread`], or, in a selection item, names a
+/// key or a file that its project lacks. What a selection lost by that is to be seen until
+/// somebody says that it is right (ADR 0047).
 pub(crate) fn left_as_written(w: &World, q: &RefQuery) -> bool {
     unanswered(w, q).is_some()
+        || in_unread(w, q.item, &q.file, q.line)
         || in_selection(w, q.item)
             && !names_gone(
                 w,
@@ -1003,7 +1004,8 @@ pub(crate) fn table_left_as_written(w: &World, li: usize) -> bool {
         Target::Dangling => selection,
         Target::Found { .. } => false,
     };
-    unread_tag(own, &l.file, l.line..=l.end_line).is_some()
+    in_unread(w, l.item, &l.file, l.line)
+        || unread_tag(own, &l.file, l.line..=l.end_line).is_some()
         || (own.queries.iter()).any(|q| q.list == li && left_as_written(w, q))
         || (own.refs.iter()).any(|r| r.list == Some(li) && lost(r))
 }
@@ -1105,6 +1107,24 @@ pub(crate) fn names_gone(
             message: format!("<tyr-query q='{}'>: {m}{wait}", q.spec.q),
         })
         .collect()
+}
+
+/// Whether what stands at `line` of `file` of the opened project, in item `item`, belongs to an
+/// item that may be a selection and is not read as one: below a tag that is not read, or in an
+/// item of a type that the model has not. What it asks is not known to be asked for a selection,
+/// so its rows, the trace of what was reviewed, stay as they are written.
+fn in_unread(w: &World, item: Option<usize>, file: &str, line: usize) -> bool {
+    let own = w.own().project;
+    let host = item.map(|i| &own.items[i]);
+    // An item that starts below the tag is one of its own.
+    let below = |u: &crate::scan::Unread| {
+        u.file == file && u.line <= line && host.is_none_or(|it| it.line <= u.line)
+    };
+    own.unread.iter().any(below)
+        || host.is_some_and(|it| {
+            own.model.item_type(&it.item_type).is_none()
+                && !crate::scan::may_be_selection(&own.model, file, Some(&it.item_type)).is_empty()
+        })
 }
 
 /// Whether item `item` of the opened project is a selection item.
@@ -1290,7 +1310,9 @@ pub fn check_queries(
             true => Vec::new(),
             false => names_gone(w, q, &mut present, &conflicts),
         };
-        let waits = cannot_match || !gone.is_empty() && in_selection(w, q.item);
+        let waits = cannot_match
+            || !gone.is_empty() && in_selection(w, q.item)
+            || in_unread(w, q.item, &q.file, q.line);
         out.extend(gone);
         // `text` is the text as read, without tyr's tags: looking for one there finds
         // nothing, which the query's rows would not show.

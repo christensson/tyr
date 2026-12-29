@@ -161,6 +161,11 @@ fn near(name: &str) -> Option<&'static str> {
 }
 
 impl UnknownTag {
+    /// Whether it opens what was probably meant to be the tag `name`; `""`: none tyr knows.
+    pub(crate) fn may_open(&self, name: &str) -> bool {
+        !self.closing && self.near.unwrap_or_default() == name
+    }
+
     fn message(&self) -> String {
         let name = &self.name;
         let slash = if self.closing { "/" } else { "" };

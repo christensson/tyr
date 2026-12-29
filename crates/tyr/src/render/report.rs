@@ -1567,7 +1567,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
     }
     if !e.notes.is_empty() {
         let notes: String = e.notes.iter().map(|n| format!("- {}\n", cell(n))).collect();
-        section(out, "Events: not known of the run", &(notes + "\n"));
+        section(out, "Events: notes on the run", &(notes + "\n"));
     }
     if !e.diagnostics.is_empty() {
         let rows = Rows {

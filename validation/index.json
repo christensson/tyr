@@ -1159,12 +1159,40 @@
       ]
     },
     {
+      "case": "events-selection-empty",
+      "hash": "3ec571a236629466",
+      "id": "27ae92c8-7234-4186-ac33-c4e390b873ac",
+      "title": "A selection that rightly finds nothing",
+      "verifies": [
+        "SW-EVT-23"
+      ]
+    },
+    {
       "case": "events-selection-item-gone",
       "hash": "2ddf013bd4a8f8ee",
       "id": "972a9b6c-09c7-47d5-8c63-dcea8205fc3a",
       "title": "A selected requirement that the product deleted",
       "verifies": [
         "SW-EVT-11"
+      ]
+    },
+    {
+      "case": "events-selection-item-not-read",
+      "hash": "1e4a3bf5bef632c2",
+      "id": "9b101a07-cae2-4b77-a4d3-5be2488b5a59",
+      "title": "A selection item whose own tag is misspelt excuses nothing",
+      "verifies": [
+        "SW-LIST-19",
+        "SW-TREF-16"
+      ]
+    },
+    {
+      "case": "events-selection-obsolete",
+      "hash": "f32742434939a2d3",
+      "id": "1a51192a-b855-47b0-9615-85e6cc6a3cd9",
+      "title": "A rule reads a selection, and the only one is obsolete",
+      "verifies": [
+        "SW-EVT-23"
       ]
     },
     {
@@ -1633,6 +1661,15 @@
       "hash": "51c59e03962d1019",
       "id": "a144ed6d-ca19-420a-ad55-d1788d2cb3ca",
       "title": "A link into a part of a product the project does not select",
+      "verifies": [
+        "SW-CHECK-27"
+      ]
+    },
+    {
+      "case": "link-outside-selection-type",
+      "hash": "00f6189f534166c5",
+      "id": "dd0a808b-548c-4699-bc57-1b014ca27e31",
+      "title": "A link to a type of which nothing is selected any more",
       "verifies": [
         "SW-CHECK-27"
       ]
@@ -3035,9 +3072,10 @@
     },
     {
       "cases": [
-        "link-outside-selection"
+        "link-outside-selection",
+        "link-outside-selection-type"
       ],
-      "hash": "0afa700f9cdfc57e",
+      "hash": "a42d3ae3b0a1f444",
       "id": "9c6bc14c-508e-48d9-9840-5c5ab0839ffe",
       "key": "SW-CHECK-27",
       "title": "A link outside the project's selections",
@@ -3380,6 +3418,19 @@
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-selection-empty",
+        "events-selection-obsolete"
+      ],
+      "hash": "916200430af77885",
+      "id": "d757a4fc-09fe-4c73-941a-ce82f29269e6",
+      "key": "SW-EVT-23",
+      "title": "No selection, and an empty one",
       "uses": [
         "U7"
       ]
@@ -4199,12 +4250,13 @@
     },
     {
       "cases": [
+        "events-selection-item-not-read",
         "events-selection-one-of-two",
         "events-selection-tag-not-closed",
         "events-selection-unknown-project",
         "events-selection-unknown-value"
       ],
-      "hash": "a2ea74df7467cb65",
+      "hash": "83a8540c752b2f61",
       "id": "eeff6881-84dc-40f4-99e1-336ee13d4cc5",
       "key": "SW-LIST-19",
       "title": "A selection that cannot be read",
@@ -4539,6 +4591,7 @@
         "SW-EVT-9",
         "SW-EVT-10",
         "SW-EVT-11",
+        "SW-EVT-23",
         "SW-EVT-12",
         "SW-EVT-13",
         "SW-EVT-14",

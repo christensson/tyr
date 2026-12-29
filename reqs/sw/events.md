@@ -143,6 +143,22 @@ An event type's `outcome.through` may name a link type of a listed external proj
 ```
 
 ```xml tyr
+<tyr-item id="d757a4fc-09fe-4c73-941a-ce82f29269e6" type="sw-req" status="implemented" uses="U7">
+```
+
+### No selection, and an empty one
+
+`tyr events`, `tyr report --events` and `tyr check` shall warn (`no-selection`), at the model, when an `out_of_scope` rule of an event type (in `events` of one shown) reads `selected("TYPE")` and no item of that selection type is in force, since each is obsolete or there is none: once for each type, naming the first rule that reads it, how many more do, and the obsolete item. `--strict` shall fail on it, as a rule may leave everything out then. They shall not warn while an item that may be of the type is not read (SW-LIST-19).
+
+A selection item in force of a type that such a rule reads, whose queries are all answered and which selects nothing, shall be a note in both, with its queries' number and the projects they ask, which fails no gate: a project may use nothing of a product. Not noted shall be an item without a query, one of whose queries some find something, and one of which something else is told: a name that is not there, a project not available or of another version. A project whose rules read no selection shall be told neither.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-23</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5d967953-a031-400b-a490-1960e7a52997" type="sw-req" status="implemented" uses="U7">
 ```
 

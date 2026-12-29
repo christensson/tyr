@@ -333,6 +333,14 @@ impl Query {
         out
     }
 
+    /// The item types it needs an item to be of, `type == "…"` and `type in […]`: as
+    /// [`Query::keys_named`].
+    pub fn types_named(&self) -> BTreeSet<&str> {
+        let mut out = BTreeSet::new();
+        needed(self.program.expression(), true, &is_type, &mut out);
+        out
+    }
+
     /// What is wrong with what it reads, for a rule: [`Query::check_multiple`], then
     /// [`Query::mistake`], then [`Query::unknown_type`] of `known`.
     pub fn misread(
@@ -709,6 +717,11 @@ fn is_file(e: &IdedExpr) -> bool {
         Expr::Ident(n) => n == "file",
         _ => place(e, &Vec::new()) == Some(Place::Doc("key".into())) && !in_fields_of_doc(e),
     }
+}
+
+/// Whether `e` reads the item's type.
+fn is_type(e: &IdedExpr) -> bool {
+    matches!(&e.expr, Expr::Ident(n) if n == "type")
 }
 
 /// The values `e`, which has to hold, or not to (`holds`), needs what `is` finds to have.

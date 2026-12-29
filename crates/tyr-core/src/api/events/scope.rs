@@ -327,6 +327,31 @@ fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String
     out
 }
 
+/// The item types of project `k` that the rules of the opened project's model that judge it name
+/// where they read a selection of one of `selections`: what such a selection is about.
+pub(crate) fn types_out_of_scope(
+    world: &World,
+    k: usize,
+    selections: &BTreeSet<&str>,
+) -> BTreeSet<String> {
+    let model = &world.own().project.model;
+    let mut out = BTreeSet::new();
+    for def in &model.events {
+        let rules: Vec<Query> = (def.out_of_scope.iter())
+            .filter_map(|r| Query::compile(&r.items).ok())
+            .filter(|q| {
+                let names = q.selected_names().into_iter().flatten();
+                names.into_iter().any(|n| selections.contains(n.as_str()))
+            })
+            .collect();
+        if !rules.is_empty() && judged_projects(world, model, def).0.contains(&k) {
+            let types = rules.iter().flat_map(|q| q.types_named());
+            out.extend(types.map(str::to_string));
+        }
+    }
+    out
+}
+
 /// [`mistakes`] of `defs` in words, and their rules whose query takes too many steps, for
 /// `tyr check` and `tyr events`. A selection that is not known is told where it is written: by
 /// `check` as any query, by `events` in [`super::stale::selections`].

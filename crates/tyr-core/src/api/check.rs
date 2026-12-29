@@ -1131,6 +1131,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     if args.strict {
         notes.extend(unworded(ws, &scope));
     }
+    let events: Vec<_> = ws.project().model.events.iter().collect();
+    let empty = super::events::stale::empty(&ws.snapshot().world(), &events);
+    notes.extend((empty.into_iter()).filter_map(|(f, n)| scope.contains(&f).then_some(n)));
     let hidden = if args.errors { warnings } else { 0 };
     if hidden > 0 {
         diagnostics.retain(|d| d.severity == Severity::Error);
@@ -1692,5 +1695,67 @@ pub(crate) mod tests {
                 .any(|d| d.code == crate::diagnostic::Code::ExternalUnavailable),
             "demo/gone is not available"
         );
+    }
+
+    /// <tyr-item id="5b8e1d74-a2c6-4f39-8d05-7c1f3e9b6a42" type="unittest">
+    /// What the selections are about is worked out once for a check: with 16 times as many links
+    /// into a product and as many selected items, and with 16 more listed projects that no
+    /// selection asks, the work grows as the links do.
+    /// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_into_a_selection_grow_with_the_links() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let id = |k: usize, n: usize| format!("{k:04x}{n:04x}-0000-4000-8000-0000000000d1");
+        let make = |n: usize, others: usize| {
+            let top = top.join(n.to_string());
+            let mut externals = String::new();
+            for k in 0..=others {
+                let dir = top.join(format!("p{k}"));
+                std::fs::create_dir_all(&dir).unwrap();
+                let model = format!(
+                    "id: demo/p{k}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n"
+                );
+                std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+                let items: String = (0..n)
+                    .map(|i| {
+                        format!(
+                            "<tyr-item id=\"{}\" type=\"req\">\nR{i}\n</tyr-item>\n\n",
+                            id(k, i)
+                        )
+                    })
+                    .collect();
+                std::fs::write(dir.join("r.md"), items).unwrap();
+                externals += &format!("  - {{id: demo/p{k}, path: ../p{k}, readonly: true}}\n");
+            }
+            let dir = top.join("main");
+            std::fs::create_dir_all(&dir).unwrap();
+            let model = format!(
+                "id: demo/main\nfiles:\n  - {{name: markdown, tags: hidden}}\nexternals:\n{externals}items:\n  - name: need\n  - {{name: scope, selection: true}}\nlinks:\n  - {{name: allocates, from: need, to: 'demo/p0:req'}}\n"
+            );
+            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+            let mut text = format!(
+                "<tyr-item id=\"{}\" type=\"scope\">\nPart\n\n<tyr-list>\n<tyr-query project=\"demo/p0\" q='title != \"R0\"'/>\n</tyr-list>\n</tyr-item>\n\n",
+                id(0xfffe, 0)
+            );
+            for i in 0..n {
+                text += &format!(
+                    "<tyr-item id=\"{}\" type=\"need\">\nN{i}\n<tyr-link type=\"allocates\" project=\"demo/p0\" target=\"{}\"/>\n</tyr-item>\n\n",
+                    id(0xffff, i),
+                    id(0, i)
+                );
+            }
+            std::fs::write(dir.join("m.md"), text).unwrap();
+            Workspace::open(&dir, Access::ReadOnly).unwrap()
+        };
+        let (small, large) = (make(20, 1), make(320, 16));
+        let check = |ws: &Workspace| {
+            let found = crate::check::check_known(&ws.snapshot().world()).0;
+            let outside = crate::diagnostic::Code::LinkOutsideSelection;
+            assert_eq!(found.iter().filter(|d| d.code == outside).count(), 1);
+        };
+        let g = crate::growth::growth(19, || check(&small), || check(&large));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 }

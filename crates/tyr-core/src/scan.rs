@@ -16,10 +16,13 @@ use crate::parse::{self, RawItem};
 mod broken_links;
 mod conflict;
 pub(crate) use conflict::is_marker as is_conflict_marker;
+mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
 use broken_links::{Targets, Tree};
 pub(crate) use conflict::conflicts;
+pub use unread::Unread;
+pub(crate) use unread::may_be as may_be_selection;
 pub(crate) use unscanned::unscanned_tags;
 pub use unscanned::{files_for_items, item_types_for, markdown_files};
 
@@ -379,6 +382,8 @@ pub struct Project {
     pub docs: Vec<Document>,
     /// Problems found while reading and parsing files.
     pub diagnostics: Vec<Diagnostic>,
+    /// Where an item is not read that may be of a selection type (ADR 0047), by file and line.
+    pub unread: Vec<Unread>,
     /// The files the scan found `<tyr-` in, documents or not, and those it could not read
     /// (not UTF-8, unreadable): project-relative with `/`, sorted. A long-running front end
     /// looks at these often and walks the tree for the others rarely (ADR 0030).
@@ -663,6 +668,8 @@ pub struct FileScan {
     pub queries: Vec<RefQuery>,
     pub raw_queries: Vec<crate::parse::RawQuery>,
     pub diagnostics: Vec<Diagnostic>,
+    /// [`Project::unread`], of this file.
+    pub unread: Vec<Unread>,
     /// The links and anchors of a Markdown file, where the model has them judged
     /// (`broken_links:`; ADR 0067).
     pub prose: Option<std::sync::Arc<Prose>>,
@@ -697,6 +704,7 @@ impl FileScan {
             queries,
             raw_queries: _,
             diagnostics,
+            unread,
             prose,
         } = self;
         *items == other.items
@@ -709,6 +717,7 @@ impl FileScan {
             && *lists == other.lists
             && *queries == other.queries
             && *diagnostics == other.diagnostics
+            && *unread == other.unread
             && *prose == other.prose
     }
 
@@ -730,6 +739,7 @@ impl FileScan {
             queries: self.queries.clone(),
             raw_queries: Vec::new(),
             diagnostics: self.diagnostics.clone(),
+            unread: self.unread.clone(),
             prose: self.prose.clone(),
         }
     }
@@ -751,6 +761,7 @@ impl FileScan {
             queries: Vec::new(),
             raw_queries: Vec::new(),
             diagnostics: Vec::new(),
+            unread: Vec::new(),
             prose: Some(prose),
         }
     }
@@ -862,6 +873,10 @@ pub(crate) fn scan_text_views(
             ),
         });
     }
+
+    let hidden = views.unclosed.map(|u| u.at);
+    let read = (text, views.scan.as_str());
+    let unread = unread::in_text(model, rel, read, &parsed, &diagnostics, &open, hidden);
 
     let mut items = Vec::new();
     for raw in &parsed.items {
@@ -1260,6 +1275,7 @@ pub(crate) fn scan_text_views(
         queries,
         raw_queries: parsed.queries,
         diagnostics,
+        unread,
     };
     Some((fs, views))
 }
@@ -1418,6 +1434,8 @@ type Overlay<'a> = (
 struct Found {
     results: Mutex<Vec<(String, FileScan)>>,
     errors: Mutex<Vec<Diagnostic>>,
+    /// The files that are not UTF-8 and may hold a selection.
+    unread: Mutex<Vec<Unread>>,
     /// The files with a tag, or that could not be read ([`Project::known_files`]).
     known: Mutex<Vec<String>>,
     count: std::sync::atomic::AtomicUsize,
@@ -1601,7 +1619,11 @@ impl Found {
                 self.gone.fetch_add(1, Relaxed);
                 return;
             }
-            Ok((Err(bytes), _)) => not_utf8(&rel, &bytes),
+            Ok((Err(bytes), _)) => {
+                let d = not_utf8(&rel, &bytes);
+                (self.unread.lock().unwrap()).extend(unread::in_bytes(model, &bytes, &d));
+                d
+            }
             // Nothing can be said of a file that cannot be read: an error (ADR 0038).
             Err(e) => Diagnostic {
                 severity: Severity::Error,
@@ -1666,6 +1688,8 @@ impl Found {
         let mut queries = Vec::new();
         let mut docs = Vec::new();
         let mut diagnostics = self.errors.into_inner().unwrap();
+        let mut unread = self.unread.into_inner().unwrap();
+        unread.extend((diagnostics.iter()).filter_map(|d| unread::of_path(&model, d)));
         for (rel, mut fs) in results {
             let (base, list_base) = (items.len(), lists.len());
             if fs.is_document() {
@@ -1691,7 +1715,9 @@ impl Found {
             }));
             items.extend(fs.items);
             diagnostics.extend(fs.diagnostics);
+            unread.extend(fs.unread);
         }
+        unread.sort_by(|a, b| (&a.file, a.line, a.col).cmp(&(&b.file, b.line, b.col)));
         sort_diagnostics(&mut diagnostics);
         assign_short_ids(&mut items);
         let mut project = Project {
@@ -1702,6 +1728,7 @@ impl Found {
             queries,
             docs,
             diagnostics,
+            unread,
             known_files,
             files_scanned: files,
             bytes_scanned: self.bytes.into_inner(),
