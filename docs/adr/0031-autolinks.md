@@ -43,10 +43,10 @@ compute.
   (`.` and `/` never join); when it holds a line break or `|`; and never when it is an
   item's key, unique value or id, or text inside one (the item's own mention wins): a
   value of a unique field, an id or a short id (8 hex digits or more that one id starts
-  with, ADR 0010) of any loaded project, asked of the match and of the id-like run of
+  with, ADR 0010) of the text's project or one its model lists (SW-PROJ-15), asked of the match and of the id-like run of
   letters, digits, `-` and `_` around it (`REF-24` in the key `SW-REF-24`). One function,
   `autolink::names_an_item`, says it for every front end; the web UI feeds it its index
-  (keys, the rows' other unique values, ids) and the other served projects' names, read
+  (keys, the rows' other unique values, ids) and the names of the served projects the model lists, read
   once per revision of each. A longer match that holds a key as a part (`42-AB-12`
   where `AB-12` is a key) is another tool's id and is linked. Of overlapping matches the
   leftmost wins, at the same place the rule listed first; a rule for the longer id

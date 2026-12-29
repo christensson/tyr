@@ -923,9 +923,9 @@ line in it would be another tomorrow.
 - **Autolinks are for reading.** A mention the model's `autolinks:` matches (ADR 0031)
   is a link, `target="_blank" rel="noreferrer"`, wherever text is read (`markdown_read`,
   `plain_read`: item pane, Document, Search, prose, fields of several lines), by the
-  rules of the item's type or field; a mention that names an item of any served project
-  stays as written (`state::names_an_item`: the index's keys, its rows' other unique
-  values and ids, and `Store::others`, the other projects' read once per revision).
+  rules of the item's type or field; a mention that names an item of this project or one its
+  model lists stays as written (`state::names_an_item`: the index's keys, its rows' other unique
+  values and ids, and `Store::others`, those projects' read once per revision).
   Editors (rich text, prose, forms) and agents' messages render with `markdown`, which
   never adds one: saving unchanged text writes the same bytes. The Model perspective
   lists the rules.

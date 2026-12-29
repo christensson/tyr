@@ -240,9 +240,9 @@ impl Judged<'_> {
     }
 
     /// Whether `file`, as the file system names it, is a result and nothing else: a file read
-    /// here that holds an event or its source, and that no project this one rests on reads
-    /// itself, as its items, its model or its settings.
-    fn is_result(&self, file: &std::path::Path) -> bool {
+    /// here that holds an event or its source, and that none of `projects` (their index in the
+    /// world) reads itself, as its items, its model or its settings.
+    fn is_result(&self, file: &std::path::Path, projects: &[usize]) -> bool {
         let Ok(file) = crate::store::canonical(file) else {
             return false;
         };
@@ -254,11 +254,8 @@ impl Judged<'_> {
         {
             return false;
         }
-        let rests = crate::users::rests_on_in(&self.world);
-        let members = (0..self.world.members.len())
-            .filter(|&k| k == 0 || self.world.ids[k].is_some_and(|id| rests.contains(id)))
-            .filter_map(|k| self.world.member(k));
-        !members.into_iter().any(|m| {
+        let mut members = projects.iter().filter_map(|&k| self.world.member(k));
+        !members.any(|m| {
             let model = &m.project.model;
             let root = crate::store::canonical(&model.root).unwrap_or(model.root.clone());
             (file.strip_prefix(root).ok())
@@ -271,11 +268,19 @@ impl Judged<'_> {
     /// project are always of the one before. Any other change makes it another version.
     fn take_results_only(&mut self) {
         let mut same: Vec<usize> = Vec::new();
+        // Those the run may be judged by: also one that only a listed project's links lead
+        // into, such as a supplier of the product.
+        let mut by = crate::users::rests_on_in(&self.world);
+        by.extend(crate::users::looked_into(&self.world));
+        let projects: Vec<usize> = (0..self.world.members.len())
+            .filter(|&k| k == 0 || self.world.ids[k].is_some_and(|id| by.contains(id)))
+            .collect();
         for (n, o) in self.others.iter().enumerate() {
             let (Ok(commit), Ok(head)) = (&o.commit, &self.heads[&o.project]) else {
                 continue;
             };
-            let only = (head.vcs).only_adds(commit, &head.commit, &|f| self.is_result(f));
+            let only =
+                (head.vcs).only_adds(commit, &head.commit, &|f| self.is_result(f, &projects));
             if only.unwrap_or(false) {
                 same.push(n);
                 let short = |c: &str| c.get(..12).unwrap_or(c).to_string();

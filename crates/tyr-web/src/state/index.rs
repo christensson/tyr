@@ -388,7 +388,13 @@ impl Names {
     }
 }
 
-/// Whether `s` names an item of a served project, the index's or one of `others`': a
+/// Whether `model`, the model of the project shown, lists the project `id` itself: another
+/// customer of a product is served too, and nothing is said of it (SW-PROJ-15).
+pub fn lists(model: &serde_json::Value, id: &str) -> bool {
+    (model["externals"].as_array()).is_some_and(|x| x.iter().any(|e| e["id"] == id))
+}
+
+/// Whether `s` names an item of the index's project or one of `others`' (those it lists): a
 /// key or another unique value, an id or a short id ([`tyr_core::autolink::names_an_item`],
 /// the rule the CLI and the TUI ask). Autolinks leave such a mention as written.
 pub fn names_an_item(i: &Index, others: &[Names], s: &str) -> bool {
@@ -692,4 +698,19 @@ pub fn natural_key(s: &str) -> NaturalKey {
 /// Compare names with numbers in order: SW-2 before SW-10.
 pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     natural_key(a).cmp(&natural_key(b))
+}
+
+#[cfg(test)]
+mod tests {
+    /// <tyr-item id="7fa1d736-2c87-4ca6-8afa-c89184e72352" type="unittest">
+    /// Of the projects served, only those that the model of the one shown lists are read for the
+    /// names its autolinks leave as written, and named as where a change came from.
+    /// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_projects_a_model_lists() {
+        let m = serde_json::json!({"externals": [{"id": "x/lib", "path": "../lib"}]});
+        assert!(super::lists(&m, "x/lib") && !super::lists(&m, "x/other"));
+        assert!(!super::lists(&serde_json::Value::Null, "x/lib"));
+    }
 }

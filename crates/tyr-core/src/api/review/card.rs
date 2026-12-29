@@ -331,8 +331,9 @@ pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Besi
         return out;
     };
     let w = ws.snapshot().world();
+    let listed = crate::users::Listed::new(&w);
     let mut links: Vec<_> = (w.edges(t).into_iter())
-        .filter(|e| !e.outgoing)
+        .filter(|e| !e.outgoing && listed.sees(e.other.project))
         .filter(|e| !(Some(e.other) == from && w.link(e).link_type == link_type))
         .collect();
     links.sort_by_key(|e| {

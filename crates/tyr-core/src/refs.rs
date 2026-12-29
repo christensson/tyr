@@ -1639,9 +1639,11 @@ pub fn cell(w: &World, t: ItemRef, column: &str) -> String {
         "obsolete" => if it.obsolete { "yes" } else { "no" }.to_string(),
         "links" | "linked_from" => {
             let out = column == "links";
+            // A link into it counts from a project the model lists alone (SW-PROJ-15).
+            let listed = crate::users::Listed::new(w);
             w.edges(t)
                 .into_iter()
-                .filter(|e| e.outgoing == out)
+                .filter(|e| e.outgoing == out && (out || listed.sees(e.other.project)))
                 .map(|e| format!("{} {}", w.link(&e).link_type, refer(e.other)))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -2004,7 +2006,12 @@ pub fn display_field(w: &World, r: ItemRef, field: &str, value: &str) -> String 
 /// value as plain text with links in it: none unless the field names rules.
 pub fn field_autolinks(w: &World, r: ItemRef, field: &str, value: &str) -> Vec<Found> {
     match (field_which(w, r, field), w.member(r.project)) {
-        (Some(which), Some(m)) => m.project.model.autolinks.find(value, which, &known_key(w)),
+        (Some(which), Some(m)) => {
+            m.project
+                .model
+                .autolinks
+                .find(value, which, &known_key(w, r.project))
+        }
         _ => Vec::new(),
     }
 }
@@ -2023,7 +2030,7 @@ pub fn item_autolinks(w: &World, r: ItemRef) -> Vec<Found> {
     let Some(t) = model.item_type(&it.item_type) else {
         return Vec::new();
     };
-    let is_key = known_key(w);
+    let is_key = known_key(w, r.project);
     let mut out = model.autolinks.find(&it.data, t.autolinks_here(), &is_key);
     for f in t.fields.iter().filter(|f| f.kind.is_long()) {
         if let Some(v) = it.fields.get(&f.name).and_then(|v| v.as_str()) {
@@ -2049,18 +2056,26 @@ fn field_which<'w>(w: &World<'w>, r: ItemRef, field: &str) -> Option<Which<'w>> 
 fn autolinked<'a>(w: &World, k: usize, text: &'a str, which: Which) -> Cow<'a, str> {
     match w.member(k) {
         Some(m) if !m.project.model.autolinks.is_empty() => {
-            m.project.model.autolinks.apply(text, which, &known_key(w))
+            m.project
+                .model
+                .autolinks
+                .apply(text, which, &known_key(w, k))
         }
         _ => Cow::Borrowed(text),
     }
 }
 
-/// Whether `s` names an item tyr knows, in any loaded project: a key (a unique field's
-/// value), an id or a unique short id ([`crate::autolink::names_an_item`]). Such a
-/// mention is the item's, not another tool's.
-fn known_key<'a>(w: &'a World) -> impl Fn(&str) -> bool + 'a {
+/// Whether `s` in a text of project `k` names an item of that project or of one its model
+/// lists: a key (a unique field's value), an id or a unique short id
+/// ([`crate::autolink::names_an_item`]). Such a mention is the item's, not another tool's.
+fn known_key<'a>(w: &'a World, k: usize) -> impl Fn(&str) -> bool + 'a {
+    let listed = crate::users::Listed::of(w, k);
+    let seen: Vec<_> = (0..w.members.len())
+        .filter(|&j| listed.sees(j))
+        .filter_map(|j| w.member(j))
+        .collect();
     move |s: &str| {
-        let members = || w.members.iter().flatten();
+        let members = || seen.iter();
         crate::autolink::names_an_item(
             s,
             |v| members().any(|m| m.graph.unique_values.contains_key(v)),
@@ -2920,7 +2935,7 @@ mod tests {
     }
 
     /// <tyr-item id="673d0796-825e-4cec-aedc-982980bf61fa" type="unittest">
-    /// Autolinks leave what names an item of any loaded project as written: a key, another
+    /// Autolinks leave what names an item of the project or one it lists as written: a key, another
     /// unique field's value, a value a match lies inside (`#12` in `PR-#12`), a short id, of
     /// this project and of an external one; a longer match that holds a key as a part is
     /// linked.

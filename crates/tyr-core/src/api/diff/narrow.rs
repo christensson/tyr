@@ -172,7 +172,7 @@ impl Side {
         (self.snapshot()).is_some_and(|s| s.project.model.externals.iter().any(|x| x.id == pid))
     }
 
-    fn into(&self) -> &BTreeSet<String> {
+    fn reach(&self) -> &BTreeSet<String> {
         self.into.get_or_init(|| {
             (self.snapshot().iter())
                 .flat_map(|s| looked_into(&s.world()))
@@ -181,8 +181,9 @@ impl Side {
         })
     }
 
-    /// The external project `pid` in it, or why it is not known there.
-    fn external(&self, pid: &str) -> std::result::Result<There<'_>, Away> {
+    /// The external project `pid` in it, or why it is not known there. `into`: the projects a
+    /// query may look into in either version, as a first link into one is no first listing.
+    fn external(&self, pid: &str, into: &BTreeSet<&str>) -> std::result::Result<There<'_>, Away> {
         let at = &self.at;
         let (snap, commits) = match &self.state {
             State::Nothing => return Ok(There::Nothing),
@@ -190,7 +191,7 @@ impl Side {
             State::Read { ws, commits } => (ws.snapshot(), commits),
         };
         let w = snap.world();
-        let known = |k: &usize| *k > 0 && self.into().contains(pid);
+        let known = |k: &usize| *k > 0 && into.contains(pid);
         let k = w.index_of(pid).filter(known).ok_or(Away::NotListed)?;
         if w.member(k).is_none() {
             let why = w.problems[k].unwrap_or("not loaded");
@@ -458,6 +459,9 @@ pub(super) fn diff(
     // none is compared, but the query may still follow links into one that is not known.
     let far = ([&then, &now].iter()).any(|s| s.snapshot().is_some_and(|s| asking.follows_links(s)));
     let mut phantom = Vec::new();
+    let into: BTreeSet<&str> = (then.reach().iter().chain(now.reach()))
+        .map(String::as_str)
+        .collect();
     for pid in projects(ws, &then, &now) {
         // The items of a project that neither version lists are none of these: it may only
         // matter by a link that leads into it.
@@ -465,7 +469,7 @@ pub(super) fn diff(
         if !whole && !far {
             continue;
         }
-        let (a, b) = (then.external(&pid), now.external(&pid));
+        let (a, b) = (then.external(&pid, &into), now.external(&pid, &into));
         if let (Err(Away::NotListed), Err(Away::NotListed)) = (&a, &b) {
             // The working tree lists it, neither of the versions does.
             continue;

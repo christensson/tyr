@@ -1803,7 +1803,7 @@ impl App {
         Ok(said)
     }
 
-    /// The external projects read otherwise now than in `was`, by name.
+    /// The projects the model lists that are read otherwise now than in `was`, by name.
     fn externals_changed(&self, was: &tyr_core::api::Snapshot) -> Vec<String> {
         let now = self.ws.snapshot();
         let name = |id: String| {
@@ -1812,7 +1812,12 @@ impl App {
             named(now).or_else(|| named(was)).unwrap_or(id)
         };
         let ids = tyr_core::api::delta::externals_changed(was, now);
-        ids.into_iter().map(name).collect()
+        let direct =
+            |s: &tyr_core::api::Snapshot, id: &str| s.external(id).is_some_and(|e| e.direct);
+        (ids.into_iter())
+            .filter(|id| direct(now, id) || direct(was, id))
+            .map(name)
+            .collect()
     }
 
     /// The item in focus, to be found again after a rescan.

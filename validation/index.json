@@ -3316,7 +3316,7 @@
         "events-selection-item-gone",
         "events-selection-stale"
       ],
-      "hash": "e682362a0a8ec92b",
+      "hash": "dbb180d5c42ebcc3",
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
@@ -4110,7 +4110,7 @@
         "events-change-unlisted",
         "events-unlisted-links"
       ],
-      "hash": "ab8f2c5555ea7f63",
+      "hash": "29fd95da10b9b780",
       "id": "d48497a5-428e-4091-8d19-c9c9f3660b80",
       "key": "SW-PROJ-15",
       "title": "Projects that only another one lists",
@@ -4124,7 +4124,7 @@
       "cases": [
         "events-selection"
       ],
-      "hash": "073c7bb245392ad4",
+      "hash": "ef18539af174fecf",
       "id": "a1b83ea4-db0f-47f9-afb2-e1032b3038c9",
       "key": "SW-LIST-15",
       "title": "Selections",

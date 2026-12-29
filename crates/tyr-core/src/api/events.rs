@@ -1057,6 +1057,8 @@ struct Judged<'a> {
     /// The event types asked for; all when empty.
     asked: &'a [String],
     world: World<'a>,
+    /// The projects the model lists, which may hold a target.
+    listed: crate::users::Listed<'a>,
     files: Vec<EventFile>,
     /// Those of them inside the project, relative to its root.
     inside: BTreeSet<String>,
@@ -1083,13 +1085,15 @@ struct Judged<'a> {
 
 impl<'a> Judged<'a> {
     fn new(ws: &'a Workspace, args: &'a EventsArgs, at: Option<&'a AtVersion>) -> Judged<'a> {
+        let world = ws.snapshot().world();
         Judged {
             ws,
             at,
             named: args.head.is_some(),
             paths: &args.paths,
             asked: &args.types,
-            world: ws.snapshot().world(),
+            listed: crate::users::Listed::new(&world),
+            world,
             files: Vec::new(),
             inside: BTreeSet::new(),
             results: BTreeSet::new(),
@@ -1459,8 +1463,7 @@ impl<'a> Judged<'a> {
             return None;
         }
         let id = id.to_ascii_lowercase();
-        let listed = crate::users::Listed::new(&self.world);
-        let known = (0..self.world.members.len()).filter(|&k| listed.sees(k));
+        let known = (0..self.world.members.len()).filter(|&k| self.listed.sees(k));
         known.into_iter().find_map(|k| {
             let m = self.world.member(k)?;
             let &i = m.graph.by_id.get(&id)?;

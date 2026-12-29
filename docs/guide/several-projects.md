@@ -468,6 +468,7 @@ your project loads the others too, and takes no notice of them, whether they are
 - Their links count in no query: `linked_from("allocates")` over the product's requirements finds
   what *your* project, the product and the others you list allocate. So another customer never
   puts a requirement into or out of the scope of your run, or excuses one from a link.
+- The column `linked_from` of a table or of `tyr list --select` leaves their items out too.
 - `check`, `coverage`, `events`, `report`, `diff`, `log`, `impact`, `review` and `info` don't
   name them, nor do the stamp and the manifest of a report. Two exceptions, since your evidence
   rests on them: a project that a definition you take comes through, and one whose items a

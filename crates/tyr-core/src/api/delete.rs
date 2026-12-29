@@ -253,9 +253,10 @@ pub fn kept_by_its_comment(ws: &Workspace, i: usize) -> Option<crate::Error> {
 }
 
 /// The links written in the items `set` to others, and how many items outside it still link
-/// so to each target.
+/// so to each target, here or in a project the model lists.
 fn links_gone(ws: &Workspace, set: &[usize]) -> Vec<LinkGone> {
     let w = ws.snapshot().world();
+    let listed = crate::users::Listed::new(&w);
     let mut out: Vec<LinkGone> = Vec::new();
     for &i in set {
         for e in w.edges(ItemRef::local(i)).iter().filter(|e| e.outgoing) {
@@ -266,6 +267,7 @@ fn links_gone(ws: &Workspace, set: &[usize]) -> Vec<LinkGone> {
             let mut others: Vec<ItemRef> = (w.edges(e.other).iter())
                 .filter(|o| !o.outgoing && w.link(o).link_type == *link_type)
                 .map(|o| o.other)
+                .filter(|o| listed.sees(o.project))
                 .filter(|o| !(o.is_local() && set.contains(&o.item)))
                 .filter(|o| !w.item(*o).obsolete)
                 .collect();

@@ -1012,7 +1012,7 @@ impl Store {
         })
     }
 
-    /// Whether `s` names an item of any served project ([`names_an_item`]).
+    /// Whether `s` names an item of this project or one its model lists ([`names_an_item`]).
     pub fn names_an_item(&self, i: &Index, s: &str) -> bool {
         self.others.with_value(|o| names_an_item(i, o, s))
     }
@@ -1036,10 +1036,10 @@ impl Store {
         if self.autolinks.with_value(Option::is_none) {
             return;
         }
-        let here = self.project();
+        let model = self.model.get_untracked();
         let wanted: Vec<(String, u64)> = self.hello.with_untracked(|h| {
             (h.iter().flat_map(|h| &h.projects))
-                .filter(|p| p.id != here && p.unavailable.is_none())
+                .filter(|p| lists(&model, &p.id) && p.unavailable.is_none())
                 .map(|p| (p.id.clone(), p.revision))
                 .collect()
         });
@@ -1544,8 +1544,10 @@ impl Store {
                         let known = self
                             .checked
                             .with_untracked(|(p, w)| *p == project && *w == Wait::Done);
-                        let names: Vec<String> =
-                            externals.iter().map(|p| self.name_of(p)).collect();
+                        let names: Vec<String> = (self.model).with_untracked(|m| {
+                            let listed = externals.iter().filter(|p| lists(m, p));
+                            listed.map(|p| self.name_of(p)).collect()
+                        });
                         let was = self.counts.get_untracked();
                         if let Some(text) =
                             known.then(|| made_worse(&names, &was, &check)).flatten()

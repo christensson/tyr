@@ -729,6 +729,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
+        let listed = crate::users::Listed::new(&w);
         let rows: Vec<Vec<serde_json::Value>> = candidates
             .iter()
             .map(|&i| {
@@ -795,11 +796,12 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                     .into(),
                             ),
                             // Incoming links as `KEY type` ("SYS-1 satisfies"), so that a
-                            // row reads as a sentence; from other projects too.
+                            // row reads as a sentence; from the projects the model
+                            // lists too.
                             "linked_from" => Some(
                                 w.edges(at(i))
                                     .into_iter()
-                                    .filter(|e| !e.outgoing)
+                                    .filter(|e| !e.outgoing && listed.sees(e.other.project))
                                     .map(|e| {
                                         format!(
                                             "{} {}",

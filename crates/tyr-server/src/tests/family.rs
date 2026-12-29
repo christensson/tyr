@@ -1185,7 +1185,9 @@ fn fresh_row(hub: &Hub, id: &str) -> Row {
 /// A product's first page lists the projects that use it, ten at a time, each with the numbers a
 /// load of that project gives; a project that uses it only by a taken type is among them, one it
 /// only lists is not, and a variant does not list its product. They are counted once: after a
-/// change of one project that one alone is counted again, with its new numbers.
+/// change of one project that one alone is counted again, with its new numbers. An item that
+/// another variant gets changes no number of one whose query names its key; one that the
+/// product gets does.
 /// <tyr-link type="verifies" target="f06a8896-306a-471e-86b4-f2b4ebff6a90"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -1230,8 +1232,8 @@ async fn a_product_lists_the_projects_that_use_it() {
     assert_eq!(v5(&now).said, Ok(fresh_row(&hub, "x/v5")));
     assert_ne!(v5(&now), v5(&first));
 
-    // Its query finds the items of all projects the product lists: a key it names comes twice
-    // once another variant has it.
+    // Its query names a key that only other variants have, which it does not list: they change
+    // no number of it (SW-PROJ-15). The product, which it lists, does.
     let asks = "<tyr-list>\n<tyr-query q='reaches(\"REQ-9\")'/>\n</tyr-list>\n";
     f.write("v1/b.md", asks);
     f.write("v4/b.md", &item(4, 9, "draft", ""));
@@ -1243,7 +1245,12 @@ async fn a_product_lists_the_projects_that_use_it() {
     look(&hub).await;
     let twice = using(&hub, "x/product", 0).await;
     assert_eq!(one(&twice).said, Ok(fresh_row(&hub, "x/v1")));
-    assert_ne!(one(&twice), one(&alone));
+    assert_eq!(one(&twice), one(&alone));
+    f.write("product/reqs/b.md", &item(0, 9, "draft", ""));
+    look(&hub).await;
+    let found = using(&hub, "x/product", 0).await;
+    assert_eq!(one(&found).said, Ok(fresh_row(&hub, "x/v1")));
+    assert_ne!(one(&found), one(&alone));
 
     let variant = using(&hub, "x/v1", 0).await;
     assert_eq!((variant.total, variant.rows.len()), (0, 0), "{variant:?}");

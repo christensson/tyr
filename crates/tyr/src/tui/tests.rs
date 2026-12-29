@@ -9419,6 +9419,48 @@ fn activity_names_the_agent_with_mcp() {
     assert_eq!(app.activity.feed.rows[0].by, By::Disk);
 }
 
+/// <tyr-item id="b7d9b56b-9e93-49b1-8e39-a814863b952a" type="unittest">
+/// A change in a project used here that made the check worse is not put down to a project that
+/// only the other one lists and that changed at the same time.
+/// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_is_not_put_down_to_an_unlisted_project() {
+    let (d, mut app) = example();
+    let customer = "../brake-customer-reqs/requirements/customer.md";
+    let far = d.path().parent().unwrap().join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    std::fs::write(
+        far.join("tyr-model.yaml"),
+        "id: x/far\nitems:\n  - name: r\n",
+    )
+    .unwrap();
+    std::fs::write(far.join("a.md"), "A.\n").unwrap();
+    let model = "../brake-customer-reqs/tyr-model.yaml";
+    let text = std::fs::read_to_string(d.path().join(model)).unwrap()
+        + "\nexternals:\n  - {id: x/far, path: ../far}\n";
+    std::fs::write(d.path().join(model), text).unwrap();
+    app.reload().unwrap();
+    assert!(
+        app.ws
+            .snapshot()
+            .external("x/far")
+            .unwrap()
+            .loaded()
+            .is_some()
+    );
+    edit_later(
+        &d,
+        "../far/a.md",
+        "A.",
+        "<tyr-item id=\"\" type=\"r\">\nB\n</tyr-item>",
+    );
+    edit_later(&d, customer, "150 ms", "120 ms");
+    assert!(app.files_changed());
+    let said = "A change in Brake system, customer requirements: check finds 1 more warning";
+    assert_eq!(app.status, said);
+}
+
 /// <tyr-item id="849bf326-9220-41f1-a384-7c10f09eeaf8" type="unittest">
 /// A change in a project this one uses makes no row in the activity and marks nothing; that it
 /// made the check worse is said in the status line with the project's name, and a change

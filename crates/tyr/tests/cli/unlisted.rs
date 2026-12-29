@@ -32,6 +32,7 @@ const COMMANDS: &[&[&str]] = &[
         "linked_from(\"met_by\")",
     ],
     &["list", "--project", "x/lib", "-q", "reached_by(\"N-1\")"],
+    &["list", "--project", "x/lib", "--select", "key,linked_from"],
     &["list", "--search", "Wipe"],
 ];
 
@@ -337,4 +338,83 @@ fn a_project_the_run_is_judged_by_is_named() {
     assert_eq!(r.code, 1, "{}", r.stdout);
     let warned = r.stdout.contains("project 'x/sup' is judged as it is now");
     assert!(warned, "{}", r.stdout);
+}
+
+/// <tyr-item id="04b60d97-bd48-4688-92b1-bb570405ad52" type="integrationtest">
+/// Of a supplier that only the product lists: a file of its items that also holds a run's
+/// events is no mere result, so that a requirement changed there since the run makes
+/// it one on another commit and fails `events --strict`; and a `diff` by a query is
+/// complete though the product's first link into the supplier was written between the versions.
+/// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+/// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_supplier_of_the_product_is_looked_at() {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    let key = "fields: [{name: key, type: string, unique: true}]";
+    let files = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\n";
+    let model = format!("id: x/sup\n{files}items:\n  - {{name: spec, {key}}}\n");
+    write_file(&top, "sup/tyr-model.yaml", &model);
+    let model = format!(
+        "id: x/lib\n{files}externals:\n  - {{id: x/sup, path: ../sup}}\nitems:\n  \
+         - {{name: test, {key}}}\nlinks:\n  - {{name: verifies, from: test, to: 'x/sup:spec'}}\n"
+    );
+    write_file(&top, "lib/tyr-model.yaml", &model);
+    let model = format!(
+        concat!(
+            "id: x/app\n{}externals:\n  - {{id: x/lib, path: ../lib}}\n",
+            "items:\n  - {{name: need, {}}}\nevent_sources:\n  - name: rig\n",
+            "    default_event: result\n    fields: [{{name: commit, type: string, role: commit}}]\n",
+            "events:\n  - name: result\n    targets: ['x/lib:test']\n",
+            "    fields: [{{name: status, type: {{type: enum, values: [passed, failed]}}}}]\n",
+            "    outcome: {{field: status, pass: [passed], fail: [failed], through: ['x/lib:verifies']}}\n",
+        ),
+        files, key
+    );
+    write_file(&top, "app/tyr-model.yaml", &model);
+    let item = |c: char, ty: &str, key: &str, text: &str| {
+        let id = used_id(c, 1);
+        format!("<tyr-item id=\"{id}\" type=\"{ty}\" key=\"{key}\">\n{text}\n</tyr-item>\n")
+    };
+    write_file(&top, "app/n.md", &item('c', "need", "N-1", "Wash."));
+    write_file(&top, "sup/s.md", &item('d', "spec", "S-1", "Wash."));
+    write_file(&top, "lib/t.md", &item('b', "test", "T-1", "Try."));
+    if !git(&top, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let commit = |tag: &str| {
+        assert!(git(&top, &["add", "-A"]) && git(&top, &["commit", "-qm", tag]));
+        assert!(git(&top, &["tag", tag]));
+    };
+    commit("v1");
+    let to = used_id('d', 1);
+    let link = format!("Try.\n<tyr-link type=\"verifies\" target=\"{to}\" project=\"x/sup\"/>");
+    write_file(&top, "lib/t.md", &item('b', "test", "T-1", &link));
+    commit("v2");
+    let app = top.join("app");
+    let q = "related(\"T-1\") || type == \"test\"";
+    let r = tyr(&app, &["diff", "--base", "v1", "--head", "v2", "-q", q]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("T-1") && !r.stdout.contains("ncomplete"),
+        "{}",
+        r.stdout
+    );
+
+    let run = format!(
+        "\n<tyr-event-source type=\"rig\" commit=\"{}\"/>\n<tyr-event target=\"{}\" status=\"passed\"/>\n",
+        git_out(&top, &["rev-parse", "HEAD"]).trim(),
+        used_id('b', 1)
+    );
+    write_file(
+        &top,
+        "sup/s.md",
+        &(item('d', "spec", "S-1", "Wash twice.") + &run),
+    );
+    commit("v3");
+    let r = tyr(&app, &["events", "../sup/s.md", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("events-other-commit"), "{}", r.stdout);
 }

@@ -692,4 +692,60 @@ mod tests {
         ids.sort_unstable();
         assert_eq!(ids, ["base", "gone", "lib", "mid"]);
     }
+
+    /// <tyr-item id="8a9fda34-3c2e-4a7d-8e95-e966924b6100" type="unittest">
+    /// Whatever else says who links to an item counts the same projects: a table's column
+    /// `linked_from` and `tyr list --select`, what a review shows beside a link, and the look
+    /// before a delete, which says that no other item links so though another customer's does. In
+    /// a text, that customer's key is no item's name, so an autolink matches it; a listed
+    /// project's key is one.
+    /// <tyr-link type="verifies" target="d48497a5-428e-4091-8d19-c9c9f3660b80"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_links_to_an_item_is_said_of_listed_projects_alone() {
+        let (_d, top) = family();
+        let more = |file: &str, text: &str| {
+            let was = std::fs::read_to_string(top.join(file)).unwrap();
+            std::fs::write(top.join(file), was + text).unwrap();
+        };
+        // Another customer's item uses R1 as `app`'s does.
+        let extra = format!(
+            "<tyr-item id=\"00000014-{ID}\" type=\"need\" key=\"O9\">\nO9\n\
+             <tyr-link type=\"uses\" project=\"lib\" target=\"00000001-{ID}\"/>\n</tyr-item>\n"
+        );
+        more("other/i.md", &extra);
+        let link =
+            "autolinks:\n  - {name: any, match: '[A-Z]\\d', url: 'https://example.com/$0'}\n";
+        more("app/tyr-model.yaml", link);
+        let said = || {
+            let ws = Workspace::open(&top.join("app"), Access::ReadOnly).unwrap();
+            let w = ws.snapshot().world();
+            let r1 = ws.resolve_any("lib:R1").unwrap();
+            let args = crate::api::list::ListArgs {
+                project: Some("lib".into()),
+                select: vec!["key".into(), "linked_from".into()],
+                ..Default::default()
+            };
+            let rows = crate::api::list::list(&ws, &args).unwrap().rows.unwrap();
+            let look = crate::api::delete::look(&ws, "N1").unwrap();
+            (
+                crate::refs::cell(&w, r1, "linked_from"),
+                serde_json::to_string(&rows).unwrap(),
+                crate::api::review::card::beside(&ws, "N1", "uses", "lib:R1").types,
+                (look.says.iter().filter(|s| s.warns))
+                    .map(|s| s.text.clone())
+                    .collect::<Vec<_>>(),
+                crate::refs::display_in(&w, 0, "O9 and P1"),
+            )
+        };
+        let there = said();
+        assert_eq!(there.0, "uses app:N1");
+        let rows = r#"[["R1",["N1 uses"]],["R2",[]],["R3",["part:P1 uses"]]]"#;
+        assert_eq!(there.1, rows);
+        assert!(there.2.is_empty(), "{:?}", there.2);
+        assert_eq!(there.3, ["No other item uses lib:R1."]);
+        assert_eq!(there.4, "[O9](https://example.com/O9) and P1");
+        std::fs::remove_dir_all(top.join("other")).unwrap();
+        assert_eq!(said(), there);
+    }
 }

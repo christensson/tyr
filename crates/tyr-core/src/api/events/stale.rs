@@ -266,8 +266,9 @@ fn stale(world: &World, sel: &Selections, s: &Selecting) -> Option<Diagnostic> {
         .collect();
     if all_read {
         // One of another project is of a query taken out.
+        let listed = crate::users::Listed::new(world);
         let elsewhere: HashSet<String> = (0..world.members.len())
-            .filter(|k| !projects.contains(k))
+            .filter(|k| !projects.contains(k) && listed.sees(*k))
             .filter_map(|k| world.member(k))
             .flat_map(|m| {
                 (m.project.items.iter())
