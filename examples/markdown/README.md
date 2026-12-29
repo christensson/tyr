@@ -22,7 +22,7 @@ tyr list -q 'status == "draft"'
 | MD-6 | quotes |
 | MD-7 | tables with column alignment |
 | MD-8 | links and autolinks |
-| MD-9 | images, shown by their description |
+| MD-9 | images: the picture in the web UI, its description in a terminal; one is missing on purpose |
 | MD-10 | rules and hard line breaks |
 | MD-11 | what is shown as written: raw HTML, extensions only one forge knows |
 | MD-12 | tags in code are examples, not items |

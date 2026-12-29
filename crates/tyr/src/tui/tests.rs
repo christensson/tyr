@@ -5556,10 +5556,11 @@ fn markdown_example_renders() {
             && notes.contains("\n1. A requirement reads best"),
         "{notes}"
     );
+    let images = text("MD-9").join("\n");
     assert!(
-        text("MD-9")
-            .join("\n")
-            .contains("[image: Block diagram of the brake controller]")
+        images.contains("[image: Block diagram of the brake controller]")
+            && images.contains("[image: Timing of a brake request]"),
+        "{images}"
     );
     assert!(
         text("MD-10")

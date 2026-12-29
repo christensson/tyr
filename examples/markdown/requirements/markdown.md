@@ -197,9 +197,14 @@ A field of type `url`, such as `ref` below, opens in the browser with `u`.
 
 ### Images
 
-A terminal cannot show pictures. An image shall be shown by its description:
+The web UI shall show an image of the project where it stands; a click opens it in full
+size. A terminal cannot show pictures: there an image shall be shown by its description.
 
-![Block diagram of the brake controller](diagram.png)
+![Block diagram of the brake controller](diagram.svg)
+
+An image that cannot be shown shall say so. The file of the next one is missing on purpose:
+
+![Timing of a brake request](timing.png)
 
 ```xml tyr
 <tyr-field name="key">MD-9</tyr-field>

@@ -734,4 +734,31 @@ mod tests {
             assert_eq!(Kind::of_content(no.as_bytes()), None, "{no}");
         }
     }
+
+    /// <tyr-item id="6dedef6c-e954-4c76-b780-9242dfd06894" type="unittest">
+    /// Of the two images of MD-9 in the Markdown example, the drawing is found with its size and
+    /// fetches nothing, and the one missing on purpose says so.
+    /// <tyr-link type="verifies" target="80987331-ab46-4602-96ed-989f46d6b67d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn images_of_the_markdown_example() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
+        let file = "requirements/markdown.md";
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let named: Vec<String> = (crate::markdown::links(&text).into_iter())
+            .map(|(_, url)| url)
+            .filter(|url| Kind::of_name(url).is_some())
+            .collect();
+        assert_eq!(named, ["diagram.svg", "timing.png"]);
+        let p = look(&root, file, &named[0]).unwrap();
+        assert_eq!((p.width, p.height), (640., 250.));
+        assert_eq!(
+            why(look(&root, file, &named[1])),
+            "image not found: timing.png"
+        );
+        let (_, svg) = read(&root, "requirements/diagram.svg").unwrap();
+        let svg = String::from_utf8(svg).unwrap();
+        assert_eq!(svg.matches("http").count(), 1, "its namespace alone");
+        assert!(!svg.contains("href") && !svg.contains("<script"), "{svg}");
+    }
 }
