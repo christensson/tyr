@@ -29,13 +29,14 @@ struct Differ {
 }
 
 impl Judged<'_> {
-    /// Whether what `a` has in the new version is a result and nothing else: a plain file that none
-    /// of `projects` (their index in the world) reads itself, as its items, its model or its settings, and that is read
-    /// here and holds an event or its source.
-    fn is_result(&self, a: &Apart, projects: &[usize]) -> bool {
-        if a.new.as_ref().is_none_or(|n| n.is != HeldAs::File) {
+    /// Whether what `a` has in the new version is a result and nothing else: a plain file that
+    /// none of `projects` (their index in the world) reads itself, as its items, its model or its
+    /// settings, and that is read here and holds an event or its source; or that is new there with the text of such a file,
+    /// line ends aside: the results of a release, judged from where they are kept now.
+    fn is_result(&self, vcs: &dyn Vcs, a: &Apart, projects: &[usize]) -> bool {
+        let Some(new) = a.new.as_ref().filter(|n| n.is == HeldAs::File) else {
             return false;
-        }
+        };
         // The path need not be there any more.
         let Some(file) = real(&a.path) else {
             return false;
@@ -47,15 +48,20 @@ impl Judged<'_> {
         {
             return false;
         }
-        if !self.results.contains(&file) {
+        let read = self.results.contains(&file);
+        if !read && a.old.is_some() {
             return false;
         }
-        !(projects.iter().filter_map(|&k| self.world.member(k))).any(|m| {
+        let mut members = projects.iter().filter_map(|&k| self.world.member(k));
+        let own = members.any(|m| {
             let model = &m.project.model;
             let root = crate::store::canonical(&model.root).unwrap_or(model.root.clone());
             (file.strip_prefix(root).ok())
                 .is_some_and(|rel| crate::api::history::in_project(model, &slashed(rel)))
-        })
+        });
+        !own && (read
+            || (vcs.read_content(&new.handle).ok().flatten())
+                .is_some_and(|t| self.result_texts.contains(&text_id(&t))))
     }
 
     /// Take the commit compared with for the version tested where it and the run's commit differ
@@ -82,7 +88,7 @@ impl Judged<'_> {
             let Ok(apart) = head.vcs.apart(commit, &head.commit) else {
                 continue;
             };
-            let result = |a: &Apart| self.is_result(a, &projects);
+            let result = |a: &Apart| self.is_result(&*head.vcs, a, &projects);
             let adds = |from: &str, to: &str, apart: &[Apart]| {
                 !apart.is_empty()
                     && apart.iter().all(result)
@@ -323,4 +329,9 @@ fn real(file: &Path) -> Option<PathBuf> {
         true => real,
         false => real.join(rest),
     })
+}
+
+/// What tells one text from another, line ends aside.
+pub(super) fn text_id(text: &str) -> String {
+    crate::model::sha256_hex(text.replace("\r\n", "\n").as_bytes())
 }

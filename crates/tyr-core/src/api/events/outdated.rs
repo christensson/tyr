@@ -1148,7 +1148,9 @@ mod tests {
         assert!(!counts(&[outside, save, run, back, save]), "taken back");
         let named: Step = &|dir, _| write(dir, "results/c.log", "3 tests passed\n");
         assert!(!counts(&[run, named, save]), "only named like a result");
-        let not_given: Step = &|dir, c| write(dir, "results/a.txt", &result(c));
+        let not_given: Step = &|dir, c| {
+            write(dir, "results/a.txt", &result(c).replace("passed", "failed"));
+        };
         assert!(!counts(&[run, not_given, save]), "not read here");
         let renamed: Step = &|dir, _| {
             std::fs::rename(dir.join("results/old.log"), dir.join("results/new.log")).unwrap();

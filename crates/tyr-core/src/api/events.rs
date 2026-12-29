@@ -1065,6 +1065,8 @@ struct Judged<'a> {
     inside: BTreeSet<String>,
     /// The files that hold a source or an event, as the file system names them.
     results: BTreeSet<PathBuf>,
+    /// What tells their texts apart ([`apart::text_id`]).
+    result_texts: BTreeSet<String>,
     /// What is worth saying of the versions, in words.
     versions_told: Vec<String>,
     sources: Vec<Src>,
@@ -1098,6 +1100,7 @@ impl<'a> Judged<'a> {
             files: Vec::new(),
             inside: BTreeSet::new(),
             results: BTreeSet::new(),
+            result_texts: BTreeSet::new(),
             versions_told: Vec::new(),
             sources: Vec::new(),
             events: Vec::new(),
@@ -1184,6 +1187,10 @@ impl<'a> Judged<'a> {
         }
         if !(read.sources.is_empty() && read.events.is_empty()) {
             self.results.extend(crate::store::canonical(path));
+            self.result_texts.insert(match text.contains("\r\n") {
+                true => apart::text_id(text),
+                false => sha256.clone(),
+            });
         }
         self.files.push(EventFile {
             file: label,

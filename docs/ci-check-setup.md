@@ -59,6 +59,9 @@ Before you rely on one:
   `--require-externals` fails for any other copy. A shallow clone must hold that tag:
   `git clone --depth 1 --branch v2.0 URL`. To compare with the base's version as well
   (`tyr report --base`), clone with the whole history.
+- **Where test results are kept in the tag**, the run's commit is the one before it, which a clone
+  of depth 1 lacks: `events-other-commit` then says that it is no commit of this repository. Use
+  `--depth 2` (one more for each commit of results), or tag the commit that was tested.
 - **Pin third-party actions by commit**, not by tag, where your security rules ask for it.
 
 ## GitLab CI

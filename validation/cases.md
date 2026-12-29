@@ -4565,6 +4565,26 @@ Malfunction it reveals: A pass counted for a requirement that reads otherwise in
 ```
 
 ```xml tyr
+<tyr-item id="430d5f94-8efd-4293-a419-ee264aa3bc9c" type="case">
+```
+
+### Results of a release judged from a copy of them
+
+Fault: The commit after the run's adds the file of the run in the folder of the release, `release/run.log`, which is not given; the same text is read from `run.log`.
+
+Near miss: `events-change-results-and-code`, where another file differs too; a copy with one byte changed is in the unit tests.
+
+Expected: No `events-other-commit`; a note names both commits; `events --strict` is ok.
+
+Malfunction it reveals: The evidence of a release refused, because it is judged from another place than the one it is kept at.
+
+```xml tyr
+<tyr-field name="case">events-change-results-moved</tyr-field>
+<tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2e01" type="case">
 ```
 

@@ -44,7 +44,10 @@ repository, since a commit cannot name itself.
   an event or its source, and that no project loaded reads itself. All else, in the whole
   repository, makes it another version. It holds in either direction: a tag may stand on the
   tested commit, and the run of a second machine follow on the commit that has the results of
-  the first.
+  the first. A file that a commit added is known as a result by its text too, line ends aside:
+  results kept in a release's tag are judged from where a copy of them lies. A report or a
+  document committed beside them still makes another version, as nothing but its name would tell
+  it from a file that matters; the warning names it.
 - **tyr's own model does not use the key** (ADR 0045): its gate per system judges one system's
   files, and the tests that run on one system only are the model's `out_of_scope` rules.
 

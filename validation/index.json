@@ -708,6 +708,15 @@
       ]
     },
     {
+      "case": "events-change-results-moved",
+      "hash": "2903d63bc293cc3b",
+      "id": "430d5f94-8efd-4293-a419-ee264aa3bc9c",
+      "title": "Results of a release judged from a copy of them",
+      "verifies": [
+        "SW-EVT-17"
+      ]
+    },
+    {
       "case": "events-change-results-only",
       "hash": "42fb2d3c6694551c",
       "id": "ebd22594-d0fa-4141-99d3-1f4dd5583e27",
@@ -3292,7 +3301,7 @@
         "events-change-version-tested",
         "events-fields"
       ],
-      "hash": "770f85624670aa10",
+      "hash": "7d38259cf7d4c781",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -3456,10 +3465,11 @@
     {
       "cases": [
         "events-change-results-and-code",
+        "events-change-results-moved",
         "events-change-results-only",
         "events-change-version-results"
       ],
-      "hash": "0f2d3481ed8459b8",
+      "hash": "4028bf73730d6869",
       "id": "aa47f496-a2c4-4085-a968-7987a1ade370",
       "key": "SW-EVT-17",
       "title": "A commit that only adds the results",

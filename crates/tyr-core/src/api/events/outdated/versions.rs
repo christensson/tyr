@@ -517,6 +517,54 @@ fn what_differs_is_said() {
     );
 }
 
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e07" type="unittest">
+/// A file that a commit added counts as a result read here when its text is that of one, line
+/// ends aside: the results of a release judged from a copy of them elsewhere. Not with one byte
+/// changed, not beside one that was not given (it may hold a failure), and not where the
+/// text stands in a file that held something else before, or in one that the project reads.
+/// <tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"></tyr-link>
+/// </tyr-item>
+#[test]
+fn results_are_known_by_their_text() {
+    if !has_git() {
+        return;
+    }
+    // What the release adds to the tested commit, and the copy judged.
+    let counts = |added: &[(&str, &dyn Fn(&str) -> String)], copy: &dyn Fn(&str) -> String| {
+        let t = Two::new(1);
+        let log = run(1, &t.one);
+        for (file, text) in added {
+            t.write(file, &text(&log));
+        }
+        t.commit("lib");
+        git(&t.lib(), &["tag", "-f", "v1.0"]);
+        for (file, _) in added {
+            let _ = std::fs::remove_file(t.top.join(file));
+        }
+        git(&t.lib(), &["checkout", "-q", "-f", "HEAD~1"]);
+        t.write("app/.git/0.log", &copy(&log));
+        let r = judge(&t.top.join("app"), vec![".git/0.log".into()], None);
+        let (codes, words) = said(&r);
+        let why = codes.contains(&OTHER) || codes.contains(&DIFFERS);
+        assert!(r.ok || why, "{words}");
+        r.ok
+    };
+    let same = |t: &str| t.to_string();
+    assert!(counts(&[("lib/run.log", &same)], &same));
+    let ends = |t: &str| t.replace('\n', "\r\n");
+    assert!(counts(&[("lib/run.log", &same)], &ends), "line ends");
+    assert!(counts(&[("lib/run.log", &ends)], &same), "line ends there");
+    let failed = |t: &str| t.replace("passed", "failed");
+    assert!(!counts(&[("lib/run.log", &same)], &|t| format!("{t} ")));
+    assert!(
+        !counts(&[("lib/run.log", &same), ("lib/two.log", &failed)], &same),
+        "a failure that was not given"
+    );
+    assert!(!counts(&[("lib/f.c", &same)], &same), "over the code");
+    assert!(!counts(&[("lib/run.md", &same)], &same), "read as items");
+    assert!(!counts(&[("lib/.run", &same)], &same), "a hidden file");
+}
+
 /// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e08" type="unittest">
 /// The command that judges a run at its own commit is given only where it is not refused: not
 /// for a commit without a model, or whose model has no event types.
@@ -551,5 +599,55 @@ fn a_version_that_judges_no_run_is_not_offered() {
             let taken = judge_with(&ws, &args, &mut Default::default());
             assert_eq!(taken.is_ok(), offered);
         }
+    }
+}
+
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e09" type="unittest">
+/// Saying what differs starts git as often for 300 files as for 3, once more for the commits
+/// between only where results are all that differ, and as often for 300 results committed as
+/// for 3.
+/// <tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_differs_costs_no_process_per_file() {
+    if !has_git() {
+        return;
+    }
+    let runs = |n: usize, code: bool| {
+        let t = Two::new(1);
+        let mut paths = Vec::new();
+        std::fs::create_dir(t.top.join("kept")).unwrap();
+        for k in 0..n {
+            let log = run(1, &t.one) + &format!("run {k}\n");
+            // Judged from a copy, so that each is known by its text.
+            t.write(&format!("kept/{k}.log"), &log);
+            paths.push(format!("../kept/{k}.log"));
+            t.write(&format!("lib/{k}.log"), &log);
+            if code {
+                t.write(&format!("lib/{k}.c"), "x\n");
+                t.write(&format!("lib/{k}.md"), "x\n");
+            }
+        }
+        t.commit("lib");
+        git(&t.lib(), &["tag", "-f", "v1.0"]);
+        git(&t.lib(), &["checkout", "-q", "-f", "HEAD"]);
+        let ws = Workspace::open(&t.top.join("app"), Access::ReadOnly).unwrap();
+        let args = EventsArgs {
+            paths,
+            ..Default::default()
+        };
+        let _ = crate::vcs::take_runs();
+        let r = judge_with(&ws, &args, &mut Default::default()).unwrap();
+        let runs = crate::vcs::take_runs();
+        assert_eq!(r.warnings == 0, !code, "{:?}", said(&r));
+        let of = |what: &str| runs.iter().filter(|r| r.iter().any(|a| a == what)).count();
+        assert_eq!(
+            (of("diff-tree"), of("--topo-order")),
+            (1, usize::from(!code))
+        );
+        runs.len()
+    };
+    for code in [false, true] {
+        assert_eq!(runs(3, code), runs(300, code));
     }
 }

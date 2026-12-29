@@ -429,9 +429,9 @@ pub(crate) fn change_report(
 
 /// What `events` and the baseline report give for the case at `dir`, a run made on another
 /// commit: its history built at `work`, the base tagged `v1.0`, which a model may name as the
-/// version of a project it needs; `<base>` in the run's files replaced by the base's commit, and
-/// the head committed; then `<head>` in them by that one's, not committed, as no commit holds
-/// its own name. The time of a commit that recorded a review is `<date>`.
+/// version of a project it needs; `<base>` in the `.log` files, the run's and copies of them,
+/// replaced by the base's commit, and the head committed; then `<head>` in them by that one's,
+/// not committed, as no commit holds its own name. The time of a commit that recorded a review is `<date>`.
 pub(crate) fn events_change_report(
     dir: &Path,
     work: &Path,
@@ -439,21 +439,11 @@ pub(crate) fn events_change_report(
 ) -> std::result::Result<Value, String> {
     let base = change_history(dir, work)?;
     git(work, &["tag", "v1.0"])?;
-    let name = |what: &str, commit: &str| -> std::result::Result<(), String> {
-        for file in event_paths(args) {
-            let path = work.join(&file);
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
-            if text.contains(what) {
-                std::fs::write(&path, text.replace(what, commit)).unwrap();
-            }
-        }
-        Ok(())
-    };
-    name("<base>", &base)?;
+    name_in_logs(work, "<base>", &base);
     git(work, &["add", "-A"])?;
     git(work, &["commit", "-qm", "head"])?;
     let head = git(work, &["rev-parse", "HEAD"])?;
-    name("<head>", &head)?;
+    name_in_logs(work, "<head>", &head);
     let args: Vec<String> = args.iter().map(|a| a.replace("<base>", &base)).collect();
     let mut all = report(work, &args);
     let mut v = json!({"events": all["events"].take(), "report": all["report"].take()});
@@ -461,6 +451,23 @@ pub(crate) fn events_change_report(
     with_commit(&mut v, &base, "<base>");
     with_commit(&mut v, &head, "<head>");
     Ok(v)
+}
+
+/// Write `commit` for `what` in every `.log` file below `dir`.
+fn name_in_logs(dir: &Path, what: &str, commit: &str) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.is_dir() {
+            if !path.ends_with(".git") {
+                name_in_logs(&path, what, commit);
+            }
+        } else if path.extension().is_some_and(|e| e == "log") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if text.contains(what) {
+                std::fs::write(&path, text.replace(what, commit)).unwrap();
+            }
+        }
+    }
 }
 
 /// What `review --list` gives for the case at `dir`, links reviewed in the version in `base/`:

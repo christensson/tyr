@@ -285,7 +285,9 @@ A run cannot name the commit that its own results are committed in. So a commit 
 the results read here** is no other version: the run counts as one on the last commit, without
 `events-other-commit`, and a `note:` names both commits. Several such commits after each other
 are fine, one for each machine's file. It holds the other way round too: a run on a commit that
-only adds results to the version tagged and judged counts as one on that version.
+only adds results to the version tagged and judged counts as one on that version. A file that
+such a commit added is known by its text, so results kept in a release's tag can also be judged
+from a copy of them elsewhere.
 
 Any other change in one of them makes it another version, and the warning stands: one more file
 anywhere in the repository, a file you did not give the command or that holds no event, a file of

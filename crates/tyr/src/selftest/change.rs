@@ -207,15 +207,16 @@ fn run_review(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
 }
 
 /// Run the case `case` of a run made on another commit, its history in `dir` up to the
-/// head's files: `<base>` in the run's files is replaced by `base`, the commit it names, which
+/// head's files: `<base>` in the `.log` files is replaced by `base`, the commit it names, which
 /// is tagged `v1.0`, and the head committed; then `<head>` in them by that one, not committed.
 fn run_events(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<String>, Value)> {
     let args: Vec<String> = (case.args().iter())
         .map(|a| a.replace("<base>", base))
         .collect();
     let name = |what: &str, commit: &str| -> Result<()> {
-        for w in args.windows(2).filter(|w| w[0] == "--events") {
-            let path = dir.join(&w[1]);
+        let logs = case.files.iter().map(|(f, _)| f);
+        for file in logs.filter(|f| f.ends_with(".log") && !f.starts_with("base/")) {
+            let path = dir.join(file);
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
             if text.contains(what) {
