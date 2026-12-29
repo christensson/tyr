@@ -149,8 +149,8 @@ Problems are reported in the [issue tracker](https://github.com/christensson/tyr
 One that is confirmed to affect a classified use is labelled `malfunction` and with the use
 (`use: U2` … `use: U5`, `use: U7`), and becomes a `known-issue` item in the commit that
 confirms it, with its `issue`; the commit that fixes it sets `fixed_in` and names it in the
-changelog's "Classified uses". An issue that no released version had is taken out instead when it
-is fixed. Before the first release 17 were found and fixed: they stand in the git history of
+changelog's "Classified uses". An issue that no released version had (the `dev` pre-release is none) is
+taken out instead when it is fixed. Before the first release 17 were found and fixed: they stand in the git history of
 [known-issues.md](known-issues.md). Problems are handled on a best-effort basis: no response time
 is promised.
 

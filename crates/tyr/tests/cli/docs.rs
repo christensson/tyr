@@ -389,7 +389,8 @@ fn guide_samples_are_what_the_commands_print() {
                 && crate::git(ex.path(), &["add", "-A"])
                 && crate::git(ex.path(), &["commit", "-qm", "base"]))
             {
-                return; // no git
+                eprintln!("skipped: git cannot make a repository here");
+                return;
             }
             let words: Vec<String> = (s.command.split('\''))
                 .enumerate()

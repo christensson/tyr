@@ -215,7 +215,8 @@ Release notes for one customer, or the decision to take a new version of the pro
 changed *in the requirements that apply*. `tyr diff -q` asks both versions, so it also finds what
 began or ceased to apply without a change of its own.
 
-The product's team asks by the features (here a customer with the heated nozzle only):
+The product's team asks by the features (here a customer with the heated nozzle only), in a
+project with `vcs: git` in its model:
 
 ```sh
 tyr diff --base v1.0 --head v1.1 --only text --field needs --style words \

@@ -13,7 +13,7 @@ working day, from writing items to reviewing and sharing them.
 | see how far the project is | `tyr info` | [`tyr info`](commands.md#tyr-info) |
 | add a requirement | `tyr create` | [Where a new item goes](items.md#where-a-new-item-goes) |
 | add a requirement like another one | `tyr create --like ITEM` | [An item like another one](items.md#an-item-like-another-one) |
-| split a requirement that says two things | `space` `S` in the terminal UI, **Split…** in the web UI | [Splitting a requirement](items.md#splitting-a-requirement) |
+| split a requirement that says two things | `tyr create --like ITEM --title T --prose TEXT`; `space` `S` or **Split…** in the UIs | [Splitting a requirement](items.md#splitting-a-requirement) |
 | link a test to a requirement | `tyr create test FILE -l REQ`, `tyr link TEST REQ` | [Linking a test](items.md#linking-a-test-to-a-requirement) |
 | have tests lead to another requirement | `tyr link TEST NEW --instead-of OLD` | [Pointing a link at another item](items.md#pointing-a-link-at-another-item) |
 | take out the item of a test that goes | `tyr delete` | [A test that is gone](items.md#a-test-that-is-gone) |
@@ -28,7 +28,7 @@ working day, from writing items to reviewing and sharing them.
 | see what a planned change would reach | `tyr trace ITEM --down` | [Commands](commands.md#commands) |
 | see what a change already made reaches | `tyr impact` | [Version control](review-and-history.md#version-control) |
 | see test results per requirement | `tyr events` | [Events](events.md) |
-| write release notes for one customer | `tyr diff -q QUERY --markdown` | [What a release changes for one project](product-lines.md#what-a-release-changes-for-one-project) |
+| write release notes for one customer | `tyr diff --base OLD --head NEW -q QUERY --markdown` | [What a release changes for one project](product-lines.md#what-a-release-changes-for-one-project) |
 | resolve a merge conflict | `tyr check` | [After a merge](review-and-history.md#after-a-merge) |
 | stop a merge that breaks the rules | `tyr check --strict` | [CI checks](../ci-check-setup.md) |
 | use another project's requirements | `tyr projects` | [Several projects](several-projects.md) |

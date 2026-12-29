@@ -1,12 +1,12 @@
 aa8791da36f880c6 cc4db79395496001 README.md
-3b0f07c8eeb57707 ab2d24f096552d0c docs/guide/README.md
+0426553b0e98aaf5 c950baf8ee695c14 docs/guide/README.md
 5173fe03340f19fc d58064450eddd419 docs/guide/commands.md
 5b552946794744d0 100c0c6213beb2aa docs/guide/configuration.md
 52b67182ee650209 3f5b4b3f390d2f7b docs/guide/events.md
-ed650b404d0a81e0 21459fe4073c48d3 docs/guide/items.md
+dfd4ae68a3e87c02 153d8661455a3bd7 docs/guide/items.md
 5fe88cef2f17a932 780e9ba593501d34 docs/guide/mcp-server.md
 82757e9028ae9bc4 ff5eec7ee3d13171 docs/guide/model.md
-b823cb16293802af b0e49135a44354e6 docs/guide/product-lines.md
+8a0fb6ca89d4d2ba 16bee0b88ed4a252 docs/guide/product-lines.md
 d9451ba550b145e4 efda27982338cf08 docs/guide/review-and-history.md
 2ba86769e118228e 76cbca78c8c11df1 docs/guide/several-projects.md
 821b96358f7b496b 4ed2d918ad55b1fb docs/guide/terminal-ui.md
@@ -60,6 +60,6 @@ de7b7e9fd17a6c5c 9e4e5156f56f1b86 reqs/sw/querying.md
 260fb43d3c3633d2 e6e46a21cf14fcef reqs/sw/report.md
 b5bb54498fbec392 bedb30a35625c708 reqs/sw/server.md
 6c6ce8c9da9bf247 5344e6f328e41a18 reqs/sw/tui.md
-52b118a8bd00238d fb22625ee23c6623 reqs/sw/validation.md
+62c00c7dc21e8d95 f67adbc5a8122535 reqs/sw/validation.md
 647d4bcdd29d491d 065b04592acbcdef reqs/sw/vcs.md
 17ef0f0d49c90660 5d68813cc7064197 reqs/sw/webui.md

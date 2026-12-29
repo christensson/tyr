@@ -276,8 +276,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 - A change to a classified decision (any re-blessed `expected.json`, a new or fixed known
   issue) is named in the commit message, with the cases. **Until the first release no change
   adds an entry to `CHANGELOG.md`**: `[Unreleased]` holds the one on the first release. From
-  then on such a change gets its line there under "Classified uses", naming the cases: a
-  release is refused otherwise (`cargo xtask release-check`).
+  then on each change that a user notices gets a line there, such a change under "Classified
+  uses", naming the cases: a release is refused otherwise (`cargo xtask release-check`).
 - README and the user guide (`docs/guide/`), `--help`, MCP descriptions, TUI help and
   `reqs/sw/*.md` change together. Tests hold the guide to the help: every flag in its
   command's row of `commands.md` (`commands_doc_names_every_flag`), the keys tables of

@@ -3382,7 +3382,22 @@ mod tests {
     /// The `tyr` commands of the `sh` blocks of a Markdown text, each with its line: a line
     /// that ends in `\` goes on, a comment, a pipe or a redirection ends one, and a pipe or an
     /// option `--` may start one (`… | tyr model`, `claude mcp add tyr -- tyr mcp`).
+    /// Panics on a quote that is open at a block's end: what follows it would go unread.
     fn commands_of(text: &str) -> Vec<(usize, Vec<String>)> {
+        // The text before a comment: a `#` that starts a word outside quotes.
+        fn code(line: &str) -> &str {
+            let (mut quote, mut before) = (None, ' ');
+            for (i, c) in line.char_indices() {
+                match (quote, c) {
+                    (None, '#') if before.is_whitespace() => return &line[..i],
+                    (None, '\'' | '"') => quote = Some(c),
+                    (Some(q), c) if q == c => quote = None,
+                    _ => {}
+                }
+                before = c;
+            }
+            line
+        }
         let mut out = Vec::new();
         let mut lines = text.lines().enumerate();
         while let Some((_, line)) = lines.next() {
@@ -3397,12 +3412,12 @@ mod tests {
                 }
                 whole += line;
                 // A quoted text over several lines goes on too.
-                let Ok(words) = crate::config::split_words(&whole) else {
+                let Ok(words) = crate::config::split_words(code(&whole)) else {
                     whole.push('\n');
                     continue;
                 };
                 whole.clear();
-                let ends = |w: &String| w.starts_with('#') || ["|", ">", "<", "&&"].contains(&&**w);
+                let ends = |w: &String| ["|", ">", "<", "&&"].contains(&&**w);
                 let mut rest = &words[..];
                 while let Some(at) = rest.iter().position(|w| w == "tyr") {
                     let before = at.checked_sub(1).map(|i| rest[i].as_str());
@@ -3416,6 +3431,7 @@ mod tests {
                     }
                 }
             }
+            assert_eq!(whole, "", "a quote or a `\\` is open at the end of a block");
         }
         out
     }
@@ -3423,18 +3439,18 @@ mod tests {
     /// <tyr-item id="5ae5e39c-6e62-4d77-8244-b267f1d30989" type="unittest">
     /// Every `tyr` command in the `sh` blocks of README and the user guide is one the command
     /// line takes: its command, flags and arguments parse. A renamed flag is found in a line
-    /// that goes on, after a pipe and after `--`.
+    /// that goes on, after a pipe, after `--` and below a comment with an apostrophe.
     /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
     /// </tyr-item>
     #[test]
     fn guide_commands_parse() {
         use clap::Parser as _;
         let parses = |words: &[String]| crate::cli::Cli::try_parse_from(words).map(|_| ());
-        let bad = "```sh\ntyr check \\\n  --strictly  # so\nx | tyr model --form -\n\
+        let bad = "```sh\ntyr info # the project's\ntyr check \\\n  --strictly  # so\nx | tyr model --form -\n\
                    add tyr -- tyr mcp --read > a\ntyr check # --none\n```\n";
         let found = commands_of(bad);
-        assert_eq!(found.len(), 4, "{found:?}");
-        assert_eq!(found[0].0, 3, "{found:?}");
+        assert_eq!(found.len(), 5, "{found:?}");
+        assert_eq!(found[1].0, 4, "{found:?}");
         let refused = found.iter().filter(|(_, w)| parses(w).is_err()).count();
         assert_eq!(refused, 3, "{found:?}");
 

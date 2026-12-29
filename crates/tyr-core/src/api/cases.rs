@@ -827,8 +827,8 @@ mod tests {
         );
     }
 
-    /// The numbers of the known issues found and fixed before the first release (and 25, which
-    /// was never one): `docs/known-issues.md` promises that none is used again.
+    /// The numbers of the known issues taken out, since no release had them (and 25, which was
+    /// never one): `docs/known-issues.md` promises that none is used again.
     const TAKEN_OUT: [u32; 18] = [
         4, 8, 12, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31,
     ];
@@ -884,7 +884,8 @@ mod tests {
                 assert_ne!(
                     field("found_in"),
                     field("fixed_in"),
-                    "{}: no release had it: take it out (docs/known-issues.md)",
+                    "{}: no release had it: take it out (docs/known-issues.md) and add \
+                     its number to TAKEN_OUT",
                     key(item)
                 );
                 let number = key(item)
@@ -892,8 +893,8 @@ mod tests {
                     .and_then(|n| n.parse::<u32>().ok());
                 assert!(
                     !number.is_some_and(|n| TAKEN_OUT.contains(&n)),
-                    "{} was another issue, fixed before the first release: take the next number \
-                     after KI-31",
+                    "{} was another issue, taken out when it was fixed: take a number never \
+                     used",
                     key(item)
                 );
                 let affects: Vec<String> = (item.links.iter())

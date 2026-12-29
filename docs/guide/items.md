@@ -267,7 +267,9 @@ starts with a heading, that is the title. Where the piece doesn't stand alone ("
 `--text` gives SW-9 other words; the answer names the words that are in neither text then. It also
 says when SW-1 is left with words that lead a list ("… when:") and the list is gone.
 
-Then **read each test** that links to SW-1, and decide what it tests now:
+Then **read each test** that links to SW-1, and decide what it tests now. The `tyr review` steps
+here are for links that are [reviewed](review-and-history.md#reviewed-links) (`review: true` in the
+model): leave them out where none are.
 
 | The test covers | Do |
 |:--|:--|
