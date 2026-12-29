@@ -2087,9 +2087,9 @@ mod tests {
 
     /// <tyr-item id="e4cf07b9-10d5-4420-b126-198d8f552e8b" type="unittest">
     /// Queries that ask another project read the one copy the server holds: for four workspaces
-    /// that each ask the product about links, an item and documents, the allocations made
-    /// before the first item is judged are as many with 16 times the items in the product and
-    /// in the three other projects.
+    /// that each ask it of one item of the product, tyr's functions and `doc` among what they
+    /// read, the allocations are as many with 16 times the items in the product and in the
+    /// three other projects.
     /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2137,9 +2137,10 @@ mod tests {
 
     /// <tyr-item id="1646e3f6-b4d9-499e-9174-a032984e9dd6" type="unittest">
     /// A query answers from the state it is asked in: after another project changed on disk
-    /// (its items in other places, a link and a key gone) the snapshot before goes on answering
-    /// as it did, asked before or not, and the new one answers as a fresh load; a state that
-    /// nobody holds is freed, also when the files read back the same and what was found is kept.
+    /// (an item gone and the others in other places, a key changed, later a linked item gone) or
+    /// a link here was pointed elsewhere, the snapshot before goes on answering as it did, asked
+    /// before or not, and the new one answers as a fresh load; a project that no state holds is
+    /// freed, also when the files read back the same and what was found is kept.
     /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2224,9 +2225,24 @@ mod tests {
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         let f = std::fs::File::options().write(true).open(&file).unwrap();
         f.set_modified(later).unwrap();
+        drop(f);
+        let kept = ws.snapshot().memo.clone();
         look(&mut ws, &mut at);
+        assert!(Arc::ptr_eq(&kept, &ws.snapshot().memo), "found anew");
         assert!(old.upgrade().is_none(), "kept with what was found in it");
         assert_eq!(answers(ws.snapshot()), answered);
+
+        // An item that a link leads to goes.
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut items: Vec<&str> = text.split_inclusive("</tyr-item>\n\n").collect();
+        items.remove(1);
+        std::fs::write(&file, items.concat()).unwrap();
+        let held = ws.snapshot().clone();
+        look(&mut ws, &mut at);
+        let last = [vec![1], vec![], vec![1], vec![], vec![1]];
+        assert_eq!(answers(ws.snapshot()), last);
+        assert_eq!(answers(&Snapshot::load(&main).unwrap()), last);
+        assert_eq!(answers(&held), answered);
     }
 
     /// <tyr-item id="cdf4ef2f-06f8-4ee3-ae4d-6480e8327801" type="unittest">
