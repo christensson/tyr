@@ -540,7 +540,7 @@ fn doc_fields(v: &Value, file: &str, declared: bool, about: RwSignal<Value>) -> 
                     {layout.map(|l| view! { <dt>"tyr-layout"</dt><dd>{l}</dd> })}
                 </dl>
             })}
-            {declared.then(|| crate::edit::fields_editor(about.into(), Signal::stored(false)))}
+            {declared.then(|| crate::edit::fields_editor(about.into(), Signal::stored(false), false))}
         </div>
     }
     .into_any()

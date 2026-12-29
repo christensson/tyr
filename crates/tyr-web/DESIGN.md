@@ -151,7 +151,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   here: view it there" for a marked external), and no Edit, Add link or remove (×); a
   link written in another project has no × either.
 - Point at another item… (`pointing.rs`, ADR 0064): a pencil before the × of each link the item
-  writes, shown as the ×. Its form (`.edit-form.point-form`) stands above Add link, one at a time: "verifies now
+  writes, shown as the ×. Its form (`.edit-form.point-form`) stands above Add link's, one at a time: "verifies now
   SW-1", the target box (none chosen), what would change with "It will need a review." in `--warn`,
   **Point** (off until an item is chosen) and Cancel. It is kept while the item is shown, not over a reload: a
   choice, nothing typed.
@@ -911,6 +911,17 @@ line in it would be another tomorrow.
   items could not be read (`row_for`, `Focus::Pending`). A row chosen replaces the
   browser's history entry; a chip clicked adds one. Chips and references carry the
   address they go to, for hovering and a new tab.
+- **The item pane's sections fold** (`shell/folds.rs`, `folds::section`; SW-WEB-78). The `h3` holds
+  a button (`.fold-head`: Pinned's chevrons, the name, what it says; 26 px high, folded headings
+  32 px apart) and beside it, never in it, the section's own (**Edit**, **Add link**). Always said:
+  Problems' errors and warnings, each with its mark in `--err` and `--warn`, and the lists' counts;
+  only folded (`.only-folded`): links "to review" and "missing", and the item's outcome in a run. The
+  choice is kept per section, for all items (`tyr-item-folds`: the names of those not as at first);
+  nothing opens by itself, also not Problems for an item with an error, or the pane would jump
+  while rows are stepped. `held`: a section with a form or question open is open and its button
+  `aria-disabled`; a new form in the pane goes into the memo of its section. What is folded is
+  `display: none`, not taken away; `keyboard::head` gives the section's button the keyboard that would go
+  to one folded away. The heading is drawn once, so that a change of the item leaves the keyboard on it.
 - **The text is edited where the item is.** The item pane's actions row is Key, Id and
   **Edit text** (ghost, Lucide `pencil`, `aria-keyshortcuts="e"`; an item of this
   project, not a document, in a writable project), in every perspective. It and `e` call `edit::open_text_editor` on the

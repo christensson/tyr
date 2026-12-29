@@ -20,6 +20,7 @@ use crate::tree::{Folds, NavKind, NavRow, Quick, Shown, nav_rows, path_to, quick
 use crate::views;
 
 mod feed;
+pub(crate) mod folds;
 mod help;
 mod inspector;
 mod navigator;
@@ -1067,10 +1068,10 @@ mod tests {
         let code = include_str!("shell/inspector.rs");
         let head = &code[code.find("fn insp_head(").unwrap()..];
         for only in [
-            "if let Some(whole) = &whole {",
+            "if let Some(p) = v[\"project\"].as_str() {",
             "{own.then(|| marks(&id))}",
             "(own && crate::edit::writable()",
-            "m[\"id\"] == id && m[\"project\"].as_str() == of",
+            "m[\"id\"] == v[\"id\"] && m[\"project\"] == v[\"project\"]",
         ] {
             assert!(head.contains(only), "{only}");
         }
@@ -1383,15 +1384,16 @@ mod tests {
         let body = &body[..body.find("\n}\n").unwrap()];
         for form in ["fields_editor(", "add_link(", "refer_to("] {
             assert!(
-                body.contains(&format!("{{crate::edit::{form}v.into(), ")),
+                body.contains(&format!("crate::edit::{form}v.into(), ")),
                 "{form}"
             );
         }
-        for follows in ["insp_head(", "links_list(", "item_actions(", "references"] {
+        for follows in ["insp_head(", "links_list(", "item_actions("] {
             let at = body.find(follows).unwrap();
             let line = &body[body[..at].rfind('\n').unwrap()..at];
-            assert!(line.contains("{part(move || "), "{follows}");
+            assert!(line.contains("part(move || "), "{follows}");
         }
+        assert!(shell.contains("part(move || v.with(references_list))"));
     }
 
     /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">

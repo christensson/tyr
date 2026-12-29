@@ -760,4 +760,54 @@ mod tests {
             about(&q("p", 2, json!([1, "a.log"]), json!("x")))
         );
     }
+
+    /// <tyr-item id="54e9fabb-0bf7-4f31-bd13-c6d29943cd61" type="unittest">
+    /// Folded, Results says the item's own outcome, the worst where event types give several, not
+    /// one of its tests' nor a heading's; that it may be out of date, a failure staying one; and
+    /// nothing of an item the run says nothing of.
+    /// <tyr-link type="verifies" target="fe7b85cf-854c-403f-8fa7-11850be7b5eb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_folded_heading_says_the_outcome() {
+        let row = |level: u8, name: &str, word: &str| OpenRow {
+            level,
+            name: name.into(),
+            word: word.into(),
+            ..OpenRow::default()
+        };
+        let said = |rows: &[OpenRow], doubt: bool| {
+            let mut shown = Shown {
+                at: 1,
+                ..Shown::default()
+            };
+            shown.results.rows = rows.to_vec();
+            item::outcome(&shown, doubt)
+        };
+        let of = |t: Tone, w: &str| Some((t, w.to_string()));
+        let rows = [
+            row(2, "", "pass"),
+            row(3, "", "fail"),
+            row(0, "", "counts for"),
+            row(1, "SW-1", "fail"),
+        ];
+        assert_eq!(said(&rows, false), of(Tone::Plain, "pass"));
+        assert_eq!(
+            said(&rows, true),
+            of(Tone::Warn, "pass, may be out of date")
+        );
+        let two = [row(1, "", "fail"), row(1, "", "pass")];
+        assert_eq!(said(&two, false), of(Tone::Failed, "fail"));
+        assert_eq!(
+            said(&two, true),
+            of(Tone::Failed, "fail, may be out of date")
+        );
+        assert_eq!(said(&[row(1, "", "")], false), None);
+        assert_eq!(item::outcome(&Shown::default(), true), None);
+        let mut refused = Shown {
+            at: 1,
+            ..Shown::default()
+        };
+        refused.results.refused = Some("no event types".into());
+        assert_eq!(item::outcome(&refused, false), of(Tone::Warn, "not judged"));
+    }
 }

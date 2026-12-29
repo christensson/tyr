@@ -854,10 +854,7 @@ mod tests {
         );
         at(pane, "{(!muted).then(|| icon(");
         // The known gaps of the item stand before what only `--strict` finds.
-        at(
-            pane,
-            "let known = muted.then(|| known_gaps_of(&id_k, of_k.as_deref()));",
-        );
+        at(pane, "let known = muted.then(|| known_gaps_of(v));");
         let state = include_str!("state.rs");
         let read = &state[at(state, "\"shown\", json!({})")..at(state, "s.only_strict.set(")];
         assert!(

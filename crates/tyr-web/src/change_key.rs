@@ -406,6 +406,11 @@ fn leave(project: &str, id: &str, lines: Vec<String>) {
     LEFT.with(|l| l.update(|l| l.entry(at).or_default().extend(lines)));
 }
 
+/// Whether [`left_view`] has something to say (followed).
+pub fn has_left(project: &str, id: &str) -> bool {
+    LEFT.with(|l| l.with(|l| l.keys().any(|(p, i)| p == project && i == id)))
+}
+
 /// What the item's key changes left to be changed by hand, until **Done**.
 pub fn left_view(project: String, id: String) -> AnyView {
     let at = StoredValue::new((project, id));

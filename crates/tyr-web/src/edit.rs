@@ -1072,8 +1072,9 @@ impl Typed {
 /// to set, it is the file's), with a form to change them: a widget per field from the
 /// model. Built once per item: `v`, the item as read last, is followed in it, field by
 /// field while the form is open; `gone`: it was deleted meanwhile. The key comes first,
-/// with what a new one affects ([`crate::change_key`]).
-pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
+/// with what a new one affects ([`crate::change_key`]). `folds`: a section of the item pane,
+/// open while the form is or a new key left something to be done.
+pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyView {
     let first = v.get_untracked();
     // Another project's item is edited in its project.
     let ours = first["project"].is_null();
@@ -1331,18 +1332,18 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         view! { <div class="key-field">{key.input()}</div>{part(clash)}{part(why)}{key.view()} }
             .into_any()
     };
-    view! {
-        <section>
-            <h3>"Fields"
-                {part(move || (ours && writable() && !editing.get()).then(|| view! {
+    let edit = part(move || {
+        (ours && writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost head-action" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
                         let form = crate::shell::around(&ev, "section");
                         start();
                         set_editing(true);
                         crate::keyboard::within(form, FIRST_FIELD);
                     } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}{if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}</button>
-                }))}
-            </h3>
+                })
+    });
+    let id_l = item_id.clone();
+    let body = view! {
             {part(move || if editing.get() {
                 let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
@@ -1376,9 +1377,19 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
             })}
             {(!is_doc).then(|| of.with_value(|(p, _)| crate::change_key::left_view(p.clone(), item_id)))}
-        </section>
+    };
+    if !folds {
+        return view! { <section><h3>"Fields"{edit}</h3>{body}</section> }.into_any();
     }
-    .into_any()
+    let held = crate::effects::memo(move || {
+        editing.get() || of.with_value(|(p, _)| crate::change_key::has_left(p, &id_l))
+    });
+    let head = crate::shell::folds::Head {
+        action: edit,
+        held: Some(held),
+        ..crate::shell::folds::Head::new("fields", "Fields")
+    };
+    crate::shell::folds::section(head, body.into_any())
 }
 
 /// What the keyboard goes to when the field form opens: not the key, which few edits are
@@ -1663,18 +1674,20 @@ pub fn removable(l: &Value) -> bool {
 /// Add a link from the item: the link types its type may have, then the target, in this
 /// project or in another one the type reaches.
 ///
-/// Built once per item, as [`fields_editor`]: a change to the item takes nothing away.
-pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
+/// Built once per item, as [`fields_editor`]: a change to the item takes nothing away. The
+/// button, for the heading of the links, and the form it opens below them.
+pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
     let hash = move || v.with_untracked(|v| v["hash"].clone());
     let v = v.get_untracked();
+    let none = || (().into_any(), ().into_any());
     if !writable() || v["project"].is_string() {
-        return ().into_any();
+        return none();
     }
     let from = v["id"].as_str().unwrap_or("").to_string();
     let item_type = v["type"].as_str().unwrap_or("").to_string();
     let types = link_types(&item_type);
     if types.is_empty() {
-        return ().into_any();
+        return none();
     }
     let of = StoredValue::new((store().project(), Of::Link(from.clone())));
     let open = crate::effects::memo(move || of.with_value(|(_, of)| form_open(of)));
@@ -1753,8 +1766,18 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             b.inspect(|b| crate::keyboard::give(b)).is_some()
         });
     });
-    view! {
-        {part(move || if open.get() {
+    let button = part(move || {
+        (!open.get()).then(|| view! {
+        <button class="sm ghost head-action" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
+            let form = crate::shell::around(&ev, "section");
+            start.with_value(|f| f());
+            of.with_value(|(_, of)| open_form(of, true));
+            crate::keyboard::within(form, ".edit-form .choice-btn");
+        } title="Add a link (tyr link)">{icon(Icon::Plus)}{if unsaved.get() { "Add link (unfinished)" } else { "Add link" }}</button>
+    })
+    });
+    let form = part(move || {
+        open.get().then(|| {
             let from = from.clone();
             view! {
                 <form class="edit-form inline" data-form=of.with_value(|(_, of)| of.key())
@@ -1785,17 +1808,10 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         prop:disabled=move || busy.get() || gone.get() || target.with(String::is_empty)>"Link"</button>
                     <button type="button" on:click=move |_| out()>"Cancel"</button>
                 </form>
-            }.into_any()
-        } else {
-            view! { <button class="sm ghost" data-opens=of.with_value(|(_, of)| of.key()) on:click=move |ev| {
-                let form = crate::shell::around(&ev, "section");
-                start.with_value(|f| f());
-                of.with_value(|(_, of)| open_form(of, true));
-                crate::keyboard::within(form, ".edit-form .choice-btn");
-            } title="Add a link (tyr link)">{icon(Icon::Plus)}{if unsaved.get() { "Add link (unfinished)" } else { "Add link" }}</button> }.into_any()
-        })}
-    }
-    .into_any()
+            }
+    })
+    });
+    (button, form)
 }
 
 /// What an item of another project, `project`, shown here offers in place of writes: "KEY
@@ -2041,6 +2057,11 @@ pub struct Asking {
 }
 
 impl Asking {
+    /// Whether one is open (followed).
+    pub fn any(self) -> bool {
+        self.confirm.get() || self.retiring.get()
+    }
+
     pub fn new() -> Self {
         Asking {
             confirm: RwSignal::new(false),

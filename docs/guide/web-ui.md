@@ -57,6 +57,13 @@ focuses its item, and Review and Impact open on the focused item's row, else on 
 row (Impact says so when an agent pointed at an item that did not change since that base);
 after **Mark reviewed** Review goes on to the next link, as the terminal UI does.
 
+A click on a section's heading in the item pane (**Problems**, **Fields**, **Upstream** and so on), or
+Enter on it, folds the section, and unfolds it again. The choice holds for every item and is kept in the
+browser: Problems stays folded also when the next item has an error, with the number of errors in red in
+its heading. Folded, the links say how many are to be reviewed or missing, and
+Results the item's outcome. **Edit** and **Add link** stand in the headings and work folded too; while a
+form is open its section is.
+
 Every view has its own address, so the browser's back and forward, bookmarks and shared
 links work, and a link to an item shows where it goes. A link to an item of an external
 project opens it in that project (served beside this one), from Browse and from the item
@@ -741,7 +748,7 @@ In the item pane, or in Browse:
 - **Edit text** (`e`) changes the text as written. It is at the top right of the item in
   Browse, above its title and fields, and in the item pane beside **Key** and **Id** in
   every perspective, where it opens the editor where the item is shown, else in Browse;
-- **Add link** adds a link: choose its type, then the item, by its key or words of it, among
+- **Add link** beside Upstream adds a link: choose its type, then the item, by its key or words of it, among
   those the type may reach, in this project or in another one the model lists (its id stands
   after the title). The list says when more items match than it shows, and which projects are
   not available. × beside a link removes it, which asks first;

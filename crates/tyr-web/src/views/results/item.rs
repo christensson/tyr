@@ -1,6 +1,7 @@
 //! What a run says of the item in the item pane: the core's rows of it, each a line or two.
 
 use super::*;
+use crate::shell::folds::Head;
 
 /// The rows drawn at first: an item may have hundreds of results.
 const FIRST: usize = 12;
@@ -22,9 +23,8 @@ fn section(item: Item) -> AnyView {
     let head = a.lines(|r, at, now, why, again| r.brief(at, now, why, again));
     let results = memo(move || a.shown.with(|s| s.as_ref().map(|s| s.results.clone())));
     let all = RwSignal::new(false);
-    view! {
-        <section class="run-of" class:stale=move || a.doubts.with(|d| d.0.is_some())>
-            <h3>"Results"</h3>
+    let body = view! {
+        <div class="run-of" class:stale=move || a.doubts.with(|d| d.0.is_some())>
             {a.instead()}
             {part(move || head.get().map(said_lines))}
             {part(move || {
@@ -41,9 +41,59 @@ fn section(item: Item) -> AnyView {
                 });
                 Some(view! { <ul>{rows}</ul>{more} })
             })}
-        </section>
+        </div>
+    };
+    let says = memo(move || {
+        let doubt = a.doubts.with(|d| d.0.is_some());
+        a.answer.with(|r| match r.as_ref()? {
+            Ok((_, shown)) => outcome(shown, doubt),
+            Err(_) => Some((Tone::Failed, "error".to_string())),
+        })
+    });
+    let says = part(move || {
+        says.get()
+            .map(|(t, w)| view! { <span class=format!("only-folded {}", class_of(t))>{w}</span> })
+    });
+    let head = Head {
+        says,
+        ..Head::new("results", "Results")
+    };
+    crate::shell::folds::section(head, body.into_any())
+}
+
+/// What the heading says while the rest is folded: the item's own outcome, the worst where there
+/// are several, why there is none, and that it may be out of date (`doubt`).
+pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
+    let r = &shown.results;
+    if shown.none.is_some() || shown.at == 0 {
+        return None;
     }
-    .into_any()
+    if r.refused.is_some() {
+        return Some((Tone::Warn, "not judged".to_string()));
+    }
+    let own = |k: &usize| {
+        let row = &r.rows[*k];
+        matches!(row.level, 1 | 2) && row.name.is_empty() && !row.word.is_empty()
+    };
+    let worst = (0..r.rows.len())
+        .filter(own)
+        .max_by_key(|&k| match r.tone(k) {
+            Tone::Failed => 2,
+            Tone::Warn => 1,
+            _ => 0,
+        });
+    match (worst, doubt) {
+        (None, false) => None,
+        (None, true) => Some((Tone::Warn, "may be out of date".to_string())),
+        (Some(k), false) => Some((r.tone(k), r.rows[k].word.clone())),
+        (Some(k), true) => {
+            let tone = match r.tone(k) {
+                Tone::Failed => Tone::Failed,
+                _ => Tone::Warn,
+            };
+            Some((tone, format!("{}, may be out of date", r.rows[k].word)))
+        }
+    }
 }
 
 fn row(r: &Results, k: usize) -> AnyView {

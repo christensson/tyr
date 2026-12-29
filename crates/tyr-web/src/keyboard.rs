@@ -115,7 +115,18 @@ pub fn now(sels: &[&str]) -> bool {
 }
 
 fn first<'a>(around: Option<&Element>, mut sels: impl Iterator<Item = &'a str>) -> bool {
-    sels.any(|sel| all(around, sel).iter().any(give_still))
+    sels.any(|sel| {
+        all(around, sel).iter().any(give_still) || head(around, sel).is_some_and(|e| give_still(&e))
+    })
+}
+
+/// The button that unfolds the section of the item pane in which what `sel` finds is folded
+/// away: it has the keyboard in its place.
+fn head(around: Option<&Element>, sel: &str) -> Option<HtmlElement> {
+    let e = all(around, sel).into_iter().next()?;
+    let section = e.closest("section.folded").ok()??;
+    let head = in_it(&section, ".fold-head").into_iter().next()?;
+    (head.get_bounding_client_rect().height() > 0.0).then_some(head)
 }
 
 /// The keyboard to the first of `sels` that takes it, once it is drawn. For what the user
@@ -251,7 +262,9 @@ fn land() {
         _ => Has::Other,
     };
     let found: Vec<Option<HtmlElement>> = match has {
-        Has::Nothing => sels.iter().map(|s| shown(s)).collect(),
+        Has::Nothing => (sels.iter())
+            .map(|s| shown(s).or_else(|| head(None, s)))
+            .collect(),
         _ => Vec::new(),
     };
     let there: Vec<bool> = found.iter().map(Option::is_some).collect();

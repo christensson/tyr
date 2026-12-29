@@ -1,8 +1,10 @@
 //! The item pane: an item's problems, results, fields, links, actions and references.
 
+use super::folds::Head;
 use super::*;
 use crate::drafts::Of;
 use crate::pictures::Images;
+use crate::state::Diag;
 use tyr_core::api::check::shown;
 
 /// The item inspector: what `tyr show` gives, read as the TUI reads it.
@@ -364,48 +366,94 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
     let referring = RwSignal::new(false);
     let asking = crate::edit::Asking::new();
     let gone = Signal::from(gone);
+    // A section stays open while a form or a question in it is.
+    let (id_l, id_a) = (link_of.clone(), link_of.clone());
+    let linking = crate::effects::memo(move || {
+        crate::edit::form_open(&Of::Link(id_l.clone())) || crate::pointing::is_open(&id_l)
+    });
+    let acting = crate::effects::memo(move || {
+        referring.get() || asking.any() || crate::moving::is_open(&id_a)
+    });
+    let (add_link, link_form) = crate::edit::add_link(v.into(), gone);
+    let up = view! {
+        {part(move || v.with(|v| links_list(v, true)))}
+        {crate::pointing::in_pane(link_of, gone)}
+        {link_form}
+    };
+    let actions = view! {
+        {part(move || v.with(|v| crate::edit::item_actions(v, referring, asking)))}
+        {crate::edit::refer_to(v.into(), referring)}
+    };
+    let actions_head = Head {
+        held: Some(acting),
+        ..Head::new("actions", "Actions")
+    };
     view! {
         <div class="insp">
             {part(move || insp_head(v.get()))}
+            {problems(v)}
             {untrack(results_of)}
-            {crate::edit::fields_editor(v.into(), gone)}
-            <section>
-                {part(move || v.with(|v| links_list(v, true)))}
-                {crate::pointing::in_pane(link_of, gone)}
-                {crate::edit::add_link(v.into(), gone)}
-            </section>
-            <section>{part(move || v.with(|v| links_list(v, false)))}</section>
-            <section><h3>"Actions"</h3>
-                {part(move || v.with(|v| crate::edit::item_actions(v, referring, asking)))}
-                {crate::edit::refer_to(v.into(), referring)}
-            </section>
-            {part(move || v.with(references))}
+            {crate::edit::fields_editor(v.into(), gone, true)}
+            {folds::section(Head { action: add_link, held: Some(linking), ..links_head(v, true) }, up.into_any())}
+            {folds::section(links_head(v, false), part(move || v.with(|v| links_list(v, false))))}
+            {folds::section(actions_head, actions.into_any())}
+            {references(v)}
         </div>
     }
     .into_any()
 }
 
-/// The links of `v` up or down, headed with how many.
-fn links_list(v: &Value, up: bool) -> AnyView {
-    let links: Vec<AnyView> = (v["links_out"].as_array().into_iter())
+/// The links of `v` up or down.
+fn links_of(v: &Value, up: bool) -> impl Iterator<Item = &Value> {
+    (v["links_out"].as_array().into_iter())
         .chain(v["links_in"].as_array())
         .flatten()
-        .filter(|l| (l["direction"] == "up") == up)
-        .map(|l| link_row(v, l))
-        .collect();
-    let (i, name) = match up {
-        true => (Icon::Up, "Upstream"),
-        false => (Icon::Down, "Downstream"),
-    };
-    view! {
-        <h3>{icon(i)}{name}<span class="count">{links.len()}</span></h3>
-        <ul class="links">{links}</ul>
-    }
-    .into_any()
+        .filter(move |l| (l["direction"] == "up") == up)
 }
 
-/// The top of the pane: the item's key, title and place, what to do with its text, and its
-/// problems.
+/// How many links `v` has up or down, how many of them are to be reviewed, and how many name an
+/// item that is missing.
+pub(super) fn links_counted(v: &Value, up: bool) -> (usize, usize, usize) {
+    let of = |is: fn(&Value) -> bool| links_of(v, up).filter(|l| is(l)).count();
+    (
+        of(|_| true),
+        of(|l| l["review"].is_string()),
+        of(|l| l["item"]["title"].is_null() && l["project"].is_null()),
+    )
+}
+
+/// The heading of the links up or down: how many, and, folded, what is wrong with them.
+fn links_head(v: Memo<Value>, up: bool) -> Head {
+    let counts = crate::effects::memo(move || v.with(|v| links_counted(v, up)));
+    let says = part(move || {
+        let (n, review, missing) = counts.get();
+        let wrong = |n: usize, class: &'static str, what: &str| {
+            (n > 0).then(|| view! { <span class=class>{format!("{n} {what}")}</span> })
+        };
+        view! {
+            <span class="count">{n}</span>
+            {wrong(review, "only-folded warn", "to review")}
+            {wrong(missing, "only-folded failed", "missing")}
+        }
+    });
+    let (name, i, title) = match up {
+        true => ("up", Icon::Up, "Upstream"),
+        false => ("down", Icon::Down, "Downstream"),
+    };
+    Head {
+        icon: Some(i),
+        says,
+        ..Head::new(name, title)
+    }
+}
+
+/// The rows of the links of `v` up or down.
+fn links_list(v: &Value, up: bool) -> AnyView {
+    let links = links_of(v, up).map(|l| link_row(v, l)).collect_view();
+    view! { <ul class="links">{links}</ul> }.into_any()
+}
+
+/// The top of the pane: the item's key, title and place, and what to do with its text.
 fn insp_head(v: Value) -> AnyView {
     let s = store();
     let name = v["key"]
@@ -423,21 +471,6 @@ fn insp_head(v: Value) -> AnyView {
     // project's may have the same one.
     let of = v["project"].as_str().map(str::to_string);
     let own = of.is_none();
-    let (id_d, id_k) = (id.clone(), id.clone());
-    let of_k = of.clone();
-    let whole = of.as_ref().map(|p| format!("{p}:{name}"));
-    let about = move |of: RwSignal<Vec<crate::state::Diag>>| -> Vec<crate::state::Diag> {
-        // Another project's, which this one must cover, is named whole.
-        if let Some(whole) = &whole {
-            let is = |x: &&crate::state::Diag| x.of_another().as_ref() == Some(whole);
-            return of.with(|d| d.iter().filter(is).cloned().collect());
-        }
-        // Named by key or short id: matched against the item's row.
-        let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
-            return Vec::new();
-        };
-        of.with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
-    };
     let (n1, id1) = (name.clone(), id.clone());
     // Where it is now: the pane is not read again when lines are written above the item, or
     // when it is moved. Another project's is where it was read.
@@ -522,24 +555,78 @@ fn insp_head(v: Value) -> AnyView {
                     })
                 }
             </div>
-            // What only the strict check finds comes last, muted: no problems of the item. Before
-            // it what is still missing and accepted, with the reason.
-            {part(move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
-                let (diags, muted) = (about(of), of == s.only_strict);
-                let known = muted.then(|| known_gaps_of(&id_k, of_k.as_deref()));
-                let found = (!diags.is_empty()).then(|| view! {
-                    <section class:only-strict=muted><h3>{heading}</h3><ul class="diags">
-                        {diags.into_iter().map(|d| view! {
-                            <li class=format!("diag {}", if muted { "" } else { d.severity.as_str() })>
-                                <span class="sev">{(!muted).then(|| icon(if d.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
-                                <span class="msg">{said(&d.message)}</span>
-                                <span class="code">{d.code}</span>
-                            </li>
-                        }).collect_view()}
-                    </ul></section>
-                });
-                view! { {known}{found} }
-            }).into_iter().collect_view())}
+    }
+    .into_any()
+}
+
+/// What `of`, a list of the check, says of the item `v`.
+fn about(v: &Value, of: RwSignal<Vec<Diag>>) -> Vec<Diag> {
+    // Another project's, which this one must cover, is named whole.
+    if let Some(p) = v["project"].as_str() {
+        let name = v["key"].as_str().or(v["short_id"].as_str());
+        let whole = format!("{p}:{}", name.unwrap_or_default());
+        let is = |x: &&Diag| x.of_another().as_ref() == Some(&whole);
+        return of.with(|d| d.iter().filter(is).cloned().collect());
+    }
+    // Named by key or short id: matched against the item's row.
+    let id = v["id"].as_str().unwrap_or_default();
+    let Some(row) = store().index.with(|i| i.find(id).cloned()) else {
+        return Vec::new();
+    };
+    of.with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
+}
+
+/// What the check says of the item `v`, a section each. What only the strict check finds comes
+/// last, muted: no problems of the item. Before it what is still missing and accepted, with the
+/// reason.
+fn problems(v: Memo<Value>) -> AnyView {
+    let s = store();
+    let all = [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
+        let muted = of == s.only_strict;
+        let known = muted.then(|| known_gaps_of(v));
+        let diags = crate::effects::memo(move || v.with(|v| about(v, of)));
+        let any = crate::effects::memo(move || !diags.with(Vec::is_empty));
+        let row = move |d: Diag| view! {
+            <li class=format!("diag {}", if muted { "" } else { d.severity.as_str() })>
+                <span class="sev">{(!muted).then(|| icon(if d.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
+                <span class="msg">{said(&d.message)}</span>
+                <span class="code">{d.code}</span>
+            </li>
+        };
+        let found = part(move || any.get().then(|| untrack(|| {
+            let says = part(move || diags.with(|d| match muted {
+                true => view! { <span class="count">{d.len()}</span> }.into_any(),
+                false => by_severity(d),
+            }));
+            let head = Head { says, ..Head::new(if muted { "only-strict" } else { "problems" }, heading) };
+            let list = view! {
+                <ul class="diags" class:only-strict=muted>{part(move || diags.get().into_iter().map(row).collect_view())}</ul>
+            };
+            folds::section(head, list.into_any())
+        })));
+        view! { {known}{found} }
+    });
+    all.into_iter().collect_view().into_any()
+}
+
+/// How many of `diags` are errors, and how many warnings.
+pub(super) fn severities(diags: &[Diag]) -> (usize, usize) {
+    let errors = diags.iter().filter(|d| d.severity == "error").count();
+    (errors, diags.len() - errors)
+}
+
+/// [`severities`], each with its mark, whether the section is folded or not.
+fn by_severity(diags: &[Diag]) -> AnyView {
+    let (errors, warnings) = severities(diags);
+    let mark = |n: usize, class: &'static str, i: Icon, one: &str, many: &str| {
+        let what = counted(n, one, many);
+        (n > 0).then(
+            || view! { <span class=class role="img" aria-label=what.clone()>{icon(i)}{n}</span> },
+        )
+    };
+    view! {
+        {mark(errors, "mark err", Icon::Error, "error", "errors")}
+        {mark(warnings, "mark warn", Icon::Warning, "warning", "warnings")}
     }
     .into_any()
 }
@@ -553,65 +640,82 @@ pub(super) fn in_document(r: crate::state::Route, file: String) -> crate::state:
     }
 }
 
-/// What the item `id`, of project `of` if that is another one, lacks that the project knows and
-/// accepts, and why.
-fn known_gaps_of(id: &str, of: Option<&str>) -> AnyView {
-    let said: Vec<String> = store().known_gaps.with(|g| {
-        (g.iter())
-            .filter(|g| {
-                g.items
-                    .iter()
-                    .any(|m| m["id"] == id && m["project"].as_str() == of)
+/// What the item `v` lacks that the project knows and accepts, and why.
+fn known_gaps_of(v: Memo<Value>) -> AnyView {
+    let known = crate::effects::memo(move || {
+        v.with(|v| {
+            let is = |m: &Value| m["id"] == v["id"] && m["project"] == v["project"];
+            store().known_gaps.with(|g| {
+                (g.iter().filter(|g| g.items.iter().any(is)))
+                    .map(crate::state::KnownGaps::said)
+                    .collect::<Vec<String>>()
             })
-            .map(crate::state::KnownGaps::said)
-            .collect()
-    });
-    (!said.is_empty())
-        .then(|| {
-            view! {
-                <section class="only-strict known-gaps"><h3>{shown::KNOWN_HEADING}</h3><ul class="diags">
-                    {said.into_iter().map(|t| view! {
-                        <li class="diag"><span class="sev"></span><span class="msg">{t}</span></li>
-                    }).collect_view()}
-                </ul></section>
-            }
         })
-        .into_any()
+    });
+    let n = crate::effects::memo(move || known.with(Vec::len));
+    let any = crate::effects::memo(move || n.get() > 0);
+    part(move || {
+        any.get().then(|| untrack(|| {
+        let head = Head {
+            says: view! { <span class="count">{part(move || n.get())}</span> }.into_any(),
+            ..Head::new("known", shown::KNOWN_HEADING)
+        };
+        let row = |t: String| view! { <li class="diag"><span class="sev"></span><span class="msg">{t}</span></li> };
+        let list = view! {
+            <ul class="diags only-strict">{part(move || known.get().into_iter().map(row).collect_view())}</ul>
+        };
+        folds::section(head, list.into_any())
+    }))
+    })
 }
 
 /// What `v` refers to, and what refers to it.
-fn references(v: &Value) -> AnyView {
+fn references(v: Memo<Value>) -> AnyView {
+    let n = crate::effects::memo(move || {
+        let of = |k: &str| v.with(|v| v[k].as_array().map_or(0, Vec::len));
+        of("refs") + of("referenced_by") + of("listed_by")
+    });
+    let any = crate::effects::memo(move || n.get() > 0);
+    part(move || {
+        any.get().then(|| {
+            untrack(|| {
+                let head = Head {
+                    says: view! { <span class="count">{part(move || n.get())}</span> }.into_any(),
+                    ..Head::new("refs", "References")
+                };
+                folds::section(head, part(move || v.with(references_list)))
+            })
+        })
+    })
+}
+
+fn references_list(v: &Value) -> AnyView {
     let refs = v["refs"].as_array().cloned().unwrap_or_default();
     let by = v["referenced_by"].as_array().cloned().unwrap_or_default();
     let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
     let s = store();
     view! {
-            {(!refs.is_empty() || !by.is_empty() || !listed.is_empty()).then(|| view! {
-                <section>
-                    <h3>"References"</h3>
-                    <ul class="links">
-                        {refs.iter().map(|r| {
-                            let n = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).unwrap_or("?").to_string();
-                            let t = r["item"]["title"].as_str().unwrap_or("").to_string();
-                            let n2 = n.clone();
-                            view! { <li class="link" on:click=move |_| if selecting() { s.focus(&n2) }><span class="ltype">"refers to"</span>{item_chip(n, t.clone())}<span class="ltitle" title=t.clone()>{t.clone()}</span></li> }
-                        }).collect_view()}
-                        {by.iter().map(|r| {
-                            let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
-                            let item = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).map(str::to_string);
-                            let t = r["item"]["title"].as_str().unwrap_or("").to_string();
-                            let n2 = item.clone();
-                            view! { <li class="link" class:inert=n2.is_none() on:click=move |_| if let Some(n) = &n2 && selecting() { s.focus(n) }><span class="ltype">"referred by"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted" title=at.clone()>{at.clone()}</span></li> }
-                        }).collect_view()}
-                        {listed.iter().map(|r| {
-                            let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
-                            let q = r["q"].as_str().unwrap_or_default().to_string();
-                            let tip = format!("{at} {q}");
-                            view! { <li class="link inert"><span class="ltype">{if q.is_empty() { "listed in" } else { "queried in" }}</span><span class="ltitle muted" title=tip>{at}" "<code>{q}</code></span></li> }
-                        }).collect_view()}
-                    </ul>
-                </section>
-            })}
+            <ul class="links">
+                {refs.iter().map(|r| {
+                    let n = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).unwrap_or("?").to_string();
+                    let t = r["item"]["title"].as_str().unwrap_or("").to_string();
+                    let n2 = n.clone();
+                    view! { <li class="link" on:click=move |_| if selecting() { s.focus(&n2) }><span class="ltype">"refers to"</span>{item_chip(n, t.clone())}<span class="ltitle" title=t.clone()>{t.clone()}</span></li> }
+                }).collect_view()}
+                {by.iter().map(|r| {
+                    let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
+                    let item = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).map(str::to_string);
+                    let t = r["item"]["title"].as_str().unwrap_or("").to_string();
+                    let n2 = item.clone();
+                    view! { <li class="link" class:inert=n2.is_none() on:click=move |_| if let Some(n) = &n2 && selecting() { s.focus(n) }><span class="ltype">"referred by"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted" title=at.clone()>{at.clone()}</span></li> }
+                }).collect_view()}
+                {listed.iter().map(|r| {
+                    let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
+                    let q = r["q"].as_str().unwrap_or_default().to_string();
+                    let tip = format!("{at} {q}");
+                    view! { <li class="link inert"><span class="ltype">{if q.is_empty() { "listed in" } else { "queried in" }}</span><span class="ltitle muted" title=tip>{at}" "<code>{q}</code></span></li> }
+                }).collect_view()}
+            </ul>
     }
     .into_any()
 }

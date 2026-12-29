@@ -1162,3 +1162,22 @@ The web UI shall point links at another item, as `tyr link --instead-of` does (S
 <tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fe7b85cf-854c-403f-8fa7-11850be7b5eb" type="sw-req" status="implemented">
+```
+
+### Fold the sections of the item pane
+
+The sections of the web UI's item pane shall fold to their heading by a button in it, and stand open at first, but as SW-WEB-79 says of the text. The choice shall be kept in the browser, for each section and for all items alike. No section shall fold or open by itself otherwise, so that the pane does not jump while the user steps through a list.
+
+- A heading shall say, folded or not, how many errors and how many warnings Problems has, and how many entries the lists have; and, folded, how many links are to be reviewed and how many name an item that is missing, and the item's own outcome in a run's results, with that it may be out of date, or that the results could not be read.
+- A section in which a form is open, or a question of the item's actions, shall show open and not fold until that is closed, so that nothing typed is out of sight, wherever the form was opened from. So shall Fields while it says where a changed key still stands.
+- **Edit** (the fields) and **Add link** (upstream) shall stand in their section's heading beside the button that folds it, work folded or not, and not fold it.
+- The button shall say to a screen reader whether the section is open, and keep the keyboard as it folds; what is folded away shall take no keyboard. Where a form that closes would give the keyboard to a button folded away, the section's button shall have it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-78</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

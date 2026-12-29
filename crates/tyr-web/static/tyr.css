@@ -422,6 +422,19 @@ span.twisty { visibility: hidden; }
 .insp-doc .i { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .actions { display: flex; gap: var(--s1); margin: var(--s2) 0 var(--s1); flex-wrap: wrap; }
 .insp-head + .actions { margin-left: calc(-1 * var(--s2)); }
+/* Its sections fold to their heading (shell/folds.rs): 26 px high, folded ones 32 px apart. */
+.insp section > h3 { flex-wrap: wrap; min-height: 26px; margin: var(--s3) 0 var(--s1); }
+.insp section.folded > h3 { margin-bottom: 0; }
+.insp section.folded + section > h3 { margin-top: 6px; }
+.insp section.folded > .fold-body, .fold-head[aria-expanded="true"] .only-folded { display: none; }
+.fold-head { height: 26px; padding: 0 var(--s1); margin-left: calc(-1 * var(--s1)); border-color: transparent; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.fold-head:hover { color: var(--text); }
+.fold-head[aria-disabled="true"] { cursor: default; }
+.fold-head svg.i { width: 14px; height: 14px; }
+.fold-head .mark { display: inline-flex; gap: 3px; align-items: center; }
+.fold-head .only-folded { text-transform: none; letter-spacing: 0; }
+.fold-head .warn { color: var(--warn); }
+.fold-head .failed { color: var(--err); }
 dl.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--s3); margin: 0; font-size: var(--t-ui); }
 dl.fields dt { color: var(--muted); }
 dl.fields dd { margin: 0; overflow-wrap: anywhere; }
