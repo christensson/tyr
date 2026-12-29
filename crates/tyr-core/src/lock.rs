@@ -1165,12 +1165,21 @@ mod tests {
             e.message
         );
         assert!(told.lock().unwrap().is_empty());
-        // Released after 1.6 s: the writer is told once, then takes it.
+        // Released a little after the writer was told, however slow the machine: it is told
+        // once, not before its 1.5 s, then takes the lock.
+        let (heard, hears) = std::sync::mpsc::channel();
         let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(1600));
+            let _ = hears.recv_timeout(Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(100));
             drop(held);
         });
-        let lock = WriteLock::wait(&root, Duration::from_secs(10), &tell).unwrap();
+        let start = std::time::Instant::now();
+        let lock = WriteLock::wait(&root, Duration::from_secs(60), &|h| {
+            tell(h);
+            assert!(start.elapsed() >= NOTICE);
+            let _ = heard.send(());
+        })
+        .unwrap();
         release.join().unwrap();
         let told = told.into_inner().unwrap();
         assert_eq!(told.len(), 1, "{told:?}");
