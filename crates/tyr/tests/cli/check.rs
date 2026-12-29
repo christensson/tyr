@@ -43,7 +43,7 @@ fn a_test_that_is_gone() {
     assert_eq!(found["line"], 1);
     assert_eq!(
         found["message"],
-        "aaaaaaaa-0000-4000-8000-00000000000a stands above no test function, but above fn main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-00000000000a --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-00000000000a`)"
+        "stands above no test function, but above fn main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-00000000000a --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-00000000000a`)"
     );
     assert_eq!(tyr(&p, &["check", "--strict"]).code, 1);
 

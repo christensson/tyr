@@ -42,13 +42,13 @@ pub(super) fn no_test_function(
     let gone = format!("if the test is gone, delete it (`tyr delete {name}`)");
     match why {
         NoTest::Above(code) => format!(
-            "{name} stands above no test function, but above {code}: move it above its test (`tyr move {name} --line N`) or, {gone}"
+            "stands above no test function, but above {code}: move it above its test (`tyr move {name} --line N`) or, {gone}"
         ),
         NoTest::Parted(code, line) => format!(
-            "{name} stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
+            "stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
         ),
         NoTest::Nothing => format!(
-            "{name} stands above no test function: no code follows right below its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
+            "stands above no test function: no code follows right below its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
         ),
     }
 }

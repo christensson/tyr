@@ -8,7 +8,7 @@
         "file": "test_valve.py",
         "item": "aaaaaaaa-0000-4000-8000-000000000031",
         "line": 17,
-        "message": "aaaaaaaa-0000-4000-8000-000000000031 stands above no test function: a blank line parts it from def test_closes on line 22; if that is its test, take the blank line away, and if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000031`)",
+        "message": "stands above no test function: a blank line parts it from def test_closes on line 22; if that is its test, take the blank line away, and if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000031`)",
         "severity": "warning"
       },
       {
@@ -17,7 +17,7 @@
         "file": "valve_test.c",
         "item": "aaaaaaaa-0000-4000-8000-000000000020",
         "line": 3,
-        "message": "aaaaaaaa-0000-4000-8000-000000000020 stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000020 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000020`)",
+        "message": "stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000020 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000020`)",
         "severity": "warning"
       },
       {
@@ -26,7 +26,7 @@
         "file": "valve_test.c",
         "item": "aaaaaaaa-0000-4000-8000-000000000026",
         "line": 47,
-        "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
+        "message": "stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
         "severity": "warning"
       }
     ],
@@ -207,7 +207,7 @@
             "file": "test_valve.py",
             "item": "aaaaaaaa-0000-4000-8000-000000000031",
             "line": 17,
-            "message": "aaaaaaaa-0000-4000-8000-000000000031 stands above no test function: a blank line parts it from def test_closes on line 22; if that is its test, take the blank line away, and if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000031`)",
+            "message": "stands above no test function: a blank line parts it from def test_closes on line 22; if that is its test, take the blank line away, and if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000031`)",
             "severity": "warning"
           },
           {
@@ -216,7 +216,7 @@
             "file": "valve_test.c",
             "item": "aaaaaaaa-0000-4000-8000-000000000020",
             "line": 3,
-            "message": "aaaaaaaa-0000-4000-8000-000000000020 stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000020 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000020`)",
+            "message": "stands above no test function, but above int main: move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000020 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000020`)",
             "severity": "warning"
           },
           {
@@ -225,7 +225,7 @@
             "file": "valve_test.c",
             "item": "aaaaaaaa-0000-4000-8000-000000000026",
             "line": 47,
-            "message": "aaaaaaaa-0000-4000-8000-000000000026 stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
+            "message": "stands above no test function: no code follows right below its comment; move it above its test (`tyr move aaaaaaaa-0000-4000-8000-000000000026 --line N`) or, if the test is gone, delete it (`tyr delete aaaaaaaa-0000-4000-8000-000000000026`)",
             "severity": "warning"
           }
         ]
