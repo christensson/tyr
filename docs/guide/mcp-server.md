@@ -55,7 +55,7 @@ small. The longer guide, on choosing item types and fields, phrasing requirement
 coverage queries, is a skill: copy `skills/tyr-requirements` into a project's
 `.claude/skills/` for Claude Code. An assistant without the skill reads it with
 `tyr_guide`: without arguments the introduction and a list of its sections, with `section`
-one section by its title, or `all` for the whole (about 32 kB). The server also offers it
+one section by its title, or `all` for the whole. The server also offers it
 to you as the prompt `tyr-guide`, and `tyr guide` prints the same text.
 
 **Several projects, one server.** When the project has externals, every tool but `tyr_guide`

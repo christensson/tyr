@@ -18,6 +18,7 @@ are events too, and the model names them. The design is in [ADR
 In the [brake example](../../examples/brake), two runs wrote their results:
 `test-results/run.log` and `test-results/hil.xml`. `tyr events` judges them together:
 
+<!-- sample: brake -->
 ```text
 $ tyr events 'test-results/*'
 Test results (testrun, 5 events)
@@ -334,6 +335,7 @@ a file that is not there, exits 2.
 run and on which line. The rest is counted, and the last line and the exit status stay the
 same, so it suits a gate over thousands of tests and an assistant that pays for each line:
 
+<!-- sample: brake -->
 ```text
 $ tyr events 'test-results/*' --summary
 open, and why:
@@ -637,6 +639,7 @@ here: the requirement reads `no link`.
 safety level or one option of a product, and every target that links to them (here in
 `examples/wiper-platform`):
 
+<!-- sample: wiper-platform -->
 ```text
 $ tyr events test-results/rig-base.log -q '"heated_nozzle" in needs'
 filtered: only items matching `"heated_nozzle" in needs` and the targets linking to them
@@ -649,6 +652,8 @@ Test results (testrun, 7 events)
     pass  PRD-WASH-4 8324b3b7 prd_req  Nozzle heater  ← fa38fcaf pass
   matching: 1 target: 1 pass; 1 item through verifies: 1 pass
   not shown: 6 targets: 6 pass; 9 items through verifies: 3 out of scope, 6 pass
+  in the whole run: targets: 3 without a result
+…
 ok: 7 events in 1 file; 0 errors, 0 warnings; filtered, judged as a whole
 ```
 
@@ -695,6 +700,7 @@ failed one.
 table of [the runs](#a-result-in-each-run). It answers for every safety level (or component, or `type`) at once, with a table
 in place of the lists:
 
+<!-- sample: wiper-platform -->
 ```text
 $ tyr events test-results/rig-base.log --group-by needs
 Test results (testrun, 7 events)
@@ -706,7 +712,8 @@ Test results (testrun, 7 events)
       heated_nozzle             -     1       1
       no value                  2     6       8
       in all                    3     7      10
-  7 targets: 7 pass; 10 items through verifies: 3 out of scope, 7 pass
+  7 targets: 7 pass; 3 without a result; 10 items through verifies: 3 out of scope, 7 pass
+…
 ok: 7 events in 1 file; 0 errors, 0 warnings
 ```
 

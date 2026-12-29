@@ -246,3 +246,175 @@ fn guide_model_loads() {
     let out = crate::common::tyr(&dir, &["model"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
 }
+
+/// A sample of the documentation: the example it was taken from, its command and the lines
+/// it shows, `…` alone on a line for any number of lines left out.
+struct Sample {
+    at: String,
+    example: String,
+    command: String,
+    shows: Vec<String>,
+}
+
+/// The samples of the Markdown file `doc` marked `<!-- sample: EXAMPLE -->` on the line above
+/// their block, whose lines `$ COMMAND` each start one; a part of an output has its command in
+/// the mark (`<!-- sample: EXAMPLE: COMMAND -->`).
+fn samples(doc: &str, text: &str) -> Vec<Sample> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(mark) = (line.trim().strip_prefix("<!-- sample: "))
+            .map(|m| m.strip_suffix(" -->").expect("a mark on one line"))
+        else {
+            continue;
+        };
+        let at = format!("{doc}:{}", i + 1);
+        let fence = lines.get(i + 1).copied().unwrap_or_default();
+        let indent = fence.len() - fence.trim_start().len();
+        assert!(fence.trim().starts_with("```"), "{at}: no block below it");
+        let (example, command) = match mark.split_once(": ") {
+            Some((example, command)) => (example, Some(command)),
+            None => (mark, None),
+        };
+        let sample = |command: &str| Sample {
+            at: at.clone(),
+            example: example.into(),
+            command: command.into(),
+            shows: Vec::new(),
+        };
+        let mut found: Vec<Sample> = command.map(sample).into_iter().collect();
+        for l in lines[i + 2..].iter().take_while(|l| l.trim() != "```") {
+            let l = l.get(indent..).unwrap_or_default().trim_end();
+            match l.strip_prefix("$ ") {
+                Some(c) => found.push(sample(c)),
+                None => (found.last_mut())
+                    .unwrap_or_else(|| panic!("{at}: no command"))
+                    .shows
+                    .push(l.into()),
+            }
+        }
+        out.extend(found);
+    }
+    out
+}
+
+/// Whether the sample's line `shown` is `printed`, each `…` in it standing for any text.
+fn is_line(shown: &str, printed: &str) -> bool {
+    let mut parts = shown.split('…');
+    let Some(mut rest) = printed.strip_prefix(parts.next().unwrap_or_default()) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = parts.collect();
+    let Some(end) = parts.pop() else {
+        return rest.is_empty();
+    };
+    for part in parts {
+        let Some(at) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[at + part.len()..];
+    }
+    rest.ends_with(end)
+}
+
+/// The first line of `shows` that `printed` does not have where the sample says it stands.
+fn not_printed<'a>(shows: &'a [String], printed: &[&str]) -> Option<&'a str> {
+    let mut at = 0;
+    let mut anywhere = false;
+    for part in shows.split_inclusive(|l| l.trim() == "…") {
+        let (lines, cut) = match part.split_last() {
+            Some((last, rest)) if last.trim() == "…" => (rest, true),
+            _ => (part, false),
+        };
+        let fits = |from: usize| {
+            let theirs = printed.get(from..).unwrap_or_default();
+            lines.len() <= theirs.len()
+                && (lines.iter().zip(theirs)).all(|(a, b)| is_line(a, b))
+                && (cut || lines.len() == theirs.len())
+        };
+        let last = if anywhere { printed.len() } else { at };
+        let Some(from) = (at..=last).find(|from| fits(*from)) else {
+            let missing = lines
+                .iter()
+                .find(|l| !printed.iter().any(|p| is_line(l, p)));
+            return missing.or(lines.first()).map(String::as_str);
+        };
+        at = from + lines.len();
+        anywhere = cut;
+    }
+    None
+}
+
+/// <tyr-item id="613c054f-d6e9-4c32-8400-255d193531ca" type="integrationtest">
+/// Every sample of README and the user guide that is marked with one of the examples shows what
+/// its command prints there, line for line, with a `…` where lines or a part of one are left
+/// out; a line left out without one, or that the command does not print, is found.
+/// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn guide_samples_are_what_the_commands_print() {
+    let own = |l: &[&str]| l.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+    let printed = ["a", "b", "c", "d"];
+    assert!(is_line("a … c … e", "a b c d e") && !is_line("a … c", "a b c d"));
+    for good in [
+        &["a", "b", "c", "d"][..],
+        &["a", "…", "d"],
+        &["…", "c", "…"],
+    ] {
+        assert_eq!(not_printed(&own(good), &printed), None, "{good:?}");
+    }
+    for bad in [
+        &["a", "c", "d"][..],
+        &["a", "b", "c"],
+        &["b", "…"],
+        &["…", "x"],
+    ] {
+        assert!(not_printed(&own(bad), &printed).is_some(), "{bad:?}");
+    }
+
+    let mut wrong = Vec::new();
+    let mut count = 0;
+    let mut docs = markdown_under("docs/guide");
+    docs.push("README.md".into());
+    for doc in docs {
+        let text = std::fs::read_to_string(repo().join(&doc)).unwrap();
+        for s in samples(&doc, &text) {
+            count += 1;
+            let ex = match s.example.as_str() {
+                "brake" => crate::common::examples(&["brake", "brake-customer-reqs"]),
+                name => crate::common::examples(&[name]),
+            };
+            // As in a clone: in a repository, whose commit is not the one the runs name.
+            if !(crate::git(ex.path(), &["init", "-q"])
+                && crate::git(ex.path(), &["add", "-A"])
+                && crate::git(ex.path(), &["commit", "-qm", "base"]))
+            {
+                return; // no git
+            }
+            let words: Vec<String> = (s.command.split('\''))
+                .enumerate()
+                .flat_map(|(i, part)| match i % 2 {
+                    0 => part.split_whitespace().map(String::from).collect(),
+                    _ => vec![part.to_string()],
+                })
+                .collect();
+            let args: Vec<&str> = words.iter().map(String::as_str).collect();
+            assert_eq!(args[0], "tyr", "{}: {}", s.at, s.command);
+            let out = crate::common::tyr(ex.path(), &args[1..]);
+            let printed: Vec<&str> = out.stdout.trim_end().lines().map(str::trim_end).collect();
+            let end = s
+                .shows
+                .iter()
+                .rposition(|l| !l.is_empty())
+                .map_or(0, |n| n + 1);
+            if let Some(line) = not_printed(&s.shows[..end], &printed) {
+                wrong.push(format!(
+                    "{}: `{}` in examples/{} does not print this, or not there: {line}\n{}{}",
+                    s.at, s.command, s.example, out.stdout, out.stderr
+                ));
+            }
+        }
+    }
+    assert!(count >= 5, "only {count} marked samples found");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

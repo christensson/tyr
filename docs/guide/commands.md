@@ -704,7 +704,7 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   ```text
   $ tyr info --events 'build/logs/*.log'
   Tested      41 sw_req: 35 pass, 4 fail, 2 not run  (`tyr events "build/logs/*.log" --strict`)
-              commit 3f9a1c2, made on another commit
+              commit 3f9a1c2, made on another commit, 1 warning in the events
   ```
 
   It is the whole run, also with paths, and ends with status 0 whatever the run says: the gate is

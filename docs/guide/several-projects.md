@@ -420,12 +420,12 @@ which of them a change reaches:
 ```
 $ tyr impact
 Changed from the last commit to the working tree
-  modified  PRD-1 a0000001 prd_req  Deliver 5 l/min  reqs/prd.md:3
+  modified  PRD-1 a0000001 prd_req  Deliver 5 l/min  reqs/prd.md:3  (text)
 Affected downstream (links away)
-  1  T-1 b0000001 test  Measure the flow  tests/flow.md:3  verifies PRD-1
-  1  CTL-SW-1 c0000001 sw_req  Start at low level  [acme/controller]  reqs/sw.md:3  satisfies PRD-1
+  1  T-1 b0000001 test  Measure the flow  verifies PRD-1
+  1  CTL-SW-1 c0000001 sw_req  Start at low level  [acme/controller]  satisfies PRD-1
 Upstream, linked to a change
-  1  DSP-N-2 d0000002 need  Show the flow  [acme/display]  reqs/needs.md:9  allocates PRD-1
+  1  DSP-N-2 d0000002 need  Show the flow  [acme/display]  allocates PRD-1
 Reaches acme/controller (1 item), acme/display (1 item)
 ```
 

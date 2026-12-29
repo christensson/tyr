@@ -3379,6 +3379,90 @@ mod tests {
         );
     }
 
+    /// The `tyr` commands of the `sh` blocks of a Markdown text, each with its line: a line
+    /// that ends in `\` goes on, a comment, a pipe or a redirection ends one, and a pipe or an
+    /// option `--` may start one (`… | tyr model`, `claude mcp add tyr -- tyr mcp`).
+    fn commands_of(text: &str) -> Vec<(usize, Vec<String>)> {
+        let mut out = Vec::new();
+        let mut lines = text.lines().enumerate();
+        while let Some((_, line)) = lines.next() {
+            if line.trim() != "```sh" {
+                continue;
+            }
+            let mut whole = String::new();
+            for (n, line) in lines.by_ref().take_while(|(_, l)| l.trim() != "```") {
+                if let Some(start) = line.strip_suffix('\\') {
+                    whole += start;
+                    continue;
+                }
+                whole += line;
+                // A quoted text over several lines goes on too.
+                let Ok(words) = crate::config::split_words(&whole) else {
+                    whole.push('\n');
+                    continue;
+                };
+                whole.clear();
+                let ends = |w: &String| w.starts_with('#') || ["|", ">", "<", "&&"].contains(&&**w);
+                let mut rest = &words[..];
+                while let Some(at) = rest.iter().position(|w| w == "tyr") {
+                    let before = at.checked_sub(1).map(|i| rest[i].as_str());
+                    let from = &rest[at..];
+                    let end = from.iter().position(ends).unwrap_or(from.len());
+                    if matches!(before, None | Some("|" | "--" | "&&")) {
+                        out.push((n + 1, from[..end].to_vec()));
+                        rest = &from[end..];
+                    } else {
+                        rest = &from[1..];
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// <tyr-item id="5ae5e39c-6e62-4d77-8244-b267f1d30989" type="unittest">
+    /// Every `tyr` command in the `sh` blocks of README and the user guide is one the command
+    /// line takes: its command, flags and arguments parse. A renamed flag is found in a line
+    /// that goes on, after a pipe and after `--`.
+    /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn guide_commands_parse() {
+        use clap::Parser as _;
+        let parses = |words: &[String]| crate::cli::Cli::try_parse_from(words).map(|_| ());
+        let bad = "```sh\ntyr check \\\n  --strictly  # so\nx | tyr model --form -\n\
+                   add tyr -- tyr mcp --read > a\ntyr check # --none\n```\n";
+        let found = commands_of(bad);
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert_eq!(found[0].0, 3, "{found:?}");
+        let refused = found.iter().filter(|(_, w)| parses(w).is_err()).count();
+        assert_eq!(refused, 3, "{found:?}");
+
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let mut files = vec![root.join("README.md")];
+        for f in std::fs::read_dir(root.join("docs/guide")).unwrap() {
+            files.push(f.unwrap().path());
+        }
+        let (mut count, mut wrong) = (0, Vec::new());
+        for file in files
+            .iter()
+            .filter(|f| f.extension().is_some_and(|x| x == "md"))
+        {
+            for (line, words) in commands_of(&std::fs::read_to_string(file).unwrap()) {
+                count += 1;
+                if let Err(e) = parses(&words) {
+                    wrong.push(format!(
+                        "{}:{line}: {}\n{e}",
+                        file.display(),
+                        words.join(" ")
+                    ));
+                }
+            }
+        }
+        assert!(count > 80, "only {count} commands found");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// <tyr-item id="2ba2dd64-f0be-4d77-a92d-7f80a13eaa60" type="unittest">
     /// Every command runs the registry operation a table names, every operation of the
     /// registry among them, and takes the write lock exactly when the registry says its

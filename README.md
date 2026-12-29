@@ -47,6 +47,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
 
 (Týr is the Norse god of law, justice and oaths.)
 
+<!-- sample: brake -->
 ```console
 $ tyr check
 ok: 8 items, 10 links, 8 references in 7 files; 0 errors, 0 warnings
@@ -69,8 +70,10 @@ keep them beside the code than in a separate database.
   file, in the same merge request as the code and tests it affects; `tyr impact --base
   main` lists what it touches downstream, and the diff reads word by word.
 - **Gates in CI.** `tyr check --strict` fails on a missing link, a suspect link or a
-  requirement worded against your rules, and `tyr coverage --strict` on a coverage rule
-  not met in full, so a gap never reaches the main branch unnoticed.
+  requirement worded against your rules, and `tyr coverage --strict` on a rule that isn't
+  met. Gaps you accept for now stand in a list with their reason ([known
+  gaps](docs/guide/model.md#a-rule-that-starts-softly)) and are counted; any other gap never
+  reaches the main branch unnoticed.
 - **An assistant that writes, a person who decides.** An AI assistant writes items and
   links through the MCP server while you watch in the terminal or web UI, review what it
   wrote, and answer the places it points you to.

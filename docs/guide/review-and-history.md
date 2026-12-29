@@ -159,7 +159,9 @@ the last commit yet`. It doesn't look past a rename of the project's own folder 
 the review can be of.
 
 `tyr review --list --all` lists them all, reading the history once however many there are; ITEM,
-`--to`, `--link` and `--query` narrow it. `SW-7 --list --all` lists the links written in SW-7, `--to SW-7` those to it. In JSON they are in `current`, each with `reviewed_in`.
+`--to`, `--link` and `--query` narrow it. `tyr review SW-7 --list --all` lists the links written in
+SW-7, `tyr review --list --all --to SW-7` those to it. In JSON they are in `current`, each with
+`reviewed_in`.
 Review in both UIs shows it beside the other links to the target, and a
 [report with a run](#evidence-reports) beside each test.
 
@@ -216,8 +218,8 @@ links are reviewed, each says whether it still needs work:
 
 ```
 Affected downstream (links away)
-  1  T-1 70124397 test  Stops in time  tests.md:3  verifies R-1 (reviewed since)
-  1  T-2 cefe738f test  Stops on ice  tests.md:12  verifies R-1 (suspect)
+  1  T-1 70124397 test  Stops in time  verifies R-1 (reviewed since)
+  1  T-2 cefe738f test  Stops on ice  verifies R-1 (suspect)
   1 more changed itself: listed above
 ```
 
