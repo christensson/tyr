@@ -189,7 +189,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   server's `ops/places`, ADR 0051; `itemize/like.rs` the form filled in from another item), `moving.rs` (Move…), `splitting.rs` (Split…, over the core's form; ADR 0064), `chapters.rs` (a heading's ⋯ menu: New
   chapter, Rename, Write text and Move, one form, ADR 0053; in `chapters/`: `menu.rs`, `asking.rs` what is chosen, `form.rs`,
   `after.rs`), `rich.rs` `wysiwyg.rs`
-  (the text editor, `rich/lines.rs` an edited block written like the text it came from,
+  (the text editor, `rich/lines.rs` an edited block written like the text it came from, `rich/marks.rs` the markers of an edited list,
   `wysiwyg/chip.rs` the caret beside a formula or reference, `wysiwyg/height.rs` its height; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`; `Resolve::reads`:
   only where a text is read are formulas drawn; `md/notes.rs` footnotes), `tex.rs` (formulas as

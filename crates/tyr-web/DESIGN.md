@@ -1004,7 +1004,8 @@ line in it would be another tomorrow.
   dollars in the style of code on `--panel-2`, without the accent of a reference, its tip saying
   that Markdown changes it. A `\$` shows as `$` in the same style. Written back byte for byte;
   `$$` blocks are atoms, shown as written. `rich/lines.rs` writes an edited block like the text
-  it came from: line breaks, and the escapes the user wrote. `wysiwyg/chip.rs` does End, Enter,
+  it came from: line breaks, and the escapes the user wrote; `rich/marks.rs` keeps a list's
+  markers, held by a test of thousands of lists. `wysiwyg/chip.rs` does End, Enter,
   Backspace and Delete beside such a piece or a reference, where the browser goes wrong.
 - **What rich text can't keep is Markdown** (`rich/kept.rs`, `edit::EditorMode`): the
   reason stands under Rich text | Markdown in the warning colour (`.mode-why`, a status),

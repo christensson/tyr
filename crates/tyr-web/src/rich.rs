@@ -9,10 +9,12 @@
 
 mod kept;
 mod lines;
+mod marks;
 pub use kept::{CARET, HELD, caret_in, differs_at, lost, unsafe_at};
 
 use crate::md::{self, Marker, MarkerKind};
 use lines::{Like, Whole, laid_as, soft};
+use marks::Shape;
 use tyr_core::markdown::{Marks, math_block, setext_underline};
 
 /// What a block is.
@@ -139,14 +141,14 @@ fn list_marker(l: &str) -> Option<(Marker, &str)> {
 /// the viewer nests it. `None` for what the editor does not keep as a list: an item of
 /// another kind beside one (another bullet or delimiter: a new list, in Markdown), a tab,
 /// a marker indented further than its place allows.
-fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
+fn list_shape(src: &str) -> Option<Vec<Shape<'_>>> {
     struct Open {
         marker: usize,
         content: usize,
         kind: MarkerKind,
     }
     let mut open: Vec<Open> = Vec::new();
-    let mut items: Vec<(usize, bool, Vec<&str>)> = Vec::new();
+    let mut items: Vec<Shape> = Vec::new();
     let mut top: Option<MarkerKind> = None;
     // After a blank line only the next item may follow: a second paragraph of an item is
     // more than a line of text here.
@@ -181,10 +183,9 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
             if blank || interrupts(t) {
                 return None;
             }
-            items.last_mut()?.2.push(l);
+            items.last_mut()?.lines.push(l);
             continue;
         };
-        blank = false;
         // The content column for nesting: the marker and one space, also when more spaces
         // follow it (the viewer nests anything indented past a marker).
         let (kind, width) = (m.kind, t.find(' ').map_or(m.width, |k| k + 1));
@@ -215,7 +216,20 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
             }
             top = Some(kind);
         }
-        items.push((open.len(), m.ordered(), vec![rest]));
+        // A number in an item's text, right under it, starts no list but at 1.
+        if !open.is_empty() && m.ordered() && m.start != 1 && !blank {
+            let goes_on = items.last().is_some_and(|i| i.depth >= open.len());
+            if !goes_on {
+                return None;
+            }
+        }
+        items.push(Shape {
+            depth: open.len(),
+            ordered: m.ordered(),
+            mark: &l[..l.len() - rest.trim_start().len()],
+            blank: std::mem::take(&mut blank),
+            lines: vec![rest],
+        });
         open.push(Open {
             marker: indent,
             content: indent + width,
@@ -230,11 +244,11 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
 pub fn list_items(src: &str) -> Option<Vec<Item>> {
     list_shape(src)?
         .into_iter()
-        .map(|(depth, ordered, lines)| {
+        .map(|w| {
             Some(Item {
-                depth,
-                ordered,
-                runs: inline(&joined(&lines)?)?,
+                depth: w.depth,
+                ordered: w.ordered,
+                runs: inline(&joined(&w.lines)?)?,
             })
         })
         .collect()
@@ -1090,58 +1104,28 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
             out.join("\n")
         }
         Edited::List { ordered, items } => {
-            // The marker of the list it came from: its bullet, delimiter and first number,
-            // so that it stays apart from a list of another kind beside it.
-            let head = like
-                .and_then(|l| list_marker(l.lines().next()?))
-                .map(|(m, _)| m);
-            let (bullet, delim) = match head.map(|m| m.kind) {
-                Some(MarkerKind::Bullet(c)) => (c, '.'),
-                Some(MarkerKind::Ordered(c)) => ('-', c),
-                None => ('-', '.'),
-            };
-            let start = head.filter(Marker::ordered).map_or(1, |m| m.start as usize);
-            // Each item under the content of the one it is nested in, numbered within its
-            // own list; a depth past the one above is taken as one deeper. A nested list
-            // takes the top list's bullet or delimiter (its nesting is what is kept).
-            let mut cols: Vec<usize> = Vec::new();
-            let mut num: Vec<usize> = Vec::new();
-            let mut out = String::new();
-            let apart = apart(like, items.len());
             let shape = like.and_then(list_shape).unwrap_or_default();
-            let depths = shape.iter().map(|i| i.0).eq(items.iter().map(|i| i.depth));
-            let was: Vec<String> = shape.iter().map(|(.., l)| l.join("\n")).collect();
-            let own = own_texts(&was, items);
-            for (k, it) in items.iter().enumerate() {
-                let d = it.depth.min(cols.len());
-                cols.truncate(d);
-                num.truncate(d + 1);
-                if num.len() <= d {
-                    num.push(if d == 0 { start } else { 1 });
-                } else {
-                    num[d] += 1;
-                }
-                let indent = if d == 0 { 0 } else { cols[d - 1] };
-                let numbered = if d == 0 { *ordered } else { it.ordered };
-                let m = if numbered {
-                    format!("{}{delim} ", num[d])
-                } else {
-                    format!("{bullet} ")
-                };
-                cols.push(indent + m.len());
-                let first = format!("{}{m}", " ".repeat(indent));
-                let rest = " ".repeat(indent + m.len());
+            let was: Vec<String> = shape.iter().map(|w| w.lines.join("\n")).collect();
+            let read: Vec<Option<Vec<Inline>>> = (was.iter())
+                .map(|t| inline(&joined(&t.split('\n').collect::<Vec<_>>())?).map(|r| norm(&r)))
+                .collect();
+            let own = own_texts(&was, &read, items);
+            let mut out = String::new();
+            for (k, at) in marks::places(&shape, &read, *ordered, items)
+                .iter()
+                .enumerate()
+            {
                 if k > 0 {
-                    out.push_str(if apart[k] { "\n\n" } else { "\n" });
+                    out.push_str(if at.blank { "\n\n" } else { "\n" });
                 }
                 let as_was = Like {
                     texts: own[k].clone(),
                     width,
-                    first: &first,
-                    rest: &rest,
-                    in_place: depths,
+                    first: &at.first,
+                    rest: &" ".repeat(at.col),
+                    in_place: at.stays.is_some_and(|w| own[k] == [was[w].as_str()]),
                 };
-                let (whole, runs) = Whole::of(&it.runs);
+                let (whole, runs) = Whole::of(&items[k].runs);
                 out.push_str(&laid_as(&write_inline(&runs), &as_was, &whole));
             }
             out
@@ -1153,11 +1137,11 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
 /// For each of a list's items the texts of the items `was` that it came from: the one in its
 /// place, counted from the list's start, or from its end, while they read the same; between
 /// these, one that reads the same, else all of them, of many the ones around its place.
-fn own_texts<'a>(was: &'a [String], items: &[Item]) -> Vec<Vec<&'a str>> {
-    let read: Vec<Option<Vec<Inline>>> = was
-        .iter()
-        .map(|t| inline(&joined(&t.split('\n').collect::<Vec<_>>())?).map(|r| norm(&r)))
-        .collect();
+fn own_texts<'a>(
+    was: &'a [String],
+    read: &[Option<Vec<Inline>>],
+    items: &[Item],
+) -> Vec<Vec<&'a str>> {
     let now: Vec<Option<Vec<Inline>>> = items.iter().map(|i| Some(norm(&i.runs))).collect();
     let (n, m) = (was.len(), items.len());
     let lead = read.iter().zip(&now).take_while(|(a, b)| a == b).count();
@@ -1181,24 +1165,6 @@ fn own_texts<'a>(was: &'a [String], items: &[Item]) -> Vec<Vec<&'a str>> {
             },
         })
         .collect()
-}
-
-/// Which of `n` items of a list has a blank line before it, as in `like`, the list it came
-/// from: item by item while there are as many, else all or none.
-fn apart(like: Option<&str>, n: usize) -> Vec<bool> {
-    let mut was: Vec<bool> = Vec::new();
-    let mut blank = false;
-    for l in like.unwrap_or("").lines() {
-        if l.trim().is_empty() {
-            blank = true;
-        } else if list_marker(l.trim_start()).is_some() {
-            was.push(std::mem::take(&mut blank));
-        }
-    }
-    if was.len() == n {
-        return was;
-    }
-    vec![was.len() > 1 && was[1..].iter().all(|b| *b); n]
 }
 
 /// The width a block's lines were wrapped at: its longest line, when it has several

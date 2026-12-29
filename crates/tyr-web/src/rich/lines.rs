@@ -223,7 +223,7 @@ fn units(word: &str, whole: &Whole) -> Vec<Unit> {
 
 /// The parts that two texts have in common, as pairs of places in both, in order: what is the
 /// same from the start and from the end, and between these their longest common sequence.
-fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
+pub(super) fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
     let lead = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let tail = (a[lead..].iter().rev())
         .zip(b[lead..].iter().rev())

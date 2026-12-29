@@ -1151,6 +1151,8 @@ pre-release and builds from source.
   after a comment that holds a fence, are read: they were missing from the outline, from the places a text
   or chapter can go to, and from the links that a rename names. A heading in a comment no longer counts in
   the numbered anchors of equal headings, as on GitHub and GitLab.
+- One word changed in a list as rich text changes one line: the web UI numbered `1. 1. 1.` anew, wrote
+  `*   ` as `* `, gave nested lists the outer one's bullet, and started a nested list from 3 at 1.
 - `tyr diff --field NAME` and `tyr log --field NAME` take a field that only another project they compare has;
   it was refused.
 - A report limited to paths says `Only` and the paths beside its verdict; before, only the folded manifest

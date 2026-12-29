@@ -345,9 +345,10 @@ mod tests {
         ] {
             assert_eq!(unsafe_at(ok), None, "{ok:?}");
         }
-        // A list whose first item stands further in than the next: written again, the two
-        // would nest otherwise than they do.
-        assert_eq!(unsafe_at("One.\n\nTwo.\n\n  - a\n- b\n"), Some(5));
+        // A line of `=` under an item, which would be text of it.
+        assert_eq!(unsafe_at("One.\n\nTwo.\n\n- a\n  ===\n"), Some(5));
+        // Markers out of line stay so.
+        assert_eq!(unsafe_at("  - a\n- b\n"), None);
         let mut texts = 0;
         let mut alarms = Vec::new();
         for (name, text) in crate::rich::tests::documents() {

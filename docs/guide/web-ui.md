@@ -808,6 +808,8 @@ What it cannot show as written (tables, code blocks, HTML, footnotes, a list
 with an item of several paragraphs) stays as it is, as a
 block whose Markdown you edit with **Edit source**, a block you leave alone keeps its bytes,
 and a paragraph or list you edit keeps its line breaks and the backslashes in it.
+A list keeps its markers as you wrote them, such as `1. 1. 1.` or `*   `; an item
+you add is numbered and written like those beside it.
 
 A formula, such as `$S = \{1, 2\}$`, and a dollar written `\$` are kept as written. Each is one
 piece in the text: Backspace or Delete takes it out whole, and **Markdown** changes it. A
