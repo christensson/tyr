@@ -807,8 +807,8 @@ plain, and of other text it could not take.
 What it cannot show as written (tables, code blocks, HTML, footnotes, a list
 with an item of several paragraphs) stays as it is, as a
 block whose Markdown you edit with **Edit source**, a block you leave alone keeps its bytes,
-and a paragraph or list you edit keeps its line breaks and the backslashes in it.
-A list keeps its markers as you wrote them, such as `1. 1. 1.` or `*   `; an item
+and a paragraph or list you edit keeps its line breaks, the backslashes in it and two spaces
+after a full stop. A list keeps its markers as you wrote them, such as `1. 1. 1.` or `*   `; an item
 you add is numbered and written like those beside it.
 
 A formula, such as `$S = \{1, 2\}$`, and a dollar written `\$` are kept as written. Each is one

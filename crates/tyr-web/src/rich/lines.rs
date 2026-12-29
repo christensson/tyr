@@ -128,15 +128,16 @@ impl Whole {
     }
 }
 
-/// A word, and what the line it starts is indented by; `None` where it starts none.
-type Word = (String, Option<String>);
+/// A word, what the line it starts is indented by (`None` where it starts none), and how
+/// many spaces stand before it in its line.
+type Word = (String, Option<String>, usize);
 
 /// Markdown text as words: split at spaces and line ends outside code, formulas, […](…) and
 /// references, and after a line break, which ends its word (`\` and the newline).
 pub(super) fn words(s: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut cur = String::new();
-    let (mut starts, mut link, mut tag) = (None, 0i32, false);
+    let (mut starts, mut link, mut tag, mut spaces) = (None, 0i32, false, 0);
     let (marks, mut i) = (Marks::of(s), 0);
     while i < s.len() {
         let (p, n) = piece(s, &marks, i);
@@ -158,8 +159,10 @@ pub(super) fn words(s: &str) -> Vec<Word> {
         }
         if end {
             if !cur.is_empty() {
-                words.push((std::mem::take(&mut cur), starts.take()));
+                words.push((std::mem::take(&mut cur), starts.take(), spaces));
+                spaces = 0;
             }
+            spaces = if t == " " { spaces + 1 } else { 0 };
             if t.ends_with('\n') {
                 let line = &s[i..];
                 let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
@@ -169,7 +172,7 @@ pub(super) fn words(s: &str) -> Vec<Word> {
         }
     }
     if !cur.is_empty() {
-        words.push((cur, starts));
+        words.push((cur, starts, spaces));
     }
     words
 }
@@ -265,10 +268,10 @@ pub(super) fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
 /// without one, it is markup. In a formula before any that has none, if both its dollars
 /// stayed: with a letter right before it, it was text, shown without them.
 fn as_escaped(new: &mut [String], old: &[Word], whole: &Whole) {
-    if !old.iter().any(|(w, _)| w.contains('\\')) {
+    if !old.iter().any(|(w, ..)| w.contains('\\')) {
         return;
     }
-    let was: Vec<Unit> = old.iter().flat_map(|(w, _)| units(w, whole)).collect();
+    let was: Vec<Unit> = old.iter().flat_map(|(w, ..)| units(w, whole)).collect();
     let mut now: Vec<Vec<Unit>> = new.iter().map(|w| units(w, whole)).collect();
     let mut flat: Vec<&mut Unit> = now.iter_mut().flatten().collect();
     let chars = |u: &mut dyn Iterator<Item = &Unit>| u.map(|u| u.ch).collect::<Vec<_>>();
@@ -334,6 +337,31 @@ fn key(w: &str) -> String {
     one_line(&out)
 }
 
+/// How many spaces stand before each of the words `new`, `from` the words `old` (`None`: a
+/// new one): those after a word stay with it, so a sentence added after two spaces, or one
+/// taken out, leaves them where they were. After a new word there is one, but as many as
+/// after the word it stands for, or the one before it, if that ends in the same `.` or `:`.
+fn spaces(new: &[String], old: &[Word], from: &[Option<usize>]) -> Vec<usize> {
+    let ends = |w: &str| w.chars().last().filter(|c| !c.is_alphanumeric());
+    let after = |w: usize| old.get(w + 1).map_or(1, |o| o.2.max(1));
+    let mut last: Option<usize> = None;
+    (0..new.len())
+        .map(|k| {
+            // The word that stood before this one, and the last one that stayed.
+            let was = [from[k].and_then(|w| w.checked_sub(1)), last];
+            let n = match k.checked_sub(1).map(|p| (from[p], ends(&new[p]))) {
+                None => 1,
+                Some((Some(w), _)) => after(w),
+                Some((None, end)) => (was.into_iter().flatten())
+                    .find(|w| end.is_some() && end == ends(&old[*w].0))
+                    .map_or(1, after),
+            };
+            last = from[k].or(last);
+            n
+        })
+        .collect()
+}
+
 /// What a block's text is written like.
 pub(super) struct Like<'a> {
     /// The text or texts it came from.
@@ -349,7 +377,7 @@ pub(super) struct Like<'a> {
 
 /// Markdown text (`s`) written as the text it came from: a line break before a word that kept
 /// its place stays (the words matched as their longest common sequence), and so do the
-/// escapes in it; only a line grown past the width is wrapped. A text with lines of a
+/// escapes in it and the spaces after it; only a line grown past the width is wrapped. A text with lines of a
 /// sentence each keeps them so. The formulas of `whole` are put back.
 pub(super) fn laid_as(s: &str, like: &Like, whole: &Whole) -> String {
     let mut new: Vec<String> = words(s).into_iter().map(|w| w.0).collect();
@@ -364,6 +392,7 @@ pub(super) fn laid_as(s: &str, like: &Like, whole: &Whole) -> String {
         .collect();
     let was: Vec<String> = old.iter().map(|w| key(&w.0)).collect();
     let mut breaks: Vec<Option<String>> = vec![None; new.len()];
+    let mut from: Vec<Option<usize>> = vec![None; new.len()];
     // The words that stayed, then the end of both.
     let mut pairs = common(&was, &now);
     pairs.push((old.len(), new.len()));
@@ -377,10 +406,14 @@ pub(super) fn laid_as(s: &str, like: &Like, whole: &Whole) -> String {
                 breaks[j + k] = old[i + k].1.clone();
             }
         }
+        if was == now {
+            (0..was).for_each(|k| from[j + k] = Some(i + k));
+        }
         as_escaped(&mut new[j..b], &old[i..a], whole);
-        if let Some((w, starts)) = old.get(a)
+        if let Some((w, starts, _)) = old.get(a)
             && b < new.len()
         {
+            from[b] = Some(a);
             breaks[b] = starts.clone();
             // Code, a link or a formula over a line's end.
             if w.trim_end().contains('\n') && one_line(w) == one_line(&whole.back(&new[b])) {
@@ -394,7 +427,7 @@ pub(super) fn laid_as(s: &str, like: &Like, whole: &Whole) -> String {
     for w in &mut new {
         *w = whole.back(w);
     }
-    lay(&new, &breaks, like)
+    lay(&new, &breaks, &spaces(&new, &old, &from), like)
 }
 
 /// Whether code or a formula could open a block where a line starts with it.
@@ -402,10 +435,10 @@ fn opens_alone(word: &str) -> bool {
     word.starts_with("```") || word.starts_with("$$") && word.ends_with("$$")
 }
 
-/// Words laid out in lines: a new line where `breaks` says and before a word that would
+/// Words laid out in lines, `spaces` before each: a new line where `breaks` says and before a word that would
 /// pass the width, but never before code or a formula that would open a block there; after
 /// a word that ends in a line break always. A line that would start a block is escaped.
-fn lay(words: &[String], breaks: &[Option<String>], like: &Like) -> String {
+fn lay(words: &[String], breaks: &[Option<String>], spaces: &[usize], like: &Like) -> String {
     let rest = like.rest;
     let indent = |was: Option<&str>| was.filter(|_| like.in_place).unwrap_or(rest).to_string();
     let mut out = String::new();
@@ -425,7 +458,7 @@ fn lay(words: &[String], breaks: &[Option<String>], like: &Like) -> String {
         }
     };
     let long = |s: &str| s.chars().count();
-    for (word, kept) in words.iter().zip(breaks) {
+    for ((word, kept), spaces) in words.iter().zip(breaks).zip(spaces) {
         let (word, broken) = match word.strip_suffix("\\\n") {
             Some(w) => (w, true),
             None => (word.as_str(), false),
@@ -434,7 +467,8 @@ fn lay(words: &[String], breaks: &[Option<String>], like: &Like) -> String {
         let part = parts.next().unwrap_or("");
         let past = like
             .width
-            .is_some_and(|w| long(&lead) + long(&line) + 1 + long(part) > w && !opens_alone(word));
+            .is_some_and(|w| long(&lead) + long(&line) + spaces + long(part) > w)
+            && !opens_alone(word);
         if !line.is_empty() && (kept.is_some() || past) {
             end(&mut out, &lead, &line, whole);
             out.push('\n');
@@ -445,7 +479,7 @@ fn lay(words: &[String], breaks: &[Option<String>], like: &Like) -> String {
             lead = indent(kept.as_deref());
         }
         if !line.is_empty() && !word.is_empty() {
-            line.push(' ');
+            line.push_str(&" ".repeat(*spaces));
         }
         line.push_str(part);
         // Its own line ends, where no line of it would start a block here.
@@ -490,4 +524,79 @@ pub(super) fn opens_block(line: &str, rest: &str) -> bool {
             true => interrupts(line),
             false => starts_block(line),
         }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Edited, Kind, blocks, content, text, write_block};
+    use super::Inline;
+
+    /// `src` with `from` written `to` in its text, each space one, as a browser gives it.
+    fn edited(src: &str, from: &str, to: &str) -> String {
+        let b = &blocks(src).0[0];
+        let mut runs = content(b).unwrap().remove(0);
+        for r in &mut runs {
+            if let Inline::Text { text: t, .. } = r {
+                let edges = (t.starts_with(' '), t.ends_with(' '));
+                let words = t.replacen(from, to, 1);
+                let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+                *t = format!(
+                    "{}{words}{}",
+                    ["", " "][edges.0 as usize],
+                    ["", " "][edges.1 as usize]
+                );
+            }
+        }
+        let e = match b.kind {
+            Kind::Heading(n) => Edited::Heading(n, runs),
+            Kind::Quote => Edited::Quote(vec![Edited::Paragraph(runs)]),
+            _ => Edited::Paragraph(runs),
+        };
+        write_block(&e, Some(src))
+    }
+
+    /// <tyr-item id="2bbf47ff-6a79-4547-91e1-8350be80b352" type="unittest">
+    /// An edited paragraph, quote or heading keeps the spaces between its words where nobody
+    /// typed: two after each full stop, also beside the word changed, at a line's end, beside
+    /// a formula and code, and around a sentence added or taken out.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn edits_keep_double_spaces() {
+        let src =
+            "Start in order.  Each step takes at most 5 ms.  No step is\nskipped.  All   end.";
+        for (from, to) in [
+            ("most", "most now"),
+            ("Each", "Every"),
+            ("order.", "turn."),
+            ("is", "is ever"),
+            ("skipped.", "left out."),
+            ("ms.", "ms. New here."),
+            ("Each step", "A"),
+        ] {
+            assert_eq!(
+                edited(src, from, to).replace("ms. New", "ms.  New"),
+                src.replacen(from, to, 1).replace("ms. New", "ms.  New"),
+                "{from}"
+            );
+        }
+        let out = edited(src, "Each step takes at most 5 ms.", "");
+        assert_eq!(out, src.replace("Each step takes at most 5 ms.  ", ""));
+        assert!(edited(src, "ms.", "ms. New here.").contains("ms.  New here.  No"));
+        for src in [
+            "The  value  $x  + 1$  is  word  `a  b`  here.",
+            "> A  word.  And  more.",
+            "## A  word  here",
+        ] {
+            assert_eq!(edited(src, "word", "change"), src.replace("word", "change"));
+        }
+        // Wrapped at the width with them.
+        let long = format!("{}\nlast", "wwww  ".repeat(12).trim());
+        let out = edited(&long, "last", "last  xxxx");
+        assert_eq!(out, long.replace("last", "last xxxx"));
+        assert_eq!(
+            write_block(&Edited::Paragraph(vec![text("a  b")]), None),
+            "a b"
+        );
+    }
 }
