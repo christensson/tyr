@@ -230,7 +230,9 @@ wrote there; MCP over stdio, which looks anew at each call, did the same.
   where it lies (`At::In`). A command still looks upwards (`At::From`).
 - **What stands there must be that project.** Another id alone is not enough to refuse: a
   project's id may be changed while it is shown. With another id and none of the items read before, it
-  is another project.
+  is another project, also when its model can't be read (the items' files are looked through); one
+  that had no items may get another id until it has some. Two projects without an id aren't told
+  apart: give each one.
 - **Gone is an error with a reason** (`Error::gone`: the folder, the model file, or another
   project there), told as a model that can't be read is (`Broken::gone`), without **Open the
   model** and without naming `init`, which would write an empty project over the lost one.

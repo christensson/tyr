@@ -41,6 +41,19 @@ impl At<'_> {
         }
     }
 
+    /// The directory it is looked for in.
+    pub(super) fn dir(self) -> std::path::PathBuf {
+        match self {
+            At::From(start) => start.to_path_buf(),
+            _ => self.lock_root(),
+        }
+    }
+
+    /// The model file there.
+    pub(super) fn model_file(self) -> Result<std::path::PathBuf> {
+        Ok(self.found()?.model_file)
+    }
+
     /// The directory whose write lock a write there takes.
     pub(super) fn lock_root(self) -> std::path::PathBuf {
         match self {
@@ -56,9 +69,10 @@ impl At<'_> {
 }
 
 /// Refused when `now`, read where the project `id` was, is another: its id is another, and it
-/// has none of its `items`. One whose id was changed has them still, and of one that had none
-/// nothing can be mixed up. Where they are not known (`None`), the id alone says it.
-fn still_one(id: Option<&str>, items: Option<&[String]>, now: &Project) -> Result<()> {
+/// has none of its `items`. One whose id was changed has them still; of two without items, as
+/// while a new project gets its id, nothing can be mixed up. Where they are not known (`None`),
+/// the id alone says it, as it does for two projects without one.
+fn still_one(id: Option<&str>, items: Option<&[Had]>, now: &Project) -> Result<()> {
     let new = now.model.id.as_deref();
     let same = match items {
         _ if id == new => true,
@@ -66,33 +80,79 @@ fn still_one(id: Option<&str>, items: Option<&[String]>, now: &Project) -> Resul
         Some(had) => {
             let has: std::collections::HashSet<&str> =
                 now.items.iter().map(|it| it.id.as_str()).collect();
-            had.is_empty() || had.iter().any(|id| has.contains(id.as_str()))
+            had.iter().any(|(_, id)| has.contains(id.as_str()))
+                || had.is_empty() && now.items.is_empty()
         }
     };
-    if same {
-        return Ok(());
+    match same {
+        true => Ok(()),
+        false => Err(another(&now.model.root, new, id)),
     }
+}
+
+fn another(root: &Path, new: Option<&str>, id: Option<&str>) -> Error {
     let name = |id: Option<&str>| match id {
         Some(id) => format!("'{id}'"),
         None => "one without an id".to_string(),
     };
-    Err(Error {
+    Error {
         gone: Some(Gone::Another),
         ..err!(
             Model,
             "the folder {} holds another project now ({}, not {})",
-            now.model.root.display(),
+            root.display(),
             name(new),
             name(id)
         )
-    })
+    }
+}
+
+/// An item a project had: its file, in the project, and its id.
+type Had = (String, String);
+
+/// `e`, why the project `id` can't be read under the id it has now, or that it is another's: none
+/// of the files its items were in holds one still. Where nothing is known of them, `e`.
+fn unread(model_file: &Path, id: Option<&str>, items: &[Had], e: Error) -> Error {
+    let root = model_file.parent().unwrap_or(Path::new("."));
+    let mut texts = std::collections::HashMap::new();
+    let here = |(file, id): &Had| {
+        let text = texts
+            .entry(file.clone())
+            .or_insert_with(|| crate::store::read_string(&root.join(file)).unwrap_or_default());
+        text.to_lowercase().contains(id.as_str())
+    };
+    if e.gone.is_some() || items.is_empty() || items.iter().any(here) {
+        return e;
+    }
+    let now = (crate::store::read_string(model_file).ok())
+        .and_then(|t| crate::model::shared::as_written(&t))
+        .and_then(|m| m.id);
+    another(root, now.as_deref(), id)
+}
+
+/// What works from the files alone may go on after `read`: refused where the project is gone,
+/// not where its model can't be read, which may be repaired.
+fn repairable(read: Result<()>) -> Result<()> {
+    match read {
+        Err(e) if e.gone.is_none() => Ok(()),
+        read => read,
+    }
 }
 
 /// Refused when the project `id`, another's external, is not in `dir` itself: nothing is there,
-/// or a project that names itself otherwise. A model that can't be read is taken for it.
-pub fn holds(dir: &Path, id: &str) -> Result<()> {
-    let text = crate::store::read_string(&At::In(dir).found()?.model_file)?;
-    match crate::model::shared::as_written(&text).and_then(|m| m.id) {
+/// or a project that names itself otherwise, or not at all unless its model is to be read or
+/// changed as text (`by_text`), to give it the id. A model that can't be read is taken for it.
+pub fn holds(dir: &Path, id: &str, by_text: bool) -> Result<()> {
+    let text = crate::store::read_string(&At::In(dir).model_file()?)?;
+    let Some(model) = crate::model::shared::as_written(&text) else {
+        return Ok(());
+    };
+    match model.id {
+        None if !by_text => Err(err!(
+            Model,
+            "the model in {} has no id; add `id: {id}` to it",
+            dir.display()
+        )),
         Some(now) if now != id => Err(err!(
             Model,
             "{} holds project '{now}', not '{id}'",
@@ -102,8 +162,10 @@ pub fn holds(dir: &Path, id: &str) -> Result<()> {
     }
 }
 
-fn ids(p: &Project) -> Vec<String> {
-    p.items.iter().map(|it| it.id.clone()).collect()
+fn had(p: &Project) -> Vec<Had> {
+    (p.items.iter().filter(|it| !it.id.is_empty()))
+        .map(|it| (it.file.clone(), it.id.clone()))
+        .collect()
 }
 
 /// Whether the model file is there and names the project `id`, by its text alone; also where
@@ -140,13 +202,18 @@ impl Workspace {
         };
         let read = Snapshot::load_keeping(at, &self.locations, self.keep, with).and_then(|s| {
             if s.project.model.id != was.model.id {
-                still_one(was.model.id.as_deref(), Some(&ids(was)), &s.project)?;
+                still_one(was.model.id.as_deref(), Some(&had(was)), &s.project)?;
             }
             Ok(s)
         });
         let gone = read.as_ref().err().and_then(|e| e.gone);
         self.missed.store(gone.is_some(), Relaxed);
-        read.map_err(|e| match gone {
+        read.map_err(|e| self.said(e))
+    }
+
+    /// `e`, with what follows when the project is gone.
+    fn said(&self, e: Error) -> Error {
+        match e.gone {
             Some(gone) => Error {
                 message: format!(
                     "{}. tyr shows the project as it was last read, and writes nothing. It goes \
@@ -157,7 +224,7 @@ impl Workspace {
                 ..e
             },
             None => e,
-        })
+        }
     }
 
     /// Whether the project is still where it was opened, for what works from its files alone
@@ -169,7 +236,14 @@ impl Workspace {
         if as_written(&was.model_path, was.id.as_deref()) {
             return Ok(());
         }
-        self.load_again(Default::default()).map(drop)
+        let read = self.load_again(Default::default()).map(drop);
+        repairable(read.map_err(|e| match e.gone {
+            Some(_) => e,
+            None => {
+                let items = had(self.project());
+                self.said(unread(&was.model_path, was.id.as_deref(), &items, e))
+            }
+        }))
     }
 }
 
@@ -180,8 +254,8 @@ pub struct Opened {
     found: Found,
     /// Its id, as its model's text says it, if it does.
     id: Option<String>,
-    /// The ids of its items, once it was read.
-    items: Option<Vec<String>>,
+    /// Its items, once it was read.
+    items: Option<Vec<Had>>,
     /// Its model names external projects, as last read.
     externals: bool,
     missed: bool,
@@ -200,6 +274,15 @@ impl Opened {
         };
         opened.written();
         Some(opened)
+    }
+
+    /// Its items too, for a front end that starts: what tells it from another project when
+    /// somebody changes its id before the first call. Nothing where it can't be read.
+    pub fn with_items(mut self, locations: &Locations) -> Opened {
+        if let Ok(ws) = Workspace::open_at(self.at(), Access::ReadOnly, locations.clone()) {
+            self.read(ws.project());
+        }
+        self
     }
 
     /// The directory of the project.
@@ -227,11 +310,12 @@ impl Opened {
         self.externals
     }
 
-    /// Where a call opens it, once [`Opened::still_there`] waited for it.
+    /// Where a call opens it, once [`Opened::still_there`] found it: git may take the file away
+    /// for a moment after that too.
     pub fn at(&self) -> At<'_> {
         At::Again {
             was: &self.found,
-            patient: false,
+            patient: true,
         }
     }
 
@@ -248,7 +332,10 @@ impl Opened {
         let read = Workspace::open_at(at, Access::ReadOnly, locations.clone())
             .and_then(|ws| self.still_it(ws.project()));
         self.missed = read.as_ref().is_err_and(|e| e.gone.is_some());
-        read.map_err(|e| self.said(e))
+        repairable(read.map_err(|e| {
+            let items = self.items.as_deref().unwrap_or_default();
+            self.said(unread(&self.found.model_file, self.id.as_deref(), items, e))
+        }))
     }
 
     /// Whether `now`, as a call opened it, is that project still.
@@ -263,7 +350,7 @@ impl Opened {
             via_index: now.model.index.clone(),
         };
         self.id.clone_from(&now.model.id);
-        self.items = Some(ids(now));
+        self.items = Some(had(now));
     }
 
     /// A call changed its model: what the text says now.
@@ -491,5 +578,59 @@ mod tests {
             }
             assert_eq!(std::fs::read_to_string(outer.join("i.md")).unwrap(), text);
         }
+    }
+
+    /// <tyr-item id="248ca5c7-dbc5-410e-b4de-b94401455ed8" type="unittest">
+    /// What tells another project from one whose id was changed: an item read before, in its model's
+    /// text also where the model can't be read, so that a fault made with the new id can be repaired,
+    /// but not in another's model. A project without items may get another id, and isn't taken for
+    /// one with items; a project without an id is not an external's.
+    /// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_project_is_told_from_a_changed_one() {
+        let edit = crate::api::ops::find("edit_model").unwrap();
+        let args = serde_json::json!({"replace": "from: nope", "with": "from: req"});
+        let broken = |dir: &Path, id: &str| {
+            let link = "links:\n  - {name: uses, from: nope, to: req, direction: up}\n";
+            let model = format!("name: {id}\nid: demo/{id}\nitems:\n  - name: req\n{link}");
+            std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        };
+        let (_d, _, sub) = nested();
+        let mut ws = Workspace::open(&sub, Access::ReadWrite).unwrap();
+        let mut opened = Opened::from(&sub)
+            .unwrap()
+            .with_items(&Locations::default());
+        project(&sub, "other", A);
+        broken(&sub, "other");
+        let e = edit.run(&mut ws, args.clone()).err().unwrap();
+        assert_eq!(e.gone, Some(Gone::Another), "{e}");
+        let e = opened.still_there(&Locations::default()).unwrap_err();
+        assert_eq!(e.gone, Some(Gone::Another), "{e}");
+        project(&sub, "mine", B);
+        broken(&sub, "mine");
+        assert!(ws.refresh().unwrap_err().gone.is_none());
+        opened.still_there(&Locations::default()).unwrap();
+        edit.run(&mut ws, args).unwrap();
+        ws.refresh().unwrap();
+        assert_eq!(shows(&ws), (Some("demo/mine"), vec![B]));
+
+        // Without items.
+        std::fs::remove_file(sub.join("i.md")).unwrap();
+        ws.refresh().unwrap();
+        let model = "id: demo/new\nitems:\n  - name: req\n";
+        std::fs::write(sub.join("tyr-model.yaml"), model).unwrap();
+        ws.refresh().unwrap();
+        project(&sub, "other", A);
+        assert_eq!(ws.refresh().unwrap_err().gone, Some(Gone::Another));
+
+        holds(&sub, "demo/other", false).unwrap();
+        std::fs::write(sub.join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        holds(&sub, "demo/other", true).unwrap();
+        let e = holds(&sub, "demo/other", false).unwrap_err();
+        assert!(
+            e.message.ends_with("has no id; add `id: demo/other` to it"),
+            "{e}"
+        );
     }
 }

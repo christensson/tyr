@@ -1718,7 +1718,7 @@ fn a_new_items_own_links_come_first() {
 /// <tyr-item id="f1159b1d-8070-4895-b001-8f37d1f6c1ed" type="integrationtest">
 /// A command finds its project upwards from where it runs, also from a folder whose own project is
 /// gone; run in an external project (`--project`) it does not: with that folder gone, or holding
-/// another project, it is refused, `model --replace` too, and the project above it isn't written.
+/// another project, it is refused, `model --replace` and `mcp` too, and the project above it isn't written.
 /// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1746,7 +1746,12 @@ fn an_external_that_is_gone_is_not_the_project_above() {
         }
         let model: &[&str] = &["model", "--replace", "name: ", "--with", "name: X"];
         let set: &[&str] = &["set", "11111111", "--title", "Written"];
-        for args in [set, &["check"], model] {
+        let mut runs = vec![set, &["check"], model];
+        if cfg!(feature = "mcp") {
+            // It serves no other project either.
+            runs.push(&["mcp"]);
+        }
+        for args in runs {
             let r = tyr(&outer, &[&["--project", "demo/sub"], args].concat());
             assert_ne!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
             let place = sub.display().to_string();

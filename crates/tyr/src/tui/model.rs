@@ -344,7 +344,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         stop_section: Vec::new(),
         rules: Vec::new(),
         source: (ws.still_there())
-            .and_then(|()| tyr_core::api::edit_model::raw(&m.root))
+            .and_then(|()| tyr_core::api::edit_model::raw(tyr_core::api::At::In(&m.root)))
             // Lines as an editor counts them, also with lone CR ends.
             .map(|r| tyr_core::diff::in_text_box(&r.text))
             .map_err(|e| e.message),

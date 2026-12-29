@@ -74,9 +74,9 @@ mod app_review;
 #[path = "app/tree.rs"]
 mod app_tree;
 
-/// Why there is no Impact.
 /// What the status line says once a project that was gone is read again.
 const BACK: &str = "the project is back";
+/// Why there is no Impact.
 const NO_VCS: &str =
     "Impact needs version control: add `vcs: git` to the model to compare versions";
 /// Why there is no log, nor diff.

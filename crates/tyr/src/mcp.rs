@@ -158,6 +158,12 @@ impl TyrServer {
         }
     }
 
+    /// Read the items of the project it opened: on stdio, before the first call.
+    fn know_items(&self) {
+        let mut o = self.opened();
+        *o = (o.take()).map(|o| o.with_items(&crate::config::locations()));
+    }
+
     fn opened(&self) -> MutexGuard<'_, Option<Opened>> {
         self.opened.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -338,7 +344,12 @@ impl TyrServer {
                 let mut o = self.opened();
                 match &mut *o {
                     Some(o) => o.read(now),
-                    None => *o = Opened::from(&now.model.root),
+                    None => {
+                        *o = Opened::from(&now.model.root);
+                        if let Some(o) = &mut *o {
+                            o.read(now);
+                        }
+                    }
                 }
             }
             Ok(())
@@ -348,7 +359,7 @@ impl TyrServer {
             let mut o = self.opened();
             match &mut *o {
                 Some(o) if op.name != "init" => o.written(),
-                _ => *o = Opened::from(&self.dir),
+                _ => *o = Opened::from(&self.dir).map(|o| o.with_items(&locations)),
             }
         }
         asked.answer(out.map_err(said)?)
@@ -1142,7 +1153,9 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
         .build()
         .context("cannot start the async runtime")?;
     rt.block_on(async {
-        let service = TyrServer::new(dir, readonly, write_externals, files)
+        let server = TyrServer::new(dir, readonly, write_externals, files);
+        server.know_items();
+        let service = server
             .serve(rmcp::transport::stdio())
             .await
             .context("MCP initialisation failed")?;

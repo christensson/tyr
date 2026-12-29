@@ -442,26 +442,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // external's own directory.
             let args: Vec<String> = std::env::args().skip(1).collect();
             home = s.home_project(&command_elsewhere(&args));
-            // Its model's text is read where it lies too, never above that. What makes it, says
-            // where it is or serves it runs without it.
-            let without = matches!(
-                cli.command,
-                Command::Init(_) | Command::Projects(_) | Command::Mcp(_)
-            );
+            // It is run in its own folder, never in a project above it or another in its place.
+            // What makes it or says where it is runs without it.
+            let without = matches!(cli.command, Command::Init(_) | Command::Projects(_));
             if home.is_some() && !without {
-                api::holds(&s.dir, &s.id)?;
+                api::holds(&s.dir, &s.id, matches!(cli.command, Command::Model(_)))?;
             }
             s.dir
         }
     };
+    // An external's place is known: never a project above it.
+    let at = match home {
+        Some(_) => At::In(&dir),
+        None => At::From(&dir),
+    };
     // With -C, a relative path not found there is looked up where tyr was started.
     let open_for = |access: Access, write: bool| -> Result<Workspace> {
         let locations = crate::config::locations();
-        // An external's place is known: never a project above it.
-        let at = match home {
-            Some(_) => At::In(&dir),
-            None => At::From(&dir),
-        };
         let ws = match write {
             // The write's edits and the read after it take the parses of the scan.
             true => Workspace::open_for_write(at, access, locations)?.leaking(),
@@ -1066,7 +1063,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 _ => None,
             };
             let r = api::edit_model::run(
-                &dir,
+                at,
                 &config::locations(),
                 &api::edit_model::EditModelArgs {
                     replace,
@@ -1081,7 +1078,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Model(ModelCli { raw: true, .. }) => {
-            let raw = api::edit_model::raw(&dir)?;
+            let raw = api::edit_model::raw(at)?;
             emit(f, &raw, |_| raw.text.clone())?;
             Ok(ExitCode::SUCCESS)
         }
@@ -1092,7 +1089,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Model(ModelCli { schema: false, .. }) => {
-            let m = Model::discover(&dir)?;
+            let m = api::edit_model::model(at)?;
             emit(f, &m.to_json(), |_| m.describe())?;
             Ok(ExitCode::SUCCESS)
         }

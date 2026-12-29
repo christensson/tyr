@@ -4035,3 +4035,56 @@ fn a_project_that_goes_is_not_the_one_above() {
     );
     assert_eq!(above(), was);
 }
+
+/// <tyr-item id="1a2ca778-cd59-433f-b819-ab54f2c2ba03" type="integrationtest">
+/// The server on stdio knows its project by its items from the start: an id changed before the
+/// first call, or with a fault in the model, doesn't turn it into another one, and the fault is
+/// repaired. An external project in whose folder another stands, without an id, isn't written.
+/// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_is_known_by_its_items() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = common::real_path(d.path()).join("outer");
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let text = "<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\">\n\n### One\n\n</tyr-item>\n";
+    std::fs::write(dir.join("i.md"), text).unwrap();
+    std::fs::write(sub.join("i.md"), text.replace('1', "2")).unwrap();
+    let model = |dir: &std::path::Path, id: &str, more: &str| {
+        let model = format!("{id}items:\n  - name: req\n{more}");
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+    };
+    let uses = "externals:\n  - {id: demo/sub, path: sub}\n";
+    model(&dir, "id: demo/a\n", uses);
+    model(&sub, "id: demo/sub\n", "");
+    let mut c = Client::start_with(&dir, &["--write-externals"]);
+    model(&dir, "id: demo/b\n", uses);
+    let r = c.call("tyr_list", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let fault = "links:\n  - {name: uses, from: nope, to: req, direction: up}\n";
+    model(&dir, "id: demo/c\n", &format!("{uses}{fault}"));
+    assert_eq!(c.call("tyr_list", json!({}))["isError"], true);
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "from: nope", "with": "from: req"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(c.call("tyr_list", json!({}))["isError"], false);
+
+    let write = json!({"project": "demo/sub", "item": "22222222", "title": "Written"});
+    model(&sub, "", "");
+    let r = c.call("tyr_set", write.clone());
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        !std::fs::read_to_string(sub.join("i.md"))
+            .unwrap()
+            .contains("Written")
+    );
+    let id =
+        json!({"project": "demo/sub", "replace": "items:\n", "with": "id: demo/sub\nitems:\n"});
+    let r = c.call("tyr_edit_model", id);
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_set", write);
+    assert_eq!(r["isError"], false, "{r}");
+}

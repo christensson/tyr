@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::At;
 use crate::edit::Was;
 use crate::model::Model;
 use crate::resolver::Locations;
@@ -81,9 +82,17 @@ pub struct RawModel {
     pub hash: String,
 }
 
+/// The model there.
+pub fn model(at: At) -> Result<Model> {
+    match at {
+        At::From(dir) => Model::discover(dir),
+        at => Model::load(&at.model_file()?),
+    }
+}
+
 /// The model file as text, read even when it is not a valid model.
-pub fn raw(dir: &Path) -> Result<RawModel> {
-    let path = Model::find(dir)?;
+pub fn raw(at: At) -> Result<RawModel> {
+    let path = at.model_file()?;
     let text = crate::store::read_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let path = path
@@ -112,8 +121,8 @@ fn replace_once(text: &str, r: &str, w: &str) -> Result<String> {
     }
 }
 
-pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<EditModelResult> {
-    let path = Model::find(dir)?;
+pub fn run(at: At, locations: &Locations, args: &EditModelArgs) -> Result<EditModelResult> {
+    let path = at.model_file()?;
     let old = crate::store::read_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     if let Some(e) = args.expected.as_deref().filter(|e| !e.is_empty()) {
@@ -163,7 +172,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
             "give `replace` and `with` (`tyr model --replace OLD --with NEW`), `edits` (`tyr model --from FILE`), `content` (`tyr model --content TEXT`), or `check` to validate the current model (`tyr model --check`)"
         ),
     };
-    let root = path.parent().unwrap_or(dir);
+    let root = path.parent().unwrap_or(Path::new("."));
     let sources = crate::model::shared::Live {
         locations: locations.clone(),
         texts: Default::default(),
@@ -194,7 +203,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
                      gives in JSON, refuses a whole file over somebody else's change",
                 );
             }
-            match unreviewed(&old, &model, dir, locations) {
+            match unreviewed(&old, &model, root, locations) {
                 Some((n, types)) => {
                     let (links, are, them) = if n == 1 {
                         ("link", "is", "it")

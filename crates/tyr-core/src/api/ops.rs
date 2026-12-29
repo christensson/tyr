@@ -80,7 +80,7 @@ pub struct Operation {
 #[derive(Clone, Copy)]
 enum Runner {
     Project(fn(&mut Workspace, Value) -> Result<Output>),
-    Dir(fn(&Path, &Locations, Value) -> Result<Output>),
+    Dir(fn(At, &Locations, Value) -> Result<Output>),
 }
 
 impl std::fmt::Debug for Operation {
@@ -131,7 +131,7 @@ impl Operation {
             // Its files alone, which another project may have by now.
             Runner::Dir(f) => ws.still_there().and_then(|()| {
                 let locations = ws.locations().clone();
-                f(&root, &locations, args)
+                f(At::In(&root), &locations, args)
             }),
         };
         drop((once, op, offered));
@@ -237,7 +237,7 @@ impl Operation {
             // Its files alone, which another project may have by now.
             Runner::Dir(f) => ws.still_there().and_then(|()| {
                 let locations = ws.locations().clone();
-                f(&root, &locations, args)
+                f(At::In(&root), &locations, args)
             }),
         };
         drop((once, op, offered));
@@ -333,7 +333,7 @@ impl Operation {
             Some(crate::lock::WriteLock::acquire(&root)?)
         };
         if let (Some(h), At::In(_)) = (&home, at) {
-            super::still::holds(dir, &h.id)?;
+            super::still::holds(dir, &h.id, !self.needs_project())?;
         }
         let out = match self.run {
             Runner::Project(f) => {
@@ -368,11 +368,12 @@ impl Operation {
                 out
             }
             Runner::Dir(f) => {
+                // `init` looks for no project: it would write one where the opened one was.
                 if !matches!(at, At::From(_)) {
                     at.found()?;
                 }
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
-                f(dir, &locations, args)
+                f(at, &locations, args)
             }
         };
         telling(out, lock.as_ref())
@@ -827,7 +828,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
-            run: Runner::Dir(|dir, _, a| Ok(Output::Init(super::init::run(dir, &args(a)?)?))),
+            run: Runner::Dir(|at, _, a| Ok(Output::Init(super::init::run(&at.dir(), &args(a)?)?))),
         },
         Operation {
             name: "model",
@@ -836,7 +837,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ModelArgs>,
             result_schema: any_object,
-            run: Runner::Dir(|dir, _, a| {
+            run: Runner::Dir(|at, _, a| {
                 let a: ModelArgs = args(a)?;
                 if a.schema {
                     let json = crate::model::file_schema();
@@ -845,14 +846,14 @@ pub fn operations() -> Vec<Operation> {
                     return Ok(Output::Model { json, text });
                 }
                 if a.raw {
-                    let raw = super::edit_model::raw(dir)?;
+                    let raw = super::edit_model::raw(at)?;
                     let json = serde_json::to_value(&raw).unwrap_or_default();
                     return Ok(Output::Model {
                         json,
                         text: raw.text,
                     });
                 }
-                let m = crate::model::Model::discover(dir)?;
+                let m = super::edit_model::model(at)?;
                 Ok(Output::Model {
                     json: m.to_json(),
                     text: m.describe(),
@@ -866,9 +867,9 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<super::edit_model::EditModelArgs>,
             result_schema: schema::<super::edit_model::EditModelResult>,
-            run: Runner::Dir(|dir, loc, a| {
+            run: Runner::Dir(|at, loc, a| {
                 Ok(Output::EditModel(super::edit_model::run(
-                    dir,
+                    at,
                     loc,
                     &args(a)?,
                 )?))
