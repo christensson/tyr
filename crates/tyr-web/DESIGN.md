@@ -737,6 +737,13 @@ line in it would be another tomorrow.
   its own, chosen ("ccc: no longer in the model", `.unchosen`), or a ticked box in `--warn`:
   the browser would show the first option in its place. It counts as missing ("Give another
   Part first").
+  New like this… (`itemize/like.rs`) is the same form with what `ops/like` says filled in. Two
+  muted small lines stay under the title: what is filled in and not, and who links to the item
+  (New after has the button Fill in as SW-1 there). At the end of a row whose value is still the
+  original's stands `as SW-1` (`.as`, muted, `data-as`), of a link `as SW-1 · to review`; it is
+  hidden, not redrawn, when another value is given, so that the row keeps the keyboard. Several
+  links of one type are one option. Start from the text of SW-1 (`sm`) stands beside the editor's
+  switch while there is no text; `The text is still that of SW-1` (`--warn`) beside Create.
   Where no document is shown (`start`: Browse without an item, Document's page without a
   document, the empty tree; in Go to), New item (`sm`) opens it on that page (`Ask::File`,
   `or_page`), asking for the file as downstream does. In an empty project "No documents yet."

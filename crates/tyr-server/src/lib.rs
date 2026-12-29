@@ -260,6 +260,7 @@ impl Server {
                     "/api/v1/projects/{project}/ops/downstream",
                     post(downstream),
                 )
+                .route("/api/v1/projects/{project}/ops/like", post(like))
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
@@ -609,6 +610,27 @@ async fn downstream(
             .map_err(|e| tyr_core::err!(InvalidInput, "downstream: {e}"))?;
         let ways = tyr_core::api::downstream::likely(ws, &args.item)?;
         serde_json::to_value(ways).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/like`: what a new item like another takes of it ([`LikeArgs`]), for the web
+/// UI's form.
+async fn like(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    use tyr_core::api::create::like::look::{LikeArgs, look};
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: LikeArgs =
+            serde_json::from_value(args).map_err(|e| tyr_core::err!(InvalidInput, "like: {e}"))?;
+        serde_json::to_value(look(ws, &args.item)?).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

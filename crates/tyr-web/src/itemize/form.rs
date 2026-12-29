@@ -67,6 +67,7 @@ thread_local! {
 pub fn form_body() -> AnyView {
     crate::effects::part(move || {
         let model = store().model.get();
+        st().remade.track();
         untrack(|| {
             let form = st().gone.get();
             let before = DRAWN_BY.replace(Some((form, model.clone())));
@@ -148,6 +149,11 @@ fn body() -> AnyView {
     if named {
         let all = model.with_value(new_item::document_types);
         types = all.into_iter().map(|t| (t, Vec::new())).collect();
+    }
+    // Like another item: of its type.
+    let is_like = is_new && untrack(|| like::with(|_| ())).is_some();
+    if is_like {
+        types.retain(|(t, _)| *t == state.ty.get_untracked());
     }
     if types.is_empty() {
         return view! { <div class="edit-form make-items" role="alert">{format!("No item type may be in {doc_file} (the model's files and paths)")}</div> }.into_any();
@@ -287,6 +293,19 @@ fn body() -> AnyView {
                 optional: false,
             }));
         }
+        // And each it has as the item it is like.
+        let own = untrack(|| like::with(like::links)).unwrap_or_default();
+        for (link, ..) in &own {
+            if !rules.iter().any(|r| r.name == *link) {
+                let types = model.with_value(|m| crate::edit::link_types_in(m, t));
+                let to = types.into_iter().find(|(n, _)| n == link);
+                rules.push(LinkRule {
+                    name: link.clone(),
+                    to: to.map(|(_, to)| to).unwrap_or_default(),
+                    optional: true,
+                });
+            }
+        }
         s.index.with_untracked(|i| {
             nearest.with_value(|n| {
                 let mut c = link_choices_in(i, n, t, rules);
@@ -294,6 +313,11 @@ fn body() -> AnyView {
                     && let Some(c) = c.iter_mut().find(|c| c.name == *link)
                 {
                     c.prefer(id);
+                }
+                for (link, to, names) in own {
+                    if let Some(c) = c.iter_mut().find(|c| c.name == link) {
+                        c.own(to, names);
+                    }
                 }
                 c
             })
@@ -442,11 +466,12 @@ fn body() -> AnyView {
                     c.is_none_or(|c| c.to.is_empty() || c.to.contains(ty))
                 };
                 // Those of other projects are not in the index.
-                (l.iter().filter(|(n, t)| {
+                let gone = |n: &String, t: &str| {
                     !t.contains(':') && i.find(t).is_none_or(|r| r.obsolete || !may(n, &r.ty))
-                }))
-                .cloned()
-                .collect::<Vec<_>>()
+                };
+                (l.iter().filter(|(n, t)| t.split(',').any(|t| gone(n, t))))
+                    .cloned()
+                    .collect::<Vec<_>>()
             })
         })
     });
@@ -641,6 +666,10 @@ fn body() -> AnyView {
             for (k, v) in o.as_object().into_iter().flatten() {
                 a[k] = v.clone();
             }
+            let beside = state
+                .new
+                .with(|n| n.as_ref().is_some_and(|n| !n.in_source()));
+            like::with(|l| fields.with(|f| like::args(l, f, beside, &mut a)));
         } else {
             a["items"] = list.iter().enumerate().map(|(k, it)| one(k, it)).collect();
         }
@@ -786,6 +815,38 @@ fn body() -> AnyView {
         new_item::follow_changes();
         new_item::keep_draft();
     }
+    // Whether the field, or the link's type after `→`, still has what the original has.
+    let is_own = move |key: &str| {
+        let link = key.strip_prefix('→');
+        let held = match link {
+            Some(ty) => links.with(|l| l.iter().find(|(n, _)| n == ty).map(|(_, t)| t.clone())),
+            None => fields.with(|f| {
+                let f = f.iter().find(|f| f.name == key)?;
+                per_item.track();
+                Some(match f.typed() {
+                    true => item_value(0, key),
+                    false => value_of(f),
+                })
+            }),
+        };
+        held.is_some_and(|h| like::with(|l| like::is_own(l, key, &h)) == Some(true))
+    };
+    let mark = move |key: &str| {
+        let words = untrack(|| like::with(|l| like::mark_of(l, key)).flatten());
+        words.map_or_else(String::new, |w| {
+            like::mark(key, &w, !untrack(|| is_own(key)))
+        })
+    };
+    if is_like {
+        like::follow_original(redraw);
+        crate::effects::effect(move || {
+            // Followed also while no row has a mark.
+            links.track();
+            values.track();
+            per_item.track();
+            like::show_marks(is_own);
+        });
+    }
     // What stays while the controls below are set again: another type takes nothing typed
     // away. The places are set again only when others are offered.
     let head = is_new.then(|| {
@@ -867,6 +928,7 @@ fn body() -> AnyView {
         );
         view! {
             <h4>{crate::effects::part(move || st().new.with(|n| n.as_ref().map(|n| n.title())))}</h4>
+            {like::head()}
             {st().restored.get_untracked().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
             {file_row}
             <div class="asked" inner_html=place></div>
@@ -908,7 +970,10 @@ fn body() -> AnyView {
             if n.typed() {
                 // Asked per item: of several in the preview below.
                 if is_new {
-                    h.push_str(&field_row(&t, n, &item_value(0, &n.name)));
+                    h.push_str(&like::marked(
+                        field_row(&t, n, &item_value(0, &n.name)),
+                        &mark(&n.name),
+                    ));
                 }
                 continue;
             }
@@ -929,13 +994,14 @@ fn body() -> AnyView {
                     h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
                 }
             } else {
-                h.push_str(&field_row(&t, n, &now));
+                h.push_str(&like::marked(field_row(&t, n, &now), &mark(&n.name)));
             }
         }
         let chosen_links = links.get_untracked();
         for l in link_choices(&t).into_iter().filter(|l| !l.far) {
             let now = (chosen_links.iter().find(|(n, _)| *n == l.name)).map(|(_, v)| v);
-            h.push_str(&link_row(&l, now.map(String::as_str)));
+            let row = link_row(&l, now.map(String::as_str));
+            h.push_str(&like::marked(row, &mark(&format!("→{}", l.name))));
         }
         h
     };
@@ -951,11 +1017,14 @@ fn body() -> AnyView {
     // The links that may go to other projects, whose items the server finds.
     let far_rows = move || {
         let t = ty.get();
+        redraw.track();
         let far = link_choices(&t).into_iter().filter(|l| l.far);
         far.map(|l| {
+            let mark = mark(&format!("→{}", l.name));
             far_row(
                 &t,
                 l,
+                mark,
                 nothing,
                 near_far,
                 links,
@@ -969,6 +1038,7 @@ fn body() -> AnyView {
     let more = move || -> String {
         crate::keyboard::keep(FORM, true);
         let t = ty.get();
+        redraw.track();
         let mut filled = false;
         let rows: Vec<String> = fields.with(|f| {
             (f.iter().filter(|n| n.optional))
@@ -978,7 +1048,7 @@ fn body() -> AnyView {
                         false => untrack(|| value_of(n)),
                     };
                     filled |= !now.trim().is_empty();
-                    field_row(&t, n, &now)
+                    like::marked(field_row(&t, n, &now), &mark(&n.name))
                 })
                 .collect()
         });
@@ -1176,6 +1246,13 @@ fn body() -> AnyView {
                 if let Some(b) = target_with(&ev, "data-split") {
                     split.set(Split::ALL.into_iter().find(|x| format!("{x:?}") == b));
                 }
+                if target_with(&ev, "data-fill").is_some() {
+                    like::fill_in();
+                }
+                if target_with(&ev, "data-start-text").is_some() {
+                    like::take_text();
+                    crate::keyboard::drawn(focus_text);
+                }
                 // Switched between Rich text and Markdown: on in the text.
                 if crate::shell::around(&ev, ".seg.mode button").is_some() {
                     crate::keyboard::drawn(focus_text);
@@ -1229,6 +1306,7 @@ fn body() -> AnyView {
                     escape(&tip), if ready { "" } else { " disabled" }
                 )
             }></span>
+            {crate::effects::part(move || like::text_note().map(|n| view! { <span class="error-text warn" role="status">{n}</span> }))}
             // Beside the buttons, which stay where they are under the pointer.
             <span role="status" class=move || if armed.get() { "notice" } else { "muted" }>{crate::effects::part(move || {
                 let (n, m) = (items().len(), missing());
@@ -1348,6 +1426,20 @@ impl LinkChoice {
         })
     }
 
+    /// Offer the target `to` of the item the new one is like, named `names`: several, joined
+    /// by commas, are one choice.
+    fn own(&mut self, to: String, names: String) {
+        self.near = None;
+        if to.contains(',') {
+            if std::mem::take(&mut self.far) {
+                self.targets.clear();
+            }
+            self.targets.insert(0, (to, names));
+        } else if let Some(k) = self.targets.iter().position(|(t, _)| *t == to) {
+            self.targets[..=k].rotate_right(1);
+        }
+    }
+
     /// Start on the target `id`, first, where the link may reach it.
     fn prefer(&mut self, id: &str) {
         if self.far {
@@ -1464,6 +1556,7 @@ fn link_choices_in(
 fn far_row(
     t: &str,
     l: LinkChoice,
+    mark: String,
     nothing: RwSignal<Vec<(String, Vec<String>)>>,
     near: RwSignal<Vec<(String, Near)>>,
     links: RwSignal<Vec<(String, String)>>,
@@ -1516,6 +1609,7 @@ fn far_row(
                     })}
                 }.into_any(),
             })}
+            <span class="far-mark" inner_html=mark></span>
         </div>
     }
     .into_any()
@@ -1740,6 +1834,7 @@ fn text_row(label: String, file: String, armed: RwSignal<bool>) -> AnyView {
         <div class="row tall"><span class="label" aria-hidden="true">{label.clone()}</span>
             <div class="wide item-text">
                 {crate::edit::mode_switch(rich, Signal::stored(false))}
+                {like::start_text()}
                 {crate::effects::part(move || if rich.get() {
                     // Ctrl+Enter is the form's, as in its other fields.
                     rich_editor(text, Signal::stored(label.clone()), changed, Callback::new(|()| ()), Some(file.clone()), Headings::Below)
@@ -2005,6 +2100,41 @@ mod tests {
         assert!(at("{crate::effects::part(far_rows)}\n") < at("inner_html=more>"));
         let show = &code[at("fn show_answer(")..];
         assert!(show.find("closest(\"details\")") < show.find("keyboard::give(&e)"));
+    }
+
+    /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c837" type="unittest">
+    /// The target of the item a new one is like stands first; several of one type are one
+    /// choice, also of another project's items. A form that is like none is unchanged by it.
+    /// <tyr-link type="verifies" target="3c4fdbd8-6ae7-41e6-b349-ac5a48d8411d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_as_the_original_are_offered() {
+        let choice = |far: bool| LinkChoice {
+            name: "refines".into(),
+            targets: match far {
+                true => Vec::new(),
+                false => vec![("a".into(), "A".into()), ("b".into(), "B".into())],
+            },
+            near: None,
+            start: None,
+            to: vec!["sys".into()],
+            far,
+            optional: false,
+        };
+        let mut one = choice(false);
+        one.own("b".into(), "B".into());
+        assert!(one.reaches("a") && one.reaches("b"));
+        let row = link_row(&one, Some("b"));
+        assert!(row.contains("Choose…</option><option value=\"b\" selected>B<"));
+        let mut two = choice(false);
+        two.own("a,b".into(), "A, B".into());
+        let row = link_row(&two, Some("a,b"));
+        assert!(row.contains("<option value=\"a,b\" selected>A, B<") && two.reaches("a"));
+        let mut far = choice(true);
+        far.own("p/q:a".into(), "p/q:A".into());
+        assert!(far.far && far.targets.is_empty());
+        far.own("p/q:a,p/q:b".into(), "p/q:A, p/q:B".into());
+        assert!(!far.far && far.reaches("p/q:a,p/q:b"));
     }
 
     /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">

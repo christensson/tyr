@@ -457,7 +457,7 @@ fn a_refused_split_changes_no_file() {
     write_file(p, "t.rs", "fn a() {}\n\n");
     let files = || ["reqs.md", "tests.md", "goals.md", "t.rs"].map(|f| read(p, f));
     let was = files();
-    let hash = "sha256:0000000000000000";
+    let hash = "0000000000000000";
     let warns = "It warns[^1].";
     let both = "It warns[^1]. It stops.\n\n[^1]: By light.";
     for (args, says) in [

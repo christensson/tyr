@@ -7,6 +7,7 @@ use super::*;
 use crate::latest::{Latest, Question};
 use serde::{Deserialize, Serialize};
 use tyr_core::api::ItemSummary;
+use tyr_core::api::create::like::look::LikeLook;
 pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, is_title, told_apart};
 use tyr_core::api::wire::{DownstreamArgs, FilesArgs, ForNew, PlacesArgs, Way};
@@ -157,6 +158,9 @@ pub(super) struct New {
     /// opened. Kept while it is open, so that no choice moves away under the pointer.
     #[serde(default)]
     pub ways: Vec<Way>,
+    /// The item it is filled in from, as last read.
+    #[serde(default)]
+    pub like: Option<LikeLook>,
 }
 
 impl New {
@@ -174,6 +178,7 @@ impl New {
             gone: None,
             at,
             ways: Vec::new(),
+            like: None,
         }
     }
 
@@ -197,6 +202,9 @@ impl New {
 
     /// The form's title.
     pub fn title(&self) -> String {
+        if let Some(l) = &self.like {
+            return format!("New item like {}", l.item.name());
+        }
         match &self.ask {
             Ask::Under(h) => format!("New item under {}", h.label()),
             Ask::End => "New item".to_string(),
@@ -209,7 +217,7 @@ impl New {
     }
 
     /// Whether its file is a source file, as read.
-    fn in_source(&self) -> bool {
+    pub fn in_source(&self) -> bool {
         (self.file.outline.as_ref()).is_some_and(|o| o.source)
     }
 
@@ -367,6 +375,7 @@ impl New {
         let mut new = New {
             gone,
             ways: self.ways.clone(),
+            like: self.like.clone(),
             ..New::open(now, ask)
         };
         let first = new.at.take();
@@ -436,6 +445,9 @@ impl New {
     /// Whether `other` is asked for at the same place: a draft of it is gone on with.
     fn same(&self, other: &New) -> bool {
         let file = self.file.file == other.file.file;
+        if self.like.is_some() != other.like.is_some() {
+            return false;
+        }
         match (&self.ask, &other.ask) {
             (Ask::Under(a), Ask::Under(b)) => file && a.label() == b.label(),
             (Ask::End, Ask::End) => file,
@@ -593,7 +605,8 @@ pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<
 /// first line; `name` gives an item's name for its id.
 pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
     let s = |k: &str| a[k].as_str().map(str::to_string);
-    let mut cmd = format!("tyr create {}", s("type").unwrap_or_default());
+    let like = s("like").map(|id| format!("--like {}", shell_word(&name(&id))));
+    let mut cmd = format!("tyr create {}", s("type").or(like).unwrap_or_default());
     let mut add = |flag: &str, v: &str| {
         cmd.push_str(&format!(" {flag}{}", shell_word(v)));
     };
@@ -749,10 +762,36 @@ pub fn open_new(line: Option<usize>) {
     });
 }
 
-/// Open the form for a new item after the item `id` named `name`, or (`down`) downstream of
+/// How a new item is asked for from another.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Beside {
+    After,
+    Down,
+    /// After it, filled in from it.
+    Like,
+}
+
+/// New item like the focused one… of Go to, or why not.
+pub fn like_focused() {
+    let s = store();
+    if let Some(why) = crate::edit::read_only_why(None) {
+        return s.toast(why, true);
+    }
+    let item = (s.route.with_untracked(|r| r.item.clone())).and_then(|n| {
+        s.index
+            .with_untracked(|i| i.find(&n).map(|r| (r.id.clone(), r.name())))
+    });
+    match item.filter(|_| crate::edit::writable()) {
+        Some((id, name)) => open_beside(&id, &name, Beside::Like),
+        None => s.toast("Nothing to make one like: focus an item", false),
+    }
+}
+
+/// Open the form for a new item after the item `id` named `name`, like it, or downstream of
 /// it: in its document where that is shown and the item will be in it, else in Browse, below
 /// the item.
-pub fn open_beside(id: &str, name: &str, down: bool) {
+pub fn open_beside(id: &str, name: &str, how: Beside) {
+    let down = how == Beside::Down;
     if in_the_way() {
         return;
     }
@@ -774,7 +813,12 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
             let id = row.id.clone();
             let ask = Ask::After { id, name };
             let wanted = New::open(Places::default(), ask.clone()).wanted("");
-            places_for(&row.file, wanted).map(|r| r.map(|file| New::open(file, ask)))
+            let like = (how == Beside::Like).then(|| like::like_of(&row.id));
+            (places_for(&row.file, wanted).and(like)).map(|(file, like)| {
+                let mut new = New::open(file?, ask);
+                new.like = like.transpose()?;
+                Ok(new)
+            })
         }
     };
     OPENS.with(Clone::clone).ask(0, read, move |new| {
@@ -786,7 +830,11 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
             return;
         }
         let page = row.name();
-        let opener = if down { "down" } else { "after" };
+        let opener = match how {
+            Beside::After => "after",
+            Beside::Down => "down",
+            Beside::Like => "like",
+        };
         let file = new.file.file.clone();
         let shown = s.route.with_untracked(|r| {
             r.persp == crate::state::Persp::Document && r.file.as_deref() == Some(&file)
@@ -934,6 +982,9 @@ fn opened(new: New, opener: String, page: Option<String>) {
     let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
     let on_no_document = new.ask == Ask::File;
     let was = store().route.get_untracked();
+    if let Some(l) = &new.like {
+        like::fill(None, l);
+    }
     state.new.set(Some(new));
     if on_no_document {
         state.host.set(String::new());
@@ -1757,6 +1808,26 @@ mod tests {
         assert!(kept.new.same(&under(&moved, 14)));
         assert!(!kept.new.same(&under(&moved, 1)));
         assert!(!kept.new.same(&New::open(file(moved), Ask::End)));
+        // Filled in from an item: kept, and another form than New after of that item.
+        let id = "id-R-1".to_string();
+        let after = Ask::After {
+            id,
+            name: "R-1".into(),
+        };
+        let after = New::open(file(was.clone()), after);
+        let like = New {
+            like: serde_json::from_value(json!({
+                "item": {"id": "id-R-1", "key": "R-1", "type": "req", "title": "T", "file": "a", "line": 1},
+                "hash": "h", "text": "x", "fields": [], "links": [], "left_out": [], "linked": 0
+            }))
+            .ok(),
+            ..after.clone()
+        };
+        assert_eq!(like.title(), "New item like R-1");
+        assert!(like.same(&like) && !like.same(&after) && !after.same(&like));
+        let json = serde_json::to_string(&like).unwrap();
+        assert_eq!(serde_json::from_str::<New>(&json).unwrap(), like);
+        assert_eq!(follow(&like, was).like, like.like);
     }
 
     /// <tyr-item id="22fe402a-c858-4bdb-bc10-2680024d96d3" type="unittest">

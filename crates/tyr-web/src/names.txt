@@ -87,6 +87,7 @@ CreateResult.file
 CreateResult.findings
 CreateResult.id
 CreateResult.key
+CreateResult.like
 CreateResult.line
 CreateResult.note
 CreateResult.place
@@ -321,6 +322,7 @@ KnownGapsResult.file
 KnownGapsResult.known_gaps
 KnownGapsResult.notes
 LeftOut.name
+Like.excused
 Like.fields
 Like.item
 Like.left_out

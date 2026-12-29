@@ -2305,8 +2305,8 @@ pub struct CreateCli {
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub prose: Option<String>,
     /// Refuse to write if what the item is about changed since it was read. With --prose: the
-    /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it; with --like
-    /// too, the hash of ITEM (`tyr show --format json`). With --line
+    /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it. With --like:
+    /// the hash of ITEM (`tyr show --format json`). With --line
     /// in a source file: the code on that line, as it was read.
     #[arg(long, value_name = "HASH|CODE", allow_hyphen_values = true)]
     pub expected: Option<String>,

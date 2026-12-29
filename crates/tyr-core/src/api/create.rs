@@ -219,10 +219,19 @@ fn run_in_list(
 
 /// The writes of [`run_in_list`], which undoes them where one fails.
 fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Result<CreateResult> {
+    // With `like` a hash is that item's as it was read, any other text the code on `line`.
+    let mut args = std::borrow::Cow::Borrowed(args);
+    if let Some(like) = &args.like
+        && let Some(hash) = (args.expected.clone()).filter(|e| like::is_hash(e))
+    {
+        ws.check_expected(ws.resolve_own(like, "make an item like")?, Some(&hash))?;
+        args.to_mut().expected = None;
+    }
+    let args = &*args;
     if args.expected.is_some() && (args.line.is_none() || args.under.is_some()) {
         bail!(
             InvalidInput,
-            "`expected` goes with `prose` (the hash of the document's text the item is made of) or, in a source file, with `line` (the code on that line, as read)"
+            "`expected` goes with `prose` (the hash of the document's text the item is made of), with `like` (the hash of that item) or, in a source file, with `line` (the code on that line, as read)"
         );
     }
     let mut p = prepare(ws, args, &[])?;

@@ -48,7 +48,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
   them are not mended yet, `ops/still_lost`);
   `create/key.rs` the key a new item is offered, for every front end; `create/like.rs` what an
-  item like another takes of it, and why not the rest (`taken`, for every front end; ADR 0064; `like/split.rs` a
+  item like another takes of it, and why not the rest (`taken`, for every front end; ADR 0064; `like/look.rs` what the UIs show
+  before it, `ops/like`, and say after; `like/split.rs` a
   piece of its text split off: `find` what may be cut, `edit/cutting.rs` the cut in the file; `like/pieces.rs` a text cut into pieces and
   dealt out, also run by the browser; `split.rs` that and the links written in one, for the UIs); `set/keys.rs` what a
   new key rewrites (ADR 0015);
@@ -177,7 +178,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
-  server's `ops/places`, ADR 0051), `moving.rs` (Move…), `chapters.rs` (a heading's ⋯ menu: New
+  server's `ops/places`, ADR 0051; `itemize/like.rs` the form filled in from another item), `moving.rs` (Move…), `chapters.rs` (a heading's ⋯ menu: New
   chapter, Rename, Write text and Move, one form, ADR 0053; in `chapters/`: `menu.rs`, `asking.rs` what is chosen, `form.rs`,
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor, `rich/lines.rs` an edited block written like the text it came from,

@@ -575,6 +575,15 @@ one, and says at once when the item may not go there.
 A new Markdown file, there or with **New downstream**, also asks for its **Document title**.
 The document is written together with its first item, or not at all.
 
+**New like this…** (Go to: "new item like the focused one") makes an item as
+[`tyr create --like`](items.md#an-item-like-another-one) does; **Fill in as SW-12** in the form of
+**New after** does the same and keeps what you gave. The form says what it is filled in with, what
+not and why, and how many items link to SW-12, of which none will link to the new one. What is
+still SW-12's is marked `as SW-12`, a link `to review`; the mark goes when you choose something
+else. The text starts empty: **Start from the text of SW-12** puts it there, and while the words are
+the same that is said beside **Create**. When SW-12 changes meanwhile, what is still its own follows
+it, and what you gave stays.
+
 All open the same form, where the item will be: in the document shown (on Document's page for
 a document you name), else in Browse below
 the item. The cursor is in its title. **Place** says where in the words `tyr create --under`
@@ -584,7 +593,7 @@ text, key (filled in with the [next free one](model.md#keys); one the type leave
 optional may be emptied) and the fields and links the type requires, nothing chosen for you:
 what the nearest item of that type in the document links to stands first in the list and says
 so (`N-1 Show the time (as R-2)`). Only **New downstream** starts on a link, to the item you
-asked for it from. **More fields** unfolds the
+asked for it from, and **New like this…** on what the other item has. **More fields** unfolds the
 type's other fields, which you may leave empty; the form remembers whether you had them open.
 
 `Enter` or `Tab` in the title goes on to the text, which is written in the same editor as an
@@ -694,7 +703,7 @@ In the item pane, or in Browse:
 - the pencil beside a link (**Point at another item…**) has it lead to another item instead, as `tyr
   link … --instead-of` does: the form says where it leads now, offers what the type may reach, and
   shows what **Point** will do. The link needs a review after that, whatever it had before;
-- **New after** and **New downstream** make an item ([Add an item](#add-an-item)), and
+- **New after**, **New like this…** and **New downstream** make an item ([Add an item](#add-an-item)), and
   **Move…** moves one ([Move an item](#move-an-item));
 - **Mark obsolete** asks first when active items still link to the item, and names them;
 - **Delete…** deletes it: the confirm says what goes, a requirement left without a test, and the

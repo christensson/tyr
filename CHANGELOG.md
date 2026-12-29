@@ -560,6 +560,9 @@ pre-release and builds from source.
   took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1
   from a link. Each link taken needs a review, and no test comes along: the answer names the items
   that link to SW-1 and how to point one at the new item (ADR 0064).
+- The web UI makes an item like another one: **New like this…** in the item pane, or **Fill in as
+  SW-1** in the form of New after. What is filled in is marked `as SW-1` until you change it, a
+  link `to review`, and the form says what was not taken, why, and how many items link to SW-1.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to

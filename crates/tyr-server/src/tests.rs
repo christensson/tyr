@@ -834,6 +834,62 @@ async fn links_are_looked_at_and_pointed() {
     assert!(tyr_core::api::ops::find("links").is_err());
 }
 
+/// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c836" type="unittest">
+/// The web UI asks what a new item like another takes of it, which writes nothing and is in no
+/// registry. Created with that item and its hash, the new one has the link without a
+/// fingerprint and not the status; with a hash from before a change it is refused and nothing
+/// is written.
+/// <tyr-link type="verifies" target="3c4fdbd8-6ae7-41e6-b349-ac5a48d8411d"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_item_like_another_is_looked_at_and_made() {
+    let (_d, root) = example();
+    let (port, token, _, _hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |op: &'static str, body: serde_json::Value| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                &format!("/api/v1/projects/_/ops/{op}"),
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            )
+        })
+    };
+    let get = |r: &str| serde_json::from_str::<serde_json::Value>(r).unwrap();
+    let file = root.join("requirements/software/brake-sw.md");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let before = read();
+    let r = post("like", serde_json::json!({"item": "SW-BRK-1"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let look = get(&r.body)["result"].clone();
+    assert_eq!(look["links"][0]["review"], true, "{look}");
+    assert!(look["linked"].as_u64() > Some(0), "{look}");
+    let left = look["left_out"].to_string();
+    assert!(left.contains("Status (says it is decided)"), "{left}");
+    assert_eq!(read(), before);
+    let new = |hash: &serde_json::Value| serde_json::json!({"like": look["item"]["id"], "expected": hash, "title": "Another"});
+    let r = post("create", new(&serde_json::json!("0123456789abcdef"))).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(read(), before);
+    let r = post("create", new(&look["hash"])).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let after = read();
+    let made = &after[after.find("Another").unwrap()..];
+    let made = &made[..made.find("</tyr-item>").unwrap()];
+    let target = look["links"][0]["target"].as_str().unwrap();
+    let link = made.lines().find(|l| l.contains(target)).unwrap();
+    assert!(!link.contains("reviewed"), "{link}");
+    let id = get(&r.body)["result"]["id"].as_str().unwrap().to_string();
+    let tag = after.lines().find(|l| l.contains(&id)).unwrap();
+    assert!(!tag.contains("status"), "{tag}");
+    let r = post("like", serde_json::json!({"items": ["x"]})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(tyr_core::api::ops::find("like").is_err());
+}
+
 /// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">
 /// A write through the hub sends `changed` from the web with the changed item; a rescan
 /// after it sends nothing (no echo of tyr's own write); an edit on disk sends `changed`

@@ -26,16 +26,17 @@ use tyr_core::markdown::{Block, BlockKind};
 use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 
 mod form;
+pub mod like;
 pub(crate) mod new_item;
 pub use form::form_body;
 pub(crate) use form::shell_word;
 pub(crate) use form::target_with;
 use form::*;
-pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
-    in_the_way, land, on_page, open_beside, open_file, open_new, or_page, page_of, page_renamed,
-    settle, slot, start, to_next_line, unfinished, ways,
+    Beside, in_the_way, land, like_focused, on_page, open_beside, open_file, open_new, or_page,
+    page_of, page_renamed, settle, slot, start, to_next_line, unfinished, ways,
 };
+pub(crate) use new_item::{Places, Spot};
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
 /// the one the range reaches (indices among the part's blocks).
@@ -145,6 +146,8 @@ struct State {
     links: ArcRwSignal<Vec<(String, String)>>,
     /// How to split the text chosen, where the user said.
     split: ArcRwSignal<Option<Split>>,
+    /// Changed when the form is filled in as an item, or no longer: it is drawn anew.
+    remade: ArcRwSignal<u32>,
     /// Changed when a place is asked for again without a change of the places offered.
     placed: ArcRwSignal<u32>,
     /// The file was typed: another type leaves it.
@@ -188,6 +191,7 @@ fn st() -> State {
             per_item: ArcRwSignal::new(Vec::new()),
             links: ArcRwSignal::new(Vec::new()),
             split: ArcRwSignal::new(None),
+            remade: ArcRwSignal::new(0),
             placed: ArcRwSignal::new(0),
             file_typed: ArcRwSignal::new(false),
             gone: ArcRwSignal::new(0),

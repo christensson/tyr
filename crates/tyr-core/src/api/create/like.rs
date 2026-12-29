@@ -2,6 +2,7 @@
 //! upstream of another (ADR 0064). [`taken`] is the one rule of what is taken, for every
 //! front end; nothing is left out or taken that the answer does not name.
 
+pub mod look;
 pub mod pieces;
 pub mod split;
 
@@ -336,6 +337,33 @@ pub(in crate::api) fn placed(ws: &Workspace, args: &CreateArgs) -> Result<Create
     Ok(out)
 }
 
+/// Whether `expected` of `create` with `like` is an item's hash ([`Item::hash`]), and not the
+/// code on a line.
+pub(in crate::api) fn is_hash(expected: &str) -> bool {
+    expected.starts_with(crate::review::PREFIX)
+        || expected.len() == 16 && expected.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The active items of the projects listed that link to item `me`, those downstream of it (its
+/// tests) first: whether it is upstream, the item, the type of its link.
+fn linking(w: &World, me: ItemRef) -> Vec<(bool, ItemRef, String)> {
+    let listed = Listed::new(w);
+    let mut from: Vec<(bool, ItemRef, String)> = Vec::new();
+    for e in w.edges(me) {
+        if !e.outgoing
+            && e.other != me
+            && listed.sees(e.other.project)
+            && !w.item(e.other).obsolete
+            && !from.iter().any(|(_, r, _)| *r == e.other)
+        {
+            let up = w.direction(me, &e) == Direction::Up;
+            from.push((up, e.other, w.link(&e).link_type.clone()));
+        }
+    }
+    from.sort_by_key(|(up, r, _)| (*up, *r));
+    from
+}
+
 impl Like {
     /// Of a new item like item `i`, of which `taken` is what the call left to take.
     pub(super) fn new(ws: &Workspace, i: usize, taken: Taken) -> Like {
@@ -415,20 +443,8 @@ impl Like {
         };
         let (me, new) = (ItemRef::local(me), ItemRef::local(made));
         let listed = Listed::new(&w);
-        // Whether it is upstream, the item, its link's type.
-        let mut from: Vec<(bool, ItemRef, String)> = Vec::new();
-        for e in w.edges(me) {
-            let other = !e.outgoing && e.other != me && e.other != new;
-            if other
-                && listed.sees(e.other.project)
-                && !w.item(e.other).obsolete
-                && !from.iter().any(|(_, r, _)| *r == e.other)
-            {
-                let up = w.direction(me, &e) == Direction::Up;
-                from.push((up, e.other, w.link(&e).link_type.clone()));
-            }
-        }
-        from.sort_by_key(|(up, r, _)| (*up, *r));
+        let mut from = linking(&w, me);
+        from.retain(|(_, r, _)| *r != new);
         self.linked_from = from.iter().map(|(_, r, _)| ws.summary_ref(*r)).collect();
         self.unavailable = (Users::new(&w).unknown.iter())
             .map(|p| p.to_string())

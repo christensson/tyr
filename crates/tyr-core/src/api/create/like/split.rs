@@ -48,10 +48,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
     let i = ws.resolve_own(like, "split")?;
     let mut args = args.clone();
     // A hash is of the original as it was read, any other text the code on `line`.
-    if let Some(hash) = args
-        .expected
-        .take_if(|e| e.starts_with(crate::review::PREFIX))
-    {
+    if let Some(hash) = args.expected.take_if(|e| is_hash(e)) {
         ws.check_expected(i, Some(&hash))?;
     }
     let it = ws.item(i);

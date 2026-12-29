@@ -222,7 +222,9 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     // The link was there before: nothing was written.
     let there = v["link_types"].is_array() && v["changed"] == false;
     let several = v["moved"].as_array().filter(|m| m.len() > 1);
-    let mut t = if let Some(m) = several {
+    let mut t = if let Some(said) = crate::itemize::like::told(v) {
+        said
+    } else if let Some(m) = several {
         let file = m[0]["file"].as_str().unwrap_or("");
         format!("{done} {} items to {file}", m.len())
     } else if there && done == "Linked" {
@@ -1868,6 +1870,7 @@ pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
 /// Drawn again with each answer about the item: a question open then (`asking`) stays, the
 /// keyboard in it.
 pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> AnyView {
+    use crate::itemize::Beside;
     if let Some(p) = v["project"].as_str() {
         return elsewhere_note(v, p);
     }
@@ -1974,13 +1977,14 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     let back = crate::itemize::turn_back_blocked(v).get();
     let id3 = id.clone();
     let new_from = StoredValue::new((id.clone(), name.clone()));
-    let after = move |down| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, down));
+    let new = move |how| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, how));
     let is_moving =
         crate::effects::memo(move || new_from.with_value(|(i, _)| crate::moving::is_open(i)));
     view! {
         <div class="actions">
-            <button class="sm" data-new="after" on:click=move |_| after(false) title="New item after this one, in its file (tyr create --after); in a source file its place is asked for">{icon(Icon::Plus)}"New after"</button>
-            <button class="sm" data-new="down" on:click=move |_| after(true) prop:disabled=no_way.is_some()
+            <button class="sm" data-new="after" on:click=move |_| new(Beside::After) title="New item after this one, in its file (tyr create --after); in a source file its place is asked for">{icon(Icon::Plus)}"New after"</button>
+            <button class="sm" data-new="like" on:click=move |_| new(Beside::Like) title="New item after this one with its short fields and links upstream (tyr create --like)">{icon(Icon::Copy)}"New like this…"</button>
+            <button class="sm" data-new="down" on:click=move |_| new(Beside::Down) prop:disabled=no_way.is_some()
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
