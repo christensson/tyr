@@ -2740,6 +2740,7 @@ fn run_project(
                 unreviewed,
                 expected,
                 count_without: false,
+                expected_to: None,
             };
             let r = link::run_link(ws, &args)?;
             emit(f, &r, |s| r.text(s, false))?;

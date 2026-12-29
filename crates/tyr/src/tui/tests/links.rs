@@ -185,14 +185,9 @@ fn a_link_changed_since_it_was_shown() {
     std::fs::write(d.path().join("app/t.md"), &theirs).unwrap();
     press(&mut app, KeyCode::Enter);
     assert_eq!(read(&d), theirs);
-    let said = match &app.mode {
-        Mode::Wizard(w) => w.error.clone().unwrap_or_default(),
-        _ => app.status.clone(),
-    };
-    assert!(
-        said.contains("changed") || said.contains("no more"),
-        "{said}"
-    );
+    assert!(!matches!(app.mode, Mode::Wizard(_)));
+    let said = "error: nothing was changed: that link is gone";
+    assert!(app.status.starts_with(said), "{}", app.status);
 
     let (d, mut app) = project();
     focus(&mut app, "T-2");
@@ -359,4 +354,80 @@ fn point_the_link_judged_in_review() {
     assert_eq!(moved, ["unreviewed"]);
     assert_ne!(judged(&app).2, "unreviewed");
     assert!(read(&d).contains(&to("verifies", other)));
+}
+
+/// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a06" type="unittest">
+/// Review asks of the link judged and no other: Backspace does not go back to which one, and
+/// when that link is gone, or no other item may be linked, it stops with the reason, though the
+/// item has more links.
+/// <tyr-link type="verifies" target="64a2e509-8475-4d81-a773-12dd43f33578"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_never_asks_of_another_link() {
+    let open = || {
+        let (d, mut app) = project();
+        focus(&mut app, "T-4");
+        press(&mut app, KeyCode::Char('5'));
+        app.load();
+        (d, app)
+    };
+    let was = |app: &App| {
+        let l = app.rev.as_ref().unwrap().current().unwrap();
+        assert_eq!(l.item.name(), "T-4");
+        l.target.name()
+    };
+    let (d, mut app) = open();
+    let was_at = was(&app);
+    let asks = format!("T-4 verifies {was_at}: point it at");
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).0, asks);
+    // Gone when Enter comes.
+    answer(&mut app, "kit");
+    look(&app);
+    let n = if was_at == "R-1" { 1 } else { 2 };
+    let text = read(&d);
+    let at = text.find("About T-4").unwrap();
+    let theirs = text[..at].to_string() + &text[at..].replace(&to("verifies", n), "");
+    std::fs::write(d.path().join("app/t.md"), &theirs).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(!matches!(app.mode, Mode::Wizard(_)));
+    assert!(app.status.starts_with("error: "), "{}", app.status);
+    assert_eq!(read(&d), theirs);
+
+    // No other item of the type is left.
+    let (d, mut app) = open();
+    let n = if was(&app) == "R-1" { 2 } else { 1 };
+    let f = d.path().join("app/r.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    let other = item(n, "req", &format!("R-{n}"), "");
+    std::fs::write(&f, text.replace(&other, "")).unwrap();
+    std::fs::write(d.path().join("kit/k.md"), "").unwrap();
+    app.reload().unwrap();
+    app.load();
+    was(&app);
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('i'));
+    assert!(!matches!(app.mode, Mode::Wizard(_)), "{:?}", app.mode);
+    assert!(app.status.contains("no other item"), "{}", app.status);
+}
+
+/// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a07" type="unittest">
+/// The key of the item the link leads to now, typed, does not choose the item of another
+/// project that has the same key: that one is chosen by its row or its project.
+/// <tyr-link type="verifies" target="64a2e509-8475-4d81-a773-12dd43f33578"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_key_typed_never_chooses_its_namesake() {
+    let (_d, mut app) = project();
+    focus(&mut app, "T-2");
+    act(&mut app, 'i');
+    typed(&mut app, "R-1");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    assert_eq!(question(&app).0, "T-2 verifies R-1: point it at");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(look(&app).0[0], "T-2 verifies R-1 → demo/kit:R-1.");
 }

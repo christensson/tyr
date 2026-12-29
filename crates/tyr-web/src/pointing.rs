@@ -113,6 +113,8 @@ pub struct Looking {
     ask: Memo<Option<LinksArgs>>,
     /// The last answer, and what it answers.
     now: RwSignal<Option<(LinksArgs, Result<LinksLook, String>)>>,
+    /// The links the items have, as answered last, or why that is not known.
+    links: RwSignal<Option<Result<Vec<Linked>, String>>>,
     /// The hash of the item the links are to lead to, as it was when it was chosen.
     to_hash: StoredValue<Option<(LinkAsk, Option<String>)>>,
     again: RwSignal<u32>,
@@ -124,6 +126,7 @@ impl Looking {
         let l = Looking {
             ask,
             now: RwSignal::new(None),
+            links: RwSignal::new(None),
             to_hash: StoredValue::new(None),
             again: RwSignal::new(0),
         };
@@ -133,11 +136,15 @@ impl Looking {
             let Some(a) = ask.get() else {
                 asks.forget();
                 l.to_hash.set_value(None);
+                l.links.set(None);
                 return l.now.set(None);
             };
             asks.read(0, "links", Some(json!(a)), move |r| {
-                l.now
-                    .set(Some((a, r.map_err(|e| e.message).and_then(read))));
+                let r = r.map_err(|e| e.message).and_then(read);
+                if let Some(links) = links_of(&a, &r) {
+                    l.links.set(Some(links));
+                }
+                l.now.set(Some((a, r)));
                 l.first_seen();
             });
         });
@@ -162,12 +169,10 @@ impl Looking {
         let _ = self.again.try_update(|n| *n += 1);
     }
 
-    /// The links the items have, as answered last.
-    pub fn links(self) -> Vec<Linked> {
-        self.now.with(|n| match n {
-            Some((_, Ok(l))) => l.links.clone(),
-            _ => Vec::new(),
-        })
+    /// The links the items have, as answered last; why they are not known; nothing before the
+    /// first answer.
+    pub fn links(self) -> Option<Result<Vec<Linked>, String>> {
+        self.links.get()
     }
 
     /// What would change, while that is what is asked for now.
@@ -212,7 +217,16 @@ impl Looking {
     }
 }
 
-fn refused(why: &str) -> AnyView {
+/// What answer `r` to `ask` says of the links the items have: a refused look at a change says
+/// nothing of them, and is told where that change is.
+fn links_of(ask: &LinksArgs, r: &Result<LinksLook, String>) -> Option<Result<Vec<Linked>, String>> {
+    match r {
+        Ok(l) => Some(Ok(l.links.clone())),
+        Err(e) => ask.ask.is_none().then(|| Err(e.clone())),
+    }
+}
+
+pub fn refused(why: &str) -> AnyView {
     view! { <p class="error-text">{crate::shell::said(why)}</p> }.into_any()
 }
 
@@ -507,6 +521,11 @@ mod tests {
         let gone = json!({"type": "verifies", "target": "0123456789", "item": {}});
         let gone = Link::of_item(&this, &gone);
         assert_eq!((&*gone.old, &*gone.old_name), ("0123456789", "01234567"));
+        // Written with this project's own id, or by its key: as `link --instead-of` finds it.
+        let own = json!({"type": "verifies", "target": "0123456789", "project": "demo/app"});
+        assert_eq!(Link::of_item(&this, &own).old, "demo/app:0123456789");
+        let by_key = json!({"type": "verifies", "target": "R-1", "item": null});
+        assert_eq!(Link::of_item(&this, &by_key).old, "R-1");
         let of_review = json!({"type": "verifies", "item": this,
             "target": {"id": "r-id", "key": "R-1", "project": "demo/kit"}});
         assert_eq!(Link::to_review(&of_review), l);
@@ -529,6 +548,18 @@ mod tests {
              <p class=\"turns\">It will need a review.</p>"
         );
         assert_eq!((op(&look), &look.args), ("link", &json!({"from": ["t"]})));
+        // Without an answer the links are not said to be none.
+        let links = |ask: Option<LinkAsk>, r| {
+            let ask = LinksArgs {
+                items: vec!["t".into()],
+                ask,
+            };
+            links_of(&ask, &r)
+        };
+        let failed = || Err("not reached".to_string());
+        assert_eq!(links(None, failed()), Some(Err("not reached".into())));
+        assert_eq!(links(Some(LinkAsk::default()), failed()), None);
+        assert_eq!(links(None, Ok(LinksLook::default())), Some(Ok(vec![])));
         let code = include_str!("pointing.rs");
         let code = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
         assert!(code.contains("write_in_form(op(&look), look.args, \"Pointed\", then)"));

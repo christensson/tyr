@@ -46,6 +46,12 @@ impl App {
     // Wizards
 
     pub(super) fn start(&mut self, kind: WizardKind) {
+        self.start_with(kind, None);
+    }
+
+    /// Start wizard `kind`, its first question answered with `given`, which is never asked:
+    /// where that is no answer any more, the wizard ends with the reason.
+    pub(super) fn start_with(&mut self, kind: WizardKind, given: Option<String>) {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
             self.status = self.read_only();
             return;
@@ -88,6 +94,10 @@ impl App {
             if w.kind == WizardKind::Sibling {
                 w.beside = Some(Box::new(self.beside(i)));
             }
+        }
+        if let Some(given) = given {
+            w.answers = vec![given];
+            w.given = 1;
         }
         self.advance(w);
     }

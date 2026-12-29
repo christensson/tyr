@@ -161,7 +161,7 @@ fn planned(ws: &Workspace, args: &LinkArgs, old: &str) -> Result<Pointed> {
         let name = chosen::name(ws, f);
         let links = old.links(&w, from, given);
         let itself = to.item == ItemRef::local(f);
-        if links.is_empty() && !(itself && !counts) {
+        if links.is_empty() && (counts || !itself) {
             if counts {
                 without += 1;
                 continue;

@@ -880,7 +880,7 @@ fn form() -> AnyView {
             .with(|old| c.to.with(|to| links_asked(ids, c.links.get(), old, to)))
     }));
     let old = crate::effects::memo(move || {
-        let l = looking.links();
+        let l = looking.links().and_then(Result::ok).unwrap_or_default();
         c.old.with(|o| l.into_iter().find(|l| link_value(l) == *o))
     });
     // The link given: how many items there are, and how many have it already.
@@ -1261,15 +1261,14 @@ fn old_rows(
     let c = state();
     let all = crate::effects::memo(move || {
         let n = types.with(|t| t.values().map(Vec::len).sum());
-        (looking.links().iter())
-            .map(|l| {
-                let shown = format!("{}  {}", l.of(n), l.shown());
-                Choice {
-                    written: None,
-                    ..Choice::new(&link_value(l), shown)
-                }
-            })
-            .collect::<Vec<_>>()
+        let row = |l: &Linked| {
+            let shown = format!("{}  {}", l.of(n), l.shown());
+            Choice {
+                written: None,
+                ..Choice::new(&link_value(l), shown)
+            }
+        };
+        Some((looking.links()?).map(|all| all.iter().map(row).collect::<Vec<_>>()))
     });
     let pick = Callback::new(move |o: String| {
         if c.old.with_untracked(|x| *x != o) {
@@ -1293,9 +1292,11 @@ fn old_rows(
     let asks_to =
         crate::effects::memo(move || c.links.get() == Links::Point && old.with(Option::is_some));
     view! {
-        {part(move || all.with(|a| match a.is_empty() {
-            true => view! { <p class="muted">"These items have no links of their own."</p> }.into_any(),
-            false => view! {
+        {part(move || all.with(|a| match a {
+            None => crate::shell::loading("Looking…").into_any(),
+            Some(Err(e)) => crate::pointing::refused(e),
+            Some(Ok(a)) if a.is_empty() => view! { <p class="muted">"These items have no links of their own."</p> }.into_any(),
+            Some(Ok(a)) => view! {
                 <div class="field-choice wide">"Links"{choice_box("Links".into(), a.clone(), c.old.into(), Some("Choose a link…"), Some("change-links".into()), pick)}</div>
             }.into_any(),
         }))}

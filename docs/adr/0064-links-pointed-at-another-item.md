@@ -28,7 +28,8 @@ and is not is the one nobody finds.
   error too.
 - **The UIs send every chosen item**, with the hashes of all of them, though only some have the link:
   "3 of 5 items" was shown, and an item that got or lost the link since refuses the write. So these
-  calls count the items without it, as a query does (`count_without`, which no tool offers).
+  calls count the items without it, as a query does (`count_without`, which no tool offers). The
+  hash of the new target goes with them (`expected_to`): the user chose it by what it said.
 - **A link that is there already stays byte for byte**, with its own review, and only the old one
   goes. There are never two of one type to one item.
 - **Only what surely leads to OLD is moved:** a link into a project that is not available may be to

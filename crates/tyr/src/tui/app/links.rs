@@ -23,17 +23,7 @@ impl App {
     /// Ask which item the link of the focused item to `target` of type `ty` is to be pointed
     /// at: the one judged in Review, never another in its place.
     pub(super) fn start_point(&mut self, ty: &str, target: &str) {
-        self.start(WizardKind::Point);
-        let Mode::Wizard(w) = &mut self.mode else {
-            return;
-        };
-        let link = link_value(ty, target);
-        if w.answers.first() == Some(&link) {
-            return;
-        }
-        let mut w = (**w).clone();
-        w.answers = vec![link];
-        self.advance(w);
+        self.start_with(WizardKind::Point, Some(link_value(ty, target)));
     }
 
     /// What `w` asks to change, once its questions are answered.

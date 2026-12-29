@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{LinkArgs, LinkManyResult, LinkResult, UnlinkArgs, look_unlink, removing};
 use crate::api::chosen::CodeCount;
 use crate::api::{ItemSummary, Workspace};
+use crate::graph::World;
 use crate::scan::{Link, canonical_id};
 use crate::{Result, bail, err};
 
@@ -129,14 +130,10 @@ fn some(names: &[String], count: usize) -> String {
     }
 }
 
-/// The links that `items` have, each type and target once: those most items have first, else
-/// in the order they are written.
-pub fn linked(ws: &Workspace, items: &[usize]) -> Vec<Linked> {
-    let w = ws.snapshot().world();
-    let own = w.ids[0];
-    // Two links are one here where `instead_of` would move both: they lead to one item, or
-    // are written alike and lead nowhere.
-    let target = |l: &Link| match removing::leads_as_written(&w, l) {
+/// Where link `l` leads, as [`Linked::target`] has it. Two links are one here where
+/// `instead_of` would move both: they lead to one item, or are written alike and lead nowhere.
+fn target(w: &World, l: &Link) -> String {
+    match removing::leads_as_written(w, l) {
         Some(r) => {
             let id = &w.item(r).id;
             match w.ids[r.project].filter(|_| !r.is_local()) {
@@ -144,18 +141,45 @@ pub fn linked(ws: &Workspace, items: &[usize]) -> Vec<Linked> {
                 None => id.clone(),
             }
         }
-        None => match l.project.as_deref().filter(|p| Some(*p) != own) {
+        None => match l.project.as_deref().filter(|p| Some(*p) != w.ids[0]) {
             Some(p) => format!("{p}:{}", canonical_id(&l.target)),
             None => canonical_id(&l.target),
         },
+    }
+}
+
+/// `ask` with where its links lead as [`linked`] says it, when `old` is what one of them is
+/// written with instead: `show` gives a link to an item that is gone, or named by its key, as
+/// it is written.
+fn as_listed(ws: &Workspace, items: &[usize], links: &[Linked], ask: &LinkAsk) -> LinkAsk {
+    let of_type = |l: &&Linked| l.link_type == ask.link_type;
+    if (links.iter().filter(of_type)).any(|l| l.target == ask.old) {
+        return ask.clone();
+    }
+    let w = ws.snapshot().world();
+    let written = |l: &&Link| match &l.project {
+        Some(p) => format!("{p}:{}", l.target) == ask.old,
+        None => l.target == ask.old,
     };
+    let found = (items.iter().flat_map(|&i| &ws.item(i).links))
+        .find(|l| l.link_type == ask.link_type && written(l));
+    LinkAsk {
+        old: found.map_or_else(|| ask.old.clone(), |l| target(&w, l)),
+        ..ask.clone()
+    }
+}
+
+/// The links that `items` have, each type and target once: those most items have first, else
+/// in the order they are written.
+pub fn linked(ws: &Workspace, items: &[usize]) -> Vec<Linked> {
+    let w = ws.snapshot().world();
     let mut out: Vec<Linked> = Vec::new();
     let mut at: std::collections::HashMap<(String, String), (usize, usize)> = Default::default();
     for &i in items {
         crate::stop::here();
         let it = ws.item(i);
         for l in &it.links {
-            let target = target(l);
+            let target = target(&w, l);
             let key = (l.link_type.clone(), target.clone());
             let (k, last) = *at.entry(key).or_insert_with(|| {
                 let to = match removing::leads_as_written(&w, l) {
@@ -188,12 +212,13 @@ pub fn linked(ws: &Workspace, items: &[usize]) -> Vec<Linked> {
 
 /// The call that changes the links `ask` names of `items`, as they are now. All of several
 /// items are sent, also those without such a link, so that one that got or lost a link since
-/// they were shown refuses it.
+/// they were shown refuses it; so does the item they are to point at, when it changed.
 pub fn call(ws: &Workspace, items: &[usize], ask: &LinkAsk) -> Call {
     let from: Vec<String> = items.iter().map(|&i| ws.item(i).id.clone()).collect();
     let expected: Vec<String> = items.iter().map(|&i| ws.item(i).hash()).collect();
     let link_type = Some(ask.link_type.clone());
     let count_without = items.len() > 1;
+    let hash = |to: &String| Some(ws.item_ref(ws.resolve_named(to).ok()?).hash());
     match &ask.to {
         Some(to) => Call::Point(LinkArgs {
             from,
@@ -201,6 +226,7 @@ pub fn call(ws: &Workspace, items: &[usize], ask: &LinkAsk) -> Call {
             to: vec![to.clone()],
             instead_of: Some(ask.old.clone()),
             expected,
+            expected_to: hash(to),
             count_without,
             ..Default::default()
         }),
@@ -218,6 +244,7 @@ pub fn call(ws: &Workspace, items: &[usize], ask: &LinkAsk) -> Call {
 /// What the change `ask` of the links of `items` would do; the project stays as it is.
 pub fn look(ws: &Workspace, items: &[usize], ask: &LinkAsk) -> Result<Look> {
     let links = linked(ws, items);
+    let ask = &as_listed(ws, items, &links, ask);
     // Of links this project's model still has the type and the target of; else as asked.
     let old = (links.iter())
         .find(|l| l.link_type == ask.link_type && l.target == ask.old)
@@ -599,6 +626,78 @@ mod tests {
         ] {
             let schema = serde_json::to_string(&schema).unwrap();
             assert!(!schema.contains("count_without"), "{schema}");
+            assert!(!schema.contains("expected_to"), "{schema}");
+        }
+    }
+
+    /// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a13" type="unittest">
+    /// A link that `show` gives as it is written is found all the same: to an item that is gone,
+    /// written with this project's own id, or to an item named by its key. The call names what
+    /// the link leads to, and the link changes.
+    /// <tyr-link type="verifies" target="64a2e509-8475-4d81-a773-12dd43f33578"></tyr-link>
+    /// <tyr-link type="verifies" target="96f0fc87-55c2-4079-ad08-44d40c85ee0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_asked_for_as_it_is_written() {
+        let d = tempfile::tempdir().unwrap();
+        let gone = id(9);
+        let written = [
+            (
+                format!("target=\"{gone}\" project=\"demo/app\""),
+                format!("demo/app:{gone}"),
+            ),
+            (format!("target=\"{gone}\""), gone.clone()),
+            ("target=\"R-1\"".to_string(), "R-1".to_string()),
+            (
+                format!("target=\"{gone}\" project=\"demo/other\""),
+                format!("demo/other:{gone}"),
+            ),
+        ];
+        for (link, old) in written {
+            let three = item(3, &[("refines", 1)]);
+            let three = three.replace(&format!("target=\"{}\"", id(1)), &link);
+            let text = item(1, &[]) + &item(2, &[]) + &three;
+            open(d.path(), &text);
+            let model = format!("id: demo/app\n{MODEL}");
+            std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let shown = serde_json::to_value(&ws.item(2).links).unwrap();
+            let ask = LinkAsk {
+                old,
+                ..ask("refines", 1, Some(2))
+            };
+            let l = look(&ws, &[2], &ask).unwrap_or_else(|e| panic!("{link}: {e} {shown}"));
+            let args: LinkArgs = serde_json::from_value(l.args).unwrap();
+            link::run_link(&mut ws, &args).unwrap_or_else(|e| panic!("{link}: {e}"));
+            ws.refresh().unwrap();
+            assert_eq!(linked(&ws, &[2])[0].target, id(2), "{link}");
+        }
+    }
+
+    /// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a14" type="unittest">
+    /// The call that was shown is refused when the item the links are to lead to changed since,
+    /// also when only its file did, and nothing is written.
+    /// <tyr-link type="verifies" target="64a2e509-8475-4d81-a773-12dd43f33578"></tyr-link>
+    /// <tyr-link type="verifies" target="96f0fc87-55c2-4079-ad08-44d40c85ee0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_target_changed_since_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let text = item(1, &[]) + &item(2, &[]) + &item(3, &[("refines", 1)]);
+        let mut ws = open(d.path(), &text);
+        let args = look(&ws, &[2], &ask("refines", 1, Some(2))).unwrap().args;
+        let args: LinkArgs = serde_json::from_value(args).unwrap();
+        let theirs = text.replace("Text 2.", "Other words.");
+        std::fs::write(d.path().join("a.md"), &theirs).unwrap();
+        for refreshed in [false, true] {
+            if refreshed {
+                ws.refresh().unwrap();
+            }
+            let e = link::run_link(&mut ws, &args).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::Conflict, "{e}");
+            assert!(e.message.contains("R-2"), "{e}");
+            let now = std::fs::read_to_string(d.path().join("a.md")).unwrap();
+            assert_eq!(now, theirs);
         }
     }
 }

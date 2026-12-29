@@ -297,9 +297,10 @@ impl App {
     /// the write was refused, else the question whose answer `e` refuses. False when nothing
     /// was answered.
     pub(super) fn ask_many_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
-        let Some(answer) = w.answers.pop() else {
+        if !w.has_before() {
             return false;
-        };
+        }
+        let answer = w.answers.pop().unwrap_or_default();
         w.error = Some(format!("{e:#}"));
         if answer != WRITE {
             // The link asked about is gone: which one is open again.
@@ -329,7 +330,8 @@ impl App {
     /// asked again; false when there is none.
     fn ask_earlier(&self, w: &mut Wizard) -> bool {
         let why = w.error.take();
-        while let Some(answer) = w.answers.pop() {
+        while w.has_before() {
+            let answer = w.answers.pop().unwrap_or_default();
             if self.reopen(w, &answer) {
                 w.error = why;
                 return true;

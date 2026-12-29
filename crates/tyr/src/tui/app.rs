@@ -469,7 +469,9 @@ impl Picker {
             if self.typed.by_name {
                 let a_key = !name.contains(char::is_whitespace)
                     && name.ends_with(|c: char| c.is_ascii_digit());
-                self.unchosen = a_key && !offered;
+                // Also when an item of another project has the key of one left out.
+                let left_out = self.why_left_out(&name).is_some();
+                self.unchosen = a_key && (!offered || left_out);
             }
         }
         // With nothing typed again, places are as when opened: on where the item stands,
@@ -711,6 +713,8 @@ pub struct Wizard {
     /// The ids of the items chosen in Search that it changes ([`WizardKind::of_many`]).
     pub many: std::rc::Rc<Vec<String>>,
     pub answers: Vec<String>,
+    /// How many of them, the first ones, were given when it started: these are not asked.
+    pub given: usize,
     /// The answers after a question asked again: given again once it is answered.
     pub later: Vec<String>,
     pub prompt: Prompt,
@@ -739,6 +743,7 @@ impl Wizard {
             origin,
             many: std::rc::Rc::default(),
             answers: Vec::new(),
+            given: 0,
             later: Vec::new(),
             error: None,
             spot: None,
@@ -780,7 +785,7 @@ impl Wizard {
 
     /// Whether there is a question before this one to go back to.
     pub(in crate::tui) fn has_before(&self) -> bool {
-        !self.answers.is_empty()
+        self.answers.len() > self.given
     }
 }
 
