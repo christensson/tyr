@@ -3638,6 +3638,51 @@ fn check_lists_broken_links() {
     assert!(s.contains("See it."), "{s}");
 }
 
+/// <tyr-item id="02702274-4fef-44dc-8d9f-03593caeff89" type="unittest">
+/// Check lists the items without a rule's outgoing link under one heading, the rule; a link that
+/// does not count is said beside the item that has it.
+/// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_lists_missing_outgoing_links_by_rule() {
+    use super::check::Row;
+    let d = tempfile::tempdir().unwrap();
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: sys\n  - name: req\nlinks:\n",
+        "  - {name: refines, from: req, to: sys, require_outgoing: true}\n",
+    );
+    std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+    let id = |n: usize| format!("{n:08}-0000-4000-8000-000000000000");
+    let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(9));
+    let text: String = [
+        ("sys", 9, " obsolete=\"true\"", ""),
+        ("req", 1, "", ""),
+        ("req", 2, "", &link),
+        ("req", 3, "", ""),
+    ]
+    .iter()
+    .map(|(ty, n, more, link)| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"{ty}\"{more}>\nText {n}\n{link}</tyr-item>\n\n",
+            id(*n)
+        )
+    })
+    .collect();
+    std::fs::write(d.path().join("r.md"), text).unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.handle_key(key(KeyCode::Char('4')));
+    let rows = app.check.rows();
+    let of_rule = "Gaps: needs at least one outgoing 'refines' link to sys";
+    assert!(
+        matches!(&rows[..], [Row::Group { label, count: 3 }, ..] if label == of_rule),
+        "{rows:?}"
+    );
+    let s = screen(&app, 160, 30);
+    let said = "Text 2  the link to 00000009 does not";
+    assert!(s.contains(said), "{s}");
+}
+
 /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
 /// Perspectives and Check: the header tabs and counts; 3 shows what check finds in
 /// groups with counts, the selection passing over headings and focusing each problem's

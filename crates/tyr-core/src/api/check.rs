@@ -181,8 +181,10 @@ pub struct CodeCount {
 /// How many items a code's summary names at most.
 pub const SUMMARY_KEYS: usize = 20;
 
-/// The rule a missing-link diagnostic reports: its message from "needs" on.
-fn rule_of(d: &Diagnostic) -> Option<String> {
+/// The rule a missing-link diagnostic reports, its message from "needs" on, in the same words
+/// for every item it fits; and what the message says of this item alone: that a link it has
+/// does not count, or "". The command that would write the link is in neither.
+pub fn rule_of(d: &Diagnostic) -> Option<(String, String)> {
     use crate::diagnostic::Code;
     if !matches!(
         d.code,
@@ -191,7 +193,17 @@ fn rule_of(d: &Diagnostic) -> Option<String> {
         return None;
     }
     let at = d.message.find("needs ")?;
-    Some(d.message[at..].to_string())
+    let message = &d.message[at..];
+    let end = message.find(" (`tyr link ").unwrap_or(message.len());
+    let message = &message[..end];
+    let own = ["; the link", "; its link"];
+    let Some(at) = own.iter().filter_map(|o| message.find(o)).min() else {
+        return Some((message.to_string(), String::new()));
+    };
+    // Which projects are not available is said last, and of every item.
+    let end = message.rfind("; it may be ").unwrap_or(message.len());
+    let rule = format!("{}{}", &message[..at], &message[end..]);
+    Some((rule, message[at + 2..end].to_string()))
 }
 
 /// Diagnostics as counts per code, severity and link rule, most first, keeping the first
@@ -199,7 +211,7 @@ fn rule_of(d: &Diagnostic) -> Option<String> {
 fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
     let mut out: Vec<CodeCount> = Vec::new();
     for d in diagnostics {
-        let rule = rule_of(&d);
+        let rule = rule_of(&d).map(|(rule, _)| rule);
         let c = match out
             .iter_mut()
             .position(|c| c.code == d.code && c.severity == d.severity && c.rule == rule)

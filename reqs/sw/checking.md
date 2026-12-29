@@ -309,7 +309,7 @@ Beside marking a link reviewed, both UIs' Review shall offer the answer no: a sh
 
 ### Check and coverage in brief
 
-`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports (`7 items, each needs …` in text), errors first and then by count, each with its first three diagnostics and the keys of its first 20 items, then how many more there are (`and N more items (`tyr check`)`), in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
+`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, in the same words for every item it fits, what the message says of one item left to the examples (`7 items, each needs …` in text), errors first and then by count, each with its first three diagnostics and the keys of its first 20 items, then how many more there are (`and N more items (`tyr check`)`), in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-10</tyr-field>

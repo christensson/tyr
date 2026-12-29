@@ -329,6 +329,71 @@ fn check_and_coverage_in_brief() {
     assert_eq!(j["rules"][0]["uncovered"].as_array().unwrap().len(), 25);
 }
 
+/// <tyr-item id="6d11f33b-ba39-4265-81a2-b0cb59e0f7ad" type="integrationtest">
+/// `check --summary` counts the items without a rule's outgoing link as one group, whatever its
+/// message says of one of them (its own command, links to obsolete items or to none), which the
+/// examples show; those of another rule are another group.
+/// <tyr-link type="verifies" target="ce20e746-d2fa-4c42-b096-04a33011d54e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn missing_outgoing_links_are_one_group() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: sys\n  - name: req\nlinks:\n",
+        "  - {name: refines, from: req, to: sys, require_outgoing: true}\n",
+        "  - {name: uses, from: req, to: sys, require_outgoing: true}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let id = |n: usize| format!("{n:08x}-0000-4000-8000-000000000000");
+    let link = |n: usize| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(n));
+    let mut text = format!(
+        "<tyr-item id=\"{}\" type=\"sys\" obsolete=\"true\">\nOld\n</tyr-item>\n\n",
+        id(99)
+    );
+    for n in 1..=5 {
+        let link = match n {
+            1 => link(99),
+            2 => link(77),
+            3 => link(99) + &link(77),
+            _ => String::new(),
+        };
+        text += &format!(
+            "<tyr-item id=\"{}\" type=\"req\">\nReq {n}\n{link}</tyr-item>\n\n",
+            id(n)
+        );
+    }
+    std::fs::write(p.join("r.md"), text).unwrap();
+    let j = tyr(p, &["check", "--summary", "--format", "json"]).json();
+    let groups: Vec<(&str, u64, usize)> = (j["summary"].as_array().unwrap().iter())
+        .filter(|c| c["code"] == "missing-outgoing-link")
+        .map(|c| {
+            let items = c["items"].as_array().unwrap().len();
+            (
+                c["rule"].as_str().unwrap(),
+                c["count"].as_u64().unwrap(),
+                items,
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("needs at least one outgoing 'refines' link to sys", 5, 5),
+            ("needs at least one outgoing 'uses' link to sys", 5, 5),
+        ]
+    );
+    let text = tyr(p, &["check", "--summary"]).stdout;
+    for part in [
+        "error[missing-outgoing-link]: 5 items, each needs at least one outgoing 'refines' link to sys\n",
+        "link to sys; the link to 00000063 does not count: it is obsolete (`tyr link 00000001 refines",
+        "link to sys; its link to 0000004d leads to no item\n",
+        "  and 2 more: 00000004, 00000005\n",
+    ] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+}
+
 /// <tyr-item id="0b8e5d3f-6a2c-4f71-9d4e-c1a7b3e9f052" type="integrationtest">
 /// `tyr init --id` writes that id; `tyr info` names a requirement's alternatives in its
 /// rule and JSON, and counts a link of either name.

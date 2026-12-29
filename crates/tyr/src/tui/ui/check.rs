@@ -1,7 +1,7 @@
 //! The drawing of the Check perspective.
 
 use super::*;
-use tyr_core::api::check::shown;
+use tyr_core::api::check::{rule_of, shown};
 
 /// The Check pane: problems under group headings, each with its item.
 pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
@@ -220,9 +220,13 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                         faint,
                     )),
                 }
-                // A gap's message is its heading; other problems say what is wrong.
-                if pr.kind != check::Kind::Gap {
-                    left.push(Span::styled(format!("  {}", pr.diagnostic.message), faint));
+                // A gap's rule is its heading; what else is wrong is said beside each.
+                let said = match pr.kind {
+                    check::Kind::Gap => rule_of(&pr.diagnostic).map_or(String::new(), |r| r.1),
+                    _ => pr.diagnostic.message.clone(),
+                };
+                if !said.is_empty() {
+                    left.push(Span::styled(format!("  {said}"), faint));
                 }
                 ListItem::new(row(left, Vec::new(), width))
             }

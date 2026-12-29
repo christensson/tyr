@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use tyr_core::api::Workspace;
-use tyr_core::api::check::shown;
+use tyr_core::api::check::{rule_of, shown};
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::known_gaps;
 use tyr_core::api::scope::Scope;
@@ -422,8 +422,10 @@ impl Check {
         for (k, p) in self.problems.iter().enumerate() {
             let label = match p.kind {
                 Kind::Error => "Errors".to_string(),
-                // The rule's message, without the item: the same for every item it fits.
-                Kind::Gap => format!("Gaps: {}", p.diagnostic.message),
+                Kind::Gap => match rule_of(&p.diagnostic) {
+                    Some((rule, _)) => format!("Gaps: {rule}"),
+                    None => format!("Gaps: {}", p.diagnostic.message),
+                },
                 // Before the other warnings: the core's heading comes first of its kind.
                 Kind::Warning if p.broken_link() => BROKEN_LINKS.to_string(),
                 Kind::Warning => format!("Warnings: {}", p.diagnostic.code.as_str()),
