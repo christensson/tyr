@@ -159,6 +159,12 @@ fn reports_list_an_approved_document() {
     ] {
         assert!(r.stdout.contains(part), "{part}: {}", r.stdout);
     }
+    // A field of a document is no review.
+    let log = tyr(&p, &["log"]).stdout;
+    let row = log
+        .lines()
+        .find(|l| l.contains("modified") && l.contains("approved"));
+    assert!(row.is_some_and(|l| !l.contains("review removed")), "{log}");
     let r = tyr(&p, &["report", "--since", "HEAD~1"]);
     let row = r.stdout.lines().find(|l| l.contains("draft → approved"));
     assert!(row.is_some_and(|l| l.contains("r.md")), "{}", r.stdout);

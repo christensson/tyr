@@ -291,7 +291,7 @@ enum Refused {
 
 /// `text` as an item's text is read: line ends as `\n`, no spaces at the end of a line, one
 /// blank line where there are several, none around it.
-fn as_read(text: &str) -> String {
+pub(in crate::api) fn as_read(text: &str) -> String {
     let mut out = String::new();
     for l in text.lines().map(str::trim_end) {
         if !(l.is_empty() && (out.is_empty() || out.ends_with("\n\n"))) {

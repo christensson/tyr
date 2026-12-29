@@ -519,6 +519,10 @@ fn a_removed_review_is_said() {
             assert!(report.contains(&line), "{report}");
         }
         assert_eq!(report.matches("- review removed").count(), 3, "{report}");
+        assert!(
+            report.contains("2 reviews done · **3 reviews removed**"),
+            "{report}"
+        );
         assert_eq!(report.matches("only the way it is").count(), 1, "{report}");
         let log = tyr(p, &["log"]).stdout;
         assert_eq!(row(&log, "T-1"), "modified review removed");
@@ -536,4 +540,15 @@ fn a_removed_review_is_said() {
             assert!(git(p, &["commit", "-qam", "Second"]));
         }
     }
+    // What is no fingerprint is no review, and none was done.
+    let text = read(p, "t.md");
+    let (from, _) = text.rsplit_once(" reviewed=\"").unwrap();
+    let rest = &text[from.len()..];
+    let rest = &rest[rest.find("/>").unwrap()..];
+    write_file(p, "t.md", &format!("{from} reviewed=\"yes\"{rest}"));
+    let report = tyr(p, &["report", "--base", "HEAD"]).stdout;
+    assert!(
+        report.contains("0 reviews done · **1 review removed**"),
+        "{report}"
+    );
 }

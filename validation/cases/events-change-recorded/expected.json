@@ -702,7 +702,7 @@
           },
           {
             "item": "T-5",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-2",
             "type": "verifies"

@@ -12,7 +12,7 @@ use super::pieces::{self, Answer, Piece};
 use super::{Incoming, NewOne, SplitResult, look};
 use crate::api::create::CreateResult;
 use crate::api::create::like::look::LikeLook;
-use crate::api::create::like::split::solid;
+use crate::api::create::like::split::{as_read, solid};
 use crate::api::review::card::{self, Code};
 use crate::api::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
@@ -552,11 +552,13 @@ impl Form {
         })
     }
 
-    /// Whether the item's own text is another after the split, not only given to both.
+    /// Whether the item's own text is another after the split, not only given to both: as a
+    /// review counts it, without the spaces at line ends, blank lines and names of references.
     fn changes_it(&self) -> bool {
         let stays = vec![Answer::Stays; self.given.len()];
         let (whole, _) = pieces::deal(&self.shown.text, &self.pieces(), &stays);
-        self.keeps().trim() != whole.trim()
+        let counted = |t: &str| crate::refs::without_contents(&as_read(t)).into_owned();
+        counted(&self.keeps()) != counted(&whole)
     }
 
     /// How many links will need a review: of those to the two items, and from them, as
@@ -970,7 +972,8 @@ mod tests {
     /// The form says before the split what comes of it: the texts it shows are the ones
     /// written, and the number of links that will need a review is the one there is
     /// afterwards, for links that stay, go, lead to both or were not answered, reviewed or not
-    /// before, for a type that is not reviewed, and where the old text stays as it was.
+    /// before, for a type that is not reviewed, and where the old text stays as it was, or was
+    /// edited in its spaces only.
     /// <tyr-link type="verifies" target="85d868e4-93d2-481c-ad4f-93067fc782da"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1002,6 +1005,18 @@ mod tests {
             f.links = (0..4).map(|k| said[(n + n / 4 * k + k) % 4]).collect();
             if n % 5 == 0 {
                 f.edit(false, "It turns on the lamp, in short.".into());
+            }
+            if n % 12 == 0 {
+                f.given = vec![Some(Both); 3];
+                let text = f
+                    .shown
+                    .text
+                    .split_once("\n\n")
+                    .unwrap()
+                    .1
+                    .replace('\n', "  \n");
+                f.edit(false, format!("{text}\n\n\n"));
+                assert!(!f.changes_it());
             }
             if n % 7 == 0 {
                 f.edit(true, "It logs what it does.".into());

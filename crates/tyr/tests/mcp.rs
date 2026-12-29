@@ -608,6 +608,11 @@ fn create_like_over_mcp() {
         split["own_hint"], "one that no longer fits: `tyr_unlink (SW-BRK-1, refines, SYS-BRK-1)`",
         "{r}"
     );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("`tyr_review (SW-BRK-1, list: true)`"),
+        "{text}"
+    );
     assert!(!split["text"].as_str().unwrap().contains("WARNING"), "{r}");
     let was = read(d.path(), file);
     assert_eq!(was.matches(piece).count(), 1);

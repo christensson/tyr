@@ -658,7 +658,7 @@ fn a_piece_split_off_leaves_the_own_links_to_review() {
     let args = ["create", "--like", "R-1", "--title", "Warn"];
     let out = ok(p, &[&args[..], &["--prose", "It warns."]].concat());
     let says = concat!(
-        "  R-1's own links were judged with its old text, 1 needs a review: `tyr review --list R-1`\n",
+        "  R-1's own links were judged with its old text, 1 needs a review: `tyr review R-1 --list`\n",
         "    one that no longer fits: `tyr unlink R-1 refines G-1`\n",
         "  R-3 has no shown_by link; R-1 has 1\n",
     );

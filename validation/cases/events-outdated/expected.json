@@ -963,7 +963,7 @@
           },
           {
             "item": "T-4",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-3",
             "type": "verifies"

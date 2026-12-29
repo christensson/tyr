@@ -258,7 +258,7 @@ created SW-9 after SW-1, reqs/sw.md:42
   3 items link to SW-1, none to SW-9: T-1, T-2, T-3
     one that belongs to SW-9: `tyr link T-1 SW-9 --instead-of SW-1`; to both: `tyr link T-1 verifies SW-9 --unreviewed`
   SW-1 no longer has this text: 3 links to it need a review: `tyr review --list --to SW-1`
-  SW-1's own links were judged with its old text, 1 needs a review: `tyr review --list SW-1`
+  SW-1's own links were judged with its old text, 1 needs a review: `tyr review SW-1 --list`
     one that no longer fits: `tyr unlink SW-1 refines STK-1`
 ```
 

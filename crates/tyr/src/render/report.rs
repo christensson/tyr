@@ -780,6 +780,12 @@ impl Text for ReportResult {
                 }
                 parts.push(format!("{} made suspect", count(ch.made_suspect, "link")));
                 parts.push(format!("{} done", count(ch.reviews_done, "review")));
+                if ch.reviews_removed > 0 {
+                    parts.push(format!(
+                        "**{} removed**",
+                        count(ch.reviews_removed, "review")
+                    ));
+                }
                 if ch.model_changed {
                     parts.push("**the model changed**".to_string());
                 }

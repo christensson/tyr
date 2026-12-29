@@ -294,6 +294,9 @@ pub(super) fn change(
     )?;
     let limit = args.diff_limit.unwrap_or(DIFF_LIMIT);
     let reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
+    let reviews_removed = (d.items.iter().flat_map(|i| &i.links))
+        .filter(|l| l.change == crate::api::diff::LinkChange::Unreviewed)
+        .count();
     let mut changed: Vec<ChangedItem> = (d.items.iter())
         .filter_map(|i| {
             let change = change_of(i)?;
@@ -498,6 +501,7 @@ pub(super) fn change(
             gaps_accepted: gaps_count(|g| g.now_known.iter().map(|k| k.items.count).sum()),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
+            reviews_removed,
             only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
@@ -728,7 +732,9 @@ fn reviews_done(
             continue;
         }
         for l in &it.links {
-            let Some(fp) = &l.reviewed else { continue };
+            let Some(fp) = (l.reviewed.as_ref()).filter(|_| crate::api::diff::is_marked(l)) else {
+                continue;
+            };
             if !reviewed.contains(&l.link_type.as_str()) {
                 continue;
             }

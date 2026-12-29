@@ -254,7 +254,8 @@
         "made_suspect": 0,
         "model_changed": false,
         "only_reviewed": 1,
-        "reviews_done": 2
+        "reviews_done": 2,
+        "reviews_removed": 3
       },
       "check": {
         "errors": 0,
@@ -397,21 +398,21 @@
         "rows": [
           {
             "item": "T-1",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-1",
             "type": "verifies"
           },
           {
             "item": "T-2",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-1",
             "type": "verifies"
           },
           {
             "item": "T-5",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-2",
             "type": "verifies"

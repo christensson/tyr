@@ -330,6 +330,9 @@ pub struct ChangeVerdict {
     pub gaps_accepted: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
+    /// Links that lost the review they had at the base.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reviews_removed: usize,
     /// Items whose only change is a review: under the reviews done, not the changed items.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
@@ -1068,7 +1071,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
                 };
                 let reason = match l.state.as_str() {
                     "suspect" => "its target changed since the review",
-                    _ => "never reviewed",
+                    _ => "no review recorded",
                 };
                 let id = (
                     l.item.id.clone(),

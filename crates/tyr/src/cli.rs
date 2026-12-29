@@ -2317,7 +2317,8 @@ pub struct CreateCli {
     /// the new item; --title is needed unless the piece starts with a heading. Refused is a piece
     /// that occurs more than once, or cuts a word, list entry, table, code, formula, link
     /// or reference in two. Both items are written, or neither. --text gives the new item other
-    /// words than the piece; what is in neither text then is named.
+    /// words than the piece; what is in neither text then is named. ITEM's own links lose their
+    /// review: they were judged with the whole text.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub prose: Option<String>,
     /// Refuse to write if what the item is about changed since it was read. With --prose: the

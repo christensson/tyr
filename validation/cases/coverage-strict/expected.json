@@ -166,7 +166,7 @@
         "rows": [
           {
             "item": "cccccccc-0000-4000-8000-00000000000a",
-            "reason": "never reviewed",
+            "reason": "no review recorded",
             "state": "unreviewed",
             "target": "R-1",
             "type": "verifies"

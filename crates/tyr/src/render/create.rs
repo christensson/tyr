@@ -83,7 +83,7 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
             };
             let word = tyr_core::api::command_word(&old);
             out.push_str(&s.cmd(&format!(
-                "  {old}'s own links were judged with its old text, {links}: `tyr review --list {word}`\n"
+                "  {old}'s own links were judged with its old text, {links}: `tyr review {word} --list`\n"
             )));
             if let Some(how) = &split.own_hint {
                 out.push_str(&format!("    {}\n", s.cmd(how)));
