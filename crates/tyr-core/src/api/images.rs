@@ -78,8 +78,11 @@ pub fn look(root: &Path, from: &str, url: &str) -> Result<Picture> {
         );
     };
     let (mut f, kind, version) = open(root, &file, url)?;
-    let unreadable = |e: std::io::Error| err!(InvalidInput, "image not shown: {url}: {e}");
-    let size = size(&mut f, kind).map_err(unreadable)?;
+    let size = match size(&mut f, kind) {
+        // It ends before it says its size.
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => None,
+        size => size.map_err(|e| err!(InvalidInput, "image not shown: {url}: {e}"))?,
+    };
     let Some((width, height)) = size.filter(|(w, h)| *w >= 1.0 && *h >= 1.0) else {
         bail!(InvalidInput, "image not shown: {url} can't be read");
     };
@@ -232,7 +235,8 @@ fn size(f: &mut (impl Read + Seek), kind: Kind) -> std::io::Result<Option<(f64, 
 fn jpeg_size(f: &mut (impl Read + Seek)) -> std::io::Result<Option<(f64, f64)>> {
     let mut f = std::io::BufReader::new(f);
     f.seek(SeekFrom::Start(2))?;
-    let mut turned = false;
+    // As its first Exif data says: more of them are no more true, only more to read.
+    let mut turned = None;
     loop {
         crate::stop::here();
         let mut m = [0u8; 2];
@@ -259,7 +263,9 @@ fn jpeg_size(f: &mut (impl Read + Seek)) -> std::io::Result<Option<(f64, f64)>> 
         match m[1] {
             0xe1 => {
                 (&mut f).take(len - 2).read_to_end(&mut body)?;
-                turned |= exif_turned(&body).unwrap_or(false);
+                if turned.is_none() && body.starts_with(EXIF) {
+                    turned = Some(exif_turned(&body).unwrap_or(false));
+                }
             }
             // SOF0 to SOF15, but for DHT, JPG and DAC, which stand among them.
             0xc0..=0xcf if !matches!(m[1], 0xc4 | 0xc8 | 0xcc) => {
@@ -269,17 +275,23 @@ fn jpeg_size(f: &mut (impl Read + Seek)) -> std::io::Result<Option<(f64, f64)>> 
                 };
                 let w = f64::from(u16::from_be_bytes([w1, w0]));
                 let h = f64::from(u16::from_be_bytes([h1, h0]));
-                return Ok(Some(if turned { (h, w) } else { (w, h) }));
+                return Ok(Some(match turned {
+                    Some(true) => (h, w),
+                    _ => (w, h),
+                }));
             }
             _ => f.seek_relative(len as i64 - 2)?,
         }
     }
 }
 
+/// What the Exif data of a JPEG starts with.
+const EXIF: &[u8] = b"Exif\0\0";
+
 /// Whether the Exif data of a JPEG says that the picture is shown on its side (orientation 5
 /// to 8).
 fn exif_turned(app1: &[u8]) -> Option<bool> {
-    let tiff = app1.strip_prefix(b"Exif\0\0")?;
+    let tiff = app1.strip_prefix(EXIF)?;
     let little = tiff.starts_with(b"II");
     let n = |at: usize, len: usize| -> Option<usize> {
         let b = tiff.get(at..at.checked_add(len)?)?;
@@ -291,10 +303,16 @@ fn exif_turned(app1: &[u8]) -> Option<bool> {
     };
     let first = n(4, 4)?;
     let entries = n(first, 2)?;
+    // The file says how many entries there are: they end with its data all the same.
     (0..entries)
-        .map(|k| first + 2 + 12 * k)
-        .find(|at| n(*at, 2) == Some(0x0112))
-        .and_then(|at| n(at + 8, 2))
+        .map_while(|k| {
+            #[cfg(test)]
+            crate::growth::step();
+            let at = first.checked_add(2 + 12 * k)?;
+            Some((at, n(at, 2)?))
+        })
+        .find(|(_, tag)| *tag == 0x0112)
+        .and_then(|(at, _)| n(at + 8, 2))
         .map(|o| (5..=8).contains(&o))
 }
 
@@ -396,6 +414,10 @@ fn svg_size(tag: &str) -> (f64, f64) {
         (None, None, Some(view)) => view,
         (w, h, None) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
     };
+    // Numbers far apart end in none that can be sent.
+    if !(w.is_finite() && h.is_finite() && (h / w).is_finite()) {
+        return (300.0, 150.0);
+    }
     // A drawing in a box of 0 to 1 is no picture of one pixel.
     match w >= 1.0 && h >= 1.0 {
         true => (w, h),
@@ -544,7 +566,7 @@ mod tests {
         }
     }
 
-    /// <tyr-item id="de8e1fa0-ea95-42ba-8f99-7034ae5dba0a" type="unittest">
+    /// <tyr-item id="de8e1fa0-ea95-42ba-8f99-7034ae5dba0a" type="unittest" runs_on="linux, macos">
     /// A link is followed: to a file of the project it is shown, out of it not, nor a file in a
     /// folder that is such a link; a pipe is refused without waiting for its writer.
     /// <tyr-link type="verifies" target="76bea085-b95e-479e-9dfc-dd2706620ade"></tyr-link>
@@ -597,6 +619,7 @@ mod tests {
             ("tyr-model.yaml", b"name: x"),
             ("empty.png", b""),
             ("cut.png", b"\x89PNG\r\n\x1a\n"),
+            ("cut.jpg", b"\xff\xd8\xff\xe0\0\x04JF"),
             ("UP.PNG", &png(4, 4)),
         ]);
         std::fs::create_dir(root.join("dir.png")).unwrap();
@@ -617,10 +640,12 @@ mod tests {
             );
             assert!(read(&root, bad).is_err(), "{bad}");
         }
-        assert_eq!(
-            why(look(&root, "t.md", "cut.png")),
-            "image not shown: cut.png can't be read"
-        );
+        for cut in ["cut.png", "cut.jpg"] {
+            assert_eq!(
+                why(look(&root, "t.md", cut)),
+                format!("image not shown: {cut} can't be read")
+            );
+        }
         assert!(look(&root, "t.md", "UP.PNG").is_ok());
         let large = std::fs::File::options()
             .write(true)
@@ -716,6 +741,9 @@ mod tests {
                 50.,
             ),
             ("<svg viewBox='0 0 .5 .5'>", 300., 300.),
+            // Infinite either way.
+            ("<svg height='30' viewBox='0 0 1e300 1e-300'>", 300., 150.),
+            ("<svg viewBox='0 0 1e-300 1e300'>", 300., 150.),
             ("<svg>", 300., 150.),
             (
                 "\u{feff}<?xml version='1.0'?>\n<!-- <svg width='1'> -->\n<!DOCTYPE svg [ <!ENTITY a \"b\"> ]>\n<svg\n title='a>b' width='7' height='8'>",
@@ -760,5 +788,22 @@ mod tests {
         let svg = String::from_utf8(svg).unwrap();
         assert_eq!(svg.matches("http").count(), 1, "its namespace alone");
         assert!(!svg.contains("href") && !svg.contains("<script"), "{svg}");
+    }
+
+    /// <tyr-item id="3200b1a7-a869-496d-9d88-c1f6a9225544" type="unittest">
+    /// A JPEG that claims more Exif entries than it has, in many segments, is read no longer
+    /// than its data: a small file can't hold up the server.
+    /// <tyr-link type="verifies" target="76bea085-b95e-479e-9dfc-dd2706620ade"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_hostile_jpeg_is_read_at_once() {
+        let claims = b"\xff\xe1\0\x10Exif\0\0MM\0*\0\0\0\0";
+        let mut jpeg = b"\xff\xd8".to_vec();
+        jpeg.extend(claims.repeat(1000));
+        jpeg.extend(b"\xff\xc2\0\x0b\x08\0\xf0\x01\x40\x01\0\0\0");
+        let read = || size(&mut std::io::Cursor::new(&jpeg), Kind::Jpeg).unwrap();
+        let (size, steps) = crate::growth::steps(read);
+        assert_eq!(size, Some((320., 240.)));
+        assert!((1..=2).contains(&steps), "{steps} entries looked at");
     }
 }

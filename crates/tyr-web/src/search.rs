@@ -1166,6 +1166,7 @@ pub fn search() -> AnyView {
     });
     fill_values();
     fill_laid();
+    fill_images();
     let asked = s.route.with_untracked(|r| r.q.clone());
     if starts_in_box(&st.text.get_untracked(), asked.as_deref()) {
         crate::keyboard::to(&["#search-input"]);
@@ -2081,6 +2082,46 @@ fn fill_laid() {
     });
 }
 
+/// Ask again for the images of items whose text is kept, when they are chosen again or stand in
+/// another file now: neither changes their hash, by which [`fill_laid`] reads. The images
+/// of a text it reads it asks for itself.
+fn fill_images() {
+    let s = store();
+    let st = state();
+    let read = to_read();
+    let files = crate::effects::memo(move || {
+        let ids = shown_ids(&read.get(), st.show_all.get());
+        s.index.with(|i| {
+            (ids.into_iter())
+                .filter_map(|id| i.find(&id).map(|r| r.file.clone()).map(|f| (id, f)))
+                .collect::<Vec<(String, String)>>()
+        })
+    });
+    let before = StoredValue::new(Vec::new());
+    crate::effects::effect(move || {
+        let now = files.get();
+        let mut asked = Images::default();
+        let project = s.project();
+        st.laid.with_untracked(|l| {
+            for (id, file) in before.with_value(|b| come(b, &now)) {
+                if let Some(r) = l.get(&id) {
+                    let from = Some(Source::new(&project, &file));
+                    asked.add(from.clone(), &r.laid);
+                    asked.add(from, &Value::String(r.text.clone()));
+                }
+            }
+        });
+        before.set_value(now);
+        spawn_local(asked.answered());
+    });
+}
+
+/// The items of `now`, each with its file, that were not in that file `before`.
+fn come(before: &[(String, String)], now: &[(String, String)]) -> Vec<(String, String)> {
+    let had: HashSet<&(String, String)> = before.iter().collect();
+    (now.iter()).filter(|i| !had.contains(i)).cloned().collect()
+}
+
 /// The chosen items read below the matches, in their order: the first [`READ_MAX`] until
 /// all are asked for.
 fn shown_ids(read: &[String], all: bool) -> Vec<String> {
@@ -2725,5 +2766,26 @@ mod tests {
             4
         );
         assert!(code.contains("cursor_from(now, focused, another)"));
+    }
+
+    /// <tyr-item id="1436ae70-b343-4c8f-a2d1-e8a723b9f227" type="unittest">
+    /// The images of an item whose text Search keeps are asked for again when it is chosen
+    /// again and when its file is another, not when others come beside it.
+    /// <tyr-link type="verifies" target="80987331-ab46-4602-96ed-989f46d6b67d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn images_are_asked_for_again_when_an_item_comes_or_moves() {
+        let of = |all: &[(&str, &str)]| -> Vec<(String, String)> {
+            (all.iter())
+                .map(|(id, f)| (id.to_string(), f.to_string()))
+                .collect()
+        };
+        let a = of(&[("a", "x.md")]);
+        let both = of(&[("a", "x.md"), ("b", "x.md")]);
+        assert_eq!(come(&a, &both), of(&[("b", "x.md")]));
+        assert!(come(&both, &a).is_empty());
+        assert_eq!(come(&[], &a), a, "chosen again");
+        let moved = of(&[("a", "sub/x.md"), ("b", "x.md")]);
+        assert_eq!(come(&both, &moved), of(&[("a", "sub/x.md")]));
     }
 }

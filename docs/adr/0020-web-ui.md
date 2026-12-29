@@ -104,31 +104,33 @@ The plan is in `docs/plans/web-ui.md`.
 
 ## Images
 
-Added 2026-12-29. Until then an image was only named, and a requirement whose point is a diagram
-could not be read in the web UI. Now the project's own images show where they are written.
+Added 2026-12-29. Until then an image was only named, and a requirement whose point is a
+diagram could not be read in the web UI. Now the project's own images show where they are
+written.
 
 - **Two routes.** `POST …/ops/images`, a read for the web UI alone, takes addresses by the file
   whose text names them and answers with each one's file, size and version, or why it can't be
   shown, in the words that stand in its place. `GET …/images/{file}` hands one out. Both are
   `tyr_core::api::images`, so that what is refused is refused in one place.
-- **What is refused.** A path that is more than names (`..`, a root, a backslash; on Windows a drive,
-  a stream, a device), a file whose real path is not inside the project named in the address, one
-  whose name and content don't say the same of PNG, JPEG, GIF, WebP and SVG, and one over 20 MB.
-  The routes are behind the guard as every one of the API: the session cookie is
-  SameSite=Strict, and `Cross-Origin-Resource-Policy` says the same to a browser.
-- **An SVG is a program when it is opened.** In an `<img>` no browser runs its scripts or loads what
-  it names. By itself it would run as the app, so every image is answered with
+- **What is refused.** A path that is more than names (`..`, a root, a backslash; on Windows a
+  drive, a stream, a device), a file whose real path is not inside the project named in the
+  address, one whose name and content don't say the same of PNG, JPEG, GIF, WebP and SVG, and
+  one over 20 MB. The routes are behind the guard as every one of the API: the session cookie
+  is SameSite=Strict, and `Cross-Origin-Resource-Policy` says the same to a browser.
+- **An SVG is a program when it is opened.** In an `<img>` no browser runs its scripts or loads
+  what it names. By itself it would run as the app, so every image is answered with
   `default-src 'none'; style-src 'unsafe-inline'; sandbox` and `nosniff`. The page's own policy
   is as before (`img-src 'self' data:`).
-- **Sizes first.** The app asks for the sizes of a text's images before it draws the text, and each has
-  a box of its proportions from the start; otherwise a heading that was gone to would move away
-  while the images above it load. The sizes are read from the files' first bytes by tyr's own few
-  lines, without a library for images.
+- **Sizes first.** The app asks for the sizes of a text's images before it draws the text, and
+  each has a box of its proportions from the start; otherwise a heading that was gone to would
+  move away while the images above it load. The sizes are read from the files' first bytes by
+  tyr's own few lines, without a library for images.
 - **The address holds the file's version** (its time and length), so that a changed picture is
-  loaded again with the next read of the text. No event tells of one: the watcher reads files with tags.
+  loaded again with the next read of the text. No event tells of one: the watcher reads files
+  with tags.
 - **Not done:** a changed picture makes no link suspect, since a fingerprint covers the text
-  (ADR 0006); images of other websites; pictures in diffs, where today's would stand beside a text of
-  before.
+  (ADR 0006); images of other websites; pictures in diffs, where today's would stand beside a
+  text of before.
 
 ## Who asks, as built
 
