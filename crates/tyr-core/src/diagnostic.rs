@@ -259,6 +259,11 @@ pub fn suggestion(word: &str, candidates: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+/// `message` without the [`suggestion`] it ends in.
+pub fn without_suggestion(message: &str) -> &str {
+    (message.split_once("; did you mean '")).map_or(message, |(m, _)| m)
+}
+
 /// The diagnostics reference, `docs/diagnostics.md`, generated from [`Code::ALL`].
 pub fn reference_markdown() -> String {
     let mut s = String::from(

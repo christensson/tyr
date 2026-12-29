@@ -27,6 +27,7 @@ use crate::model::{EventType, FieldDef};
 use crate::review::LinkReview;
 use crate::{Result, bail, err};
 
+mod apart;
 mod external;
 mod open;
 pub(crate) mod outdated;
@@ -1181,10 +1182,8 @@ impl<'a> Judged<'a> {
             let broken = read.in_broken_source(k);
             self.event(&label, e, e.source.map(|s| first + s), broken);
         }
-        if !(read.sources.is_empty() && read.events.is_empty())
-            && let Ok(real) = crate::store::canonical(path)
-        {
-            self.results.insert(real);
+        if !(read.sources.is_empty() && read.events.is_empty()) {
+            self.results.extend(crate::store::canonical(path));
         }
         self.files.push(EventFile {
             file: label,
@@ -1260,7 +1259,7 @@ impl<'a> Judged<'a> {
                 }
             },
         };
-        let what = format!("event source {}", def.name);
+        let what = format!("{SOURCE} {}", def.name);
         let (fields, ok) = typed_fields(&def.fields, &s.attrs, &["type"], &what, at, self);
         sound &= ok;
         row.fields = fields;
@@ -1703,6 +1702,9 @@ fn same_commit(written: &str, head: &str) -> bool {
     w.len() >= 7 && head.to_ascii_lowercase().starts_with(&w)
 }
 
+/// How messages name a source, before its type.
+const SOURCE: &str = "event source";
+
 /// The attributes of a tag as the fields `defs`, those in `skip` aside, typed; each
 /// unknown, invalid or missing one reported at `at`. Whether all were as the model says.
 fn typed_fields(
@@ -1744,6 +1746,11 @@ fn typed_fields(
                 fields.insert(name.clone(), v);
             }
             Err(why) => {
+                // A run records what it was: a version the model lists no more is no slip.
+                let why = match what.starts_with(SOURCE) {
+                    true => crate::diagnostic::without_suggestion(&why),
+                    false => &why,
+                };
                 out.diagnostic(
                     at,
                     Severity::Error,

@@ -1,5 +1,5 @@
-//! Tests of a run compared with the version that a model names of another project (ADR 0058):
-//! two projects, each in a repository of its own.
+//! Tests of a run compared with the version that a model names of another project (ADR 0058),
+//! and of what is said to differ: two projects, each in a repository of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -105,6 +105,14 @@ impl Two {
     /// A later commit of the library that changes only code.
     fn code(&self, text: &str) -> String {
         self.write("lib/f.c", text);
+        self.commit("lib")
+    }
+
+    /// The library with event types of its own, to be judged as the opened project; its commit.
+    fn with_events(&self) -> String {
+        let model = APP.split_once("event_sources:").unwrap().1;
+        let model = format!("{LIB}event_sources:{}", model.replace("x/lib:", ""));
+        self.write("lib/tyr-model.yaml", &model);
         self.commit("lib")
     }
 
@@ -310,10 +318,7 @@ fn results_are_added_in_either_direction() {
         let r = judged(&t.one);
         assert_eq!(r.ok, !code, "{:?}", said(&r));
         // The project itself, checked out before the results.
-        let model = APP.split_once("event_sources:").unwrap().1;
-        let model = model.replace("x/lib:", "");
-        t.write("lib/tyr-model.yaml", &format!("{LIB}event_sources:{model}"));
-        let base = t.commit("lib");
+        let base = t.with_events();
         t.write("lib/b.log", &run(1, &base));
         if code {
             t.write("lib/f.c", "int limit = 7;\n");
@@ -409,4 +414,142 @@ fn a_submodule_recorded_at_another_version_is_told() {
     assert_eq!((r.ok, codes), (false, vec![DIFFERS]), "{words}");
     let which = format!("at commit {}, which is not version v1.0", &other[..12]);
     assert!(words.contains(&which), "{words}");
+}
+
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e06" type="unittest">
+/// The warning about a run on another commit says whether items or the model differ and how many
+/// other files do, in the opened project with the first three names, of another project the
+/// number alone. A file with other line ends, and a file that no longer is read, are no item that
+/// differs; an ignore file or a submodule that differs leaves it open whether items do.
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_differs_is_said() {
+    if !has_git() {
+        return;
+    }
+    type Step<'a> = &'a dyn Fn(&Two);
+    let code: Step = &|t| t.write("lib/f.c", "int limit = 6;\n");
+    let names: Step = &|t| {
+        for f in ["g.c", "h.c", "i.c", "j.c"] {
+            t.write(&format!("lib/{f}"), "x\n");
+        }
+    };
+    let reworded: Step = &|t| t.write("lib/r.md", &items(1, "Within 3 s."));
+    let ends: Step = &|t| t.write("lib/r.md", &items(1, "Within 5 s.").replace('\n', "\r\n"));
+    let model: Step = &|t| {
+        let file = t.lib().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(file, text + "# More.\n").unwrap();
+    };
+    let ignore: Step = &|t| t.write("lib/.gitignore", "*.o\n");
+    let sub: Step = &|t| {
+        let link = format!("160000,{},sub", t.one);
+        std::fs::create_dir(t.lib().join("sub")).unwrap();
+        git(&t.lib(), &["update-index", "--add", "--cacheinfo", &link]);
+    };
+    let same = "its items and model are the same, ";
+    let rows: &[(&[Step], String, String)] = &[
+        (
+            &[code],
+            format!("{same}1 other file differs"),
+            " (f.c)".into(),
+        ),
+        (
+            &[code, names],
+            format!("{same}5 other files differ"),
+            " (f.c, g.c, h.c and 2 more)".into(),
+        ),
+        (
+            &[ends],
+            format!("{same}1 other file differs"),
+            " (r.md)".into(),
+        ),
+        (
+            &[reworded],
+            "1 file with items differs".into(),
+            " (r.md)".into(),
+        ),
+        (&[model], "its model differs".into(), String::new()),
+        (
+            &[model, reworded],
+            "its model and 1 file with items differ".into(),
+            " (r.md)".into(),
+        ),
+        (&[ignore], "1 file differs".into(), " (.gitignore)".into()),
+        (&[sub], "1 file differs".into(), " (sub)".into()),
+    ];
+    for (steps, says, named) in rows {
+        let t = Two::new(1);
+        let first = t.with_events();
+        steps.iter().for_each(|s| s(&t));
+        let last = t.commit("lib");
+        t.write("app/.git/0.log", &run(1, &first));
+        // The project itself: the names too.
+        let own = said(&judge(&t.lib(), vec!["../app/.git/0.log".into()], None)).1;
+        let want = format!("another version; {says}{named}; to judge");
+        assert!(own.contains(&want), "{want}\n{own}");
+        // From the other project, without a version named: the same, and no name.
+        t.write("app/tyr-model.yaml", &APP.replace(", version: v1.0", ""));
+        let other = said(&t.judged(&first)).1;
+        assert!(other.ends_with(&format!("version; {says}")), "{other}");
+        // And at the version named, with the run on the later commit.
+        git(&t.lib(), &["tag", "-f", "v1.0", &first]);
+        t.write("app/tyr-model.yaml", APP);
+        let at = said(&t.judged_at(&[&last], Some("HEAD"))).1;
+        assert!(at.ends_with(&format!("version; {says}")), "{at}");
+    }
+    let t = Two::new(1);
+    t.write("lib/f.c", "int limit = 6;\n");
+    t.write("lib/r.md", &items(1, "Within 3 s."));
+    let both = t.commit("lib");
+    t.write("app/tyr-model.yaml", &APP.replace(", version: v1.0", ""));
+    let words = said(&t.judged(&t.one)).1;
+    let want = "1 file with items differs, and 1 other file";
+    assert!(words.ends_with(want), "{words}");
+    // Changed and changed back: nothing differs, and it is another version all the same.
+    t.code("int limit = 7;\n");
+    t.code("int limit = 6;\n");
+    let words = said(&t.judged(&both)).1;
+    assert!(
+        words.ends_with("no file differs between the two"),
+        "{words}"
+    );
+}
+
+/// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e08" type="unittest">
+/// The command that judges a run at its own commit is given only where it is not refused: not
+/// for a commit without a model, or whose model has no event types.
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_version_that_judges_no_run_is_not_offered() {
+    if !has_git() {
+        return;
+    }
+    let t = Two::new(1);
+    git(&t.lib(), &["rm", "-q", "--cached", "tyr-model.yaml"]);
+    git(&t.lib(), &["commit", "-qm", "none"]);
+    let none = git(&t.lib(), &["rev-parse", "HEAD"]).trim().to_string();
+    let first = t.with_events();
+    t.code("int limit = 6;\n");
+    for (commit, offered) in [(&t.one, false), (&none, false), (&first, true)] {
+        // Also of a run without a pass, whose items are not read there.
+        for status in ["passed", "failed"] {
+            let log = run(1, commit).replace("passed", status);
+            t.write("app/.git/0.log", &log);
+            let paths = vec!["../app/.git/0.log".to_string()];
+            let words = said(&judge(&t.lib(), paths.clone(), None)).1;
+            let way = format!("--head {}`", &commit[..12]);
+            assert_eq!(words.contains(&way), offered, "{status}: {words}");
+            let ws = Workspace::open(&t.lib(), Access::ReadOnly).unwrap();
+            let args = EventsArgs {
+                paths,
+                head: Some(commit.clone()),
+                ..Default::default()
+            };
+            let taken = judge_with(&ws, &args, &mut Default::default());
+            assert_eq!(taken.is_ok(), offered);
+        }
+    }
 }

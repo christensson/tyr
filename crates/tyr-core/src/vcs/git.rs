@@ -17,8 +17,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::rc::Rc;
 
 use super::{
-    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Named, Position, Reads, Ref,
-    RefKind, Revision, Vcs, WatchPaths, When, once,
+    Apart, Commit, CommitChanges, CommitStream, FileChange, FileStatus, Held, HeldAs, Hunk, Named,
+    Position, Reads, Ref, RefKind, Revision, Vcs, WatchPaths, When, once,
 };
 use crate::{Result, bail, err};
 
@@ -494,6 +494,12 @@ impl Git {
     }
 
     /// Run git and return its standard output; a failure is an error with git's message.
+    /// The top of the work tree.
+    fn top(&self) -> Result<PathBuf> {
+        let top = self.run(&["rev-parse", "--show-toplevel"])?;
+        Ok(PathBuf::from(top.trim_end_matches(['\r', '\n'])))
+    }
+
     fn run(&self, args: &[&str]) -> Result<String> {
         let out = self.run_raw(args)?;
         if !out.status.success() {
@@ -1348,42 +1354,30 @@ impl Vcs for Git {
         Ok(missing.trim().is_empty())
     }
 
-    fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Path) -> bool) -> Result<bool> {
+    fn apart(&self, from: &str, to: &str) -> Result<Vec<Apart>> {
         let (from, to) = (&*self.commit(from)?, &*self.commit(to)?);
-        let top = self.run(&["rev-parse", "--show-toplevel"])?;
-        let top = Path::new(top.trim_end_matches(['\r', '\n']));
-        // `:100644 100644 <old> <new> M\tpath`: a plain file added or written.
-        let takes = |line: &str| {
-            let plain = |mode: Option<&str>| matches!(mode, Some("100644" | "100755"));
-            let Some(c) = parse_raw_line(line) else {
-                return false;
-            };
-            plain(line.split(' ').nth(1))
-                && c.status != FileStatus::Deleted
-                && allowed(&top.join(&c.path))
-        };
-        // The whole repository, whatever the configuration leaves out.
-        const ALL: [&str; 5] = [
-            "--raw",
-            "--no-abbrev",
-            "--no-renames",
-            "--ignore-submodules=none",
-            "--no-ext-diff",
-        ];
-        const HERE: [&str; 2] = ["-c", "diff.relative=false"];
-        // First the two versions, in one step: most runs are of a commit far back.
-        let mut args = HERE.to_vec();
+        let top = self.top()?;
+        let mut args = WHOLE.to_vec();
         args.extend(["diff-tree", "-r"]);
-        args.extend(ALL);
+        args.extend(RAW);
         args.extend([from, to]);
-        let changed = self.run(&args)?;
-        if changed.is_empty() || !changed.lines().all(takes) {
-            return Ok(false);
-        }
+        let differ = self.run(&args)?;
+        (differ.lines())
+            .map(|l| match parse_apart(l, &top) {
+                Some(a) => Ok(a),
+                None => bail!(Io, "git diff-tree gave a line tyr cannot read: {l}"),
+            })
+            .collect()
+    }
+
+    fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Apart) -> bool) -> Result<bool> {
+        let (from, to) = (&*self.commit(from)?, &*self.commit(to)?);
+        let top = self.top()?;
+        let takes = |line: &str| parse_apart(line, &top).is_some_and(|a| allowed(&a));
         let range = format!("{from}..{to}");
-        let mut args = HERE.to_vec();
+        let mut args = WHOLE.to_vec();
         args.extend(["log", "--topo-order", "--format=%x1e%H %P"]);
-        args.extend(ALL);
+        args.extend(RAW);
         args.extend([range.as_str(), "--"]);
         let log = self.run(&args)?;
         let mut next = to.to_string();
@@ -1632,6 +1626,44 @@ fn parse_raw_line(line: &str) -> Option<FileChange> {
         hunks: Vec::new(),
         old: id(old),
         new: id(new),
+    })
+}
+
+/// The options before a command of git that give paths from the top of the repository.
+const WHOLE: [&str; 2] = ["-c", "diff.relative=false"];
+
+/// Every file that differs, a line each, whatever the configuration leaves out.
+const RAW: [&str; 5] = [
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    "--ignore-submodules=none",
+    "--no-ext-diff",
+];
+
+/// `:100644 100644 <old> <new> M\tpath` of a repository whose work tree is `top`, with what the
+/// two versions hold there; `None` for a kind of file that git does not have.
+fn parse_apart(line: &str, top: &Path) -> Option<Apart> {
+    let c = parse_raw_line(line)?;
+    let mut modes = line.strip_prefix(':')?.split(' ');
+    let mut held = |handle: Option<String>| -> Option<Option<Held>> {
+        let is = match modes.next()? {
+            "000000" => return Some(None),
+            "100644" | "100755" | "100664" => HeldAs::File,
+            "120000" => HeldAs::Link,
+            "160000" => HeldAs::Nested,
+            _ => return None,
+        };
+        Some(Some(Held {
+            handle: handle?,
+            is,
+        }))
+    };
+    let (old, new) = (held(c.old)?, held(c.new)?);
+    Some(Apart {
+        path: top.join(&c.path),
+        old,
+        new,
     })
 }
 

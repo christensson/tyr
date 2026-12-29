@@ -100,10 +100,14 @@ pub fn qualified(it: &ItemSummary) -> String {
 
 /// The first of `names`, and how many more there are.
 pub fn first_names(names: &[String]) -> String {
-    const SHOWN: usize = 5;
-    let mut out = names[..names.len().min(SHOWN)].join(", ");
-    if names.len() > SHOWN {
-        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    first_of(names, 5)
+}
+
+/// The first `shown` of `names`, and how many more there are.
+pub(super) fn first_of(names: &[String], shown: usize) -> String {
+    let mut out = names[..names.len().min(shown)].join(", ");
+    if names.len() > shown {
+        out.push_str(&format!(" and {} more", names.len() - shown));
     }
     out
 }

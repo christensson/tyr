@@ -289,6 +289,43 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// A file that two commits hold differently, anywhere in their repository ([`Vcs::apart`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Apart {
+    /// Where a work tree has it.
+    pub path: std::path::PathBuf,
+    /// What each of the two holds; `None`: not there.
+    pub old: Option<Held>,
+    pub new: Option<Held>,
+}
+
+/// What a commit holds at a path: its content's handle, and what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub handle: String,
+    pub is: HeldAs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldAs {
+    File,
+    /// A symbolic link.
+    Link,
+    /// The commit of a repository nested there.
+    Nested,
+}
+
+impl Apart {
+    /// The same, seen from the other commit.
+    pub fn turned(self) -> Apart {
+        Apart {
+            path: self.path,
+            old: self.new,
+            new: self.old,
+        }
+    }
+}
+
 /// A commit and the files it changed against its parent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitChanges {
@@ -382,16 +419,17 @@ pub trait Vcs {
         let _ = (rev, path);
         Ok(None)
     }
-    /// Whether `to` is `from` and nothing but files that `allowed` takes (absolute paths): the
-    /// commits after `from` up to `to` stand in one line on it, none of them a merge, and
-    /// each wrote at least one file, wrote only such files in the whole repository, plain
-    /// ones, and removed none (a renamed file is one removed). `false` where it cannot be told.
-    fn only_adds(
-        &self,
-        from: &str,
-        to: &str,
-        allowed: &dyn Fn(&std::path::Path) -> bool,
-    ) -> Result<bool> {
+    /// Every file that commits `from` and `to` hold differently, in the whole repository,
+    /// whatever its configuration leaves out; a renamed file is one gone and one new.
+    fn apart(&self, from: &str, to: &str) -> Result<Vec<Apart>> {
+        let _ = (from, to);
+        crate::bail!(NotAllowed, "{} cannot compare two commits", self.name())
+    }
+    /// Whether the commits after `from` up to `to` stand in one line on it, none of them a
+    /// merge, and each changed at least one file and only files as `allowed` takes. What
+    /// differs in the end ([`Vcs::apart`]) is the caller's to look at first: most runs are of a
+    /// commit far back. `false` where it cannot be told.
+    fn only_adds(&self, from: &str, to: &str, allowed: &dyn Fn(&Apart) -> bool) -> Result<bool> {
         let _ = (from, to, allowed);
         Ok(false)
     }

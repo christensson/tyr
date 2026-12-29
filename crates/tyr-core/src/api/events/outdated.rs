@@ -27,7 +27,7 @@ use crate::graph::ItemRef;
 use crate::model::Model;
 use crate::review;
 use crate::scan::Item;
-use crate::vcs::{FileStatus, Reads, Vcs};
+use crate::vcs::{Apart, FileStatus, Reads, Vcs};
 
 /// The items of a project as one commit holds them, by id, with copies of one id.
 pub(crate) struct Then {
@@ -41,11 +41,11 @@ pub(crate) type Versions = HashMap<(PathBuf, String), Arc<Then>>;
 /// The commit a project's runs are compared with: its last one, the one that is judged
 /// (`head`), or that of the version the model names; and the version control that knows it.
 pub(super) struct Head {
-    vcs: Box<dyn Vcs>,
+    pub(super) vcs: Box<dyn Vcs>,
     pub(super) commit: String,
     /// The version named whose commit it is, by its name; the copy may be at another one that
     /// has the same items.
-    version: Option<String>,
+    pub(super) version: Option<String>,
     dirty: bool,
     /// How many files of the project the work tree leaves out.
     left_out: usize,
@@ -67,7 +67,7 @@ pub(super) enum Run {
 /// A commit named by sources that is not the one its project is compared at.
 pub(super) struct Other {
     /// The project it is of, by its index in the world.
-    project: usize,
+    pub(super) project: usize,
     /// As the first source wrote it, where, and in which field.
     written: String,
     field: String,
@@ -75,11 +75,14 @@ pub(super) struct Other {
     /// How many sources name it.
     sources: usize,
     /// Its whole id, or why it is not known here.
-    commit: Result<String, String>,
+    pub(super) commit: Result<String, String>,
+    /// The files that it (their old side) and the commit compared with hold differently, where
+    /// that is known.
+    pub(super) apart: Option<Vec<Apart>>,
     /// The items there, once read.
     then: Option<Arc<Then>>,
     /// It and the commit compared with differ only in results of the run: no other version.
-    only_results: bool,
+    pub(super) only_results: bool,
 }
 
 /// An item now beside the item a commit holds.
@@ -253,93 +256,10 @@ impl Judged<'_> {
             sources: 1,
             commit,
             then: None,
+            apart: None,
             only_results: false,
         });
         Run::Other(self.others.len() - 1)
-    }
-
-    /// Whether `file`, as the file system names it, is a result and nothing else: a file read
-    /// here that holds an event or its source, and that none of `projects` (their index in the
-    /// world) reads itself, as its items, its model or its settings.
-    fn is_result(&self, file: &std::path::Path, projects: &[usize]) -> bool {
-        let Ok(file) = crate::store::canonical(file) else {
-            return false;
-        };
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or(".");
-        if name.starts_with('.')
-            || crate::model::MODEL_NAMES.contains(&name)
-            || name == crate::model::index::INDEX_NAME
-            || !self.results.contains(&file)
-        {
-            return false;
-        }
-        let mut members = projects.iter().filter_map(|&k| self.world.member(k));
-        !members.any(|m| {
-            let model = &m.project.model;
-            let root = crate::store::canonical(&model.root).unwrap_or(model.root.clone());
-            (file.strip_prefix(root).ok())
-                .is_some_and(|rel| crate::api::history::in_project(model, &super::slashed(rel)))
-        })
-    }
-
-    /// Take the commit compared with for the version tested where it and the run's commit differ
-    /// in nothing but results read here, that one of the two adds to the other (ADR 0055): a
-    /// commit cannot name itself, so results kept beside the project are always of the one
-    /// before; and a version may be named where the results of a first machine are not yet, and
-    /// the run of a second one was made on the commit that has them. Any other change makes it
-    /// another version.
-    fn take_results_only(&mut self) {
-        let mut same: Vec<usize> = Vec::new();
-        // Those the run may be judged by: also one that only a listed project's links lead
-        // into, such as a supplier of the product.
-        let mut by = crate::users::rests_on_in(&self.world);
-        by.extend(crate::users::looked_into(&self.world));
-        let projects: Vec<usize> = (0..self.world.members.len())
-            .filter(|&k| k == 0 || self.world.ids[k].is_some_and(|id| by.contains(id)))
-            .collect();
-        for (n, o) in self.others.iter().enumerate() {
-            let (Ok(commit), Ok(head)) = (&o.commit, &self.heads[&o.project]) else {
-                continue;
-            };
-            let adds = |from: &str, to: &str| {
-                let only = (head.vcs).only_adds(from, to, &|f| self.is_result(f, &projects));
-                only.unwrap_or(false)
-            };
-            let since = adds(commit, &head.commit);
-            if !since && !adds(&head.commit, commit) {
-                continue;
-            }
-            same.push(n);
-            let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
-            let (run, with) = (short(commit), short(&head.commit));
-            let which = match self.named() {
-                Some(_) => "",
-                None => "the last ",
-            };
-            let taken = "taken as the version tested";
-            self.versions_told.push(match (&head.version, since) {
-                (Some(v), _) => {
-                    let id = self.world.ids[o.project].unwrap_or_default();
-                    format!(
-                        "version {v} of {id} ({with}) and commit {run}, on which the results were made, differ only in results read here: {taken}"
-                    )
-                }
-                (None, true) => format!(
-                    "{which}commit {with} only adds results read here to commit {run}, on which they were made: {taken}"
-                ),
-                (None, false) => format!(
-                    "commit {run}, on which the results were made, only adds results read here to {which}commit {with}: {taken}"
-                ),
-            });
-        }
-        for n in same {
-            self.others[n].only_results = true;
-            let project = self.others[n].project;
-            for s in self.sources.iter_mut().filter(|s| s.run == Run::Other(n)) {
-                s.run = Run::Last(project);
-                s.row.other_commit = false;
-            }
-        }
     }
 
     /// Read the items at each other commit that a pass was made on, or that may hold a target
@@ -429,8 +349,12 @@ impl Judged<'_> {
                 Err(why) => format!("; {why}, so whether the items changed since is not known"),
             };
             // Of another project's commit, no version of this one is known.
+            let differ = match &o.commit {
+                Ok(_) => self.what_differs(o),
+                Err(_) => String::new(),
+            };
             let way = match (&o.commit, o.project, &head.version) {
-                (Ok(c), 0, _) => self.judge_there(c),
+                (Ok(c), 0, _) => self.judge_there(&*head.vcs, c),
                 (Ok(_), _, Some(v)) => format!(
                     "; run the tests on {v}, or name the version they were made on under `externals`"
                 ),
@@ -444,7 +368,7 @@ impl Judged<'_> {
                 severity: Severity::Warning,
                 code: Code::EventsOtherCommit,
                 message: format!(
-                    "field '{}' names commit '{}', not {whose}: these events were made on another version{more}{known}{way}",
+                    "field '{}' names commit '{}', not {whose}: these events were made on another version{more}{differ}{known}{way}",
                     o.field, o.written
                 ),
                 item: None,
@@ -533,15 +457,6 @@ impl Judged<'_> {
     /// The version judged, where the words name it.
     pub(super) fn named(&self) -> Option<&AtVersion> {
         self.at.filter(|_| self.named)
-    }
-
-    /// How to judge the run at commit `commit`, on which it was made.
-    fn judge_there(&self, commit: &str) -> String {
-        if self.paths.iter().all(|p| p.trim().is_empty()) {
-            return String::new();
-        }
-        let short = commit.get(..12).unwrap_or(commit);
-        format!("; to judge them at that version: {}", self.command(short))
     }
 
     /// The command that judges the files given at `rev`.

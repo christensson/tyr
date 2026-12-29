@@ -261,7 +261,8 @@ and `changed` (the names) mark it at the item.
   one that the run's commit does not hold or not as text (a test added later, a file in a
   submodule or one that Git LFS keeps elsewhere), a `note:` names the project or the items.
 - Code is no item: a change of the code under test, or of a test's code below its item, marks
-  nothing. The `events-other-commit` warning says that the run was on another commit.
+  nothing. The `events-other-commit` warning says that the run was on another commit, and what
+  differs: `its items and model are the same, 1 other file differs (src/pump.c)`.
 
 ### A test deleted since the run
 
@@ -289,7 +290,8 @@ only adds results to the version tagged and judged counts as one on that version
 Any other change in one of them makes it another version, and the warning stands: one more file
 anywhere in the repository, a file you did not give the command or that holds no event, a file of
 a type tyr can read items from (`.md`, `.yaml`, `.py`; use `.log`, `.xml` or `.txt`), a result
-renamed or removed, a merge, a commit without a file. So commit the results by themselves, on
+renamed or removed, a merge, a commit without a file. The warning names the first three files that
+differ, such as a report committed beside the results. So commit the results by themselves, on
 the commit they were made on, and give the command all of them.
 
 ### Judging a version that was released
@@ -309,7 +311,7 @@ ok: 53 events in 4 files; 0 errors, 0 warnings; judged at v0.9
 A requirement added since is not looked at, and one reworded since does not make a pass outdated.
 A run on another commit than that version's is still of another version
 (`events-other-commit`); without `--head`, that warning ends with the command that judges the run
-at its own.
+at its own, if the project had a model with event types there.
 
 **Another project** is read at the version that stood for it then: the commit of the
 same repository or of the submodule, or the [`version`](several-projects.md#which-version-of-it)
@@ -794,7 +796,9 @@ your model names of it, else the last commit of the copy here. The warning names
 
 - A run on v1.0 counts, also when the copy here has had later commits that changed no item.
 - A run on a later commit is of another version (`events-other-commit`), also when only code
-  differs: run the tests on v1.0, or name the version they were made on.
+  differs: run the tests on v1.0, or name the version they were made on. The warning says whether
+  items or the model differ, and how many other files, without their names: a file name of the
+  other project may tell who else uses it.
 - When the items of the copy are not those of v1.0, or tyr can't tell, they are what is judged, and
   the copy's own commit counts. `external-version-differs` says so, as in `tyr check`, and
   `--strict` fails. `tyr events … --head HEAD` judges by v1.0 from the same copy.

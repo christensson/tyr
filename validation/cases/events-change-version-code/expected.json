@@ -15,7 +15,7 @@
         "col": 1,
         "file": "run.log",
         "line": 1,
-        "message": "field 'commit' names commit '<head>', not version v1.0 of lib (<base>), which this model names: these events were made on another version; run the tests on v1.0, or name the version they were made on under `externals`",
+        "message": "field 'commit' names commit '<head>', not version v1.0 of lib (<base>), which this model names: these events were made on another version; its items and model are the same, 1 other file differs; run the tests on v1.0, or name the version they were made on under `externals`",
         "severity": "warning"
       }
     ],
@@ -134,7 +134,7 @@
           "col": 1,
           "file": "run.log",
           "line": 1,
-          "message": "field 'commit' names commit '<head>', not version v1.0 of lib (<base>), which this model names: these events were made on another version; run the tests on v1.0, or name the version they were made on under `externals`",
+          "message": "field 'commit' names commit '<head>', not version v1.0 of lib (<base>), which this model names: these events were made on another version; its items and model are the same, 1 other file differs; run the tests on v1.0, or name the version they were made on under `externals`",
           "severity": "warning"
         }
       ],
