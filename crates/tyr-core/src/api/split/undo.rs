@@ -1,0 +1,308 @@
+//! A split taken back (ADR 0064): every file it wrote as it was before, byte for byte, with the
+//! reviews its links had. Kept in this process alone, until one of the files is another, so that
+//! no older state ever goes over what somebody wrote since.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::{Deserialize, Serialize};
+
+use super::form::called;
+use crate::api::Workspace;
+use crate::edit::Back;
+use crate::{Result, bail};
+
+/// How many splits are kept: the last ones made here, in all projects.
+const MOST: usize = 10;
+
+struct Kept {
+    token: String,
+    root: PathBuf,
+    /// The item that was split, and the ids and names of those it made.
+    item: String,
+    old: String,
+    made: Vec<(String, String)>,
+    back: Back,
+}
+
+static KEPT: Mutex<VecDeque<Kept>> = Mutex::new(VecDeque::new());
+
+fn kept() -> MutexGuard<'static, VecDeque<Kept>> {
+    // A panic elsewhere leaves whole entries: each is pushed and taken out in one step.
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keep what takes a split of `item`, called `old`, back: the name to ask for it by.
+pub(super) fn keep(
+    ws: &Workspace,
+    back: Back,
+    item: &str,
+    old: &str,
+    made: Vec<(String, String)>,
+) -> String {
+    let token = uuid::Uuid::new_v4().to_string();
+    let mut all = kept();
+    all.push_back(Kept {
+        token: token.clone(),
+        root: ws.project().model.root.clone(),
+        item: item.to_string(),
+        old: old.to_string(),
+        made,
+        back,
+    });
+    while all.len() > MOST {
+        all.pop_front();
+    }
+    token
+}
+
+/// What `ops/undo_split`, a write of the UIs alone, and the read `ops/may_undo_split` take.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UndoArgs {
+    /// [`super::form::Done::undo`] of the split.
+    pub undo: String,
+}
+
+/// What a split taken back leaves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Undone {
+    /// In words, for both UIs.
+    pub said: String,
+    /// The id of the item that was split.
+    pub item: String,
+}
+
+/// Why `k` cannot be taken back now.
+fn why_not(ws: &Workspace, k: &Kept) -> Option<String> {
+    if let Some(file) = k.back.changed() {
+        return Some(format!("{file} was changed since"));
+    }
+    // Something written since in another file would lead to nothing.
+    let p = ws.project();
+    let since = p.items.iter().enumerate().find_map(|(i, it)| {
+        let (_, name) = (k.made.iter()).find(|(id, _)| {
+            *id != it.id && (it.links.iter().any(|l| l.target == *id) || it.data.contains(id))
+        })?;
+        (!k.back.has(&it.path)).then(|| (called(&ws.summary(i)), name))
+    });
+    if let Some((it, new)) = since {
+        return Some(format!("{it} leads to {new} by now"));
+    }
+    // Nor would one in a project that uses this one.
+    k.made.iter().find_map(|(id, new)| {
+        let there = super::look(ws, id).ok()?.elsewhere;
+        let it = called(there.first()?);
+        Some(format!("{it} leads to {new} by now"))
+    })
+}
+
+const UNKNOWN: &str = "tyr was started again since, or many others were split";
+
+/// Whether the split may be taken back now: while tyr runs that made it, none of its files is
+/// another and nothing else leads to the new item.
+pub fn may(ws: &Workspace, undo: &str) -> bool {
+    let root = &ws.project().model.root;
+    (kept().iter())
+        .find(|k| k.token == undo && k.root == *root)
+        .is_some_and(|k| why_not(ws, k).is_none())
+}
+
+/// The last split that made item `id` or took from it and may be taken back now: how to ask for
+/// it, and what the item split is called.
+pub fn of(ws: &Workspace, id: &str) -> Option<(UndoArgs, String)> {
+    let root = &ws.project().model.root;
+    let all = kept();
+    let k = (all.iter().rev()).find(|k| {
+        let ours = k.item == id || k.made.iter().any(|(m, _)| m == id);
+        ours && k.root == *root && why_not(ws, k).is_none()
+    })?;
+    let undo = k.token.clone();
+    Some((UndoArgs { undo }, k.old.clone()))
+}
+
+/// Take the split back: every file it wrote as it was before, or, refused or failing, none.
+pub fn run(ws: &mut Workspace, args: &UndoArgs) -> Result<Undone> {
+    ws.require_write("undo a split")?;
+    ws.refresh()?;
+    let root = ws.project().model.root.clone();
+    // Taken out while it runs; what is refused may be asked for again, once the files are back.
+    let mut all = kept();
+    let at = all
+        .iter()
+        .position(|k| k.token == args.undo && k.root == root);
+    let Some(k) = at.and_then(|at| all.remove(at)) else {
+        bail!(Conflict, "not undone: {UNKNOWN}; nothing written");
+    };
+    drop(all);
+    let done = match why_not(ws, &k) {
+        Some(why) => Err(crate::err!(Conflict, "not undone: {why}; nothing written")),
+        None => ws.together(|ws| {
+            k.back.write(&ws.project().model)?;
+            crate::edit::written();
+            ws.refresh_written()
+        }),
+    };
+    if let Err(e) = done {
+        kept().push_back(k);
+        return Err(e);
+    }
+    let gone: Vec<&str> = k.made.iter().map(|(_, n)| n.as_str()).collect();
+    let are = if gone.len() == 1 { "is" } else { "are" };
+    Ok(Undone {
+        said: format!(
+            "The split is undone: {} is as it was, {} {are} gone.",
+            k.old,
+            gone.join(", ")
+        ),
+        item: k.item,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::pieces::Answer::*;
+    use super::super::tests::{TEXT, files, project};
+    use super::super::{form, run as split};
+    use super::*;
+    use crate::ErrorKind;
+    use std::path::Path;
+
+    /// R-1 split, its links dealt out in every way: what stood before, and how to undo it.
+    fn done(
+        d: &Path,
+        ws: &mut Workspace,
+    ) -> (std::collections::BTreeMap<String, String>, UndoArgs) {
+        let was = files(d);
+        let mut f = form::Form::new(form::shown(ws, "R-1").unwrap());
+        f.given[1] = Some(New);
+        f.links = vec![Some(Stays), Some(New), Some(Both), None];
+        f.title = "Log it".into();
+        let args = serde_json::from_value(f.args()).unwrap();
+        let undo = split(ws, &args).unwrap().done().undo.unwrap();
+        assert_ne!(files(d), was);
+        assert!(may(ws, &undo));
+        for item in ["R-1", "R-3"] {
+            let id = &ws.item(ws.resolve(item).unwrap()).id;
+            assert_eq!(of(ws, id).unwrap().0.undo, undo);
+        }
+        (was, UndoArgs { undo })
+    }
+
+    /// <tyr-item id="b0d58424-acea-470d-b0fe-72485d83811c" type="unittest">
+    /// A split taken back leaves every file it wrote byte for byte as it stood, reviews
+    /// included, and can be taken back once; the item can be split again. Another project, and
+    /// a server started again, know nothing of it.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_split_is_taken_back() {
+        let (d, mut ws) = project(TEXT);
+        // Bytes tyr would write otherwise.
+        let t = d.path().join("t12.md");
+        let odd = std::fs::read_to_string(&t).unwrap().replace('\n', "\r\n");
+        std::fs::write(&t, format!("\u{feff}{odd}\r\n\r\n")).unwrap();
+        ws.refresh().unwrap();
+        let (was, args) = done(d.path(), &mut ws);
+        let (_other, mut there) = project(TEXT);
+        assert!(!may(&there, &args.undo));
+        assert_eq!(
+            run(&mut there, &args).unwrap_err().kind,
+            ErrorKind::Conflict
+        );
+        let r = run(&mut ws, &args).unwrap();
+        assert_eq!(
+            r.said,
+            "The split is undone: R-1 is as it was, R-3 is gone."
+        );
+        assert_eq!(files(d.path()), was);
+        assert!(ws.resolve("R-3").is_err());
+        assert!(!may(&ws, &args.undo));
+        let e = run(&mut ws, &args).unwrap_err();
+        assert!(e.message.ends_with("; nothing written"), "{}", e.message);
+        assert_eq!(files(d.path()), was);
+        done(d.path(), &mut ws);
+    }
+
+    /// <tyr-item id="eb5de25e-4fa5-4e94-8e60-595fc637d038" type="unittest">
+    /// With one of its files another by now, however little, also one put in place of a file or
+    /// removed, a split is not taken back, nor offered: every file stays as it is and the changed
+    /// one is named. So it is while an item written since leads to the new one. Once that is as
+    /// the split left it, it can be taken back.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_since_is_never_undone() {
+        let (d, mut ws) = project(TEXT);
+        let (was, args) = done(d.path(), &mut ws);
+        let left = files(d.path());
+        let mut refused = |ws: &mut Workspace, why: &str| {
+            let now = files(d.path());
+            ws.refresh().unwrap();
+            assert!(!may(ws, &args.undo), "{why}");
+            assert!(ws.project().items.iter().all(|it| of(ws, &it.id).is_none()));
+            let e = run(ws, &args).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::Conflict);
+            assert_eq!(e.message, format!("not undone: {why}; nothing written"));
+            assert_eq!(files(d.path()), now);
+        };
+        for f in ["reqs.md", "t12.md", "t13.md"] {
+            let p = d.path().join(f);
+            std::fs::write(&p, format!("{} ", left[f])).unwrap();
+            refused(&mut ws, &format!("{f} was changed since"));
+            std::fs::remove_file(&p).unwrap();
+            refused(&mut ws, &format!("{f} was changed since"));
+            std::fs::write(&p, &left[f]).unwrap();
+        }
+        // A file the split did not write is nobody's business, but for what it leads to.
+        ws.refresh().unwrap();
+        let new = ws.item(ws.resolve("R-3").unwrap()).id.clone();
+        let link = format!("<tyr-link type=\"verifies\" target=\"{new}\"/>");
+        let p = d.path().join("later.md");
+        std::fs::write(&p, super::super::tests::test(20, &link)).unwrap();
+        refused(&mut ws, "“Test 20” leads to R-3 by now");
+        std::fs::remove_file(&p).unwrap();
+        std::fs::write(
+            d.path().join("t11.md"),
+            format!("{}\nMore.\n", left["t11.md"]),
+        )
+        .unwrap();
+        ws.refresh().unwrap();
+        run(&mut ws, &args).unwrap();
+        let mut now = files(d.path());
+        now.insert("t11.md".into(), was["t11.md"].clone());
+        assert_eq!(now, was);
+    }
+
+    /// <tyr-item id="041d1669-10c1-4bd2-910c-38cfbeae8931" type="unittest">
+    /// Another program that writes the last of the files while the split is taken back stops it:
+    /// what it wrote stays, and every file put back before is again as the split left it.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_undo_that_is_stopped_writes_nothing() {
+        let (d, mut ws) = project(TEXT);
+        let (_, args) = done(d.path(), &mut ws);
+        let left = files(d.path());
+        let p = d.path().join("t13.md");
+        let theirs = format!("{}\nTheirs.\n", left["t13.md"]);
+        let (write, text) = (p.clone(), theirs.clone());
+        let mut seen = false;
+        // Right before the first of them is written.
+        crate::store::BEFORE_REPLACE.set(Some(Box::new(move |at| {
+            if !std::mem::replace(&mut seen, true) && at != write {
+                std::fs::write(&write, &text).unwrap();
+            }
+        })));
+        let e = run(&mut ws, &args).unwrap_err();
+        crate::store::BEFORE_REPLACE.set(None);
+        assert!(e.message.contains("t13.md"), "{}", e.message);
+        let mut now = files(d.path());
+        assert_eq!(
+            now.insert("t13.md".into(), left["t13.md"].clone()),
+            Some(theirs)
+        );
+        assert_eq!(now, left);
+    }
+}

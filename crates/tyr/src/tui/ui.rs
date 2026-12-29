@@ -3711,7 +3711,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  space S       split the focused item in two: each sentence and list entry,\n",
             "                and each link to it, stays (s), goes to the new one (n) or\n",
             "                both (b); space goes round them. e E: your editor on the new\n",
-            "                text, on what the item keeps; shift+tab: the question before",
+            "                text, on what the item keeps; shift+tab: the question before\n",
+            "  space U       undo the split, on either item, until a file it wrote is\n",
+            "                changed; every file is then as it was, reviews included",
         ),
     ),
     (

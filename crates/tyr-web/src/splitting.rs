@@ -9,6 +9,7 @@ use wasm_bindgen::JsCast;
 
 use tyr_core::api::split::form::{Done, Form, Shown, ShownLink};
 use tyr_core::api::split::pieces::Answer;
+use tyr_core::api::split::undo::Undone;
 
 use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 use crate::drafts::{self, Of};
@@ -45,6 +46,8 @@ struct State {
     refused: ArcRwSignal<Refused>,
     /// What a split of this project did, said until it is closed.
     done: ArcRwSignal<Option<(String, Done)>>,
+    /// Whether that can still be undone, as the server said last.
+    may: ArcRwSignal<bool>,
     /// The item part of whose text is selected in Document: its id and name.
     part: ArcRwSignal<Option<(String, String)>>,
 }
@@ -52,6 +55,7 @@ struct State {
 thread_local! {
     static STATE: std::cell::OnceCell<State> = const { std::cell::OnceCell::new() };
     static ASKS: Latest = Latest::default();
+    static OFFERS: Latest = Latest::default();
     /// Where it was opened from, when that was not the item's page.
     static BACK: std::cell::RefCell<Option<Route>> = const { std::cell::RefCell::new(None) };
 }
@@ -64,11 +68,98 @@ fn st() -> State {
             busy: ArcRwSignal::new(false),
             more: ArcRwSignal::new(false),
             refused: ArcRwSignal::new(Refused::default()),
-            done: ArcRwSignal::new(None),
+            done: ArcRwSignal::new(done_here()),
+            may: ArcRwSignal::new(false),
             part: ArcRwSignal::new(None),
         })
         .clone()
     })
+}
+
+/// Where this tab keeps what the last split did: a page loaded again still offers to undo it.
+const DONE: &str = "tyr-split-done";
+
+fn tab() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok()?
+}
+
+fn done_here() -> Option<(String, Done)> {
+    let text = tab()?.get_item(DONE).ok()??;
+    serde_json::from_str(&text).ok()
+}
+
+/// The line over Browse and Document says this from now on, or goes.
+fn say_done(done: Option<(String, Done)>) {
+    if let Some(tab) = tab() {
+        let _ = match done.as_ref().and_then(|d| serde_json::to_string(d).ok()) {
+            Some(text) => tab.set_item(DONE, &text),
+            None => tab.remove_item(DONE),
+        };
+    }
+    let s = st();
+    s.may
+        .set(done.as_ref().is_some_and(|(_, d)| d.undo.is_some()));
+    s.done.set(done);
+}
+
+/// The project and what undoes the split that the line tells of (untracked).
+fn undoes() -> Option<(String, serde_json::Value)> {
+    let done = st().done;
+    done.with_untracked(|d| {
+        let (project, d) = d.as_ref()?;
+        Some((project.clone(), json!({"undo": d.undo.as_ref()?})))
+    })
+}
+
+/// Ask whether the split can still be undone: it is offered only then.
+fn may_undo() {
+    let Some((project, args)) = undoes() else {
+        return;
+    };
+    let look = Question::new(async move {
+        let r = crate::api::op_as::<bool>(&project, "may_undo_split", args).await;
+        r.map(|(may, _)| may)
+    });
+    OFFERS.with(Clone::clone).ask(0, look, |r| {
+        let may = st().may;
+        let now = matches!(r, Ok(true));
+        if may.get_untracked() != now {
+            may.set(now);
+        }
+    });
+}
+
+/// Take the split back; the server refuses where a file is another by now.
+fn undo() {
+    let (s, state) = (store(), st());
+    let Some((project, args)) = undoes().filter(|_| !state.busy.get_untracked()) else {
+        return;
+    };
+    state.busy.set(true);
+    leptos::task::spawn_local(async move {
+        let r = crate::api::op_as::<Undone>(&project, "undo_split", args).await;
+        s.waited();
+        st().busy.set(false);
+        match r {
+            Ok((u, _)) => {
+                say_done(None);
+                s.written();
+                s.toast(u.said, false);
+                let r = s.route.get_untracked();
+                if r.project == project {
+                    s.go(Route {
+                        item: Some(u.item),
+                        ..r
+                    });
+                    crate::keyboard::after(&["[data-split]"]);
+                }
+            }
+            Err(e) => {
+                s.toast(e.message, true);
+                may_undo();
+            }
+        }
+    });
 }
 
 /// What `f` reads of the form that is open (untracked).
@@ -987,7 +1078,7 @@ fn go() {
             Ok((v, _)) => {
                 drafts::discard(&project, &Of::Split(id));
                 let new = v.new.clone();
-                state.done.set(Some((project, v)));
+                say_done(Some((project, v)));
                 s.written();
                 if here {
                     put(None);
@@ -1031,20 +1122,33 @@ pub fn bar() -> AnyView {
                         crate::shell::counted(n, "link", "links")
                     ),
                 };
+                let undo = match d.undo {
+                    Some(_) => "<button type=\"button\" class=\"sm\" data-undo title=\"Every file as it was, reviews included; possible until one of them is changed\">Undo the split</button>",
+                    None => "",
+                };
                 format!(
-                    "<p class=\"notice left-form split-done\"><span>{}</span>{review}<button type=\"button\" class=\"sm ghost\" data-close>Close</button></p>",
+                    "<p class=\"notice left-form split-done\"><span>{}</span>{review}{undo}<button type=\"button\" class=\"sm ghost\" data-close>Close</button></p>",
                     code_spans(&words(d))
                 )
             }
             _ => String::new(),
         })
     };
+    let s = store();
+    crate::effects::effect(move || {
+        (s.rev.get(), s.live.get(), done.track());
+        may_undo();
+    });
+    let may = RwSignal::from(st().may);
     view! {
-        <div role="status" inner_html=html on:click=move |ev| {
+        <div role="status" class:no-undo=move || !may.get() inner_html=html on:click=move |ev| {
             let s = store();
             if target_with(&ev, "data-close").is_some() {
-                done.set(None);
+                say_done(None);
                 return crate::keyboard::after(&[]);
+            }
+            if target_with(&ev, "data-undo").is_some() {
+                return undo();
             }
             if target_with(&ev, "data-review").is_some()
                 && let Some(l) = done.with_untracked(|d| d.as_ref()?.1.first.clone()) {
@@ -1156,6 +1260,7 @@ mod tests {
     #[test]
     fn the_line_after_a_split_says_what_was_done() {
         let mut d = Done {
+            undo: None,
             said: "SW-1 is split: SW-2 Log is new.".into(),
             notes: vec!["in neither text: “and”".into()],
             findings: Vec::new(),

@@ -47,10 +47,15 @@ pub struct ShownLink {
 impl ShownLink {
     /// What its item is called, by its title where it has no key.
     pub fn name(&self) -> String {
-        match (&self.link.from.key, self.link.from.title.is_empty()) {
-            (None, false) => format!("“{}”", self.link.from.title),
-            _ => self.link.from.full_name(),
-        }
+        called(&self.link.from)
+    }
+}
+
+/// What an item is called in a sentence: by its title where it has no key.
+pub(super) fn called(s: &ItemSummary) -> String {
+    match (&s.key, s.title.is_empty()) {
+        (None, false) => format!("“{}”", s.title),
+        _ => s.full_name(),
     }
 }
 
@@ -590,6 +595,9 @@ pub struct Done {
     pub first: Option<ToReview>,
     /// What the new item is called: its key, or its id.
     pub new: String,
+    /// What takes it back ([`super::undo::UndoArgs`]); none where another program wrote one of
+    /// the files meanwhile.
+    pub undo: Option<String>,
 }
 
 impl SplitResult {
@@ -609,6 +617,7 @@ impl SplitResult {
             to_review: self.to_review,
             first: self.first.clone(),
             new: self.new.key.clone().unwrap_or_else(|| self.new.id.clone()),
+            undo: self.undo.clone(),
         }
     }
 

@@ -547,6 +547,10 @@ where links of its type are not reviewed nothing would, so you have to say. The 
 items and how many links will need a review; `Enter` there writes every file, or none. No link
 counts as reviewed because of a split, and "stays" is not a review either.
 
+`space` `U` on either item undoes the split: every file is as it was, the reviews of the links
+included. The menu has it until one of those files changes, also by a review of such a link, or tyr
+is closed.
+
 `Shift+Tab` goes back a question and keeps every answer. `Esc` asks once before it drops them, and
 names the file a text you wrote is kept in. When the item or one of the tests changes on disk
 meanwhile, the form says what changed, asks again for that and keeps the rest. [Splitting a
@@ -821,6 +825,7 @@ window manager takes for itself.
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `N` | new item like the focused one, with its short fields and links upstream ([Add an item like another](#add-an-item-like-another)) |
 | `space` `S` | split the focused item in two: `s` stays, `n` new one, `b` both, `space` the next of them, `e` `E` your editor on the new text and on what the item keeps, `PgUp` `PgDn` scroll the texts, `Shift+Tab` the question before ([Split a requirement in two](#split-a-requirement-in-two)) |
+| `space` `U` | undo that split, on either of the items, until a file it wrote is changed or tyr is closed |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |

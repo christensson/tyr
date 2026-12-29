@@ -4,6 +4,7 @@
 //! --like --prose` and `link`.
 
 pub mod form;
+pub mod undo;
 
 use std::collections::BTreeMap;
 
@@ -180,6 +181,8 @@ pub struct SplitResult {
     /// All that in words, for both UIs; and what else to know of it (the words in neither text, among others).
     pub said: String,
     pub notes: Vec<String>,
+    /// What takes it back ([`undo::UndoArgs`]).
+    pub undo: Option<String>,
     /// The first of the links that need a review.
     pub first: Option<form::ToReview>,
 }
@@ -287,7 +290,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     let had = heading(&data);
     let findings = |ws: &Workspace| ws.findings(&[id.as_str()], true, true);
     let before = findings(ws)?;
-    let mut done = ws.together(|ws| {
+    let (mut done, back) = ws.together_back(|ws| {
         // First, so that a line it is put at means the file as it was read.
         let CreateOutput::One(mut made) = create::run_any(ws, &new)? else {
             bail!(Internal, "internal error: a split made several items");
@@ -365,6 +368,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             to_review: review.len(),
             dropped: changes.dropped(),
             new: made,
+            undo: None,
             said: String::new(),
             notes: Vec::new(),
             first: (!review.is_empty()).then(|| review.swap_remove(0)),
@@ -373,8 +377,12 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         done.notes = done.what_else();
         Ok(done)
     })?;
-    let home = ws.home_findings(&[(id, name)]);
+    let home = ws.home_findings(&[(id, name.clone())]);
     done.new.findings.extend(home);
+    done.undo = back.map(|b| {
+        let made = vec![(done.new.id.clone(), done.new_name())];
+        undo::keep(ws, b, &done.item.id, &name, made)
+    });
     Ok(done)
 }
 

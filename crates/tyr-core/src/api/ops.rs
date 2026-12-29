@@ -461,6 +461,7 @@ pub enum Output {
     Pin(super::pins::PinResult),
     Unpin(super::pins::PinResult),
     Split(Box<super::split::SplitResult>),
+    UndoSplit(super::split::undo::Undone),
 }
 
 impl Output {
@@ -486,6 +487,7 @@ impl Output {
             Output::Delete(r) => r.findings.insert(0, line),
             Output::Move(r) => r.findings.insert(0, line),
             Output::Split(r) => r.new.findings.insert(0, line),
+            Output::UndoSplit(r) => r.said = format!("{line} {}", r.said),
             Output::EditModel(r) => r.note = Some(line),
             Output::Check(r) => r.notes.insert(0, line),
             Output::KnownGaps(r) => r.notes.insert(0, line),
@@ -542,6 +544,7 @@ impl Output {
             Output::Pins(r) => j(r),
             Output::Pin(r) | Output::Unpin(r) => j(r),
             Output::Split(r) => j(&r.done()),
+            Output::UndoSplit(r) => j(r),
         }
     }
 }
@@ -1147,10 +1150,17 @@ pub fn of_uis(name: &str) -> Option<Operation> {
         "split" => ("Split an item", |ws, a| {
             Ok(Output::Split(Box::new(super::split::run(ws, &given(a)?)?)))
         }),
+        "undo_split" => ("Undo a split", |ws, a| {
+            Ok(Output::UndoSplit(super::split::undo::run(ws, &given(a)?)?))
+        }),
         _ => return None,
     };
     Some(Operation {
-        name: "split",
+        name: if name == "split" {
+            "split"
+        } else {
+            "undo_split"
+        },
         title,
         description: "",
         kind: Kind::Write,

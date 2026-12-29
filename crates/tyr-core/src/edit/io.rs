@@ -159,6 +159,12 @@ thread_local! {
 /// thread, on which an operation runs. The caller reads the files again
 /// ([`crate::api::Workspace::together`]).
 pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    together_back(f).map(|(done, _)| done)
+}
+
+/// [`together`], with what takes the change back; none where another program saved one of the
+/// files between two of the writes, or inside another change, of which it is a part only.
+pub(crate) fn together_back<T>(f: impl FnOnce() -> Result<T>) -> Result<(T, Option<Back>)> {
     /// Also where `f` panics: a server's thread goes on.
     struct End;
     impl Drop for End {
@@ -167,7 +173,7 @@ pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
         }
     }
     if NOTES.with(|n| n.borrow().is_some()) {
-        return f();
+        return f().map(|done| (done, None));
     }
     NOTES.with(|n| *n.borrow_mut() = Some(Vec::new()));
     let _change = cut_off::change();
@@ -175,7 +181,100 @@ pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
     let done = f();
     let notes = NOTES.with(|n| n.borrow_mut().take()).unwrap_or_default();
     drop(end);
-    done.map_err(|e| undo(notes, e))
+    match done {
+        Ok(done) => Ok((done, Back::of(notes))),
+        Err(e) => Err(undo(notes, e)),
+    }
+}
+
+/// What takes a change of several writes back: each file as it stood before, and as tyr left it.
+pub(crate) struct Back {
+    files: Vec<BackFile>,
+}
+
+struct BackFile {
+    path: PathBuf,
+    shown: String,
+    before: Option<Vec<u8>>,
+    left: Option<Vec<u8>>,
+    /// The folders made for it, from the innermost.
+    folders: Vec<PathBuf>,
+}
+
+impl BackFile {
+    /// Whether the file is as tyr left it.
+    fn stands(&self) -> bool {
+        use crate::store::Stands;
+        match crate::store::stands(&self.path) {
+            None => self.left.is_none(),
+            Some(Stands::File { .. }) => {
+                crate::store::read(&self.path).is_ok_and(|now| Some(&now) == self.left.as_ref())
+            }
+            Some(Stands::Link | Stands::Folder) => false,
+        }
+    }
+}
+
+impl Back {
+    fn of(notes: Vec<Note>) -> Option<Back> {
+        // One that is removed would come back with other permissions.
+        if notes.iter().any(|n| n.theirs || n.mode.is_some()) {
+            return None;
+        }
+        let files = notes.into_iter().filter_map(|n| {
+            Some(BackFile {
+                left: n.left?,
+                path: n.path,
+                shown: n.shown,
+                before: n.before,
+                folders: n.folders,
+            })
+        });
+        Some(Back {
+            files: files.collect(),
+        })
+    }
+
+    /// The first file that is not as tyr left it, as messages name it.
+    pub fn changed(&self) -> Option<&str> {
+        let other = self.files.iter().find(|f| !f.stands());
+        other.map(|f| f.shown.as_str())
+    }
+
+    /// Whether the file at `path` is one of them.
+    pub fn has(&self, path: &Path) -> bool {
+        self.files.iter().any(|f| f.path == path)
+    }
+
+    /// Write every file as it stood before, all or nothing ([`together`]): each is refused where
+    /// it is not as tyr left it.
+    pub fn write(&self, model: &Model) -> Result<()> {
+        together(|| {
+            let planned = self.files.iter().map(|f| Planned {
+                path: &f.path,
+                was: f.left.as_deref(),
+                now: Some(f.before.as_deref()),
+                source: false,
+            });
+            cut_off::planned(&model.root, planned);
+            for f in &self.files {
+                match (&f.before, &f.left) {
+                    (Some(before), left) => {
+                        let was = left.as_deref().map_or(Was::Absent, Was::Text);
+                        write_atomic(model, &f.path, was, before)
+                    }
+                    (None, Some(left)) => remove_file(model, &f.path, left),
+                    (None, None) => Ok(()),
+                }
+                .map_err(|e| nothing_changed("", e))?;
+            }
+            for dir in self.files.iter().flat_map(|f| &f.folders) {
+                // One that holds something stays: it is another program's then.
+                let _ = crate::store::remove_empty_dir(dir);
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Note for [`together`] that `path`, where `was` stands, is about to be written, or removed.

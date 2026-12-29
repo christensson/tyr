@@ -1006,8 +1006,16 @@ impl Workspace {
     /// Run `f`, whose writes are all made or, on any error, none ([`crate::edit::together`]);
     /// what the workspace shows then follows the files put back.
     pub(crate) fn together<T>(&mut self, f: impl FnOnce(&mut Workspace) -> Result<T>) -> Result<T> {
+        self.together_back(f).map(|(done, _)| done)
+    }
+
+    /// [`Workspace::together`], with what takes the change back ([`crate::edit::together_back`]).
+    pub(crate) fn together_back<T>(
+        &mut self,
+        f: impl FnOnce(&mut Workspace) -> Result<T>,
+    ) -> Result<(T, Option<crate::edit::Back>)> {
         let from = crate::edit::mark();
-        let done = crate::edit::together(|| f(self));
+        let done = crate::edit::together_back(|| f(self));
         if done.is_err() && crate::edit::written_since(from).is_none_or(|w| !w.is_empty()) {
             let _ = self.refresh_written();
         }

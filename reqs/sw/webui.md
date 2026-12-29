@@ -1152,7 +1152,7 @@ The web UI shall point links at another item, as `tyr link --instead-of` does (S
 - The new item shall have its title and key asked for, and what its type requires and it doesn't take; the other fields taken shall be named, and be changed on asking.
 - What **Split** still waits for, and how many links will need a review, shall stand beside it. Ctrl+Enter shall split as the button does.
 - What is answered and typed shall be kept as SW-WEB-6 has it, and be named as not finished over Browse and Document. Cancel and Escape shall ask once before it is dropped and go back to where the form was opened from. A refused write shall leave everything in the form, with the reason; the form shall follow the item and its links as they are on disk (SW-CREATE-20), also when nothing was written yet, and stay while the item it is of is deleted.
-- After the split a line over Browse and Document shall say what became of the text and the links, until it is closed, with a button that opens Review on the first of the links that need one. The new item shall have the focus.
+- After the split a line over Browse and Document shall say what became of the text and the links, until it is closed, also after the page is loaded again, with a button that opens Review on the first of the links that need one, and, while SW-CREATE-21 allows it, one that undoes the split and goes to the item that was split. The new item shall have the focus.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-77</tyr-field>

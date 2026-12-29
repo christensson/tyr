@@ -66,7 +66,8 @@ impl App {
         // Only for a type with fields of several lines (ADR 0027).
         let long = (self.ws.project().model.item_type(&it.item_type))
             .is_some_and(|d| d.fields.iter().any(|f| f.kind.is_long()));
-        let items = vec![
+        let undo = tyr_core::api::split::undo::of(&self.ws, &it.id);
+        let mut items = vec![
             MenuItem {
                 on: None,
                 key: 's',
@@ -173,6 +174,17 @@ impl App {
                 blocked: w(None),
             },
         ];
+        // Only while it can be done: nobody looks for it else.
+        if let Some((_, old)) = undo {
+            let at = items.iter().position(|m| m.key == 'S').map_or(0, |i| i + 1);
+            let item = MenuItem {
+                on: None,
+                key: 'U',
+                label: format!("undo the split of {old}"),
+                blocked: w(None),
+            };
+            items.insert(at, item);
+        }
         let mut items = items;
         // In Document, an item the open document lists (not holds): out of its list.
         if let Some(shown) = self.shown_in_doc(f) {
@@ -452,6 +464,7 @@ impl App {
             'n' => self.start(WizardKind::Sibling),
             'N' => self.start(WizardKind::Like),
             'S' => self.start_split(),
+            'U' => self.undo_split(),
             'o' => self.start(WizardKind::Obsolete),
             'T' => self.start(WizardKind::Title),
             'D' => self.start(WizardKind::Delete),

@@ -136,6 +136,58 @@ fn an_item_is_dealt_out() {
     assert!(new.data.ends_with("It logs the time."), "{}", new.data);
 }
 
+/// <tyr-item id="59e65c27-b665-49e2-998a-28334241e10c" type="unittest">
+/// After a split `space` `U` on either item takes it back: each file as it was, the item split in
+/// focus. The status line names it, the menu has it only while it can be done, and one done or
+/// overtaken by a change on disk is refused with the files as they are.
+/// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
+/// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_split_is_undone() {
+    let (d, mut app) = split();
+    let was = files(&d);
+    to_links(&mut app);
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(form(&app).step, Step::Look);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains("space U: undo the split"),
+        "{}",
+        app.status
+    );
+    let split = files(&d);
+    assert_ne!(split, was);
+    let mut undo = |app: &mut App, on: &str| {
+        app.focus_key_for_test(on);
+        press(app, KeyCode::Char(' '));
+        let offered = screen(app, 100, 50).contains("undo the split of SW-BRK-1");
+        press(app, KeyCode::Char('U'));
+        app.mode = Mode::Browse;
+        offered
+    };
+    let new = focused_key(&app);
+    let other = format!("{}\n", split[0]);
+    std::fs::write(d.path().join(SW), &other).unwrap();
+    // Not read yet, and then read.
+    undo(&mut app, "SW-BRK-1");
+    assert_eq!(read(&d, SW), other);
+    app.reload().unwrap();
+    assert!(!undo(&mut app, "SW-BRK-1"));
+    assert_eq!(read(&d, SW), other);
+    std::fs::write(d.path().join(SW), &split[0]).unwrap();
+    app.reload().unwrap();
+    assert!(undo(&mut app, &new));
+    assert_eq!(files(&d), was, "{}", app.status);
+    let said = format!("The split is undone: SW-BRK-1 is as it was, {new} is gone.");
+    assert!(app.status.starts_with(&said), "{}", app.status);
+    assert_eq!(focused_key(&app), "SW-BRK-1");
+    assert!(!undo(&mut app, "SW-BRK-1"));
+}
+
 /// <tyr-item id="045e5e31-cec5-462f-b103-ff1bfc302514" type="unittest">
 /// What was answered and typed in a split goes only by the second Escape, any other key goes on
 /// with it, and a text written in your editor stays in its file, which is named. A link of a type

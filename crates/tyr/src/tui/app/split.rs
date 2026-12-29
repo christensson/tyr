@@ -425,6 +425,9 @@ impl App {
                     let links = if done.to_review == 1 { "link" } else { "links" };
                     said.push_str(&format!(" · 5 Review: {} {links}", done.to_review));
                 }
+                if done.undo.is_some() {
+                    said.push_str(" · space U: undo the split");
+                }
                 self.status = self.after_write(with_findings(said, &done.findings));
             }
             Err(e) => {
@@ -437,6 +440,25 @@ impl App {
             }
         }
         Action::None
+    }
+
+    /// Take back the last split of the focused item, or the one that made it.
+    pub(super) fn undo_split(&mut self) {
+        let Some(f) = self.focus else { return };
+        let of = tyr_core::api::split::undo::of(&self.ws, &self.ws.item(f.item).id);
+        let Some((args, _)) = of else {
+            self.status = "no split to undo: one of its files was changed since".into();
+            return;
+        };
+        let seen = Seen::NotAsked("written only where each file is as the split left it");
+        let done = self.locked(&seen, |app, _| {
+            let r = tyr_core::api::split::undo::run(&mut app.ws, &args)?;
+            app.reload_written()?;
+            app.focus_id(&r.item, true);
+            Ok(r.said)
+        });
+        let said = done.unwrap_or_else(|e| format!("{e:#}"));
+        self.status = self.after_write(said);
     }
 
     /// The project was read again: the form follows it, and says what changed under an answer.

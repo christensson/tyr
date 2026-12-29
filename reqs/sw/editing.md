@@ -310,6 +310,22 @@ The terminal and the web UI shall split an item in one form of the core, with th
 ```
 
 ```xml tyr
+<tyr-item id="c23a9898-2d24-4eab-aff8-12c08f303faf" type="sw-req" status="implemented">
+```
+
+### A split is taken back
+
+The core shall undo a split: every file it wrote gets back the bytes it had, the reviews of its links included, in one write that is made whole or not at all. The answer of the split names what undoes it. It is kept by the process that split, for its last 10 splits, and never written to disk.
+
+It shall be refused, with nothing written and the reason named, when one of those files is not exactly as the split left it, removed ones included, and when an item elsewhere, also in a project that uses this one, leads to a new item; the user interfaces ask beforehand whether it is possible, by the same rule, and offer it only then. A split during which another program saved one of its files cannot be undone. As the split itself, the undo is a write of the user interfaces alone, in no tool, command or schema.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-21</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

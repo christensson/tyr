@@ -971,7 +971,22 @@ async fn an_item_is_split_over_http() {
     let r = post("split", form.args()).await;
     assert_eq!(r.status, 409, "{}", r.body);
     assert_eq!(read(), written);
-    for op in ["split", "split_look"] {
+    // Taken back, once, and only while no file is another.
+    let undo = serde_json::json!({"undo": done["undo"]});
+    let may = |r: String| get(&r).as_bool().unwrap();
+    assert!(may(post("may_undo_split", undo.clone()).await.body));
+    std::fs::write(&file, format!("{written}\n")).unwrap();
+    let r = post("undo_split", undo.clone()).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert!(r.body.contains("not undone: "), "{}", r.body);
+    assert_eq!(read(), format!("{written}\n"));
+    assert!(!may(post("may_undo_split", undo.clone()).await.body));
+    std::fs::write(&file, &written).unwrap();
+    let r = post("undo_split", undo.clone()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(read(), before);
+    assert!(!may(post("may_undo_split", undo).await.body));
+    for op in ["split", "split_look", "undo_split", "may_undo_split"] {
         assert!(tyr_core::api::ops::find(op).is_err());
     }
 }
