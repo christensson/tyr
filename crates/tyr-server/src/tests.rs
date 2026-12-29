@@ -7,6 +7,7 @@ use tyr_core::api::shared::Round;
 use tyr_core::api::wire::Event;
 
 mod family;
+mod gone;
 mod results;
 
 fn copy_dir(from: &Path, to: &Path) {

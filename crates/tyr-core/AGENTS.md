@@ -41,6 +41,9 @@ change needs, common pitfalls.
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `apart.rs` what differs from the commit of a run (ADR 0055), `open.rs` what a run leaves open, one list for every front end;
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
+  `still.rs` where a project is opened (`At`: upwards for a command, its own folder for a refresh
+  and an external) and whether it is still there (`Error::gone`; ADR 0020): what keeps running or
+  runs in an external never looks for its model with `Model::find` or `discover`;
   `known_gaps.rs` how many gaps are accepted and why, in words for every front end, and `tyr known-gaps`
   (`Operation::by_people`: no MCP tool, no UI writes the list);
   `how_far.rs` how far a project is, in lines for every front end, each number with the place that

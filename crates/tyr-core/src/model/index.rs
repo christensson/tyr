@@ -114,6 +114,61 @@ pub fn locate_plain(start: &Path) -> Result<Found> {
     )
 }
 
+/// How long a model file that is not there is waited for before it counts as gone: git
+/// removes the file and writes it anew when a switch changes it.
+const BACK_WITHIN: std::time::Duration = std::time::Duration::from_millis(200);
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once, when a model file is waited for (a test puts it back).
+    pub(crate) static MISSED: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = Default::default();
+}
+
+/// The model file of a project that was opened, `was`, as it is named in its folder now: in
+/// that folder itself, never above it, where another project may lie. Without one the error
+/// says what is gone ([`crate::Error::gone`]), with `patient` only when it is not back in a
+/// moment.
+pub fn still_in(was: &Path, patient: bool) -> Result<PathBuf> {
+    let root = was.parent().unwrap_or(Path::new("."));
+    let until = std::time::Instant::now() + BACK_WITHIN;
+    loop {
+        if let Some(file) = model_in(root)? {
+            return Ok(file);
+        }
+        if !patient || std::time::Instant::now() >= until {
+            break;
+        }
+        #[cfg(test)]
+        if let Some(f) = MISSED.take() {
+            f();
+        }
+        std::thread::sleep(BACK_WITHIN / 10);
+    }
+    let gone = |what, message| {
+        Err(crate::Error {
+            gone: Some(what),
+            ..crate::Error::new(crate::ErrorKind::Model, message)
+        })
+    };
+    let name = was.file_name().unwrap_or_default().to_string_lossy();
+    if !crate::store::is_dir(root) {
+        return gone(
+            crate::Gone::Folder,
+            format!(
+                "the folder {} is gone (deleted, moved, or not in this branch)",
+                root.display()
+            ),
+        );
+    }
+    gone(
+        crate::Gone::Model,
+        format!(
+            "{name} is gone from {}; put it back, from version control if it is there",
+            root.display()
+        ),
+    )
+}
+
 /// `path` as a command typed where the program runs takes it: relative to the working
 /// directory when below it, else whole; quoted when it holds a space.
 fn typed(path: &Path) -> String {

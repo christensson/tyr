@@ -34,7 +34,7 @@ use crate::cli::{
     ShowCli, TuiCli, UnlinkCli, UnpinCli,
 };
 use crate::render::{LinkText, Styles, Text};
-use tyr_core::api::{self, Access, Workspace};
+use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
@@ -431,7 +431,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             dir
         }
         Some(p) => {
-            let s = api::projects::served(&dir, config::locations(), p)?;
+            let s = api::projects::served(At::From(&dir), config::locations(), p)?;
             if let Command::Init(InitCli { id, .. }) = &mut cli.command
                 && !s.home
                 && id.is_none()
@@ -442,16 +442,30 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // external's own directory.
             let args: Vec<String> = std::env::args().skip(1).collect();
             home = s.home_project(&command_elsewhere(&args));
+            // Its model's text is read where it lies too, never above that. What makes it, says
+            // where it is or serves it runs without it.
+            let without = matches!(
+                cli.command,
+                Command::Init(_) | Command::Projects(_) | Command::Mcp(_)
+            );
+            if home.is_some() && !without {
+                api::holds(&s.dir, &s.id)?;
+            }
             s.dir
         }
     };
     // With -C, a relative path not found there is looked up where tyr was started.
     let open_for = |access: Access, write: bool| -> Result<Workspace> {
         let locations = crate::config::locations();
+        // An external's place is known: never a project above it.
+        let at = match home {
+            Some(_) => At::In(&dir),
+            None => At::From(&dir),
+        };
         let ws = match write {
             // The write's edits and the read after it take the parses of the scan.
-            true => Workspace::open_for_write(&dir, access, locations)?.leaking(),
-            false => Workspace::open_with(&dir, access, locations)?,
+            true => Workspace::open_for_write(at, access, locations)?.leaking(),
+            false => Workspace::open_at(at, access, locations)?,
         };
         Ok(ws.with_shell_dir(cwd.clone()).with_home(home.clone()))
     };

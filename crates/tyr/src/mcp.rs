@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Context, Result};
 use rmcp::model::{
@@ -30,8 +30,8 @@ use answer::{Asked, only_its_own};
 
 use crate::render::{LinkText, Styles, Text};
 use crate::render::{error_for_tools, for_tools};
-use tyr_core::api::Access;
 use tyr_core::api::ops::{self, Kind, Output};
+use tyr_core::api::{Access, At, Opened};
 use tyr_core::model::Model;
 
 const PREFIX: &str = crate::render::TOOL_PREFIX;
@@ -45,6 +45,9 @@ pub struct TyrServer {
     /// File mode (`--files`, ADR 0017): the assistant edits the files with its own tools;
     /// text results give each item as `file:line-end`.
     files: bool,
+    /// The project it opened, once there is one: each call finds it in its own folder, never
+    /// in one above it (SW-ARCH-13).
+    opened: Arc<Mutex<Option<Opened>>>,
     /// Over HTTP: the server's hub, which runs the tools on the workspaces it keeps and
     /// publishes the writes as the agent's.
     #[cfg(feature = "mcp-http")]
@@ -103,6 +106,9 @@ fn here(dir: &Path) -> Here {
 fn broken(file: &Path, error: &tyr_core::Error) -> String {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let reason = for_tools(error.message.trim_end_matches('.'));
+    if error.gone.is_some() {
+        return format!("Now {reason}. Tell the user, and do not start a new project.");
+    }
     if error.kind == tyr_core::ErrorKind::Unavailable {
         // The model may be right: nothing to repair here.
         let ask = match error.missing.iter().any(|m| m.why.wants_place()) {
@@ -146,9 +152,31 @@ impl TyrServer {
             },
             write_externals,
             files,
+            opened: Arc::new(Mutex::new(Opened::from(dir))),
             #[cfg(feature = "mcp-http")]
             hub: None,
         }
+    }
+
+    fn opened(&self) -> MutexGuard<'_, Option<Opened>> {
+        self.opened.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What stands where the server runs: the project it opened, or else what is found from
+    /// its directory.
+    fn here(&self) -> Here {
+        match &*self.opened() {
+            None => here(&self.dir),
+            Some(o) => match o.model() {
+                (_, Ok(m)) => Here::Project(Box::new(m)),
+                (file, Err(e)) => Here::Broken(file.to_path_buf(), e),
+            },
+        }
+    }
+
+    /// The directory of the project it opened, else its own.
+    fn root(&self) -> PathBuf {
+        (self.opened().as_ref()).map_or_else(|| self.dir.clone(), |o| o.root().to_path_buf())
     }
 
     /// The server's instructions, for its mode and project.
@@ -158,8 +186,7 @@ impl TyrServer {
                 // The project's root, which the paths are relative to: below the server's
                 // directory when a tyr-index.yaml or -C led there, above it from a
                 // sub-directory.
-                let root =
-                    Model::discover_plain(&self.dir).map_or_else(|_| self.dir.clone(), |m| m.root);
+                let root = self.root();
                 let root = std::fs::canonicalize(&root).unwrap_or(root);
                 let root = root.display().to_string();
                 let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
@@ -170,13 +197,13 @@ impl TyrServer {
             };
         if self.access == Access::ReadOnly {
             let base = format!("{base} This server is read-only: only the read tools are offered.");
-            let externals = Model::discover_plain(&self.dir).is_ok_and(|m| !m.externals.is_empty());
+            let externals = matches!(self.here(), Here::Project(m) if !m.externals.is_empty());
             return match externals {
                 true => format!("{base} {EXTERNALS}"),
                 false => base,
             };
         }
-        let model = match here(&self.dir) {
+        let model = match self.here() {
             Here::Nothing => return format!("{base} {NO_PROJECT}"),
             Here::Broken(file, e) => return format!("{base} {}", broken(&file, &e)),
             Here::Project(m) => m,
@@ -196,7 +223,7 @@ impl TyrServer {
     /// Whether tools offer `project`: when the project has externals, and where there is no
     /// project yet, since the model being written may name some.
     fn takes_project(&self) -> bool {
-        Model::discover_plain(&self.dir).map_or(true, |m| !m.externals.is_empty())
+        self.opened().as_mut().is_none_or(Opened::takes_externals)
     }
 
     fn tools(&self) -> Vec<Tool> {
@@ -268,23 +295,63 @@ impl TyrServer {
             return guide::call(&args);
         }
         project_is_text(&args)?;
+        let locations = crate::config::locations();
+        // The project it opened, not one above it that a search would find without it.
+        let opened = {
+            let mut o = self.opened();
+            if let Some(o) = &mut *o {
+                o.still_there(&locations)?;
+            }
+            o.clone()
+        };
         #[cfg(feature = "webui")]
         if name == POINT {
-            return crate::webui::point(&self.dir, args, actor)
+            return crate::webui::point(&self.root(), args, actor)
                 .map(|(v, text)| (v, for_tools(&text)));
         }
         let op = find(name)?;
         only_its_own(&op, &args, self.access)?;
         let asked = Asked::of(&op, &args, self.files);
+        let at = opened.as_ref().map_or(At::From(&self.dir), Opened::at);
+        let said = |e| match &opened {
+            Some(o) => o.said(e),
+            None => e,
+        };
         let r = self.route(&op, &mut args, &mut |p| {
-            let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), p)?;
+            let s = tyr_core::api::projects::served(at, locations.clone(), p).map_err(said)?;
             // Read-only from here (`readonly: true`): a write names the tool on a server
             // started in its own directory.
             let home = s.home_project(op.name);
             Ok((s.id, s.home, s.dir, home))
         })?;
-        let out = op.run_external(&r.dir, r.access, crate::config::locations(), r.home, args)?;
-        asked.answer(out)
+        let own = r.home.is_none();
+        let at = match own && op.name != "init" {
+            true => at,
+            false => At::From(&r.dir),
+        };
+        let writes = op.writes(&args);
+        let out = op.run_at(at, r.access, locations.clone(), r.home, args, &|now| {
+            if own {
+                if let Some(o) = &opened {
+                    o.still_it(now)?;
+                }
+                let mut o = self.opened();
+                match &mut *o {
+                    Some(o) => o.read(now),
+                    None => *o = Opened::from(&now.model.root),
+                }
+            }
+            Ok(())
+        });
+        // The model may be another's by what this call wrote (its id), or the first here.
+        if own && writes && out.is_ok() {
+            let mut o = self.opened();
+            match &mut *o {
+                Some(o) if op.name != "init" => o.written(),
+                _ => *o = Opened::from(&self.dir),
+            }
+        }
+        asked.answer(out.map_err(said)?)
     }
 
     /// Where a call runs, from its `project` argument (removed from `args`, but for `list`,
@@ -398,6 +465,10 @@ impl TyrServer {
                     && writable)
         });
         let Some(project) = served else {
+            // The hub kept the project meanwhile: as it is there now.
+            if let (Some(o), Ok((ws, _))) = (&mut *self.opened(), hub.home().workspace()) {
+                o.read(ws.project());
+            }
             let server = self.clone();
             let name = name.to_string();
             let actor = who.name.clone();
@@ -500,12 +571,6 @@ async fn blocking_read<T: Send + 'static>(
             .unwrap_or_else(|| Err(tyr_core::err!(Busy, "the call was cancelled")))
     })
     .await
-}
-
-/// What the last write to the project `dir` is in left when it was cut off.
-fn cut_off(dir: &Path) -> Option<String> {
-    let model = Model::find_plain(dir).ok()?;
-    tyr_core::lock::cut_off::left(model.parent()?)
 }
 
 /// Whether the call of tool `name` may be stopped before it ends: an operation that only
@@ -959,8 +1024,9 @@ impl ServerHandler for TyrServer {
         };
         let result = match called {
             Ok((mut value, mut text)) => {
-                let dir = self.dir.clone();
-                let left = move || Ok(checks.then(|| cut_off(&dir)).flatten());
+                let root = self.root();
+                let left =
+                    move || Ok((checks.then(|| tyr_core::lock::cut_off::left(&root))).flatten());
                 if let Some(left) = blocking(left).await.ok().flatten() {
                     text = format!("{text}{left}\n");
                     if value.is_object() {

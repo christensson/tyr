@@ -308,6 +308,10 @@ pub struct Broken {
     pub message: String,
     /// When the server first found it so, in seconds since 1970.
     pub since: u64,
+    /// The project is not in its folder now, rather than there with a model that can't be
+    /// read: there is no model to repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<crate::Gone>,
 }
 
 /// `GET /api/v1/hello`, and the first event on the WebSocket.

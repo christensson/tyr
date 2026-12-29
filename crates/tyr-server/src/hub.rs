@@ -29,7 +29,7 @@ use tyr_core::api::delta::{Delta, externals_changed};
 use tyr_core::api::ops::Output;
 use tyr_core::api::shared::{Round, Shared};
 use tyr_core::api::wire::{Broken, CheckCounts, Event, ServedProject, Source};
-use tyr_core::api::{Access, External, ExternalState, Workspace};
+use tyr_core::api::{Access, At, External, ExternalState, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
 use tyr_core::model::Model;
@@ -334,7 +334,7 @@ fn external(
     let path = e.location.as_ref().map(|l| l.path.clone());
     let (ws, unavailable) = match (&path, &e.state) {
         (_, ExternalState::Unavailable(why)) => (None, Some(why.clone())),
-        (Some(p), _) => match Workspace::open_shared(p, access, locations.clone(), round) {
+        (Some(p), _) => match Workspace::open_shared(At::In(p), access, locations.clone(), round) {
             Ok(ws) => (Some(ws.at_root()), None),
             Err(e) => (None, Some(e.message)),
         },
@@ -397,7 +397,8 @@ impl Hub {
         };
         let shared = Arc::new(Shared::default());
         let round = Round::new(&shared);
-        let home_ws = Workspace::open_shared(dir, access, locations.clone(), &round)?.at_root();
+        let home_ws =
+            Workspace::open_shared(At::From(dir), access, locations.clone(), &round)?.at_root();
         let mut projects = Vec::new();
         let model = home_ws.project().model.clone();
         let home_id = model.id.clone().unwrap_or_else(|| "_".into());
@@ -1141,8 +1142,11 @@ impl Hub {
             if !unavailable || p.dir.as_os_str().is_empty() {
                 return;
             }
-            let opened = Workspace::open_shared(&p.dir, p.access, self.locations.clone(), round);
-            if let Ok(ws) = opened {
+            // In its own folder, and by its own id: another project may be above it, or there.
+            let at = At::In(&p.dir);
+            let opened = Workspace::open_shared(at, p.access, self.locations.clone(), round);
+            let itself = |ws: &Workspace| ws.project().model.id.as_ref() == Some(&p.id);
+            if let Some(ws) = opened.ok().filter(itself) {
                 let mut ws = ws.at_root();
                 // Tried again on the next tick.
                 let Ok(disk) = read_as_walked(&mut ws, round) else {
@@ -1170,7 +1174,7 @@ impl Hub {
         let tell = |e: tyr_core::Error| {
             // A model left invalid: the last snapshot stays, and the windows say so. Its
             // file by its name alone: people read this, and the cause comes sooner.
-            self.tell_broken(p, Some(within(&p.dir, &e.message)));
+            self.tell_broken(p, Some((within(&p.dir, &e.message), e.gone)));
         };
         // Still: nothing to look at until it can be read.
         if broken && let Err(e) = ws.opens_in(round) {
@@ -1225,15 +1229,16 @@ impl Hub {
 
     /// Record why the files of `p` can't be read (`None`: they can), and tell every window
     /// when that is news. Called with the gate held, after what was read is published.
-    fn tell_broken(&self, p: &Project, why: Option<String>) {
+    fn tell_broken(&self, p: &Project, why: Option<(String, Option<tyr_core::Gone>)>) {
         {
             let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-            if s.broken.as_ref().map(|b| &b.message) == why.as_ref() {
+            if s.broken.as_ref().map(|b| &b.message) == why.as_ref().map(|(m, _)| m) {
                 return;
             }
             let since = s.broken.as_ref().map(|b| b.since);
-            s.broken = why.map(|message| Broken {
+            s.broken = why.map(|(message, gone)| Broken {
                 message,
+                gone,
                 since: since.unwrap_or_else(|| now_ms() / 1000),
             });
         }

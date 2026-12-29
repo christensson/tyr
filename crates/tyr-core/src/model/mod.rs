@@ -1288,6 +1288,8 @@ impl Model {
         Model::load_found_with(found, &locations, &shared::Texts::default())
     }
 
+    /// The model `found`, with the projects it takes definitions from found through
+    /// `locations` instead of this process's (ADR 0048), the model files through `texts`.
     pub(crate) fn load_found_with(
         found: index::Found,
         locations: &crate::resolver::Locations,
@@ -1322,16 +1324,6 @@ impl Model {
     ) -> Result<Model> {
         let sources = shared::AtRevision::new(repositories, rev);
         Model::from_str_with(text, root, model_path, &sources)
-    }
-
-    /// [`Model::discover`], with the projects it takes definitions from found through
-    /// `locations` instead of this process's (ADR 0048), the model files through `texts`.
-    pub fn discover_with(
-        start: &Path,
-        locations: &crate::resolver::Locations,
-        texts: &shared::Texts,
-    ) -> Result<Model> {
-        Model::load_found_with(index::locate(start)?, locations, texts)
     }
 
     pub fn load(model_path: &Path) -> Result<Model> {

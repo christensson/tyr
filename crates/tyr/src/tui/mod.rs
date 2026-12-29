@@ -558,6 +558,13 @@ fn event_loop(
             Action::Edit(path, line, col) => {
                 // Changes made outside before are theirs, not put down to your editing.
                 app.files_changed();
+                // Not another project's file at the same path, nor an empty one in its place.
+                if let Err(e) = app.ws.still_there()
+                    && e.gone.is_some()
+                {
+                    app.status = e.message;
+                    continue;
+                }
                 let before = app.before_edit(&path);
                 set_mouse(false);
                 ratatui::restore();

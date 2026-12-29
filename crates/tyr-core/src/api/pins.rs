@@ -151,7 +151,7 @@ impl<'a> Owner<'a> {
         let home = match here.home_workspace() {
             Some(h) => Ok(h.clone()),
             None => {
-                Workspace::open_with(dir, Access::ReadOnly, here.locations().clone()).map(Arc::new)
+                Workspace::open_in(dir, Access::ReadOnly, here.locations().clone()).map(Arc::new)
             }
         };
         let as_id =

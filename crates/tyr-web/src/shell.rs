@@ -1131,6 +1131,28 @@ mod tests {
         assert!(model.contains("let _ = (s.rev.get(), broken.get());"));
     }
 
+    /// <tyr-item id="7c1e5a90-3b0d-4c5e-9d52-6f0b8a41e7d3" type="unittest">
+    /// A project whose folder or model file is gone is headed so in the banner, not as a model
+    /// that can't be read, and without **Open the model**; the project selector marks it "gone".
+    /// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_project_that_is_gone_is_said() {
+        use tyr_core::Gone;
+        assert_eq!(Gone::Folder.headline(), "The folder is gone.");
+        assert_eq!(Gone::Model.headline(), "The model file is gone.");
+        assert_eq!(
+            Gone::Another.headline(),
+            "The folder holds another project."
+        );
+        let shell = crate::shell::SOURCE;
+        assert!(shell.contains(r#"b.gone.map_or("The model can't be read.", |g| g.headline())"#));
+        let open = &shell[shell.find("let to_model = ").unwrap()..];
+        assert!(open[..200].contains("b.gone.is_none()"));
+        assert!(shell.contains(r#"(None, Some(b)) if b.gone.is_some() => " · gone""#));
+    }
+
     /// <tyr-item id="a2fb4a67-7882-4fe5-8a45-97b469c59323" type="unittest">
     /// The check chip's name gives the counts in words, one in the singular.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>

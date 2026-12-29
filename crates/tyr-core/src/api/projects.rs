@@ -483,10 +483,10 @@ pub fn read_only_here(id: &str, dir: &Path, command: &str) -> String {
     )
 }
 
-/// The project `name` names, seen from the project in `dir`: that project, or one of its
+/// The project `name` names, seen from the project at `at`: that project, or one of its
 /// externals, by id or by the id's last part when no other project ends the same way.
-pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
-    let ws = Workspace::open_with(dir, super::Access::ReadOnly, locations)?;
+pub fn served(at: super::At, locations: Locations, name: &str) -> Result<Served> {
+    let ws = Workspace::open_at(at, super::Access::ReadOnly, locations)?;
     let snap = ws.snapshot();
     let model = &snap.project.model;
     let last = |id: &str| id.rsplit('/').next() == Some(name);
@@ -694,6 +694,7 @@ pub fn remove(cwd: &Path, locations: &Locations, id: &str, local: bool) -> Resul
 mod tests {
     use super::*;
     use crate::api::Access;
+    use crate::api::At;
 
     fn project(dir: &Path, model: &str) {
         std::fs::create_dir_all(dir).unwrap();
@@ -806,10 +807,10 @@ mod tests {
         assert!(json["projects"][2].get("readonly").is_none());
 
         let loc = Locations::default;
-        let b = served(&t.join("a"), loc(), "b").unwrap();
+        let b = served(At::From(&t.join("a")), loc(), "b").unwrap();
         assert!(b.readonly);
-        assert!(!served(&t.join("a"), loc(), "c").unwrap().readonly);
-        assert!(served(&t.join("b"), loc(), "c").unwrap().readonly);
+        assert!(!served(At::From(&t.join("a")), loc(), "c").unwrap().readonly);
+        assert!(served(At::From(&t.join("b")), loc(), "c").unwrap().readonly);
 
         let set = crate::api::ops::find("set").unwrap();
         let first = |dir: &Path| {
@@ -860,7 +861,7 @@ mod tests {
         // written from a.
         set.run_in(&t.join("b"), Access::ReadWrite, loc(), args(&ib))
             .unwrap();
-        let c = served(&t.join("a"), loc(), "c").unwrap();
+        let c = served(At::From(&t.join("a")), loc(), "c").unwrap();
         (set.run_external(
             &c.dir,
             Access::ReadWrite,

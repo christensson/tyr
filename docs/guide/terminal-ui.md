@@ -762,6 +762,11 @@ item's first link that waits, from any perspective.
 
 ## Changes by others and an agent's requests
 
+When the project's folder or its model file goes while it is shown, by a delete, a move or a
+`git switch` to a branch that hasn't got it, the status line says so: what you see is the
+project as it was last read, and nothing is written, neither there nor in a project in a folder
+above. It goes on by itself once the folder is back.
+
 The terminal UI notices files changed on disk (by your editor, a pull, an agent) and rescans
 within a few seconds: the model, a file with items changed, and any file a scan would read
 added, removed or renamed, in this project and in the external projects it links into. A

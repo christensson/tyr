@@ -30,6 +30,11 @@ from before, until the model is repaired. **Open the model** goes to the file as
 in the same browser: a page still open says **Signed out** until then, and goes on with what
 you typed in it.
 
+When the project's folder goes while it is shown, by a delete, a move or a `git switch` to a
+branch that hasn't got it, the banner says **The folder is gone.** and where it was: you see the
+project as it was last read, nothing is written, neither there nor in a project in a folder above, and
+what you typed is kept. It goes on by itself once the folder is back.
+
 ## Find your way
 
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),

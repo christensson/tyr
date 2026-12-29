@@ -144,7 +144,9 @@ flowchart LR
 0. `model::index::locate` walks up from the start directory to the first model file, or to
    a `tyr-index.yaml` naming a project below ([ADR 0029](adr/0029-project-index.md)); the
    model's directory is the root everything after follows (paths, git, the write lock,
-   the UIs' key).
+   the UIs' key). A front end that keeps running looks upwards once: its refreshes, and each
+   call of MCP over stdio, find the model in that root and nowhere else (`api::At::Again`,
+   [ADR 0020](adr/0020-web-ui.md#a-front-end-stays-with-its-project)).
 1. `Project::scan` walks the root in parallel, honouring `.gitignore` and `.tyrignore`, and
    only opens files whose extension belongs to a file type in use.
 2. A cheap substring test skips files without tags.
@@ -382,8 +384,8 @@ that run a command there, for hints ([ADR 0013](adr/0013-one-server-for-several-
 
 ## Long-running frontends
 
-The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no
-state kept. MCP over HTTP runs its tools in the server's hub (below): reads on the
+The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, nothing
+kept but which project it is (`api::Opened`). MCP over HTTP runs its tools in the server's hub (below): reads on the
 published snapshot after a look at the known files, writes under the gate, published as
 the agent's. The TUI is long-running: after 2 s without a key it looks at the files with tags and the
 directories (`disk::DiskState::look`, [ADR 0030](adr/0030-watching-known-files.md)), every

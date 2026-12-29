@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What went wrong, independent of how a frontend reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -72,6 +72,30 @@ impl ErrorKind {
     ];
 }
 
+/// Why the project a running front end opened is not in its folder any more, for now
+/// ([`crate::model::index::still_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Gone {
+    /// The folder is not there.
+    Folder,
+    /// The folder is there, without a model file.
+    Model,
+    /// The folder holds another project.
+    Another,
+}
+
+impl Gone {
+    /// The first words a UI says of it.
+    pub fn headline(self) -> &'static str {
+        match self {
+            Gone::Folder => "The folder is gone.",
+            Gone::Model => "The model file is gone.",
+            Gone::Another => "The folder holds another project.",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Error {
     pub kind: ErrorKind,
@@ -81,6 +105,10 @@ pub struct Error {
     /// has faults of its own too. The message names them.
     #[serde(skip)]
     pub missing: Vec<crate::model::shared::Missing>,
+    /// The project that was opened is not in its folder any more: of kind
+    /// [`ErrorKind::Model`].
+    #[serde(skip)]
+    pub gone: Option<Gone>,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -99,6 +127,7 @@ impl Error {
             kind,
             message: message.into(),
             missing: Vec::new(),
+            gone: None,
         }
     }
 

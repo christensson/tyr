@@ -28,7 +28,7 @@ use super::projects::{ProjectsArgs, ProjectsResult};
 use super::reference::{RefArgs, RefResult};
 use super::review::{ReviewArgs, ReviewResult};
 use super::set::{SetArgs, SetOutput};
-use super::{API_VERSION, Access, Workspace};
+use super::{API_VERSION, Access, At, Workspace};
 use crate::disk::DiskState;
 use crate::resolver::Locations;
 use crate::{Context, ErrorKind, Result, bail};
@@ -128,10 +128,11 @@ impl Operation {
         let once = crate::vcs::once();
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
-            Runner::Dir(f) => {
+            // Its files alone, which another project may have by now.
+            Runner::Dir(f) => ws.still_there().and_then(|()| {
                 let locations = ws.locations().clone();
                 f(&root, &locations, args)
-            }
+            }),
         };
         drop((once, op, offered));
         if writes {
@@ -233,10 +234,11 @@ impl Operation {
         let once = crate::vcs::once();
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
-            Runner::Dir(f) => {
+            // Its files alone, which another project may have by now.
+            Runner::Dir(f) => ws.still_there().and_then(|()| {
                 let locations = ws.locations().clone();
                 f(&root, &locations, args)
-            }
+            }),
         };
         drop((once, op, offered));
         // A failed write puts its files back: read again either way. A model left
@@ -275,6 +277,35 @@ impl Operation {
         home: Option<super::Home>,
         args: Value,
     ) -> Result<Output> {
+        let any = |_: &crate::scan::Project| Ok(());
+        self.run_at(At::From(dir), access, locations, home, args, &any)
+    }
+
+    /// [`Operation::run_external`] for the project at `at`, unless `opened` refuses it as it
+    /// was opened: for a front end that knows where its project is. One that is another's
+    /// external is run in its own directory in any case, never in a project above it.
+    pub fn run_at(
+        &self,
+        at: At,
+        access: Access,
+        locations: Locations,
+        home: Option<super::Home>,
+        args: Value,
+        opened: &dyn Fn(&crate::scan::Project) -> Result<()>,
+    ) -> Result<Output> {
+        // Only `init` runs where there is no project yet.
+        let at = match at {
+            At::From(dir) if home.is_some() && self.name != "init" => At::In(dir),
+            at => at,
+        };
+        let root;
+        let dir = match at {
+            At::From(dir) | At::In(dir) => dir,
+            At::Again { .. } => {
+                root = at.lock_root();
+                &root
+            }
+        };
         // Marked `readonly: true` by the project that opened it: read-only, saying why.
         let why = (home.as_ref()).and_then(|h| {
             let command = h.read_only.as_deref()?;
@@ -297,20 +328,20 @@ impl Operation {
         } else {
             let root = match self.name {
                 "init" => super::init::lock_root(dir),
-                _ => crate::model::Model::find_plain(dir)
-                    .ok()
-                    .and_then(|m| m.parent().map(Path::to_path_buf))
-                    .unwrap_or_else(|| dir.to_path_buf()),
+                _ => at.lock_root(),
             };
             Some(crate::lock::WriteLock::acquire(&root)?)
         };
+        if let (Some(h), At::In(_)) = (&home, at) {
+            super::still::holds(dir, &h.id)?;
+        }
         let out = match self.run {
             Runner::Project(f) => {
                 let open = lock.as_ref().map(|_| crate::lock::span("open"));
                 // A write keeps the parses for its edits.
                 let ws = match lock {
-                    Some(_) => Workspace::open_for_write(dir, access, locations)?,
-                    None => match Workspace::open_with(dir, access, locations.clone()) {
+                    Some(_) => Workspace::open_for_write(at, access, locations)?,
+                    None => match Workspace::open_at(at, access, locations.clone()) {
                         // Where projects are needs no definitions of a missing one.
                         Err(e) if self.name == "projects" => {
                             let r = super::projects::without_the_needed(
@@ -324,6 +355,7 @@ impl Operation {
                         ws => ws?,
                     },
                 };
+                opened(ws.project())?;
                 let mut ws = ws.at_root().with_home(home);
                 drop(open);
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
@@ -336,6 +368,9 @@ impl Operation {
                 out
             }
             Runner::Dir(f) => {
+                if !matches!(at, At::From(_)) {
+                    at.found()?;
+                }
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
                 f(dir, &locations, args)
             }
@@ -1962,7 +1997,7 @@ mod tests {
         let home = Some(super::super::Home {
             dir: dir.clone(),
             vcs: None,
-            id: "brake".into(),
+            id: "tyr/brake-example".into(),
             read_only: Some("tui".into()),
         });
         let kind = |r: Result<Output>| r.err().map(|e| (e.kind, e.message));
@@ -2104,6 +2139,107 @@ mod tests {
             ),
             ("init", json!({}), false),
         ]
+    }
+
+    /// <tyr-item id="0dba614e-4048-4f21-9759-5204f3f95128" type="unittest">
+    /// With the folder of an opened project gone, and a project of the same items above it, every
+    /// write operation of the registry is refused, by a front end that keeps its workspace as by
+    /// one that opens it anew for each call, and so is reading the model's text: no file of the project above
+    /// changes and no folder is made. The same when only the model file is gone, and when the folder
+    /// holds another project. When the project is back, each runs again.
+    /// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_write_leaves_the_opened_project() {
+        use crate::Gone;
+        let (_d, root) = crate::disk::tests::brake();
+        // As a branch without the folder leaves it: the outer project, here with the same items.
+        let top = root.parent().unwrap();
+        let away = top.join("away");
+        let copy = |from: &Path, to: &Path| {
+            for (p, bytes) in files_under(from) {
+                let to = to.join(p.strip_prefix(from).unwrap());
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::write(to, bytes).unwrap();
+            }
+        };
+        copy(&root, &away);
+        copy(&away, top);
+        let model = root.join("tyr-model.yaml");
+        let theirs = concat!(
+            "name: Other\nid: demo/other\nversion: 1\nitems:\n  - name: req\nfiles:\n",
+            "  - name: markdown\n    extensions: [\".md\"]\n"
+        );
+        let item = "<tyr-item id=\"99999999-9999-4999-8999-999999999999\" type=\"req\">\n\nX\n\n</tyr-item>\n";
+        let mut kept = Workspace::open(&root, Access::ReadWrite)
+            .unwrap()
+            .at_root()
+            .watched();
+        kept.refresh().unwrap();
+        let disk = DiskState::walk(kept.snapshot());
+        let mut anew = crate::api::Opened::from(&root).unwrap();
+        anew.read(kept.project());
+        let all = writes();
+        for gone in [Gone::Folder, Gone::Model, Gone::Another] {
+            match gone {
+                Gone::Folder => std::fs::remove_dir_all(&root).unwrap(),
+                Gone::Model => std::fs::remove_file(&model).unwrap(),
+                Gone::Another => {
+                    std::fs::remove_dir_all(&root).unwrap();
+                    std::fs::create_dir_all(&root).unwrap();
+                    std::fs::write(&model, theirs).unwrap();
+                    std::fs::write(root.join("x.md"), item).unwrap();
+                }
+            }
+            let (files, folders) = (files_under(top), folders_under(top));
+            let read = ("model", json!({"raw": true}), true);
+            for (name, args, _) in all.iter().chain([&read]) {
+                let op = find(name).unwrap();
+                let mut ws = kept.clone();
+                let e = op.run(&mut ws, args.clone()).err().unwrap();
+                assert_eq!(e.gone, Some(gone), "{name} {args}: {e}");
+                let (r, now) = op.run_from(&mut ws, args.clone(), &disk);
+                assert_eq!(r.err().unwrap().gone, Some(gone), "{name} {args}");
+                assert!(now.same(&disk), "{name}");
+                assert_eq!(ws.project().items.len(), kept.project().items.len());
+                let e = anew.still_there(&Locations::default()).unwrap_err();
+                assert_eq!(e.gone, Some(gone), "{e}");
+                // Gone after that look, just before it runs.
+                let r = op.run_at(
+                    anew.at(),
+                    Access::ReadWrite,
+                    Locations::default(),
+                    None,
+                    args.clone(),
+                    &|now| anew.still_it(now),
+                );
+                let by_files = *name == "model" || *name == "edit_model" || *name == "init";
+                if gone != Gone::Another || !by_files {
+                    assert_eq!(r.err().unwrap().gone, Some(gone), "{name} {args}");
+                }
+                assert!(files_under(top) == files, "{name} {args}: written");
+                assert!(
+                    folders_under(top) == folders,
+                    "{name} {args}: a folder made"
+                );
+            }
+            // Back, each time as another checkout writes it: with new times.
+            let _ = std::fs::remove_dir_all(&root);
+            copy(&away, &root);
+            kept.refresh().unwrap();
+            anew.still_there(&Locations::default()).unwrap();
+        }
+        let before = files_under(top);
+        for (name, args, ok) in &all {
+            let r = find(name).unwrap().run(&mut kept, args.clone());
+            assert_eq!(r.is_ok(), *ok, "{name} {args}: {:?}", r.err());
+        }
+        let outer = |f: &std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>| {
+            let mut f = f.clone();
+            f.retain(|p, _| !p.starts_with(&root));
+            f
+        };
+        assert!(outer(&files_under(top)) == outer(&before));
     }
 
     /// The folders under `dir`.
@@ -2937,9 +3073,12 @@ mod tests {
             for (name, args, most) in &writes {
                 // Opened as the command line opens it for a write; the write lock's
                 // scan is the open.
-                let mut ws =
-                    Workspace::open_for_write(&root, Access::ReadWrite, Locations::default())
-                        .unwrap();
+                let mut ws = Workspace::open_for_write(
+                    At::From(&root),
+                    Access::ReadWrite,
+                    Locations::default(),
+                )
+                .unwrap();
                 let others: Vec<String> = (ws.project().known_files.iter())
                     .filter(|f| *f != file)
                     .cloned()
@@ -3125,7 +3264,8 @@ mod tests {
     fn a_write_reads_a_file_rewritten_after_its_parse() {
         let (_d, root) = crate::disk::tests::brake();
         let mut ws =
-            Workspace::open_for_write(&root, Access::ReadWrite, Locations::default()).unwrap();
+            Workspace::open_for_write(At::From(&root), Access::ReadWrite, Locations::default())
+                .unwrap();
         let _offered = ws.offer_parses();
         let file = root.join("requirements/software/brake-sw.md");
         let text = std::fs::read_to_string(&file).unwrap();

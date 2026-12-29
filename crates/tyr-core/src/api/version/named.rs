@@ -803,7 +803,8 @@ mod tests {
         let mut all: Vec<Workspace> = (dirs.iter())
             .map(|d| {
                 let l = Locations::default();
-                Workspace::open_shared(d, Access::ReadOnly, l, &round).unwrap()
+                Workspace::open_shared(crate::api::At::From(d), Access::ReadOnly, l, &round)
+                    .unwrap()
             })
             .collect();
         assert_eq!(compared(), 2, "one comparison for each version");

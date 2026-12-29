@@ -3964,3 +3964,74 @@ fn another_customer_is_not_named_over_mcp() {
         }
     }
 }
+
+/// <tyr-item id="6d0351c1-4498-4202-8043-15a9ed588a0f" type="integrationtest">
+/// The server on stdio stays with the project it was started in: with that folder gone, every tool
+/// but the guide answers that it is, and neither lists nor writes the project above it, nor
+/// starts a new one with `tyr_init`; a client that starts meanwhile isn't told of the one above. When
+/// the folder is back the tools answer again, also when the model's id was changed over it.
+/// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_that_goes_is_not_the_one_above() {
+    let d = tempfile::tempdir().unwrap();
+    let outer = common::real_path(d.path()).join("outer");
+    let sub = outer.join("sub");
+    let project = |dir: &std::path::Path, id: &str, item: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        let model = format!("name: {id}\nid: demo/{id}\nitems:\n  - name: req\n");
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let text =
+            format!("<tyr-item id=\"{item}\" type=\"req\">\n\n### The {id}\n\n</tyr-item>\n");
+        std::fs::write(dir.join("i.md"), text).unwrap();
+    };
+    const A: &str = "11111111-1111-4111-8111-111111111111";
+    const B: &str = "22222222-2222-4222-8222-222222222222";
+    project(&outer, "outer", A);
+    project(&sub, "sub", B);
+    std::fs::create_dir(sub.join("docs")).unwrap();
+    let mut c = Client::start(&sub.join("docs"), false);
+    let edit = json!({"replace": "id: demo/sub", "with": "id: demo/mine"});
+    let r = c.call("tyr_edit_model", edit);
+    assert_eq!(r["isError"], false, "{r}");
+    let list = |c: &mut Client| c.call("tyr_list", json!({}))["structuredContent"].clone();
+    assert_eq!(list(&mut c)["items"][0]["title"], "The sub");
+    let above = || std::fs::read_to_string(outer.join("i.md")).unwrap();
+    let was = above();
+    let away = outer.parent().unwrap().join("away");
+    std::fs::rename(&sub, &away).unwrap();
+    for (tool, args) in [
+        ("tyr_list", json!({})),
+        ("tyr_set", json!({"item": A, "title": "Written"})),
+        (
+            "tyr_create",
+            json!({"type": "req", "file": "i.md", "title": "New"}),
+        ),
+        ("tyr_model", json!({"raw": true})),
+        ("tyr_edit_model", json!({"replace": "demo/", "with": "x/"})),
+        ("tyr_init", json!({})),
+    ] {
+        let r = c.call(tool, args);
+        assert_eq!(r["isError"], true, "{tool}: {r}");
+        let said = r["structuredContent"]["error"]["message"].as_str().unwrap();
+        let gone = format!("the folder {} is gone", sub.display());
+        assert!(said.starts_with(&gone), "{tool}: {said}");
+        assert!(said.contains("Nothing is read or written until the folder is back"));
+    }
+    assert_eq!(c.call("tyr_guide", json!({}))["isError"], false);
+    assert_eq!(above(), was);
+    assert!(!sub.exists());
+    std::fs::rename(&away, &sub).unwrap();
+    assert_eq!(list(&mut c)["items"][0]["title"], "The sub");
+    project(&sub, "third", B);
+    let r = c.call("tyr_set", json!({"item": B, "title": "Written"}));
+    assert_eq!(r["isError"], false, "{r}");
+    project(&sub, "another", A);
+    let r = c.call("tyr_set", json!({"item": A, "title": "Written"}));
+    let said = r["structuredContent"]["error"]["message"].as_str().unwrap();
+    assert!(
+        said.contains("another project now ('demo/another', not 'demo/third')"),
+        "{said}"
+    );
+    assert_eq!(above(), was);
+}

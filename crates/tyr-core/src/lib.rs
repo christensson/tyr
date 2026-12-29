@@ -44,7 +44,7 @@ pub mod template;
 pub mod users;
 pub mod vcs;
 
-pub use error::{Context, Error, ErrorKind, Result};
+pub use error::{Context, Error, ErrorKind, Gone, Result};
 
 #[cfg(test)]
 pub(crate) mod tests {

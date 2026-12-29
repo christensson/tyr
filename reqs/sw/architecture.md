@@ -169,3 +169,21 @@ The core library shall read, write, create, look at and walk the project's files
 <tyr-link type="refines" target="395de277-7eab-4559-88c5-5ad8f7e91057"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="1fb785b8-9e27-42c8-aca3-983846d411ef" type="sw-req" status="implemented">
+```
+
+### A running front end stays with the project it opened
+
+The web server, the terminal UI and the MCP server, over stdio as over HTTP, shall stay with the project they opened: each refresh, read and write shall find it in its own folder, never in a folder above it, below it or named by a changed `tyr-index.yaml`, and an external project shall be opened and written only where it lies. A command shall go on finding its project upwards from where it runs.
+
+- When the folder or its model file is gone, for more than the moment in which version control replaces a file, every write shall be refused, and the error shall say which of the two is gone, where, that nothing is written, and when tyr goes on; it shall not advise `init`. The web UI and the terminal UI shall go on showing the project as it was last read, and what is typed shall stay; an assistant's reads shall get the error.
+- A folder that holds another project (another id, and none of the items read before) shall be told and refused likewise, but not a project whose id was changed.
+- When the project is back, as it was or changed, they shall go on by themselves.
+
+```xml tyr
+<tyr-field name="key">SW-ARCH-13</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+</tyr-item>
+```

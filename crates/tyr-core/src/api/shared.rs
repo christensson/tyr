@@ -23,8 +23,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::Snapshot;
 use super::version::named::Judged;
+use super::{At, Snapshot};
+use crate::Result;
 use crate::diagnostic::Diagnostic;
 use crate::disk::{DiskState, Entry, Kind, Stamp, known_in, racy, walk_project};
 use crate::graph::Graph;
@@ -32,7 +33,6 @@ use crate::model::Model;
 use crate::model::shared::Texts;
 use crate::resolver::{self, Locations};
 use crate::scan::{Keep, Parses, Project};
-use crate::{Result, model::index};
 
 /// A loaded project with its graph, as the workspaces hold it.
 pub(super) type Held = (Arc<Project>, Arc<Graph>);
@@ -357,17 +357,12 @@ pub(super) struct Sharing<'a> {
 }
 
 impl Sharing<'_> {
-    /// The model of the project tyr opens from `start`.
-    pub(super) fn opened(
-        &self,
-        start: &Path,
-        locations: &Locations,
-        texts: &Texts,
-    ) -> Result<Model> {
+    /// The model of the project at `at`.
+    pub(super) fn opened(&self, at: At, locations: &Locations, texts: &Texts) -> Result<Model> {
+        let found = at.found()?;
         let Some(round) = self.round else {
-            return Model::discover_with(start, locations, texts);
+            return Model::load_found_with(found, locations, texts);
         };
-        let found = index::locate(start)?;
         // An external's model is read with the process's locations.
         let own = *locations != resolver::default_locations();
         if let Some(model) = round.model(&found.model_file, own) {

@@ -125,7 +125,7 @@ impl App {
                         // Every file is read, also one that kept its time.
                         let said = match self.rescan() {
                             Ok(_) => said.to_string(),
-                            Err(e) => format!("{said} (rescan failed: {e:#})"),
+                            Err(e) => format!("{said} ({})", self.unread(&e)),
                         };
                         if let Some(r) = &mut self.rev {
                             r.loading = true;

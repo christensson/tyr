@@ -1714,3 +1714,55 @@ fn a_new_items_own_links_come_first() {
     let at = |id: &str| text.find(id).unwrap_or_else(|| panic!("{id}\n{text}"));
     assert!(at("00000001-") < at("00000002-"), "{text}");
 }
+
+/// <tyr-item id="f1159b1d-8070-4895-b001-8f37d1f6c1ed" type="integrationtest">
+/// A command finds its project upwards from where it runs, also from a folder whose own project is
+/// gone; run in an external project (`--project`) it does not: with that folder gone, or holding
+/// another project, it is refused, `model --replace` too, and the project above it isn't written.
+/// <tyr-link type="verifies" target="1fb785b8-9e27-42c8-aca3-983846d411ef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_external_that_is_gone_is_not_the_project_above() {
+    let d = tempfile::tempdir().unwrap();
+    let outer = real_path(d.path());
+    let sub = outer.join("sub");
+    let project = |dir: &std::path::Path, id: &str, more: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        let model = format!("name: {id}\nid: demo/{id}\nitems:\n  - name: req\n{more}");
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let text = "<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\">\n\n### One\n\n</tyr-item>\n";
+        std::fs::write(dir.join("i.md"), text).unwrap();
+    };
+    project(
+        &outer,
+        "outer",
+        "externals:\n  - {id: demo/sub, path: sub}\n",
+    );
+    let above = || ["i.md", "tyr-model.yaml"].map(|f| read(&outer, f));
+    let was = above();
+    for other in [false, true] {
+        if other {
+            project(&sub, "other", "");
+        }
+        let model: &[&str] = &["model", "--replace", "name: ", "--with", "name: X"];
+        let set: &[&str] = &["set", "11111111", "--title", "Written"];
+        for args in [set, &["check"], model] {
+            let r = tyr(&outer, &[&["--project", "demo/sub"], args].concat());
+            assert_ne!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+            let place = sub.display().to_string();
+            assert!(r.stderr.contains(&place), "{args:?}: {}", r.stderr);
+        }
+        assert_eq!(above(), was);
+        if other {
+            assert!(read(&sub, "tyr-model.yaml").starts_with("name: other"));
+            assert!(read(&sub, "i.md").contains("### One"));
+        }
+    }
+    std::fs::remove_dir_all(&sub).unwrap();
+    std::fs::create_dir(&sub).unwrap();
+    assert_eq!(
+        tyr(&sub, &["set", "11111111", "--title", "Upwards"]).code,
+        0
+    );
+    assert!(read(&outer, "i.md").contains("### Upwards"));
+}

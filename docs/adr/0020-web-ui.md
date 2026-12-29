@@ -218,6 +218,29 @@ What would close the door: an actor literal in a handler; per-user state in the 
 without a principal; authorisation only in `Operation::allowed` (the TUI bypasses it); a
 route that skips the guard; a send outside `emit`.
 
+## A front end stays with its project
+
+Amended 2026-12-29. A refresh found the model as a start does, upwards from the folder. When the
+folder of a project inside another went, by a delete or a `git switch` to a branch without it,
+the web UI and the terminal UI went over to the project above, under the first one's address, and
+wrote there; MCP over stdio, which looks anew at each call, did the same.
+
+- **The folder is found once.** A refresh, and each call over stdio, looks for the model in the
+  root of the project opened and nowhere else (`At::Again`); an external project is opened only
+  where it lies (`At::In`). A command still looks upwards (`At::From`).
+- **What stands there must be that project.** Another id alone is not enough to refuse: a
+  project's id may be changed while it is shown. With another id and none of the items read before, it
+  is another project.
+- **Gone is an error with a reason** (`Error::gone`: the folder, the model file, or another
+  project there), told as a model that can't be read is (`Broken::gone`), without **Open the
+  model** and without naming `init`, which would write an empty project over the lost one.
+- **git takes a file away for a moment** when it replaces it, so a model file that is missing is
+  waited for, 200 ms, once: not again while it is known to be gone.
+- **MCP over stdio** keeps which project it opened, its id and the ids of its items; nothing else.
+
+Two things stay as they were. A slow delete can be seen halfway: the files that went before the
+model count as removed. A project that moved to a folder above is found by a restart.
+
 ## Alternatives considered
 
 - **A JavaScript front end (TypeScript, React).** Rejected: a second toolchain and a

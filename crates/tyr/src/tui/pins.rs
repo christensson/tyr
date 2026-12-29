@@ -43,7 +43,7 @@ pub fn with_opened(ws: tyr_core::api::Workspace) -> tyr_core::api::Workspace {
         return ws;
     };
     let access = tyr_core::api::Access::ReadOnly;
-    let opened = tyr_core::api::Workspace::open_with(&dir, access, ws.locations().clone());
+    let opened = tyr_core::api::Workspace::open_in(&dir, access, ws.locations().clone());
     ws.with_home_workspace(opened.ok().map(std::sync::Arc::new))
 }
 

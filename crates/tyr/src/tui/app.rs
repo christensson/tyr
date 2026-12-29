@@ -75,6 +75,8 @@ mod app_review;
 mod app_tree;
 
 /// Why there is no Impact.
+/// What the status line says once a project that was gone is read again.
+const BACK: &str = "the project is back";
 const NO_VCS: &str =
     "Impact needs version control: add `vcs: git` to the model to compare versions";
 /// Why there is no log, nor diff.
@@ -1027,6 +1029,8 @@ pub struct App {
     /// The project on disk could not be read when it was last tried: what is shown is of the
     /// one read before.
     pub project_unread: bool,
+    /// So it is since the project is not in its folder now ([`tyr_core::Gone`]).
+    pub project_gone: bool,
     /// What changed since a base version; only with version control.
     pub impact: Option<Impact>,
     /// A filter of the tree chosen from the quick filters, instead of a query.
@@ -1333,6 +1337,7 @@ impl App {
             results: Default::default(),
             project: Default::default(),
             project_unread: false,
+            project_gone: false,
             model: Default::default(),
             impact: None,
             quick: None,
@@ -1669,6 +1674,7 @@ impl App {
         BEFORE_READ_BACK.with_borrow_mut(|f| f.as_mut().map(|f| f()));
         let (read, now) = self.ws.refresh_after_write(&self.disk, from, false);
         self.project_unread = read.is_err();
+        self.project_gone = read.as_ref().is_err_and(|e| e.gone.is_some());
         read?;
         self.reread(false, Reread::Read(now)).map(drop)
     }
@@ -1693,7 +1699,19 @@ impl App {
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
         let r = self.reread_now(outside, now);
         self.project_unread = r.is_err();
+        self.project_gone = (r.as_ref().err())
+            .and_then(|e| e.downcast_ref::<tyr_core::Error>())
+            .is_some_and(|e| e.gone.is_some());
         r
+    }
+
+    /// What the status line says of a project that could not be read again. Where it is gone
+    /// from its folder the core's words say all of it.
+    pub(super) fn unread(&self, e: &anyhow::Error) -> String {
+        match self.project_gone {
+            true => format!("{e:#}"),
+            false => format!("rescan failed: {e:#}"),
+        }
     }
 
     fn reread_now(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
@@ -2424,7 +2442,7 @@ impl App {
                         format!("rescanned: {n} item{}", crate::render::plural(n))
                     })
                 }
-                Err(e) => self.status = format!("rescan failed: {e:#}"),
+                Err(e) => self.status = self.unread(&e),
             },
             KeyCode::Char('e') if self.pane == Pane::Tree && self.results_shown() => {
                 return self.edit_result();
@@ -3007,7 +3025,11 @@ impl App {
         if let Some(r) = &mut self.rev {
             r.loading = true;
         }
-        self.status = "history changed: read again".into();
+        // The look after the one that found the project back sees the branch it came back with.
+        self.status = match self.status.starts_with(BACK) {
+            true => format!("{BACK} · history changed: read again"),
+            false => "history changed: read again".into(),
+        };
         true
     }
 
@@ -3139,7 +3161,11 @@ impl App {
         if !self.may_rescan() {
             return false;
         }
-        let Some(now) = self.disk_now(walk) else {
+        let gone = self.project_gone;
+        let now = self.disk_now(walk);
+        // Back as it was when it was last read: that is no change of a file.
+        let now = now.or_else(|| self.project_unread.then(|| self.disk.clone()));
+        let Some(now) = now else {
             // What the server reported was read already (a write's rescan, `r`): its
             // items are not to be put down to the agent later.
             self.activity.expected_read();
@@ -3164,11 +3190,16 @@ impl App {
         let changes = self.disk.changes(&now);
         match self.reread(true, Reread::Changed(now, changes)) {
             Ok(said) => {
-                self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into());
+                self.status = match (gone, said) {
+                    (true, Some(said)) => format!("{BACK} · {said}"),
+                    (true, None) => BACK.into(),
+                    (false, Some(said)) => said,
+                    (false, None) => "files changed on disk: rescanned".into(),
+                };
                 self.follow_move();
                 self.split_changed();
             }
-            Err(e) => self.status = format!("rescan failed: {e:#}"),
+            Err(e) => self.status = self.unread(&e),
         }
         true
     }

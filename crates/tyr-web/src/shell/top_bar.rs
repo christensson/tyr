@@ -100,7 +100,7 @@ pub(super) fn OldBar() -> impl IntoView {
         shown.with(|b| {
             b.as_ref().map(|b| {
                 (
-                    "The model can't be read.",
+                    b.gone.map_or("The model can't be read.", |g| g.headline()),
                     format!(" What you see is from before {}.", since(b)),
                 )
             })
@@ -119,7 +119,7 @@ pub(super) fn OldBar() -> impl IntoView {
         }
     };
     let to_model = crate::effects::memo(move || {
-        shown.with(Option::is_some)
+        shown.with(|b| b.as_ref().is_some_and(|b| b.gone.is_none()))
             && !s.signed_out.get()
             && s.route
                 .with(|r| r.persp != Persp::Model || r.view.as_deref() != Some("source"))
@@ -223,8 +223,12 @@ pub(super) fn TopBar() -> impl IntoView {
     let known = crate::effects::memo(move || s.known_gaps.with(|g| crate::state::known_count(g)));
     let chip_title = move || match broken.get() {
         Some(b) => format!(
-            "The check is from before {}: the model can't be read",
-            since(&b)
+            "The check is from before {}: {}",
+            since(&b),
+            match b.gone {
+                Some(_) => "the project is not in its folder now",
+                None => "the model can't be read",
+            }
         ),
         None => check_chip_title(&wait.get(), s.counts.get(), known.get(), only_strict.get()),
     };
@@ -309,6 +313,7 @@ pub(super) fn TopBar() -> impl IntoView {
                             if p.maintained_in.is_some() { " · read-only" } else { "" },
                             match (&p.unavailable, &p.broken) {
                                 (Some(_), _) => " · unavailable",
+                                (None, Some(b)) if b.gone.is_some() => " · gone",
                                 (None, Some(_)) => " · can't be read",
                                 _ => "",
                             },

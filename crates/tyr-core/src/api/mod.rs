@@ -48,9 +48,12 @@ pub mod set;
 pub mod shared;
 pub mod split;
 pub mod stamp;
+mod still;
 mod used;
 pub mod version;
 pub mod wire;
+
+pub use still::{At, Opened, holds};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -183,21 +186,26 @@ impl Snapshot {
     /// Load the project containing `start` and its external projects, found through
     /// `locations` (see [`crate::resolver`]).
     pub fn load_with(start: &Path, locations: &Locations) -> Result<Snapshot> {
-        Snapshot::load_keeping(start, locations, Keep::Nothing, Default::default())
+        Snapshot::load_keeping(
+            At::From(start),
+            locations,
+            Keep::Nothing,
+            Default::default(),
+        )
     }
 
     /// [`Snapshot::load_with`], keeping what `keep` says of the project's parses, and
     /// what [`Keep::for_externals`] says of its externals', for a rescan to reuse
     /// ([`Project::parses`]), and sharing the projects as `with` says.
     fn load_keeping(
-        start: &Path,
+        at: At,
         locations: &Locations,
         keep: Keep,
         with: shared::Sharing,
     ) -> Result<Snapshot> {
         let t0 = Instant::now();
         let texts = Texts::default();
-        let model = with.opened(start, locations, &texts)?;
+        let model = with.opened(at, locations, &texts)?;
         let t1 = Instant::now();
         let ((project, graph), index) = with.load(model, keep);
         let timing = LoadTiming {
@@ -405,7 +413,6 @@ fn load_externals(
 /// relative paths in arguments are resolved against.
 #[derive(Clone)]
 pub struct Workspace {
-    start: PathBuf,
     cwd: PathBuf,
     /// The directory the program was started in, when `cwd` is another (`-C DIR`): a
     /// relative path not found under `cwd` is looked up there.
@@ -451,6 +458,9 @@ pub struct Workspace {
     /// The point in the files tyr wrote on a thread up to which the snapshot shows them
     /// ([`Workspace::refresh_written`]).
     wrote: crate::edit::Mark,
+    /// The project was not in its folder when last looked for ([`Workspace::load_again`]):
+    /// it is not waited for once more. Shared by its clones.
+    missed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The project that opened another as its external (`--project`): its directory and its
@@ -508,7 +518,18 @@ impl Workspace {
 
     /// Like [`Workspace::open`], finding external projects through `locations`.
     pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
-        Workspace::open_keeping(start, access, locations, Keep::Nothing, None)
+        Workspace::open_keeping(At::From(start), access, locations, Keep::Nothing, None)
+    }
+
+    /// The project in the directory `root` itself, never one above it: for a project whose
+    /// place is known, such as an external or the one that opened this one.
+    pub fn open_in(root: &Path, access: Access, locations: Locations) -> Result<Workspace> {
+        Workspace::open_at(At::In(root), access, locations)
+    }
+
+    /// [`Workspace::open_with`], of the project at `at`.
+    pub fn open_at(at: At, access: Access, locations: Locations) -> Result<Workspace> {
+        Workspace::open_keeping(at, access, locations, Keep::Nothing, None)
     }
 
     /// [`Workspace::open_with`] for a front end that opens the project to write it once
@@ -518,8 +539,8 @@ impl Workspace {
     /// write's edit takes the parse of the file it edits and the read after the write
     /// does not parse the files it left as they were. Their texts and raw tags are held
     /// in memory meanwhile.
-    pub fn open_for_write(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
-        Workspace::open_keeping(start, access, locations, Keep::Whole, None)
+    pub fn open_for_write(at: At, access: Access, locations: Locations) -> Result<Workspace> {
+        Workspace::open_keeping(at, access, locations, Keep::Whole, None)
     }
 
     /// [`Workspace::open_with`] for a server, which keeps a workspace per project it
@@ -527,16 +548,16 @@ impl Workspace {
     /// project together with the other workspaces of `round`'s server, and reading only
     /// what the round has not read ([`shared`]).
     pub fn open_shared(
-        start: &Path,
+        at: At,
         access: Access,
         locations: Locations,
         round: &shared::Round,
     ) -> Result<Workspace> {
-        Workspace::open_keeping(start, access, locations, Keep::Stamped, Some(round))
+        Workspace::open_keeping(at, access, locations, Keep::Stamped, Some(round))
     }
 
     fn open_keeping(
-        start: &Path,
+        at: At,
         access: Access,
         locations: Locations,
         keep: Keep,
@@ -548,14 +569,14 @@ impl Workspace {
             round,
             ..Default::default()
         };
-        let snapshot = Snapshot::load_keeping(start, &locations, keep, with)?;
+        let snapshot = Snapshot::load_keeping(at, &locations, keep, with)?;
         let model = &snapshot.project.model;
-        let (cwd, opened) = match model.index {
-            Some(_) => (model.root.clone(), Some(start.to_path_buf())),
-            None => (start.to_path_buf(), None),
+        let (cwd, opened) = match (at, &model.index) {
+            (At::From(start), Some(_)) => (model.root.clone(), Some(start.to_path_buf())),
+            (At::From(start) | At::In(start), _) => (start.to_path_buf(), None),
+            (At::Again { .. }, _) => (model.root.clone(), None),
         };
         Ok(Workspace {
-            start: start.to_path_buf(),
             cwd,
             shell: None,
             opened,
@@ -573,6 +594,7 @@ impl Workspace {
             shared: round.map(|r| r.shared.clone()),
             leak: false,
             wrote,
+            missed: Arc::default(),
         })
     }
 
@@ -853,7 +875,7 @@ impl Workspace {
         if targets.is_empty() {
             return Vec::new();
         }
-        match Workspace::open_with(dir, Access::ReadOnly, self.locations.clone()) {
+        match Workspace::open_in(dir, Access::ReadOnly, self.locations.clone()) {
             Ok(home) => home_findings_in(&home, pid, targets),
             Err(_) => Vec::new(),
         }
@@ -1102,7 +1124,7 @@ impl Workspace {
             seen: seen.as_ref(),
             held: up_to_date.then_some(&*old),
         };
-        let snap = Snapshot::load_keeping(&self.start, &self.locations, self.keep, with)?;
+        let snap = self.load_again(with)?;
         self.replace_snapshot(snap);
         self.wrote = wrote;
         Ok(())
@@ -1366,7 +1388,7 @@ impl Workspace {
             seen: None,
             held: Some(&self.snapshot),
         };
-        Snapshot::load_keeping(&self.start, &self.locations, self.keep, with).map(drop)
+        self.load_again(with).map(drop)
     }
 
     /// [`Workspace::refresh_files_in`] after one that failed: the models are read again though

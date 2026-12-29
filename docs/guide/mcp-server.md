@@ -27,6 +27,10 @@ is not on this machine), the server starts too, and its instructions and its fir
 the reason: the assistant repairs the model with `tyr_edit_model`, or asks you where the
 missing project is, and does not start a new one. `tyr_init` refuses to write over a model.
 
+The server stays with the project it opened. When that folder goes (a delete, or a `git switch`
+to a branch without it), each tool answers that it is gone, and none reads or writes a project
+in a folder above; the tools answer again once it is back.
+
 **Long answers.** An answer holds at most 40 kB, since a client cuts a longer one off.
 
 - `tyr_doc {file}` gives a longer document in parts. Each ends with the lines it holds and the

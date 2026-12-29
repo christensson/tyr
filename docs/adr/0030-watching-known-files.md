@@ -100,6 +100,10 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   Projects of one repository share the looks. The limit: a tag moved twice within one tick of the
   file system's clock (1 to 2 s on FAT and some network drives) shows with the next change.
 
+- **The project's own folder** (amended 2026-12-29): a look that misses the model reads it again
+  in that folder only, never above it; what was read stays until it is back ([ADR
+  0020](0020-web-ui.md#a-front-end-stays-with-its-project)).
+
 ## Consequences
 
 - Idle cost follows the requirements, not the tree: ~16× less on a 10,000-file project.
