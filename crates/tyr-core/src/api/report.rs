@@ -887,7 +887,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         _ => None,
     };
     let ws = at.as_ref().map_or(ws, |a| &a.ws);
-    super::diff::check_fields(&ws.project().model, &args.fields)?;
+    super::diff::check_fields(&[&ws.project().model], &args.fields)?;
     refuse_left_out(ws, &args.paths, &args.events, "report")?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let size = Size {

@@ -334,30 +334,35 @@ impl Selection<'_> {
     }
 }
 
-/// Fail with `InvalidInput` for a field name the model does not have, neither for an item
+/// Fail with `InvalidInput` for a field name that none of `models` has, neither for an item
 /// type nor for documents.
-pub(super) fn check_fields(model: &crate::model::Model, fields: &[String]) -> Result<()> {
+pub(super) fn check_fields(models: &[&crate::model::Model], fields: &[String]) -> Result<()> {
+    let types = || (models.iter()).flat_map(|m| m.items.iter().chain([&m.documents]));
     for f in fields {
-        let known = matches!(f.as_str(), "type" | "obsolete")
-            || model.items.iter().any(|t| t.field(f).is_some())
-            || model.documents.field(f).is_some();
-        if !known {
-            let mut names: BTreeSet<&str> = ["type", "obsolete"].into();
-            names.extend(
-                model
-                    .items
-                    .iter()
-                    .chain([&model.documents])
-                    .flat_map(|t| t.fields.iter().map(|f| f.name.as_str())),
-            );
-            bail!(
-                InvalidInput,
-                "the model has no field '{f}'; fields: {}",
-                names.into_iter().collect::<Vec<_>>().join(", ")
-            );
+        if matches!(f.as_str(), "type" | "obsolete") || types().any(|t| t.field(f).is_some()) {
+            continue;
         }
+        let mut names: BTreeSet<&str> = ["type", "obsolete"].into();
+        names.extend(types().flat_map(|t| t.fields.iter().map(|f| f.name.as_str())));
+        let others = match models {
+            [_] => "",
+            _ => ", nor has that of another project compared",
+        };
+        bail!(
+            InvalidInput,
+            "the model has no field '{f}'{others}; fields: {}",
+            names.into_iter().collect::<Vec<_>>().join(", ")
+        );
     }
     Ok(())
+}
+
+/// The models of the projects whose items `diff` and `log` compare: this one's and those of
+/// its external projects that are loaded.
+pub(super) fn models_compared(ws: &Workspace) -> Vec<&crate::model::Model> {
+    let others = (ws.snapshot().externals.iter()).filter_map(|e| e.loaded());
+    let own = [&ws.project().model].into_iter();
+    own.chain(others.map(|l| &l.project.model)).collect()
 }
 
 pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
@@ -380,7 +385,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             "give an item or a query, not both: one item is compared whatever a query finds"
         );
     }
-    check_fields(model, &args.fields)?;
+    check_fields(&models_compared(ws), &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     // The item named, when the project has it now. One that is gone is looked up in the
     // versions below. An item of an external project is compared through its own version

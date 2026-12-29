@@ -1115,6 +1115,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr diff --field NAME` and `tyr log --field NAME` take a field that only another project they compare has;
+  it was refused.
 - Both UIs read a link's address with parentheses or, in `<…>`, spaces whole, and a mail address in
   angle brackets as a link; emphasis no longer ends inside an address, code or a formula; a link's
   text holds no second link. A shell's variables (`${HOME}/bin:${PATH}`) are no formula. A text with

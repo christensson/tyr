@@ -787,3 +787,47 @@ fn a_query_grows_linearly() {
     let g = crate::growth::growth(20, || run(&a), || run(&b));
     assert!(g.ratio() < crate::growth::LIMIT, "{g}");
 }
+
+/// <tyr-item id="7f8d7940-b38f-43e5-a3e8-7506b713bd12" type="unittest">
+/// `--field` takes a field that only another project has, with and without a query, in
+/// `diff` and `log`; one that no model has is refused, naming those there are.
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_field_of_another_project() {
+    if !has_git() {
+        return;
+    }
+    let r = Repos::shop();
+    let ws = r.open("shop");
+    for query in [Some("type == \"req\"".to_string()), None] {
+        let some = |field: &str| DiffArgs {
+            fields: vec![field.into()],
+            query: query.clone(),
+            ..args("r1", "r2", "")
+        };
+        let d = diff(&ws, &some("needs")).unwrap();
+        let changed = rows(&d);
+        assert!(
+            changed.contains(&"R-3 modified [needs]".to_string()),
+            "{changed:?}"
+        );
+        // Without a query the document too, which has the field.
+        let document = changed.contains(&"lamp.md modified [needs]".to_string());
+        assert_eq!(document, query.is_none(), "{changed:?}");
+        let e = diff(&ws, &some("need")).unwrap_err();
+        assert!(
+            e.message
+                .starts_with("the model has no field 'need', nor has that of another")
+                && e.message.contains("needs"),
+            "{}",
+            e.message
+        );
+    }
+    let log = crate::api::history::LogArgs {
+        fields: vec!["needs".into()],
+        patch: true,
+        ..Default::default()
+    };
+    crate::api::history::log(&ws, &log).unwrap();
+}

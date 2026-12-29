@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs};
+use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs, models_compared};
 use super::from_text::{Found, Prose};
 use super::scope::Scope;
 use super::version::{Changes, changes};
@@ -1451,7 +1451,7 @@ pub fn log_each(
     args: &LogArgs,
     on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
-    check_fields(&ws.project().model, &args.fields)?;
+    check_fields(&models_compared(ws), &args.fields)?;
     // It would give the same `next` back: no step further.
     if matches!(args.depth, Some(Depth::Commits(0))) && args.next.is_some() {
         bail!(
