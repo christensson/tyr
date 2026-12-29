@@ -77,6 +77,11 @@ original without it. `create` with `like` and `prose` does both in one write.
   suspect; what is not reviewed is named to be read again. No test is pointed anywhere: which test
   covers which part is the question the split asks, and somebody has to answer it for each test
   (`link … --instead-of`).
+- **The original's own links.** Its text changed, so what was judged is no longer what stands there:
+  its reviewed links lose the fingerprint. One that is suspect already stays as it is, and so do all
+  where the split leaves the text as it was. One whose target can't be compared now, since its
+  project is not available, loses it too: it would count again later. A fingerprint of the source in
+  every link was rejected: each edited sentence would ask for a review of links nobody doubts.
 - **Checked by reading the result:** the new item holds every word of the piece, the original every
   other word, and each tag and item beside them is as it was; otherwise nothing is written.
 

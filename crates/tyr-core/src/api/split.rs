@@ -4,6 +4,7 @@
 //! --like --prose` and `link`.
 
 pub mod form;
+pub(in crate::api) mod own;
 pub mod undo;
 
 use std::collections::BTreeMap;
@@ -207,7 +208,7 @@ pub struct SplitResult {
     pub both: usize,
     /// How many of those that stay nobody answered for.
     pub open: usize,
-    /// How many links to the two items, and from the new one, need a review.
+    /// How many links to the two items, and from them, need a review.
     pub to_review: usize,
     /// The attributes of links that went which tyr does not know, such as who reviewed them:
     /// they belong to the old link and are not on the new one.
@@ -222,7 +223,8 @@ pub struct SplitResult {
 }
 
 /// Split the item: every file written, or on any error none. Nothing is reviewed by it: each
-/// link pointed or added is without a fingerprint, and one that stays is not touched.
+/// link pointed or added is without a fingerprint, and one that stays is not touched. The item's
+/// own links that were reviewed with a text it no longer has lose their review.
 pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     ws.require_write("split items")?;
     // A test that somebody linked to it a moment ago is to be asked about too.
@@ -283,6 +285,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         }
     }
     let changes = changes(ws, i, &name, args)?;
+    let own = own::Own::before(ws, i);
 
     let heading = |data: &str| (crate::markdown::headings(data).first()).map(|h| h.2.clone());
     let had = heading(&data);
@@ -323,7 +326,8 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             }
         }
         ws.refresh_written()?;
-        let links = changes.of(ws, &ids)?;
+        let mut links = changes.of(ws, &ids)?;
+        links.extend(own.gone(ws, ws.resolve(&id)?));
         if !links.is_empty() {
             crate::edit::change_files(&ws.project().model, links)?;
             ws.refresh_written()?;
@@ -533,13 +537,14 @@ fn one(
     })
 }
 
-/// The links to item `i` and the items `new`, and from these, that need a review.
+/// The links to item `i` and the items `new`, and from them, that need a review.
 fn to_review(ws: &Workspace, i: usize, new: &[usize]) -> Vec<form::ToReview> {
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     let of = |r: ItemRef, out: bool| {
         (w.edges(r).iter())
-            .filter(|e| !e.outgoing || out)
+            // One from an item to itself is there from both of its ends.
+            .filter(|e| e.outgoing == out && (out || e.other != r))
             .filter(|e| listed.sees(e.other.project) && !w.item(e.other).obsolete)
             .filter(|e| crate::review::edge_word(&w, r, e).is_some())
             .map(|e| {
@@ -557,11 +562,9 @@ fn to_review(ws: &Workspace, i: usize, new: &[usize]) -> Vec<form::ToReview> {
             })
             .collect::<Vec<_>>()
     };
-    let mut out = of(ItemRef::local(i), false);
-    for &n in new {
-        out.extend(of(ItemRef::local(n), true));
-    }
-    out
+    let all = std::iter::once(&i).chain(new).map(|n| ItemRef::local(*n));
+    all.flat_map(|r| [of(r, false), of(r, true)].concat())
+        .collect()
 }
 
 /// The links that change, by the item that has them, with whether the old one goes and which of
@@ -834,13 +837,20 @@ pub(crate) mod tests {
     /// A split writes both texts, the new item right after the old with what it takes and
     /// without the status, and each link as answered: one that stays or was not answered leaves
     /// its file byte for byte, one that goes points at the new item, one for both is there
-    /// twice. No link pointed or added, nor the new item's own, has a fingerprint, and the
+    /// twice. No link pointed or added, nor either item's own, has a fingerprint, and the
     /// answer counts them. The rest of the file and the old item's other bytes stay.
     /// <tyr-link type="verifies" target="8206cde1-e4f8-4693-94f0-a35a073f2e70"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_split_deals_text_and_links() {
         let (d, mut ws) = project(TEXT);
+        // Its own link was reviewed with the text it has.
+        let parent = ws.item(ws.resolve("R-2").unwrap());
+        let print = crate::review::fingerprint(&ws.project().model, parent);
+        let reqs = d.path().join("reqs.md");
+        let text = std::fs::read_to_string(&reqs).unwrap();
+        std::fs::write(&reqs, text.replace(SEEN, &print)).unwrap();
+        ws.refresh().unwrap();
         let was = files(d.path());
         let seen = look(&ws, "R-1").unwrap();
         assert_eq!(seen.links.len(), 4);
@@ -851,8 +861,8 @@ pub(crate) mod tests {
         let new = &r.new.id;
         assert_eq!(r.new.key.as_deref(), Some("R-3"));
         assert_eq!((r.stay, r.went, r.both, r.open), (2, 1, 1, 1));
-        // Three to the old one, two to the new, one from it to its parent.
-        assert_eq!(r.to_review, 6);
+        // Three to the old one, two to the new, one from each to the parent.
+        assert_eq!(r.to_review, 7);
         for f in ["t11.md", "t14.md"] {
             assert_eq!(now[f], was[f]);
         }
@@ -865,7 +875,7 @@ pub(crate) mod tests {
         let old = req(
             1,
             "It turns on the lamp.\nThe limit is 5 K.",
-            &link("refines", 2, true),
+            &link("refines", 2, false),
         );
         assert!(made.starts_with(&format!("# Reqs\n\n{old}")), "{made}");
         assert!(made.ends_with(&req(2, "Parent.", "")), "{made}");
@@ -881,7 +891,7 @@ pub(crate) mod tests {
         assert_eq!(made.matches("R-3").count(), 1);
         let split = r.new.like.unwrap().split.unwrap();
         assert!(split.gone.is_empty() && split.leads_nothing.is_none());
-        assert_eq!(split.to_review, 3);
+        assert_eq!((split.to_review, split.own_to_review), (3, 1));
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c812" type="unittest">

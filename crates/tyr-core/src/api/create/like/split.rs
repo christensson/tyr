@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use super::*;
+use crate::api::split::own::{self, Own};
 use crate::markdown::{self, BlockKind};
 
 /// What became of the original of a split.
@@ -14,6 +15,16 @@ pub struct Split {
     pub text: String,
     /// How many links to it need a review, their fingerprint being of the whole text.
     pub to_review: usize,
+    /// How many links from it need a review: those reviewed with its whole text lost that.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub own_to_review: usize,
+    /// How to remove the first of them, should it not fit any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_hint: Option<String>,
+    /// The links downstream that it has and the new item has none of, such as those to its
+    /// tests: `F-2 has no tested_by link; F-1 has 2`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacks: Vec<String>,
     /// The items whose links to it are of a type that is not reviewed: nothing reminds of
     /// them, so they are to be read again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -28,6 +39,10 @@ pub struct Split {
     /// The words of the original that led a list, which now stand there without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leads_nothing: Option<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Whether `args` splits a piece off an item's text.
@@ -125,6 +140,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
             dry,
         )
     };
+    let own = Own::before(ws, i);
     // Refused before anything is written, where it can be.
     cut_out(ws, true)?;
     let (mut made, _) = ws.all_or_nothing_back(|ws| {
@@ -147,6 +163,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         let above = ws.item(ws.resolve(&id)?).line;
         cut_out(ws, false)?;
         ws.refresh_written()?;
+        own.write(ws, ws.resolve(&id)?)?;
         let lost = was.saturating_sub(lines(ws)?);
         let i = ws.resolve(&r.id)?;
         (r.line, r.end_line) = (Some(ws.item(i).line), Some(ws.item(i).end_line));
@@ -165,7 +182,9 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         r.findings.extend(own);
         if let Some(like) = &mut r.like {
             like.settle(ws, i);
-            let mut split = Split::of(ws, ws.resolve(&id)?, &title);
+            let old = ws.resolve(&id)?;
+            let mut split = Split::of(ws, old, &title);
+            split.lacks = own::lacks(ws, old, i);
             split.gone = pieces::gone(&data, &split.text, &ws.item(i).data);
             split.leads_nothing = pieces::leads_nothing(&data, &split.text);
             like.split = Some(split);
@@ -196,9 +215,13 @@ impl Split {
             }
         }
         read_again.sort();
+        let (own_to_review, own_hint) = own::to_review(ws, i);
         Split {
             text: it.data.clone(),
             to_review,
+            own_to_review,
+            own_hint,
+            lacks: Vec::new(),
             read_again: read_again.iter().map(|r| ws.summary_ref(*r)).collect(),
             title: (it.title != title).then(|| it.title.clone()),
             gone: Vec::new(),

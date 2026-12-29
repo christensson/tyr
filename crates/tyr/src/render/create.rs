@@ -76,6 +76,22 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
             "  {old} no longer has this text{}\n",
             s.cmd(&then)
         ));
+        if split.own_to_review > 0 {
+            let links = match split.own_to_review {
+                1 => "1 needs a review".to_string(),
+                n => format!("{n} need a review"),
+            };
+            let word = tyr_core::api::command_word(&old);
+            out.push_str(&s.cmd(&format!(
+                "  {old}'s own links were judged with its old text, {links}: `tyr review --list {word}`\n"
+            )));
+            if let Some(how) = &split.own_hint {
+                out.push_str(&format!("    {}\n", s.cmd(how)));
+            }
+        }
+        for lacks in &split.lacks {
+            out.push_str(&s.warn(&format!("  {lacks}\n")));
+        }
         if !split.gone.is_empty() {
             let gone: Vec<String> = split.gone.iter().map(|g| format!("\"{g}\"")).collect();
             let line = format!("  in neither text now: {}\n", gone.join(", "));

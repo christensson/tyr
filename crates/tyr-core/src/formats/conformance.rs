@@ -964,6 +964,7 @@ fn many_changes_write_what_one_by_one_does() {
                         link(),
                         field("note", "x"),
                         field("note", ""),
+                        Change::Unreviewed(vec![0]),
                     ],
                 ),
             ]
@@ -1002,7 +1003,7 @@ fn many_changes_write_what_one_by_one_does() {
                     vec![1, 1],
                     vec![1, 1, 1, 1],
                     vec![0],
-                    vec![1, 1, 1, 1, 1, 1]
+                    vec![1, 1, 1, 1, 1, 1, 1]
                 ],
                 "{what}"
             );

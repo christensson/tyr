@@ -644,8 +644,9 @@ the others the next free ones. A link then has a box for the item and one for ev
 numbers of the rows. Take a piece back, and the links that were about its item are asked for again.
 
 Beside **Split** (`Ctrl+Enter`) stands what it still waits for and how many links will need a review:
-no link counts as reviewed because of a split, and "Stays" is not a review either. All files are
-written, or none. When one of them changed on disk meanwhile the form follows, asks again for what
+no link counts as reviewed because of a split, and "Stays" is not a review either. The links that the
+item has itself, such as to what it refines, lose their review too when its text changes. All files
+are written, or none. When one of them changed on disk meanwhile the form follows, asks again for what
 is another now, and says so. What you answered and typed is kept as in the other forms ([What you
 typed and did not save](#what-you-typed-and-did-not-save)).
 

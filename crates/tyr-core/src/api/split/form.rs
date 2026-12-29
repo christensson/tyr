@@ -73,6 +73,11 @@ pub struct Shown {
     pub elsewhere: Vec<ItemSummary>,
     pub elsewhere_reviewed: usize,
     pub elsewhere_waiting: usize,
+    /// The same of the links it has itself.
+    #[serde(default)]
+    pub own_reviewed: usize,
+    #[serde(default)]
+    pub own_waiting: usize,
 }
 
 /// `2 links stay, 1 leads to both`: each number with what one and what more of them do; `None`
@@ -137,6 +142,7 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
     let links = links.collect::<Result<Vec<_>>>()?;
     let (elsewhere_reviewed, elsewhere_waiting) =
         reviewed(&|r, _| !r.is_local() && listed.sees(r.project));
+    let (own_reviewed, own_waiting) = super::own::counted(ws, i);
     Ok(Shown {
         like: crate::api::create::like::look::look(ws, &l.item.id)?,
         text: l.text,
@@ -144,6 +150,8 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
         elsewhere: l.elsewhere,
         elsewhere_reviewed,
         elsewhere_waiting,
+        own_reviewed,
+        own_waiting,
     })
 }
 
@@ -551,7 +559,7 @@ impl Form {
         self.keeps().trim() != whole.trim()
     }
 
-    /// How many links will need a review: of those to the two items, and from the new one, as
+    /// How many links will need a review: of those to the two items, and from them, as
     /// [`SplitResult::to_review`] counts them.
     pub fn to_review(&self) -> usize {
         let changed = self.changes_it();
@@ -571,6 +579,7 @@ impl Form {
         let made = if self.each { self.ones().len() } else { 1 };
         links.map(of_link).sum::<usize>()
             + old(s.elsewhere_reviewed, s.elsewhere_waiting)
+            + old(s.own_reviewed, s.own_waiting)
             + made * s.like.links.iter().filter(|l| l.review).count()
     }
 
@@ -1059,13 +1068,13 @@ mod tests {
         assert_eq!(f.to_say().unwrap(), "4 of 4 still to say");
         assert_eq!(
             f.comes(),
-            "5 links will need a review. 4 links are not given: they stay at R-1, to review."
+            "6 links will need a review. 4 links are not given: they stay at R-1, to review."
         );
         f.links = vec![Some(Stays), Some(New), Some(Both), None];
         assert_eq!(f.to_say().unwrap(), "1 of 4 still to say");
         assert_eq!(
             f.comes(),
-            "6 links will need a review. 1 link is not given: it stays at R-1, to review."
+            "7 links will need a review. 1 link is not given: it stays at R-1, to review."
         );
         assert_eq!(files(d.path()), was);
         let r = split(&mut ws, &f).unwrap();
@@ -1077,7 +1086,7 @@ mod tests {
             r.said,
             "R-1 is split: R-3 Log it is new. 2 links stay, 1 went to R-3, 1 leads to both."
         );
-        assert_eq!(r.to_review, 6);
+        assert_eq!(r.to_review, 7);
         // The first of them, which Review is opened on.
         let first = r.first.unwrap();
         assert_eq!((first.item, first.target), (id(11), id(1)));

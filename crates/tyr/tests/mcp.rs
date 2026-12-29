@@ -603,6 +603,11 @@ fn create_like_over_mcp() {
     let r = c.call("tyr_create", args.clone());
     let split = &r["structuredContent"]["like"]["split"];
     assert_eq!(split["to_review"], 1, "{r}");
+    assert_eq!(split["own_to_review"], 1, "{r}");
+    assert_eq!(
+        split["own_hint"], "one that no longer fits: `tyr_unlink (SW-BRK-1, refines, SYS-BRK-1)`",
+        "{r}"
+    );
     assert!(!split["text"].as_str().unwrap().contains("WARNING"), "{r}");
     let was = read(d.path(), file);
     assert_eq!(was.matches(piece).count(), 1);

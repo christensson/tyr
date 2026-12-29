@@ -258,6 +258,8 @@ created SW-9 after SW-1, reqs/sw.md:42
   3 items link to SW-1, none to SW-9: T-1, T-2, T-3
     one that belongs to SW-9: `tyr link T-1 SW-9 --instead-of SW-1`; to both: `tyr link T-1 verifies SW-9 --unreviewed`
   SW-1 no longer has this text: 3 links to it need a review: `tyr review --list --to SW-1`
+  SW-1's own links were judged with its old text, 1 needs a review: `tyr review --list SW-1`
+    one that no longer fits: `tyr unlink SW-1 refines STK-1`
 ```
 
 The text goes to SW-9 and out of SW-1, both or neither. Give it as it is written in the file
@@ -276,6 +278,11 @@ model): leave them out where none are.
 | what stayed in SW-1 | `tyr review T-1 --to SW-1` |
 | what went to SW-9 | `tyr link T-2 SW-9 --instead-of SW-1`, then `tyr review T-2 --to SW-9` |
 | both | `tyr link T-3 verifies SW-9`, then `tyr review T-3 --to SW-1` |
+
+SW-1's own links lose their review too, since they were judged with the text it had: `tyr diff` says
+`(review removed)` of them. Look whether SW-1 still refines what it refined, remove a link that only
+SW-9 needs now, and review the others (`tyr review SW-1`). A link that was suspect stays so, and
+where the text of SW-1 is the same after the split no review goes.
 
 Last, give SW-9 its status and whatever else the answer names as not taken, and review its links
 upstream (`tyr review SW-9`). `tyr check --strict` and `tyr coverage` name what is still open: a

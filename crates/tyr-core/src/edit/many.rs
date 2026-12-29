@@ -39,6 +39,8 @@ pub enum Change {
     /// The new `reviewed` attribute of links, by their place among the item's links
     /// ([`set_links_reviewed`]).
     Reviewed(Vec<(usize, String)>),
+    /// Links without their `reviewed` attribute, by their place among the item's links.
+    Unreviewed(Vec<usize>),
 }
 
 /// An item and the changes to it, made in this order.
@@ -511,6 +513,27 @@ fn reads_as_asked(change: &Change, was: &RawItem, now: &RawItem, edit: &ItemEdit
                     now.links.get(*i).and_then(|l| l.reviewed.as_deref()) == Some(v.as_str())
                 })
         }
+        Change::Unreviewed(links) => {
+            now.links.len() == was.links.len()
+                && (was.links.iter().zip(&now.links).enumerate()).all(|(n, (a, b))| {
+                    let due = a.reviewed.as_ref().filter(|_| !links.contains(&n));
+                    (
+                        &a.link_type,
+                        &a.target,
+                        &a.project,
+                        &a.text,
+                        &a.unknown,
+                        due,
+                    ) == (
+                        &b.link_type,
+                        &b.target,
+                        &b.project,
+                        &b.text,
+                        &b.unknown,
+                        b.reviewed.as_ref(),
+                    )
+                })
+        }
     }
 }
 
@@ -533,7 +556,11 @@ fn edit_of(doc: &Doc, raw: &RawItem, change: &Change) -> Result<Option<ItemEdit>
             project,
             to,
         } => retarget_edit(doc, raw, (link_type, target, project.as_deref()), to),
-        Change::Reviewed(values) => reviewed_edit(doc, raw, values),
+        Change::Reviewed(values) => {
+            let values = values.iter().map(|(i, v)| (*i, Some(v.as_str())));
+            reviewed_edit(doc, raw, values)
+        }
+        Change::Unreviewed(links) => reviewed_edit(doc, raw, links.iter().map(|i| (*i, None))),
     }
 }
 
@@ -560,6 +587,10 @@ fn unexpected(doc: &Doc, change: &Change, id: &str) -> crate::Error {
         Change::Reviewed(_) => err!(
             Internal,
             "internal error: marking links of {id} reviewed would change {path} unexpectedly"
+        ),
+        Change::Unreviewed(_) => err!(
+            Internal,
+            "internal error: taking the reviews off links of {id} would change {path} unexpectedly"
         ),
     }
 }

@@ -637,3 +637,54 @@ fn a_split_leaves_no_loose_ends() {
     assert!(out.contains(says), "{out}");
     assert!(!out.contains("in neither"), "{out}");
 }
+
+/// <tyr-item id="60f8aaf4-3929-457d-a892-9e8f4f077852" type="integrationtest">
+/// A piece split off with `create` takes the reviews off the original's own links: the answer
+/// counts them, names the list of them and how to remove one, and says which links to tests the
+/// new item has none of; `impact` and `diff` then say that the review was removed. An item
+/// without a reviewed link gets no such line.
+/// <tyr-link type="verifies" target="d0b3ff00-c7c1-432a-b813-518bc46a605e"></tyr-link>
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_piece_split_off_leaves_the_own_links_to_review() {
+    let d = with_text("It stops. It warns.");
+    let p = d.path();
+    ok(p, &["review", "R-1", "--to", "G-1"]);
+    let was = read(p, "reqs.md");
+    let seen = was.split("reviewed=").nth(1).unwrap();
+    let seen = format!(" reviewed={}", &seen[..seen[1..].find('"').unwrap() + 2]);
+    let git = git(p, &["init", "-q"]) && git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "A"]);
+    let args = ["create", "--like", "R-1", "--title", "Warn"];
+    let out = ok(p, &[&args[..], &["--prose", "It warns."]].concat());
+    let says = concat!(
+        "  R-1's own links were judged with its old text, 1 needs a review: `tyr review --list R-1`\n",
+        "    one that no longer fits: `tyr unlink R-1 refines G-1`\n",
+        "  R-3 has no shown_by link; R-1 has 1\n",
+    );
+    assert!(out.contains(says), "{out}");
+    let now = read(p, "reqs.md");
+    let shorter = was.replacen(" It warns.", "", 1).replace(&seen, "");
+    let old = shorter.split("<tyr-item id=\"00000011").next().unwrap();
+    assert!(now.starts_with(old.trim_end()), "{now}");
+    assert!(ok(p, &["review", "--list", "R-1"]).contains("G-1"));
+    if git {
+        let m = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        write_file(p, "tyr-model.yaml", &format!("vcs: git\n{m}"));
+        let impact = tyr(p, &["impact"]).stdout;
+        assert!(impact.contains("(review removed, text)"), "{impact}");
+        let diff = tyr(p, &["diff", "R-1"]).stdout;
+        let line = diff.lines().find(|l| l.contains("refines → G-1")).unwrap();
+        assert!(line.ends_with("(review removed)"), "{diff}");
+    }
+    ok(p, &["unlink", "R-1", "refines", "G-1"]);
+
+    let args = [
+        "create", "--like", "R-2", "--title", "Far", "--prose", "pump",
+    ];
+    let out = tyr(p, &args).stdout;
+    assert!(
+        !out.contains("own links") && !out.contains("shown_by"),
+        "{out}"
+    );
+}

@@ -135,26 +135,26 @@ pub fn set_links_reviewed(
     change_item(model, path, id, Change::Reviewed(values.to_vec()))
 }
 
-/// The edit of [`set_links_reviewed`]; `None` when every link has its value already.
-pub(super) fn reviewed_edit(
+/// The edit of [`set_links_reviewed`], and with no value for a link the one that removes its
+/// attribute with the white space before it; `None` when every link has its value already.
+pub(super) fn reviewed_edit<'a>(
     doc: &Doc,
     raw: &RawItem,
-    values: &[(usize, String)],
+    values: impl Iterator<Item = (usize, Option<&'a str>)>,
 ) -> Result<Option<ItemEdit>> {
     let id = || crate::scan::short_id(raw.attr("id").unwrap_or_default()).to_string();
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for (index, value) in values {
-        let Some(link) = raw.links.get(*index) else {
+        let Some(link) = raw.links.get(index) else {
             bail!(
                 Internal,
                 "internal error: item {} has no link {index}",
                 id()
             );
         };
-        if link.reviewed.as_deref() == Some(value.as_str()) {
+        if link.reviewed.as_deref() == value {
             continue;
         }
-        let attr = format!("reviewed=\"{}\"", escape_attr(value));
         let (attrs, end_at) = link_attrs(&doc.scan_view, link.span.clone()).ok_or_else(|| {
             err!(
                 Internal,
@@ -162,7 +162,21 @@ pub(super) fn reviewed_edit(
                 id()
             )
         })?;
-        match attrs.iter().find(|a| a.name == "reviewed") {
+        let there = attrs.iter().position(|a| a.name == "reviewed");
+        let Some(value) = value else {
+            let Some((n, a)) = there.map(|n| (n, &attrs[n])) else {
+                continue;
+            };
+            // Up to the attribute before it, or to the tag's name.
+            let from = match n {
+                0 => doc.scan_view[..a.span.start].trim_end().len(),
+                n => attrs[n - 1].span.end,
+            };
+            edits.push((from..a.span.end, String::new()));
+            continue;
+        };
+        let attr = format!("reviewed=\"{}\"", escape_attr(value));
+        match there.map(|n| &attrs[n]) {
             Some(a) => edits.push((a.span.clone(), attr)),
             None => {
                 let at = attrs.last().map_or(end_at, |a| a.span.end);

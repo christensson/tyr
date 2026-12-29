@@ -221,7 +221,7 @@ and what not; its links need a review, and it has no test until you link one. A 
 says two things: the same with `prose`, the piece to take out of SW-1 as it is written there.
 Then read each test that links to SW-1: it stays, moves
 (`tyr_link {from: ["T-1"], to: "SW-9", instead_of: "SW-1"}`) or links to both; never move them
-all unread. Read a whole document, prose and
+all unread. SW-1's own links lose their review: remove one that only SW-9 needs now. Read a whole document, prose and
 item text in order (and each item's id and layout values, `placed`), with `tyr_doc {file, item_text: true}`.
 A long one comes in parts: go on with the same call and `from_line`, which each part names
 (`next_line`); the first lists the headings with their lines. When an answer says that it is

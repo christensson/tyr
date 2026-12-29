@@ -553,7 +553,8 @@ item beside it:
 Nothing is chosen for you. A link you leave at `?` stays where it is and Review asks about it later;
 where links of its type are not reviewed nothing would, so you have to say. The last page shows both
 items and how many links will need a review; `Enter` there writes every file, or none. No link
-counts as reviewed because of a split, and "stays" is not a review either.
+counts as reviewed because of a split, and "stays" is not a review either. The links the item has
+itself, such as to what it refines, lose their review too when its text changes.
 
 `o` in the first question makes **one item per piece** instead: each piece on `n` gets an item, for
 a list of conditions that are to be requirements of their own. A piece on both goes into each, and so

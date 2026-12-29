@@ -661,6 +661,7 @@ fn with_ranges(text: &str, value: &Value) -> String {
 const MESSAGE_KEYS: &[&str] = &[
     "message",
     "hint",
+    "own_hint",
     "findings",
     "notes",
     "reason",
