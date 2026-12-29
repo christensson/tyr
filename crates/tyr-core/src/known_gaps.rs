@@ -23,6 +23,7 @@ use crate::model::Model;
 #[cfg(test)]
 mod tests;
 mod write;
+pub(crate) use write::{Added, add};
 
 /// The file's name, in the model's directory.
 pub const FILE: &str = "tyr-known-gaps.yaml";

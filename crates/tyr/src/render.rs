@@ -36,6 +36,7 @@ mod events;
 mod history;
 mod info;
 mod init;
+mod known_gaps;
 mod link;
 mod list;
 mod moving;

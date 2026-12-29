@@ -628,7 +628,8 @@ requirement verified by a review; `check` and `coverage` read it too. Both excus
 is missing: a failing test linked to the item is still a `fail`. Where both apply,
 `no link needed` is shown. The exceptions are those of the project the link is of, also for
 an event type taken from another project, and where several rules ask for the same link, all
-of them must except the item.
+of them must except the item. A [known gap](model.md#a-rule-that-starts-softly) changes nothing
+here: the requirement reads `no link`.
 
 ## Looking at part of a run
 

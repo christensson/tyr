@@ -26,6 +26,16 @@ pre-release and builds from source.
   reports or judged runs with `--head` at once, or for any earlier version whose ignore files
   differ, could write both versions into one temporary directory and answer from the wrong one,
   mostly with an error, but not always (KI-30, found and fixed in 0.2.0). No case changed.
+- U2, U3, U5: a project can list the gaps it knows, in `tyr-known-gaps.yaml`: links and required
+  fields that old items still lack when a rule comes. `check` gives no error or warning for them
+  and `coverage --strict` passes when no other gap is left; both count them with their reasons,
+  and no rule reads covered by them. `report --base` names each one accepted, among the weakened
+  rules, and never as closed. A closed one left on the list gives the new warning
+  `stale-known-gap`; a mistake in the file the new error `invalid-known-gaps`, and accepts
+  nothing. Without that file no verdict and no report changes. New cases `known-gaps`,
+  `known-gaps-strict`, `known-gaps-two-rules`, `known-gaps-field`, `known-gaps-stale`,
+  `known-gaps-from-users`, `known-gaps-unavailable`, `known-gaps-external`, `known-gaps-shared`,
+  `invalid-known-gaps`, `events-known-gaps` and `report-change-known-gaps`; no other case changed.
 - U3: `tyr move` never takes code out of a source file. Where code stood between an item's tags,
   such as a closing tag below the test function, a move deleted it without a word, and the item
   went on counting as a test of its requirement (KI-27, found and fixed in 0.2.0). No verdict of
@@ -532,6 +542,10 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr known-gaps` lists the gaps a project accepts for now, in `tyr-known-gaps.yaml` beside its
+  model, and `--add --reason` accepts today's of the rules and fields named, so that a new rule
+  can start without an error for every old item. `--strict` is for a release that may have none.
+  `check`, `coverage`, `info` and `report` count them; `check --fix` takes the closed ones out.
 - `tyr create --like SW-1` (MCP `like`) makes an item like another one, right after it: with its
   type, short field values and links upstream, and what you give in place of them. It names what it
   took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1

@@ -1057,12 +1057,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let model = ws.project().model.clone();
             match (now, model.known_gaps.text.as_deref()) {
                 (Some(now), Some(was)) => {
-                    let write = crate::edit::write_atomic(
-                        &model,
-                        &crate::known_gaps::path(&model),
-                        crate::edit::Was::Text(was.as_bytes()),
-                        now.as_bytes(),
-                    );
+                    let was = crate::edit::Was::Text(was.as_bytes());
+                    let write = crate::edit::write_known_gaps(&model, was, now.as_bytes());
                     if left.unless(ws, file, write.map(|()| true))? {
                         fixed.push(Fixed {
                             file: file.to_string(),

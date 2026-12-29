@@ -103,7 +103,7 @@ tyr-check:                                 # the gate
   script:
     - tyr check --strict --require-externals --unscanned --stamp
     - tyr coverage --stamp --format json > .evidence/coverage.json
-    - tyr coverage --strict --stamp          # fails unless every rule is met in full
+    - tyr coverage --strict --stamp          # fails on a missing link that is no known gap
   artifacts:
     when: always
     paths: [.evidence/]
@@ -146,6 +146,7 @@ tyr-baseline:                              # the evidence of a baseline tag
     - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
     # A baseline's own record says: made from the commit as it is, and every gate met.
     - jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
+    - tyr known-gaps --strict          # leave out if a release may have known gaps
   artifacts:
     expire_in: never                       # the reports and the self-test report
     paths: [.evidence/]
@@ -199,7 +200,7 @@ jobs:
         run: |
           tyr check --strict --require-externals --unscanned --stamp
           tyr coverage --stamp --format json > .evidence/coverage.json
-          tyr coverage --strict --stamp          # fails unless every rule is met in full
+          tyr coverage --strict --stamp          # fails on a missing link that is no known gap
       - name: Report of the pull request
         if: github.event_name == 'pull_request'
         env:
@@ -229,6 +230,7 @@ jobs:
           tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
           # A baseline's own record says: made from the commit as it is, and every gate met.
           jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
+          tyr known-gaps --strict          # leave out if a release may have known gaps
       - if: always()
         uses: actions/upload-artifact@v7
         with:

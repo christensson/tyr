@@ -1187,6 +1187,36 @@ async fn a_fallback_mcp_write_names_the_agent() {
     assert_eq!(changed(), (Source::Disk, String::new()));
 }
 
+/// <tyr-item id="5ef06a1c-9e1d-4c55-8f7e-3d1f7a2b6c16" type="unittest">
+/// The web UI's server lists the known gaps, looks at what would be accepted, and refuses to
+/// accept any, writing nothing.
+/// <tyr-link type="verifies" target="e901bcb1-be1e-4b07-93c9-62fe693cefc2"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_accepts_no_gap() {
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let post = move |body: &'static str| {
+        let bearer = format!("Bearer {token}");
+        blocking(move || {
+            let headers = [
+                ("Authorization", bearer.as_str()),
+                ("Content-Type", "application/json"),
+            ];
+            let path = "/api/v1/projects/_/ops/known_gaps";
+            http(port, "POST", path, &headers, body)
+        })
+    };
+    let r = post(r#"{"add":true,"rules":["verifies"],"reason":"x"}"#).await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.body.contains("tyr known-gaps --add"), "{}", r.body);
+    let r = post(r#"{"add":true,"rules":["verifies"],"reason":"x","check":true}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = post("{}").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(!root.join("tyr-known-gaps.yaml").exists());
+}
+
 /// <tyr-item id="5c3e8a14-7d2f-4b69-a0e1-6f9b2d4c8a37" type="unittest">
 /// The local sessions give every principal the access the project is served with; a
 /// principal the authenticator gives only read access is refused a write in a project

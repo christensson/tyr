@@ -48,7 +48,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Your pinned items (not the project's)",
         &["pins", "pin", "unpin"],
     ),
-    ("Check", &["check", "coverage", "events", "report"]),
+    (
+        "Check",
+        &["check", "coverage", "known-gaps", "events", "report"],
+    ),
     (
         "Change",
         &[
@@ -338,6 +341,16 @@ pub enum Command {
     /// unless --strict: then with 1 unless every rule shown is met in full.
     #[command(visible_alias = "cov")]
     Coverage(CoverageCli),
+
+    /// List the gaps a project accepts, or accept today's.
+    ///
+    /// A known gap is a link or a required field that an item still lacks and that the
+    /// project accepts for now, with a reason, in tyr-known-gaps.yaml beside the model. It is
+    /// counted and never taken for covered; any other gap fails the check. With --add, the
+    /// present gaps of the --rule or --field named are added. `tyr check --fix` takes out the
+    /// closed ones.
+    #[command(after_help = KNOWN_GAPS_HELP)]
+    KnownGaps(KnownGapsCli),
 
     /// Show what a run's events say of the items they annotate.
     ///
@@ -812,6 +825,34 @@ pub struct InfoCli {
 }
 
 #[derive(Args, Debug)]
+pub struct KnownGapsCli {
+    /// Only gaps of these items (id, unique id prefix or key) or of the items in these
+    /// files, directories or globs.
+    #[arg(value_name = "ITEM|PATH", add = ArgValueCompleter::new(complete::items))]
+    pub items: Vec<String>,
+    /// Only missing links that the rules of this link name ask for (repeatable).
+    #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
+    pub rule: Vec<String>,
+    /// Only missing values of this required field (repeatable).
+    #[arg(long, value_name = "FIELD", add = ArgValueCompleter::new(complete::required_fields))]
+    pub field: Vec<String>,
+    /// Exit with status 1 while the list names any of them, the list printed all the same:
+    /// for a release that may have none.
+    #[arg(long, conflicts_with = "add")]
+    pub strict: bool,
+    /// Accept the gaps there are now of the --rule and --field named; those on the list
+    /// already stay as they are.
+    #[arg(long)]
+    pub add: bool,
+    /// With --add: why they are accepted, one line, shown wherever they are counted.
+    #[arg(long, value_name = "TEXT", requires = "add")]
+    pub reason: Option<String>,
+    /// With --add: only tell what would be added.
+    #[arg(long, requires = "add")]
+    pub check: bool,
+}
+
+#[derive(Args, Debug)]
 pub struct CoverageCli {
     /// Only count items in these files or directories (relative to the current
     /// directory; globs allowed).
@@ -829,7 +870,8 @@ pub struct CoverageCli {
     pub summary: bool,
     /// Exit with status 1 unless every rule shown is met, the report printed all the same:
     /// a gate for CI. No rule, a rule with no items or none that needs the link, an item
-    /// without its link (of a `warn` rule too) and links into a project not available fail it.
+    /// without its link (of a `warn` rule too) that is no known gap (`tyr known-gaps`) and links
+    /// into a project not available fail it.
     #[arg(long, conflicts_with = "tui")]
     pub strict: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
@@ -1905,6 +1947,13 @@ Examples:
   tyr report --events 'logs/*.log'           with the test results of a run
 
 Without `vcs: git` in tyr-model.yaml only the baseline without --since is made.";
+
+const KNOWN_GAPS_HELP: &str = "\
+Examples:
+  tyr known-gaps                          the known gaps, by reason
+  tyr known-gaps --rule verifies --strict fail while any missing `verifies` link is known
+  tyr known-gaps --add --rule verifies --reason 'The rule came with 1.2; tests follow.'
+  tyr known-gaps --add --field owner --reason 'Asked for since 1.3.' reqs/old/ --check";
 
 const REVIEW_HELP: &str = "\
 Turn review on with `review: true` on a link type in tyr-model.yaml; `suspect: false` on a

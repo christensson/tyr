@@ -525,6 +525,14 @@ async fn run_op(
         Ok(v) => v,
         Err(refused) => return *refused,
     };
+    // Accepting gaps is for the command line, where the person decides on them (ADR 0065).
+    if tyr_core::api::ops::find(&name).is_ok_and(|op| op.by_people() && op.writes(&args)) {
+        let why = tyr_core::err!(
+            NotAllowed,
+            "known gaps are accepted with `tyr known-gaps --add`, not from here"
+        );
+        return answer(Err(why), 0);
+    }
     let by = By {
         source: Source::Web,
         who: &who,

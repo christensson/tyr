@@ -568,6 +568,12 @@ fn core(app: &Source) -> Results {
     let shown = tyr_core::api::check::shown::Shown {
         diagnostics: Vec::new(),
         only_strict: Vec::new(),
+        known_gaps: vec![tyr_core::api::known_gaps::KnownGaps {
+            missing: String::new(),
+            reason: String::new(),
+            count: 1,
+            items: Vec::new(),
+        }],
         cut_off: Some(String::new()),
     };
     let shown = serde_json::to_value(shown).unwrap();

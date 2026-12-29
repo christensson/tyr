@@ -41,6 +41,7 @@ the command's summary from the help.
 |---|---|
 | `tyr check [--fix] [--strict] [--require-externals] [--unscanned] [--summary] [--errors] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…` | Validate items against the model. Exit status 1 on errors, and with `--strict` on warnings too; `--fix` rewrites what tyr keeps up to date ([more](#tyr-check)). |
 | `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--strict] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it. Exit status 0 whatever the coverage, unless `--strict` makes it a gate ([more](#tyr-coverage)). |
+| `tyr known-gaps [--rule LINKTYPE]… [--field FIELD]… [--strict] [--add --reason TEXT [--check]] [ITEM\|PATH]…` | List the gaps a project accepts, or accept today's: by reason, of the rules, fields, items and paths named ([more](#tyr-known-gaps)). |
 | `tyr events [--type TYPE]… [--strict] [--summary] [-q QUERY] [--group-by FIELD,…] [--head REV] [--tui] [--readonly] [--no-mouse] PATH…` | Show what a run's events say of the items they annotate: which tests passed, and which requirements they verify. PATHs are the run's files, which the scan never reads; `--head` judges them at a version ([Events](events.md)). `--tui` opens the terminal UI on them, kept up to date ([more](events.md#in-the-terminal-ui)). |
 | `tyr report [--since REV \| --base REV] [--head REV] [--strict] [--summary] [--limit N] [--section SECTION]… [--field FIELD]… [--diff-marks html\|markdown] [--diff-limit N] [--events PATH]… [--group-by FIELD,…] [PATH]…` | Report a baseline's or a change's evidence in Markdown (or JSON), to archive or to post on a merge request; `--head` names the version reported on. Exit status 0: `tyr check --strict` is the gate ([Evidence reports](review-and-history.md#evidence-reports)). |
 
@@ -252,7 +253,9 @@ left](configuration.md#editing-behaviour).
   of stale tables;
 - reviewed links' fingerprints of an older form that still match in the current form
   (`old-fingerprint`);
-- with `plain_keys: fix`, keys typed as plain text, as references.
+- with `plain_keys: fix`, keys typed as plain text, as references;
+- the list of [known gaps](model.md#a-rule-that-starts-softly): the lines whose gap is closed go
+  (`stale-known-gap`). It never adds one.
 
 A file that is read-only is left as it is: a note at the end names it (`not fixed: 'a.md' is
 read-only …`), and the other files are repaired. A fix that would write two
@@ -315,13 +318,42 @@ be.
   the items of those types and the rules they are subject to; `--summary` gives the numbers
   only.
 - `--strict` is a gate for CI. The report is printed all the same, and the exit status is 1
-  unless every rule shown is met in full. These fail it: no rule, a rule with no items
-  (`none written yet`, `none in scope`) or none that needs the link, an item without its
-  link (of a `warn` rule too) and a rule `not checked` in whole or in part. Without
+  unless every rule shown is met in full, known gaps apart. These fail it: no rule, a rule with
+  no items (`none written yet`, `none in scope`) or none that needs the link, an item without
+  its link (of a `warn` rule too) that is no known gap and a rule `not checked` in whole or in part. Without
   `--strict`, `tyr check` is what fails on missing links.
 - `--stamp` names the report's source, as `check` does.
 - `--tui` opens the terminal UI's Check perspective showing the same coverage (`z c` there
   switches to the problems).
+
+[Known gaps](model.md#a-rule-that-starts-softly) are among the total and never covered. They stand
+under their rule by reason, `missing:` lists the others, and the last line says how many of the
+missing links they are:
+
+```
+  Every req needs a verifies link from test: 38/41 (93%), 2 known gaps
+    missing: LAMP-40 91c4d0aa req  Fade in  lamp.md:88
+    known gaps, 2 items: The rule came with 1.2; tests follow.
+      LAMP-12, LAMP-15
+gaps: 1 rule, 0 met; 3 missing links, 2 of them known
+```
+
+With no other left it reads `known gaps: 1 rule, 0 met; 2 missing links, all known`.
+
+### `tyr known-gaps`
+
+Lists the links and required fields that items still lack and that the project accepts for now,
+with a reason, in `tyr-known-gaps.yaml` ([A rule that starts
+softly](model.md#a-rule-that-starts-softly)); items, paths, `--rule` and `--field` narrow it.
+
+- `--strict` exits with 1 while the list names any of them, for a release that may have none. A
+  line whose item has no open gap here counts too.
+- `--add` with `--reason TEXT` accepts today's gaps of the `--rule` and `--field` named; without
+  one it lists the gaps there are. Those on the list already stay as they are, and the same reason
+  joins its entry. `--check` only tells what would be added. An item without an id is refused:
+  `tyr check --fix` gives it one.
+- `tyr check --fix` takes the closed ones out. No MCP tool accepts a gap: an assistant proposes
+  the command.
 
 ### `tyr create`
 

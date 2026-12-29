@@ -167,6 +167,8 @@ fn read_write_server() {
         .map(|o| format!("tyr_{}", o["name"].as_str().unwrap()))
         // The user's own: an assistant points at items instead.
         .filter(|n| n != "tyr_pin" && n != "tyr_unpin")
+        // A person's decision.
+        .filter(|n| n != "tyr_known_gaps")
         .collect();
     assert_eq!(operation_tools(c.tools()), ops);
 
@@ -2928,6 +2930,89 @@ fn pins_are_read_never_written() {
     }
     let j = tyr(d.path(), &["pins", "--format", "json"]).json();
     assert_eq!(j["pins"].as_array().unwrap().len(), 2, "{j}");
+}
+
+/// <tyr-item id="4de06a1c-9e1d-4c55-8f7e-3d1f7a2b6c15" type="integrationtest">
+/// Over MCP no tool accepts a gap: `tyr_known_gaps` is not offered and a call of it is
+/// refused, naming the command to propose; a write tool that names the list as its file is
+/// refused, and `tyr_assign_ids` leaves an open gap open. `tyr_check`, `tyr_coverage` and
+/// `tyr_info` count the known ones, in the text and in the result.
+/// <tyr-link type="verifies" target="e901bcb1-be1e-4b07-93c9-62fe693cefc2"></tyr-link>
+/// <tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_assistant_accepts_no_gap() {
+    let d = example();
+    let mut c = Client::start(d.path(), false);
+    assert!(!c.tools().iter().any(|t| t == "tyr_known_gaps"));
+    for args in [
+        json!({"add": true, "rules": ["verifies"], "reason": "x"}),
+        json!({}),
+    ] {
+        let e = c.call("tyr_known_gaps", args);
+        let e = &e["structuredContent"]["error"];
+        assert_eq!(e["kind"], "not-allowed", "{e}");
+        assert!(
+            e["message"]
+                .as_str()
+                .unwrap()
+                .contains("`tyr known-gaps --add`"),
+            "{e}"
+        );
+    }
+    let file = d.path().join("tyr-known-gaps.yaml");
+    let create = json!({"type": "sw_req", "file": "tyr-known-gaps.yaml", "fields": {"key": "SW-BRK-#", "asil": "D"}, "text": "T shall.", "title": "T"});
+    let r = c.call("tyr_create", create);
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(!file.exists());
+    // A gap: a requirement without a test; and the list as a person wrote it.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "sw_req", "after": "SW-BRK-1", "fields": {"key": "SW-BRK-#", "asil": "D"}, "text": "T shall.", "title": "T"}),
+    );
+    assert_ne!(r["isError"], true, "{r}");
+    let gaps = c.call("tyr_coverage", json!({}))["structuredContent"]["rules"].clone();
+    let open = |rules: &Value| -> usize {
+        rules
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["uncovered"].as_array().map_or(0, Vec::len))
+            .sum()
+    };
+    assert!(open(&gaps) > 0, "{gaps}");
+    c.call("tyr_assign_ids", json!({}));
+    assert!(!file.exists());
+    let flags: Vec<String> = (gaps.as_array().unwrap().iter())
+        .filter(|r| r["uncovered"].is_array())
+        .flat_map(|r| {
+            [
+                "--rule".to_string(),
+                r["link"].as_str().unwrap().to_string(),
+            ]
+        })
+        .collect();
+    let mut add = vec!["known-gaps", "--add", "--reason", "Later."];
+    add.extend(flags.iter().map(String::as_str));
+    let r = tyr(d.path(), &add);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let n = open(&gaps);
+    let said = |r: &Value| r["content"][0]["text"].as_str().unwrap().to_string();
+    let r = c.call("tyr_check", json!({}));
+    assert_eq!(
+        r["structuredContent"]["known_gaps"]
+            .as_array()
+            .map(|g| { g.iter().map(|g| g["count"].as_u64().unwrap()).sum::<u64>() }),
+        Some(n as u64),
+        "{r}"
+    );
+    assert!(said(&r).contains("known gap"), "{r}");
+    let r = c.call("tyr_coverage", json!({}));
+    assert_eq!(open(&r["structuredContent"]["rules"]), n);
+    assert!(said(&r).contains("\nknown gaps: "), "{r}");
+    let r = c.call("tyr_info", json!({}));
+    assert_eq!(r["structuredContent"]["check"]["known_gaps"], n);
+    assert!(said(&r).contains("known gap"), "{r}");
 }
 
 /// <tyr-item id="a0ce7108-77c9-4970-bda4-d1812b0f6601" type="integrationtest">

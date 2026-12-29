@@ -382,7 +382,8 @@ link of its name under any of them; it applies to the items of its own rule (`to
 count too ([ADR 0012](../adr/0012-coverage-by-link-name.md)). Rules can be taken [from another
 project](several-projects.md#item-types-and-link-types-from-another-project).
 
-**A gap** is a link that a rule requires or wants and an item lacks. The rule's `severity`
+**A gap** is a link that a rule requires or wants and an item lacks (or, on the list of [known
+gaps](#a-rule-that-starts-softly), a required field). The rule's `severity`
 decides how much it weighs: `error` (the default) requires the link, and its gap is an
 error of `tyr check`; with `warn` the link is only wanted, and its gap is a warning, which
 fails `tyr check --strict` alone. `tyr check` counts it so. The terminal UI and the web UI
@@ -431,6 +432,53 @@ link from a test:
   do not measure the rule, and only `tyr events` reads its exceptions. Use it while tests
   are not linked yet, and change it to `warn` when they are. Without `except` write
   `require_incoming: false`.
+
+### A rule that starts softly
+
+A new rule, or a field that is now required, asks for its link or value from every old item at
+once. List the gaps there are, with a reason, in `tyr-known-gaps.yaml` beside the model
+([ADR 0065](../adr/0065-known-gaps-are-listed.md)):
+
+1. Write the rule as it shall be for good, `require_incoming: true` say.
+2. Accept today's gaps:
+   `tyr known-gaps --add --rule verifies --reason "The rule came with 1.2; tests follow."`
+   (`--field NAME` for a required field; items and paths limit it).
+3. Commit both files together.
+
+```yaml
+# Known gaps: accepted with a reason, counted by `tyr coverage`. Any other gap fails the check.
+# Add with `tyr known-gaps --add`; `tyr check --fix` takes out those that are closed.
+gaps:
+  - missing: incoming verifies from test
+    reason: The rule came with 1.2; tests follow.
+    items:
+      - 6f1c2a9e-0f5b-4a57-9b0e-2c1d8f4e7a10  # LAMP-12
+      - 0c7d55b1-3a8e-4f6c-8d21-91b7e6a0c3f4  # LAMP-15
+```
+
+- **A known gap gives no error and no warning**, with `--strict` too, and is counted
+  everywhere: `ok: 41 items, 38 links in 6 files; 0 errors, 0 warnings, 2 known gaps`. In
+  `tyr coverage` it stays in the rule's total and is never covered; when no other gap is left,
+  the last line begins with `known gaps:` and `--strict` passes. `tyr events` does not read the
+  list: a requirement without a test reads `no link`.
+- **Any other gap fails as before**: of a new item, of another rule, of a listed item that lacks
+  something else too. So a new requirement needs its test from the first day.
+- **The list only gets shorter.** When a gap is closed, `tyr check` warns that its line is out of
+  date (`stale-known-gap`), which fails `--strict`, and `tyr check --fix` takes it out: a link
+  removed later would else be forgiven unseen. A gap that only a project using this one closes
+  stays on the list.
+- **An entry is about one rule**, by the words in `missing:`: the direction, the link names (those
+  of `any_of` too) and the types at the other end. When you change one of these in the model, the
+  gaps are reported again and tyr names the nearest rule; correct the line. The items are named
+  by their full ids; what follows `#` is for the reader.
+- **A mistake in the file accepts nothing**, and each is an error with its line
+  (`invalid-known-gaps`), a merge conflict too. When two branches took out neighbouring lines,
+  take either side and run `tyr check --fix`.
+- **`except` or a known gap?** An exception says that the item *needs no* such link, and takes it
+  out of the total. A known gap says that it *has none yet*.
+- **People accept a gap**, never an assistant: no MCP tool writes the file. Review its changes
+  as you review the model's, and give it an owner on your code host. `tyr report --base` names
+  every gap a change accepts. A release that may have none asks `tyr known-gaps --strict`.
 
 ## Which values mean done
 

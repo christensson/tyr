@@ -156,6 +156,18 @@ fn field_value_candidates(kind: &FieldKind) -> Vec<String> {
     }
 }
 
+/// `--field` for `known-gaps`: the fields some item type requires.
+pub fn required_fields(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(m) = model() else { return Vec::new() };
+    let mut names: Vec<&str> = (m.items.iter().flat_map(|t| &t.fields))
+        .filter(|f| f.required)
+        .map(|f| f.name.as_str())
+        .collect();
+    names.sort();
+    names.dedup();
+    filter(current, names.into_iter().map(|n| cand(n, "")).collect())
+}
+
 /// `--field` for `list`: any field name of the model; after `=`, its values.
 pub fn fields_any(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(m) = model() else { return Vec::new() };

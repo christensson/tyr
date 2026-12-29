@@ -294,6 +294,25 @@ Where the commit is not known, the reason shall stand in its place and no commit
 ```
 
 ```xml tyr
+<tyr-item id="e901bcb1-be1e-4b07-93c9-62fe693cefc2" type="sw-req" status="implemented">
+```
+
+### List and accept known gaps
+
+`tyr known-gaps` shall list the gaps the project's list accepts (SW-MODEL-33), by reason with their items, narrowed by items, paths, link names (`--rule`) and required fields (`--field`), and exit with 1 with `--strict` while the list names any of them, also one whose item has no open gap here, so that a release can ask for none.
+
+`tyr known-gaps --add` with a `--reason` shall put today's gaps of the rules and fields named on the list, of the items and paths given or of all, each by its full id with its key as a comment, and tell how many; `--check` shall tell it without writing. It shall refuse without a rule or field, listing the gaps there are, without a reason of one line, for an item without an id or with that of another, and on a list with a mistake in it. A gap already listed shall stay as it is and be counted; the same reason for the same gap shall join its entry; every other byte shall stay. It shall hold the project's write lock.
+
+Accepting a gap is a person's decision: no MCP tool shall offer it, the web UI's server shall refuse it, and no operation that writes items, text or the model shall write the list; only `--add` and `tyr check --fix` (SW-CHECK-40) do (ADR 0065).
+
+```xml tyr
+<tyr-field name="key">SW-CLI-30</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c8834e29-f366-454a-916d-da304297b361" type="sw-req" status="implemented">
 ```
 

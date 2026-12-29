@@ -457,6 +457,12 @@ fn find(name: &str) -> tyr_core::Result<ops::Operation> {
     let op = (name.strip_prefix(PREFIX))
         .and_then(|n| ops::find(n).ok())
         .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))?;
+    if op.by_people() {
+        return Err(tyr_core::err!(
+            NotAllowed,
+            "accepting a known gap is a person's decision: propose it with its reason and the command (`tyr known-gaps --add`), and read the known ones with `tyr_coverage`"
+        ));
+    }
     if !offered(&op) {
         return Err(tyr_core::err!(
             NotAllowed,
@@ -467,9 +473,9 @@ fn find(name: &str) -> tyr_core::Result<ops::Operation> {
 }
 
 /// Whether the operation is offered as a tool: all but the writes of the user's own
-/// state (`pin`, `unpin`).
+/// state (`pin`, `unpin`) and what only people run (`known_gaps`).
 fn offered(op: &ops::Operation) -> bool {
-    !op.personal() || op.kind == Kind::Read
+    !op.by_people() && (!op.personal() || op.kind == Kind::Read)
 }
 
 /// Run `f` off the async workers: a tool call reads and writes files, and a slow one must
@@ -769,6 +775,7 @@ fn text(out: &Output) -> String {
         Output::Check(r) => r.text(&s),
         Output::Info(r) => r.text(&s),
         Output::Coverage(r) => r.text(&s),
+        Output::KnownGaps(r) => r.text(&s),
         Output::Events(r) => r.text(&s),
         Output::Projects(r) => r.text(&s),
         Output::List(r) if r.items.is_empty() && r.rows.is_none() && r.count.is_none() => {

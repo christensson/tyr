@@ -404,6 +404,11 @@ links:
 
   tyr names every project under `externals` that isn't available, also one that only the pump
   uses.
+- Each project lists its own [known gaps](model.md#a-rule-that-starts-softly), about its own
+  check: the pump's list excuses nothing in the display, nor the other way. When the pump adds a
+  rule that others take, tag it: a project that names the `version` it uses stays green, and
+  accepts its old gaps in the change that raises the version. A gap that only a project using
+  this one closes is not told as closed.
 - `tyr coverage --strict` also fails for a rule without items, such as the pump's rules on
   `sw_req` when it has none itself: use `tyr coverage --strict --type prd_req`.
 

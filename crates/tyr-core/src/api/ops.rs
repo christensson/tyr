@@ -20,6 +20,7 @@ use super::document::{DocArgs, DocResult, EditDocArgs, EditDocResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::info::{InfoArgs, InfoResult};
 use super::init::{InitArgs, InitResult};
+use super::known_gaps::{KnownGapsArgs, KnownGapsResult};
 use super::link::{LinkArgs, LinkOutput, UnlinkArgs};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
@@ -355,6 +356,13 @@ impl Operation {
         super::pins::PERSONAL.contains(&self.name)
     }
 
+    /// Whether only people run the operation: accepting a gap is a person's decision, which an
+    /// assistant may propose. The MCP server does not offer it, nor the web UI's server its
+    /// writes (ADR 0065).
+    pub fn by_people(&self) -> bool {
+        self.name == "known_gaps"
+    }
+
     /// Whether this call may be stopped before it ends ([`crate::stop`]): one that writes
     /// nothing, neither the project's files nor the user's, nor in memory to look at what a
     /// write would do (`set` with `check`).
@@ -363,7 +371,7 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`review` with `list`, or with neither `items` nor `group`; `edit_model` and `set` with
+    /// only read (`known_gaps` without `add` or with `check`, `review` with `list`, or with neither `items` nor `group`; `edit_model` and `set` with
     /// `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
@@ -384,7 +392,8 @@ impl Operation {
             && args.get("group").is_none_or(Value::is_null)
             && (flag("list") || args.get("items").is_none_or(none));
         let checks = matches!(self.name, "edit_model" | "set") && flag("check");
-        self.kind != Kind::Read && !lists && !checks
+        let listed = self.name == "known_gaps" && (!flag("add") || flag("check"));
+        self.kind != Kind::Read && !lists && !checks && !listed
     }
 
     /// Whether the operation may run with `access`; `why`: the reason a project is
@@ -427,6 +436,7 @@ pub enum Output {
     Check(CheckResult),
     Info(InfoResult),
     Coverage(CoverageResult),
+    KnownGaps(KnownGapsResult),
     Events(super::events::EventsResult),
     Projects(ProjectsResult),
     List(ListResult),
@@ -476,6 +486,7 @@ impl Output {
             Output::Move(r) => r.findings.insert(0, line),
             Output::EditModel(r) => r.note = Some(line),
             Output::Check(r) => r.notes.insert(0, line),
+            Output::KnownGaps(r) => r.notes.insert(0, line),
             // `init` makes the project; the others write none of its files.
             Output::Init(_)
             | Output::Model { .. }
@@ -506,6 +517,7 @@ impl Output {
             Output::Check(r) => j(r),
             Output::Info(r) => j(r),
             Output::Coverage(r) => j(r),
+            Output::KnownGaps(r) => j(r),
             Output::Events(r) => j(r),
             Output::Projects(r) => j(r),
             Output::List(r) => j(r),
@@ -853,6 +865,17 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<CoverageArgs>,
             result_schema: schema::<CoverageResult>,
             run: Runner::Project(|ws, a| Ok(Output::Coverage(coverage::run(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "known_gaps",
+            title: "Known gaps",
+            description: "The missing links and fields the project accepts for now, by reason, or with `add` accept today's: a person's decision, so no MCP tool.",
+            kind: Kind::Write,
+            args_schema: schema::<KnownGapsArgs>,
+            result_schema: schema::<KnownGapsResult>,
+            run: Runner::Project(|ws, a| {
+                Ok(Output::KnownGaps(super::known_gaps::run(ws, &args(a)?)?))
+            }),
         },
         Operation {
             name: "events",
@@ -1264,6 +1287,7 @@ mod tests {
             "assign_ids" => args::<check::AssignIdsArgs>(v).err(),
             "info" => args::<InfoArgs>(v).err(),
             "coverage" => args::<CoverageArgs>(v).err(),
+            "known_gaps" => args::<KnownGapsArgs>(v).err(),
             "events" => args::<crate::api::events::EventsArgs>(v).err(),
             "list" => args::<ListArgs>(v).err(),
             "trace" => args::<TraceArgs>(v).err(),

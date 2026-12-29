@@ -100,6 +100,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   that a missing or new value stays a gap. `coverage` counts them apart (`not_needed`).
   `severity: off` with `except` requires nothing and only `tyr_events` reads it. Ask the
   user before excepting anything: it is their claim.
+- **A known gap is a person's decision** (a link or required field that old items still lack
+  when a rule is new, in `tyr-known-gaps.yaml`): propose it with its reason and the command,
+  `tyr known-gaps --add --rule LINKTYPE --reason TEXT`; don't write the file yourself. Never
+  tell the user that a known gap is covered or closed.
   In a project whose types others take, links written in those it lists under `externals`
   count too (`covered_from`); one not available is named (`may_be_in`) where items here lack a link.
 - **A separate project** for what has its own owner and life: regulations, standards, a

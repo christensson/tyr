@@ -1140,6 +1140,10 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Check(c) => (if c.fix { "assign_ids" } else { "check" }, none),
         Command::Info(_) => ("info", none),
         Command::Coverage(_) => ("coverage", none),
+        Command::KnownGaps(a) => (
+            "known_gaps",
+            serde_json::json!({"add": a.add, "check": a.check}),
+        ),
         Command::Events(_) => ("events", none),
         Command::Report(_) => ("report", none),
         Command::List(_) => ("list", none),
@@ -2086,6 +2090,21 @@ fn run_project(
             r.strict = a.strict;
             emit(f, &r, |s| r.text(s))?;
             if a.strict && !r.complete() {
+                return Ok(ExitCode::from(1));
+            }
+        }
+        Command::KnownGaps(a) => {
+            let args = api::known_gaps::KnownGapsArgs {
+                items: a.items,
+                rules: a.rule,
+                fields: a.field,
+                add: a.add,
+                reason: a.reason,
+                check: a.check,
+            };
+            let r = api::known_gaps::run(ws, &args)?;
+            emit(f, &r, |s| r.text(s))?;
+            if a.strict && !r.none() {
                 return Ok(ExitCode::from(1));
             }
         }
@@ -3046,6 +3065,7 @@ mod tests {
                 "assign_ids" => "check",
                 "edit_doc" => "doc",
                 "edit_model" => "model",
+                "known_gaps" => "known-gaps",
                 n => n,
             };
             let sub = cmd.find_subcommand(name).unwrap();
@@ -3319,6 +3339,18 @@ mod tests {
             ("info", "info", false),
             ("report --base main", "report", false),
             ("coverage", "coverage", false),
+            ("known-gaps", "known_gaps", false),
+            ("known-gaps --strict --rule verifies", "known_gaps", false),
+            (
+                "known-gaps --add --rule verifies --reason R",
+                "known_gaps",
+                true,
+            ),
+            (
+                "known-gaps --add --rule verifies --reason R --check",
+                "known_gaps",
+                false,
+            ),
             ("events run.log", "events", false),
             ("list", "list", false),
             ("show SW-1", "show", false),
@@ -3383,6 +3415,7 @@ mod tests {
                 "assign_ids" => ("check", Some("fix")),
                 "edit_doc" => ("doc", Some("replace")),
                 "edit_model" => ("model", Some("replace")),
+                "known_gaps" => ("known-gaps", Some("add")),
                 n => (n, None),
             };
             assert!(

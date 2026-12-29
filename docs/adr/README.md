@@ -70,5 +70,6 @@ whether it holds and which later decision amends or replaces it.
 - [0062: Test items leave their comment, never code](0062-test-items-leave-their-comment.md)
 - [0063: How far a project is](0063-how-far-a-project-is.md)
 - [0064: Links pointed at another item, and an item like another](0064-links-pointed-at-another-item.md)
+- [0065: Known gaps are listed, not dated](0065-known-gaps-are-listed.md)
 
 <!-- End of the generated list -->

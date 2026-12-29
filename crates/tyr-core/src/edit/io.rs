@@ -364,8 +364,38 @@ fn unchanged(shown: &str, path: &Path, was: Was) -> Result<()> {
 /// written ([`remove_file`] removes one). Refused, and nothing written, when it is not
 /// [`writable`] or something else stands there now. The folders of a new file are made; then a
 /// temporary file in the same folder is renamed over the target, on Windows as well as on Unix.
-/// Recorded for the read after the write ([`recording_writes`]).
+/// Recorded for the read after the write ([`recording_writes`]). The list of known gaps is
+/// refused: only [`write_known_gaps`] writes it.
 pub fn write_atomic(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<()> {
+    not_the_known_gaps(model, path)?;
+    write_any(model, path, was, now)
+}
+
+/// [`write_atomic`] for the list of known gaps, which a person's `tyr known-gaps --add` adds to
+/// and `tyr check --fix` takes closed gaps out of. No other write reaches it, so that none,
+/// an assistant's among them, accepts a gap (ADR 0065).
+pub(crate) fn write_known_gaps(model: &Model, was: Was, now: &[u8]) -> Result<()> {
+    write_any(model, &crate::known_gaps::path(model), was, now)
+}
+
+/// Refuse the list of known gaps, by its name in any case: some systems tell none apart.
+fn not_the_known_gaps(model: &Model, path: &Path) -> Result<()> {
+    let path = normalize(path);
+    let name = path.file_name().unwrap_or_default();
+    if name.eq_ignore_ascii_case(crate::known_gaps::FILE)
+        && path.parent() == Some(&normalize(&model.root))
+    {
+        bail!(
+            NotAllowed,
+            "{} is the list of known gaps, which holds no items or text: `tyr known-gaps --add` \
+             adds to it",
+            crate::known_gaps::FILE
+        );
+    }
+    Ok(())
+}
+
+fn write_any(model: &Model, path: &Path, was: Was, now: &[u8]) -> Result<()> {
     writable(model, path)?;
     unchanged(&model.rel_path(path), path, was)?;
     record(path);
@@ -405,6 +435,7 @@ pub(crate) fn write_own(path: &Path, was: Was, now: &[u8]) -> Result<()> {
 /// Remove a file of the project that held `was` when it was read, refused and recorded as
 /// [`write_atomic`] does.
 pub fn remove_file(model: &Model, path: &Path, was: &[u8]) -> Result<()> {
+    not_the_known_gaps(model, path)?;
     writable(model, path)?;
     unchanged(&model.rel_path(path), path, Was::Text(was))?;
     record(path);
