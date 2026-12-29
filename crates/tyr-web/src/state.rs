@@ -2420,6 +2420,7 @@ mod tests {
         let shell = include_str!("shell.rs");
         for f in [
             "markdown_read",
+            "markdown_part",
             "markdown_leaves",
             "plain_read",
             "item_chip",

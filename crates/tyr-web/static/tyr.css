@@ -528,8 +528,21 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .md .img { font: var(--t-sm) var(--mono); color: var(--muted); background: var(--hover); border-radius: var(--r-sm); padding: 0 6px; }
 .md .img.missing { color: var(--warn); background: var(--warn-soft); }
 .md pre.front { font: 12.5px/1.5 var(--mono); color: var(--muted); margin: 0 0 var(--s2); padding: 0 0 var(--s1); border-bottom: 1px solid var(--border); white-space: pre-wrap; }
+/* A break in a task's text puts it in a paragraph: beside its box all the same. */
+.md li > .task + p { display: inline; }
+.md .code-block { margin: .8em 0; }
+.md .code-block pre.code { margin: 0; }
+.code-label { font: var(--t-xs) var(--mono); color: var(--muted); margin-bottom: 2px; }
+.md code.math-written { white-space: pre-wrap; }
 .md sup.fn { color: var(--accent); }
-.footnote { font-size: 12.5px; color: var(--muted); }
+.md sup.fn a, .fn-back { padding: 0 2px; }
+.footnote, .footnotes { font-size: 12.5px; color: var(--muted); }
+.footnotes { border-top: 1px solid var(--border); margin-top: var(--s4); padding-top: var(--s1); }
+.footnotes.here { border-top: 0; margin-top: 0; }
+.footnotes ol { margin: 0; padding-left: 1.8em; }
+.footnotes li.goes-on { list-style: none; }
+.footnotes li:target, .footnotes li:focus { outline: none; background: var(--accent-soft); }
+.md .fn a:focus { background: var(--accent-soft); }
 .tyr-block { border: 1px dashed var(--border); border-radius: var(--r); padding: 4px var(--s3); margin: .6em 0; }
 .tyr-block-label { font: var(--t-xs) var(--mono); color: var(--muted); }
 .tyr-block.unfilled { border-color: var(--accent); background: var(--accent-soft); }

@@ -4,7 +4,14 @@
 //! output is the renderer's own. Links to items become in-app links: `resolve` names an
 //! item by the text of a link or a reference's target.
 
+use std::borrow::Cow;
+
+use tyr_core::markdown::{Marks, address_at, bracketed_address, fence_words, link_address};
+
 use crate::icons::Icon;
+
+mod notes;
+pub use notes::{Noted, WithNotes};
 
 /// Finds an item for a reference: its target (a UUID or key), or the text of a link
 /// that starts with a key. Answers the item's key (or short id), for an in-app link.
@@ -26,6 +33,20 @@ pub trait Resolve {
     }
     /// What stands where the image `_url` is written; `None` for its label.
     fn image(&self, _url: &str) -> Option<Image> {
+        None
+    }
+    /// Whether the text is read, and what the ids of its footnotes start with: formulas are
+    /// drawn, footnotes numbered and code blocks labelled. `None` in an editor and in a diff,
+    /// which show the source.
+    fn reads(&self) -> Option<&str> {
+        None
+    }
+    /// In the text of a link, which holds no other.
+    fn in_link(&self) -> bool {
+        false
+    }
+    /// The footnotes of the text around, whose numbers these are.
+    fn notes(&self) -> Option<&Noted> {
         None
     }
 }
@@ -68,6 +89,15 @@ impl Resolve for Inside<'_> {
             *opens = false;
         }
         Some(image)
+    }
+    fn reads(&self) -> Option<&str> {
+        self.0.reads()
+    }
+    fn in_link(&self) -> bool {
+        self.1 || self.0.in_link()
+    }
+    fn notes(&self) -> Option<&Noted> {
+        self.0.notes()
     }
 }
 
@@ -123,6 +153,14 @@ pub fn render_read(
     render(&linked(text, links, is_key), r, skip_title)
 }
 
+/// What tells the footnotes of `text` from those of another on the page: a number of its own.
+pub fn text_id(text: &str) -> String {
+    let hash = text.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    format!("{hash:x}")
+}
+
 /// `text` with the autolinks `links` names made links (ADR 0031), for reading.
 pub fn linked<'a>(
     text: &'a str,
@@ -159,6 +197,20 @@ pub fn plain_read(text: &str, found: &[tyr_core::autolink::Found]) -> String {
 /// Render `text` as HTML. `skip_title` leaves out a first heading (an item's title is
 /// shown by the card around it).
 pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
+    let noted = match (r.reads(), r.notes()) {
+        (Some(id), None) => Noted::take(text, id),
+        _ => None,
+    };
+    let Some((body, noted)) = noted else {
+        return render_blocks(text, r, skip_title);
+    };
+    let r = WithNotes(r, &noted);
+    let mut out = render_blocks(&body, &r, skip_title);
+    noted.list(&r, &mut out);
+    out
+}
+
+fn render_blocks(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -201,10 +253,11 @@ pub enum Block<'a> {
     Heading(usize, &'a str),
     /// A footnote: its name (a `<sup>`) and its text.
     Footnote(&'a str),
-    /// A code block's text, as written, and its language.
+    /// A code block's text, as written, its language and the words above it, where it has any.
     Code {
         lang: &'a str,
         code: &'a str,
+        label: Option<&'a str>,
     },
     Rule,
     /// The title of an alert or of a tyr block, its class naming which.
@@ -328,7 +381,7 @@ impl Sink for Leaves {
     fn block(&mut self, b: Block) {
         match b {
             Block::Task(done) => self.task = Some(done),
-            Block::Code { lang, code } => {
+            Block::Code { lang, code, .. } => {
                 for line in code.split('\n') {
                     self.push(Kind::Code(lang.to_string()), &escape(line));
                 }
@@ -371,15 +424,23 @@ impl Sink for String {
             Block::Footnote(html) => {
                 self.push_str(&format!("<p class=\"footnote\">{html}</p>"));
             }
-            Block::Code { lang, code } => self.push_str(&format!(
-                "<pre class=\"code\"{}><code>{}</code></pre>",
-                if lang.is_empty() {
-                    String::new()
-                } else {
-                    format!(" data-lang=\"{}\"", escape(lang))
-                },
-                escape(code)
-            )),
+            Block::Code { lang, code, label } => {
+                let lang = match lang {
+                    "" => String::new(),
+                    l => format!(" data-lang=\"{}\"", escape(l)),
+                };
+                let pre = format!(
+                    "<pre class=\"code\"{lang}><code>{}</code></pre>",
+                    escape(code)
+                );
+                self.push_str(&match label {
+                    Some(l) => format!(
+                        "<div class=\"code-block\"><div class=\"code-label\">{}</div>{pre}</div>",
+                        escape(l)
+                    ),
+                    None => pre,
+                });
+            }
             Block::Rule => self.push_str("<hr>"),
             Block::Label { class, icon, html } => {
                 let icon = icon.map(crate::icons::html).unwrap_or_default();
@@ -704,7 +765,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
     let mut para: Vec<&str> = Vec::new();
     let flush = |para: &mut Vec<&str>, out: &mut dyn Sink| {
         if !para.is_empty() {
-            let html = inline(&para.join("\n"), r);
+            let html = inline(para.join("\n").trim_end(), r);
             out.block(Block::Para {
                 html: &html,
                 tight: false,
@@ -727,12 +788,31 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 code.push(lines[j]);
                 j += 1;
             }
+            let words = (r.reads().filter(|_| !lang.is_empty())).map(|_| fence_words(lang));
             let lang = lang.split_whitespace().next().unwrap_or("");
-            out.block(Block::Code {
-                lang,
-                code: &code.join("\n"),
-            });
+            let code = code.join("\n");
+            match lang {
+                "math" if words.is_some() => formula(&code, out),
+                _ => out.block(Block::Code {
+                    lang,
+                    code: &code,
+                    label: words.as_deref(),
+                }),
+            }
             i = j + 1;
+            continue;
+        }
+        if let Some((src, end)) = tyr_core::markdown::math_block(lines, i) {
+            flush(&mut para, out);
+            match r.reads() {
+                Some(_) => formula(&src, out),
+                None => out.block(Block::Code {
+                    lang: "",
+                    code: &lines[i..end].join("\n"),
+                    label: None,
+                }),
+            }
+            i = end;
             continue;
         }
         if let Some((n, t)) = heading(l) {
@@ -819,7 +899,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
             && let Some(n) = tyr_core::markdown::setext_underline(l)
             && para.iter().all(|p| tyr_core::markdown::paragraph_text(p))
         {
-            let html = inline(&para.join("\n"), r);
+            let html = inline(para.join("\n").trim_end(), r);
             para.clear();
             out.block(Block::Heading(n, &html));
             i += 1;
@@ -913,17 +993,28 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 text.push(lines[i].trim());
                 i += 1;
             }
-            out.block(Block::Footnote(&format!(
-                "<sup>{}</sup> {}",
-                escape(name),
-                inline(&text.join(" "), r)
-            )));
+            notes::as_labelled(name, &inline(&text.join(" "), r), out);
             continue;
         }
-        para.push(l.trim());
+        // Spaces at its end may be a line break.
+        para.push(ws(l));
         i += 1;
     }
     flush(&mut para, out);
+}
+
+/// A formula on lines of its own: its source.
+fn formula(src: &str, out: &mut dyn Sink) {
+    out.block(Block::Code {
+        lang: "math",
+        code: src,
+        label: Some(&fence_words("math")),
+    });
+}
+
+/// A formula in a line, `written` with its dollars: its source.
+fn formula_in_line(written: &str) -> String {
+    format!("<code class=\"math-written\">{}</code>", escape(written))
 }
 
 fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
@@ -993,7 +1084,7 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
                     continue;
                 }
                 // A lazy continuation line of the paragraph.
-                body.push(l.trim().to_string());
+                body.push(ws(l).to_string());
                 i += 1;
                 continue;
             }
@@ -1047,251 +1138,257 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
     i
 }
 
-/// Inline markup: code spans, emphasis, links, footnote references, tyr's references.
+/// Inline markup: code spans, formulas, emphasis, links, addresses, footnote references, tyr's
+/// references.
 pub fn inline(s: &str, r: &dyn Resolve) -> String {
     let mut out = String::new();
     let b = s.as_bytes();
+    let marks = Marks::of(s);
     let mut i = 0;
     let mut text_start = 0;
-    let push_text = |out: &mut String, from: usize, to: usize| {
-        if from < to {
-            out.push_str(&escape(&s[from..to]).replace('\n', " "));
-        }
-    };
     while i < b.len() {
-        let c = b[i];
-        if c == b'\\' && i + 1 < b.len() && b[i + 1].is_ascii_punctuation() {
-            push_text(&mut out, text_start, i);
-            out.push_str(&escape(&s[i + 1..i + 2]));
-            i += 2;
-            text_start = i;
+        let Some((html, len)) = piece(s, i, &marks, r) else {
+            // Backticks without an end are text, all of them.
+            i += match b[i] {
+                b'`' => run(s, i),
+                _ => s[i..].chars().next().map_or(1, char::len_utf8),
+            };
             continue;
-        }
-        // A `<` as text, as one before `tyr-` is written.
-        if s[i..].starts_with("&lt;") {
-            push_text(&mut out, text_start, i);
-            out.push_str("&lt;");
-            i += 4;
-            text_start = i;
-            continue;
-        }
-        // A backslash at a line's end: a line break that is kept.
-        if c == b'\\' && b.get(i + 1) == Some(&b'\n') {
-            push_text(&mut out, text_start, i);
-            out.push_str("<br>");
-            i += 2;
-            text_start = i;
-            continue;
-        }
-        if c == b'`' {
-            let n = s[i..].bytes().take_while(|&x| x == b'`').count();
-            let marker = &s[i..i + n];
-            if let Some(end) = s[i + n..].find(marker) {
-                push_text(&mut out, text_start, i);
-                out.push_str(&format!(
-                    "<code>{}</code>",
-                    escape(s[i + n..i + n + end].trim())
-                ));
-                i += n + end + n;
-                text_start = i;
-                continue;
-            }
-        }
-        if c == b'<'
-            && s[i..].starts_with("<tyr-ref")
-            && let Some((html, len)) = tyr_ref(&s[i..], r)
-        {
-            push_text(&mut out, text_start, i);
-            out.push_str(&html);
-            i += len;
-            text_start = i;
-            continue;
-        }
-        if c == b'<'
-            && (s[i..].starts_with("<br>")
-                || s[i..].starts_with("<br/>")
-                || s[i..].starts_with("<br />"))
-        {
-            push_text(&mut out, text_start, i);
-            out.push_str("<br>");
-            i += s[i..].find('>').unwrap_or(0) + 1;
-            text_start = i;
-            continue;
-        }
-        if c == b'<'
-            && let Some(end) = s[i..].find('>')
-        {
-            let url = &s[i + 1..i + end];
-            if url.starts_with("http://") || url.starts_with("https://") {
-                push_text(&mut out, text_start, i);
-                out.push_str(&format!(
-                    "<a href=\"{0}\" target=\"_blank\" rel=\"noreferrer\">{0}</a>",
-                    escape(url)
-                ));
-                i += end + 1;
-                text_start = i;
-                continue;
-            }
-        }
-        if c == b'!'
-            && s[i + 1..].starts_with('[')
-            && let Some((html, len)) = image(&s[i..], r)
-        {
-            push_text(&mut out, text_start, i);
-            out.push_str(&html);
-            i += len;
-            text_start = i;
-            continue;
-        }
-        if c == b'[' {
-            if s[i..].starts_with("[^")
-                && let Some(end) = s[i..].find(']')
-            {
-                push_text(&mut out, text_start, i);
-                out.push_str(&format!(
-                    "<sup class=\"fn\">{}</sup>",
-                    escape(&s[i + 2..i + end])
-                ));
-                i += end + 1;
-                text_start = i;
-                continue;
-            }
-            if let Some((html, len)) = link(&s[i..], r) {
-                push_text(&mut out, text_start, i);
-                out.push_str(&html);
-                i += len;
-                text_start = i;
-                continue;
-            }
-        }
-        if c == b'*'
-            && let Some((html, len)) = stars(&s[i..], r)
-        {
-            push_text(&mut out, text_start, i);
-            out.push_str(&html);
-            i += len;
-            text_start = i;
-            continue;
-        }
-        if (c == b'*' || c == b'_') && i + 1 < b.len() {
-            let n = if b[i + 1] == c { 2 } else { 1 };
-            let marker = &s[i..i + n];
-            let after = &s[i + n..];
-            let word_before = i > 0 && (b[i - 1] as char).is_alphanumeric();
-            let opens = !after.starts_with(' ') && (c != b'_' || !word_before);
-            if opens
-                && let Some(end) = after.find(marker)
-                && end > 0
-                && !after[..end].ends_with(' ')
-            {
-                let after_end = i + n + end + n;
-                let word_after = after_end < b.len() && (b[after_end] as char).is_alphanumeric();
-                if !(c == b'_' && word_after) {
-                    push_text(&mut out, text_start, i);
-                    let tag = if n == 2 { "strong" } else { "em" };
-                    out.push_str(&format!("<{tag}>{}</{tag}>", inline(&after[..end], r)));
-                    i = after_end;
-                    text_start = i;
-                    continue;
-                }
-            }
-        }
-        if c == b'~'
-            && s[i..].starts_with("~~")
-            && let Some(end) = s[i + 2..].find("~~")
-        {
-            push_text(&mut out, text_start, i);
-            out.push_str(&format!("<del>{}</del>", inline(&s[i + 2..i + 2 + end], r)));
-            i += end + 4;
-            text_start = i;
-            continue;
-        }
-        i += s[i..].chars().next().map_or(1, char::len_utf8);
+        };
+        push_text(&mut out, &s[text_start..i]);
+        out.push_str(&html);
+        i += len;
+        text_start = i;
     }
-    push_text(&mut out, text_start, b.len());
+    push_text(&mut out, &s[text_start..]);
     out
 }
 
-/// Bold and italic text from the `*`s that `s` starts with to where all of them are closed,
+/// Text escaped, its line ends as spaces.
+fn push_text(out: &mut String, text: &str) {
+    out.push_str(&escape(text).replace('\n', " "));
+}
+
+/// How many backticks stand at `i`.
+fn run(s: &str, i: usize) -> usize {
+    s[i..].bytes().take_while(|&x| x == b'`').count()
+}
+
+/// The markup at byte `i` of `s`, whose `marks` these are, as HTML, and its length; `None` for
+/// text.
+fn piece(s: &str, i: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    let rest = &s[i..];
+    match b[i] {
+        b'\\' => match b.get(i + 1)? {
+            // At a line's end: a line break that is kept.
+            b'\n' => Some(("<br>".into(), 2)),
+            c if c.is_ascii_punctuation() => Some((escape(&s[i + 1..i + 2]), 2)),
+            _ => None,
+        },
+        // Two spaces or more at a line's end: one too.
+        b' ' if rest.starts_with("  ") => {
+            let n = rest.len() - rest.trim_start_matches(' ').len();
+            (b.get(i + n) == Some(&b'\n')).then(|| ("<br>".into(), n + 1))
+        }
+        // A `<` as text, as one before `tyr-` is written.
+        b'&' => rest.starts_with("&lt;").then(|| ("&lt;".into(), 4)),
+        b'`' => {
+            let (n, len) = (run(s, i), marks.code_len(i)?);
+            let code = escape(s[i + n..i + len - n].trim());
+            Some((format!("<code>{code}</code>"), len))
+        }
+        b'$' => {
+            let m = marks.math_at(i)?;
+            Some((formula_in_line(&s[i..i + m.len]), m.len))
+        }
+        b'h' | b'w' if !r.in_link() => address_at(s, i).map(web_link),
+        b'<' => {
+            if rest.starts_with("<tyr-ref")
+                && let Some(done) = tyr_ref(rest, r)
+            {
+                return Some(done);
+            }
+            if let Some(n) = (["<br>", "<br/>", "<br />"].iter()).find(|t| rest.starts_with(**t)) {
+                return Some(("<br>".into(), n.len()));
+            }
+            let a = bracketed_address(s, i)?;
+            Some(match r.in_link() {
+                true => (escape(&a.shown), a.len),
+                false => web_link(a),
+            })
+        }
+        b'!' if rest[1..].starts_with('[') => image(rest, r),
+        b'[' => {
+            if let Some(done) = footnote(rest, r) {
+                return Some(done);
+            }
+            link(&marks.link_at(i)?, r)
+        }
+        b'*' => stars(s, i, marks, r).or_else(|| emphasis(s, i, marks, r)),
+        b'_' => emphasis(s, i, marks, r),
+        b'~' if rest.starts_with("~~") => {
+            let end = closes(s, i + 2, "~~", marks)?;
+            Some((
+                format!("<del>{}</del>", inline(&s[i + 2..end], r)),
+                end + 2 - i,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// A web or mail address as a link in a new tab, and its length.
+fn web_link(a: tyr_core::markdown::Address) -> (String, usize) {
+    let html = format!(
+        "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
+        escape(&a.url),
+        escape(&a.shown)
+    );
+    (html, a.len)
+}
+
+/// The footnote reference that `s` starts with. In a text that is read one without a note is
+/// text as written.
+fn footnote(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+    if r.reads().is_some() {
+        let label = tyr_core::markdown::footnote_reference(s)?;
+        let html = r.notes()?.reference(label, r.in_link())?;
+        return Some((html, label.len() + 3));
+    }
+    let rest = s.strip_prefix("[^")?;
+    let end = rest
+        .find(['[', ']'])
+        .filter(|e| rest[*e..].starts_with(']'))?;
+    Some((
+        format!("<sup class=\"fn\">{}</sup>", escape(&rest[..end])),
+        end + 3,
+    ))
+}
+
+/// The length of what holds no mark of emphasis at byte `i` of `s`: code, a formula, an address,
+/// a link, a tag, an escaped character; else 0.
+fn whole(s: &str, i: usize, marks: &Marks) -> usize {
+    let len = match s.as_bytes()[i] {
+        b'\\' => Some(1 + s[i + 1..].chars().next().map_or(0, char::len_utf8)),
+        b'`' => Some(marks.code_len(i).unwrap_or_else(|| run(s, i))),
+        b'$' => marks.math_at(i).map(|m| m.len),
+        b'h' | b'w' => address_at(s, i).map(|a| a.len),
+        b'[' => marks.link_at(i).map(|l| l.len),
+        b'<' => {
+            let end = s[i + 1..].find(['<', '>']);
+            end.filter(|e| s[i + 1 + e..].starts_with('>'))
+                .map(|e| e + 2)
+        }
+        _ => None,
+    };
+    len.unwrap_or(0)
+}
+
+/// Where `mark` first stands in `s` from byte `from`, outside what is [`whole`].
+fn closes(s: &str, from: usize, mark: &str, marks: &Marks) -> Option<usize> {
+    let mut i = from;
+    while i < s.len() {
+        if s[i..].starts_with(mark) {
+            return Some(i);
+        }
+        i += match whole(s, i, marks) {
+            0 => s[i..].chars().next().map_or(1, char::len_utf8),
+            n => n,
+        };
+    }
+    None
+}
+
+/// Bold or italic text between the marks at byte `i` and the next like them.
+fn emphasis(s: &str, i: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    let c = b[i];
+    let n = if *b.get(i + 1)? == c { 2 } else { 1 };
+    let word_before = i > 0 && (b[i - 1] as char).is_alphanumeric();
+    if s[i + n..].starts_with(' ') || c == b'_' && word_before {
+        return None;
+    }
+    let end = closes(s, i + n, &s[i..i + n], marks)?;
+    let text = &s[i + n..end];
+    let word_after = (b.get(end + n)).is_some_and(|b| (*b as char).is_alphanumeric());
+    if text.is_empty() || text.ends_with(' ') || c == b'_' && word_after {
+        return None;
+    }
+    let tag = if n == 2 { "strong" } else { "em" };
+    Some((format!("<{tag}>{}</{tag}>", inline(text, r)), end + n - i))
+}
+
+/// Bold and italic text from the `*`s at byte `at` of `s` to where all of them are closed,
 /// also one in the other (`***both***`, `*a **b***`), and its length; `None` when they do
 /// not close in order.
-fn stars(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+fn stars(s: &str, at: usize, marks: &Marks, r: &dyn Resolve) -> Option<(String, usize)> {
     let b = s.as_bytes();
     let tag = |bold: bool| if bold { "strong" } else { "em" };
     // The pieces: a text, or a tag opened or closed. `open`: the open marks (bold or not)
     // and the piece that opened each.
     let mut out: Vec<String> = Vec::new();
     let mut open: Vec<(bool, usize)> = Vec::new();
-    let (mut i, mut from) = (0, 0);
+    let (mut i, mut from) = (at, at);
     while i < b.len() {
-        match b[i] {
-            b'\\' => i += 1 + s[i + 1..].chars().next().map_or(0, char::len_utf8),
-            b'`' => {
-                let n = b[i..].iter().take_while(|c| **c == b'`').count();
-                let ends = s[i + n..].find(&s[i..i + n]);
-                i += n + ends.map_or(0, |e| e + n);
-            }
-            b'[' => i += link(&s[i..], r).map_or(1, |(_, n)| n),
-            b'<' => i += s[i..].find('>').map_or(1, |e| e + 1),
-            b'*' => {
-                let n = b[i..].iter().take_while(|c| **c == b'*').count();
-                let opens = s[i + n..]
-                    .chars()
-                    .next()
-                    .is_some_and(|c| !c.is_whitespace());
-                let closes = s[..i]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| !c.is_whitespace());
-                if n > 3 || !(opens || closes) {
-                    if n > 3 {
-                        return None;
-                    }
-                    i += n;
-                    continue;
-                }
-                out.push(inline(&s[from..i], r));
-                let mut left = n;
-                while left > 0 {
-                    let k = open.len();
-                    let wanted =
-                        |bold: bool| left >= if bold { 2 } else { 1 } && (left != 2 || bold);
-                    // Two opened by one `***`: the one that closes first is the inner.
-                    if closes
-                        && k == 2
-                        && !wanted(open[1].0)
-                        && open[0].1 + 1 == open[1].1
-                        && wanted(open[0].0)
-                    {
-                        let (x, y) = (open[0].1, open[1].1);
-                        out.swap(x, y);
-                        open = vec![(open[1].0, x), (open[0].0, y)];
-                    }
-                    let k = open.len();
-                    let bold = if closes && k > 0 && wanted(open[k - 1].0) {
-                        let (bold, _) = open.pop()?;
-                        out.push(format!("</{}>", tag(bold)));
-                        bold
-                    } else {
-                        let bold = left > 1;
-                        if !opens || open.iter().any(|o| o.0 == bold) {
-                            return None;
-                        }
-                        open.push((bold, out.len()));
-                        out.push(format!("<{}>", tag(bold)));
-                        bold
-                    };
-                    left -= if bold { 2 } else { 1 };
-                    if open.is_empty() {
-                        // What is left of the `*`s starts another.
-                        return Some((out.concat(), i + n - left));
-                    }
-                }
-                i += n;
-                from = i;
-            }
-            _ => i += 1,
+        if b[i] != b'*' {
+            i += whole(s, i, marks).max(1);
+            continue;
         }
+        let n = b[i..].iter().take_while(|c| **c == b'*').count();
+        let opens = s[i + n..]
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace());
+        let closes = s[at..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace());
+        if n > 3 || i == at && !opens {
+            return None;
+        }
+        if !(opens || closes) {
+            i += n;
+            continue;
+        }
+        out.push(inline(&s[from..i], r));
+        let mut left = n;
+        while left > 0 {
+            let k = open.len();
+            let wanted = |bold: bool| left >= if bold { 2 } else { 1 } && (left != 2 || bold);
+            // Two opened by one `***`: the one that closes first is the inner.
+            if closes
+                && k == 2
+                && !wanted(open[1].0)
+                && open[0].1 + 1 == open[1].1
+                && wanted(open[0].0)
+            {
+                let (x, y) = (open[0].1, open[1].1);
+                out.swap(x, y);
+                open = vec![(open[1].0, x), (open[0].0, y)];
+            }
+            let k = open.len();
+            let bold = if closes && k > 0 && wanted(open[k - 1].0) {
+                let (bold, _) = open.pop()?;
+                out.push(format!("</{}>", tag(bold)));
+                bold
+            } else {
+                let bold = left > 1;
+                if !opens || open.iter().any(|o| o.0 == bold) {
+                    return None;
+                }
+                open.push((bold, out.len()));
+                out.push(format!("<{}>", tag(bold)));
+                bold
+            };
+            left -= if bold { 2 } else { 1 };
+            if open.is_empty() {
+                // What is left of the `*`s starts another.
+                return Some((out.concat(), i + n - left - at));
+            }
+        }
+        i += n;
+        from = i;
     }
     None
 }
@@ -1309,112 +1406,54 @@ fn item_link(key: &str, label: &str, title: Option<&str>) -> String {
     )
 }
 
-fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
-    // [text](url)
-    let b = s.as_bytes();
-    let mut depth = 0;
-    let mut close = None;
-    let mut k = 0;
-    while k < b.len() {
-        match b[k] {
-            // `\[` and `\]` are text (an autolink's escaped label), as brackets in code are.
-            b'\\' => k += 1,
-            b'`' => {
-                let n = b[k..].iter().take_while(|&&c| c == b'`').count();
-                let ends = s[k + n..].find(&s[k..k + n]);
-                k += n - 1 + ends.map_or(0, |e| e + n);
-            }
-            b'[' => depth += 1,
-            b']' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(k);
-                    break;
-                }
-            }
-            _ => {}
-        }
-        k += 1;
-    }
-    let close = close?;
-    let rest = &s[close + 1..];
-    if !rest.starts_with('(') {
-        return None;
-    }
-    let end = rest.find(')')?;
-    let text = &s[1..close];
+fn link(l: &tyr_core::markdown::Link, r: &dyn Resolve) -> Option<(String, usize)> {
+    let (text, url) = (l.label, &*l.url);
     let within = &Inside(r, true);
-    let url = rest[1..end].split_whitespace().next().unwrap_or("");
-    let len = close + 1 + end + 1;
+    // In another link's text it is that one's.
+    if r.in_link() {
+        return Some((inline(text, r), l.len));
+    }
     let key = text.split(':').next().unwrap_or("").trim();
-    if !url.starts_with("http")
+    let label = inline(text, within);
+    let html = if !url.starts_with("http")
         && !key.is_empty()
         && let Some((k, title)) = r.item(key)
     {
-        return Some((item_link(&k, &inline(text, within), Some(&title)), len));
-    }
-    if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
-        return Some((
-            format!(
-                "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
-                escape(url),
-                inline(text, within)
-            ),
-            len,
-        ));
-    }
-    if let Some((href, file, anchor)) = r.doc(url) {
-        return Some((
-            format!(
-                "<a class=\"doc-link\" href=\"{}\" data-doc=\"{}\" data-anchor=\"{}\" title=\"{}\">{}</a>",
-                escape(&href),
-                escape(&file),
-                escape(&anchor),
-                escape(url),
-                inline(text, within)
-            ),
-            len,
-        ));
-    }
-    Some((
+        item_link(&k, &label, Some(&title))
+    } else if url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("mailto:")
+    {
         format!(
-            "<span class=\"link\" title=\"{}\">{}</span>",
-            escape(url),
-            inline(text, within)
-        ),
-        len,
-    ))
-}
-
-/// The byte of the `)` closing a link's address in `s` (what follows its `(`), counting
-/// balanced parentheses in it (`x_(1).png`).
-fn address_end(s: &str) -> Option<usize> {
-    let mut depth = 0usize;
-    for (k, c) in s.bytes().enumerate() {
-        match c {
-            b'(' => depth += 1,
-            b')' if depth == 0 => return Some(k),
-            b')' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
+            "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{label}</a>",
+            escape(url)
+        )
+    } else if let Some((href, file, anchor)) = r.doc(url) {
+        format!(
+            "<a class=\"doc-link\" href=\"{}\" data-doc=\"{}\" data-anchor=\"{}\" title=\"{}\">{label}</a>",
+            escape(&href),
+            escape(&file),
+            escape(&anchor),
+            escape(url)
+        )
+    } else {
+        format!(
+            "<span class=\"link\" title=\"{}\">{label}</span>",
+            escape(url)
+        )
+    };
+    Some((html, l.len))
 }
 
 /// An image's description, its address and its length in `s`, which starts with `![`.
-fn image_parts(s: &str) -> Option<(&str, &str, usize)> {
-    let close = s.find("](")?;
-    let alt = &s[2..close];
-    if alt.contains(['[', ']']) {
-        return None;
-    }
-    let end = close + 2 + address_end(&s[close + 2..])?;
-    let url = s[close + 2..end].split_whitespace().next().unwrap_or("");
-    Some((alt.trim(), url, end + 1))
+fn image_parts(s: &str) -> Option<(&str, Cow<'_, str>, usize)> {
+    let close = 2 + s[2..].find(['[', ']'])?;
+    let (url, len) = link_address(s[close..].strip_prefix("](")?)?;
+    Some((s[2..close].trim(), url, close + 2 + len))
 }
 
 /// The addresses of the images in `text`, with some that only look like one (in code).
-pub fn image_addresses(text: &str) -> Vec<&str> {
+pub fn image_addresses(text: &str) -> Vec<Cow<'_, str>> {
     (text.match_indices("!["))
         .filter_map(|(at, _)| Some(image_parts(&text[at..])?.1))
         .collect()
@@ -1425,11 +1464,12 @@ pub fn image_addresses(text: &str) -> Vec<&str> {
 /// link opens it in a new tab: nothing is fetched from there on reading (ADR 0020).
 fn image(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     let (alt, url, len) = image_parts(s)?;
+    let url = &*url;
     let label = match alt {
         "" => "image".to_string(),
         a => format!("image: {}", escape(a)),
     };
-    let html = if url.starts_with("http://") || url.starts_with("https://") {
+    let html = if (url.starts_with("http://") || url.starts_with("https://")) && !r.in_link() {
         format!(
             "<a class=\"img\" href=\"{0}\" title=\"{0}\" target=\"_blank\" rel=\"noreferrer\">{label}</a>",
             escape(url)
@@ -1497,8 +1537,16 @@ fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     } else {
         inner.trim()
     };
+    // In a link's text it is that one's.
+    if r.in_link() {
+        return Some((inline(shown, r), len));
+    }
     Some(match r.item(target) {
-        Some((key, title)) => (item_link(&key, &inline(shown, r), Some(&title)), len),
+        // Its text is a link already, also where it holds one.
+        Some((key, title)) => {
+            let label = inline(shown, &Inside(r, true));
+            (item_link(&key, &label, Some(&title)), len)
+        }
         // Another project's item, or the items are not read yet: the index, which lacks it,
         // says nothing about it.
         None if attr(head, "project").is_some() || !r.read() => {
@@ -1582,6 +1630,9 @@ mod tests {
         fn item(&self, t: &str) -> Option<(String, String)> {
             (t.contains('-') && t.chars().any(|c| c.is_ascii_digit()))
                 .then(|| (t.to_string(), format!("Title of {t}")))
+        }
+        fn reads(&self) -> Option<&str> {
+            Some("id")
         }
     }
 
@@ -2478,6 +2529,290 @@ mod tests {
         for text in [gone, bare] {
             let html = render(text, &(), false);
             assert!(html.contains("class=\"ref missing\""), "{html}");
+        }
+    }
+
+    /// A text that is read in a view.
+    struct Read;
+    impl Resolve for Read {
+        fn item(&self, t: &str) -> Option<(String, String)> {
+            (t == "SW-1").then(|| (t.to_string(), "Brake".to_string()))
+        }
+        fn doc(&self, url: &str) -> Option<(String, String, String)> {
+            (url.ends_with(".md")).then(|| ("?doc".into(), url.into(), String::new()))
+        }
+        fn reads(&self) -> Option<&str> {
+            Some("t")
+        }
+    }
+
+    fn web(url: &str, shown: &str) -> String {
+        format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
+            escape(url),
+            escape(shown)
+        )
+    }
+
+    /// No link starts in another, in code or in a formula.
+    fn links_apart(html: &str) -> bool {
+        ["a", "code", "math"].iter().all(|t| {
+            html.split(&format!("<{t}"))
+                .skip(1)
+                .filter(|h| h.starts_with([' ', '>']))
+                .all(|h| !h[..h.find(&format!("</{t}>")).unwrap()].contains("<a "))
+        })
+    }
+
+    /// <tyr-item id="75f26bf2-6f8f-4f20-91e1-67feb432e6e7" type="unittest">
+    /// Web and mail addresses, bare or in angle brackets, are links to what they say by the
+    /// core's table; none in code, a formula, a link's text or a reference, and no other scheme
+    /// is led to.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn addresses_are_links() {
+        for (md, want) in tyr_core::markdown::ADDRESS_CASES {
+            let html = inline(md, &Read);
+            let found: Vec<String> = (html.split("<a ").skip(1))
+                .map(|a| format!("<a {}</a>", &a[..a.find("</a>").unwrap()]))
+                .collect();
+            let want: Vec<String> = want.iter().map(|(s, u)| web(u, s)).collect();
+            assert_eq!(found, want, "{md}: {html}");
+        }
+        assert_eq!(
+            inline(
+                "[a](https://x.org/b_(c)) [b](<https://x.org/d e> \"t\")",
+                &Read
+            ),
+            web("https://x.org/b_(c)", "a") + " " + &web("https://x.org/d e", "b")
+        );
+        for md in [
+            "[https://a.org](https://b.org/)",
+            "[see www.a.org and <https://c.org>](x.md)",
+            "[SW-1: see https://a.org](x.md#a)",
+            "[a [b](https://c.org) d](x.md)",
+            "[![alt](https://a.org/i.png)](https://b.org)",
+            "<tyr-ref target=\"SW-1\">[SW-1: https://a.org](x.md)</tyr-ref>",
+            "[see <tyr-ref target=\"SW-1\"/>](x.md)",
+            "`https://a.org` $https://a.org$ $`www.a.org`$",
+            "[a[^1]](x.md)\n\n[^1]: https://n.org",
+        ] {
+            let html = render(md, &Read, false);
+            assert!(links_apart(&html), "{md}: {html}");
+        }
+        for md in [
+            "[a](javascript:alert(1))",
+            "[a](JavaScript:alert(1))",
+            "[a](<javascript:alert(1)>)",
+            "[a](data:text/html,x)",
+            "<javascript:alert(1)>",
+            "[a](java\\script:alert(1))",
+            "[a](//evil.org/x)",
+        ] {
+            let html = render(md, &Read, false);
+            assert!(!html.contains("href"), "{md}: {html}");
+        }
+        for md in [
+            "https://a.org/\"onclick=alert(1)",
+            "https://a.org/'><script>",
+            "<https://a.org/\"><script>",
+            "[a](<https://a.org/\"><script>>)",
+            "$\\text{<script>}$ $<script>$ `<script>`",
+            "```<script> \"x\"\n<script>\n```",
+            "[^<script>]\n\n[^<script>]: <script>",
+            "$$\n<img src=x onerror=1> \\SI\n$$",
+        ] {
+            for r in [&Read as &dyn Resolve, &()] {
+                let html = render(md, r, false);
+                assert!(
+                    !html.contains("<script") && !html.contains("<img"),
+                    "{html}"
+                );
+                assert!(!html.contains("\"onclick"), "{html}");
+            }
+        }
+    }
+
+    /// <tyr-item id="abcb478c-0171-4145-990d-95d8c0751c05" type="unittest">
+    /// Emphasis passes over what holds its mark: an address with underscores, code, a formula, a
+    /// link; it is read as before around them.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn emphasis_passes_over_addresses_and_formulas() {
+        let a = web("https://a.org/x_y_z", "https://a.org/x_y_z");
+        for (md, want) in [
+            ("https://a.org/x_y_z", a.clone()),
+            ("_https://a.org/x_y_z b_", format!("<em>{a} b</em>")),
+            (
+                "**see `a**b` c**",
+                "<strong>see <code>a**b</code> c</strong>".into(),
+            ),
+            (
+                "_a [b_c](x_y) d_",
+                "<em>a <span class=\"link\" title=\"x_y\">b_c</span> d</em>".into(),
+            ),
+            ("~~a `~~` b~~", "<del>a <code>~~</code> b</del>".into()),
+            ("a_b_c and _d_", "a_b_c and <em>d</em>".into()),
+        ] {
+            assert_eq!(inline(md, &()), want, "{md}");
+        }
+        assert_eq!(
+            inline("*a $b*c$ d*", &()),
+            "<em>a <code class=\"math-written\">$b*c$</code> d</em>"
+        );
+    }
+
+    /// <tyr-item id="c7ea2933-d7d7-44e6-99b2-448b996302d7" type="unittest">
+    /// Two spaces or more, or a backslash, at a line's end break the line, also in a list; at the
+    /// end of a paragraph they are nothing.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn spaces_at_a_lines_end_break_it() {
+        assert_eq!(render("a  \nb \nc", &(), false), "<p>a<br>b  c</p>");
+        assert_eq!(render("a   \nb  ", &(), false), "<p>a<br>b</p>");
+        assert_eq!(render("a\\\nb", &(), false), "<p>a<br>b</p>");
+        assert_eq!(
+            render("- a  \n  b  \nc\n", &(), false)
+                .matches("<br>")
+                .count(),
+            2
+        );
+        assert_eq!(inline("a  b", &()), "a  b");
+    }
+
+    /// <tyr-item id="e30ca473-1329-4639-94dd-6c44407755ca" type="unittest">
+    /// Where a text is read a code block has its language and title above it, as the terminal UI
+    /// shows them; an editor and a diff, which keep the text, show none.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn code_blocks_are_labelled_where_they_are_read() {
+        let label = |md: &str| {
+            let html = render(md, &Read, false);
+            let l = html
+                .split_once("<div class=\"code-label\">")
+                .map(|l| l.1.to_string());
+            l.map(|l| l[..l.find("</div>").unwrap()].to_string())
+        };
+        for info in ["rust", "rust title=\"src/a.rs\"", "c++ {.x}"] {
+            let md = format!("```{info}\nx\n```");
+            assert_eq!(label(&md), Some(escape(&fence_words(info))), "{info}");
+            assert!(!render(&md, &(), false).contains("code-label"));
+        }
+        assert_eq!(label("```\nx\n```"), None);
+        assert_eq!(label("    x"), None);
+    }
+
+    /// <tyr-item id="11f3fb5a-9c69-4983-aadb-f3de9103811e" type="unittest">
+    /// Footnotes are numbered by their first reference and listed at the text's end, a number
+    /// leading to its note and the note back; a note of several paragraphs keeps them, one
+    /// without a reference leads nowhere, a reference without a note is text. Beside another
+    /// text's their ids differ.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn footnotes_are_numbered_and_listed() {
+        let md = "One[^b], two[^a], one again[^b], none[^x].\n\n[^a]: Note *a*.\n[^b]: Note b[^c].\n\n    More.\n[^c]: c\n[^u]: unused\n\nEnd.";
+        let html = render(md, &Read, false);
+        let refs: Vec<&str> = (html.split("data-note=\"fn-t-").skip(1))
+            .map(|r| &r[..r.find('"').unwrap()])
+            .collect();
+        assert_eq!(refs, ["1", "2", "1", "3"], "{html}");
+        assert!(html.contains("none[^x]."), "{html}");
+        assert!(
+            html.contains("<p>End.</p><div class=\"footnotes\""),
+            "{html}"
+        );
+        assert_eq!(html.matches(" id=\"ref-fn-t-1\"").count(), 1);
+        for n in 1..=4 {
+            let li = format!("<li id=\"fn-t-{n}\" value=\"{n}\"");
+            let at = html.find(&li).unwrap_or_else(|| panic!("{n}: {html}"));
+            let note = &html[at..at + html[at..].find("</li>").unwrap()];
+            assert_eq!(note.contains("fn-back"), n < 4, "{note}");
+        }
+        assert!(
+            html.contains("Note <em>a</em>.\u{a0}<a class=\"fn-back\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("<p>More.\u{a0}<a class=\"fn-back\""),
+            "{html}"
+        );
+        // In code it is no reference, and an editor shows label and note as written.
+        assert!(render("`[^a]`\n\n[^a]: x", &Read, false).contains("<code>[^a]</code>"));
+        let html = render(md, &(), false);
+        assert!(
+            html.contains("<sup class=\"fn\">b</sup>") && !html.contains("<ol>"),
+            "{html}"
+        );
+        assert_ne!(text_id("a"), text_id("b"));
+    }
+
+    /// <tyr-item id="a5b9c430-dc96-45b2-a331-df89d20eda1f" type="unittest">
+    /// In a document that is drawn block by block the footnotes stay where they are written,
+    /// numbered as in the whole text, a note over several blocks with one number and one way
+    /// back.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn footnotes_stay_in_place_in_blocks() {
+        let text = "[^a]: First\n\nSee[^b] and[^a].\n\n[^b]: Two\n\n    paragraphs\n";
+        let (body, noted) = Noted::take(text, "t").unwrap();
+        let read = |t: &str| render(t, &WithNotes(&Read, &noted), false);
+        noted.count(&body, &read);
+        let lines: Vec<&str> = text.lines().collect();
+        let at = |r: std::ops::Range<usize>| noted.in_place(r.start, &lines[r], &read);
+        let first = at(0..1).unwrap();
+        assert!(
+            first.contains("value=\"2\"") && first.contains("First"),
+            "{first}"
+        );
+        assert_eq!(at(2..3), None);
+        let see = read(lines[2]);
+        assert!(see.contains(">1</a>") && see.contains(">2</a>"), "{see}");
+        let (two, more) = (at(4..5).unwrap(), at(6..7).unwrap());
+        assert!(
+            two.contains("value=\"1\"") && !two.contains("fn-back"),
+            "{two}"
+        );
+        assert!(
+            more.contains("<li class=\"goes-on\"><p>paragraphs\u{a0}<a"),
+            "{more}"
+        );
+        assert!(Noted::take("No note[^a].", "t").is_none());
+    }
+
+    /// <tyr-item id="08252006-3411-47da-af62-aa24dc4d169b" type="unittest">
+    /// Marks that never end, many of them, cost a paragraph no more than a time in proportion to
+    /// its length: 80 kB of each is drawn at once.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unclosed_marks_are_drawn_at_once() {
+        for (mark, times) in [
+            ("$`a ", 20_000),
+            ("$a ", 26_000),
+            ("[a ", 26_000),
+            ("`a ``b ", 11_000),
+            ("www.a ", 13_000),
+            ("[^a ", 20_000),
+            ("_a ", 26_000),
+            ("$x$ ", 20_000),
+        ] {
+            let text = mark.repeat(times);
+            let start = std::time::Instant::now();
+            let html = inline(&text, &Read);
+            assert!(html.len() >= text.trim_end().len(), "{mark}");
+            // Far above what it takes; the square of the length is minutes in this build.
+            assert!(
+                start.elapsed().as_secs() < 20,
+                "{mark}: {:?}",
+                start.elapsed()
+            );
         }
     }
 }

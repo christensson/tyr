@@ -168,7 +168,7 @@ fn named(v: &Value, out: &mut Vec<String>) {
         Value::String(t) if may_name(t) => out.extend(
             (md::image_addresses(t).into_iter())
                 .filter(|url| may_be_ours(url))
-                .map(str::to_string),
+                .map(|url| url.into_owned()),
         ),
         Value::Array(a) => a.iter().for_each(|v| named(v, out)),
         Value::Object(o) => o.values().for_each(|v| named(v, out)),
@@ -218,6 +218,18 @@ impl md::Resolve for Pictured<'_> {
 
     fn query_fails(&self, attrs: &str) -> Option<String> {
         self.r.query_fails(attrs)
+    }
+
+    fn reads(&self) -> Option<&str> {
+        self.r.reads()
+    }
+
+    fn in_link(&self) -> bool {
+        self.r.in_link()
+    }
+
+    fn notes(&self) -> Option<&md::Noted> {
+        self.r.notes()
     }
 
     fn image(&self, url: &str) -> Option<Image> {
@@ -388,13 +400,16 @@ mod tests {
             );
         }
         for (src, name) in [
-            (include_str!("itemize.rs"), "markdown_read"),
+            (include_str!("itemize.rs"), "markdown_part"),
             (include_str!("views/document.rs"), "markdown_read"),
             (include_str!("search.rs"), "markdown_read"),
         ] {
             let all = calls(src, name);
             assert!(
-                !all.is_empty() && all.iter().all(|c| !c.ends_with("None)")),
+                !all.is_empty()
+                    && all
+                        .iter()
+                        .all(|c| c.contains("from.as_ref()") || c.contains("from(&")),
                 "{all:?}"
             );
         }

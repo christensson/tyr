@@ -546,6 +546,10 @@ pre-release and builds from source.
   model, and `--add --reason` accepts today's of the rules and fields named, so that a new rule
   can start without an error for every old item. `--strict` is for a release that may have none.
   `check`, `coverage`, `info` and `report` count them; `check --fix` takes the closed ones out.
+- The web UI reads Markdown as the terminal UI and the code hosts do where it did not: bare web
+  addresses are links, a code block has its language and title above it, footnotes are numbered and
+  listed at the end of the text with links there and back, and two spaces at a line's end break it in
+  a document's prose (an item's text is read without them, as before).
 - `tyr create --like SW-1` (MCP `like`) makes an item like another one, right after it: with its
   type, short field values and links upstream, and what you give in place of them. It names what it
   took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1
@@ -1091,6 +1095,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- Both UIs read a link's address with parentheses or, in `<…>`, spaces whole, and a mail address in
+  angle brackets as a link; emphasis no longer ends inside an address, code or a formula; a link's
+  text holds no second link. A shell's variables (`${HOME}/bin:${PATH}`) are no formula. A text with
+  thousands of dollars or backticks that never end is shown at once.
 - The web UI's Source of the model keeps the file's line ends: saving a `tyr-model.yaml` with
   CR LF changed every line of it to LF.
 - Merging somebody else's change into a text being edited asks where lines repeat so that it isn't

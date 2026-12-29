@@ -45,6 +45,7 @@ flash.
   smaller than the text, in every Markdown view and the rich editor. A code block's code
   is 12.5 px, the block's own size.
 
+
 The fonts ship with tyr (`static/fonts/`, SIL Open Font License; `fonts.css` from the
 official releases: IBM Plex in latin subsets, Source Serif 4 whole) and are served under the
 Content-Security-Policy's `font-src 'self'`, cached for a year.
@@ -883,6 +884,13 @@ line in it would be another tomorrow.
   tables and lists, and for another website's image (never loaded; a link to it) it is a muted
   chip, `image: alt`, its address as the tip. A view that shows images passes the file its text
   is written in (`markdown_read`'s `from`); the others pass none.
+- **A code block's label** (`.code-label`, `--t-xs` mono, muted) is its language and title, as in the
+  terminal UI (`markdown::fence_words`). Editors show none.
+- **Footnotes** (`md/notes.rs`): the number leads to the note and `↩` back, by
+  `keyboard::to_note`, with no step in the history; both take the keyboard and show it by
+  `--accent-soft`. In a document drawn block by block a note stays where it is written.
+- **No link in a link**: inside a link's or reference's text (`Resolve::in_link`) an address, a
+  reference or a link is its text.
 - **Nothing else of the project is served as a file.** A document's front matter is a muted
   `pre.front`, as written (`md::front_matter`). In a document's prose a relative link to a Markdown file of the
   project is an in-app link (`a.doc-link`, `shell::InDoc`): Document opens that file and

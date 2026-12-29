@@ -131,6 +131,18 @@ pub fn within(around: Option<Element>, sel: &'static str) {
     drawn(move || first(around.as_ref(), std::iter::once(sel)));
 }
 
+/// The keyboard to the footnote or its number `id` nearest around `from`, scrolled into view:
+/// the same text may stand twice on the page.
+pub fn to_note(from: &Element, id: &str) {
+    let mut around = from.parent_element();
+    while let Some(e) = around {
+        if let Some(n) = in_it(&e, &format!("[id=\"{id}\"]")).first() {
+            return give(n);
+        }
+        around = e.parent_element();
+    }
+}
+
 /// [`to`], unless the keyboard is somewhere by then.
 pub fn if_nowhere(sels: &[&str]) {
     let sels: Vec<String> = sels.iter().map(|s| s.to_string()).collect();

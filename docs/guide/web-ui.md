@@ -216,6 +216,12 @@ Review compares an item's text, which names the same file as before, so no link 
 An alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, with a title after it
 if you like) shows its kind by its label, an icon and a colour: blue, green, violet, yellow and red.
 
+Bare web addresses (`https://…`, `www.…`) are links, a code block has its language and title above
+it, a backslash at a line's end breaks the line (two spaces do so only in a document's text between
+items: tyr reads an item's text without the spaces at its lines' ends), and footnotes (`[^1]`) are numbered
+and listed at the end of the text; a number leads to its note, and `↩` back. In a document that
+you can edit the notes stay where they are written.
+
 ### Search
 
 Search finds items by words from their titles, keys, text or text fields such as acceptance

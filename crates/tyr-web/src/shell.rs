@@ -100,11 +100,15 @@ pub fn said(text: &str) -> AnyView {
     view! { <span inner_html=md::code_spans(text)></span> }.into_any()
 }
 
-/// `inner` for reading an item's text: a query that fails says why (never in an editor,
-/// whose text is saved).
+/// `inner` for reading a text: formulas drawn, footnotes numbered, code blocks labelled, and a
+/// query that fails says why (never in an editor, whose text is saved).
 struct Reading<'a> {
     inner: &'a dyn md::Resolve,
     fails: Vec<md::QueryFails>,
+    /// What the ids of its footnotes start with.
+    id: String,
+    /// The footnotes of the text it is a part of.
+    notes: Option<&'a md::Noted>,
 }
 
 impl md::Resolve for Reading<'_> {
@@ -122,6 +126,14 @@ impl md::Resolve for Reading<'_> {
 
     fn query_fails(&self, attrs: &str) -> Option<String> {
         md::why_query_fails(attrs, &self.fails)
+    }
+
+    fn reads(&self) -> Option<&str> {
+        Some(&self.id)
+    }
+
+    fn notes(&self) -> Option<&md::Noted> {
+        self.notes
     }
 }
 
@@ -165,6 +177,18 @@ pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
 /// Render Markdown for reading: [`markdown`] with the project's autolinks as links, and with the
 /// images of a text written in `from`; without it (a list, a review) they stay labels.
 pub fn markdown_read(text: &str, skip_title: bool, what: Read, from: Option<&Source>) -> String {
+    store().track_names();
+    markdown_part(text, skip_title, what, from, None)
+}
+
+/// [`markdown_read`] of a part of a text, whose footnotes are `notes`.
+pub fn markdown_part(
+    text: &str,
+    skip_title: bool,
+    what: Read,
+    from: Option<&Source>,
+    notes: Option<&md::Noted>,
+) -> String {
     let s = store();
     s.track_names();
     let links = s.autolinks.get_value();
@@ -180,16 +204,19 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read, from: Option<&Sou
             _ => &names,
         };
         // Drawn again when the check says something else of queries, not at every check.
-        let reading;
-        let r = match what {
+        let fails = match what {
             Read::Item(id) | Read::Field(id, _) if text.contains("<tyr-query") => {
-                let fails = s.query_failures(id);
-                reading = Reading { inner: r, fails };
-                &reading
+                s.query_failures(id)
             }
-            _ => r,
+            _ => Vec::new(),
         };
-        with_images(text, from, r, &|r| {
+        let reading = Reading {
+            inner: r,
+            fails,
+            id: md::text_id(text),
+            notes,
+        };
+        with_images(text, from, &reading, &|r| {
             md::render_read(
                 text,
                 r,
@@ -265,7 +292,12 @@ pub fn follow_refs(ev: web_sys::MouseEvent) {
     else {
         return;
     };
-    if let Ok(Some(a)) = t.closest("[data-item]")
+    if let Ok(Some(a)) = t.closest("[data-note]") {
+        // To a footnote and back, in the same text: the page stays where it is in the history.
+        ev.prevent_default();
+        let to = a.get_attribute("data-note").unwrap_or_default();
+        crate::keyboard::to_note(&a, &to);
+    } else if let Ok(Some(a)) = t.closest("[data-item]")
         && let Some(item) = a.get_attribute("data-item")
     {
         ev.prevent_default();

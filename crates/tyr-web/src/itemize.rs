@@ -14,9 +14,10 @@ use wasm_bindgen::JsCast;
 use crate::drafts::{self, Of};
 use crate::edit::{write, write_boxed};
 use crate::icons::{Icon, icon};
+use crate::md::Noted;
 use crate::md::escape;
 use crate::pictures::Source;
-use crate::shell::{Read, markdown_read};
+use crate::shell::{Read, markdown_part};
 use crate::state::store;
 use tyr_core::api::create::key::{number_prefix, says_taken};
 use tyr_core::api::create::prose::{self as itemize, Split};
@@ -412,12 +413,14 @@ fn still_made(mut m: Made, file: &str, drawn: &[String]) -> Option<Made> {
 /// A prose part's HTML, one string per choosable block (`k`): each block's first element
 /// carries `data-b` and, before its text, the handle that chooses it. Front matter is
 /// drawn with the block after it. `read` renders a block's Markdown.
+/// `notes`: the text's footnotes, which stay where they are written, each to be edited there.
 /// `button` gives what stands after the block starting on a line of the file.
 fn prose_blocks(
     line: u64,
     text: &str,
     read: &dyn Fn(&str) -> String,
     button: &dyn Fn(usize) -> Option<String>,
+    notes: Option<&crate::md::Noted>,
 ) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
@@ -431,7 +434,9 @@ fn prose_blocks(
             }
             continue;
         }
-        let mut block = marked(&read(&chunk), line, out.len());
+        let html = notes.and_then(|n| n.in_place(b.lines.start, &lines[b.lines.clone()], read));
+        let html = html.unwrap_or_else(|| read(&chunk));
+        let mut block = marked(&html, line, out.len());
         if let Some(b) = button(line as usize + b.lines.start) {
             // Beside the heading, not in it: its words stay the heading's name. The empty
             // block ends their line.
@@ -466,8 +471,13 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
     // the elements below: an open form between them is not drawn again.
     let blocks = crate::effects::memo(move || {
         let from = Source::of_document();
-        let read = |t: &str| markdown_read(t, false, Read::Prose, from.as_ref());
-        prose_blocks(line, &text, &read, &button)
+        let noted = Noted::take(&text, &crate::md::text_id(&text));
+        let notes = noted.as_ref().map(|(_, n)| n);
+        let read = |t: &str| markdown_part(t, false, Read::Prose, from.as_ref(), notes);
+        if let Some((body, n)) = &noted {
+            n.count(body, &read);
+        }
+        prose_blocks(line, &text, &read, &button, notes)
     });
     let (state, choice) = (st(), st().choice);
     // The block the form follows, and whether that is a chapter's: changes only as a form
@@ -1112,14 +1122,20 @@ mod tests {
     #[test]
     fn blocks_are_drawn_one_by_one() {
         let read = |t: &str| format!("<p>{}</p>", escape(t));
-        let b = prose_blocks(7, "One.\n\n## Two\n\n- three\n- four\n", &read, &|_| None);
+        let b = prose_blocks(
+            7,
+            "One.\n\n## Two\n\n- three\n- four\n",
+            &read,
+            &|_| None,
+            None,
+        );
         assert_eq!(b.len(), 3, "{b:?}");
         for (k, h) in b.iter().enumerate() {
             assert!(h.contains(&format!("data-b=\"{k}\"")), "{k}: {h}");
             assert!(h.contains("data-part=\"7\""), "{h}");
         }
         assert!(b[0].contains("One.") && b[1].contains("Two") && b[2].contains("four"));
-        let f = prose_blocks(1, "---\ntitle: x\n---\n\nText.\n", &read, &|_| None);
+        let f = prose_blocks(1, "---\ntitle: x\n---\n\nText.\n", &read, &|_| None, None);
         assert_eq!(f.len(), 1, "{f:?}");
         assert!(
             f[0].contains("title") && f[0].contains("data-b=\"0\""),
@@ -1127,7 +1143,7 @@ mod tests {
         );
         assert!(f[0].find("title") < f[0].find("Text."));
         assert_eq!(
-            prose_blocks(1, "---\ntitle: x\n---\n", &read, &|_| None).len(),
+            prose_blocks(1, "---\ntitle: x\n---\n", &read, &|_| None, None).len(),
             1
         );
     }

@@ -96,8 +96,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   `store.rs` (project file I/O: reads, writes, looks, walks; `in_memory`, for
   `Workspace::all_or_nothing`; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
-  link's file and anchor between documents; `markdown/inline.rs` what a formula is, with the
-  cases every reader of them runs), `scan.rs` `parse.rs` (files → items;
+  link's file and anchor between documents; `markdown/inline.rs` what a formula, an
+  address, a link and code in a line are, with the cases every reader of them runs, looked up
+  through `Marks` in linear time; `markdown/footnotes.rs`), `scan.rs` `parse.rs` (files → items;
   `parse/unknown.rs` tags of tyr's form it does not know, ADR 0038;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
@@ -177,7 +178,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor, `rich/lines.rs` an edited block written like the text it came from,
   `wysiwyg/chip.rs` the caret beside a formula or reference, `wysiwyg/height.rs` its height; a list is nested `rich::Item`s, an edited paragraph keeps its line
-  breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
+  breaks), `md.rs` (escaping Markdown renderer, through a `Sink`; `md/notes.rs` footnotes), `static/` (page, CSS);
   `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts; the one before ends its request),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&

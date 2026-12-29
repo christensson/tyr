@@ -1838,9 +1838,13 @@ mod tests {
         assert!(button(&h[2]).contains("new-item always"));
         // Beside the heading, not in it.
         let read = |t: &str| format!("<h2 class=\"md-h\">{}</h2>", escape(t));
-        let drawn = prose_blocks(5, "## Limits\n\nText.\n", &read, &|l| {
-            (l == 5).then(|| button(&h[1]))
-        });
+        let drawn = prose_blocks(
+            5,
+            "## Limits\n\nText.\n",
+            &read,
+            &|l| (l == 5).then(|| button(&h[1])),
+            None,
+        );
         assert!(drawn[0].contains("</h2><button"), "{}", drawn[0]);
         assert!(!drawn[1].contains("new-item"));
         // In one column on a narrow window: that rule comes after the wide one's.

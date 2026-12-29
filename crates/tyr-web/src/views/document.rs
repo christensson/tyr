@@ -350,6 +350,20 @@ fn after_draw(f: impl FnOnce() + 'static) {
     }
 }
 
+/// A drawn heading's words as they are written: a formula's source, no footnote's number.
+fn heading_text(h: &web_sys::Element) -> String {
+    use wasm_bindgen::JsCast;
+    let Ok(h) = h.clone_node_with_deep(true) else {
+        return String::new();
+    };
+    if let Some(e) = h.dyn_ref::<web_sys::Element>() {
+        while let Ok(Some(x)) = e.query_selector("math, sup.fn") {
+            x.remove();
+        }
+    }
+    h.text_content().unwrap_or_default()
+}
+
 /// Scroll the document to its heading whose anchor is `anchor` (as code hosts make
 /// them), when it has one.
 fn scroll_to_anchor(anchor: &str) {
@@ -362,12 +376,7 @@ fn scroll_to_anchor(anchor: &str) {
         .collect();
     // The headings in order as one text, so that a repeated one is numbered as in the file.
     let text: String = (hs.iter())
-        .map(|h| {
-            format!(
-                "# {}\n",
-                h.text_content().unwrap_or_default().replace('\n', " ")
-            )
-        })
+        .map(|h| format!("# {}\n", heading_text(h).replace('\n', " ")))
         .collect();
     if let Some(h) = tyr_core::markdown::heading_for_anchor(&text, anchor).and_then(|k| hs.get(k)) {
         let o = web_sys::ScrollIntoViewOptions::new();
@@ -799,7 +808,7 @@ fn heading_element(d: &web_sys::Document, e: &OutlineEntry) -> Option<web_sys::E
         hs.item(i)
             .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
     };
-    let text = |h: &web_sys::Element| h.text_content().unwrap_or_default();
+    let text = heading_text;
     let nth = get(e.nth as u32);
     (nth.clone().filter(|h| heading_matches(&text(h), &e.text)))
         .or_else(|| {
