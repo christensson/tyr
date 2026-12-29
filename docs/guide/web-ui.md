@@ -202,8 +202,16 @@ pane names the item's document with the document's fields.
 
 Go to (`Ctrl+K`) also finds every other Markdown file of the project. In a document's text,
 a relative link to another Markdown file of the project opens it in Document at the heading
-its `#anchor` names (the browser's Back comes back); an image shows as a chip naming it and
-is never loaded, and front matter shows as written.
+its `#anchor` names (the browser's Back comes back), and front matter shows as written.
+
+An image of the project (`![Block diagram](img/diagram.svg)`: PNG, JPEG, GIF, WebP or SVG, up to
+20 MB, its address relative to the file it is written in) shows where it stands, in Browse,
+Document and the items read in Search. A click opens it in full size in a new tab. One that is
+missing or can't be shown says so in its place, such as `image not found: img/diagram.svg`. In
+headings, tables and lists, in the item pane, in Review, in diffs and in the text editor it is a
+label with its description. An image of another website is always such a label, with a link to it:
+tyr never loads one, so no other site learns who reads what. **A changed picture is not noticed:**
+Review compares an item's text, which names the same file as before, so no link becomes suspect.
 
 An alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, with a title after it
 if you like) shows its kind by its label, an icon and a colour: blue, green, violet, yellow and red.

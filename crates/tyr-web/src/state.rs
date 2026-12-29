@@ -826,10 +826,13 @@ impl Store {
         });
         let (s, project) = (*self, self.project());
         spawn_local(async move {
-            if let Ok(v) = api::read(&project, "show", json!({"item": id})).await
-                && s.project() == project
-            {
-                s.remember(&v);
+            if let Ok(v) = api::read(&project, "show", json!({"item": id})).await {
+                crate::pictures::Images::of_show(&project, &v)
+                    .answered()
+                    .await;
+                if s.project() == project {
+                    s.remember(&v);
+                }
             }
             s.asking.update_value(|a| {
                 a.remove(&id);

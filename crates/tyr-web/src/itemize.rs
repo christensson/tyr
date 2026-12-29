@@ -15,6 +15,7 @@ use crate::drafts::{self, Of};
 use crate::edit::{write, write_boxed};
 use crate::icons::{Icon, icon};
 use crate::md::escape;
+use crate::pictures::Source;
 use crate::shell::{Read, markdown_read};
 use crate::state::store;
 use tyr_core::api::create::key::{number_prefix, says_taken};
@@ -464,7 +465,8 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
     // What the references read follows the items, which may come after the document. Set in
     // the elements below: an open form between them is not drawn again.
     let blocks = crate::effects::memo(move || {
-        let read = |t: &str| markdown_read(t, false, Read::Prose);
+        let from = Source::of_document();
+        let read = |t: &str| markdown_read(t, false, Read::Prose, from.as_ref());
         prose_blocks(line, &text, &read, &button)
     });
     let (state, choice) = (st(), st().choice);

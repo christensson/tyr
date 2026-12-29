@@ -14,6 +14,7 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
+use crate::pictures::{Source, with_images};
 use crate::state::{ACTIVITY_KEPT, By, Index, Persp, Row, Wait, natural, store};
 use crate::tree::{Folds, NavKind, NavRow, Quick, Shown, nav_rows, path_to, quick_set};
 use crate::views;
@@ -161,8 +162,9 @@ pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
     })
 }
 
-/// Render Markdown for reading: [`markdown`] with the project's autolinks as links.
-pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
+/// Render Markdown for reading: [`markdown`] with the project's autolinks as links, and with the
+/// images of a text written in `from`; without it (a list, a review) they stay labels.
+pub fn markdown_read(text: &str, skip_title: bool, what: Read, from: Option<&Source>) -> String {
     let s = store();
     s.track_names();
     let links = s.autolinks.get_value();
@@ -187,13 +189,15 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
             }
             _ => r,
         };
-        md::render_read(
-            text,
-            r,
-            skip_title,
-            links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
-            &|k| s.names_an_item(i, k),
-        )
+        with_images(text, from, r, &|r| {
+            md::render_read(
+                text,
+                r,
+                skip_title,
+                links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
+                &|k| s.names_an_item(i, k),
+            )
+        })
     })
 }
 
@@ -212,16 +216,17 @@ pub fn plain_read(text: &str, id: &str, field: &str) -> String {
 }
 
 /// The value `v` of the field `name` of item `id` for reading, as HTML read again when the
-/// items it names are: [`markdown_read`], or [`plain_read`] for plain text.
+/// items it names are: [`markdown_read`], or [`plain_read`] for plain text. `from`: as there.
 pub fn value_read(
     v: &Value,
     markdown: bool,
     id: &str,
     name: &str,
+    from: Option<Source>,
 ) -> impl Fn() -> String + Send + 'static {
     let (text, id, name) = (crate::edit::value_text(v), id.to_string(), name.to_string());
     move || match markdown {
-        true => markdown_read(&text, false, Read::Field(&id, &name)),
+        true => markdown_read(&text, false, Read::Field(&id, &name), from.as_ref()),
         false => plain_read(&text, &id, &name),
     }
 }

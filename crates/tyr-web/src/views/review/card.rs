@@ -162,7 +162,7 @@ fn written_or_read(text: &str, read: impl Fn(&str) -> String + Send + 'static) -
 
 fn text_now(text: &str, id: &str) -> AnyView {
     let id = id.to_string();
-    written_or_read(text, move |t| markdown_read(t, true, Read::Item(&id)))
+    written_or_read(text, move |t| markdown_read(t, true, Read::Item(&id), None))
 }
 
 /// A field as it is now, a long one below its name; `plain`: in the model's plain words, as
@@ -187,7 +187,7 @@ fn field_now(f: &FieldNow, plain: bool, id: &str) -> AnyView {
     let body = if f.markdown {
         let (id, field) = (id.to_string(), f.name.clone());
         written_or_read(text, move |t| {
-            markdown_read(t, false, Read::Field(&id, &field))
+            markdown_read(t, false, Read::Field(&id, &field), None)
         })
     } else {
         view! { <div class="plain">{text.clone()}</div> }.into_any()

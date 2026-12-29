@@ -25,6 +25,7 @@ mod md;
 mod model;
 mod moving;
 mod panes;
+mod pictures;
 mod pins;
 mod prelude;
 mod rdiff;
@@ -57,6 +58,7 @@ fn main() {
         provide_context(s);
         crate::state::set_store(s);
         drafts::start();
+        pictures::start();
         start(s);
         view! { <shell::App/> }
     });

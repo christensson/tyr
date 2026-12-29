@@ -392,6 +392,7 @@ current.rs 3
 edit.rs 4
 finder.rs 1
 model.rs 6
+pictures.rs 1
 pins.rs 1
 search.rs 3
 shell/inspector.rs 2

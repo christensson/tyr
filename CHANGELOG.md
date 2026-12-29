@@ -545,6 +545,10 @@ pre-release and builds from source.
   same item (`after`, `before`, `like`) stand in the order of the list; they came out in reverse,
   each said to be right after it. `tyr create FILE --like ITEM` reads a single word that is a
   file, and no type, as the file.
+- The web UI shows the project's images (PNG, JPEG, GIF, WebP, SVG) where a text names them, in
+  Browse, Document and Search; a click opens one in full size. One that is missing says so. An image
+  of another website is still a label with a link, never loaded. A changed picture makes no link
+  suspect (ADR 0020 "Images"). `doc` with `item_text` also gives each item's `file`.
 - Links point at another item in one step: `tyr link T-1 T-2 SW-9 --instead-of SW-1` (MCP
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without

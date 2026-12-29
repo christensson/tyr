@@ -12,6 +12,7 @@ use tyr_core::api::wire::ServedProject;
 use crate::api;
 use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
+use crate::pictures::Source;
 use crate::shell::{Read, empty_state, follow_refs, item_chip, markdown_read, marks, selecting};
 use crate::state::{Index, Persp, Pick, Row, Wait, store};
 
@@ -244,6 +245,8 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
         .collect();
     let long2 = long.clone();
     let (ty, ty2, title) = (row.ty.clone(), row.ty.clone(), row.title());
+    // Review reads what changed, not the pictures.
+    let from = move |id: &str| Source::of_item(id).filter(|_| !once);
     view! {
         <div class="item-head">
             <div class="item-meta">
@@ -262,7 +265,7 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
             {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        {part(move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3)))) {
+        {part(move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3), from(&id3).as_ref()))) {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
         })}
@@ -270,18 +273,20 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
             let values: Vec<(String, Value, Option<String>)> = (long2.iter())
                 .filter_map(|(n, k)| Some((n.clone(), d.fields.get(n)?.clone(), Some(k.clone()))))
                 .collect();
-            field_blocks(&values, &ty2, &id2)
+            field_blocks(&values, &ty2, &id2, from(&id2).as_ref())
         })))}
     }
     .into_any()
 }
 
 /// Values of several lines below an item's text, each under its name: Markdown drawn as the
-/// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027).
+/// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027). `from`: the
+/// file they are written in, for their images.
 pub(crate) fn field_blocks(
     values: &[(String, Value, Option<String>)],
     ty: &str,
     id: &str,
+    from: Option<&Source>,
 ) -> AnyView {
     values
         .iter()
@@ -292,7 +297,7 @@ pub(crate) fn field_blocks(
                 .flatten();
             let markdown = kind == "markdown";
             let class = if markdown { "md" } else { "plain" };
-            let html = crate::shell::value_read(v, markdown, id, n);
+            let html = crate::shell::value_read(v, markdown, id, n, from.cloned());
             view! {
                 <section class="field-block">
                     <h4 class="laid-name">{crate::words::name_view(ty, n)}{edit}</h4>

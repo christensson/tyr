@@ -532,7 +532,7 @@ pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
     } else {
         "long-value plain"
     };
-    let html = crate::shell::value_read(v, markdown, id, name);
+    let html = crate::shell::value_read(v, markdown, id, name, None);
     view! {
         <div class=class class:clamped=cut inner_html=html></div>
         {tall.then(|| view! {

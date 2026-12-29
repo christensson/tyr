@@ -513,7 +513,7 @@ A link to an item of another project shall go there in the web UI, in Browse's l
 
 ### Documents in the web UI
 
-The tree by files and the list of documents shall show every document of the project, also one without items (a file row without items has nothing to fold), unless a filter is on. The Document view shall show the document's id and `tyr-layout` when its tag writes them and, when the model declares fields for documents, its fields with an Edit button that sets them through `set` (no title: it is the file's). The item pane shall name the item's document with the document's fields, when it has any. Go to shall also list every other Markdown file of the project (`doc` with `all`), opened in Document. A relative link of a document's prose to a Markdown file of the project shall open it in Document at the heading its `#anchor` names, the browser's Back coming back; one leaving the project, or to a file of another kind, shall stay inert with its address as the tip. A document's front matter shall be shown as written and dimmed, never as a rule and a heading, and an image as a chip naming it (`image: ALT`, its address as the tip), never loaded: nothing of the project is served as a file, and a remote image is not fetched on reading.
+The tree by files and the list of documents shall show every document of the project, also one without items (a file row without items has nothing to fold), unless a filter is on. The Document view shall show the document's id and `tyr-layout` when its tag writes them and, when the model declares fields for documents, its fields with an Edit button that sets them through `set` (no title: it is the file's). The item pane shall name the item's document with the document's fields, when it has any. Go to shall also list every other Markdown file of the project (`doc` with `all`), opened in Document. A relative link of a document's prose to a Markdown file of the project shall open it in Document at the heading its `#anchor` names, the browser's Back coming back; one leaving the project, or to a file of another kind, shall stay inert with its address as the tip. A document's front matter shall be shown as written and dimmed, never as a rule and a heading, and an image as SW-WEB-72 says.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-24</tyr-field>
@@ -1056,5 +1056,24 @@ Below what a project holds, its first page shall list the projects that use it: 
 ```xml tyr
 <tyr-field name="key">SW-WEB-69</tyr-field>
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="80987331-ab46-4602-96ed-989f46d6b67d" type="sw-req" status="implemented">
+```
+
+### Images in the web UI
+
+An image of the project (PNG, JPEG, GIF, WebP, SVG) in an item's text or Markdown field or in a document's prose shall stand where it is written, in Browse, Document and Search's reading view: found from the file whose text names it, also for an item of another project listed in a document, in its proportions, never wider than the column, never enlarged and at most two thirds of the window high, on a light ground in both themes. Its description shall be its name for a screen reader and its tip, and a click shall open it in full size in a new tab.
+
+- Its place shall have its size before it is loaded, so that a heading that was gone to stays where it is.
+- One that is missing or can't be shown shall say so in its place, `image not found: ADDRESS` or `image not shown: ` and why, with its description; also one that fails while it loads.
+- An image of another website shall never be loaded: a label naming it (`image: ALT`) shall lead there in a new tab.
+- The label shall stay in headings, tables and Markdown lists, in rows of one line, in the item pane, in Review, in diffs and in the text editor, which none of this changes.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-72</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```

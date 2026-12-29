@@ -872,10 +872,19 @@ line in it would be another tomorrow.
   Editors (rich text, prose, forms) and agents' messages render with `markdown`, which
   never adds one: saving unchanged text writes the same bytes. The Model perspective
   lists the rules.
-- **Nothing of the project is served as a file.** An image (`![alt](x)`) is a muted chip,
-  `image: alt`, its address as the tip (a web address opens in a new tab), never an
-  `<img>`; a document's front matter is a muted `pre.front`, as written (`md::image`,
-  `md::front_matter`). In a document's prose a relative link to a Markdown file of the
+- **Images of the project stand in the text** (`![alt](x)`; `md::image`, `pictures.rs`) in Browse,
+  Document and Search's reading view: `.picture img`, at most as wide as the column and the image
+  (`--width`) and 66 % of the window high, on `--picture`, white in both themes, since many are black
+  lines on nothing. Its box has the image's proportions (`--ratio`) before it is loaded: the sizes are
+  asked for (`ops/images`) with the text, before that is drawn, so nothing moves below it. The tip is
+  its description; a click opens it alone in a new tab. One that can't be shown is a chip in
+  `--warn`, "image not found: x (alt)"; one that fails while it loads becomes that too
+  (`pictures::start`), never the browser's broken picture. Everywhere else, in headings,
+  tables and lists, and for another website's image (never loaded; a link to it) it is a muted
+  chip, `image: alt`, its address as the tip. A view that shows images passes the file its text
+  is written in (`markdown_read`'s `from`); the others pass none.
+- **Nothing else of the project is served as a file.** A document's front matter is a muted
+  `pre.front`, as written (`md::front_matter`). In a document's prose a relative link to a Markdown file of the
   project is an in-app link (`a.doc-link`, `shell::InDoc`): Document opens that file and
   scrolls to the heading its anchor names; any other relative link stays an inert span.
 - **An alert's kind shows three ways** (`> [!NOTE]`, by the core's `markdown::alert`): its label,

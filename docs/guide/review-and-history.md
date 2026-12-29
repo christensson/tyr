@@ -22,6 +22,8 @@ it. Moving the item, other comment marks or another indentation of the whole ite
 it. A new key, a renamed value, another heading level or other line breaks do: tyr can't know what
 they mean to you. When many links are suspect only for the same such change, `tyr review --list`
 puts them in [one group](#many-links-at-once). Read the change once and confirm the group.
+Of an image it covers the address and the description, not the picture: another drawing under the
+same name makes no link suspect.
 
 The fingerprint starts with the version of its calculation (`v2:`): one written by an
 earlier tyr (`sha256:…` alone, which did not count the item type) is still compared as it

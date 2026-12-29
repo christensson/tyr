@@ -60,6 +60,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   document's text, `check.rs` `Checked`, a snapshot's check computed once
   (`check/shown.rs` what the UIs' Check shows: also what only `--strict` finds, `ops/shown`);
   `used.rs` what `obsolete` and `delete` say of those projects' links;
+  `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
+  (`ops/images`, `GET …/images/FILE`; ADR 0020 "Images");
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054);
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
@@ -160,7 +162,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   combobox of fields and values), `finder.rs` (items the server finds, also in other
   projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
   of effects, changing parts and sorts, for the wasm's size), `prelude.rs` (Leptos's, with
-  `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
+  `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`),
+  `pictures.rs` (the images in a text: their sizes asked for before it is drawn), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the

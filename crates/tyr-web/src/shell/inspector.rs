@@ -1,5 +1,6 @@
 use super::*;
 use crate::drafts::Of;
+use crate::pictures::Images;
 use tyr_core::api::check::shown;
 
 /// The item inspector: what `tyr show` gives, read as the TUI reads it.
@@ -48,6 +49,9 @@ pub(super) fn Inspector() -> impl IntoView {
                         && let Some(id) = was(&i).filter(|id| untrack(|| has_form(id)))
                     {
                         r = api::read(&p, "show", json!({"item": id})).await;
+                    }
+                    if let Ok(v) = &r {
+                        Images::of_show(&p, v).answered().await;
                     }
                     if let (Ok(v), true) =
                         (&r, s.route.with_untracked(|r| r.item.as_ref() == Some(&i)))

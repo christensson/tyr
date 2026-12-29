@@ -19,6 +19,7 @@ use wasm_bindgen::JsCast;
 use crate::api;
 use crate::icons::{Icon, icon};
 use crate::latest::Latest;
+use crate::pictures::{Images, Source};
 
 mod columns;
 use crate::shell::{empty_state, follow_refs, marks, selecting};
@@ -2040,6 +2041,15 @@ fn fill_laid() {
         spawn_local(async move {
             let a = json!({"query": id_query(&missing), "select": ["id", "hash", "laid", "text"], "obsolete": true});
             let answer = api::read(&project, "list", a).await;
+            if let Ok(v) = &answer {
+                let mut asked = Images::default();
+                for r in v["rows"].as_array().into_iter().flatten() {
+                    let from = r[0].as_str().and_then(Source::of_item);
+                    asked.add(from.clone(), &r[2]);
+                    asked.add(from, &r[3]);
+                }
+                asked.answered().await;
+            }
             st.asking.update_value(|a| {
                 for i in &missing {
                     a.remove(&format!("l:{i}"));
@@ -2185,7 +2195,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
-            {part(move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5)))}
+            {part(move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5, Source::of_item(&id5).as_ref())))}
             <div class="margin">
                 <span class="key" title=tip>{part(move || match laid.get() {
                     Some(v) => {
@@ -2200,7 +2210,11 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
             // While an editor is open the item's reading is not followed: the editor
             // follows changes itself (its banner), and is not built again.
             {part(move || ed.editor().unwrap_or_else(|| match read.get() {
-                Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid).typed(&ty3), obsolete, &id6),
+                Some(r) => {
+                    let from = Source::of_item(&id6);
+                    let html = crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6), from.as_ref());
+                    laid_body(html, &Laid::from(&r.laid).typed(&ty3), obsolete, &id6, from.as_ref())
+                }
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
             }))}
         </div>

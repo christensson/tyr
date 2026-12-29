@@ -24,6 +24,51 @@ pub trait Resolve {
     fn query_fails(&self, _attrs: &str) -> Option<String> {
         None
     }
+    /// What stands where the image `_url` is written; `None` for its label.
+    fn image(&self, _url: &str) -> Option<Image> {
+        None
+    }
+}
+
+/// What stands in the text where an image is written.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Image {
+    Shown {
+        src: String,
+        /// In CSS pixels.
+        width: f64,
+        height: f64,
+        /// A click opens it in full size; not one in a link, which leads there.
+        opens: bool,
+    },
+    /// Why it isn't shown.
+    Not(String),
+}
+
+/// `r` inside something else: in a link (`true`) an image is shown and does not open by
+/// itself; in a heading, a table or a list it stays a label.
+struct Inside<'a>(&'a dyn Resolve, bool);
+
+impl Resolve for Inside<'_> {
+    fn item(&self, target: &str) -> Option<(String, String)> {
+        self.0.item(target)
+    }
+    fn read(&self) -> bool {
+        self.0.read()
+    }
+    fn doc(&self, url: &str) -> Option<(String, String, String)> {
+        self.0.doc(url)
+    }
+    fn query_fails(&self, attrs: &str) -> Option<String> {
+        self.0.query_fails(attrs)
+    }
+    fn image(&self, url: &str) -> Option<Image> {
+        let mut image = self.0.image(url).filter(|_| self.1)?;
+        if let Image::Shown { opens, .. } = &mut image {
+            *opens = false;
+        }
+        Some(image)
+    }
 }
 
 impl Resolve for () {
@@ -692,7 +737,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
         }
         if let Some((n, t)) = heading(l) {
             flush(&mut para, out);
-            out.block(Block::Heading(n, &inline(t, r)));
+            out.block(Block::Heading(n, &inline(t, &Inside(r, false))));
             i += 1;
             continue;
         }
@@ -803,7 +848,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                     // The kind first, always: a title says more, not what it is.
                     let html = match title {
                         "" => label.to_string(),
-                        t => format!("{label}: {}", inline(t, r)),
+                        t => format!("{label}: {}", inline(t, &Inside(r, false))),
                     };
                     out.block(Block::Label {
                         class: "alert-title",
@@ -887,7 +932,7 @@ fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
     } else {
         format!(" style=\"text-align:{align}\"")
     };
-    format!("<{tag}{style}>{}</{tag}>", inline(c, r))
+    format!("<{tag}{style}>{}</{tag}>", inline(c, &Inside(r, false)))
 }
 
 /// A list starting at `i`; answers the line after it. The list goes on while its items
@@ -896,6 +941,7 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
     let Some((head, _)) = list_marker(lines[i]) else {
         return i + 1;
     };
+    let r: &dyn Resolve = &Inside(r, false);
     let (indent, kind) = (head.indent, head.kind);
     let same = |l: &str| list_marker(l).is_some_and(|(m, _)| m.indent == indent && m.kind == kind);
     if !head.ordered() {
@@ -1089,7 +1135,7 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
         }
         if c == b'!'
             && s[i + 1..].starts_with('[')
-            && let Some((html, len)) = image(&s[i..])
+            && let Some((html, len)) = image(&s[i..], r)
         {
             push_text(&mut out, text_start, i);
             out.push_str(&html);
@@ -1297,6 +1343,7 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     }
     let end = rest.find(')')?;
     let text = &s[1..close];
+    let within = &Inside(r, true);
     let url = rest[1..end].split_whitespace().next().unwrap_or("");
     let len = close + 1 + end + 1;
     let key = text.split(':').next().unwrap_or("").trim();
@@ -1304,14 +1351,14 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
         && !key.is_empty()
         && let Some((k, title)) = r.item(key)
     {
-        return Some((item_link(&k, &inline(text, r), Some(&title)), len));
+        return Some((item_link(&k, &inline(text, within), Some(&title)), len));
     }
     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
         return Some((
             format!(
                 "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
                 escape(url),
-                inline(text, r)
+                inline(text, within)
             ),
             len,
         ));
@@ -1324,7 +1371,7 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
                 escape(&file),
                 escape(&anchor),
                 escape(url),
-                inline(text, r)
+                inline(text, within)
             ),
             len,
         ));
@@ -1333,7 +1380,7 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
         format!(
             "<span class=\"link\" title=\"{}\">{}</span>",
             escape(url),
-            inline(text, r)
+            inline(text, within)
         ),
         len,
     ))
@@ -1354,10 +1401,8 @@ fn address_end(s: &str) -> Option<usize> {
     None
 }
 
-/// An image `![alt](url)` as a chip naming it, never an `<img>`: nothing of the project is
-/// served, and a remote image is not loaded on reading (ADR 0020); a web address opens in
-/// a new tab.
-fn image(s: &str) -> Option<(String, usize)> {
+/// An image's description, its address and its length in `s`, which starts with `![`.
+fn image_parts(s: &str) -> Option<(&str, &str, usize)> {
     let close = s.find("](")?;
     let alt = &s[2..close];
     if alt.contains(['[', ']']) {
@@ -1365,7 +1410,22 @@ fn image(s: &str) -> Option<(String, usize)> {
     }
     let end = close + 2 + address_end(&s[close + 2..])?;
     let url = s[close + 2..end].split_whitespace().next().unwrap_or("");
-    let label = match alt.trim() {
+    Some((alt.trim(), url, end + 1))
+}
+
+/// The addresses of the images in `text`, with some that only look like one (in code).
+pub fn image_addresses(text: &str) -> Vec<&str> {
+    (text.match_indices("!["))
+        .filter_map(|(at, _)| Some(image_parts(&text[at..])?.1))
+        .collect()
+}
+
+/// An image `![alt](url)`: the picture where `r` has it, in the text's place for it, or why
+/// it isn't shown; else a label naming it. One of another website is always a label, whose
+/// link opens it in a new tab: nothing is fetched from there on reading (ADR 0020).
+fn image(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+    let (alt, url, len) = image_parts(s)?;
+    let label = match alt {
         "" => "image".to_string(),
         a => format!("image: {}", escape(a)),
     };
@@ -1375,12 +1435,51 @@ fn image(s: &str) -> Option<(String, usize)> {
             escape(url)
         )
     } else {
-        format!(
-            "<span class=\"img\" title=\"{}\">{label}</span>",
-            escape(url)
-        )
+        match r.image(url) {
+            Some(Image::Shown {
+                src,
+                width,
+                height,
+                opens,
+            }) => picture(alt, url, &escape(&src), (width, height), opens),
+            Some(Image::Not(why)) => no_image(&why, alt, url),
+            None => format!(
+                "<span class=\"img\" title=\"{}\">{label}</span>",
+                escape(url)
+            ),
+        }
     };
-    Some((html, end + 1))
+    Some((html, len))
+}
+
+/// A picture at `src` (escaped) in a box of its proportions, which `tyr.css` fits into the
+/// column and the window: it is as large before it is loaded.
+fn picture(alt: &str, url: &str, src: &str, (w, h): (f64, f64), opens: bool) -> String {
+    let (url, alt) = (escape(url), escape(alt));
+    let alt = if alt.is_empty() { &url } else { &alt };
+    let img = format!(
+        "<img src=\"{src}\" alt=\"{alt}\" data-address=\"{url}\" loading=\"lazy\" decoding=\"async\" style=\"--width:{w}px;--ratio:{:.5}\">",
+        w / h
+    );
+    match opens {
+        true => format!(
+            "<a class=\"picture\" href=\"{src}\" title=\"{alt}\" target=\"_blank\" rel=\"noreferrer\">{img}</a>"
+        ),
+        false => format!("<span class=\"picture\" title=\"{alt}\">{img}</span>"),
+    }
+}
+
+/// What stands in the place of an image that can't be shown: `why`, and its description.
+pub fn no_image(why: &str, alt: &str, url: &str) -> String {
+    let alt = match alt {
+        "" => String::new(),
+        a => format!(" ({})", escape(a)),
+    };
+    format!(
+        "<span class=\"img missing\" title=\"{}\">{}{alt}</span>",
+        escape(url),
+        escape(why)
+    )
 }
 
 fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
@@ -1610,6 +1709,90 @@ mod tests {
         );
         assert_eq!(rest, "\n# Notes\n");
         assert!(front_matter("# Notes\n\n---\n").is_none());
+    }
+
+    /// Knows two images: one there, one missing.
+    struct Images;
+    impl Resolve for Images {
+        fn item(&self, _: &str) -> Option<(String, String)> {
+            None
+        }
+        fn image(&self, url: &str) -> Option<Image> {
+            match url {
+                "a.png" => Some(Image::Shown {
+                    src: "/x/a.png?v=1&\"".into(),
+                    width: 640.0,
+                    height: 250.0,
+                    opens: true,
+                }),
+                "no.png" => Some(Image::Not("image not found: no.png".into())),
+                _ => None,
+            }
+        }
+    }
+
+    /// <tyr-item id="c709c032-b5ed-4320-936e-23f731b478c7" type="unittest">
+    /// An image that is known stands in the text with its size, its description as its name and
+    /// tip, and opens in a new tab (in a link, the link leads); one that is missing says so with
+    /// its description. A heading, a table, a list and a text in the editor keep the label, and
+    /// one of another website is a label that leads there, never loaded.
+    /// <tyr-link type="verifies" target="80987331-ab46-4602-96ed-989f46d6b67d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn images_stand_where_they_are_written() {
+        let show = |t: &str| render(t, &Images, false);
+        assert_eq!(
+            show("See ![A \"b\"](a.png) here."),
+            "<p>See <a class=\"picture\" href=\"/x/a.png?v=1&amp;&quot;\" title=\"A &quot;b&quot;\" target=\"_blank\" rel=\"noreferrer\"><img src=\"/x/a.png?v=1&amp;&quot;\" alt=\"A &quot;b&quot;\" data-address=\"a.png\" loading=\"lazy\" decoding=\"async\" style=\"--width:640px;--ratio:2.56000\"></a> here.</p>"
+        );
+        assert!(show("> ![](a.png)").contains(" alt=\"a.png\""));
+        assert_eq!(
+            show("![A <b>](no.png)"),
+            "<p><span class=\"img missing\" title=\"no.png\">image not found: no.png (A &lt;b&gt;)</span></p>"
+        );
+        let linked = show("[![A](a.png)](https://x.org/)");
+        assert_eq!(linked.matches("<a ").count(), 1, "{linked}");
+        assert!(linked.contains("<img src=\"/x/a.png"), "{linked}");
+        for label in [
+            "# ![A](a.png)",
+            "| ![A](a.png) |\n|---|\n| ![A](a.png) |",
+            "- ![A](a.png)",
+            "1. x\n\n   ![A](a.png)",
+            "![A](https://x.org/a.png)",
+            "![A](//x.org/a.png)",
+        ] {
+            let html = show(label);
+            assert!(
+                !html.contains("<img") && html.contains(">image: A<"),
+                "{html}"
+            );
+        }
+        assert!(render("![A](a.png)", &(), false).contains(">image: A<"));
+        assert_eq!(
+            image_addresses("![a](x.png) `![b](y.png)` ![c][d] ![e](z_(1).png \"T\")"),
+            ["x.png", "y.png", "z_(1).png"]
+        );
+    }
+
+    /// <tyr-item id="5d7981f4-5113-4734-aea1-7161414e566c" type="unittest">
+    /// An image's box has its proportions before it is loaded, is at most as wide as the column
+    /// and the image and two thirds of the window high, and has the same light ground in the
+    /// dark theme.
+    /// <tyr-link type="verifies" target="80987331-ab46-4602-96ed-989f46d6b67d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_images_box_is_there_before_it() {
+        let css = include_str!("../static/tyr.css");
+        let rule = &css[css.find("\n.md .picture img {").unwrap()..];
+        let rule = &rule[..rule.find('}').unwrap()];
+        for part in [
+            "width: min(100%, var(--width), calc(66vh * var(--ratio)))",
+            "aspect-ratio: var(--ratio)",
+            "background: var(--picture)",
+        ] {
+            assert!(rule.contains(part), "{rule}");
+        }
+        assert_eq!(css.matches("--picture:").count(), 1, "one for both themes");
     }
 
     /// <tyr-item id="9e4d2b67-3c18-4f5a-a7d0-8b2e6f1c3a03" type="unittest">
