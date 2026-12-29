@@ -387,7 +387,7 @@ fn insp_head(v: Value) -> AnyView {
     let ty_pin = ty.clone();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
-    let id_d = id.clone();
+    let (id_d, id_k) = (id.clone(), id.clone());
     let about = move |of: RwSignal<Vec<crate::state::Diag>>| -> Vec<crate::state::Diag> {
         // Named by key or short id: matched against the item's row.
         let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
@@ -476,10 +476,12 @@ fn insp_head(v: Value) -> AnyView {
                     })
                 }
             </div>
-            // What only the strict check finds comes last, muted: no problems of the item.
+            // What only the strict check finds comes last, muted: no problems of the item. Before
+            // it what is still missing and accepted, with the reason.
             {part(move || [(s.diags, "Problems"), (s.only_strict, shown::HEADING)].map(|(of, heading)| {
                 let (diags, muted) = (about(of), of == s.only_strict);
-                (!diags.is_empty()).then(|| view! {
+                let known = muted.then(|| known_gaps_of(&id_k));
+                let found = (!diags.is_empty()).then(|| view! {
                     <section class:only-strict=muted><h3>{heading}</h3><ul class="diags">
                         {diags.into_iter().map(|d| view! {
                             <li class=format!("diag {}", if muted { "" } else { d.severity.as_str() })>
@@ -489,10 +491,32 @@ fn insp_head(v: Value) -> AnyView {
                             </li>
                         }).collect_view()}
                     </ul></section>
-                })
+                });
+                view! { {known}{found} }
             }).into_iter().collect_view())}
     }
     .into_any()
+}
+
+/// What the item `id` lacks that the project knows and accepts, and why.
+fn known_gaps_of(id: &str) -> AnyView {
+    let said: Vec<String> = store().known_gaps.with(|g| {
+        (g.iter())
+            .filter(|g| g.items.iter().any(|m| m["id"] == id))
+            .map(crate::state::KnownGaps::said)
+            .collect()
+    });
+    (!said.is_empty())
+        .then(|| {
+            view! {
+                <section class="only-strict known-gaps"><h3>{shown::KNOWN_HEADING}</h3><ul class="diags">
+                    {said.into_iter().map(|t| view! {
+                        <li class="diag"><span class="sev"></span><span class="msg">{t}</span></li>
+                    }).collect_view()}
+                </ul></section>
+            }
+        })
+        .into_any()
 }
 
 /// What `v` refers to, and what refers to it.

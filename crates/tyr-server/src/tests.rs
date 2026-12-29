@@ -3768,6 +3768,62 @@ async fn a_write_cut_off_is_said_by_the_next_through_a_server() {
     assert!(!note.exists());
 }
 
+/// <tyr-item id="3c142144-5442-4c07-a543-422e5606def4" type="unittest">
+/// A change of the project's list of known gaps on disk reaches an open web UI: a look at the
+/// files tells of a changed project, with the number of problems `tyr check` then has, and Check
+/// is given the gaps the list accepts; without the list, the problems and none of them.
+/// <tyr-link type="verifies" target="66be8fdf-f955-4477-848f-720fe6c37d1d"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_list_of_known_gaps_is_told() {
+    let (_d, root) = example();
+    let sw = root.join("requirements/software/brake-sw.md");
+    let id = "00000010-2222-4222-8222-222222222222";
+    let item = format!(
+        "\n<tyr-item id=\"{id}\" type=\"sw_req\" key=\"SW-BRK-10\" asil=\"B\">\n\n### Horn\n\n\
+         It sounds.\n\n<tyr-link type=\"refines\" target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\"/>\n\
+         </tyr-item>\n"
+    );
+    let text = std::fs::read_to_string(&sw).unwrap() + &item;
+    std::fs::write(&sw, text).unwrap();
+    let r = root.clone();
+    let hub =
+        blocking(move || Arc::new(Hub::open(&r, false, false, Locations::default()).unwrap()))
+            .await;
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let mut events = hub.subscribe(&Principal::local());
+    let mut look = async || {
+        hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()))
+            .await;
+        let mut gaps = None;
+        while let Ok(e) = events.try_recv() {
+            if let Event::Changed { check, .. } = e {
+                gaps = Some(check.gaps);
+            }
+        }
+        let (ws, _) = hub.home().workspace().unwrap();
+        let shown = tyr_core::api::check::shown::shown(&ws, None).unwrap();
+        let known: Vec<String> = (shown.known_gaps.iter().flat_map(|g| &g.items))
+            .map(|i| i.id.clone())
+            .collect();
+        (gaps, known)
+    };
+    assert_eq!(look().await, (None, vec![]));
+    // Past the grain of the root directory's time.
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(50));
+    pause();
+    let list = root.join("tyr-known-gaps.yaml");
+    let entry = format!(
+        "gaps:\n  - missing: incoming verifies from test\n    reason: Later.\n    items:\n      - {id}\n"
+    );
+    std::fs::write(&list, entry).unwrap();
+    assert_eq!(look().await, (Some(0), vec![id.to_string()]));
+    pause();
+    std::fs::remove_file(&list).unwrap();
+    assert_eq!(look().await, (Some(1), vec![]));
+}
+
 /// <tyr-item id="2f6d9b1e-58c4-4a07-9d3e-7c1b0e4f5a66" type="unittest">
 /// What the web UI's Check shows, read at once: `tyr check`'s diagnostics, what only `--strict`
 /// adds, and what a write cut off left. Cut off while the server runs, the look at the files

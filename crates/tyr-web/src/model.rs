@@ -99,12 +99,31 @@ pub fn known_gaps(row: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The share of a coverage rule in whole percent, in the core's words.
-pub fn whole_percent(row: &Value, percent: f64) -> String {
-    let known = (row["known_gaps"].as_array().into_iter().flatten())
+/// How many of a coverage rule's items without the link are known gaps.
+pub fn known_count(row: &Value) -> usize {
+    (row["known_gaps"].as_array().into_iter().flatten())
         .filter_map(|g| g["count"].as_u64())
-        .sum::<u64>();
-    tyr_core::api::coverage::whole_percent(percent, known as usize)
+        .sum::<u64>() as usize
+}
+
+/// How much of a rule's bar is filled, and whether it is full: never with a known gap, however
+/// few they are among the items.
+pub fn filled(percent: f64, known: usize) -> (f64, bool) {
+    match known {
+        0 => (percent, percent >= 100.0),
+        _ => (percent.min(95.0), false),
+    }
+}
+
+/// The bar of a coverage rule, with its share in whole percent in the core's words.
+pub fn bar(row: &Value, percent: f64) -> AnyView {
+    let known = known_count(row);
+    let (width, full) = filled(percent, known);
+    let whole = tyr_core::api::coverage::whole_percent(percent, known);
+    view! {
+        <div class="bar" title=format!("{whole} %")><div class="fill" class:full=full style=format!("width:{width}%")></div></div>
+    }
+    .into_any()
 }
 
 /// What a coverage rule's exceptions excuse, in `tyr coverage`'s lines; none without

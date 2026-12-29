@@ -166,7 +166,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   tabs and the settings keep their place at the window's edge. The chip counts errors
   (`--err`), gaps (missing links, the Trace icon) and warnings (both `--warn`) apart, as the
   terminal UI's header does, and Check lists them under Errors, Gaps and Warnings; a gap's
-  row and its item's mark take the icon of its severity. What only the strict check finds is
+  row and its item's mark take the icon of its severity. Known gaps are no problems and not done
+  either: after the counts "10 known gaps" in `--muted`, of which "10 known" stays where the
+  bar is short of room, and with them "Checked" has neither its ✓ nor `--ok`; in Check a group "Known gaps"
+  before the last, muted, a `h3` per reason; in the item pane a section of that name; a rule's
+  `.bar` is filled to 95 % at most and never `.full`. What only the strict check finds is
   no problem: after the counts, or after "Checked", "2 only with --strict" in `--muted`, without
   an icon, and the first to go where the bar is short of room (the tooltip has it); in Check a last group
   "Only with --strict", heading and messages in `--muted`, no icons, and what it is in one

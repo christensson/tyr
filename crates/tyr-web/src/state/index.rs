@@ -247,6 +247,36 @@ pub struct Diag {
     pub item: Option<Value>,
 }
 
+/// The gaps an entry of the project's list accepts, as the core gives them to Check
+/// (`tyr_core::api::known_gaps::KnownGaps`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct KnownGaps {
+    pub missing: String,
+    pub reason: String,
+    /// How many, also where not all are in `items`.
+    pub count: usize,
+    pub items: Vec<Value>,
+}
+
+impl KnownGaps {
+    /// Keep the items that `keep` says; false when none is left.
+    pub fn retain(&mut self, keep: impl Fn(&Value) -> bool) -> bool {
+        self.items.retain(keep);
+        self.count = self.items.len();
+        !self.items.is_empty()
+    }
+
+    /// What is missing and why, in the core's words.
+    pub fn said(&self) -> String {
+        tyr_core::api::known_gaps::without(&self.missing, &self.reason)
+    }
+}
+
+/// How many gaps the entries accept.
+pub fn known_count(list: &[KnownGaps]) -> usize {
+    list.iter().map(|g| g.items.len()).sum()
+}
+
 impl Diag {
     pub fn reported(&self) -> tyr_core::api::left::Reported<'_> {
         let (file, code, message) = (&self.file, &self.code, &self.message);

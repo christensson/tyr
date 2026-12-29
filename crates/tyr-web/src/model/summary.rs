@@ -346,6 +346,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                     r.q = Some(q.clone());
                     (r.url(), q)
                 });
+                let known = tyr_core::api::known_gaps::of_missing(missing as usize, super::known_count(&row));
                 let unchecked = super::not_checked(&row);
                 let unneeded = super::not_needed(&row);
                 let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
@@ -366,13 +367,14 @@ fn rules(list: Vec<Value>) -> AnyView {
                                 None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_default()}</span> }.into_any(),
                                 Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
-                                    <div class="bar" title=format!("{} %", crate::model::whole_percent(&row, pct))><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>
+                                    {crate::model::bar(&row, pct)}
                                 }.into_any(),
                             }}
                             {(missing > 0).then(|| match to {
                                 Some((href, q)) => view! { <a href=href data-q=q.clone() title=q>{format!("{missing} not linked")}</a> }.into_any(),
                                 None => view! { <span>{format!("{missing} not linked")}</span> }.into_any(),
                             })}
+                            {(!known.is_empty()).then(|| view! { <span class="muted">{known.trim_start_matches(", ").to_string()}</span> })}
                             {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
                         {super::covered_from(&row).map(|t| view! { <div class="mt-except">{t}</div> })}

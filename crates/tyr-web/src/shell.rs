@@ -408,16 +408,19 @@ pub fn check_note(w: &Wait) -> Option<Note> {
     }
 }
 
-/// The check chip's name: the counts once the check is read, and how many findings only the
-/// strict one has, else what it waits for.
-pub fn check_chip_title(w: &Wait, counts: CheckCounts, only_strict: usize) -> String {
+/// The check chip's name: the counts once the check is read, how many gaps are known and how
+/// many findings only the strict one has, else what it waits for.
+pub fn check_chip_title(w: &Wait, counts: CheckCounts, known: usize, only_strict: usize) -> String {
     match w {
-        Wait::Done if only_strict > 0 => format!(
-            "{}; {}",
-            check_title(counts),
-            tyr_core::api::check::shown::counted(only_strict)
-        ),
-        Wait::Done => check_title(counts),
+        Wait::Done => {
+            let known = (known > 0).then(|| tyr_core::api::known_gaps::counted(known));
+            let strict =
+                (only_strict > 0).then(|| tyr_core::api::check::shown::counted(only_strict));
+            let said = std::iter::once(check_title(counts))
+                .chain(known)
+                .chain(strict);
+            said.collect::<Vec<_>>().join("; ")
+        }
         Wait::Reading => "The check: checking…".into(),
         Wait::Failed(e) => e.clone(),
     }
@@ -1990,11 +1993,11 @@ mod tests {
         assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
         assert_eq!(check_note(&Wait::Done), None);
         assert_eq!(
-            check_chip_title(&Wait::Reading, CheckCounts::default(), 2),
+            check_chip_title(&Wait::Reading, CheckCounts::default(), 3, 2),
             "The check: checking…"
         );
         assert_eq!(
-            check_chip_title(&failed, CheckCounts::default(), 2),
+            check_chip_title(&failed, CheckCounts::default(), 3, 2),
             "The items could not be read: gone"
         );
         assert_eq!(
@@ -2005,13 +2008,18 @@ mod tests {
                     gaps: 1,
                     warnings: 2
                 },
+                0,
                 0
             ),
             "The check: 1 error, 1 gap, 2 warnings"
         );
         assert_eq!(
-            check_chip_title(&Wait::Done, CheckCounts::default(), 2),
+            check_chip_title(&Wait::Done, CheckCounts::default(), 0, 2),
             "The check: 0 errors, 0 gaps, 0 warnings; 2 only with --strict"
+        );
+        assert_eq!(
+            check_chip_title(&Wait::Done, CheckCounts::default(), 3, 2),
+            "The check: 0 errors, 0 gaps, 0 warnings; 3 known gaps; 2 only with --strict"
         );
         // Check and the chip ask before they count; the tree asks before it says none.
         let views = crate::views::SOURCE;

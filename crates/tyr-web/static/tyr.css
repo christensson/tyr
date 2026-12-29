@@ -740,12 +740,14 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .check-view .diag.reviews { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
 .diag .to-review { gap: 4px; }
 .diag .to-review svg.i { width: 13px; height: 13px; }
-@media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }
+@media (max-width: 759.98px) { .check-view .diag .where { grid-column: 2 / -1; max-width: none; } }
 /* What only the strict check finds: no problems, so without their colours and icons. */
 .only-strict .msg { color: var(--muted); }
 .check-view .only-strict h2 { color: var(--muted); }
 .check-view h2 .of-gaps { margin-left: var(--s2); color: var(--muted); font-size: var(--t-sm); font-weight: 400; }
 .check-view .only-strict > p { margin: 0 0 var(--s2); }
+/* The known gaps, muted too, under what is missing and why. */
+.check-view .known-gaps h3 { margin: var(--s3) 0 0; font-size: var(--t-ui); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
 .cut-off { overflow-wrap: anywhere; }
 /* Results: the view is as high as its place, so that only the list of rows scrolls. */
 .check-view.with-results { max-width: none; height: 100%; display: flex; flex-direction: column; }
@@ -804,6 +806,8 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .fill { height: 100%; background: var(--warn); }
 .fill.full { background: var(--ok); }
 .coverage .chip { margin-right: 4px; }
+.coverage td.num .muted { font: var(--t-xs) var(--sans); white-space: nowrap; }
+.known-chips { display: flex; flex-wrap: wrap; row-gap: 4px; }
 .toolbar { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
 
 /* Lists with a diff */
@@ -1092,8 +1096,10 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .top.compact-tabs .search { width: var(--h); padding: 0; justify-content: center; }
 /* Last, the project's name gives way (cut with an ellipsis), not the tabs. */
 .top.compact-tabs .tabs { flex-shrink: 0; }
-.top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }
+.top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 64px; }
 .top.compact-tabs .select-wrap select { width: 100%; min-width: 0; }
+/* The number of known gaps stays, so the tabs' numbers, which the chip has too, make room. */
+@media (max-width: 899.98px) { .top.compact-tabs:has(.check-chip .known) .tab .count { display: none; } }
 @media (max-width: 759.98px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }

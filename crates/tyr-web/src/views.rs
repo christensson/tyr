@@ -800,7 +800,7 @@ mod tests {
         let check = include_str!("views/check.rs");
         at(
             check,
-            "{none}{groups}{section(shown::HEADING, n, only_strict, about, more)}",
+            "{none}{groups}{known}{section(shown::HEADING, n, only_strict, about, more)}",
         );
         at(
             check,
@@ -832,6 +832,73 @@ mod tests {
         );
         let css = include_str!("../static/tyr.css");
         at(css, ".only-strict .msg { color: var(--muted); }");
+    }
+
+    /// <tyr-item id="6b1a2e96-4e24-4a0f-be48-f7aba05817ee" type="unittest">
+    /// A coverage rule's items without the link stand once each in Check's table: those nobody
+    /// accepted, then the known gaps under their reason, in the core's words, with a bar that is
+    /// neither full nor green, however few they are among the items. Of thousands in Check's
+    /// group the first are drawn, across its entries, each with the number it has. Beside known
+    /// gaps "No problems" and "Checked" have neither a ✓ nor green, and the number stays in a
+    /// top bar short of room.
+    /// <tyr-link type="verifies" target="66be8fdf-f955-4477-848f-720fe6c37d1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn known_gaps_never_read_as_done() {
+        use super::check::{first, not_known};
+        use tyr_core::api::{Access, Workspace, check::shown, coverage};
+        let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+        let (mut known, mut open) = (0, 0);
+        for case in ["known-gaps", "known-gaps-strict", "known-gaps-external"] {
+            let ws = Workspace::open(&cases.join(case), Access::ReadOnly).unwrap();
+            let r = coverage::run(&ws, &Default::default()).unwrap();
+            for rule in &r.rules {
+                let v = serde_json::to_value(rule).unwrap();
+                let ids: Vec<String> = not_known(&v)
+                    .iter()
+                    .map(|m| m["id"].as_str().unwrap().to_string())
+                    .collect();
+                let core: Vec<&str> = rule.unknown().map(|i| i.id.as_str()).collect();
+                assert_eq!(ids, core, "{case}");
+                assert_eq!(crate::model::known_count(&v), rule.known());
+                assert_eq!(crate::model::known_gaps(&v).len(), rule.known_gaps.len());
+                known += rule.known();
+                open += ids.len();
+            }
+            let shown = serde_json::to_value(shown::shown(&ws, None).unwrap()).unwrap();
+            let all: Vec<crate::state::KnownGaps> =
+                serde_json::from_value(shown["known_gaps"].clone()).unwrap();
+            let n = crate::state::known_count(&all);
+            for k in 0..=n + 1 {
+                let mut some = all.clone();
+                first(&mut some, k);
+                assert_eq!(crate::state::known_count(&some), k.min(n));
+                let counts = some.iter().map(|g| g.count);
+                assert!(counts.eq(all.iter().take(some.len()).map(|g| g.count)));
+            }
+        }
+        assert!(known > 0 && open > 0);
+        use crate::model::filled;
+        assert_eq!(
+            (filled(99.9, 1), filled(40.0, 1)),
+            ((95.0, false), (40.0, false))
+        );
+        assert_eq!(
+            (filled(99.9, 0), filled(100.0, 0)),
+            ((99.9, false), (100.0, true))
+        );
+        let at = |src: &str, s: &str| src.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let check = include_str!("views/check.rs");
+        at(check, "(1.., Icon::Ok) => (Icon::Trace, ");
+        let bar = include_str!("shell/top_bar.rs");
+        let chip = &bar[at(bar, "if c.total() == 0 && known.is_some() {")..];
+        let chip = &chip[..at(chip, "} else if")];
+        assert!(chip.contains("{known}") && !chip.contains("\"ok\"") && !chip.contains("Icon::Ok"));
+        // The number stands before the label that a bar short of room leaves out.
+        at(
+            bar,
+            "<span class=\"muted known\">{n.to_string()}<span class=\"chip-label\">",
+        );
     }
 
     /// <tyr-item id="f003e9be-3145-453e-b0ea-8f4aed1c6505" type="unittest">
@@ -2781,7 +2848,7 @@ mod tests {
         ));
         // Narrow, the place goes to a line of its own.
         assert!(css.contains(
-            "@media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }"
+            "@media (max-width: 759.98px) { .check-view .diag .where { grid-column: 2 / -1; max-width: none; } }"
         ));
     }
 

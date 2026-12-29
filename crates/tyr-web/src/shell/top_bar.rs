@@ -217,12 +217,13 @@ pub(super) fn TopBar() -> impl IntoView {
     let wait = crate::effects::memo(move || s.check_wait());
     let broken = crate::effects::memo(move || s.broken());
     let only_strict = crate::effects::memo(move || s.only_strict.with(Vec::len));
+    let known = crate::effects::memo(move || s.known_gaps.with(|g| crate::state::known_count(g)));
     let chip_title = move || match broken.get() {
         Some(b) => format!(
             "The check is from before {}: the model can't be read",
             since(&b)
         ),
-        None => check_chip_title(&wait.get(), s.counts.get(), only_strict.get()),
+        None => check_chip_title(&wait.get(), s.counts.get(), known.get(), only_strict.get()),
     };
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
@@ -336,14 +337,23 @@ pub(super) fn TopBar() -> impl IntoView {
                     // Words, not a mark: no problems. The first to go where room is short.
                     let n = only_strict.get();
                     let strict = (n > 0).then(|| view! { <span class="muted chip-note">{tyr_core::api::check::shown::counted(n)}</span> });
-                    if c.total() == 0 {
+                    // The known gaps are no problems either, but only their last word goes.
+                    let known = (known.get() > 0).then(|| {
+                        let said = tyr_core::api::known_gaps::counted(known.get());
+                        let (n, gaps) = said.rsplit_once(' ').unwrap_or((&said, ""));
+                        view! { <span class="muted known">{n.to_string()}<span class="chip-label">" "{gaps.to_string()}</span></span> }
+                    });
+                    if c.total() == 0 && known.is_some() {
+                        // Still gaps: neither a ✓ nor green.
+                        view! { <span class="chip-label">"Checked"</span>{known}{strict} }.into_any()
+                    } else if c.total() == 0 {
                         view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span>{strict} }.into_any()
                     } else {
                         view! {
                             {(c.errors > 0).then(|| view! { <span class="err">{icon(Icon::Error)}{c.errors}</span> })}
                             {(c.gaps > 0).then(|| view! { <span class="warn">{icon(Icon::Trace)}{c.gaps}</span> })}
                             {(c.warnings > 0).then(|| view! { <span class="warn">{icon(Icon::Warning)}{c.warnings}</span> })}
-                            {strict}
+                            {known}{strict}
                         }.into_any()
                     }
                 })}

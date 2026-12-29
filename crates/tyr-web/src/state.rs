@@ -77,6 +77,9 @@ pub struct Store {
     pub diags: RwSignal<Vec<Diag>>,
     /// What only `tyr check --strict` finds: no problems, so nothing counts or marks them.
     pub only_strict: RwSignal<Vec<Diag>>,
+    /// The gaps the project knows, by entry of its list: no problems either, and counted
+    /// apart.
+    pub known_gaps: RwSignal<Vec<KnownGaps>>,
     /// What the last write to the project left when it was cut off, in words.
     pub cut_off: RwSignal<Option<String>>,
     /// The items `diags` names, by id, and whether each has an error ([`problem_map`]):
@@ -346,6 +349,8 @@ pub struct Checked {
     pub diagnostics: Vec<Diag>,
     only_strict: Vec<Diag>,
     #[serde(default)]
+    known_gaps: Vec<KnownGaps>,
+    #[serde(default)]
     cut_off: Option<String>,
 }
 
@@ -399,6 +404,7 @@ impl Store {
             names_rev: RwSignal::new(0),
             diags,
             only_strict: RwSignal::new(Vec::new()),
+            known_gaps: RwSignal::new(Vec::new()),
             cut_off: RwSignal::new(None),
             problems,
             failing,
@@ -1419,6 +1425,7 @@ impl Store {
             ));
             s.diags.set(c.diagnostics);
             s.only_strict.set(c.only_strict);
+            s.known_gaps.set(c.known_gaps);
             s.cut_off.set(c.cut_off);
             s.checked.set((p, Wait::Done));
         });
@@ -1992,6 +1999,37 @@ mod tests {
         let state = include_str!("state.rs");
         let event = &state[state.find("Event::Check { project } =>").unwrap()..];
         assert!(event[..200].contains("self.read_check(&project)"));
+    }
+
+    /// <tyr-item id="25918946-bac6-4034-a2aa-60d49744c9b3" type="unittest">
+    /// The known gaps the server sends for Check are read by entry, as many as `tyr check`
+    /// counts, apart from the problems: none counts as one or marks an item. A project without
+    /// the list sends none, and that is read as none.
+    /// <tyr-link type="verifies" target="66be8fdf-f955-4477-848f-720fe6c37d1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn known_gaps_are_read_apart() {
+        use tyr_core::api::{Access, Workspace, check, check::shown};
+        let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+        for (case, n) in [
+            ("known-gaps-strict", 1),
+            ("known-gaps-field", 2),
+            ("wording", 0),
+        ] {
+            let mut ws = Workspace::open(&cases.join(case), Access::ReadOnly).unwrap();
+            let v = serde_json::to_value(shown::shown(&ws, None).unwrap()).unwrap();
+            assert_eq!(v.get("known_gaps").is_none(), n == 0, "{case}");
+            let c: Checked = serde_json::from_value(v).unwrap();
+            let r = check::run(&mut ws, &Default::default()).unwrap();
+            assert_eq!(c.diagnostics.len(), r.errors + r.warnings, "{case}");
+            let lines: Vec<String> = r.known_gaps.iter().map(|g| g.line()).collect();
+            let read = c
+                .known_gaps
+                .iter()
+                .map(|g| format!("{} {}", g.count, g.said()));
+            assert_eq!(read.collect::<Vec<_>>(), lines, "{case}");
+            assert_eq!(known_count(&c.known_gaps), n, "{case}");
+        }
     }
 
     /// <tyr-item id="37861156-42c8-4098-a703-1c6ac87438c2" type="unittest">

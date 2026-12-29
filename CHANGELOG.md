@@ -553,6 +553,8 @@ pre-release and builds from source.
   addresses are links, a code block has its language and title above it, footnotes are numbered and
   listed at the end of the text with links there and back, and two spaces at a line's end break it in
   a document's prose (an item's text is read without them, as before).
+  Both UIs list them in Check, in its coverage and at the item, with the reason, and count them in the
+  top bar, never as a problem nor as linked.
 - `tyr create --like SW-1` (MCP `like`) makes an item like another one, right after it: with its
   type, short field values and links upstream, and what you give in place of them. It names what it
   took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1

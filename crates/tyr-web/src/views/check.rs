@@ -1,6 +1,8 @@
 use super::*;
 use crate::state::{COVERAGE, RESULTS};
+use crate::state::{KnownGaps, known_count};
 use tyr_core::api::check::shown;
+use tyr_core::api::known_gaps;
 
 pub(super) fn check() -> AnyView {
     let s = store();
@@ -29,7 +31,8 @@ pub(super) fn check() -> AnyView {
             || s.model
                 .with(|m| m["events"].as_array().is_some_and(|e| !e.is_empty()))
     });
-    // The project whose findings of the strict check are all drawn.
+    // The project whose known gaps, and whose findings of the strict check, are all drawn.
+    let all_known = RwSignal::new(None::<String>);
     let all_strict = RwSignal::new(None::<String>);
     let broken = crate::effects::memo(move || s.broken().is_some());
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
@@ -98,6 +101,7 @@ pub(super) fn check() -> AnyView {
                     return view! { <p class="muted">{crate::shell::note_view(n)}</p> }.into_any();
                 }
                 let (mut d, mut only_strict) = (s.diags.get(), s.only_strict.get());
+                let mut known = s.known_gaps.get();
                 let at = only.get();
                 if let Some((item, file, _)) = &at {
                     let there = |x: &crate::state::Diag| match (item, file) {
@@ -108,12 +112,23 @@ pub(super) fn check() -> AnyView {
                     };
                     d.retain(there);
                     only_strict.retain(there);
+                    known.retain_mut(|g| g.retain(|m| match (item, file) {
+                        (Some(i), _) => m["id"] == i.as_str() || m["key"] == i.as_str(),
+                        (None, Some(f)) => m["project"].is_null() && m["file"] == f.as_str(),
+                        (None, None) => true,
+                    }));
                 }
+                let of_known = known_count(&known);
                 let none = d.is_empty().then(|| {
                     let (i, what, hint) = match at {
                         Some((_, _, label)) => (Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")),
                         None if broken.get() => (Icon::Warning, "Not checked as it is now", "No problems were found before the model could not be read any more.".into()),
                         None => (Icon::Ok, "No problems", "The check finds nothing to fix.".into()),
+                    };
+                    // A known gap is still a gap: no ✓, and never without the number.
+                    let (i, hint) = match (of_known, i) {
+                        (1.., Icon::Ok) => (Icon::Trace, format!("{}.", known_gaps::counted(of_known))),
+                        _ => (i, hint),
                     };
                     empty_state(i, what, hint)
                 });
@@ -137,22 +152,34 @@ pub(super) fn check() -> AnyView {
                 if all_strict.get().as_deref() != Some(s.project().as_str()) {
                     only_strict.truncate(STRICT_DRAWN);
                 }
-                let more = (n > only_strict.len()).then(|| view! {
-                    <button class="mini" on:click=move |_| {
-                        all_strict.set(Some(s.project()));
-                        // This button goes: the keyboard stays in Check.
-                        crate::keyboard::after(&["#main"]);
-                    }>{format!("Show all {n}")}</button>
-                }.into_any());
-                view! { {none}{groups}{section(shown::HEADING, n, only_strict, about, more)} }.into_any()
+                let more = (n > only_strict.len()).then(|| show_all(all_strict, n));
+                // So has one that was given a coverage rule.
+                if all_known.get().as_deref() != Some(s.project().as_str()) {
+                    first(&mut known, STRICT_DRAWN);
+                }
+                let more_known = (of_known > known_count(&known)).then(|| show_all(all_known, of_known));
+                let known = known_section(of_known, known, more_known);
+                view! { {none}{groups}{known}{section(shown::HEADING, n, only_strict, about, more)} }.into_any()
             })}
         </div>
     }
     .into_any()
 }
 
-/// How many findings of the strict check are drawn before the rest is asked for: Check opens as
-/// fast with thousands.
+/// The button for all `n` of a group, which `all` then says of the project.
+fn show_all(all: RwSignal<Option<String>>, n: usize) -> AnyView {
+    view! {
+        <button class="mini" on:click=move |_| {
+            all.set(Some(store().project()));
+            // This button goes: the keyboard stays in Check.
+            crate::keyboard::after(&["#main"]);
+        }>{format!("Show all {n}")}</button>
+    }
+    .into_any()
+}
+
+/// How many findings of the strict check, and known gaps, are drawn before the rest is asked
+/// for: Check opens as fast with thousands.
 const STRICT_DRAWN: usize = 200;
 
 /// The problems `list`, of `n`, under their heading, with nothing where there are none. `about`: they
@@ -239,6 +266,82 @@ pub(super) fn to_review(code: &str) -> bool {
     matches!(code, "suspect-link" | "unreviewed-link")
 }
 
+/// The items of a coverage rule without the link that nobody accepted: the known ones stand
+/// under their reason.
+pub(super) fn not_known(rule: &Value) -> Vec<Value> {
+    let of = |v: &Value| format!("{}:{}", v["project"], v["id"]);
+    let known: std::collections::HashSet<String> =
+        (rule["known_gaps"].as_array().into_iter().flatten())
+            .flat_map(|g| g["items"].as_array().into_iter().flatten().map(of))
+            .collect();
+    (rule["uncovered"].as_array().into_iter().flatten())
+        .filter(|m| !known.contains(&of(m)))
+        .cloned()
+        .collect()
+}
+
+/// The chip of an item with a known gap, which may be another project's.
+fn known_chip(m: &Value) -> AnyView {
+    let (name, title) = (name_of(m), m["title"].as_str().unwrap_or("").to_string());
+    match other_place(m) {
+        None => item_chip(name, title),
+        Some(Some(to)) => crate::shell::route_chip(name, title, to),
+        // Nowhere to go: named, not a link.
+        Some(None) => view! { <span class="chip inert" title=title>{name}</span> }.into_any(),
+    }
+}
+
+/// Where an item of another project is shown, if that is served; `None` for one of this.
+fn other_place(m: &Value) -> Option<Option<crate::state::Route>> {
+    let p = m["project"].as_str()?;
+    let served = store().served_ids().iter().any(|s| s == p);
+    Some(served.then(|| crate::shell::other_route(p, &name_of(m))))
+}
+
+/// The known gaps, by entry of the project's list with its reason, muted: no problems. `more`:
+/// the button for those not in `list`, of `n`, as in [`section`].
+fn known_section(n: usize, list: Vec<KnownGaps>, more: Option<AnyView>) -> AnyView {
+    let s = store();
+    (n > 0).then(|| view! {
+        <section class="only-strict known-gaps">
+            <h2>{shown::KNOWN_HEADING}<span class="count">{n}</span></h2>
+            <p class="muted">{crate::shell::said(shown::KNOWN_ABOUT)}</p>
+            {more}
+            {list.into_iter().map(|g| view! {
+                <h3>{g.said()}<span class="count">{g.count}</span></h3>
+                <ul class="diags">{g.items.into_iter().map(|m| {
+                    let at = format!("{}:{}", m["file"].as_str().unwrap_or(""), m["line"]);
+                    let chip = known_chip(&m);
+                    let title = m["title"].as_str().unwrap_or("").to_string();
+                    view! {
+                        <li class="diag" on:click=move |_| {
+                            if !selecting() { return; }
+                            match other_place(&m) {
+                                None => s.focus_row(&name_of(&m)),
+                                Some(Some(to)) => s.go(to),
+                                Some(None) => {}
+                            }
+                        }>
+                            <span class="sev"></span>
+                            <span class="msg">{chip}{title}</span>
+                            <span class="where" title=at.clone()><bdi>{at.clone()}</bdi></span>
+                        </li>
+                    }
+                }).collect_view()}</ul>
+            }).collect_view()}
+        </section>
+    }).into_any()
+}
+
+/// Keep the first `n` items of the entries.
+pub(super) fn first(list: &mut Vec<KnownGaps>, mut n: usize) {
+    for g in list.iter_mut() {
+        g.items.truncate(n);
+        n -= g.items.len();
+    }
+    list.retain(|g| !g.items.is_empty());
+}
+
 fn coverage_view(v: Value) -> AnyView {
     let rules = v["rules"].as_array().cloned().unwrap_or_default();
     view! {
@@ -247,7 +350,8 @@ fn coverage_view(v: Value) -> AnyView {
             <tbody>{rules.into_iter().map(|r| {
                 // No percent: no items, or nothing of the rule could be checked.
                 let pct = r["percent"].as_f64();
-                let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
+                let known = crate::model::known_count(&r);
+                let missing = not_known(&r);
                 let unchecked = crate::model::not_checked(&r);
                 let unneeded = crate::model::not_needed(&r);
                 let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
@@ -256,8 +360,11 @@ fn coverage_view(v: Value) -> AnyView {
                         <td>{r["rule"].as_str().unwrap_or("").to_string()}</td>
                         {match pct {
                             Some(pct) => view! {
-                                <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
-                                <td><div class="bar" title=format!("{} %", crate::model::whole_percent(&r, pct))><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                                <td class="num">
+                                    {format!("{}/{}", r["covered"], r["total"])}
+                                    {(known > 0).then(|| view! { <div class="muted">{known_gaps::counted(known)}</div> })}
+                                </td>
+                                <td>{crate::model::bar(&r, pct)}</td>
                             }.into_any(),
                             None if unchecked.is_none() => view! { <td class="num muted">{none}</td><td></td> }.into_any(),
                             None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
@@ -267,7 +374,10 @@ fn coverage_view(v: Value) -> AnyView {
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                             {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
                             {crate::model::may_be_in(&r).map(|t| view! { <div class="warn">{t}</div> })}
-                            {crate::model::summary::not_needed_view(crate::model::known_gaps(&r))}
+                            {crate::model::known_gaps(&r).into_iter().zip(r["known_gaps"].as_array().into_iter().flatten()).map(|(why, g)| view! {
+                                <div class="mt-except">{why}</div>
+                                <div class="known-chips">{g["items"].as_array().into_iter().flatten().map(known_chip).collect_view()}</div>
+                            }).collect_view()}
                             {crate::model::summary::not_needed_view(unneeded)}
                         </td>
                     </tr>

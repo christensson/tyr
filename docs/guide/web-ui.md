@@ -307,6 +307,15 @@ on a problem focuses its item, and a `suspect-link` or `unreviewed-link` warning
 **Review** button that opens Review at its item. **Fix what tyr can** writes the text tyr
 keeps up to date (`tyr check --fix`).
 
+Then, muted, come the **Known gaps**: links and required fields that are missing and that the project
+[accepts for now](model.md#a-rule-that-starts-softly), by what is missing and why. `tyr check` does
+not fail on them, so they mark no item and are not counted among the problems, but they are still
+gaps: the top bar says how many there are, without the ✓ it has otherwise, and so does Check when
+there is no problem. The item pane names those of its item, with the reason. Here they are only
+read: `tyr known-gaps --add` accepts one, `tyr check --fix` (**Fix what tyr can**) takes out those
+that are closed. Of more than 200 the first are listed, and **Show all** lists the rest. Without the
+list there is no such group.
+
 Last, muted, comes **Only with --strict**: what the gate `tyr check --strict` reports beyond that,
 items without a title and texts that break their type's [wording
 rules](commands.md#tyr-check). They are no problems, so they mark no item and are not counted
@@ -318,7 +327,8 @@ After a write that was cut off (tyr killed between two files), Check says [what 
 left](configuration.md#editing-behaviour) above both views, until the files are whole again.
 
 **Coverage** shows each rule as a sentence with how many items have the link, and the items
-without it, as `tyr coverage` does. The address says which view is open, so a reload stays on it.
+without it, as `tyr coverage` does; known gaps are counted beside the number and listed under their
+reason. The address says which view is open, so a reload stays on it.
 
 #### Results of a test run
 
@@ -491,7 +501,8 @@ that coverage doesn't count, as given, so it may list fewer.
 Below a rule stand the [projects that use this
 one](several-projects.md#coverage-in-the-project-that-others-use) and cover its items, those
 not available in which a missing link may be, and what its exceptions excuse, with their
-counts and reasons, as in Check's coverage table. Then come the reviewed link types and the
+counts and reasons, as in Check's coverage table; so do its [known
+gaps](model.md#a-rule-that-starts-softly), which stay among those not linked. Then come the reviewed link types and the
 fields whose changes do not count.
 
 A card per item type follows: its items (**N items** opens Search with them), where they are
