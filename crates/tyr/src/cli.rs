@@ -2201,7 +2201,7 @@ pub struct CreateCli {
     /// and what excuses ITEM from a link. What you give wins; NAME= leaves a value out, and
     /// `-l LINKTYPE=` the links of that type. Without a place it goes right after ITEM in a
     /// Markdown document. No test comes along: the answer names what links to ITEM.
-    #[arg(long, value_name = "ITEM", conflicts_with_all = ["from", "prose"], add = ArgValueCompleter::new(complete::items))]
+    #[arg(long, value_name = "ITEM", conflicts_with = "from", add = ArgValueCompleter::new(complete::items))]
     pub like: Option<String>,
     /// Title: the first line of the item's text.
     #[arg(long)]
@@ -2247,10 +2247,21 @@ pub struct CreateCli {
     /// every item, as `tyr doc FILE` shows them. A leading heading is the title, else the
     /// first line; --title adds a heading one level below the section's. `-` reads it from
     /// standard input. `tyr delete ITEM --keep-text` turns it back into text.
-    #[arg(long, value_name = "TEXT", allow_hyphen_values = true, conflicts_with_all = ["text", "after", "before", "under", "heading", "doc_title", "intro"])]
+    ///
+    /// With --like ITEM: a piece of ITEM's text, which is taken out of it and becomes the text of
+    /// the new item; --title is needed unless the piece starts with a heading. Refused is a piece
+    /// that occurs more than once, or cuts a word, list entry, table, code, formula, link
+    /// or reference in two. Both items are written, or neither.
+    #[arg(
+        long,
+        value_name = "TEXT",
+        allow_hyphen_values = true,
+        conflicts_with = "text"
+    )]
     pub prose: Option<String>,
     /// Refuse to write if what the item is about changed since it was read. With --prose: the
-    /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it. With --line
+    /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it; with --like
+    /// too, the hash of ITEM (`tyr show --format json`). With --line
     /// in a source file: the code on that line, as it was read.
     #[arg(long, value_name = "HASH|CODE", allow_hyphen_values = true)]
     pub expected: Option<String>,

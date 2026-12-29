@@ -285,6 +285,11 @@ fn list_marker(line: &str) -> Option<usize> {
     None
 }
 
+/// The width of the list marker `line` starts with, with the space after it.
+pub fn entry_marker(line: &str) -> Option<usize> {
+    list_marker(line).filter(|_| !rule(line))
+}
+
 /// The code fence that opens on a list marker's own line, after the marker.
 fn fence_after_marker(line: &str) -> Option<(char, usize)> {
     let text = line.get(list_marker(line)?..)?;

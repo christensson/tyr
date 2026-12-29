@@ -309,6 +309,7 @@ Like.item
 Like.left_out
 Like.linked_from
 Like.links
+Like.split
 Like.unavailable
 LikeLink.link_type
 LikeLink.review
@@ -650,6 +651,8 @@ SourceRow.file
 SourceRow.line
 SourceRow.targets
 SourceRow.type
+Split.text
+Split.title
 Stamp.externals
 Stamp.model
 Stamp.tyr

@@ -5,6 +5,15 @@ use tyr_core::api::create::like::Like;
 /// How many linking items are named.
 const NAMED: usize = 10;
 
+/// `items` by name, the first ones of many.
+fn named(items: &[tyr_core::api::ItemSummary]) -> String {
+    let mut names: Vec<String> = items.iter().take(NAMED).map(full_name).collect();
+    if items.len() > NAMED {
+        names.push(format!("and {} more", items.len() - NAMED));
+    }
+    names.join(", ")
+}
+
 /// What the item `new` took of the one it is like, what not and why, and who links to that one.
 fn like_text(s: &Styles, like: &Like, new: &str) -> String {
     let old = like.item.name();
@@ -29,21 +38,41 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
     }
     let n = like.linked_from.len();
     if n > 0 {
-        let mut names: Vec<String> = like.linked_from.iter().take(NAMED).map(full_name).collect();
-        if n > NAMED {
-            names.push(format!("and {} more", n - NAMED));
-        }
         let (items, link) = match n {
             1 => ("1 item links".to_string(), "not"),
             n => (format!("{n} items link"), "none"),
         };
         out.push_str(&format!(
             "  {items} to {old}, {link} to {new}: {}\n",
-            names.join(", ")
+            named(&like.linked_from)
         ));
     }
     if let Some(how) = &like.hint {
         out.push_str(&format!("    {}\n", s.cmd(how)));
+    }
+    if let Some(split) = &like.split {
+        if let Some(title) = &split.title {
+            out.push_str(&format!("  the title of {old} is now \"{title}\"\n"));
+        }
+        let mut then = Vec::new();
+        if split.to_review > 0 {
+            let links = match split.to_review {
+                1 => "1 link to it needs a review".to_string(),
+                n => format!("{n} links to it need a review"),
+            };
+            then.push(format!("{links}: `tyr review --list --to {old}`"));
+        }
+        if !split.read_again.is_empty() {
+            then.push(format!("read again: {}", named(&split.read_again)));
+        }
+        let then = match then.is_empty() {
+            true => String::new(),
+            false => format!(": {}", then.join("; ")),
+        };
+        out.push_str(&format!(
+            "  {old} no longer has this text{}\n",
+            s.cmd(&then)
+        ));
     }
     if !like.unavailable.is_empty() {
         let projects = tyr_core::users::in_unavailable(&like.unavailable);

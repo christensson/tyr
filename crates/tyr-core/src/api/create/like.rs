@@ -2,6 +2,8 @@
 //! upstream of another (ADR 0064). [`taken`] is the one rule of what is taken, for every
 //! front end; nothing is left out or taken that the answer does not name.
 
+pub mod split;
+
 use std::collections::BTreeSet;
 
 use super::*;
@@ -116,6 +118,9 @@ pub struct Like {
     /// nobody has decided that for it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excused: Vec<String>,
+    /// With `prose`: the original without the piece.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<split::Split>,
 }
 
 /// The fields and link types that excuse item `r` from a link it would need without them:
@@ -342,6 +347,7 @@ impl Like {
             hint: None,
             unavailable: Vec::new(),
             excused: Vec::new(),
+            split: None,
         }
     }
 

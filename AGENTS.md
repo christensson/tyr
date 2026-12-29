@@ -47,7 +47,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
   them are not mended yet, `ops/still_lost`);
   `create/key.rs` the key a new item is offered, for every front end; `create/like.rs` what an
-  item like another takes of it, and why not the rest (`taken`, for every front end; ADR 0064); `set/keys.rs` what a
+  item like another takes of it, and why not the rest (`taken`, for every front end; ADR 0064; `like/split.rs` a
+  piece of its text split off: `find` what may be cut, `edit/cutting.rs` the cut in the file); `set/keys.rs` what a
   new key rewrites (ADR 0015);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for

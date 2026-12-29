@@ -730,3 +730,16 @@ As a project lead, and as anyone who opens a project, I need one look, in the te
 <tyr-field name="key">STK-56</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5537e432-a9ec-4d20-9f5c-101cb1e53266" type="stakeholder-req" priority="should">
+```
+
+### Split a requirement
+
+As a requirements author, I need to take a part of a requirement out into one of its own, with what holds for both filled in, and to be told which tests and links were meant for the whole, so that each requirement says one thing and none counts as tested that no test was written for.
+
+```xml tyr
+<tyr-field name="key">STK-57</tyr-field>
+</tyr-item>
+```

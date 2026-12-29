@@ -175,6 +175,8 @@ fn an_item_like_another_names_what_it_took() {
     assert!(new.contains(&link("refines", 1)), "{new}");
     assert_eq!(new.matches("<tyr-link").count(), 1, "{new}");
     assert!(new.contains("### Stop early"), "{new}");
+    // Not in its random id.
+    let new = new.split_once(" type=").unwrap().1;
     for no in [
         "reviewed", "approved", "closed", "17", "red", "First", "obsolete",
     ] {
@@ -343,4 +345,204 @@ fn an_item_like_another_that_is_refused() {
     );
     assert!(!t.contains("reviewed="), "{t}");
     assert_eq!(v["like"]["links"][0]["to"]["key"], "R-1", "{v}");
+}
+
+/// The project of [`MODEL`] with the text of R-1 being `text`.
+fn with_text(text: &str) -> tempfile::TempDir {
+    let d = project("");
+    let was = read(d.path(), "reqs.md");
+    let now = was.replacen("The pump shall stop.", text, 1);
+    write_file(d.path(), "reqs.md", &now);
+    // The links of the tests are reviewed, but T-3 is not.
+    ok(d.path(), &["review", "T-1", "T-2", "--to", "R-1"]);
+    d
+}
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d21" type="integrationtest">
+/// A split puts the piece into a new item like the original and takes it out of the original,
+/// which keeps its tags, status and place. The links of its tests, reviewed before, are suspect,
+/// and the answer counts them and names their review; `coverage` misses the new item's test. A
+/// heading that starts the piece is the title. The place of the new item is told as it is
+/// after the original above it got shorter.
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_piece_split_off_leaves_the_tests_to_review() {
+    let text = "The pump shall stop. It shall\nwarn before.\n\n- It logs.\n- It rests.";
+    let d = with_text(text);
+    let p = d.path();
+    let was = read(p, "reqs.md");
+    let args = ["create", "--like", "R-1", "--title", "Warn"];
+    let out = ok(
+        p,
+        &[&args[..], &["--prose", "It shall\nwarn before."]].concat(),
+    );
+    assert!(out.starts_with("created R-3 after R-1, reqs.md:"), "{out}");
+    let says = "  R-1 no longer has this text: 3 links to it need a review: `tyr review --list --to R-1`\n";
+    assert!(out.contains(says), "{out}");
+    let now = read(p, "reqs.md");
+    let shorter = was.replacen("stop. It shall\nwarn before.\n", "stop.\n", 1);
+    assert!(
+        now.starts_with(
+            shorter
+                .split("<tyr-item id=\"00000011")
+                .next()
+                .unwrap()
+                .trim_end()
+        )
+    );
+    assert_eq!(now.matches("warn before.").count(), 1);
+    assert!(ok(p, &["show", "R-3"]).contains("It shall\n    warn before."));
+    let list = ok(p, &["review", "--list", "--to", "R-1"]);
+    for t in ["T-1", "T-2", "T-3"] {
+        assert!(list.contains(t), "{t}: {list}");
+    }
+    let cov = tyr(p, &["coverage"]).stdout;
+    assert!(cov.contains("R-3"), "{cov}");
+
+    // An entry given without its marker, under a heading of the same file further down.
+    let more = read(p, "reqs.md") + "\n## Later\n\nWords.\n";
+    write_file(p, "reqs.md", &more);
+    let args = [
+        "--like", "R-1", "--title", "Log", "--prose", "It logs.", "--under", "Later",
+    ];
+    let v = made(p, &args);
+    let lines: Vec<String> = read(p, "reqs.md").lines().map(str::to_string).collect();
+    let at = v["place"]["line"].as_u64().unwrap() as usize;
+    assert_eq!(lines[at - 1], "## Later", "{v}");
+    let at = v["line"].as_u64().unwrap() as usize;
+    assert!(lines[at - 1].contains(v["id"].as_str().unwrap()), "{v}");
+    assert_eq!(v["like"]["split"]["to_review"], 3, "{v}");
+    let left = v["like"]["split"]["text"].as_str().unwrap();
+    assert_eq!(left, "### Stop\n\nThe pump shall stop.\n\n- It rests.");
+
+    // Into a new document.
+    let args = [
+        "req",
+        "new/more.md",
+        "--like",
+        "R-1",
+        "--title",
+        "Rest",
+        "--prose",
+        "- It rests.",
+    ];
+    assert_eq!(made(p, &args)["file"], "new/more.md");
+    assert!(read(p, "new/more.md").contains("- It rests."));
+    assert!(!read(p, "reqs.md").contains("It rests."));
+
+    let d = with_text("It stops.\n\n#### Warn early\n\nIt warns.");
+    let v = made(
+        d.path(),
+        &["--like", "R-1", "--prose", "#### Warn early\n\nIt warns."],
+    );
+    let shown = ok(d.path(), &["show", v["key"].as_str().unwrap()]);
+    assert!(
+        shown.contains("### Warn early\n    \n    It warns."),
+        "{shown}"
+    );
+}
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d22" type="integrationtest">
+/// A split that is refused leaves both files as they were: a piece that is not there, is in a
+/// field, stands twice or cuts something; no title, or two; an original that changed since it was
+/// read; a field that has to be given, a new file the model does not allow and a line without
+/// code, which are found only once the item is made; a footnote left in the other file.
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_refused_split_changes_no_file() {
+    let d = with_text("It stops. It warns[^1]. It stops.\n\n[^1]: By light.");
+    let p = d.path();
+    write_file(p, "t.rs", "fn a() {}\n\n");
+    let files = || ["reqs.md", "tests.md", "goals.md", "t.rs"].map(|f| read(p, f));
+    let was = files();
+    let hash = "sha256:0000000000000000";
+    let warns = "It warns[^1].";
+    let both = "It warns[^1]. It stops.\n\n[^1]: By light.";
+    for (args, says) in [
+        (
+            &["--title", "X", "--prose", "It blinks."][..],
+            "not in the text of R-1",
+        ),
+        (
+            &["--title", "X", "--prose", "Second."],
+            "in field 'why' of R-1",
+        ),
+        (
+            &["--title", "X", "--prose", "It stops."],
+            "occurs 2 times in R-1",
+        ),
+        (&["--title", "X", "--prose", "It war"], "inside a word"),
+        (&["--prose", warns], "give `--title`"),
+        (&["--title", "X", "--prose", "### Stop"], "holds the title"),
+        (
+            &["--title", "X", "--prose", warns, "--expected", hash],
+            "changed",
+        ),
+        (
+            &["--title", "X", "--prose", warns, "-f", "prio=odd"],
+            "prio",
+        ),
+        (
+            &["--title", "X", "--prose", warns, "--under", "Nowhere"],
+            "Nowhere",
+        ),
+        (
+            &["req", "other.md", "--title", "X", "--prose", warns],
+            "[^1]",
+        ),
+        (
+            &[
+                "req", "t.rs", "--line", "2", "--title", "X", "--prose", both,
+            ],
+            "line 2",
+        ),
+    ] {
+        let r = tyr(p, &[&["create", "--like", "R-1"], args].concat());
+        assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+        assert_eq!(files(), was, "{args:?}");
+        assert!(!p.join("other.md").exists(), "{args:?}");
+    }
+}
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d23" type="integrationtest">
+/// A piece of an item in a comment goes to a document or above other code: the comment, its
+/// markers and the code below stay, with both line ends, and the items whose links are not
+/// reviewed are named, to be read again.
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_piece_of_a_comment_is_split_off() {
+    for nl in ["\n", "\r\n"] {
+        let d = project("");
+        let p = d.path();
+        let source = format!(
+            "/// <tyr-item id=\"{}\" type=\"req\" key=\"R-7\">\n/// Stops.\n///\n/// It is loud.\n///\n/// It is quick.\n/// </tyr-item>\nfn stop() {{}}\n\nfn loud() {{}}\n",
+            id(50)
+        )
+        .replace('\n', nl);
+        write_file(p, "t.rs", &source);
+        ok(p, &["link", "R-2", "relates", "R-7"]);
+        let args = [
+            "--like",
+            "R-7",
+            "--title",
+            "Is loud.",
+            "--prose",
+            "It is loud.",
+        ];
+        let v = made(p, &[&args[..], &["--line", "10"]].concat());
+        assert_eq!(v["code_below"], "fn loud", "{v}");
+        assert_eq!(v["like"]["split"]["read_again"][0]["key"], "R-2", "{v}");
+        let now = read(p, "t.rs");
+        let left = source.replacen(&format!("/// It is loud.{nl}///{nl}"), "", 1);
+        let upto = left.find("fn loud").unwrap();
+        assert!(now.starts_with(&left[..upto]), "{now}");
+        assert!(now.ends_with(&format!("fn loud() {{}}{nl}")), "{now}");
+        assert_eq!(now.matches("It is loud.").count(), 1, "{now}");
+        assert_eq!(now.contains("\r\n"), nl == "\r\n");
+        assert_eq!(now.replace("\r\n", "").contains('\n'), nl == "\n");
+    }
 }

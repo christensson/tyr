@@ -27,10 +27,10 @@ pub struct CreateArgs {
     /// Item type, as in the model.
     #[serde(rename = "type", default)]
     pub item_type: String,
-    /// Take type, fields and upstream links from this item, the links to be reviewed.
+    /// Take type, fields and upstream links from this item, each link to be reviewed.
     #[serde(default)]
     pub like: Option<String>,
-    /// File to append to (created if missing). Not needed with `after`/`before`.
+    /// File to append to (created if missing), unless `after`/`before`.
     #[serde(default)]
     pub file: Option<PathBuf>,
     /// The first line of the text.
@@ -55,18 +55,17 @@ pub struct CreateArgs {
     #[serde(default)]
     pub first: bool,
     /// In a source `file`: above the code at this line. With `prose`/`under`: the first
-    /// match from this line on.
+    /// match from there on.
     #[serde(default)]
     pub line: Option<usize>,
-    /// Links from the new item: `linktype=item`, or `item` when one link type fits.
+    /// Links from it: `linktype=item`, or `item` when one link type fits.
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub link: Vec<String>,
-    /// The text below the title instead of the template's; a leading Markdown heading is
-    /// the title.
+    /// Text below the title, not the template's; a leading Markdown heading is the title.
     #[serde(default)]
     pub text: Option<String>,
-    /// A section heading to write before it (Markdown).
+    /// A section heading to put before it (Markdown).
     #[serde(default)]
     pub heading: Option<String>,
     /// A new document's title, without the `#`.
@@ -75,11 +74,12 @@ pub struct CreateArgs {
     /// A new document's introduction.
     #[serde(default)]
     pub intro: Option<String>,
-    /// Text of Markdown `file` made the item in place: whole blocks, as `doc` gives them;
-    /// a leading heading is the title.
+    /// Markdown of `file` made the item in place: whole blocks as `doc` gives them, a leading
+    /// heading the title. With `like`: a piece to take out of its text.
     #[serde(default)]
     pub prose: Option<String>,
-    /// Refused if changed: with `prose`, its part's `hash` from `doc`; with `line`, the code there.
+    /// Refused if changed: the `hash` of the `prose`'s part (`doc`) or of the `like` item, or
+    /// the code at `line`.
     #[serde(default)]
     pub expected: Option<String>,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
@@ -954,7 +954,10 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
 
 /// `create`, with or without `items`.
 pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
-    if prose::wanted(args) {
+    if like::split::wanted(args) {
+        let r = like::split::run(ws, args)?;
+        Ok(CreateOutput::One(r))
+    } else if prose::wanted(args) {
         prose::run(ws, args)
     } else if args.items.is_empty() {
         let before = ws.findings(&[], false, false)?;

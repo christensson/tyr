@@ -356,7 +356,8 @@ What it holds:
 - `--prose TEXT` makes the item of that text of the Markdown FILE where it stands, byte for
   byte ([items of an existing document](items.md#items-of-an-existing-document); `--line N`
   where it stands twice, `--expected HASH` its part's hash from `tyr doc FILE --outline
-  --format json`).
+  --format json`). With `--like ITEM` it is a piece of ITEM's text instead, taken out of it;
+  `--expected` is then ITEM's hash.
 
 Around it: `--heading` writes a new section heading before the item; for a new FILE,
 `--doc-title` and `--intro` start the document; `--edit` then opens the item in your editor.

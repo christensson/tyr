@@ -402,6 +402,30 @@ fn text_replaced(
 
     let check = Doc::from_text(model, path, out.clone())?;
     refuse_new_unknown_tags(Some(&doc), &check)?;
+    if !only_text_changed(&doc, &check, id)? {
+        bail!(
+            InvalidInput,
+            "replacing that text would change the item's tags or other items; give text between the tags"
+        );
+    }
+    // A title the format takes from the text (the model sets no `title` source) reads back
+    // as given: a first sentence that the text goes on after would otherwise run on into it.
+    let title_of = |r: &RawItem| doc.format.title(&crate::refs::without_tags(&r.data));
+    if title && from_format && title_of(raw).as_deref() == Some(old) {
+        let now = title_of(check.item(id)?).unwrap_or_default();
+        if now != doc.format.plain_title(new) {
+            bail!(
+                InvalidInput,
+                "the title would read \"{now}\": end it with a full stop, or put a blank line after it"
+            );
+        }
+    }
+    Ok(Some((doc, out, check)))
+}
+
+/// Whether `check` holds the items of `doc` with the same tags, and only the text of item `id`
+/// may be another.
+pub(super) fn only_text_changed(doc: &Doc, check: &Doc, id: &str) -> Result<bool> {
     let same_shape = check.parsed.items.len() == doc.parsed.items.len()
         && check
             .parsed
@@ -422,25 +446,7 @@ fn text_replaced(
                 .collect::<Vec<_>>(),
         )
     };
-    if !same_shape || tags_of(check.item(id)?) != tags_of(raw) {
-        bail!(
-            InvalidInput,
-            "replacing that text would change the item's tags or other items; give text between the tags"
-        );
-    }
-    // A title the format takes from the text (the model sets no `title` source) reads back
-    // as given: a first sentence that the text goes on after would otherwise run on into it.
-    let title_of = |r: &RawItem| doc.format.title(&crate::refs::without_tags(&r.data));
-    if title && from_format && title_of(raw).as_deref() == Some(old) {
-        let now = title_of(check.item(id)?).unwrap_or_default();
-        if now != doc.format.plain_title(new) {
-            bail!(
-                InvalidInput,
-                "the title would read \"{now}\": end it with a full stop, or put a blank line after it"
-            );
-        }
-    }
-    Ok(Some((doc, out, check)))
+    Ok(same_shape && tags_of(check.item(id)?) == tags_of(doc.item(id)?))
 }
 
 /// What [`replace_text`] adds when the text is the item's but tags stand inside it.

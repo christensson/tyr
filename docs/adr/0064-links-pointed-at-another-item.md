@@ -57,6 +57,23 @@ that no test is needed, and claims the tests.
 - **One rule in the core** (`api::create::like::taken`) with the reasons as data and in words, so
   that a form shows what the command would do.
 
+### A piece of a text, split off
+
+A requirement that says two things becomes two: the piece in an item like the original, and the
+original without it. `create` with `like` and `prose` does both in one write.
+
+- **The piece is given as its text**, not as a line or a number: who splits has read it, and a
+  text that changed meanwhile is not found.
+- **Whole things only.** A piece ends where words end, and holds all or nothing of a list entry,
+  table, formula, code, link or reference; one that stands twice is refused, not guessed. The
+  original must keep something to say besides its title.
+- **The original keeps its id, key, links and status.** Its text changed, so every reviewed link to it is
+  suspect; what is not reviewed is named to be read again. No test is pointed anywhere: which test
+  covers which part is the question the split asks, and somebody has to answer it for each test
+  (`link … --instead-of`).
+- **Checked by reading the result:** the new item holds every word of the piece, the original every
+  other word, and each tag and item beside them is as it was; otherwise nothing is written.
+
 ## Alternatives turned down
 
 - **`link` and `unlink`, better explained:** two writes, a moment with both or neither, and the new

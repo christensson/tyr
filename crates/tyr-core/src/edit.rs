@@ -15,6 +15,7 @@ use crate::parse::{RawItem, RawLink, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text};
 
 mod chapters;
+mod cutting;
 mod declaration;
 mod fields;
 mod io;
@@ -32,6 +33,7 @@ mod tags;
 
 pub(crate) use crate::lock::cut_off::{change, written};
 pub use chapters::*;
+pub(crate) use cutting::cut_text;
 pub use fields::*;
 pub use io::*;
 pub use item::*;

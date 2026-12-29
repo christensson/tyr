@@ -240,6 +240,20 @@ What was read shall be compared before anything is written: a new item never goe
 ```
 
 ```xml tyr
+<tyr-item id="0ab54cb5-bb3d-419e-897c-f14c35471888" type="sw-req" status="implemented">
+```
+
+### Split a piece off an item
+
+`tyr create --like ITEM --prose PIECE` (MCP `prose` with `like`) shall make an item like ITEM (SW-CREATE-16) whose text is PIECE, and take PIECE out of ITEM's text where it stands: both or, on any refusal, neither. A heading that PIECE starts with shall be the title; otherwise the title shall be asked for. PIECE shall be found in the text as it is read, whatever its line ends, spaces at the end of a line and number of blank lines. Refused, with the reason, shall be a PIECE that is not in the text, naming a field that holds it; that occurs several times, naming how many; that starts or ends inside a word, number or sign; that holds ITEM's title where that is a heading, or all of its text; that holds a part of a list entry, table, code, formula, link, reference, comment, quote or emphasised text; that would leave a list entry without its first text; between whose parts a tag of ITEM stands; and one apart from its footnote in another file. PIECE without the marker of the list entry it is all of shall take the marker too. The lines of PIECE shall go with one of the blank lines around them, a part of a line with one space; every other byte of ITEM, its tags and the code around a comment shall stay. The new item's text shall hold every word of PIECE and ITEM's text every other word, checked before the write is kept. `expected` with ITEM's hash shall refuse the split where ITEM changed since it was read. The answer (`split`) shall give ITEM's text now, its title where that changed, how many links to ITEM need a review, and the items to read again whose links are not reviewed; the findings of both items shall be told, ITEM's with its name.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-17</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

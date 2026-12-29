@@ -537,6 +537,10 @@ pre-release and builds from source.
   took and what not, with the reason: never the key, title or text, a status, or what excuses SW-1
   from a link. Each link taken needs a review, and no test comes along: the answer names the items
   that link to SW-1 and how to point one at the new item (ADR 0064).
+- `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
+  it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
+  list entry, table, formula, link or reference in two. The answer says how many links to
+  SW-1 now need a review.
 - Links point at another item in one step: `tyr link T-1 T-2 SW-9 --instead-of SW-1` (MCP
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without

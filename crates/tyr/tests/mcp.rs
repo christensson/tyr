@@ -544,7 +544,9 @@ fn unknown_arguments_are_refused() {
 /// `tyr_create` with `like` alone writes the item after that one, and with `items` each may be
 /// like another, also like one made in the same call; the answer gives what was taken as data
 /// and its commands as tools. `like` around a list is refused, and nothing written.
+/// With `prose` a piece is split off the original, once.
 /// <tyr-link type="verifies" target="cd9361b6-be87-4132-b775-186cc5e12726"></tyr-link>
+/// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_like_over_mcp() {
@@ -592,6 +594,19 @@ fn create_like_over_mcp() {
     let made = &r["structuredContent"]["created"];
     assert_eq!(made[1]["place"]["after"], "SW-BRK-4", "{r}");
     assert_eq!(made[1]["like"]["fields"], json!({"asil": "A"}), "{r}");
+
+    // A piece of its text, once: a second call finds it no more.
+    let piece = "> [!WARNING]\n> ASIL D: a change to this budget needs a safety review.";
+    let args = json!({"like": "SW-BRK-1", "prose": piece, "title": "Review the budget"});
+    let r = c.call("tyr_create", args.clone());
+    let split = &r["structuredContent"]["like"]["split"];
+    assert_eq!(split["to_review"], 1, "{r}");
+    assert!(!split["text"].as_str().unwrap().contains("WARNING"), "{r}");
+    let was = read(d.path(), file);
+    assert_eq!(was.matches(piece).count(), 1);
+    let r = c.call("tyr_create", args);
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(read(d.path(), file), was);
 }
 
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
