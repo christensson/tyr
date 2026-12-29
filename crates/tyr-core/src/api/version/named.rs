@@ -56,17 +56,31 @@ impl NamedVersion {
     }
 
     /// What was read of the project is against it, in words for a list: `version v2.0`,
-    /// `not version v2.0, which the model names`.
-    pub fn words(&self) -> String {
+    /// `not version v2.0, which the model names`. `commit` is the one it was read at, `None`
+    /// where that is not known or the files differ from it: only the version's own commit is
+    /// the version, since a later one with the same items may have other code.
+    pub fn words(&self, commit: Option<&str>) -> String {
         let name = &self.name;
         match self.copy {
-            CopyIs::Same => format!("version {name}"),
+            CopyIs::Same if self.is_at(commit) => format!("version {name}"),
+            CopyIs::Same => {
+                let at = (self.commit.as_deref()).map(|c| c.get(..12).unwrap_or(c));
+                format!(
+                    "with the items and model of version {name} ({})",
+                    at.unwrap_or("commit not known")
+                )
+            }
             CopyIs::Differs => format!("not version {name}, which the model names"),
             CopyIs::Lacks => format!("without version {name}, which the model names"),
             CopyIs::NotCompared => {
                 format!("not compared with version {name}, which the model names")
             }
         }
+    }
+
+    /// Whether `commit` is the one it names.
+    pub fn is_at(&self, commit: Option<&str>) -> bool {
+        commit.is_some() && commit == self.commit.as_deref()
     }
 
     /// What `check` warns of for project `id`; nothing when the copy is that version. Names

@@ -91,12 +91,14 @@ pub enum Wants {
 }
 
 impl Wants {
-    /// `wants v2.0`, and how the copy differs where it does.
-    pub fn words(&self) -> String {
+    /// `wants v2.0`, and how the copy, which is at `commit` without changes, differs where it
+    /// does ([`NamedVersion::words`]).
+    fn words(&self, commit: Option<&str>) -> String {
         match self {
             Wants::Name { name } => format!("wants {name}"),
             Wants::Compared(v) => match v.copy {
-                CopyIs::Same => format!("wants {}", v.name),
+                CopyIs::Same if v.is_at(commit) => format!("wants {}", v.name),
+                CopyIs::Same => format!("wants {}, whose items this copy has", v.name),
                 CopyIs::Differs => format!("wants {}, which this copy is not", v.name),
                 CopyIs::Lacks => format!("wants {}, which this copy does not have", v.name),
                 CopyIs::NotCompared => format!("wants {} (not compared)", v.name),
@@ -141,6 +143,12 @@ impl ProjectInfo {
             true => format!("{at}, uncommitted changes"),
             false => at,
         })
+    }
+
+    /// The version of it that the opened project needs, and how the copy differs from it.
+    pub fn wanted(&self) -> Option<String> {
+        let at = self.vcs.as_ref().and_then(Revision::unchanged);
+        Some(self.wants.as_ref()?.words(at))
     }
 
     /// With the version of the copy at the root of `model`, seen from a project that uses

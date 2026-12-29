@@ -278,6 +278,13 @@ pub struct Revision {
     pub left_out: usize,
 }
 
+impl Revision {
+    /// The last commit, when the files are as it has them.
+    pub fn unchanged(&self) -> Option<&str> {
+        self.commit.as_deref().filter(|_| !self.dirty)
+    }
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }

@@ -184,7 +184,7 @@ pub fn judged_line(h: &VersionInfo) -> String {
     let commit = (h.commit.as_deref()).map_or(String::new(), |c| format!(" ({})", short(c)));
     let others: String = (h.externals.iter())
         .map(|e| match (&e.commit, &e.version) {
-            (Some(c), Some(v)) => format!("; {} at {} ({})", e.id, short(c), v.words()),
+            (Some(c), Some(v)) => format!("; {} at {} ({})", e.id, short(c), v.words(Some(c))),
             (Some(c), None) => format!("; {} at {}", e.id, short(c)),
             (None, _) => format!("; {}: version then not known", e.id),
         })

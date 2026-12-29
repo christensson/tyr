@@ -60,7 +60,7 @@ pub(crate) fn stamp_line(s: &Styles, stamp: Option<&Stamp>) -> String {
         let mut about: Vec<String> = Vec::new();
         about.extend(e.model.as_ref().map(model_words));
         about.extend(e.vcs.as_ref().map(revision_words));
-        about.extend(e.version.as_ref().map(|v| v.words()));
+        about.extend(e.version_words());
         about.extend(e.problem.clone());
         line.push_str(&format!("; external {}: {}", e.id, about.join(", ")));
     }

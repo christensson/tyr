@@ -80,6 +80,14 @@ pub struct ExternalStamp {
     pub version: Option<NamedVersion>,
 }
 
+impl ExternalStamp {
+    /// What the project read is against the version named of it.
+    pub fn version_words(&self) -> Option<String> {
+        let at = self.vcs.as_ref().and_then(Revision::unchanged);
+        Some(self.version.as_ref()?.words(at))
+    }
+}
+
 /// tyr's version and the commit it was built from, as the front end gave them.
 static TOOL: OnceLock<(String, Option<String>)> = OnceLock::new();
 

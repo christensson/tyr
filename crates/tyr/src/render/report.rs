@@ -12,6 +12,7 @@ use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, ExternalVersion,
     Mode, Named, OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
 };
+use tyr_core::api::stamp::ExternalStamp;
 use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
 use tyr_core::vcs::Revision;
@@ -85,9 +86,14 @@ fn short(id: &str) -> &str {
 }
 
 /// An external project's commit at a version of this one and the version named of it, in
-/// Markdown: `` `0427f7fd` (version v2.0) ``.
-fn external_at(e: Option<&ExternalVersion>) -> String {
-    let named = e.and_then(|e| e.version.as_ref()).map(|v| cell(&v.words()));
+/// Markdown: `` `0427f7fd` (version v2.0) ``. `now` are the projects as they are here, where
+/// that is the version: their files may differ from their commit.
+fn external_at(e: Option<&ExternalVersion>, now: &[ExternalStamp]) -> String {
+    let named = e.and_then(|e| match now.iter().find(|n| n.id == e.id) {
+        Some(n) => n.version_words(),
+        None => Some(e.version.as_ref()?.words(e.commit.as_deref())),
+    });
+    let named = named.map(|n| cell(&n));
     match (e.and_then(|e| e.commit.as_deref()), named) {
         (Some(c), Some(n)) => format!("{} ({n})", code(short(c))),
         (Some(c), None) => code(short(c)),
@@ -96,7 +102,7 @@ fn external_at(e: Option<&ExternalVersion>) -> String {
     }
 }
 
-fn version_line(label: &str, v: &VersionInfo) -> String {
+fn version_line(label: &str, v: &VersionInfo, now: &[ExternalStamp]) -> String {
     let mut parts = vec![cell(&v.rev)];
     if let Some(c) = &v.commit {
         parts.push(format!("commit {}", code(short(c))));
@@ -109,7 +115,7 @@ fn version_line(label: &str, v: &VersionInfo) -> String {
         ));
     }
     for e in &v.externals {
-        parts.push(format!("{} at {}", code(&e.id), external_at(Some(e))));
+        parts.push(format!("{} at {}", code(&e.id), external_at(Some(e), now)));
     }
     format!("| {label} | {} |\n", parts.join(", "))
 }
@@ -841,7 +847,7 @@ impl Text for ReportResult {
                     None => "no commit yet".to_string(),
                 });
             }
-            about.extend(e.version.as_ref().map(|v| cell(&v.words())));
+            about.extend(e.version_words().map(|v| cell(&v)));
             about.extend(e.problem.as_deref().map(cell));
             t.push_str(&format!(
                 "| external {} | {} |\n",
@@ -854,10 +860,14 @@ impl Text for ReportResult {
                 Mode::Baseline => "since",
                 Mode::Change => "base",
             };
-            t.push_str(&version_line(label, b));
+            t.push_str(&version_line(label, b, &[]));
         }
         if let Some(h) = &self.head {
-            t.push_str(&version_line("head", h));
+            let now = match h.rev == "working tree" {
+                true => &m.externals[..],
+                false => &[],
+            };
+            t.push_str(&version_line("head", h, now));
         }
         if !self.scope.is_empty() {
             t.push_str(&format!(
@@ -1257,18 +1267,25 @@ impl Text for ReportResult {
             let mut t = String::new();
             // The head is the working tree unless `head` named a version.
             let tree = self.head.as_ref().is_none_or(|h| h.rev == "working tree");
-            let at = |v: &Option<VersionInfo>, id: &str| {
-                external_at((v.iter().flat_map(|v| &v.externals)).find(|e| e.id == id))
+            let at = |v: &Option<VersionInfo>, id: &str, now: &[ExternalStamp]| {
+                external_at(
+                    (v.iter().flat_map(|v| &v.externals)).find(|e| e.id == id),
+                    now,
+                )
+            };
+            let now = match tree {
+                true => &self.manifest.externals[..],
+                false => &[],
             };
             for i in inputs {
                 let head = match (&i.head, tree) {
                     (Some(h), true) if i.base.as_ref() == Some(h) => "its working tree".to_string(),
-                    _ => at(&self.head, &i.id),
+                    _ => at(&self.head, &i.id, now),
                 };
                 t.push_str(&format!(
                     "**{}**: {} → {head}\n\n",
                     code(&i.id),
-                    at(&self.base, &i.id)
+                    at(&self.base, &i.id, &[])
                 ));
                 for c in &i.changed.rows {
                     t.push_str(&format!(

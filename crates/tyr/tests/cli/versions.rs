@@ -145,6 +145,51 @@ fn a_copy_of_another_version_is_said() {
     assert_eq!(j["projects"][1]["wants"], Value::Null);
 }
 
+/// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c10" type="integrationtest">
+/// A later commit of a project with the items and model of the version named, or that version
+/// with changes not committed, is not called the version in a report's manifest, on the line of
+/// the version now in a report on a change, in a stamp and in `projects`: these name the
+/// version and its commit beside the copy's. With the version out they call it that.
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_later_commit_is_not_called_the_version() {
+    let Some((_d, lib, app)) = two(", version: v2.0") else {
+        return;
+    };
+    let named = git_out(&lib, &["rev-parse", "v2.0"]);
+    let looks = |when: &str, exact: bool| {
+        let same = format!(
+            "with the items and model of version v2.0 ({})",
+            &named[..12]
+        );
+        for args in [
+            &["report"][..],
+            &["report", "--base", "HEAD"],
+            &["check", "--stamp"],
+        ] {
+            let out = tyr(&app, args).stdout;
+            assert_eq!(!out.contains(&same), exact, "{when} {args:?}: {out}");
+            // The base names it by its commit, and is it.
+            if args.contains(&"--base") {
+                continue;
+            }
+            let version = out.contains(", version v2.0");
+            assert_eq!(version, exact, "{when} {args:?}: {out}");
+        }
+        let out = tyr(&app, &["projects"]).stdout;
+        let other = out.contains("wants v2.0, whose items this copy has");
+        assert_eq!(!other, exact, "{when}: {out}");
+        assert!(out.contains("wants v2.0"), "{when}: {out}");
+    };
+    looks("at the version", true);
+    write_file(&lib, "f.c", "int limit = 5;\n");
+    looks("with a change", false);
+    assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "code"]));
+    looks("a commit later", false);
+}
+
 /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c05" type="integrationtest">
 /// A project in another repository moved from the version the base names to the one named
 /// now: `report --base`, `diff --base`, `diff -c` and `impact --base` compare those two, the

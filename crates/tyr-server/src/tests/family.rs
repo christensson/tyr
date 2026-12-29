@@ -1087,7 +1087,7 @@ async fn a_taken_definition_changed_is_told_as_a_changed_model() {
 /// Projects that name different versions of the product share its one copy, each told about
 /// its own version, as a fresh load tells it. A tag moved while no file changes is seen by
 /// the next look: the windows of the project that names it are told, those of another are
-/// not.
+/// not. A commit of the product that changes only code is told apart from the version.
 /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
 /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
 /// </tyr-item>
@@ -1156,6 +1156,28 @@ async fn each_project_is_told_about_its_version() {
     assert_eq!(rows(&both), ["x/product"]);
     assert_eq!((differs("x/v1"), differs("x/v4")), (true, true));
     fresh("a tag and a file").await;
+
+    // A commit that changes only code moves the copy off the version, and reads no file of the
+    // project again: a report made here tells the two apart all the same.
+    let called = || {
+        let (ws, _) = hub.project("x/v4").unwrap().workspace().unwrap();
+        let stamp = tyr_core::api::stamp::stamp(&ws).unwrap();
+        let product = stamp.externals.iter().find(|e| e.id == "x/product");
+        product.and_then(|e| e.version_words()).unwrap()
+    };
+    f.git(&["commit", "-qam", "Stop"]);
+    f.git(&["tag", "-f", "r2", "HEAD"]);
+    look(&hub).await;
+    assert_eq!(called(), "version r2");
+    f.write("product/pump.c", "int limit = 5;\n");
+    f.git(&["add", "-A"]);
+    f.git(&["commit", "-qm", "Code"]);
+    look(&hub).await;
+    let said = called();
+    assert!(
+        said.starts_with("with the items and model of version r2 ("),
+        "{said}"
+    );
 }
 
 /// The projects that use `project`, from row `from` on, as a browser reads them.
