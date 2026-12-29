@@ -239,6 +239,44 @@ until you write it, or point one of SW-1's there.
 
 In a source file the new item needs a place (`--line N`, the line of its test function).
 
+### Splitting a requirement
+
+SW-1 says two things, and each is to have its own tests. First the piece gets an item of its own:
+
+```sh
+tyr create --like SW-1 --title "Warn before the limit" \
+  --prose "It shall warn 5 K before the limit."
+```
+
+```
+created SW-9 after SW-1, reqs/sw.md:42
+  as SW-1: component=pump, prio=high, refines → STK-1 (to review)
+  not taken: status (outside a review)
+  3 items link to SW-1, none to SW-9: T-1, T-2, T-3
+    one that belongs to SW-9: `tyr link T-1 SW-9 --instead-of SW-1`; to both: `tyr link T-1 verifies SW-9 --unreviewed`
+  SW-1 no longer has this text: 3 links to it need a review: `tyr review --list --to SW-1`
+```
+
+The text goes to SW-9 and out of SW-1, both or neither. Give it as it is written in the file
+(`tyr show SW-1`); `--prose -` reads it from standard input. It has to stand there once, and to be
+whole: words, list entries, tables, code, formulas, links and references are never cut in two. If it
+starts with a heading, that is the title.
+
+Then **read each test** that links to SW-1, and decide what it tests now:
+
+| The test covers | Do |
+|:--|:--|
+| what stayed in SW-1 | `tyr review T-1 --to SW-1` |
+| what went to SW-9 | `tyr link T-2 SW-9 --instead-of SW-1`, then `tyr review T-2 --to SW-9` |
+| both | `tyr link T-3 verifies SW-9`, then `tyr review T-3 --to SW-1` |
+
+Last, give SW-9 its status and whatever else the answer names as not taken, and review its links
+upstream (`tyr review SW-9`). `tyr check --strict` and `tyr coverage` name what is still open: a
+part without a test shows up as missing one, which it did not while both stood in one item.
+
+A piece that is not to have a requirement of its own is taken out with
+`tyr set SW-1 --replace TEXT --with ""`.
+
 ## Linking a test to a requirement
 
 ```sh
@@ -254,7 +292,7 @@ then no longer reports the requirement's missing link, and `tyr coverage` counts
 
 ### Pointing a link at another item
 
-When a requirement is replaced or split, its tests and other links have to lead to another item:
+When a requirement is replaced or [split](#splitting-a-requirement), its tests and other links have to lead to another item:
 
 ```sh
 tyr link T-1 T-2 SW-9 --instead-of SW-1                     # their links to SW-1 lead to SW-9
