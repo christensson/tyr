@@ -2,8 +2,8 @@
 //! `base/` and the head beside it. Their history is built when they run: the base is
 //! committed in a new git repository, the head laid over it, and this binary gives
 //! `report --base HEAD` and `report --since HEAD` there. Of a run made on another commit
-//! (`events-change-NAME`) `base/` is the version the run names: the head is committed too, and
-//! this binary gives `events` and `report --events`. Of links reviewed in an earlier version
+//! (`events-change-NAME`) `base/` is the version the run names, tagged `v1.0`: the head is
+//! committed too, and this binary gives `events` and `report --events`. Of links reviewed in an earlier version
 //! (`review-NAME`) it gives `review --list`. Without git they are not run.
 
 use std::path::Path;
@@ -207,22 +207,30 @@ fn run_review(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<Str
 }
 
 /// Run the case `case` of a run made on another commit, its history in `dir` up to the
-/// head's files: `<base>` in the run's files is replaced by `base`, the commit it names, and
-/// the head committed.
+/// head's files: `<base>` in the run's files is replaced by `base`, the commit it names, which
+/// is tagged `v1.0`, and the head committed; then `<head>` in them by that one, not committed.
 fn run_events(env: &Env, case: &Case, dir: &Path, base: &str) -> Result<(Vec<String>, Value)> {
     let args: Vec<String> = (case.args().iter())
         .map(|a| a.replace("<base>", base))
         .collect();
-    for w in args.windows(2).filter(|w| w[0] == "--events") {
-        let path = dir.join(&w[1]);
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
-        std::fs::write(&path, text.replace("<base>", base))
-            .with_context(|| format!("cannot write {}", path.display()))?;
-    }
+    let name = |what: &str, commit: &str| -> Result<()> {
+        for w in args.windows(2).filter(|w| w[0] == "--events") {
+            let path = dir.join(&w[1]);
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            if text.contains(what) {
+                std::fs::write(&path, text.replace(what, commit))
+                    .with_context(|| format!("cannot write {}", path.display()))?;
+            }
+        }
+        Ok(())
+    };
+    git(dir, &["tag", "v1.0"])?;
+    name("<base>", base)?;
     git(dir, &["add", "-A"])?;
     git(dir, &["commit", "-qm", "head"])?;
     let head = git(dir, &["rev-parse", "HEAD"])?;
+    name("<head>", &head)?;
     let roots = roots(dir);
     let wanted = case.wanted();
     let events = (commands(&args, false)?.into_iter())
