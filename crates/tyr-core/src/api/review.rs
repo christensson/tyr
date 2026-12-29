@@ -122,6 +122,10 @@ pub struct ReviewLink {
     /// another version than the model names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<String>,
+    /// Marked although the copy of the target's project is another version than the model names
+    /// (its `to` was given): which copy the text was that is now confirmed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub against: Option<String>,
     /// Of a reviewed link (`all`): the commit that recorded the review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_in: Option<ReviewedIn>,
@@ -705,7 +709,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     // directory the other links are reviewed and these are listed.
     if let Some(s) = skipped
         .iter()
-        .find(|s| s.conflict && named.contains(&s.item))
+        .find(|s| s.refused && named.contains(&s.item))
         && !list
     {
         let item = ws.summary(s.item).name();
@@ -713,9 +717,13 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             true => format!("; its other links one at a time: `tyr review {item} --to TARGET`"),
             false => String::new(),
         };
+        let before = match s.conflict {
+            true => "resolve it",
+            false => "first get that version (see `external-version-differs`)",
+        };
         bail!(
             Conflict,
-            "{}: resolve it, then judge the link {item} {} → {}{others}",
+            "{}: {before}, then judge the link {item} {} → {}{others}",
             s.reason,
             ws.item(s.item).links[s.link].link_type,
             ws.summary_ref(s.target).name()
@@ -762,6 +770,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             changed: j.as_ref().map(|j| j.changed.clone()).unwrap_or_default(),
             group: group_of.get(&k).map(|g| g.to_string()),
             first: list.then(|| first(&w, p.target)).flatten(),
+            against: (!list).then(|| other_version(&w, p.target)).flatten(),
             reviewed_in: None,
         });
     }
@@ -867,6 +876,14 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     })
 }
 
+/// That the copy `target` is read from is another version than the model names, in words; `None`
+/// when it is not, or that is not known.
+fn other_version(w: &World, target: ItemRef) -> Option<String> {
+    let named = w.other_version(target.project);
+    let of = named.then(|| super::coverage::OtherVersion::of(w, target.project))?;
+    super::coverage::other_version_line(of.as_slice())
+}
+
 /// What to do before a link to `target` is judged, where the copy of the target's project is
 /// another version than the model names: `check` says the same, and gives no command either.
 fn first(w: &World, target: ItemRef) -> Option<String> {
@@ -918,6 +935,7 @@ fn current(
             changed: Vec::new(),
             group: None,
             first: first(&w, m.target),
+            against: None,
             reviewed_in,
         })
         .collect())
@@ -1020,6 +1038,7 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 changed: Vec::new(),
                 group: None,
                 first: None,
+                against: None,
                 reviewed_in: None,
             };
             match by.iter_mut().find(|(p, _)| *p == other.project) {
@@ -1126,6 +1145,9 @@ struct Skipped {
     link: usize,
     target: ItemRef,
     reason: String,
+    /// The link may be right, but must not be judged by what is here now: an item named for it
+    /// is refused.
+    refused: bool,
     conflict: bool,
 }
 
@@ -1134,7 +1156,9 @@ struct Skipped {
 /// as `check` leaves them out; links that would need review but are not reviewable
 /// (`review::not_reviewable`) come second, with the reason, and with them those whose
 /// target's file holds an unresolved merge conflict: its fingerprint would be of a text
-/// with both sides in it. A list (`list`) has the latter as waiting, which they are.
+/// with both sides in it. So do those whose target's project is here as another version than
+/// the model names, unless the target is given (`to`). A list (`list`) has both of these as
+/// waiting, which they are.
 fn pending(
     ws: &Workspace,
     items: &[usize],
@@ -1187,7 +1211,21 @@ fn pending(
             let not = crate::review::not_reviewable(ws.project(), it, link, w.item(e.other));
             let file = &w.item(e.other).file;
             let conflict = conflicts[e.other.project].get(file.as_str());
-            if not.is_some() || (conflict.is_some() && !list) {
+            // A review of the text of another version than the model names; one link and its
+            // target typed are marked all the same (ADR 0058).
+            let other_version = (!list && to.is_none() && conflict.is_none() && not.is_none())
+                .then(|| other_version(&w, e.other))
+                .flatten();
+            if let Some(reason) = other_version {
+                skipped.push(Skipped {
+                    item: i,
+                    link: e.link,
+                    target: e.other,
+                    reason,
+                    refused: true,
+                    conflict: false,
+                });
+            } else if not.is_some() || (conflict.is_some() && !list) {
                 let reason = match (conflict, w.ids[e.other.project]) {
                     (None, _) => not.unwrap_or_default().to_string(),
                     (Some(line), Some(pid)) if !e.other.is_local() => format!(
@@ -1202,6 +1240,7 @@ fn pending(
                     link: e.link,
                     target: e.other,
                     reason,
+                    refused: conflict.is_some(),
                     conflict: conflict.is_some(),
                 });
             } else {

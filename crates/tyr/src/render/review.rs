@@ -131,6 +131,9 @@ impl Text for ReviewResult {
             if let Some(first) = &l.first {
                 mark.push_str(&format!("; {}", s.cmd(first)));
             }
+            if let Some(line) = &l.against {
+                mark.push_str(&format!("; {}", s.warn(line)));
+            }
             out.push_str(&format!(
                 "  {} → {} {mark}\n",
                 s.link(&l.link_type),
