@@ -56,6 +56,8 @@ U7 in detail:
   run, also in one that no file came from. Without it one pass is enough (KI-13).
 - Results committed after the run they are of are judged as of the last commit only when
   nothing else was committed since.
+- Results of another project count for the version of it that the model names only when they
+  were made on that version's commit.
 - Filtered output (`--query`) never passes for the whole run.
 - Every problem in the events is reported.
 

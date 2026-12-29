@@ -45,6 +45,14 @@ merge conflicts. One line in the model, written by a person, is neither.
   commit; a nested one at the commit recorded for it; else the version that the model *at that
   commit* names; without one, the same commit in another copy of this history. Where none is known the project is taken as it
   is now, or left out, saying so, as before.
+- **For results, a version is its commit.** A version named is its items for a link and its
+  commit for a result: what was tested is the code too. So a run of another project is compared
+  with the commit of the version named, not with whatever commit the copy is at, while the copy
+  has that version's items and model: a run on a later commit where only code differs is of
+  another version, and one on the version stands though the copy has moved on. Where the copy is
+  another version, or this is not known, its own items are judged, so its own commit counts, and
+  `tyr events` gives the warning of `check`. A manifest calls a copy the version only at that
+  commit without changes; else it says that it has the version's items and model.
 
 ## Alternatives turned down
 
@@ -68,4 +76,5 @@ merge conflicts. One line in the model, written by a person, is neither.
 - A submodule that is not checked out makes the copy "not compared": what it holds is not known.
 - An ignore rule from outside the project's directory, such as the user's own git settings, is
   not compared.
-- The recorded version of a run of events is left to a later change.
+- A tag of the product's code alone still tells two versions apart where evidence is concerned
+  (above), so a gate over the product's results needs them made on the version named.

@@ -4483,6 +4483,88 @@ Malfunction it reveals: Results of other code taken for those of the last commit
 ```
 
 ```xml tyr
+<tyr-item id="856c6e3f-cd5e-4cde-8390-5731db7529d9" type="case">
+```
+
+### A run on a later commit than the version named
+
+Fault: The model names `v1.0` of `lib`. The run was made one commit later, which is also the copy here, and only `lib/f.c`, a file without items, differs.
+
+Near miss: `events-change-version-tested`, the same but for the commit the run names.
+
+Expected: One `events-other-commit` warning at the source that names `v1.0` and its commit, and `events --strict` is not ok; the manifest of the report does not call the copy `v1.0`.
+
+Malfunction it reveals: Results of changed firmware counted for the version named, as its requirements read the same.
+
+```xml tyr
+<tyr-field name="case">events-change-version-code</tyr-field>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4a5f17b1-23f3-4979-9aff-4912569013f8" type="case">
+```
+
+### A run on the version named, while the copy has moved on
+
+Fault: The run was made on the commit of `v1.0`, which the model names; the copy here is one commit later, where only `lib/f.c` differs.
+
+Near miss: `events-change-version-code`, the same but for the commit the run names.
+
+Expected: No `events-other-commit`; `R-1` passes and `events --strict` is ok.
+
+Malfunction it reveals: The right evidence refused, because somebody updated the copy.
+
+```xml tyr
+<tyr-field name="case">events-change-version-tested</tyr-field>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5a7a8cab-19a7-4ecc-adb2-7c95d38406be" type="case">
+```
+
+### A run on the version named and the results of it
+
+Fault: The run names a commit later than `v1.0`, which the model names; that commit only adds the file of the run.
+
+Near miss: `events-change-version-code`, where the commit also changes a digit of `lib/f.c`.
+
+Expected: No `events-other-commit`; a note names the version and both commits; `events --strict` is ok.
+
+Malfunction it reveals: Results of the version named refused, because those of another machine were committed first.
+
+```xml tyr
+<tyr-field name="case">events-change-version-results</tyr-field>
+<tyr-link type="verifies" target="aa47f496-a2c4-4085-a968-7987a1ade370"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="074a7bca-555d-49dd-b45a-1dab891ec8de" type="case">
+```
+
+### Events judged by another version than the one named
+
+Fault: The model names `v1.0` of `lib`; the copy here is a later commit, where `R-1` is reworded. The run was made on that commit.
+
+Near miss: `events-change-version-code`, where no file with items differs.
+
+Expected: One `external-version-differs` warning at the model, in the words of `check`, and `events --strict` is not ok.
+
+Malfunction it reveals: A pass counted for a requirement that reads otherwise in the version named, without a word.
+
+```xml tyr
+<tyr-field name="case">events-change-version-items</tyr-field>
+<tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2e01" type="case">
 ```
 

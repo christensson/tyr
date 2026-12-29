@@ -42,7 +42,9 @@ repository, since a commit cannot name itself.
   softer, so it is taken narrowly: every commit since the run's has one parent, the
   commit before it, wrote at least one file, and wrote only plain files that the command read, that hold
   an event or its source, and that no project loaded reads itself. All else, in the whole
-  repository, makes it another version.
+  repository, makes it another version. It holds in either direction: a tag may stand on the
+  tested commit, and the run of a second machine follow on the commit that has the results of
+  the first.
 - **tyr's own model does not use the key** (ADR 0045): its gate per system judges one system's
   files, and the tests that run on one system only are the model's `out_of_scope` rules.
 

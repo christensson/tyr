@@ -165,6 +165,11 @@ tables from it as it is. `--require-externals` makes the warning an error.
 - **What is compared** is the texts: the model and the files with tyr tags. A later commit
   that changed only other files is still v2.0, and so is one with other line ends. An
   uncommitted change, an untracked file with items or a missing file makes it another version.
+- **For test results the commit counts**, since they are of the code too: with `version: v2.0` a
+  run on a later commit is of another version, though only code differs, and a run on v2.0 counts
+  wherever the copy is ([events](events.md#another-projects-items)). `tyr projects` and the
+  manifest of a report call only v2.0's own commit that version; of a later one with the same
+  items they say so: `wants v2.0, whose items this copy has`.
 - **Name a tag or a commit**, not a branch: a branch names another commit tomorrow, so tyr says
   that it is not compared. A tag that was moved names what it names now; name the commit where
   that may happen. Put a commit of digits only, or like `12e4567`, in quotes if other programs

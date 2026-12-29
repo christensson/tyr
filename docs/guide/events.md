@@ -283,7 +283,8 @@ last commit, or when the commit lacks the id too, it says `deleted, or mistyped`
 A run cannot name the commit that its own results are committed in. So a commit that **only adds
 the results read here** is no other version: the run counts as one on the last commit, without
 `events-other-commit`, and a `note:` names both commits. Several such commits after each other
-are fine, one for each machine's file.
+are fine, one for each machine's file. It holds the other way round too: a run on a commit that
+only adds results to the version tagged and judged counts as one on that version.
 
 Any other change in one of them makes it another version, and the warning stands: one more file
 anywhere in the repository, a file you did not give the command or that holds no event, a file of
@@ -316,8 +317,10 @@ your model named then. So each variant of a product is judged with the product a
 version, from one copy of the product, and the first line names it:
 `…; demo/lib at 0427f7fd3b1c (version v2.0)`. Where that version is not known, or this copy does
 not have it, the project is taken as it is now (or left out, if it is gone), and a warning (`external-version-unnamed`) says
-why; `--strict` then fails, since the same evidence could be judged otherwise tomorrow. That
-warning comes only for a project the judgement rests on: never for one that only the product lists.
+why. That warning comes only for a project the judgement rests on: never for one that only the
+product lists. A submodule recorded at another version than the one your model names is a warning
+too (`external-version-differs`). `--strict` then fails, since the same evidence could be judged
+otherwise tomorrow.
 
 tyr refuses a version it cannot read whole, with exit status 2: without `vcs: git`, a commit that
 is not in the history (in a shallow clone, first `git fetch --depth 1 origin tag v0.9`), a model
@@ -427,7 +430,7 @@ events:
   (`events-other-commit`, once for each commit); seven characters or more of its hash name
   it. With it tyr finds the [passes that are outdated](#outdated-passes). Without version
   control it is only shown. It is the only meaning tyr gives a field. An event type that judges
-  another project's items compares it with that project's commit ([Another project's
+  another project's items compares it with that project's commit, or that of the version named ([Another project's
   items](#another-projects-items)).
 - Without `outcome`, the events are listed and counted per target (audit records,
   findings). Several event types can share one source type, and a model can hold, say,
@@ -785,8 +788,18 @@ error in `tyr check`. A plain name is a link type of this model.
 
 **The commit.** When every target type of the event types that accept the source is of one
 external project (a product's tests, judged in a project that uses it), the commit is
-compared with that project's last commit, and the warning names it. Whether an item changed
-since the run is then known for the items of that project only.
+compared with that project's commit: that of the [`version`](several-projects.md#which-version-of-it)
+your model names of it, else the last commit of the copy here. The warning names it. So with
+`version: v1.0`:
+
+- A run on v1.0 counts, also when the copy here has had later commits that changed no item.
+- A run on a later commit is of another version (`events-other-commit`), also when only code
+  differs: run the tests on v1.0, or name the version they were made on.
+- When the items of the copy are not those of v1.0, or tyr can't tell, they are what is judged, and
+  the copy's own commit counts. `external-version-differs` says so, as in `tyr check`, and
+  `--strict` fails. `tyr events … --head HEAD` judges by v1.0 from the same copy.
+
+Whether an item changed since the run is known for the items of that project only.
 
 **Tests in a project that uses this one.** When only a test in [a project that uses this
 one](several-projects.md#coverage-in-the-project-that-others-use) links to the item, its
@@ -820,7 +833,8 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
-| `events-other-commit` | The source's commit is not the project's last one, or with `--head` not the one judged: once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed since |
+| `events-other-commit` | The source's commit is not the project's last one, or with `--head` not the one judged, or not that of the version named of [another project](#another-projects-items): once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed between the two |
+| `external-version-differs` | The copy of another project that the run is judged by is not the `version` the model names, or tyr can't tell (a warning; [Another project's items](#another-projects-items)) |
 | `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, told at that query; the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |

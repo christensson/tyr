@@ -1,0 +1,319 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "events": {
+    "all_pass": true,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "23f482708bade108bb6badfb6cd9afd3c5a4a771c70b8d8c27548ef83880920b",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "lib:verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "commit": "<base>"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 9,
+              "file": "r.md",
+              "id": "00000002-0000-4000-8000-0000000000d2",
+              "key": "T-1",
+              "line": 5,
+              "project": "lib",
+              "short_id": "00000002-0000-4000-8000-0000000000d2",
+              "title": "Stops the motor.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "00000002-0000-4000-8000-0000000000d1",
+                  "key": "R-1",
+                  "line": 1,
+                  "project": "lib",
+                  "short_id": "00000002-0000-4000-8000-0000000000d1",
+                  "title": "The motor stops within 5 s.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "00000002-0000-4000-8000-0000000000d2",
+                    "name": "lib:T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "lib:verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "23f482708bade108bb6badfb6cd9afd3c5a4a771c70b8d8c27548ef83880920b",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "lib:verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "commit": "<base>"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 9,
+                "file": "r.md",
+                "id": "00000002-0000-4000-8000-0000000000d2",
+                "key": "T-1",
+                "line": 5,
+                "project": "lib",
+                "short_id": "00000002-0000-4000-8000-0000000000d2",
+                "title": "Stops the motor.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "00000002-0000-4000-8000-0000000000d1",
+                    "key": "R-1",
+                    "line": 1,
+                    "project": "lib",
+                    "short_id": "00000002-0000-4000-8000-0000000000d1",
+                    "title": "The motor stops within 5 s.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "00000002-0000-4000-8000-0000000000d2",
+                      "name": "lib:T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "lib:verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "n.md",
+          "hash": "821009d2a796ecc7",
+          "id": "00000002-0000-4000-8000-0000000000d0",
+          "key": "N-1",
+          "line": 1,
+          "title": "The saw is safe.",
+          "type": "need"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "23f482708bade108bb6badfb6cd9afd3c5a4a771c70b8d8c27548ef83880920b"
+        }
+      ],
+      "externals": [
+        {
+          "id": "lib",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "f336e1295c9c39db3ce8421b55efc77b4e19bd16ab0a0c5ff01c44e2b3680ba8"
+          },
+          "vcs": {
+            "commit": "<head>",
+            "dirty": false
+          },
+          "version": {
+            "commit": "<base>",
+            "copy": "same",
+            "name": "v1.0"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "005c8e5f3cd5c20fa0fd06568c8e7ec1dfa7a832aa5bcad5f30005d3be2fd1be"
+      },
+      "vcs": {
+        "commit": "<head>",
+        "dirty": false
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "lib:verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

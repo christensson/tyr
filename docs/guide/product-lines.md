@@ -161,8 +161,9 @@ Every selected requirement is listed with its status, and the rain requirements 
 scope (a)` with the rule and its reason. A rule removes an expectation, never a result: an
 unselected requirement whose test failed still fails, and one whose test passed reads `pass`.
 As the rule names no `sources`, such a result is no warning: the product's results can be
-judged whole, all files at once. A run's `commit` is compared with the product's last commit,
-since the targets are the product's.
+judged whole, all files at once. A run's `commit` is compared with the product's: that of the
+[`version`](several-projects.md#which-version-of-it) named, else its last commit, since the
+targets are the product's.
 
 To see only some of the product's requirements, such as those of one safety level, give
 `tyr events` a query: it runs over the product's items as judged here, without `--project`

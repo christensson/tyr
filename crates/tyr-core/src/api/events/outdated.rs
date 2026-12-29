@@ -3,6 +3,11 @@
 //! (`review::fingerprint`). Nothing is read when every run names the last commit; else one
 //! scan per commit, whatever the number of events.
 //!
+//! A run of another project whose `version` the model names is compared with that version's
+//! commit, where the copy here has its items and model (ADR 0058): these are what is judged,
+//! whatever commit is checked out. Where the copy is not that version, or this is not known,
+//! the copy's own commit stays, since its items are judged then.
+//!
 //! Only what is known marks a pass. What the run read is not known without version
 //! control, without a commit in its source, when the commit is not here (a shallow clone)
 //! or cannot be read, for an item of a project the commit is not of, and for a test the
@@ -16,6 +21,7 @@ use std::sync::Arc;
 
 use super::{Ev, Judged, Verdict};
 use crate::api::version::AtVersion;
+use crate::api::version::named::CopyIs;
 use crate::diagnostic::{Code, Severity};
 use crate::graph::ItemRef;
 use crate::model::Model;
@@ -32,11 +38,14 @@ pub(crate) struct Then {
 /// changes, so a front end that judges again may keep it.
 pub(crate) type Versions = HashMap<(PathBuf, String), Arc<Then>>;
 
-/// The last commit of a project, or the one that is judged (`head`), and the version control
-/// that knows it.
+/// The commit a project's runs are compared with: its last one, the one that is judged
+/// (`head`), or that of the version the model names; and the version control that knows it.
 pub(super) struct Head {
     vcs: Box<dyn Vcs>,
     pub(super) commit: String,
+    /// The version named whose commit it is, by its name; the copy may be at another one that
+    /// has the same items.
+    version: Option<String>,
     dirty: bool,
     /// How many files of the project the work tree leaves out.
     left_out: usize,
@@ -45,7 +54,7 @@ pub(super) struct Head {
 /// The version a source's events were made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Run {
-    /// The last commit of the project (its index in the world) it names a commit of.
+    /// The commit its project (its index in the world) is compared at ([`Head`]).
     Last(usize),
     /// Another commit: an index into `Judged::others`.
     Other(usize),
@@ -55,7 +64,7 @@ pub(super) enum Run {
     NoVersions(usize),
 }
 
-/// A commit named by sources that is not the project's last one.
+/// A commit named by sources that is not the one its project is compared at.
 pub(super) struct Other {
     /// The project it is of, by its index in the world.
     project: usize,
@@ -69,8 +78,8 @@ pub(super) struct Other {
     commit: Result<String, String>,
     /// The items there, once read.
     then: Option<Arc<Then>>,
-    /// The last commit is this one and the results of the run: no other version.
-    only_results_since: bool,
+    /// It and the commit compared with differ only in results of the run: no other version.
+    only_results: bool,
 }
 
 /// An item now beside the item a commit holds.
@@ -142,8 +151,9 @@ fn reads_the_same(model: &Model, then: &Item, now: &Item) -> bool {
 }
 
 impl Judged<'_> {
-    /// The last commit of project `k` of the world (0: the opened one), or why it has none;
-    /// an external's as `tyr report`'s stamp reads it.
+    /// The commit that runs of project `k` of the world (0: the opened one) are compared with,
+    /// or why it has none: the last one, an external's as `tyr report`'s stamp reads it, or that
+    /// of the version named of it where the copy has its items and model.
     fn head(&mut self, k: usize) -> &Result<Head, String> {
         // Version control is asked with the project as it is now, whatever version is judged.
         let ws = self.at.map_or(self.ws, |a| a.now());
@@ -177,6 +187,7 @@ impl Judged<'_> {
             if let Some(commit) = there {
                 return Ok(Head {
                     commit,
+                    version: None,
                     dirty: false,
                     left_out: 0,
                     vcs,
@@ -185,9 +196,17 @@ impl Judged<'_> {
             let project = world.member(k).map_or(ws.project(), |m| m.project);
             let reads = Reads::new(&project.model, &project.known_files);
             let r = vcs.revision(&reads).map_err(|e| e.message)?;
+            let last = r.commit.ok_or("it has no commit yet")?;
+            let named = world.versions[k].filter(|v| v.copy == CopyIs::Same);
+            let (commit, version) = match named.and_then(|v| Some((v.commit.clone()?, v))) {
+                Some((commit, v)) => (commit, Some(v.name.clone())),
+                None => (last.clone(), None),
+            };
             Ok(Head {
-                commit: r.commit.ok_or("it has no commit yet")?,
-                dirty: r.dirty,
+                // A run on the version named did not see what is changed on top of another commit.
+                dirty: r.dirty && commit == last,
+                commit,
+                version,
                 left_out: r.left_out,
                 vcs,
             })
@@ -234,7 +253,7 @@ impl Judged<'_> {
             sources: 1,
             commit,
             then: None,
-            only_results_since: false,
+            only_results: false,
         });
         Run::Other(self.others.len() - 1)
     }
@@ -263,9 +282,12 @@ impl Judged<'_> {
         })
     }
 
-    /// Take the last commit for the version tested where all it adds to the run's commit is
-    /// results read here (ADR 0055): a commit cannot name itself, so results kept beside the
-    /// project are always of the one before. Any other change makes it another version.
+    /// Take the commit compared with for the version tested where it and the run's commit differ
+    /// in nothing but results read here, that one of the two adds to the other (ADR 0055): a
+    /// commit cannot name itself, so results kept beside the project are always of the one
+    /// before; and a version may be named where the results of a first machine are not yet, and
+    /// the run of a second one was made on the commit that has them. Any other change makes it
+    /// another version.
     fn take_results_only(&mut self) {
         let mut same: Vec<usize> = Vec::new();
         // Those the run may be judged by: also one that only a listed project's links lead
@@ -279,24 +301,39 @@ impl Judged<'_> {
             let (Ok(commit), Ok(head)) = (&o.commit, &self.heads[&o.project]) else {
                 continue;
             };
-            let only =
-                (head.vcs).only_adds(commit, &head.commit, &|f| self.is_result(f, &projects));
-            if only.unwrap_or(false) {
-                same.push(n);
-                let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
-                let which = match self.named() {
-                    Some(_) => "",
-                    None => "the last ",
-                };
-                self.versions_told.push(format!(
-                    "{which}commit {} only adds results read here to commit {}, on which they were made: taken as the version tested",
-                    short(&head.commit),
-                    short(commit)
-                ));
+            let adds = |from: &str, to: &str| {
+                let only = (head.vcs).only_adds(from, to, &|f| self.is_result(f, &projects));
+                only.unwrap_or(false)
+            };
+            let since = adds(commit, &head.commit);
+            if !since && !adds(&head.commit, commit) {
+                continue;
             }
+            same.push(n);
+            let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
+            let (run, with) = (short(commit), short(&head.commit));
+            let which = match self.named() {
+                Some(_) => "",
+                None => "the last ",
+            };
+            let taken = "taken as the version tested";
+            self.versions_told.push(match (&head.version, since) {
+                (Some(v), _) => {
+                    let id = self.world.ids[o.project].unwrap_or_default();
+                    format!(
+                        "version {v} of {id} ({with}) and commit {run}, on which the results were made, differ only in results read here: {taken}"
+                    )
+                }
+                (None, true) => format!(
+                    "{which}commit {with} only adds results read here to commit {run}, on which they were made: {taken}"
+                ),
+                (None, false) => format!(
+                    "commit {run}, on which the results were made, only adds results read here to {which}commit {with}: {taken}"
+                ),
+            });
         }
         for n in same {
-            self.others[n].only_results_since = true;
+            self.others[n].only_results = true;
             let project = self.others[n].project;
             for s in self.sources.iter_mut().filter(|s| s.run == Run::Other(n)) {
                 s.run = Run::Last(project);
@@ -367,13 +404,17 @@ impl Judged<'_> {
                 }
             }
         }
-        for o in self.others.iter().filter(|o| !o.only_results_since) {
+        for o in self.others.iter().filter(|o| !o.only_results) {
             let Ok(head) = &self.heads[&o.project] else {
                 continue;
             };
             let short = &head.commit[..head.commit.len().min(12)];
             let id = self.world.ids[o.project].unwrap_or_default();
             let whose = match (self.named(), o.project) {
+                _ if head.version.is_some() => {
+                    let v = head.version.as_deref().unwrap_or_default();
+                    format!("version {v} of {id} ({short}), which this model names")
+                }
                 (None, 0) => format!("the project's last commit {short}"),
                 (None, _) => format!("the last commit {short} of {id}"),
                 (Some(a), 0) => format!("commit {short} of {}, which is judged", a.info.rev),
@@ -388,8 +429,11 @@ impl Judged<'_> {
                 Err(why) => format!("; {why}, so whether the items changed since is not known"),
             };
             // Of another project's commit, no version of this one is known.
-            let way = match (&o.commit, o.project) {
-                (Ok(c), 0) => self.judge_there(c),
+            let way = match (&o.commit, o.project, &head.version) {
+                (Ok(c), 0, _) => self.judge_there(c),
+                (Ok(_), _, Some(v)) => format!(
+                    "; run the tests on {v}, or name the version they were made on under `externals`"
+                ),
                 _ => String::new(),
             };
             let (file, line, col) = &o.at;
@@ -493,19 +537,23 @@ impl Judged<'_> {
 
     /// How to judge the run at commit `commit`, on which it was made.
     fn judge_there(&self, commit: &str) -> String {
+        if self.paths.iter().all(|p| p.trim().is_empty()) {
+            return String::new();
+        }
         let short = commit.get(..12).unwrap_or(commit);
+        format!("; to judge them at that version: {}", self.command(short))
+    }
+
+    /// The command that judges the files given at `rev`.
+    pub(super) fn command(&self, rev: &str) -> String {
         let paths: Vec<String> = (self.paths.iter().map(|p| p.trim()))
             .filter(|p| !p.is_empty())
             .map(crate::api::command_word)
             .collect();
         // A shell may have made the list of a pattern.
         match paths.len() {
-            0 => String::new(),
-            1..=3 => format!(
-                "; to judge them at that version: `tyr events {} --head {short}`",
-                paths.join(" ")
-            ),
-            _ => format!("; to judge them at that version: `tyr events PATH… --head {short}`"),
+            1..=3 => format!("`tyr events {} --head {rev}`", paths.join(" ")),
+            _ => format!("`tyr events PATH… --head {rev}`"),
         }
     }
 
@@ -769,6 +817,9 @@ impl Judged<'_> {
         out
     }
 }
+
+#[cfg(test)]
+mod versions;
 
 #[cfg(test)]
 mod tests {

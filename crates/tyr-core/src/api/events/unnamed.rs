@@ -1,14 +1,21 @@
 //! Of a run judged at a version (`--head`): the projects that the judgement rests on and that
 //! are read as they are now, or not at all, since what stood for that version is not known (ADR 0059). A
 //! warning each, so that `--strict` never passes on evidence that cannot be made again.
+//!
+//! And of any run: those whose copy is not the version the model names, or not known to be,
+//! as `check` says it (ADR 0058), since the items judged are then that copy's.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use super::{Judged, TypeSection};
+use crate::api::version::named::{CopyIs, NamedVersion};
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::World;
-use crate::model::split_qualified;
+use crate::model::{Model, split_qualified};
 use crate::query::Query;
+use crate::vcs::Vcs;
+use crate::vcs::across::Across;
 
 /// The functions of a query that follow links into another project than the one asked.
 const ACROSS: [&str; 4] = ["reaches", "reached_by", "related", "linked_from"];
@@ -29,8 +36,7 @@ pub(crate) fn judged_by(world: &World, types: &[TypeSection]) -> BTreeSet<String
 
 impl Judged<'_> {
     /// An `external-version-unnamed` warning for each project not read as it was that the
-    /// sections `types` rest on: one whose items they judge, or by whose links (`judged`); one
-    /// that a rule excusing items may look into; and one that the model takes definitions from.
+    /// sections `types` rest on, and one that the model takes definitions from.
     pub(super) fn unnamed(
         &self,
         types: &[TypeSection],
@@ -39,6 +45,152 @@ impl Judged<'_> {
         let Some(at) = self.at else {
             return Vec::new();
         };
+        let model = &self.ws.project().model;
+        let used = self.rests_on(types, judged);
+        (1..self.world.ids.len())
+            .filter_map(|k| Some((k, self.world.ids[k]?, at.unknown(k)?)))
+            .filter(|(_, id, _)| {
+                let taken = format!("the definitions taken from {id} are as it is now");
+                used.contains(id) || model.taken_notes.iter().any(|n| n.starts_with(&taken))
+            })
+            .map(|(k, id, why)| {
+                let rev = &at.info.rev;
+                let missing = format!(
+                    "project '{id}' is not judged as it was at {rev}: {why}. Items of it, and \
+                     what links to them, are left out"
+                );
+                let message = format!(
+                    "project '{id}' is judged as it is now, not as it was at {rev}: {why}. The answer \
+                     can change when that project does; name its `version` under `externals` for \
+                     the versions to come"
+                );
+                let message = match self.world.member(k) {
+                    Some(_) => message,
+                    None => missing,
+                };
+                crate::check::model_diag(
+                    model,
+                    Severity::Warning,
+                    Code::ExternalVersionUnnamed,
+                    message,
+                )
+            })
+            .collect()
+    }
+
+    /// An `external-version-differs` warning for each project that the sections `types` rest
+    /// on, or that the model takes definitions from, whose copy is not the version named of it,
+    /// or not known to be; at a version, for one that stood at another then.
+    pub(super) fn other_versions(
+        &self,
+        types: &[TypeSection],
+        judged: &BTreeSet<String>,
+    ) -> Vec<Diagnostic> {
+        let differ: Vec<(usize, String)> = (1..self.world.ids.len())
+            .filter(|&k| self.at.is_none_or(|a| a.unknown(k).is_none()))
+            .filter_map(|k| Some((k, self.world.versions[k]?.warning(self.world.ids[k]?)?)))
+            .collect();
+        if differ.is_empty() {
+            return Vec::new();
+        }
+        let model = &self.ws.project().model;
+        let used = self.rests_on(types, judged);
+        let last = std::cell::OnceCell::new();
+        let mut out = Vec::new();
+        for (k, warning) in differ {
+            let id = self.world.ids[k].unwrap_or_default();
+            if !used.contains(id) && !model.taken.iter().any(|t| t.through().contains(&id)) {
+                continue;
+            }
+            let Some(v) = self.world.versions[k] else {
+                continue;
+            };
+            let message = match self.at {
+                Some(at) => format!(
+                    "project '{id}' is judged as it was at {}, at commit {}, which is {} version {}, \
+                     which the model there names",
+                    at.info.rev,
+                    short(at.external_commit(k).unwrap_or("not known")),
+                    match v.copy {
+                        CopyIs::Differs => "not",
+                        _ => "not known to be",
+                    },
+                    v.name
+                ),
+                // From the same copy, when it has that version.
+                None if self.judges_by(last.get_or_init(|| self.last_model()).as_ref(), k, v) => {
+                    format!(
+                        "{warning}; or judge by that version from this copy: {}",
+                        self.command("HEAD")
+                    )
+                }
+                None => warning,
+            };
+            out.push(crate::check::model_diag(
+                model,
+                Severity::Warning,
+                Code::ExternalVersionDiffers,
+                message,
+            ));
+        }
+        out
+    }
+
+    /// The version control of the opened project, its last commit, and its model there.
+    fn last_model(&self) -> Option<(Box<dyn Vcs>, String, Model)> {
+        let model = &self.ws.project().model;
+        if self.paths.is_empty() || (model.vcs.is_none() && self.ws.home_vcs.is_none()) {
+            return None;
+        }
+        let there = || -> crate::Result<Option<_>> {
+            let vcs = self.ws.vcs()?;
+            let commit = vcs.show(vcs.head())?.commit.id;
+            let file = model.rel_path(&model.model_path);
+            let Some(text) = vcs.read_at(Some(&commit), &file)? else {
+                return Ok(None);
+            };
+            let m = Model::from_str_at(&text, &model.root, &model.model_path, &*vcs, &commit)?;
+            Ok(Some((vcs, commit, m)))
+        };
+        there().ok().flatten()
+    }
+
+    /// Whether `--head HEAD` judges project `k` by `v` from the copy here: the last commit
+    /// (`last`) names it too, and the other project is in a repository of its own, not in this
+    /// one or a submodule of it, whose version is the one recorded.
+    fn judges_by(
+        &self,
+        last: Option<&(Box<dyn Vcs>, String, Model)>,
+        k: usize,
+        v: &NamedVersion,
+    ) -> bool {
+        let (Some((vcs, commit, then)), Some(m)) = (last, self.world.member(k)) else {
+            return false;
+        };
+        let id = self.world.ids[k].unwrap_or_default();
+        if v.commit.is_none() || crate::api::version::named::of(then, id) != Some(&*v.name) {
+            return false;
+        }
+        let top = |root: &Path| crate::vcs::top(&crate::store::canonical(root).ok()?);
+        let root = &self.ws.project().model.root;
+        let (Some(here), Some(there)) = (top(root), top(&m.project.model.root)) else {
+            return false;
+        };
+        if here == there {
+            return false;
+        }
+        // In a directory of this repository: a submodule, or a clone it knows nothing of.
+        !there.starts_with(&here)
+            || (Across::new(&**vcs, root).nested(commit, &there)).is_ok_and(|c| c.is_none())
+    }
+
+    /// The projects that the sections `types` rest on: those whose items they judge, or by
+    /// whose links (`judged`); and those that a rule excusing items may look into.
+    fn rests_on<'s>(
+        &'s self,
+        types: &[TypeSection],
+        judged: &'s BTreeSet<String>,
+    ) -> BTreeSet<&'s str> {
         let model = &self.ws.project().model;
         let mut used: BTreeSet<&str> = judged.iter().map(String::as_str).collect();
         let mut across = false;
@@ -72,40 +224,9 @@ impl Judged<'_> {
         if across {
             used.extend(crate::users::looked_into(&self.world));
         }
-        (1..self.world.ids.len())
-            .filter_map(|k| Some((k, self.world.ids[k]?, at.unknown(k)?)))
-            .filter(|(_, id, _)| {
-                let taken = format!("the definitions taken from {id} are as it is now");
-                used.contains(id)
-                    || model.taken_notes.iter().any(|n| n.starts_with(&taken))
-            })
-            .map(|(k, id, why)| {
-                let rev = &at.info.rev;
-                let missing = format!(
-                    "project '{id}' is not judged as it was at {rev}: {why}. Items of it, and \
-                     what links to them, are left out"
-                );
-                let message = format!(
-                    "project '{id}' is judged as it is now, not as it was at {rev}: {why}. The answer \
-                     can change when that project does; name its `version` under `externals` for \
-                     the versions to come"
-                );
-                let message = match self.world.member(k) {
-                    Some(_) => message,
-                    None => missing,
-                };
-                crate::check::model_diag(
-                    model,
-                    Severity::Warning,
-                    Code::ExternalVersionUnnamed,
-                    message,
-                )
-            })
-            .collect()
+        used
     }
-}
 
-impl<'a> Judged<'a> {
     /// Add to `used` the projects that the selections which the query `q` asks for are of: those
     /// their references and queries name. Whether one of their queries follows links.
     fn selections<'s>(&'s self, q: &str, used: &mut BTreeSet<&'s str>) -> bool {
@@ -129,6 +250,11 @@ impl<'a> Judged<'a> {
         }
         across
     }
+}
+
+/// A commit's first characters.
+fn short(commit: &str) -> &str {
+    commit.get(..12).unwrap_or(commit)
 }
 
 /// Whether the query `q` calls a function that follows links.

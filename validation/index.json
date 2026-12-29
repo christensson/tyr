@@ -739,6 +739,44 @@
       ]
     },
     {
+      "case": "events-change-version-code",
+      "hash": "6d4ecda98d4ee7dd",
+      "id": "856c6e3f-cd5e-4cde-8390-5731db7529d9",
+      "title": "A run on a later commit than the version named",
+      "verifies": [
+        "SW-EVT-5",
+        "SW-PROJ-14"
+      ]
+    },
+    {
+      "case": "events-change-version-items",
+      "hash": "7b84824e204aa468",
+      "id": "074a7bca-555d-49dd-b45a-1dab891ec8de",
+      "title": "Events judged by another version than the one named",
+      "verifies": [
+        "SW-PROJ-14"
+      ]
+    },
+    {
+      "case": "events-change-version-results",
+      "hash": "0c3a61c6348041a7",
+      "id": "5a7a8cab-19a7-4ecc-adb2-7c95d38406be",
+      "title": "A run on the version named and the results of it",
+      "verifies": [
+        "SW-EVT-17",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-change-version-tested",
+      "hash": "fff2f4f427aa417c",
+      "id": "4a5f17b1-23f3-4979-9aff-4912569013f8",
+      "title": "A run on the version named, while the copy has moved on",
+      "verifies": [
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-except",
       "hash": "dab4e569cc8dc6cc",
       "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
@@ -2583,11 +2621,11 @@
         "SW-CHECK-9"
       ],
       "found_in": "0.2.0",
-      "hash": "5b5c69d5d8e2cdf4",
+      "hash": "ed145afbcabd9885",
       "id": "64fb6d7c-af79-4705-98cb-f7a38ef50737",
       "key": "KI-20",
       "kind": "limit",
-      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Where the model names the `version` of that project, `tyr check` warns `external-version-differs` when the copy is not that version; without it, notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: name the version and gate with `--require-externals`, hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
+      "text": "A link into another project is checked against the copy of that project that tyr finds on this machine, whatever version it is. With a copy older or newer than the one the links were made for, a link that is right is reported as leading to no item or as suspect, a value of a type taken from that project as not allowed, or the other way round a fault of the version meant stays unseen; coverage and reports count accordingly. Where the model names the `version` of that project, `tyr check` warns `external-version-differs` when the copy is not that version, and so does `tyr events` of a project the run is judged by; without it, notice it with `tyr projects`, which shows where each project was found and at which commit, or by the external projects' commits in a report made with `--stamp`. Workaround: name the version and gate with `--require-externals`, hold the other project as a git submodule, or let CI check out a fixed version of it, and compare the commits before a release.",
       "title": "Links and values are judged against the copy of another project that is there",
       "uses": [
         "U2",
@@ -3249,9 +3287,12 @@
         "events-change-results-and-code",
         "events-change-results-only",
         "events-change-reworded",
+        "events-change-version-code",
+        "events-change-version-results",
+        "events-change-version-tested",
         "events-fields"
       ],
-      "hash": "1f32c9745af2bb10",
+      "hash": "770f85624670aa10",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",
@@ -3415,9 +3456,10 @@
     {
       "cases": [
         "events-change-results-and-code",
-        "events-change-results-only"
+        "events-change-results-only",
+        "events-change-version-results"
       ],
-      "hash": "bf7a05378a5832f5",
+      "hash": "0f2d3481ed8459b8",
       "id": "aa47f496-a2c4-4085-a968-7987a1ade370",
       "key": "SW-EVT-17",
       "title": "A commit that only adds the results",
@@ -4092,16 +4134,19 @@
     },
     {
       "cases": [
+        "events-change-version-code",
+        "events-change-version-items",
         "external-version-differs",
         "report-change-external-version"
       ],
-      "hash": "8648bd77c664b51f",
+      "hash": "e8a797dce20b3740",
       "id": "4ecf029e-dda6-4ada-b243-509f25394b64",
       "key": "SW-PROJ-14",
       "title": "The version of another project",
       "uses": [
         "U2",
-        "U5"
+        "U5",
+        "U7"
       ]
     },
     {
@@ -4486,6 +4531,7 @@
         "SW-MODEL-29",
         "SW-MODEL-25",
         "SW-PROJ-15",
+        "SW-PROJ-14",
         "SW-LIST-15",
         "SW-LIST-19",
         "SW-VCS-22",
