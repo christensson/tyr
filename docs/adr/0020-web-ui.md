@@ -69,16 +69,16 @@ The plan is in `docs/plans/web-ui.md`.
   restart takes the new server's answers as newer.
 - **The answer to the latest question counts** (added 2026-12). A place of the app that asks
   the server again before it is answered asks through one type, `Latest`: the tree's filter,
-  the builder's preview, the link chosen in Review and the pins, and the forms that place or
-  change items, and Search's results. A form has one question for its files: a file chosen
-  and a change of the project ask the same one, and a pure function says what its answer
-  means (`Moving::read`, `Asking::read`). With `Latest` an answer is handed over only while
-  no later question was asked, the place still waits and its project is shown, so no form
-  has to judge an answer, or can forget to. A view reads through `effects::resource`, one
-  read at a time, by a loop of its own: Leptos's resource can miss a choice when a view that
-  reads it follows that choice too. The answer to a write is never dropped: the user must
-  hear of what was written. Whether an answer still fits what the form shows stays the
-  form's own rule.
+  the builder's preview, the link chosen in Review, the pins, the forms that place or change
+  items and (amended 2026-12) Search's results. A form has one question for its files: a
+  file chosen and a change of the project ask the same one, and a pure function says what
+  its answer means (`Moving::read`, `Asking::read`). With `Latest` an answer is handed over
+  only while no later question was asked, the place still waits and its project is shown, so
+  no form has to judge an answer, or can forget to. A view reads through
+  `effects::resource`, one read at a time, by a loop of its own: Leptos's resource can miss
+  a choice when a view that reads it follows that choice too. The answer to a write is never
+  dropped: the user must hear of what was written. Whether an answer still fits what the
+  form shows stays the form's own rule.
 - **A read ends with its client** (added 2026-12). A read, and only a read
   (`Operation::stoppable`), runs for as long as someone waits for it
   (`Hub::reading`): the request of a client that left is dropped, an MCP client cancels its

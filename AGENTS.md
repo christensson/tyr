@@ -55,8 +55,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   counted again only after a change that concerns it), `auth.rs`, `watch.rs` (notify, a 2 s
   look, a walk every `watch.walk_every`), `gz.rs` (assets gzipped), `address.rs` (where the
   server is reached), `point.rs` (point requests, ADR 0023), `tests.rs` (its tests;
-  `tests/family.rs` a product and the projects using it); `build.rs` embeds the assets. Wire
-  types in `tyr-core/src/api/wire.rs`.
+  `tests/family.rs` a product and the projects using it); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.
+  Read the pitfalls of `crates/tyr-core/AGENTS.md` too: documents, reads by name, `vcs::once()`.
 - Tests: `#[cfg(test)]` at the end of each file (the server's are in
   `crates/tyr-server/src/tests.rs`, most of the TUI's in `tui/tests.rs`);
   `crates/tyr/tests/cli/<topic>.rs` (one binary `cli`; a module per command or theme, shared

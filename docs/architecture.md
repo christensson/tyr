@@ -116,7 +116,7 @@ gives a small CLI.
 | `crates/tyr-core/src/edit/places.rs`, `api/place.rs` | A document as the places an item can go to, and their words, for `create`, `move` and both UIs ([ADR 0051](adr/0051-items-under-a-heading.md)). |
 | `crates/tyr-core/src/api/current.rs` | Current: the focused item's trace as rows, for both UIs. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, for the commit a project is at by `events`, `projects` and `--stamp`, and by the reading of a project whose model names the `version` of another or sets `broken_links`; the server and the TUI watch the files that show a change of the history (`vcs::Watched`), and a command asks each question once (`vcs::once`). |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`, for the commit a project is at by `events`, `projects` and `--stamp`, and by the reading of a project whose model names the `version` of another or sets `broken_links`, and of a list of known gaps that names an item not found; the server and the TUI watch the files that show a change of the history (`vcs::Watched`), and a command asks each question once (`vcs::once`). |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `render/`, `complete.rs` | CLI: argument parsing, text (in `render/`, files named as in `api/`) and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
@@ -297,10 +297,10 @@ Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 | `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |
 
 `tyr check` and `tyr events` exit with 1 when their result is not ok (with `--strict`, for
-more reasons), `tyr coverage`, `tyr known-gaps` and `tyr review --list` with `--strict` when
-something is left open, and `tyr diff --exit-code` when something differs; that is a result,
-not an `Error`, and exists on the command line only: an MCP tool answers with the result,
-which holds the same numbers.
+more reasons), `tyr edit` when the file it leaves has errors, `tyr coverage`, `tyr
+known-gaps` and `tyr review --list` with `--strict` when something is left open, and `tyr
+diff --exit-code` when something differs; that is a result, not an `Error`, and exists on
+the command line only: an MCP tool answers with the result, which holds the same numbers.
 The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnostics.md).
 
 ## Platform rules
@@ -315,7 +315,8 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
   target's history in pages), what names the commit a project is at (`events`, `projects`,
   `--stamp`), the reading of a project whose model names the `version` of another ([ADR
   0058](adr/0058-the-version-of-a-project-this-one-needs.md)) or sets `broken_links` ([ADR
-  0067](adr/0067-broken-links-are-told-where-asked.md)), and the server and the TUI, to
+  0067](adr/0067-broken-links-are-told-where-asked.md)), the check of a list of known gaps that
+  names an item not found (does the work tree hold every file?), and the server and the TUI, to
   notice a new commit, run git, when the model sets `vcs: git` (see [Version
   control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI; on Linux it

@@ -470,7 +470,7 @@ The check of one state of the project's files shall be computed once and shared 
 
 ### A link outside the project's selections
 
-`tyr check` shall warn (`link-outside-selection`) about a link from an item of the opened project into an item of an external project that some selection item of the opened project selects from, when no selection item selects the target and the target is of a type that those selection items select from that project; the message shall name the link type, the target, the selection items that select from that project and their types. Links into an external project no selection selects from, links to an item of a type they select none of there (a link to a test of the product is no part of the scope), links of obsolete items and links into an unavailable project shall not be warned about.
+`tyr check` shall warn (`link-outside-selection`) about a link from an item of the opened project into an item of an external project that some selection item of the opened project selects from, when no selection item selects the target; the message shall name the link type, the target, the selection items that select from that project and their types. Links into an external project no selection selects from, links of obsolete items and links into an unavailable project shall not be warned about.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-27</tyr-field>

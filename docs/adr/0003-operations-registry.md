@@ -40,5 +40,6 @@ the core.
 - Commands about the binary or the user's settings rather than a project (`guide`,
   `completions`, `config`, `self-test`) are not operations (ADR 0040). The MCP server's
   `tyr_guide` is therefore a tool of its own, as `tyr_point` is.
-- Two writes are in no registry: splitting an item with the links to it, and taking that back,
-  which only the UIs offer (ADR 0064). The command line does the same in several.
+- Two writes are in no registry: splitting an item with the links to it, and taking that
+  back, which only the UIs offer (ADR 0064, amended 2026-12). The command line does the same
+  in several.

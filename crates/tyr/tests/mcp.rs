@@ -1102,8 +1102,9 @@ fn a_broken_model_is_repaired_not_replaced() {
 
 /// <tyr-item id="5d8b2f3a-7c1e-4a9d-b6e0-3f4a2c1d9e57" type="integrationtest">
 /// The server's instructions name the order of work, the batch create, text changes, small
-/// answers, review and the longer guide, in under 300 words; with external projects and in file
-/// mode they say what is special there too, in under 500 words. `tyr guide` prints the skill
+/// answers, review and the longer guide, in under 300 words; with external projects, in file
+/// mode, read-only and before there is a model they say what is special there too, in under 500
+/// words. `tyr guide` prints the skill
 /// without its front matter.
 /// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
 /// </tyr-item>
@@ -1129,14 +1130,15 @@ fn guidance_for_an_assistant() {
     let model =
         "id: acme/lamp\nexternals:\n  - {id: acme/regs, path: ../regs}\nitems:\n  - name: req\n";
     std::fs::write(linked.path().join("tyr-model.yaml"), model).unwrap();
-    for (flags, modes) in [
-        (&[][..], &["This project has externals"][..]),
-        (
-            &["--files"],
-            &["This project has externals", "runs in file mode"],
-        ),
+    let bare = tempfile::tempdir().unwrap();
+    let externals = "This project has externals";
+    for (dir, flags, modes) in [
+        (&linked, &[][..], &[externals][..]),
+        (&linked, &["--files"], &[externals, "runs in file mode"]),
+        (&linked, &["--readonly"], &[externals, "is read-only"]),
+        (&bare, &["--files"], &["tyr_init", "runs in file mode"]),
     ] {
-        let more = Client::start_with(linked.path(), flags);
+        let more = Client::start_with(dir.path(), flags);
         let text = more.info["instructions"].as_str().unwrap();
         for part in modes.iter().chain(&["tyr_model first", "tyr_guide"]) {
             assert!(text.contains(part), "{part}: {text}");

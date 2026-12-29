@@ -68,6 +68,7 @@ statement about an item in one run: it belongs to the run's files, not to the pr
 
 - `tyr events` and `tyr_events` judge a run; `tyr report --events` archives it with each
   file's SHA-256 in the manifest.
-- Both UIs show a run's results (ADR 0060); roll-up over `refines` and importing
-  results without tags are left for later. What a pass is of, the present wording or an
-  earlier one, came with ADR 0054, and a run judged by an earlier version of the project with ADR 0059.
+- Both UIs show a run's results (ADR 0060, amended 2026-12); roll-up over `refines` and
+  importing results without tags are left for later. What a pass is of, the present wording
+  or an earlier one, came with ADR 0054, and a run judged by an earlier version of the
+  project with ADR 0059.

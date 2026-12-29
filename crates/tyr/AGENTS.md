@@ -39,7 +39,7 @@ the skill `tyr-ux`.
   `GlobalArgs`: inline flags all stand in one frame, 820 KB in a debug build.
   `command_line_fits_a_small_stack` allows 640 KB; tyr itself runs on a thread of 8 MB
   on every system (`STACK_SIZE`), not on Windows' main thread of 1 MB.
-- `vcs::once()`, which keeps git's answers for one command: when a UI may hold it, see
-  `crates/tyr-core/AGENTS.md`.
+- Read the pitfalls of `crates/tyr-core/AGENTS.md` too: documents, reads by name, and when a
+  UI may hold `vcs::once()`.
 - In a tmux check, tmux joins Esc and a following key into Alt+key: send them apart. Rebuild tyr
   before one after a `--no-default-features` build.

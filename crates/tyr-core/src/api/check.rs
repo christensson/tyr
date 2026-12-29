@@ -1598,9 +1598,9 @@ pub(crate) mod tests {
     /// <tyr-item id="7a3e5c91-4d2b-4f68-9b1e-0c6f8a2d4e57" type="unittest">
     /// A link into an external project that a selection item selects from, to an item no
     /// selection item selects, is a `link-outside-selection` warning naming the link type,
-    /// the target, the selection items and their type; a link to a selected item, to an item
-    /// of a type the selections select none of there, into an external no selection selects
-    /// from, from an obsolete item, and into an unavailable external is not.
+    /// the target, the selection items and their type; a link to a selected item, into an
+    /// external no selection selects from, from an obsolete item, and into an unavailable
+    /// external is not.
     /// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1618,16 +1618,14 @@ pub(crate) mod tests {
             std::fs::create_dir_all(top.join(p)).unwrap();
             std::fs::write(
                 top.join(p).join("tyr-model.yaml"),
-                format!("id: {pid}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: {ty}\n    fields: [{{name: key, type: string, unique: true}}]\n  - name: test\n"),
+                format!("id: {pid}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: {ty}\n    fields: [{{name: key, type: string, unique: true}}]\n"),
             )
             .unwrap();
         }
         let (ext, lib) = (top.join("ext"), top.join("lib"));
         std::fs::write(
             ext.join("e.md"),
-            item(1, "req", " key=\"PRD-1\"", "")
-                + &item(2, "req", " key=\"PRD-2\"", "")
-                + &item(4, "test", "", ""),
+            item(1, "req", " key=\"PRD-1\"", "") + &item(2, "req", " key=\"PRD-2\"", ""),
         )
         .unwrap();
         std::fs::write(lib.join("l.md"), item(3, "rule", " key=\"L-1\"", "")).unwrap();
@@ -1643,7 +1641,7 @@ pub(crate) mod tests {
                 "  - {id: demo/gone, path: ../gone, readonly: true}\n",
                 "items:\n  - name: need\n    fields: [{name: key, type: string, unique: true}]\n",
                 "  - name: scope\n    selection: true\n    fields: [{name: key, type: string, unique: true}]\n",
-                "links:\n  - {name: allocates, from: need, to: ['demo/ext:*', 'demo/lib:rule', 'demo/gone:*']}\n",
+                "links:\n  - {name: allocates, from: need, to: ['demo/ext:req', 'demo/lib:rule', 'demo/gone:*']}\n",
             ),
         )
         .unwrap();
@@ -1673,7 +1671,6 @@ pub(crate) mod tests {
             ),
             item(0x14, "need", " key=\"N-4\"", &link("demo/lib", 3)),
             item(0x15, "need", " key=\"N-5\"", &link("demo/gone", 9)),
-            item(0x16, "need", " key=\"N-6\"", &link("demo/ext", 4)),
         ]
         .concat();
         std::fs::write(dir.join("m.md"), text).unwrap();
