@@ -201,3 +201,99 @@ fn a_query_turns_no_gate_green() {
         assert!(r.stderr.contains("limited by a query yet"), "{}", r.stderr);
     }
 }
+
+/// <tyr-item id="cf8ff7d6-6eaa-42c5-95d4-9561a66974ac" type="integrationtest">
+/// `tyr diff --markdown` writes a draft of release notes: new, changed with marked words, now
+/// applies and no longer applies, each with its reason; the command and what is left out in
+/// comments, which nothing in a query ends, also an item that only moved; what is incomplete where a
+/// reader sees it. Without a query it is of all items; an item, links, JSON and
+/// `--exit-code` are refused.
+/// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn release_notes_as_markdown() {
+    let Some(d) = pump() else { return };
+    let p = d.path();
+    let versions = ["--base", "v1", "--head", "v2", "--markdown"];
+    let run = |more: &[&str]| tyr(p, &[&["diff"], &versions[..], more].concat());
+    let short = |rev: &str| git_out(p, &["rev-parse", rev])[..8].to_string();
+    let r = run(&["-q", BASIC, "--field", "needs"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = r
+        .stdout
+        .replace(&short("v1"), "<v1>")
+        .replace(&short("v2"), "<v2>");
+    assert_eq!(
+        text,
+        concat!(
+            "<!--\n",
+            "A draft of release notes, to be edited. It is no evidence: `tyr report` makes that.\n",
+            "Made by: tyr diff --base v1 --head v2 --markdown ",
+            "-q 'type == \"req\" && (needs + doc.needs).size() == 0' --field needs\n",
+            "-->\n\n",
+            "# Changes from v1 to v2\n\n",
+            "## Changed\n\n",
+            "### Limit 1 (R-1)\n\n",
+            "> The pump stops within <del>60</del> <ins>40</ins> ms.\n\n",
+            "## Now applies\n\n",
+            "### Limit 6 (R-6)\n\n",
+            "- its document: needs: display → (none)\n\n",
+            "## No longer applies\n\n",
+            "### Limit 3 (R-3)\n\n",
+            "- `needs`: + `display`\n\n",
+            "### Limit 4 (R-4)\n\n",
+            "- removed\n\n",
+            "<!--\n",
+            "The query finds 4 items at <v1>, 3 at <v2>: 1 more, 2 fewer (1 removed)\n",
+            "Not shown: 1 item it finds, changed only in owner\n",
+            "Not shown: 1 req, 1 tyr-doc it does not find; 1 change of the model\n",
+            "-->\n",
+        )
+    );
+    // Of all items: nothing applies anew, and what is not shown is still counted.
+    let r = run(&[]);
+    assert!(!r.stdout.contains("applies\n\n### Limit 6"), "{}", r.stdout);
+    let counted = "Not shown: 2 items it finds, changed only in needs or owner";
+    assert!(r.stdout.contains(counted), "{}", r.stdout);
+    // Nothing in a query ends a comment early.
+    let r = run(&["-q", "key == \"--> <b>\""]);
+    assert!(r.stdout.contains("No change to tell of."), "{}", r.stdout);
+    assert_eq!(r.stdout.matches("-->").count(), 2, "{}", r.stdout);
+    // What could not be asked stands outside the comments.
+    let r = run(&["-q", "doc.part == \"x\""]);
+    let outside = r
+        .stdout
+        .split("-->")
+        .nth(1)
+        .unwrap()
+        .split("<!--")
+        .next()
+        .unwrap();
+    assert!(
+        outside.contains("> **Incomplete:** this project"),
+        "{}",
+        r.stdout
+    );
+
+    // An item that only moved is named, not shown.
+    std::fs::rename(p.join("lamp.md"), p.join("light.md")).unwrap();
+    let r = tyr(p, &["diff", "--markdown"]);
+    assert!(
+        r.stdout
+            .contains("Not shown: moved, or only written in another way: R-6\n"),
+        "{}",
+        r.stdout
+    );
+
+    for (more, says) in [
+        (&["R-1"][..], "not an item"),
+        (&["--only", "links"], "show no links"),
+        (&["--format", "json"], "--markdown writes text"),
+        (&["--exit-code"], "cannot be used with"),
+    ] {
+        let r = run(more);
+        assert_eq!(r.code, 2, "{more:?}");
+        assert!(r.stderr.contains(says), "{}", r.stderr);
+    }
+}

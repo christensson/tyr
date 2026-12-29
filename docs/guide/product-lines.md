@@ -248,6 +248,8 @@ Not shown: 5 decision, 7 prd_req, 29 test it does not find; 1 change of the mode
 - `Incomplete:` at the top means that a version could not be asked, and why. Name the product's
   `version` in the project's model, and later releases can be compared.
 - `--only text --field needs` leaves out links, reviews and other fields, and counts them.
+- `--markdown --field needs > notes.md` writes the same as a draft of release notes: what is new, changed,
+  now applies and no longer applies. Read the comment at its end before you send it.
 - For evidence, make the project's own report (`tyr report --base`): it is never limited by a query.
 
 ## In CI and in an assessment

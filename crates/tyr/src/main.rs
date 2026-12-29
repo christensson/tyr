@@ -2558,14 +2558,32 @@ fn run_project(
                 query_hint(ws, &a.targets, Asks::Query)?;
                 a.targets
             };
-            let only = diff_parts(&a.opts.only)?;
+            let mut only = diff_parts(&a.opts.only)?;
+            let mut query = a.query;
+            if a.markdown {
+                if f == Format::Json {
+                    bail!("--markdown writes text; leave out --markdown or `--format json`");
+                }
+                if item.is_some() {
+                    bail!("release notes tell of many items: give paths or a query, not an item");
+                }
+                if only.contains(&diff::Part::Links) {
+                    bail!("release notes show no links: leave them out of --only");
+                }
+                // What it leaves out is counted by the query's answer: of all items without one.
+                query =
+                    (query.filter(|q| !q.trim().is_empty())).or_else(|| Some("true".to_string()));
+                if only.is_empty() {
+                    only.push(diff::Part::Text);
+                }
+            }
             let args = diff::DiffArgs {
                 item,
                 paths,
                 base: a.base,
                 head: a.head,
                 commit: a.commit,
-                query: a.query,
+                query,
                 only,
                 fields: a.opts.fields.clone(),
                 context: a.opts.context,
@@ -2579,6 +2597,22 @@ fn run_project(
                 }
                 r => r?,
             };
+            if a.markdown {
+                let given: Vec<String> = std::env::args().skip(1).map(|a| shell_word(&a)).collect();
+                let since = match &args.commit {
+                    Some(c) => format!("the version before {c}"),
+                    None => args.base.clone().unwrap_or_else(|| r.base.label.clone()),
+                };
+                let to = (args.commit.clone().or(args.head.clone()))
+                    .unwrap_or_else(|| r.head.label.clone());
+                let notes = crate::render::release_notes(
+                    &r,
+                    &format!("tyr {}", given.join(" ")),
+                    (&since, &to),
+                );
+                out(&notes)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let width = crate::render::terminal_width();
             emit(f, &r, |s| diff_text(&a.opts, width, s).render(&r))?;
             // A query says what is shown, never what differs.

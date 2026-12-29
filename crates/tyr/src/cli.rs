@@ -2192,6 +2192,12 @@ pub struct DiffCli {
     /// counted at the end; what could not be asked is said first. Not with an ITEM.
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
+    /// Write a draft of release notes as Markdown, to be edited: what is new, changed, now
+    /// applies and no longer applies, of all items or those of --query. Texts are compared, and
+    /// with --field also fields; what else changed is counted in a comment at the end. It is no
+    /// evidence (`tyr report` is). Not with an ITEM.
+    #[arg(long, conflicts_with_all = ["summary", "tui", "exit_code", "style", "context"])]
+    pub markdown: bool,
     #[command(flatten)]
     pub opts: DiffOpts,
     /// Exit with 1 when something differs, as `git diff --exit-code` does; a query changes

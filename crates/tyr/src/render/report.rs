@@ -20,7 +20,7 @@ use tyr_core::vcs::Revision;
 pub const MARKER: &str = "<!-- tyr-report -->";
 
 /// Text for a table cell or a line: no line breaks, `|` escaped, no HTML.
-fn cell(t: &str) -> String {
+pub(super) fn cell(t: &str) -> String {
     let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
     one.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -29,7 +29,7 @@ fn cell(t: &str) -> String {
 }
 
 /// The title of an item, plain text, for the same places: read as itself there.
-fn title(t: &str) -> String {
+pub(super) fn title(t: &str) -> String {
     tyr_core::formats::title_as_markdown_in_html(t).replace('|', "\\|")
 }
 
@@ -376,6 +376,28 @@ fn prefix_len(line: &str) -> usize {
     i
 }
 
+/// A changed field, in the list of changes: old and new value, or for a multiple field the
+/// values gained and lost.
+pub(super) fn field_line(f: &FieldDiff, marks: DiffMarks) -> String {
+    // A long value is compared by words, as the text is.
+    if f.is_long() {
+        return long_field(f, marks);
+    }
+    let v = |v: &Option<String>| v.as_deref().map_or("(none)".to_string(), code);
+    if f.added.is_empty() && f.removed.is_empty() {
+        return format!("- {}: {} → {}\n", code(&f.name), v(&f.old), v(&f.new));
+    }
+    let list = |l: &[String]| l.iter().map(|x| code(x)).collect::<Vec<_>>().join(", ");
+    let mut parts = Vec::new();
+    if !f.added.is_empty() {
+        parts.push(format!("+ {}", list(&f.added)));
+    }
+    if !f.removed.is_empty() {
+        parts.push(format!("− {}", list(&f.removed)));
+    }
+    format!("- {}: {}\n", code(&f.name), parts.join("; "))
+}
+
 /// A long value's change as a word diff below its name, in the list of changes.
 fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
     use crate::difftext::{ONLY_SPACING, same_words};
@@ -393,14 +415,8 @@ fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
         }
         _ => (tyr_core::diff::words(&old, &new), ""),
     };
-    let words: Vec<Words> = (words.into_iter())
-        .map(|w| Words {
-            op: w.op,
-            text: w.text,
-        })
-        .collect();
     let mut out = format!("- {}{said}:\n\n", code(&f.name));
-    let quote = word_diff(&words, marks);
+    let quote = quoted(words, marks);
     // As written: each line on its own.
     let end = if f.markdown { "\n" } else { "  \n" };
     out.extend(quote.lines().map(|l| format!("  {l}{end}")));
@@ -408,6 +424,21 @@ fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
     out.push('\n');
     out.push('\n');
     out
+}
+
+/// Two texts compared by words, as [`word_diff`] writes them; one all new or all gone unmarked.
+pub(super) fn marked(old: &str, new: &str, marks: DiffMarks) -> String {
+    quoted(tyr_core::diff::words(old, new), marks)
+}
+
+fn quoted(words: Vec<tyr_core::diff::Words>, marks: DiffMarks) -> String {
+    let words: Vec<Words> = (words.into_iter())
+        .map(|w| Words {
+            op: w.op,
+            text: w.text,
+        })
+        .collect();
+    word_diff(&words, marks)
 }
 
 /// A value that is not Markdown, so that Markdown shows it as written: what would format it
@@ -475,30 +506,7 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
         t.push_str(&format!("- {}\n", p.describe(c.change == Change::Added)));
     }
     for f in &c.fields {
-        // A long value is compared by words, as the text is.
-        if f.is_long() {
-            t.push_str(&long_field(f, marks));
-            continue;
-        }
-        let v = |v: &Option<String>| v.as_deref().map_or("(none)".to_string(), code);
-        if !f.added.is_empty() || !f.removed.is_empty() {
-            let list = |l: &[String]| l.iter().map(|x| code(x)).collect::<Vec<_>>().join(", ");
-            let mut parts = Vec::new();
-            if !f.added.is_empty() {
-                parts.push(format!("+ {}", list(&f.added)));
-            }
-            if !f.removed.is_empty() {
-                parts.push(format!("− {}", list(&f.removed)));
-            }
-            t.push_str(&format!("- {}: {}\n", code(&f.name), parts.join("; ")));
-        } else {
-            t.push_str(&format!(
-                "- {}: {} → {}\n",
-                code(&f.name),
-                v(&f.old),
-                v(&f.new)
-            ));
-        }
+        t.push_str(&field_line(f, marks));
     }
     if let Some(d) = &c.derived {
         let fields: Vec<String> = d.fields.iter().map(|f| code(f)).collect();
@@ -1660,13 +1668,7 @@ mod tests {
     use super::*;
 
     fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
-        let words: Vec<Words> = (tyr_core::diff::words(old, new).into_iter())
-            .map(|w| Words {
-                op: w.op,
-                text: w.text,
-            })
-            .collect();
-        word_diff(&words, marks)
+        marked(old, new, marks)
     }
 
     /// <tyr-item id="6d57b674-a0da-4108-bed6-b156ac071aa9" type="unittest">

@@ -44,6 +44,7 @@ mod obsolete;
 mod pins;
 mod projects;
 mod reference;
+mod release_notes;
 mod report;
 mod review;
 mod set;
@@ -64,6 +65,7 @@ pub use history::{
     commit_log_text, log_empty_text, log_end_text, log_since, log_start_text, model_lines,
 };
 pub use pins::pin_text;
+pub use release_notes::release_notes;
 use review::review_suffix;
 #[cfg(feature = "tui")]
 pub use show::rendered_markdown;

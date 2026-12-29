@@ -73,7 +73,7 @@ may come next. The terminal UI's status line shows the first of them.
 | Command | Does |
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [--depth N\|all] [--since DATE\|REV] [--next NEXT] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there ([more](#tyr-log)). |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [-q QUERY] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit), for an item or for every item that changed ([more](#tyr-diff)). |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [-q QUERY] [--markdown] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit), for an item or for every item that changed ([more](#tyr-diff)). |
 | `tyr impact [--base REV] [--head REV] [--tui] [--readonly] [--no-mouse] [PATH…]` | Show changed items and the items they affect: those added, modified or removed between two versions, and every item downstream of them, nearest first ([more](#tyr-impact)). |
 
 **Project**
@@ -643,6 +643,11 @@ fields
   - Without `--base`, another project is compared from the version that the last commit names.
   - It hides no links or reviews by itself: `--only text --field NAME` does. Not with an ITEM or
     `--tui`.
+- `--markdown` writes a draft of release notes, to be edited: `New`, `Changed` with the changed words
+  marked, `Now applies` and `No longer applies`, of all items or those of `-q`. It compares texts, and with `--field`
+  also fields. Two comments, which no reader of the notes sees, hold the command and what is
+  left out; `Incomplete:` stands in the text. It is no evidence: that is
+  [`tyr report`](review-and-history.md#evidence-reports).
 - `--style unified|side-by-side|words` lays the text out, `-U N` sets the context lines, `-w`
   ignores whitespace.
 - `--exit-code` exits 1 when something differs. A query doesn't change that: it exits 1 also when

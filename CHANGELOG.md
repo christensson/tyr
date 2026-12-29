@@ -545,7 +545,8 @@ pre-release and builds from source.
 - `tyr diff -q QUERY` (MCP `query`) shows what changed for one variant or customer: the items the
   query finds in the old or the new version, also those that came in or went out without a change of
   their own, with the reason. What is not shown is always counted; what could not be asked is said
-  first, and `--exit-code` answers for the whole diff (ADR 0066).
+  first, and `--exit-code` answers for the whole diff (ADR 0066). `--markdown` writes it as a draft of
+  release notes.
 - `tyr known-gaps` lists the gaps a project accepts for now, in `tyr-known-gaps.yaml` beside its
   model, and `--add --reason` accepts today's of the rules and fields named, so that a new rule
   can start without an error for every old item. `--strict` is for a release that may have none.

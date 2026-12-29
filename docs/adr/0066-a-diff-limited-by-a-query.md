@@ -30,6 +30,9 @@ one, or in both.
   query asks for is only named. A query that can match in neither version is refused.
 - **The exit status is that of the whole diff**, and red when the answer is incomplete: a query turns
   no gate green.
+- **Release notes are a draft.** `--markdown` groups the same answer by what it means to a reader, for
+  the command line only: over MCP an assistant has the data. The counts stay in it as a comment;
+  that it is incomplete is said where a reader sees it, since a comment is easily sent along unread.
 - **A report takes no query** (ADR 0050). Its verdict holds for the project; for one variant, that
   variant's project makes its own.
 
