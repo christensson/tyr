@@ -363,7 +363,7 @@ fn known_gaps_are_counted_in_every_text() {
     let r = run(&["check", "--fix"]);
     assert!(
         r.stdout
-            .starts_with(&format!("{FILE}: took 1 closed gap off the list\n")),
+            .starts_with(&format!("{FILE}: took 1 closed gap off the list: L-3 (")),
         "{}",
         r.stdout
     );

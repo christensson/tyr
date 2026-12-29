@@ -20,6 +20,7 @@ mod document_fields;
 mod events;
 mod externals;
 mod fields;
+mod gone_tests;
 mod help;
 mod hidden;
 mod history;

@@ -11,6 +11,8 @@ use super::super::item::{
 use super::source::{first_in_body, test_on};
 use super::*;
 
+mod off;
+
 /// Where an item stands that shall stand at a test function and does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoTest {
@@ -20,6 +22,9 @@ pub enum NoTest {
     Parted(String, usize),
     /// Above a blank line or the end of the file.
     Nothing,
+    /// At a test in code that the compiler always leaves out: the directive, `#if 0`, and its
+    /// line (1-based).
+    Off(String, usize),
 }
 
 /// The languages whose test functions tyr knows, by the names of their formats. In any other
@@ -43,6 +48,8 @@ pub(crate) fn no_test(
     // right above a test that a line or two tell.
     let mut read: Option<Tests> = None;
     let mut out = Vec::new();
+    // Mostly none, which the lines tell without the rest of the file.
+    let off = off::regions(doc);
     // What the last item asked about stands above, and where that is: the items after it in
     // the same comment stand above the same.
     let mut last: Option<(usize, Option<NoTest>)> = None;
@@ -56,19 +63,23 @@ pub(crate) fn no_test(
                     #[cfg(test)]
                     {
                         let file = read.get_or_insert_with(|| Tests::of(doc));
-                        assert_eq!(file.below(close).1, None, "{}", &doc.text[close.end..]);
+                        let below = file.below(close, &off).1;
+                        let is_off = matches!(below, Some(NoTest::Off(..)));
+                        assert!(below.is_none() || is_off, "{}", &doc.text[close.end..]);
                     }
                     (at, None)
                 }
-                None => read.get_or_insert_with(|| Tests::of(doc)).below(close),
+                None => (read.get_or_insert_with(|| Tests::of(doc))).below(close, &off),
             },
         };
-        if let Some(why) = &below.1 {
+        let why = below.1.clone().filter(|why| {
             let file = read.get_or_insert_with(|| Tests::of(doc));
-            if !file.on_its_line(it.open.start) && !file.first_in_a_test(it.open.start) {
-                out.push((n, why.clone()));
-            }
-        }
+            matches!(why, NoTest::Off(..))
+                || !file.on_its_line(it.open.start) && !file.first_in_a_test(it.open.start)
+        });
+        // One at a test is off with it.
+        let here = || off::at(&off, it.open.start).map(off::Region::said);
+        out.extend(why.or_else(here).map(|why| (n, why)));
         last = Some(below);
     }
     out
@@ -130,6 +141,10 @@ impl<'a> Tests<'a> {
         }
     }
 
+    fn next_line(&self, at: usize) -> usize {
+        (self.doc.line_end(at) + 1).min(self.doc.text.len())
+    }
+
     fn line_of(&self, at: usize) -> usize {
         self.starts.partition_point(|&s| s <= at).saturating_sub(1)
     }
@@ -141,7 +156,7 @@ impl<'a> Tests<'a> {
 
     /// What an item closed at `close` stands above, when that is no test, and where the look
     /// for it ended.
-    fn below(&self, close: &Range<usize>) -> (usize, Option<NoTest>) {
+    fn below(&self, close: &Range<usize>, off: &[off::Region]) -> (usize, Option<NoTest>) {
         let find = |from| code_from(self.doc, &self.starts, &self.codes, from, close.end);
         let from = self.doc.line_end(self.comment_end(close)) + 1;
         let first = match find(from) {
@@ -153,7 +168,18 @@ impl<'a> Tests<'a> {
         for _ in 0..20 {
             let k = self.line_of(ls);
             if self.is_test(k) {
-                return (first, None);
+                let Some(region) = off::at(off, ls) else {
+                    return (first, None);
+                };
+                // Above the whole condition: the test of its `#else` counts.
+                let other = region.goes_on && close.end <= region.start;
+                match other.then(|| find(self.next_line(region.end))) {
+                    Some(Ok(next)) if next > ls => {
+                        ls = next;
+                        continue;
+                    }
+                    _ => return (first, Some(region.said())),
+                }
             }
             let directive = self.condition(k);
             // A directive goes on below a line that ends in a backslash.
@@ -509,7 +535,7 @@ mod tests {
     }
 
     /// For each item of the file `name` holding `text`: what [`no_test`] says of it, in short.
-    fn said(name: &str, text: &str) -> Vec<String> {
+    pub(super) fn said(name: &str, text: &str) -> Vec<String> {
         let dir = Path::new("/proj");
         let model = model(dir);
         let text = written(text);
@@ -520,6 +546,7 @@ mod tests {
                 Some(NoTest::Above(code)) => code.clone(),
                 Some(NoTest::Parted(code, _)) => format!("blank, {code}"),
                 Some(NoTest::Nothing) => "nothing".to_string(),
+                Some(NoTest::Off(condition, line)) => format!("{condition} on {line}"),
             })
             .collect()
     }

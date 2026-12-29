@@ -39,6 +39,9 @@
     "warnings": 3
   },
   "coverage": {
+    "doubts": {
+      "test_gone": 1
+    },
     "rules": [
       {
         "covered": 2,
@@ -53,6 +56,19 @@
         "percent": 100.0,
         "rule": "req ← verifies from test",
         "sentence": "Every req needs a verifies link from test",
+        "test_gone": 1,
+        "test_gone_items": [
+          {
+            "end_line": 9,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 7,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "The valve closes.",
+            "type": "req"
+          }
+        ],
         "total": 2
       }
     ]
@@ -71,6 +87,9 @@
       "total": 3,
       "with_items": 3,
       "without_items": 0
+    },
+    "doubts": {
+      "test_gone": 1
     },
     "files_scanned": 4,
     "items": 11,
@@ -358,6 +377,16 @@
             }
           ]
         },
+        "test_gone": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "The valve closes."
+            }
+          ]
+        },
         "total": 2
       }
     ],
@@ -368,6 +397,9 @@
         "warnings": 3
       },
       "coverage": {
+        "doubts": {
+          "test_gone": 1
+        },
         "gaps": 0,
         "met": 1,
         "ok": true,

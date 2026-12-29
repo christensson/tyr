@@ -32,6 +32,7 @@ pub use review::*;
 
 use browse::*;
 use check::*;
+pub(crate) use impact::whole_name;
 use impact::*;
 use log::*;
 use overview::*;

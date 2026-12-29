@@ -48,6 +48,9 @@ pub(super) fn no_test_function(
         NoTest::Parted(code, line) => format!(
             "stands above no test function: a blank line parts it from {code} on line {line}; if that is its test, take the blank line away, and {gone}"
         ),
+        NoTest::Off(condition, line) => format!(
+            "its test is switched off by `{condition}` on line {line}, so it never runs: switch it on, or, {gone}"
+        ),
         NoTest::Nothing => format!(
             "stands above no test function: no code follows right below its comment; move it above its test (`tyr move {name} --line N`) or, {gone}"
         ),

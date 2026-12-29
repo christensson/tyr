@@ -32,6 +32,10 @@ links of a rule and missing required fields can be listed.
   reason. No MCP tool does, and no UI: an assistant proposes the command.
 - **`report --base` never calls an accepted gap closed**, and lists each new entry with the
   weakened rules.
+- **A link from a test that isn't there closes no gap** (`no-test-function`). Else `check --fix`
+  would forget an accepted gap for an item that nobody wrote a test for.
+- **What leaves the list is named with its reason**, and a gap opened again before the next commit
+  is told with the reason at HEAD and the command. tyr never writes it back: a person accepts.
 - **The list is about the check of the project it stands in.** It is never taken with the
   definitions of another, and `tyr events` does not read it: a known gap is no evidence.
 

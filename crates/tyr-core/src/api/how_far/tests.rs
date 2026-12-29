@@ -225,6 +225,8 @@ fn rule(from: &[&str], link: &str, to: &[&str], covered: usize, total: usize) ->
         unchecked: 0,
         may_be_in: Vec::new(),
         other_version: Vec::new(),
+        test_gone: 0,
+        test_gone_items: Vec::new(),
         covered_from: Vec::new(),
         not_needed: Vec::new(),
         uncovered_query: None,
@@ -335,6 +337,17 @@ fn the_words_of_what_is_linked() {
             "1 of 1 cap has an u, the copies of lib1, lib2, lib3 and 17 more here are not the versions the model names, or not known to be"
         ]
     );
+    // Nor is one that a test which isn't there covers; both reasons are told.
+    let mut gone = rule(&["cap"], "l", &["u"], 2, 2);
+    gone.test_gone = 1;
+    assert_eq!(tones(&gone), [Tone::Plain, Tone::Warn]);
+    gone.other_version = vec![other(1)];
+    let row = &text(&[gone])[0];
+    let both = [
+        "the copy of lib1 here",
+        "1 of these counts only through a test that isn't there",
+    ];
+    assert!(both.iter().all(|b| row.contains(b)), "{row}");
     let more: Vec<RuleCoverage> = (met(3).chain([same[0].clone(), unchecked, doubted])).collect();
     assert_eq!(
         text(&more),

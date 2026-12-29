@@ -9,7 +9,7 @@ use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::coverage::{
     Excused, covered_from_line, exception_lines, may_be_in_line, other_version_line,
-    read_other_version,
+    read_other_version, test_gone_line,
 };
 use tyr_core::api::wire::ModelEntry;
 
@@ -82,6 +82,12 @@ pub fn not_checked(row: &Value) -> Option<String> {
 /// coverage`'s words.
 pub fn doubts(row: &Value) -> Vec<String> {
     (may_be_in_line(&list(&row["may_be_in"])).into_iter())
+        .chain(test_gone_line(
+            row["test_gone"].as_u64().unwrap_or(0) as usize,
+            &(row["test_gone_items"].as_array().into_iter().flatten())
+                .map(crate::views::whole_name)
+                .collect::<Vec<_>>(),
+        ))
         .chain(other_version_line(&read_other_version(
             &row["other_version"],
         )))

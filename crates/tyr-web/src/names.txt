@@ -177,6 +177,7 @@ DocView.title
 DocumentCounts.total
 DocumentCounts.with_items
 Doubts.other_version
+Doubts.test_gone
 EditDocResult.changed
 EditDocResult.file
 EditDocResult.files
@@ -633,6 +634,8 @@ RuleCoverage.other_version
 RuleCoverage.percent
 RuleCoverage.rule
 RuleCoverage.severity
+RuleCoverage.test_gone
+RuleCoverage.test_gone_items
 RuleCoverage.total
 RuleCoverage.unavailable
 RuleCoverage.unchecked

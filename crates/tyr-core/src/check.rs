@@ -2102,6 +2102,10 @@ pub struct Coverage {
     /// model names and by which the rule counts: their items, an item here that only their items or
     /// links cover, or what an exception follows links into.
     pub other_version: BTreeSet<usize>,
+    /// The items covered only by items here whose test function is gone or switched off
+    /// (`no-test-function`): the link is there, the test is not. Those a test of another project
+    /// covers are none: that project's check says it.
+    pub test_gone: Vec<ItemRef>,
     /// The items the rule's exceptions excuse, by exception (none without `except`): not in
     /// `total`, `missing` nor `unchecked`.
     pub not_needed: Vec<NotNeeded>,
@@ -2196,6 +2200,11 @@ pub fn coverage_with(
     let doubted: BTreeSet<usize> = (1..w.ids.len())
         .filter(|&k| w.version_in_doubt(k))
         .collect();
+    // Whether every one of `by`, which cover an item, stands at no test.
+    let without_test = items.iter().any(|it| it.no_test.is_some());
+    let all_gone = |by: &[ItemRef]| {
+        (by.iter()).all(|r| r.is_local() && items[r.item].no_test.is_some()) && !by.is_empty()
+    };
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
@@ -2250,6 +2259,7 @@ pub fn coverage_with(
                 .filter_map(|p| w.index_of(p))
                 .collect();
             let except = rule.exceptions(incoming);
+            let mut test_gone = Vec::new();
             let mut other_version = BTreeSet::new();
             if !doubted.is_empty() {
                 let mut named = rule.external_projects();
@@ -2392,6 +2402,9 @@ pub fn coverage_with(
                         unsure.push(i);
                     }
                 }
+                if ok && without_test && all_gone(&covering_of(w, &users, incoming, i, &counts)) {
+                    test_gone.push(ItemRef::local(i));
+                }
                 if !ok {
                     missing.push(i);
                     if incoming {
@@ -2458,7 +2471,7 @@ pub fn coverage_with(
                         total += 1;
                         if !ok {
                             missing_external.push(r);
-                        } else if covering {
+                        } else if covering || without_test {
                             let mut by: Vec<ItemRef> = (w.cross.incoming.get(&r).into_iter())
                                 .flatten()
                                 .filter(|&&(src, li)| {
@@ -2470,7 +2483,12 @@ pub fn coverage_with(
                                 .map(|&(src, _)| src)
                                 .collect();
                             by.dedup();
-                            covers.push((r, by));
+                            if all_gone(&by) {
+                                test_gone.push(r);
+                            }
+                            if covering {
+                                covers.push((r, by));
+                            }
                         }
                     }
                 }
@@ -2508,6 +2526,7 @@ pub fn coverage_with(
                 unchecked,
                 may_be_in,
                 other_version,
+                test_gone,
                 refused,
                 covered_from: (from.into_iter())
                     .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))

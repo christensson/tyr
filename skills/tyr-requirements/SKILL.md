@@ -303,6 +303,8 @@ The tool descriptions are short; what they leave out is here.
   code stands at no test any more. Look for the test first: moved, give the item its place
   with `tyr_move {items, line}`; deleted, `tyr_delete` its item too, and look at what
   `tyr_check` then says of the requirement. Never point the item at another test to end the warning.
+  A test below `#if 0` counts as gone. A requirement whose only test is gone fails `tyr coverage --strict`
+  and stays a known gap. tyr writes no code: write the test function first, then its item.
 - **`broken-link`** (with `broken_links: warn` in the model): an ordinary link in a document with
   items names a file or heading that is not there. The message has the call that changes it; look
   which heading was meant (`tyr_doc {file}` shows them) before you take the one it guesses.

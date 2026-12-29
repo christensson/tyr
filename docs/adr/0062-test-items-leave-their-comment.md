@@ -24,6 +24,11 @@ its item goes by hand; either way nobody is told that a requirement lost its las
 - **The question a UI asks first is the core's** (`api::delete::look`): the same sentences in the
   terminal and the browser, and the same refusals before anybody confirms.
 
+- **A test that isn't there is told in the coverage too** (`no-test-function`: deleted, never
+  written, or below `#if 0`). The requirement stays covered, since the link is there and the check
+  reads names, not code; `coverage` names it, and `--strict` fails. What only a build can tell
+  (`#ifdef`) is never called gone.
+
 ## Alternatives turned down
 
 - **Deleting the function too:** it is code, and where it ends can't be known in every language.

@@ -4,7 +4,7 @@
 
 use super::events::qualified;
 use super::*;
-use tyr_core::api::coverage::{may_be_in_line, other_version_line};
+use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
@@ -972,6 +972,17 @@ impl Text for ReportResult {
                         t.push_str(&format!("\\\n{}{more}", names(&k.items.rows)));
                     }
                     t.push_str("\n\n");
+                }
+                if let Some(line) = test_gone_line(r.test_gone.count, &[]) {
+                    let names = match r.test_gone.rows.is_empty() {
+                        true => String::new(),
+                        false => format!(
+                            ": {}{}",
+                            names(&r.test_gone.rows),
+                            more_inline(&r.test_gone)
+                        ),
+                    };
+                    t.push_str(&format!("**{}**{names}\n\n", cell(&line)));
                 }
                 let other_version = other_version_line(&r.other_version);
                 for line in may_be_in_line(&r.may_be_in)

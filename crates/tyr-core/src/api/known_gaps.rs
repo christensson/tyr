@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
+use crate::diagnostic::Code;
 use crate::graph::ItemRef;
-use crate::known_gaps::{Added, Entry, FILE, Known, Listed, Missing};
+use crate::known_gaps::{Accepted, Added, Entry, FILE, Known, Listed, Missing};
 use crate::{Result, bail};
 
 /// How many gaps an entry of the list accepts.
@@ -351,6 +352,84 @@ pub fn run(ws: &mut Workspace, args: &KnownGapsArgs) -> Result<KnownGapsResult> 
         check: false,
         notes: Vec::new(),
     })
+}
+
+/// The findings that are a gap a person can accept.
+pub(super) const GAPS: [Code; 3] = [
+    Code::MissingIncomingLink,
+    Code::MissingOutgoingLink,
+    Code::MissingField,
+];
+
+/// [`opened_again`] for a write whose new `findings` are these: of the items with the ids `ids`.
+pub(super) fn opened_by_write(ws: &Workspace, findings: &[String], ids: &[&str]) -> Vec<String> {
+    let codes = GAPS.map(|c| format!("[{c}]"));
+    if !(findings.iter()).any(|f| codes.iter().any(|c| f.contains(c))) {
+        return Vec::new();
+    }
+    opened_again(ws, &|r| {
+        r.is_local() && ids.contains(&ws.item(r.item).id.as_str())
+    })
+}
+
+/// Of the gaps open now and not accepted, among those `chosen`: which the list accepted at the last
+/// commit, a line for each of its entries, with the command by which a person accepts them again.
+/// Nothing puts them back by itself: whoever took one off may have meant it. Reads one file of the
+/// history: ask only when a finding is a gap ([`GAPS`]).
+pub(super) fn opened_again(ws: &Workspace, chosen: &dyn Fn(ItemRef) -> bool) -> Vec<String> {
+    let model = &ws.project().model;
+    if !model.known_gaps.problems.is_empty() {
+        return Vec::new();
+    }
+    let text = || {
+        ws.vcs()
+            .ok()
+            .and_then(|v| v.read_at(Some(v.head()), FILE).ok()?)
+    };
+    let Some(text) = text().filter(|t| Some(&**t) != model.known_gaps.text.as_deref()) else {
+        return Vec::new();
+    };
+    let before = crate::known_gaps::KnownGaps::from_bytes(text.as_bytes(), model.id.as_deref());
+    let w = ws.snapshot().world();
+    let (now, then) = (Accepted::new(&w), Accepted::of(&w, &before.entries));
+    let mut again: BTreeMap<usize, (Missing, Vec<ItemRef>)> = BTreeMap::new();
+    for (missing, items) in open(ws) {
+        let (now, then) = (now.without(&missing), then.without(&missing));
+        for r in items
+            .into_iter()
+            .filter(|r| chosen(*r) && !now.contains_key(r))
+        {
+            if let Some(&entry) = then.get(&r) {
+                let of = again
+                    .entry(entry)
+                    .or_insert_with(|| (missing.clone(), Vec::new()));
+                of.1.push(r);
+            }
+        }
+    }
+    (again.into_iter())
+        .map(|(entry, (missing, items))| {
+            let names: Vec<String> = items
+                .iter()
+                .map(|&r| crate::known_gaps::name(&w, r))
+                .collect();
+            let words: Vec<String> = names.iter().map(|n| super::command_word(n)).collect();
+            let flag = match &missing {
+                Missing::Link { links, .. } => format!("--rule {}", super::command_word(&links[0])),
+                Missing::Field(f) => format!("--field {}", super::command_word(f)),
+            };
+            let reason = &before.entries[entry].reason;
+            format!(
+                "{}: '{}' was accepted as missing until this change: {}. A person can accept \
+                 it again: `tyr known-gaps --add {} {flag} --reason {}`",
+                crate::users::some_of(&names, "and"),
+                missing.words(),
+                reason.trim_end_matches('.'),
+                words.join(" "),
+                super::command_word(reason)
+            )
+        })
+        .collect()
 }
 
 /// Every gap there is, known or not: what is missing, and the items in the project's order.

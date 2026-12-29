@@ -346,6 +346,10 @@ both UIs:
   names](several-projects.md#which-version-of-it), or can't be compared with it: `the copy of acme/lib here is
   not version v2.0, which the model names`. It stands below each rule that counts items of it, or counts
   an item here only for a link into or from it.
+- **A test isn't there**: `1 item is covered only through a test that isn't there`. Every test item
+  that links to it has the warning [`no-test-function`](items.md#a-test-that-is-gone): its
+  test was deleted, never written, or is switched off by `#if 0`. The item is named below the rule.
+  One other test that is there is enough. The tests of another project are for its own check.
 
 [Known gaps](model.md#a-rule-that-starts-softly) are among the total and never covered. They stand
 under their rule by reason, `missing:` lists the others, and the last line says how many of the

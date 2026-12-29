@@ -3640,13 +3640,76 @@ Fault: In `valve_test.c` an item of a type marked `test_function: true` stands a
 
 Near miss: Two items above one test with an `#ifdef` between, one above a decorator over several lines and a comment, one first in its test's body, one in Markdown, one obsolete, and one of a type without the key.
 
-Expected: `check` gives three `no-test-function` warnings: naming `int main`; naming no code; and naming `def test_closes` with its line. `coverage` is as without the key: `R-2` counts as linked.
+Expected: `check` gives three `no-test-function` warnings: naming `int main`; naming no code; and naming `def test_closes` with its line. `coverage` counts `R-2` as linked, as without the key, and names it in `test_gone_items`: `coverage --strict` exits 1.
 
 Malfunction it reveals: A requirement shown as tested by a test that was deleted, or a test that is there reported as gone.
 
 ```xml tyr
 <tyr-field name="case">no-test-function</tyr-field>
 <tyr-link type="verifies" target="b990cfdc-ef20-4470-84eb-b647c0d39300"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f1bec66e-b981-41e0-acb2-7c13a0ccc605" type="case">
+```
+
+### A test item whose test is switched off
+
+Fault: in `valve_test.c` the test of the only item that links to `R-2` stands below `#if 0`, and is never compiled.
+
+Near miss: an item in the `#else` of it, one below `#ifdef` and `#if 1`, of which nobody can tell, and one below a comment that holds the line `#if 0`.
+
+Expected: one `no-test-function` warning, naming `#if 0` and its line; `coverage` names `R-2` in `test_gone_items`.
+
+Malfunction it reveals: a requirement shown as tested by a test that no build runs, or a test that runs reported as switched off.
+
+```xml tyr
+<tyr-field name="case">no-test-function-off</tyr-field>
+<tyr-link type="verifies" target="b990cfdc-ef20-4470-84eb-b647c0d39300"/>
+<tyr-link type="verifies" target="6daf98e6-6fc1-4a74-97ca-8ddec7603ccf"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="38e8bb1c-6489-4a13-a707-11e58ed0f3fa" type="case">
+```
+
+### A requirement covered only by a test that is gone
+
+Fault: the only item that links to `R-2` stands above `int main`, since its test was deleted.
+
+Near miss: `R-1` has such an item too, and one above a test that is there.
+
+Expected: two `no-test-function` warnings; `coverage` counts 2 of 2, names `R-2` alone in `test_gone_items`, has `test_gone` 1 in `doubts`, and with `--strict` exits 1.
+
+Malfunction it reveals: a coverage of 100 % that is green over a requirement nothing tests any more.
+
+```xml tyr
+<tyr-field name="case">coverage-test-gone</tyr-field>
+<tyr-link type="verifies" target="6daf98e6-6fc1-4a74-97ca-8ddec7603ccf"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="eabd8fb2-7cf3-40b0-baf1-1e01a5c78e0c" type="case">
+```
+
+### A known gap whose only link is from a test that is gone
+
+Fault: `tyr-known-gaps.yaml` accepts that `R-1` has no test; an item now links to it, but stands above `int main`, at no test.
+
+Near miss: `R-2` is on the list too, and the item that links to it stands above its test: `stale-known-gap`.
+
+Expected: one `no-test-function` and one `stale-known-gap`, for `R-2` alone; `coverage` counts 2 of 2 with `R-1` in `test_gone_items`.
+
+Malfunction it reveals: a gap taken off the list, and forgotten, by an item for a test that nobody wrote.
+
+```xml tyr
+<tyr-field name="case">known-gaps-test-gone</tyr-field>
+<tyr-link type="verifies" target="dcc7d53c-fd02-4c70-8100-3e1dfedd5f04"/>
+<tyr-link type="verifies" target="6daf98e6-6fc1-4a74-97ca-8ddec7603ccf"/>
 </tyr-item>
 ```
 

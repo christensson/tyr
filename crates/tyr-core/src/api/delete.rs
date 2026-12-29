@@ -597,6 +597,9 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         .filter(|(id, _)| !ws.graph().by_id.contains_key(id))
         .collect();
     findings.extend(ws.findings_of_users(&gone));
+    let ids: Vec<&str> = around.iter().map(String::as_str).collect();
+    let again = super::known_gaps::opened_by_write(ws, &findings, &ids);
+    findings.extend(again);
     let stays = (kept_ids.into_iter())
         .filter_map(|(id, deleted)| {
             let it = ws.project().items.iter().find(|it| it.id == id)?;

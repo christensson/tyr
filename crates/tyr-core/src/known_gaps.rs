@@ -418,7 +418,11 @@ pub struct Accepted<'a> {
 
 impl<'a> Accepted<'a> {
     pub fn new(w: &World<'a>) -> Accepted<'a> {
-        let entries: &'a [Entry] = &w.own().project.model.known_gaps.entries;
+        Accepted::of(w, &w.own().project.model.known_gaps.entries)
+    }
+
+    /// Those of `entries`, such as the list of an earlier commit.
+    pub fn of(w: &World<'a>, entries: &'a [Entry]) -> Accepted<'a> {
         if entries.is_empty() {
             return Accepted {
                 entries,
@@ -505,7 +509,7 @@ struct Stale {
 }
 
 /// How a message names an item of the world.
-fn name(w: &World, r: ItemRef) -> String {
+pub(crate) fn name(w: &World, r: ItemRef) -> String {
     let m = w.member(r.project).expect("found there");
     let name = crate::graph::unique_name(m.project, m.graph, w.item(r));
     match (r.project, w.ids[r.project]) {
@@ -537,9 +541,10 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
     let closed: Vec<HashMap<ItemRef, &str>> = (rules.iter())
         .map(|c| {
             let unsure: HashSet<usize> = c.unsure.iter().copied().collect();
+            let gone: HashSet<&ItemRef> = c.test_gone.iter().collect();
             let mut by: HashMap<ItemRef, &str> = HashMap::new();
             for (r, _) in &c.covering {
-                if !(r.is_local() && unsure.contains(&r.item)) {
+                if !(r.is_local() && unsure.contains(&r.item)) && !gone.contains(r) {
                     by.insert(*r, "it has the link now");
                 }
             }
@@ -555,6 +560,8 @@ fn stale(w: &World, rules: &[Coverage]) -> Vec<Stale> {
             (c.missing.iter().chain(&c.unchecked).chain(&c.unsure))
                 .map(|&i| ItemRef::local(i))
                 .chain(c.missing_external.iter().copied())
+                // A test that isn't there closes no gap.
+                .chain(c.test_gone.iter().copied())
                 .collect(),
         );
     }
@@ -783,15 +790,24 @@ pub(crate) fn problems(w: &World, rules: &[Coverage]) -> Vec<Diagnostic> {
         .collect()
 }
 
-/// What `check --fix` takes out of the list: how many lines of items, and the text without
-/// them; `None` for the text where the file is written in a form where that is more than taking
+/// What `check --fix` takes out of the list: each item with its reason, `R-4 (bench comes in May)`,
+/// and the text without them; `None` for the text where the file is written in a form where that is more than taking
 /// out lines.
-pub(crate) fn without_closed(w: &World) -> Option<(usize, Option<String>)> {
+pub(crate) fn without_closed(w: &World) -> Option<(Vec<String>, Option<String>)> {
     let closed = closed(w);
     let model = &w.own().project.model;
     (!closed.is_empty()).then(|| {
         let now = write::take_out(&model.known_gaps, model.id.as_deref(), &closed);
-        (closed.len(), now)
+        let entries = &model.known_gaps.entries;
+        let found = Accepted::new(w).found;
+        let named = |&(n, k): &(usize, usize)| {
+            let item = match found[n][k] {
+                Some(r) => name(w, r),
+                None => crate::scan::short_id(&entries[n].items[k].id).to_string(),
+            };
+            format!("{item} ({})", entries[n].reason)
+        };
+        (closed.iter().map(named).collect(), now)
     })
 }
 

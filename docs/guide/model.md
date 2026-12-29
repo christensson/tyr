@@ -465,8 +465,11 @@ gaps:
 - **Any other gap fails as before**: of a new item, of another rule, of a listed item that lacks
   something else too. So a new requirement needs its test from the first day.
 - **The list only gets shorter.** When a gap is closed, `tyr check` warns that its line is out of
-  date (`stale-known-gap`), which fails `--strict`, and `tyr check --fix` takes it out: a link
-  removed later would else be forgiven unseen. A gap that only a project using this one closes
+  date (`stale-known-gap`), which fails `--strict`, and `tyr check --fix` takes it out and names
+  it with its reason: a link removed later would else be forgiven unseen. When it is removed before
+  the next commit, `tyr check`, `tyr delete` and `tyr unlink` give the reason it was accepted with
+  and the command to accept it again; tyr never puts it back by itself. A link from a test that
+  [isn't there](items.md#a-test-that-is-gone) closes no gap. A gap that only a project using this one closes
   stays on the list. An item of another project that your copy of it does not have is told, and
   its line is yours to take out: the copy may be an older one.
 - **An entry is about one rule**, by the words in `missing:`: the direction, the link names (those

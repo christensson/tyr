@@ -357,6 +357,25 @@ An item is at its test when it stands above it, with only comments, attributes, 
 conditions such as `#ifdef` and other items between, or first in its body. A blank line parts the
 two: the warning then names the test below it. A warning fails `tyr check --strict`.
 
+A test below `#if 0` (C and C++) or `#if false` (C++, C# and Swift), up to the `#else` or `#endif`,
+never runs, and counts as gone; the warning names the condition's line. Of `#ifdef` and other
+conditions tyr says nothing: only a build knows them.
+
+A requirement that only such items link to still counts as covered, and `tyr coverage` names it:
+
+```
+  Every req needs a verifies link from unittest: 2/2 (100%)
+    1 of these counts only through a test that isn't there: REQ-2
+
+covered: 1 rule, every item has its links; 1 item is covered only through a test that isn't there (`tyr check`)
+```
+
+With `--strict` that fails. Nor does such a link close a [known
+gap](model.md#a-rule-that-starts-softly). tyr writes no code: write the function first, then its item.
+
+When the key of such a type may be a function's name (a field without a `pattern`), no next number
+is offered for it.
+
 tyr reads no code beyond that. It tells a test by
 
 - its attribute: `#[test]`, `@Test`, `[Fact]`, `[Theory]`, `@Property` or any with `test` in its name;
@@ -368,6 +387,8 @@ tyr reads no code beyond that. It tells a test by
 
 - When the next function moved up to the comment and is, or looks like, a test, nothing is said:
   two items on one test are allowed, and a helper called `make_test_dir` has the word in its name.
+  `tyr create --line` says when a test has an item of the type already.
+- When a test is renamed, nothing is said: a field that holds the function's name is not compared with it.
 - Only Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript are looked at. In
   Markdown, scripts, data files and languages declared in the model nothing is said, nor of an
   obsolete item.

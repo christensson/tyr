@@ -67,6 +67,21 @@ pub fn other_version_line(projects: &[OtherVersion]) -> Option<String> {
     })
 }
 
+/// That `count` of a rule's covered items have no test behind their link, in words, the same in
+/// every front end: `1 of these counts only through a test that isn't there: R-4`, the first of
+/// `names`, where they are told; `None` for none.
+pub fn test_gone_line(count: usize, names: &[String]) -> Option<String> {
+    let what = match count {
+        0 => return None,
+        1 => "1 of these counts only through a test that isn't there".to_string(),
+        n => format!("{n} of these count only through tests that aren't there"),
+    };
+    Some(match names {
+        [] => what,
+        _ => format!("{what}: {}", crate::users::some_of(names, "and")),
+    })
+}
+
 /// The `other_version` of a result, by hand as [`Doubts::read`].
 pub fn read_other_version(v: &Value) -> Vec<OtherVersion> {
     (v.as_array().into_iter().flatten())
@@ -86,6 +101,14 @@ pub struct Doubts {
     /// definitions, whose copy is not the version the model names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other_version: Vec<OtherVersion>,
+    /// How many covered items have only a link from a test that is gone or switched off; one that
+    /// two rules count so counts twice, as a missing link does.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub test_gone: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Doubts {
@@ -104,6 +127,7 @@ impl Doubts {
                 .filter_map(|k| OtherVersion::of(&w, k))
                 .filter(|o| counted(o) || defines(o))
                 .collect(),
+            test_gone: rules.iter().map(|r| r.test_gone).sum(),
         }
     }
 
@@ -118,17 +142,25 @@ impl Doubts {
                 })
                 .collect(),
             other_version: read_other_version(&v["other_version"]),
+            test_gone: v["test_gone"].as_u64().unwrap_or(0) as usize,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.not_read.is_empty() && self.other_version.is_empty()
+        self.not_read.is_empty() && self.other_version.is_empty() && self.test_gone == 0
     }
 
     /// Each in words, the same in every front end.
     pub fn lines(&self) -> Vec<String> {
         (self.not_read.iter())
             .map(|n| n.text())
+            .chain(match self.test_gone {
+                0 => None,
+                1 => Some("1 item is covered only through a test that isn't there".to_string()),
+                n => Some(format!(
+                    "{n} items are covered only through tests that aren't there"
+                )),
+            })
             .chain(other_version_line(&self.other_version))
             .map(|line| format!("{line} (`tyr check`)"))
             .collect()

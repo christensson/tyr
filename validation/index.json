@@ -382,6 +382,16 @@
       ]
     },
     {
+      "case": "coverage-test-gone",
+      "hash": "e86232c34b2ce79a",
+      "id": "38e8bb1c-6489-4a13-a707-11e58ed0f3fa",
+      "title": "A requirement covered only by a test that is gone",
+      "verifies": [
+        "SW-CHECK-45",
+        "SW-CHECK-3"
+      ]
+    },
+    {
       "case": "coverage-two-rules-one-name",
       "hash": "cf33f16a2af7d808",
       "id": "ae4f742c-48f8-4022-a54e-f83b131fa797",
@@ -1650,6 +1660,16 @@
       ]
     },
     {
+      "case": "known-gaps-test-gone",
+      "hash": "072cc080feea6301",
+      "id": "eabd8fb2-7cf3-40b0-baf1-1e01a5c78e0c",
+      "title": "A known gap whose only link is from a test that is gone",
+      "verifies": [
+        "SW-CHECK-40",
+        "SW-CHECK-45"
+      ]
+    },
+    {
       "case": "known-gaps-two-rules",
       "hash": "77989c3ae0c4d1f2",
       "id": "09445c00-a237-45a3-a960-513b5357a202",
@@ -1858,11 +1878,21 @@
     },
     {
       "case": "no-test-function",
-      "hash": "8a86f9afb7bec1e3",
+      "hash": "d72d2016ffcbb8dc",
       "id": "123a3972-bc13-412b-a392-7796c8e2eefc",
       "title": "A test item whose test is gone",
       "verifies": [
         "SW-CHECK-38"
+      ]
+    },
+    {
+      "case": "no-test-function-off",
+      "hash": "df45bddf34c1685f",
+      "id": "f1bec66e-b981-41e0-acb2-7c13a0ccc605",
+      "title": "A test item whose test is switched off",
+      "verifies": [
+        "SW-CHECK-38",
+        "SW-CHECK-45"
       ]
     },
     {
@@ -2848,6 +2878,7 @@
         "coverage-several-types",
         "coverage-strict",
         "coverage-strict-met",
+        "coverage-test-gone",
         "coverage-two-rules-one-name",
         "coverage-type",
         "coverage-unread",
@@ -3185,9 +3216,10 @@
     },
     {
       "cases": [
-        "no-test-function"
+        "no-test-function",
+        "no-test-function-off"
       ],
-      "hash": "3710e20173d3e81d",
+      "hash": "7f687c1e57b9fc08",
       "id": "b990cfdc-ef20-4470-84eb-b647c0d39300",
       "key": "SW-CHECK-38",
       "title": "A test item without its test",
@@ -3221,9 +3253,10 @@
       "cases": [
         "known-gaps-from-users",
         "known-gaps-stale",
+        "known-gaps-test-gone",
         "known-gaps-unavailable"
       ],
-      "hash": "7a613018dc6c3a7b",
+      "hash": "9f35a15e01f1c87a",
       "id": "dcc7d53c-fd02-4c70-8100-3e1dfedd5f04",
       "key": "SW-CHECK-40",
       "title": "The list of known gaps only shrinks by itself",
@@ -3278,6 +3311,20 @@
         "U2",
         "U3",
         "U7"
+      ]
+    },
+    {
+      "cases": [
+        "coverage-test-gone",
+        "known-gaps-test-gone",
+        "no-test-function-off"
+      ],
+      "hash": "77a17e06e6a6e317",
+      "id": "6daf98e6-6fc1-4a74-97ca-8ddec7603ccf",
+      "key": "SW-CHECK-45",
+      "title": "Coverage by a test that is gone",
+      "uses": [
+        "U3"
       ]
     },
     {
@@ -4617,6 +4664,7 @@
         "SW-CHECK-39",
         "SW-CHECK-40",
         "SW-CHECK-44",
+        "SW-CHECK-45",
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",

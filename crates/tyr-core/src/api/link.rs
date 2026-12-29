@@ -597,7 +597,10 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     let fresh = ws.after_write();
     let findings = match &fresh {
         Some(now) if !args.quiet => {
-            super::new_findings(&before, now.findings(&ids, false, true).unwrap_or_default())
+            let after = now.findings(&ids, false, true).unwrap_or_default();
+            let mut new = super::new_findings(&before, after);
+            new.extend(super::known_gaps::opened_by_write(now, &new, &ids));
+            new
         }
         _ => Vec::new(),
     };

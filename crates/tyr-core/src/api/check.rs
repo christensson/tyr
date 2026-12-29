@@ -107,6 +107,9 @@ pub struct Fixed {
     /// Of the list of known gaps: items taken off it, whose gap is closed (ADR 0065).
     #[serde(skip_serializing_if = "is_zero")]
     pub known_gaps: usize,
+    /// Those, each with the reason it was accepted for: `R-4 (bench comes in May)`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<String>,
 }
 
 /// What the rows written in a selection item gained and lost: the first ten items.
@@ -1156,7 +1159,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         // The list of known gaps at the very end: what the fixes before it wrote closed gaps.
         let file = crate::known_gaps::FILE;
         if scope.contains(file)
-            && let Some((n, now)) = crate::known_gaps::without_closed(&ws.snapshot().world())
+            && let Some((closed, now)) = crate::known_gaps::without_closed(&ws.snapshot().world())
         {
             let model = ws.project().model.clone();
             match (now, model.known_gaps.text.as_deref()) {
@@ -1166,13 +1169,14 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     if left.unless(ws, file, write.map(|()| true))? {
                         fixed.push(Fixed {
                             file: file.to_string(),
-                            known_gaps: n,
+                            known_gaps: closed.len(),
+                            closed,
                             ..Fixed::default()
                         });
                         ws.refresh_written()?;
                     }
                 }
-                _ => unfit = Some(n),
+                _ => unfit = Some(closed.len()),
             }
         }
     }
@@ -1195,6 +1199,13 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             if n == 1 { "" } else { "s" }
         )
     }));
+    if (diagnostics.iter()).any(|d| super::known_gaps::GAPS.contains(&d.code)) {
+        let chosen = |r: crate::graph::ItemRef| match r.is_local() {
+            true => scope.contains(&ws.item(r.item).file),
+            false => scope.is_all(),
+        };
+        notes.extend(super::known_gaps::opened_again(ws, &chosen));
+    }
     if args.strict {
         notes.extend(unworded(ws, &scope));
     }

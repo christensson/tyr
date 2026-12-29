@@ -541,7 +541,7 @@ While a git merge waits for its commit and no file of the project holds an unres
 
 ### A test item without its test
 
-An item type may be marked `test_function: true` in the model: its items in source code shall stand at a test function, directly above it (comments, attributes, decorators, conditions such as `#ifdef` and other items between them) or first in its body. `tyr check` shall warn (`no-test-function`) of one that does not, naming the item, the code it stands above, or the test that a blank line parts from its comment, with its line, and the commands that move and delete the item, so that a requirement does not stay covered by a test that was deleted. A test shall be told by its attribute, its macro or call, or the word test in its name, and code that may be a test shall count as one. Nothing shall be said of an obsolete item, a type without the key, a Markdown document, or a file in a language whose tests tyr does not know (all but Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript). The guide shall say what stays unseen: another function named as a test that moved up to the comment. The scan shall find it from the text it reads, reading no file twice.
+An item type may be marked `test_function: true` in the model: its items in source code shall stand at a test function, directly above it (comments, attributes, decorators, conditions such as `#ifdef` and other items between them) or first in its body. `tyr check` shall warn (`no-test-function`) of one that does not, naming the item, the code it stands above, or the test that a blank line parts from its comment, with its line, and the commands that move and delete the item, so that a requirement does not stay covered by a test that was deleted. A test shall be told by its attribute, its macro or call, or the word test in its name, and code that may be a test shall count as one. One that the compiler always leaves out shall count as none, below `#if 0` (C and C++) or `#if false` (C++, C# and Swift) up to its `#else` or `#endif`, the message naming the condition and its line; nothing shall be said of `#ifdef`, of `#if 1` or of a condition whose value the file does not tell. Nothing shall be said of an obsolete item, a type without the key, a Markdown document, or a file in a language whose tests tyr does not know (all but Rust, C, C++, Python, Java, Kotlin, C#, Swift, Go, JavaScript and TypeScript). The guide shall say what stays unseen: another function named as a test that moved up to the comment, and a test that was renamed. The scan shall find it from the text it reads, reading no file twice.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-38</tyr-field>
@@ -577,11 +577,11 @@ An item that lacks a link a rule asks for, or a required field, and that the pro
 
 ### The list of known gaps only shrinks by itself
 
-A gap on the list whose item has the link or the field now, is obsolete (for a link: a required field is asked of an obsolete item too), is excepted, or is gone shall give a warning at its line in the list (`stale-known-gap`), so that `tyr check --strict` fails until it is off the list, and a gap opened again later is not forgiven unseen. `tyr check --fix` shall take the line out and keep every other byte of the file, an entry left without items as a whole, and shall say in how many lines; where the file is written in a form in which that is more than taking out lines, it shall leave the file and say so. It shall never add one. With paths it shall do so only when they include the list. A write that closes a known gap shall say so in its findings, with that command.
+A gap on the list whose item has the link or the field now, is obsolete (for a link: a required field is asked of an obsolete item too), is excepted, or is gone shall give a warning at its line in the list (`stale-known-gap`), so that `tyr check --strict` fails until it is off the list, and a gap opened again later is not forgiven unseen. `tyr check --fix` shall take the line out and keep every other byte of the file, an entry left without items as a whole, and shall name each with its reason; where the file is written in a form in which that is more than taking out lines, it shall leave the file and say so. It shall never add one, nor shall any tool or UI but by a person's `known-gaps --add`. With paths it shall do so only when they include the list. A write that closes a known gap shall say so in its findings, with that command. When a gap is open that the list accepted at the last commit and does not now, `check`, and `delete` and `unlink` where they opened it, shall say with which reason it was accepted and the command by which a person accepts it again; this shall read one file of the history, and none where no gap is found.
 
 An entry that no rule or field of the model asks for shall give the same warning with the nearest rule, and one whose item the rule is not about likewise; neither shall be taken out, as a changed name in the model would else empty the list.
 
-Not told as closed shall be a gap that may be open elsewhere: an item covered only by a link in a project that uses this one, or by one into a copy of a project that is not the version named; an item of a project that is not available; any gap while a file of the project, or of one it knows, holds a merge conflict; and an item that is not found while a file could not be read or has an error in its tags, or a sparse checkout or a submodule not checked out leaves files out. An item of another project that the copy at hand does not have shall give the warning and never be taken out, since that copy may be an older one.
+Not told as closed shall be a gap whose links come only from items at which there is no test function (SW-CHECK-45), nor one that may be open elsewhere: an item covered only by a link in a project that uses this one, or by one into a copy of a project that is not the version named; an item of a project that is not available; any gap while a file of the project, or of one it knows, holds a merge conflict; and an item that is not found while a file could not be read or has an error in its tags, or a sparse checkout or a submodule not checked out leaves files out. An item of another project that the copy at hand does not have shall give the warning and never be taken out, since that copy may be an older one.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-40</tyr-field>
@@ -661,6 +661,22 @@ Of another project, one line, whatever the number of places, and by their number
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-44</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6daf98e6-6fc1-4a74-97ca-8ddec7603ccf" type="sw-req" status="implemented" uses="U3">
+```
+
+### Coverage by a test that is gone
+
+An item that a coverage rule counts as covered only through items at which `tyr check` finds no test function (`no-test-function`, SW-CHECK-38) shall stay counted as covered, since its link is there, and be told apart: `tyr coverage` shall name it below the rule, say in its last line how many there are, and with `--strict` exit 1; `info`, `report` and the first pages of both UIs shall say it with the rule, never counting the rule among those that every item meets. In JSON it shall be `test_gone` and `test_gone_items` of the rule, and `doubts.test_gone`.
+
+An item that one other item covers whose test is there, or an item of another project, whose own check judges its tests, shall not be named. Without such an item nothing shall be said and no exit status differ.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-45</tyr-field>
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```

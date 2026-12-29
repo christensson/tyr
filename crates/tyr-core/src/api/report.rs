@@ -462,6 +462,9 @@ pub struct RuleTrace {
     /// Projects not available in which the link of the `gaps` here may be written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub may_be_in: Vec<String>,
+    /// The covered items that only tests cover which are gone or switched off.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub test_gone: Rows<Named>,
     /// The projects by which the rule counts whose copy is not the version the model names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other_version: Vec<OtherVersion>,
@@ -1658,6 +1661,10 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                 ),
                 known_gaps: known_items(&c, size),
                 may_be_in: c.may_be_in.clone(),
+                test_gone: Rows::new(
+                    sorted(raw.test_gone.iter().map(|&r| named(ws, r)).collect()),
+                    size,
+                ),
                 other_version: c.other_version.clone(),
                 unchecked: Rows::new(
                     sorted(

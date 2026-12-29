@@ -128,10 +128,11 @@ impl Text for CheckResult {
             }
             if f.known_gaps > 0 {
                 out.push_str(&format!(
-                    "{}: took {} closed gap{} off the list\n",
+                    "{}: took {} closed gap{} off the list: {}\n",
                     f.file,
                     f.known_gaps,
-                    plural(f.known_gaps)
+                    plural(f.known_gaps),
+                    f.closed.join(", ")
                 ));
             }
             if f.paired > 0 {

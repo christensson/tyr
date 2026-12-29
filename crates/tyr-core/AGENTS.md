@@ -116,7 +116,7 @@ change needs, common pitfalls.
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
   words, for every front end; `api/place.rs`, `start` where a new test goes, ADR 0051;
-  `places/at_test.rs` whether an item still stands at a test, for `test_function`), `io.rs` (`write_atomic`, the write journal), `item.rs` (`Codes`: where the code of a line starts, one rule for every
+  `places/at_test.rs` whether an item still stands at a test, for `test_function`, `at_test/off.rs` what `#if 0` leaves out), `io.rs` (`write_atomic`, the write journal), `item.rs` (`Codes`: where the code of a line starts, one rule for every
   place above code), `declaration.rs` (the declarations of C and C++, read by their tokens), `prose.rs`,
   `many.rs` (fields, links and fingerprints of many items in one pass over a file, ADR 0052),
   `moving.rs`, `leaving.rs` (what an item takes with it out of a source file, and the proof, for every

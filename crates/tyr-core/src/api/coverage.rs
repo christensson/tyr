@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 mod doubts;
 
-pub use doubts::{Doubts, OtherVersion, other_version_line, read_other_version};
+pub use doubts::{Doubts, OtherVersion, other_version_line, read_other_version, test_gone_line};
 
 use super::known_gaps::{self, RuleKnownGaps};
 use super::scope::Scope;
@@ -78,6 +78,13 @@ pub struct RuleCoverage {
     /// where the copy is not the version the model names, or not known to be (ADR 0058).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_version: Vec<OtherVersion>,
+    /// How many of the `covered` items are covered only by items whose test function is gone or
+    /// switched off (`no-test-function` in `check` names those).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub test_gone: usize,
+    /// Those; left out with `summary`, and when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub test_gone_items: Vec<ItemSummary>,
     /// The projects using this one whose links cover items here (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_from: Vec<CoveredFrom>,
@@ -226,8 +233,9 @@ impl RuleCoverage {
 
     /// Why the rule's numbers may promise too much ([`Doubts`]): it is not met, however full.
     pub fn doubt_lines(&self) -> Vec<String> {
-        doubts::other_version_line(&self.other_version)
-            .into_iter()
+        let names: Vec<String> = self.test_gone_items.iter().map(|i| i.name()).collect();
+        (doubts::test_gone_line(self.test_gone, &names).into_iter())
+            .chain(doubts::other_version_line(&self.other_version))
             .collect()
     }
 
@@ -501,6 +509,11 @@ pub(crate) fn rules(
                 other_version: (c.other_version.iter())
                     .filter_map(|&k| OtherVersion::of(&world, k))
                     .collect(),
+                test_gone: c.test_gone.len(),
+                test_gone_items: match uncovered {
+                    true => c.test_gone.iter().map(|&r| ws.summary_ref(r)).collect(),
+                    false => Vec::new(),
+                },
                 covered_from: (c.covered_from.iter())
                     .map(|(project, items)| CoveredFrom {
                         project: project.clone(),
