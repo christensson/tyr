@@ -475,7 +475,7 @@ fn self_test_fails_nothing_without_git() {
     assert_eq!(listed, verdicts);
 }
 
-/// <tyr-item id="d1cbd2b0-9f75-4550-963b-93898064c2b7" type="integrationtest">
+/// <tyr-item id="d1cbd2b0-9f75-4550-963b-93898064c2b7" type="integrationtest" runs_on="linux, macos">
 /// Without git, and with a git that fails, `tyr self-test` passes, and says in its last lines
 /// and at the top of what it prints and of the Markdown report how many requirements were not
 /// tested, for the real reason, and which; the JSON holds the same. With git it says nothing

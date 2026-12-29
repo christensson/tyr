@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::{
-    BlockKind, Marks, block_from, entry_marker, fence, front_matter_lines, html_comment, math_block,
+    BlockKind, Marks, block_from, column, entry_marker, fence, front_matter_lines, heading,
+    html_comment, math_block, rule,
 };
 
 /// How a link is written.
@@ -209,6 +210,8 @@ pub(super) fn pieces_from(text: &str, mut k: usize) -> Vec<Piece> {
     }
     starts.push(text.len());
     let mut out: Vec<Piece> = Vec::new();
+    // Below a footnote, whose text goes on as far in as code would stand.
+    let mut note = false;
     loop {
         k += (lines[k.min(lines.len())..].iter())
             .take_while(|l| l.trim().is_empty())
@@ -232,10 +235,18 @@ pub(super) fn pieces_from(text: &str, mut k: usize) -> Vec<Piece> {
             opens,
             math: false,
         };
+        let in_note = note && b.kind == BlockKind::Code && column(lines[from]) >= 4;
+        note = in_note
+            || b.kind == BlockKind::Paragraph
+                && (lines[from..end].iter()).any(|l| super::footnotes::footnote(l).is_some());
         match b.kind {
+            BlockKind::Code if in_note => {
+                nested(text, &lines, &starts, b.lines, 4, &mut out);
+                continue;
+            }
             BlockKind::Code | BlockKind::FrontMatter | BlockKind::Rule => continue,
             BlockKind::List | BlockKind::Quote => {
-                if nested(text, &lines, &starts, b.lines, &mut out) {
+                if nested(text, &lines, &starts, b.lines, 0, &mut out) {
                     k = comment_ends(&lines, &starts, end, &mut out);
                 }
                 continue;
@@ -243,11 +254,11 @@ pub(super) fn pieces_from(text: &str, mut k: usize) -> Vec<Piece> {
             BlockKind::Html if raw_html(lines[from]) => {
                 // It goes on to a blank line, but a comment open there goes on after that.
                 let mut open = None;
-                for k in from..end {
-                    if open.is_none() && html_comment(lines[k]) {
+                for (k, line) in (from..end).zip(&lines[from..end]) {
+                    if open.is_none() && html_comment(line) {
                         open = Some(k);
                     }
-                    open = open.filter(|_| !lines[k].contains("-->"));
+                    open = open.filter(|_| !line.contains("-->"));
                 }
                 k = open.unwrap_or(end);
                 out.push(piece(from..k, true, false));
@@ -352,56 +363,52 @@ fn after_comment(lines: &[&str], starts: &[usize], k: usize) -> Option<Piece> {
     })
 }
 
-/// How far in the text of `line` stands, a tab going to the next fourth column.
-fn column(line: &str) -> usize {
-    let mut n = 0;
-    for c in line.chars() {
-        match c {
-            ' ' => n += 1,
-            '\t' => n += 4 - n % 4,
-            _ => break,
-        }
-    }
-    n
-}
-
-/// Where the text of `line` starts after the marks of the quotes it is in; 0 for none.
-fn past_quotes(line: &str) -> usize {
-    let mut from = 0;
+/// Where the text of `line` starts after the marks of the quotes it is in, `most` of them, and
+/// how many those are.
+fn past_quotes(line: &str, most: usize) -> (usize, usize) {
+    let (mut from, mut n) = (0, 0);
     // Further in within a quote it is code.
-    while line[from..].trim_start().starts_with('>') && (from == 0 || column(&line[from..]) < 4) {
+    while n < most
+        && line[from..].trim_start().starts_with('>')
+        && (from == 0 || column(&line[from..]) < 4)
+    {
         from += line[from..].len() - line[from..].trim_start().len() + 1;
         // With the space after it.
         from += usize::from(line[from..].starts_with(' '));
+        n += 1;
     }
-    from
+    (from, n)
 }
 
 /// Code or a comment in a list or quote, open until it ends or the list entry or quote does.
 struct Open {
     /// The mark of a fence and how many; `None` for a comment.
     fence: Option<(char, usize)>,
-    quoted: bool,
+    /// How many quotes it is in: more `>` than these are its own text.
+    quotes: usize,
     /// How far in a line of the same list entry stands.
     inner: usize,
     /// It is a comment below the list or quote, which only `-->` ends.
     below: bool,
 }
 
-/// The pieces of a list or quote, which may hold any other block, and whether a comment that is
+/// The pieces of a list, a quote or a footnote's further text, which may hold any other block and
+/// stands `far_in`, and whether a comment that is
 /// below it, not in it, goes on after its last line.
 fn nested(
     text: &str,
     lines: &[&str],
     starts: &[usize],
     block: Range<usize>,
+    far_in: usize,
     out: &mut Vec<Piece>,
 ) -> bool {
-    let quote = past_quotes(lines[block.start]) > 0;
+    let quote = past_quotes(lines[block.start], 1).1 > 0;
     let mut open: Option<Open> = None;
-    // How far in the text of the last list entry stands, and whether a blank line or code
+    // How far in the text of the last list entry stands, in the text itself and in each quote
+    // around a line, one in the other; and whether a blank line or code
     // stands above, after which a line far enough in is code.
-    let mut inner = 0;
+    let mut inners = vec![far_in];
     let mut gap = true;
     let mut piece: Option<Piece> = None;
     for k in block {
@@ -409,13 +416,13 @@ fn nested(
         crate::growth::step();
         let line = lines[k];
         if let Some(o) = &open {
-            let from = past_quotes(line);
+            let (from, quotes) = past_quotes(line, o.quotes);
             let rest = &line[from..];
             let t = rest.trim_start();
             let closes = o.fence.is_some_and(|(c, n)| {
                 fence(t).is_some_and(|(c2, n2, words)| c2 == c && n2 >= n && words.is_empty())
             });
-            let left = o.quoted && from == 0 || !closes && !t.is_empty() && column(rest) < o.inner;
+            let left = quotes < o.quotes || !closes && !t.is_empty() && column(rest) < o.inner;
             if !left {
                 if closes {
                     open = None;
@@ -431,15 +438,20 @@ fn nested(
         }
         // Past the marks of quotes and list entries, which the line may start with.
         let mut from = 0;
-        let (mut marker, mut quoted) = (false, false);
+        let (mut marker, mut quotes) = (false, 0);
         loop {
             let rest = &line[from..];
-            let past = past_quotes(rest);
+            let (past, more) = past_quotes(rest, usize::MAX);
+            let inner = inners[quotes];
+            let code = match marker {
+                true => column(rest) >= 4,
+                false => (gap || quotes > 0) && column(rest) >= inner + 4,
+            };
             let lead = rest.len() - rest.trim_start().len();
-            if past > 0 && !(quoted && column(rest) >= 4) {
+            if past > 0 && !code {
                 from += past;
-                inner = 0;
-                quoted = true;
+                quotes += more;
+                inners.resize(inners.len().max(quotes + 1), 0);
             } else if let Some(w) = entry_marker(rest.trim_start())
                 && (column(rest) < inner + 4 || !gap)
                 && !(marker && column(rest) >= 4)
@@ -448,7 +460,9 @@ fn nested(
                 while !line.is_char_boundary(from) {
                     from -= 1;
                 }
-                inner = column(rest) + w;
+                inners.truncate(quotes + 1);
+                // From the entry this one starts in, on the same line.
+                inners[quotes] = column(rest) + w + if marker { inner } else { 0 };
                 marker = true;
             } else {
                 break;
@@ -456,6 +470,11 @@ fn nested(
         }
         let rest = &line[from..];
         let t = rest.trim_start();
+        // Else a line that goes on a paragraph may leave out the marks of its quotes.
+        if t.is_empty() || gap {
+            inners.truncate(quotes + 1);
+        }
+        let inner = inners[quotes];
         if t.is_empty() {
             out.extend(piece.take());
             gap = true;
@@ -467,7 +486,7 @@ fn nested(
         let within = move |fence| Open {
             fence,
             below: false,
-            quoted,
+            quotes,
             inner: need,
         };
         let code = if marker {
@@ -487,9 +506,9 @@ fn nested(
         }
         if t.starts_with("<!--") && (marker || lead < inner + 4) {
             out.extend(piece.take());
-            let below = !marker && !quoted && (quote || lead < 2);
+            let below = !marker && quotes == 0 && (quote || lead < 2);
             if below {
-                inner = 0;
+                inners[0] = 0;
             }
             match t.contains("-->") {
                 true => out.push(Piece {
@@ -512,9 +531,8 @@ fn nested(
         }
         if gap && !marker && lead < inner {
             // Back in the entry around the last one, or its own code would be read as text.
-            inner = lead;
+            inners[quotes] = lead;
         }
-        gap = false;
         // A piece starts with a marker, below a blank line, at a heading and at a row.
         if marker || t.starts_with(['#', '|']) {
             out.extend(piece.take());
@@ -539,6 +557,7 @@ fn nested(
         if t.starts_with(['#', '|']) {
             out.extend(piece.take());
         }
+        gap = heading(t).is_some() || rule(t);
     }
     out.extend(piece);
     open.is_some_and(|o| o.below)

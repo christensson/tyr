@@ -36,16 +36,16 @@ pub fn alert(first_line: &str) -> Option<(&'static str, &str)> {
 /// them. Code blocks are left as they are.
 pub fn without_alerts(text: &str) -> String {
     let mut out = String::new();
-    let mut fence: Option<String> = None;
+    let mut open: Option<(char, usize)> = None;
     let mut in_alert = false;
     for line in text.lines() {
         let t = line.trim_start();
-        if let Some(f) = &fence {
-            if t.starts_with(f.as_str()) {
-                fence = None;
+        if let Some((c, n)) = open {
+            if fence(t).is_some_and(|(c2, n2, rest)| c2 == c && n2 >= n && rest.is_empty()) {
+                open = None;
             }
-        } else if t.starts_with("```") || t.starts_with("~~~") {
-            fence = Some(t[..3].to_string());
+        } else if let Some((c, n, _)) = fence(t) {
+            open = Some((c, n));
             in_alert = false;
         } else if let Some(q) = t.strip_prefix('>') {
             if !in_alert && alert(q).is_some() {
@@ -408,6 +408,19 @@ pub fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// How far in the text of `line` stands, a tab going to the next fourth column.
+fn column(line: &str) -> usize {
+    let mut n = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => n += 1,
+            '\t' => n += 4 - n % 4,
+            _ => break,
+        }
+    }
+    n
+}
+
 /// The first block that starts on line `k` or after it, front matter aside.
 fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
     let blank = |k: usize| lines.get(k).is_none_or(|l| l.trim().is_empty());
@@ -416,13 +429,15 @@ fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
         l.len() - t.len() >= 4 || l.starts_with('\t')
     };
     // Where a block that runs to a blank line (or to a line starting another block) ends.
+    // A line as far in as code is no other block there: it goes on the text above it.
     let starts_block = |l: &str| {
-        heading(l).is_some()
-            || fence(l).is_some()
-            || l.trim_start().starts_with('>')
-            || rule(l)
-            || (list_marker(l).is_some()
-                && !l.trim().chars().all(|c| "-*+0123456789.)".contains(c)))
+        column(l) < 4
+            && (heading(l).is_some()
+                || fence(l).is_some()
+                || l.trim_start().starts_with('>')
+                || rule(l)
+                || (list_marker(l).is_some()
+                    && !l.trim().chars().all(|c| "-*+0123456789.)".contains(c))))
     };
     k += lines
         .get(k..)?
@@ -432,7 +447,7 @@ fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
     let line = *lines.get(k)?;
     let start = k;
     let kind;
-    if let Some((c, n, _)) = fence(line) {
+    if let Some((c, n, _)) = fence(line).filter(|_| column(line) < 4) {
         k += 1;
         while k < lines.len() {
             let closes =
@@ -466,11 +481,7 @@ fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
     } else if let Some(width) = list_marker(line) {
         // Another kind of marker at the list's indent starts another list.
         let marker = marker_kind(line);
-        let other = |l: &str| {
-            l.len() - l.trim_start().len() < 2
-                && list_marker(l).is_some()
-                && marker_kind(l) != marker
-        };
+        let other = |l: &str| column(l) < 2 && list_marker(l).is_some() && marker_kind(l) != marker;
         // A list runs over its items, their continuations (indented, or lazy lines of a
         // paragraph), and blank lines followed by either; fences inside are skipped whole.
         let mut inner = width.min(4);
@@ -494,7 +505,7 @@ fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
                     j += 1;
                 }
                 let next = lines.get(j).copied().unwrap_or("");
-                let lead = next.len() - next.trim_start().len();
+                let lead = column(next);
                 if j < lines.len()
                     && !other(next)
                     && (lead >= inner.min(2) || list_marker(next).is_some() && !rule(next))
@@ -504,7 +515,7 @@ fn block_from(lines: &[&str], mut k: usize) -> Option<Block> {
                 }
                 break;
             }
-            let lead = l.len() - l.trim_start().len();
+            let lead = column(l);
             if other(l) {
                 break;
             }
@@ -590,18 +601,7 @@ pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
             continue;
         }
         // A marker indented as the list's first starts an entry, one further in a nested list's.
-        let column = |k: usize| -> usize {
-            let mut n = 0;
-            for c in lines[k].chars() {
-                match c {
-                    ' ' => n += 1,
-                    '\t' => n += 4 - n % 4,
-                    _ => break,
-                }
-            }
-            n
-        };
-        let first = column(b.lines.start);
+        let first = column(lines[b.lines.start]);
         let mut open: Option<(char, usize)> = None;
         for k in b.lines.clone() {
             let l = lines[k];
@@ -612,7 +612,7 @@ pub fn with_entries(text: &str, blocks: &[Block]) -> Vec<Block> {
                 (None, None) => fence_after_marker(l),
                 (open, _) => open,
             };
-            if k == b.lines.start || entry && column(k) < first + 2 {
+            if k == b.lines.start || entry && column(l) < first + 2 {
                 out.push(Block {
                     kind: BlockKind::List,
                     lines: k..k + 1,
