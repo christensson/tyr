@@ -3583,6 +3583,56 @@ fn check_names_where_to_look_after_suspect_links() {
     );
 }
 
+/// <tyr-item id="0f7b3c58-d1a6-4e92-b4c7-6a5e8d2f9b19" type="unittest">
+/// Links that lead nowhere are a group of Check after the gaps, before the other warnings, named
+/// as in the browser. Enter goes from one, in prose or in an item, to its line in its document.
+/// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_lists_broken_links() {
+    use super::app::Perspective;
+    use super::check::Row;
+    let (d, _) = example();
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(
+        &model,
+        format!("broken_links: warn\nplain_keys: warn\n{text}"),
+    )
+    .unwrap();
+    let sys = d.path().join("requirements/system/brake.md");
+    let mut text = std::fs::read_to_string(&sys).unwrap();
+    for k in 0..60 {
+        text.push_str(&format!("\nLine {k}.\n"));
+    }
+    text.push_str("\n## Last\n\nSee [it](gone.md).\n\nAs SYS-BRK-2 says.\n");
+    std::fs::write(&sys, text).unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.handle_key(key(KeyCode::Char('4')));
+    let rows = app.check.rows();
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, Row::Group { label, count: 1 } if label == "Broken links"));
+    let at = at.expect("the group");
+    let later = |r: &Row| matches!(r, Row::Group { label, .. } if label.starts_with("Warnings"));
+    assert!(
+        rows[at..].iter().any(later) && !rows[..at].iter().any(later),
+        "{rows:?}"
+    );
+    app.check_sel = at + 1;
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("brake.md:168  the link"), "{s}");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.perspective, Perspective::Document);
+    assert_eq!(
+        app.doc.as_ref().unwrap().doc.file,
+        "requirements/system/brake.md"
+    );
+    let s = screen(&app, 160, 30);
+    assert!(s.contains("See it."), "{s}");
+}
+
 /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
 /// Perspectives and Check: the header tabs and counts; 3 shows what check finds in
 /// groups with counts, the selection passing over headings and focusing each problem's

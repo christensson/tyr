@@ -18,6 +18,20 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => (last, false),
             // To the item's links, to fix what is missing.
             KeyCode::Enter => {
+                // Of a link that leads nowhere, to where it is written.
+                let broken = match rows.get(self.check_sel) {
+                    Some(check::Row::Problem(k)) => Some(&self.check.problems[*k]),
+                    _ => None,
+                };
+                if let Some(p) = broken.filter(|p| p.broken_link()) {
+                    let (file, line) = (p.diagnostic.file.clone(), p.diagnostic.line);
+                    self.set_perspective(Perspective::Document);
+                    self.show_document(0, &file);
+                    // First, or the end of this key scrolls back to the item.
+                    self.sync_doc();
+                    self.scroll_to_line(line);
+                    return true;
+                }
                 self.pane = Pane::Lists;
                 return true;
             }

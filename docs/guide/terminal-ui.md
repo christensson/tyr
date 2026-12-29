@@ -219,8 +219,9 @@ With two or more items chosen, `space` [changes them together](#change-many-item
 ### Check
 
 What `tyr check` finds, grouped: errors, gaps (a link a rule requires or wants and an item
-lacks, see [Coverage](model.md#coverage)), warnings. `↑` `↓` go from problem to problem with
-the item beside it, and `Enter` goes on to its links to fix it.
+lacks, see [Coverage](model.md#coverage)), [broken links](items.md#ordinary-links-that-lead-nowhere)
+where the model asks for them, warnings. `↑` `↓` go from problem to problem with the item beside
+it, and `Enter` goes on to its links to fix it, or to a broken link in its document.
 
 **Known gaps**, dim, are the links and required fields that are missing and that the project
 [accepts for now](model.md#a-rule-that-starts-softly), by what is missing and why. `tyr check` does
@@ -815,7 +816,7 @@ window manager takes for itself.
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
-| `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links; on the project's row to its numbers, and on a number to the list of what it counts |
+| `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links, of a broken link in Check to where it is written; on the project's row to its numbers, and on a number to the list of what it counts |
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | go to an item or a document by a few letters of its key, title, text or path (a document opens in Document; also every other Markdown file of the project). Your pinned items come first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |

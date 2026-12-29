@@ -3,6 +3,7 @@ use crate::state::{COVERAGE, RESULTS};
 use crate::state::{KnownGaps, known_count};
 use tyr_core::api::check::shown;
 use tyr_core::api::known_gaps;
+use tyr_core::diagnostic::{BROKEN_LINKS, Code};
 
 pub(super) fn check() -> AnyView {
     let s = store();
@@ -138,7 +139,7 @@ pub(super) fn check() -> AnyView {
                     (true, n) => Some(format!("{}.", shown::no_problems_but(n))),
                     (false, _) => Some(shown::ABOUT.to_string()),
                 };
-                let mut groups: Vec<(&'static str, Vec<crate::state::Diag>)> = ["Errors", "Gaps", "Warnings"]
+                let mut groups: Vec<(&'static str, Vec<crate::state::Diag>)> = ["Errors", "Gaps", BROKEN_LINKS, "Warnings"]
                     .map(|label| (label, Vec::new())).into();
                 for x in d {
                     let label = group(&x);
@@ -202,7 +203,7 @@ fn section(
             <ul class="diags">{list.into_iter().map(|x| {
                 let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
                 let target = item.as_ref().map(|r| r.name());
-                let file = x.file.clone();
+                let (file, line) = (x.file.clone(), x.line);
                 let at = format!("{}:{}", x.file, x.line);
                 // A link to review: Review at its item, the link's source.
                 // By id while the item is not in the index yet (just created).
@@ -224,7 +225,7 @@ fn section(
                         if !selecting() { return; }
                         match &target {
                             Some(n) => s.focus_row(n),
-                            None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
+                            None => super::document::open_at_line(file.clone(), line),
                         }
                     }>
                         <span class="sev">{(!only_strict).then(|| icon(if x.severity == "error" { Icon::Error } else { Icon::Warning }))}</span>
@@ -244,6 +245,7 @@ pub(super) fn group(d: &crate::state::Diag) -> &'static str {
     match d.severity.as_str() {
         _ if tyr_core::diagnostic::is_gap(&d.code) => "Gaps",
         "error" => "Errors",
+        _ if d.code == Code::BrokenLink.as_str() => BROKEN_LINKS,
         _ => "Warnings",
     }
 }

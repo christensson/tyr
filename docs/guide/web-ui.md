@@ -304,9 +304,10 @@ A list or table in an item's text whose query fails says why in its place, as Do
 Check has two views, and a third, [Results](#results-of-a-test-run), where the model has events.
 **Problems** lists what `tyr check` finds in the terminal UI's groups:
 errors, gaps (a link a rule requires or wants and an item lacks, see
-[Coverage](model.md#coverage)) and warnings; the top bar counts them the same way. `tyr check` and the
+[Coverage](model.md#coverage)), [broken links](items.md#ordinary-links-that-lead-nowhere) where the
+model asks for them, and warnings; the top bar counts a broken link as a warning and the rest the same way. `tyr check` and the
 first page count a gap as the error or warning it is, which its heading says (`1 error, 2 warnings`). A click
-on a problem focuses its item, and a `suspect-link` or `unreviewed-link` warning has a
+on a problem focuses its item, or opens its document at the line, and a `suspect-link` or `unreviewed-link` warning has a
 **Review** button that opens Review at its item. **Fix what tyr can** writes the text tyr
 keeps up to date (`tyr check --fix`).
 

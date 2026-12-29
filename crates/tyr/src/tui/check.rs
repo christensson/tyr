@@ -8,7 +8,7 @@ use tyr_core::api::check::shown;
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::known_gaps;
 use tyr_core::api::scope::Scope;
-use tyr_core::diagnostic::{Code, Diagnostic, Severity};
+use tyr_core::diagnostic::{BROKEN_LINKS, Code, Diagnostic, Severity};
 use tyr_core::graph::ItemRef;
 
 /// How bad the worst problem of an item is, for the mark beside it.
@@ -34,6 +34,13 @@ pub struct Problem {
     pub diagnostic: Diagnostic,
     /// The item of this project it is about, if any.
     pub item: Option<usize>,
+}
+
+impl Problem {
+    /// Whether it is a link between documents that leads nowhere (ADR 0067).
+    pub fn broken_link(&self) -> bool {
+        self.diagnostic.code == Code::BrokenLink
+    }
 }
 
 /// A row of the Check pane.
@@ -417,6 +424,8 @@ impl Check {
                 Kind::Error => "Errors".to_string(),
                 // The rule's message, without the item: the same for every item it fits.
                 Kind::Gap => format!("Gaps: {}", p.diagnostic.message),
+                // Before the other warnings: the core's heading comes first of its kind.
+                Kind::Warning if p.broken_link() => BROKEN_LINKS.to_string(),
                 Kind::Warning => format!("Warnings: {}", p.diagnostic.code.as_str()),
             };
             let key = (p.kind, label);

@@ -295,6 +295,18 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Document at `line` of `file` of this project.
+pub fn open_at_line(file: String, line: usize) {
+    let s = store();
+    ANCHOR.with(|x| *x.borrow_mut() = Some((file.clone(), format!("#l{line}"))));
+    s.go(crate::state::Route {
+        persp: crate::state::Persp::Document,
+        file: Some(file),
+        item: None,
+        ..s.route.get_untracked()
+    });
+}
+
 /// Follow a link of the prose to `file` of this project, at the heading `anchor` names
 /// (none when empty): the same document scrolls there now.
 pub fn follow_doc_link(file: String, anchor: String) {

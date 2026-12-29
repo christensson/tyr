@@ -2821,6 +2821,7 @@ mod tests {
         assert_eq!(of_gaps("Gaps", &gaps[1..]).as_deref(), Some("2 warnings"));
         assert_eq!(of_gaps("Warnings", &gaps), None);
         assert_eq!(group(&d("warning", "suspect-link")), "Warnings");
+        assert_eq!(group(&d("warning", "broken-link")), "Broken links");
     }
 
     /// <tyr-item id="ff712509-0b7a-42a9-8fab-2e0167909584" type="unittest">
