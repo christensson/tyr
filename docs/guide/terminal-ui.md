@@ -555,8 +555,8 @@ a box for the item and one for every new one: `←` `→` go to one and `space` 
 does, and `a` ticks all.
 
 `space` `U` on either item undoes the split: every file is as it was, the reviews of the links
-included. The menu has it until one of those files changes, also by a review of such a link, or tyr
-is closed.
+included. The menu has it until one of those files changes, also by a review of such a link, something
+new leads to the new item, or tyr is closed.
 
 `Shift+Tab` goes back a question and keeps every answer. `Esc` asks once before it drops them, and
 names the file a text you wrote is kept in. When the item or one of the tests changes on disk

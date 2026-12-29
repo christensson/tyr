@@ -185,7 +185,6 @@ impl App {
             };
             items.insert(at, item);
         }
-        let mut items = items;
         // In Document, an item the open document lists (not holds): out of its list.
         if let Some(shown) = self.shown_in_doc(f) {
             let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {

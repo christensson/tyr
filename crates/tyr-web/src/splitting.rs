@@ -129,6 +129,16 @@ fn may_undo() {
     });
 }
 
+/// A write is answered. A form opened meanwhile, whose look was not taken, is read now.
+fn free() {
+    let s = st();
+    s.busy.set(false);
+    let unread = |o: &Option<Open>| o.as_ref().is_some_and(|o| o.form.is_none());
+    if s.open.with_untracked(unread) {
+        ask(None, true);
+    }
+}
+
 /// Take the split back; the server refuses where a file is another by now.
 fn undo() {
     let (s, state) = (store(), st());
@@ -139,7 +149,7 @@ fn undo() {
     leptos::task::spawn_local(async move {
         let r = crate::api::op_as::<Undone>(&project, "undo_split", args).await;
         s.waited();
-        st().busy.set(false);
+        free();
         match r {
             Ok((u, _)) => {
                 say_done(None);
@@ -226,10 +236,16 @@ pub fn open_focused() {
 /// text starts on the new one.
 pub fn open(id: &str) {
     let s = store();
-    let name = (s.index).with_untracked(|x| x.find(id).map(|r| r.name()));
-    let Some(name) = name.filter(|_| crate::edit::writable()) else {
+    let found = (s.index).with_untracked(|x| x.find(id).map(|r| (r.name(), r.obsolete)));
+    let Some((name, obsolete)) = found.filter(|_| crate::edit::writable()) else {
         return;
     };
+    if obsolete {
+        return s.toast(
+            format!("{name} is obsolete: bring it back before you split it"),
+            true,
+        );
+    }
     // Before the page with it is drawn again.
     let chosen = selected_in(id);
     st().part.set(None);
@@ -1187,7 +1203,7 @@ fn go() {
         let r = crate::api::op_as::<Done>(&project, "split", sent.args()).await;
         s.waited();
         let state = st();
-        state.busy.set(false);
+        free();
         // Left meanwhile, for another page or project: nobody is taken back.
         let here = store().project() == project && untrack(|| is_open(&id));
         match r {
@@ -1252,7 +1268,9 @@ pub fn bar() -> AnyView {
     };
     let s = store();
     crate::effects::effect(move || {
-        (s.rev.get(), s.live.get(), done.track());
+        s.rev.track();
+        s.live.track();
+        done.track();
         may_undo();
     });
     let may = RwSignal::from(st().may);

@@ -98,6 +98,15 @@ impl Splitting {
         }
     }
 
+    /// What is typed or chosen in the question that is open.
+    fn typed(&self) -> Option<String> {
+        match &self.prompt {
+            Some(Prompt::Input(i)) => Some(i.value.trim().to_string()),
+            Some(Prompt::Pick(p)) => p.answer(),
+            _ => None,
+        }
+    }
+
     /// Tick the box selected of the link, or take the tick away.
     fn tick(&mut self, part: usize) {
         let ones = self.form.ones();
@@ -343,7 +352,9 @@ impl App {
             lines.push((Tone::Main, line));
             text(&mut lines, &f.takes_of(k));
         }
-        let given = (s.asked.iter().filter(|a| !a.unique))
+        // Also one asked for before the item had a value to take.
+        let def = self.ws.project().model.item_type(&l.item.item_type);
+        let given = (def.iter().flat_map(|d| &d.fields).filter(|a| !a.unique))
             .filter_map(|a| Some((a, f.fields.get(&a.name).filter(|v| !v.is_empty())?)))
             .map(|(a, v)| format!("{} {}", self.name_shown(a), self.values_shown(a, v)));
         let given: Vec<String> = given.collect();
@@ -461,12 +472,22 @@ impl App {
                     s.scroll = 0;
                 }
             }
-            _ => match &mut s.prompt {
-                Some(Prompt::Pick(p)) => picker_key(p, key),
-                Some(Prompt::Input(i)) => input_key(&mut i.value, key),
-                Some(Prompt::Look(l)) => l.key(key),
-                None => {}
-            },
+            _ => {
+                let was = s.typed();
+                match &mut s.prompt {
+                    Some(Prompt::Pick(p)) => picker_key(p, key),
+                    Some(Prompt::Input(i)) => input_key(&mut i.value, key),
+                    Some(Prompt::Look(l)) => l.key(key),
+                    None => {}
+                }
+                // Not what is only offered: a key free now may be taken by then.
+                if let (Step::Field(k), now @ Some(_)) = (s.step, s.typed())
+                    && now != was
+                    && let Some(f) = s.asked.get(k)
+                {
+                    (s.form.fields).insert(f.name.clone(), now.unwrap_or_default());
+                }
+            }
         }
         // What is typed is kept as it is typed, whatever comes.
         if let (Step::Title, Some(Prompt::Input(i))) = (s.step, &s.prompt) {
@@ -494,11 +515,7 @@ impl App {
             }
             Step::Title | Step::TitleOf(_) => {}
             Step::Field(k) => {
-                let answer = match &s.prompt {
-                    Some(Prompt::Input(i)) => Some(i.value.trim().to_string()),
-                    Some(Prompt::Pick(p)) => p.answer(),
-                    _ => None,
-                };
+                let answer = s.typed();
                 let ty = s.form.shown.like.item.item_type.clone();
                 match (answer, s.asked.get(k)) {
                     (Some(a), Some(f)) => match self.check_answer(&ty, f, &a) {
@@ -568,9 +585,11 @@ impl App {
     /// Take back the last split of the focused item, or the one that made it.
     pub(super) fn undo_split(&mut self) {
         let Some(f) = self.focus else { return };
-        let of = tyr_core::api::split::undo::of(&self.ws, &self.ws.item(f.item).id);
+        let of = tyr_core::api::split::undo::of(&self.ws, &self.ws.item_ref(f).id);
         let Some((args, _)) = of else {
-            self.status = "no split to undo: one of its files was changed since".into();
+            self.status =
+                "no split to undo here: none was made, or one of its files was changed since"
+                    .into();
             return;
         };
         let seen = Seen::NotAsked("written only where each file is as the split left it");
@@ -592,7 +611,13 @@ impl App {
                     s.ones.iter_mut().for_each(|(of, _)| *of = None);
                 }
                 s.form.follow(now);
-                s.asked = self.like_asked(&s.form.shown.like);
+                let asked = self.like_asked(&s.form.shown.like);
+                let was = std::mem::replace(&mut s.asked, asked);
+                // The question that is open, wherever it stands among them now.
+                if let Step::Field(k) = s.step {
+                    let same = |f: &FieldDef| was.get(k).is_some_and(|w| w.name == f.name);
+                    s.step = Step::Field(s.asked.iter().position(same).unwrap_or(usize::MAX));
+                }
                 s.at = s.at.min(s.rows().saturating_sub(1));
                 // Asked for anew only where the question changed: what is typed stays.
                 let asked = match s.step {
@@ -616,7 +641,7 @@ impl App {
     }
 
     /// [`App::split_follow`] of the form that is open, after a change on disk was read.
-    pub(super) fn split_changed(&mut self) {
+    pub(in crate::tui) fn split_changed(&mut self) {
         match std::mem::replace(&mut self.mode, Mode::Browse) {
             Mode::Split(mut s) => {
                 self.split_follow(&mut s);
@@ -657,22 +682,39 @@ impl App {
         let Mode::Split(mut s) = std::mem::replace(&mut self.mode, Mode::Browse) else {
             return format!("your text is kept in {}", t.path.display());
         };
-        match e.one {
-            Some(k) => {
-                s.ones.retain(|(of, f)| *of != Some(k) && *f != t.path);
-                s.ones.push((Some(k), t.path.clone()));
-            }
-            None => s.kept[usize::from(e.new)] = Some(t.path.clone()),
-        }
+        let own = t.text != e.start.trim();
         let said = match &t.failed {
-            Some(why) if t.text != e.start.trim() => {
+            Some(why) if own => {
                 format!("error: {why}; your text is kept in {}", t.path.display())
             }
-            Some(why) => format!("error: {why}"),
+            Some(why) => {
+                if e.kept.is_none() {
+                    let _ = std::fs::remove_file(&t.path);
+                }
+                format!("error: {why}")
+            }
             None => {
+                let edited = match e.one {
+                    Some(k) => {
+                        s.form.edit_of(k, t.text);
+                        s.ones.retain(|(of, f)| *of != Some(k) && *f != t.path);
+                        s.form.own.get(&k).is_some_and(|o| o.text.is_some())
+                    }
+                    None => {
+                        s.form.edit(e.new, t.text);
+                        let text = if e.new { &s.form.text } else { &s.form.kept };
+                        text.is_some()
+                    }
+                };
+                // Only a text that is somebody's own is opened again: the dealt one is
+                // another after the next answer, or a change on disk.
+                if !edited {
+                    let _ = std::fs::remove_file(&t.path);
+                }
+                let file = edited.then_some(t.path);
                 match e.one {
-                    Some(k) => s.form.edit_of(k, t.text),
-                    None => s.form.edit(e.new, t.text),
+                    Some(k) => s.ones.extend(file.map(|f| (Some(k), f))),
+                    None => s.kept[usize::from(e.new)] = file,
                 }
                 String::new()
             }

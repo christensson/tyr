@@ -301,7 +301,7 @@ The core shall split an item in one write for the UIs (`api::split`): the texts 
 
 ### The form that splits an item
 
-The terminal and the web UI shall split an item in one form of the core, with the same words, order and results in both. It shall show the pieces of the text and the links to the item, each with the text and code of the item that has it, and nothing answered; from each answer the two texts, the words in neither, how many links are still to say, how many will need a review, and what is still missing. The split shall wait for something in each text, a title and the required fields, a text whose parts would read otherwise beside each other, and an answer for each link of a type that is not reviewed. A change of the item or of an item that links to it shall be followed: what nobody answered as it is now, an answer with its piece and its link, one whose piece or link is another by now asked for again and named, and the split shall wait until that was read.
+The terminal and the web UI shall split an item in one form of the core, with the same words, order and results in both. It shall show the pieces of the text and the links to the item, each with the text and code of the item that has it, and nothing answered; from each answer the two texts, the words in neither, how many links are still to say, how many will need a review, and what is still missing. The split shall wait for something in each text, a title and the required fields, a text whose parts would read otherwise beside each other, and an answer for each link of a type that is not reviewed. An obsolete item shall be refused. A change of the item or of an item that links to it shall be followed: what nobody answered as it is now, an answer with its piece and its link, one whose piece or link is another by now asked for again and named, and the split shall wait until that was read.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-20</tyr-field>
@@ -317,7 +317,7 @@ The terminal and the web UI shall split an item in one form of the core, with th
 
 The core shall undo a split: every file it wrote gets back the bytes it had, the reviews of its links included, in one write that is made whole or not at all. The answer of the split names what undoes it. It is kept by the process that split, for its last 10 splits, and never written to disk.
 
-It shall be refused, with nothing written and the reason named, when one of those files is not exactly as the split left it, removed ones included, and when an item elsewhere, also in a project that uses this one, leads to a new item; the user interfaces ask beforehand whether it is possible, by the same rule, and offer it only then. A split during which another program saved one of its files cannot be undone. As the split itself, the undo is a write of the user interfaces alone, in no tool, command or schema.
+It shall be refused, with nothing written and the reason named, when one of those files is not exactly as the split left it, removed ones included, and when a link or a reference elsewhere, also in a project that uses this one, leads to a new item; the user interfaces ask beforehand whether it is possible, by the same rule, and offer it only then. A split during which another program saved one of its files cannot be undone. As the split itself, the undo is a write of the user interfaces alone, in no tool, command or schema.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-21</tyr-field>

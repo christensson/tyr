@@ -1233,7 +1233,7 @@ mod tests {
     /// <tyr-item id="12ad3099-4498-44ba-aac5-6fdc1d1c4da6" type="unittest">
     /// A link is not answered while no part is ticked for it, and is asked for again when an item
     /// it was said to be about is none any more: its piece dealt otherwise or gone from the text,
-    /// or all in one again and apart later. Each title is asked for; a title or text typed for a
+    /// or all in one again and apart later. An obsolete item is not split. Each title is asked for; a title or text typed for a
     /// piece goes along when the text moves, and is named when its piece is gone. A write that
     /// says nothing of which new item a link is about is refused, and one that fails at the last
     /// link, with every file as it was.
@@ -1310,5 +1310,22 @@ mod tests {
         assert_eq!(f.takes_of(2), "It stops at noon.");
         let said = f.changed.join("\n");
         assert!(said.contains("the title “Stop when wet”"), "{said}");
+
+        // Nothing would ask about the links to an obsolete item.
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replacen("type=\"req\"", "type=\"req\" obsolete=\"true\"", 1),
+        )
+        .unwrap();
+        ws.refresh().unwrap();
+        assert!(
+            shown(&ws, "R-1")
+                .unwrap_err()
+                .message
+                .contains("is obsolete")
+        );
+        let e = run(&mut ws, &args).unwrap_err();
+        assert!(e.message.contains("is obsolete"), "{}", e.message);
     }
 }

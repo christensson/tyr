@@ -643,8 +643,8 @@ typed and did not save](#what-you-typed-and-did-not-save)).
 
 Then a line says what became of the text and the links, and **Review 6 links** opens the first of
 those to judge. **Undo the split** there puts every file back as it was, the reviews of the links
-included. It is offered until one of those files changes, also by a review of such a link, or tyr
-is closed. [Splitting a requirement](items.md#splitting-a-requirement) has the rules, and the
+included. It is offered until one of those files changes, also by a review of such a link, something
+new leads to the new item, or tyr is closed. [Splitting a requirement](items.md#splitting-a-requirement) has the rules, and the
 command that does a part of it.
 
 ### Move an item

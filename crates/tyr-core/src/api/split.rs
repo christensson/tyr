@@ -53,9 +53,23 @@ pub struct Look {
     pub taken: Taken,
 }
 
+/// Links to an obsolete item count for nothing: none of them would be asked about.
+fn not_obsolete(ws: &Workspace, i: usize) -> Result<()> {
+    let it = ws.item(i);
+    if it.obsolete {
+        let name = crate::graph::key_or_short(ws.project(), it);
+        bail!(
+            InvalidInput,
+            "{name} is obsolete: bring it back before you split it"
+        );
+    }
+    Ok(())
+}
+
 /// What the split of item `item` is about; the project stays as it is.
 pub fn look(ws: &Workspace, item: &str) -> Result<Look> {
     let i = ws.resolve_own(item, "split")?;
+    not_obsolete(ws, i)?;
     let (it, me) = (ws.item(i), ItemRef::local(i));
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
@@ -214,6 +228,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     // A test that somebody linked to it a moment ago is to be asked about too.
     ws.refresh()?;
     let i = ws.resolve_own(&args.item, "split")?;
+    not_obsolete(ws, i)?;
     let it = ws.item(i);
     let name = crate::graph::key_or_short(ws.project(), it);
     if it.id.is_empty() {

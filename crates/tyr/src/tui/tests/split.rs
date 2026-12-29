@@ -382,3 +382,55 @@ fn each_piece_gets_an_item() {
         "{now}"
     );
 }
+
+/// <tyr-item id="015a2b65-5eb6-4a3f-ab89-0ea27fcbf2dc" type="unittest">
+/// The editor opens on the text as it is dealt now, not as an earlier look at it left it: nothing
+/// that went elsewhere since, or was changed on disk, comes back. One that was edited opens as it
+/// was left. What is typed for a field is there when the question comes again, also after a change
+/// on disk was read.
+/// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_text_not_edited_is_not_kept() {
+    let (d, mut app) = split();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('n'));
+    editor(&mut app, 'e', str::to_string);
+    editor(&mut app, 'E', str::to_string);
+    // The other sentence goes instead, and the limit is another on disk.
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Char('n'));
+    editor(&mut app, 'e', |t| {
+        assert!(t.contains("lights the lamp") && !t.contains("logs"), "{t}");
+        t.to_string()
+    });
+    let text = read(&d, SW).replace("It logs the time.", "It logs the date.");
+    std::fs::write(d.path().join(SW), text).unwrap();
+    app.reload().unwrap();
+    app.split_changed();
+    while !form(&app).form.changed.is_empty() {
+        press(&mut app, KeyCode::Enter);
+    }
+    editor(&mut app, 'E', |t| {
+        assert!(t.contains("the date") && !t.contains("the time"), "{t}");
+        t.replace("the date", "the day")
+    });
+    editor(&mut app, 'E', |t| {
+        assert!(t.contains("the day"), "{t}");
+        t.to_string()
+    });
+    assert_eq!(form(&app).form.text, None);
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "Light it");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(form(&app).step, Step::Field(0));
+    typed(&mut app, "7");
+    let key = form(&app).form.fields.values().next().unwrap().clone();
+    assert!(key.starts_with("SW-BRK-") && key.ends_with('7'), "{key}");
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Enter);
+    assert!(screen(&app, 100, 40).contains(&key));
+    app.split_changed();
+    assert!(screen(&app, 100, 40).contains(&key));
+}

@@ -81,14 +81,23 @@ fn why_not(ws: &Workspace, k: &Kept) -> Option<String> {
     }
     // Something written since in another file would lead to nothing.
     let p = ws.project();
-    let since = p.items.iter().enumerate().find_map(|(i, it)| {
-        let (_, name) = (k.made.iter()).find(|(id, _)| {
-            *id != it.id && (it.links.iter().any(|l| l.target == *id) || it.data.contains(id))
-        })?;
-        (!k.back.has(&it.path)).then(|| (called(&ws.summary(i)), name))
-    });
-    if let Some((it, new)) = since {
-        return Some(format!("{it} leads to {new} by now"));
+    let made = |id: &str| k.made.iter().find(|(m, _)| m == id).map(|(_, n)| n);
+    let leads = |it: &str, new: &str| Some(format!("{it} leads to {new} by now"));
+    for (id, new) in &k.made {
+        // By its id or its key.
+        let links = super::links_to(ws, ws.graph().by_id.get(id).copied()?);
+        let other = |f: &&(usize, usize)| !k.back.has(&p.items[f.0].path);
+        if let Some((f, _)) = links.iter().find(other) {
+            return leads(&called(&ws.summary(*f)), new);
+        }
+    }
+    for r in p.refs.iter().filter(|r| r.project.is_none()) {
+        let to = crate::refs::resolve(ws.graph(), &r.target).map(|(i, _)| &p.items[i].id);
+        if let Some(new) = to.and_then(|id| made(id))
+            && !k.back.has(&p.model.root.join(&r.file))
+        {
+            return leads(&format!("{}:{}", r.file, r.line), new);
+        }
     }
     // Nor would one in a project that uses this one.
     k.made.iter().find_map(|(id, new)| {
@@ -262,6 +271,17 @@ mod tests {
         let p = d.path().join("later.md");
         std::fs::write(&p, super::super::tests::test(20, &link)).unwrap();
         refused(&mut ws, "“Test 20” leads to R-3 by now");
+        std::fs::write(
+            &p,
+            super::super::tests::test(20, &link.replace(&new, "R-3")),
+        )
+        .unwrap();
+        refused(&mut ws, "“Test 20” leads to R-3 by now");
+        for of in [new.as_str(), "R-3"] {
+            let text = format!("# Notes\n\nSee <tyr-ref target=\"{of}\"/>.\n");
+            std::fs::write(&p, text).unwrap();
+            refused(&mut ws, "later.md:3 leads to R-3 by now");
+        }
         std::fs::remove_file(&p).unwrap();
         std::fs::write(
             d.path().join("t11.md"),
