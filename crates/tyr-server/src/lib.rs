@@ -261,6 +261,10 @@ impl Server {
                     post(downstream),
                 )
                 .route("/api/v1/projects/{project}/ops/like", post(like))
+                .route(
+                    "/api/v1/projects/{project}/ops/split_look",
+                    post(split_look),
+                )
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
@@ -631,6 +635,29 @@ async fn like(
         let args: LikeArgs =
             serde_json::from_value(args).map_err(|e| tyr_core::err!(InvalidInput, "like: {e}"))?;
         serde_json::to_value(look(ws, &args.item)?).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/split_look`: what the form shows that splits an item ([`ShownArgs`]), for the web
+/// UI. The split itself is `ops/split`, a write as every other ([`run_op`]).
+///
+/// [`ShownArgs`]: tyr_core::api::split::form::ShownArgs
+async fn split_look(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    use tyr_core::api::split::form::{ShownArgs, shown};
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: ShownArgs = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "split_look: {e}"))?;
+        serde_json::to_value(shown(ws, &args.item)?).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

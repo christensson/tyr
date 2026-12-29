@@ -128,9 +128,20 @@ pub(super) fn browse() -> AnyView {
         let text = s.text_edit.with(|e| e.as_ref() == Some(&id));
         (text || field.is_some()).then_some((id, field))
     });
+    // Built once too: the form follows the project by itself.
+    let split = crate::effects::memo(move || item.with(|i| crate::splitting::is_of(i.as_deref())));
+    crate::effects::effect(move || {
+        let i = item.get();
+        if s.route.with_untracked(|r| r.persp == Persp::Browse) {
+            crate::splitting::page_is_of(i.as_deref());
+        }
+    });
     view! {
         {crate::itemize::unfinished()}
         {part(move || {
+            if split.get() {
+                return crate::splitting::page();
+            }
             // The editor is built once: changes to the project reach it through its own
             // signals (the conflict banner), a key changed meanwhile through its heading.
             if let Some((id, field)) = editing.get()

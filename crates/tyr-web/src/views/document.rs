@@ -459,7 +459,7 @@ pub(crate) fn laid_body(
             {if html.trim().is_empty() {
                 view! { <p class="muted">"(no text)"</p> }.into_any()
             } else {
-                view! { <div class="md" inner_html=html></div> }.into_any()
+                view! { <div class="md" data-text-of=id.to_string() inner_html=html></div> }.into_any()
             }}
             {laid_line(&laid.after, &laid.ty, "after", id, from)}
         </div>
@@ -1229,7 +1229,7 @@ fn doc_body(
                 </nav>
                 <Splitter pane=Pane::Outline/>
                 <div class="doc" on:click=move |ev| { if !crate::itemize::click(&ev) { follow_refs(ev) } }
-                    on:mouseup=move |_| { if editable { crate::itemize::selected() } }>
+                    on:mouseup=move |_| { if editable { crate::itemize::selected(); crate::splitting::selected(); } }>
                     {editable.then(crate::chapters::menu)}
                     {empty.then(|| view! {
                         <p class="nothing"><span class="muted">"Nothing here yet."</span>

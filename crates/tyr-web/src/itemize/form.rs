@@ -1680,7 +1680,7 @@ fn type_row(types: &[String], now: usize) -> String {
 const MORE: &str = "tyr-more-fields";
 
 /// [`field_row_in`], named as the model shows the field and its values.
-fn field_row(t: &str, n: &Asked, now: &str) -> String {
+pub(crate) fn field_row(t: &str, n: &Asked, now: &str) -> String {
     let value = |v: &str| crate::words::value_text(t, &n.name, &json!(v));
     field_row_in(n, &crate::words::name_text(t, &n.name), &value, now)
 }
@@ -1774,7 +1774,7 @@ fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &st
 }
 
 /// The values ticked in the group of boxes `e` is one of.
-fn ticked(e: &web_sys::Element) -> String {
+pub(crate) fn ticked(e: &web_sys::Element) -> String {
     let group = e.closest(".choices").ok().flatten();
     let on = group.and_then(|g| g.query_selector_all("input:checked").ok());
     let on = on
@@ -1790,7 +1790,7 @@ fn ticked(e: &web_sys::Element) -> String {
 const UNCHOSEN: &str = " class=\"unchosen\" aria-invalid=\"true\"";
 
 /// Show that the select `e` still needs a choice, or no longer does.
-fn mark_unchosen(e: &web_sys::Element, unchosen: bool) {
+pub(crate) fn mark_unchosen(e: &web_sys::Element, unchosen: bool) {
     let _ = (e.class_list()).toggle_with_force("unchosen", unchosen);
     let _ = match unchosen {
         true => e.set_attribute("aria-invalid", "true"),

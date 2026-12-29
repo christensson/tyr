@@ -1290,6 +1290,49 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .item-text textarea.plain { min-height: 9em; }
 .item-text .invisible { visibility: hidden; }
 .make-items h4, .make-items p { margin: 0; }
+/* Split…: the pieces and the links with their three answers, the two texts between them. */
+.split-form { container-type: inline-size; max-width: 1100px; gap: var(--s3); font: var(--t-md)/1.5 var(--sans); }
+.split-form .asks { display: contents; }
+.split-form :is(h4, h5, h6, p) { margin: 0; overflow-wrap: anywhere; }
+.split-form h4 { font-size: var(--t-lg); }
+.split-form h5 { display: flow-root; font-size: var(--t-ui); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.split-form h5 > span { float: right; font-weight: 400; }
+.split-form h6 { display: flex; align-items: center; gap: var(--s2); min-height: var(--h); font-size: var(--t-ui); color: var(--muted); }
+.split-form [data-part]:empty { display: none; }
+.split-form .deals { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.split-form .deal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s4); align-items: start; }
+.split-form .deal .md > :first-child { margin-top: 0; }
+.split-form .deal .md > :last-child { margin-bottom: 0; }
+.split-form .deal > details { padding-top: 4px; }
+.split-form .deal summary { cursor: pointer; overflow-wrap: anywhere; }
+.split-form .deal details[open] > :not(summary) { margin: var(--s2) 0 0 var(--s4); }
+.split-form .two { display: grid; gap: var(--s4); }
+.split-form .two > div { min-width: 0; display: grid; gap: var(--s2); align-content: start; }
+.split-form .keeps > .md { padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+.split-form .rich, .split-form textarea.plain { min-height: 7em; }
+.split-form .row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; padding: 0; background: none; cursor: default; }
+.split-form .row > .label { min-width: 5em; color: var(--muted); font-size: var(--t-sm); }
+.split-form .row > :is(input[type="text"], textarea) { flex: 1; min-width: min(200px, 100%); }
+.split-form .row > input[data-value] { flex: 0 1 160px; min-width: 0; }
+.split-form .choices { display: inline-flex; gap: var(--s2); flex-wrap: wrap; }
+.split-form select.unchosen { border-color: var(--warn); color: var(--muted); }
+.split-form .form-actions { position: sticky; bottom: 0; z-index: 1; margin: 0; padding: var(--s2) 0; background: var(--panel-2); border-top: 1px solid var(--border); }
+.split-form .form-actions > :is(.error-text, [data-part="changed"]) { flex-basis: 100%; }
+.split-form [data-part="changed"] ul { max-height: 30vh; overflow: auto; margin: 0 0 var(--s2); }
+.split-form[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }
+.dealt label { display: flex; position: relative; padding: 0; gap: 0; }
+.dealt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.dealt span { padding: 0 var(--s3); line-height: calc(var(--h) - 2px); font-size: var(--t-sm); color: var(--muted); white-space: nowrap; text-align: center; flex: 1; }
+.dealt label + label { border-left: 1px solid var(--border); }
+.dealt label:hover span { background: var(--hover); color: var(--text); }
+.dealt input:checked + span { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.dealt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+@container (min-width: 680px) { .split-form .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@container (max-width: 560px) {
+  .split-form .deal { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
+  .split-form .dealt { width: 100%; }
+  .split-form .dealt label { flex: 1; }
+}
 .make-items .notice, .make-items .error-text { white-space: normal; }
 .make-items { scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
 /* Move…, in the item pane: the labels above the lists, which are as wide as the pane. */

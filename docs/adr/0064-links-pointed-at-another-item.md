@@ -96,6 +96,10 @@ requirement and sees that it says two things can answer that at once.
 - **An answer is no review.** "Stays" leaves the link as it is, to be reviewed, since the text it
   was reviewed against changed: only Review reviews. A link without an answer may stay where the
   review asks about it, and has to be answered where nothing would.
+- **The form is the core's** (`split::form::Form`): the answers, both texts, what is still to say, how
+  many reviews come and the arguments of the write. Two UIs that each worked that out would differ
+  in the one place where a wrong word costs a test. The browser runs it too, so an answer needs no
+  question to the server.
 - **These are the first writes outside the registry** (ADR 0003), for the UIs only. An agent and the
   command line do the same with `create --like --prose` and `link --instead-of`, in three writes; a
   tool or arguments of their own would be read by every session and have no room in `tools/list`.

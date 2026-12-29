@@ -296,6 +296,20 @@ The core shall split an item in one write for the UIs (`api::split`): the texts 
 ```
 
 ```xml tyr
+<tyr-item id="85d868e4-93d2-481c-ad4f-93067fc782da" type="sw-req" status="implemented">
+```
+
+### The form that splits an item
+
+The terminal and the web UI shall split an item in one form of the core, with the same words, order and results in both. It shall show the pieces of the text and the links to the item, each with the text and code of the item that has it, and nothing answered; from each answer the two texts, the words in neither, how many links are still to say, how many will need a review, and what is still missing. The split shall wait for something in each text, a title and the required fields, a text whose parts would read otherwise beside each other, and an answer for each link of a type that is not reviewed. A change of the item or of an item that links to it shall be followed: what nobody answered as it is now, an answer with its piece and its link, one whose piece or link is another by now asked for again and named, and the split shall wait until that was read.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-20</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

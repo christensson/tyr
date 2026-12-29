@@ -802,6 +802,8 @@ fn text(out: &Output) -> String {
         Output::Pins(r) => r.text(&s),
         Output::Pin(r) => crate::render::pin_text(r, &s, false),
         Output::Unpin(r) => crate::render::pin_text(r, &s, true),
+        // No tool answers with it (`ops::of_uis`).
+        Output::Split(_) => String::new(),
     }
 }
 

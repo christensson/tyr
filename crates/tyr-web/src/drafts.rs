@@ -42,6 +42,8 @@ pub enum Of {
     New(String),
     /// A chapter being moved: a name of its own ([`name`]).
     Chapter(String),
+    /// The form that splits an item, by its id.
+    Split(String),
 }
 
 impl Of {
@@ -58,6 +60,7 @@ impl Of {
             Of::Model => "model/".into(),
             Of::New(n) => format!("{NEW}{n}"),
             Of::Chapter(n) => format!("{CHAPTER}{n}"),
+            Of::Split(id) => format!("split/{id}"),
         }
     }
 
@@ -80,6 +83,7 @@ impl Of {
             "model" => Of::Model,
             "new" => Of::New(rest.into()),
             "chapter" => Of::Chapter(rest.into()),
+            "split" => Of::Split(rest.into()),
             _ => return None,
         })
     }

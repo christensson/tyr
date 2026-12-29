@@ -460,6 +460,7 @@ pub enum Output {
     Pins(super::pins::PinsResult),
     Pin(super::pins::PinResult),
     Unpin(super::pins::PinResult),
+    Split(Box<super::split::SplitResult>),
 }
 
 impl Output {
@@ -484,6 +485,7 @@ impl Output {
             Output::EditDoc(r) => r.findings.insert(0, line),
             Output::Delete(r) => r.findings.insert(0, line),
             Output::Move(r) => r.findings.insert(0, line),
+            Output::Split(r) => r.new.findings.insert(0, line),
             Output::EditModel(r) => r.note = Some(line),
             Output::Check(r) => r.notes.insert(0, line),
             Output::KnownGaps(r) => r.notes.insert(0, line),
@@ -539,6 +541,7 @@ impl Output {
             Output::Move(r) => j(r),
             Output::Pins(r) => j(r),
             Output::Pin(r) | Output::Unpin(r) => j(r),
+            Output::Split(r) => j(&r.done()),
         }
     }
 }
@@ -1134,6 +1137,32 @@ pub fn find(name: &str) -> Result<Operation> {
         .into_iter()
         .find(|o| o.name == name)
         .ok_or_else(|| crate::err!(NotFound, "unknown operation '{name}'"))
+}
+
+/// A write only the UIs offer, in no registry: no tool, no command and no schema has it, and the
+/// command line does the same in several steps (ADR 0064). It runs as every other write does:
+/// under the lock, on the files as they are.
+pub fn of_uis(name: &str) -> Option<Operation> {
+    let (title, run): (_, fn(&mut Workspace, Value) -> Result<Output>) = match name {
+        "split" => ("Split an item", |ws, a| {
+            Ok(Output::Split(Box::new(super::split::run(ws, &given(a)?)?)))
+        }),
+        _ => return None,
+    };
+    Some(Operation {
+        name: "split",
+        title,
+        description: "",
+        kind: Kind::Write,
+        args_schema: any_object,
+        result_schema: any_object,
+        run: Runner::Project(run),
+    })
+}
+
+/// The arguments of one of [`of_uis`], which have no schema.
+fn given<T: DeserializeOwned>(v: Value) -> Result<T> {
+    serde_json::from_value(v).map_err(|e| crate::err!(InvalidInput, "invalid arguments: {e}"))
 }
 
 /// Every operation with its schemas, as printed by `tyr schema`.

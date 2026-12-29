@@ -890,6 +890,92 @@ async fn a_new_item_like_another_is_looked_at_and_made() {
     assert!(tyr_core::api::ops::find("like").is_err());
 }
 
+/// <tyr-item id="6645ed23-81da-4bfd-80ef-af914f0d01de" type="unittest">
+/// The web UI asks what the form that splits an item shows, which writes nothing, and sends
+/// what was answered in it: both files are written and published as one change. Sent again,
+/// or after a change on disk that the server has not seen yet, it is refused and nothing is
+/// written. A person who may only read the project, and an assistant, cannot split.
+/// <tyr-link type="verifies" target="85d868e4-93d2-481c-ad4f-93067fc782da"></tyr-link>
+/// <tyr-link type="verifies" target="8206cde1-e4f8-4693-94f0-a35a073f2e70"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_is_split_over_http() {
+    use tyr_core::api::Access;
+    use tyr_core::api::split::form::Form;
+    use tyr_core::api::split::pieces::Answer;
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |op: &'static str, body: serde_json::Value| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                &format!("/api/v1/projects/_/ops/{op}"),
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            )
+        })
+    };
+    let get = |r: &str| serde_json::from_str::<serde_json::Value>(r).unwrap()["result"].clone();
+    let file = root.join("requirements/software/brake-sw.md");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let before = read();
+    let r = post("split_look", serde_json::json!({"item": "SW-BRK-1"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let mut form = Form::new(serde_json::from_value(get(&r.body)).unwrap());
+    assert!(!form.shown.links.is_empty());
+    assert!(form.links.iter().all(Option::is_none));
+    assert_eq!(read(), before);
+    form.given.fill(Some(Answer::Both));
+    form.edit(true, "It logs it.".into());
+    form.title = "Log it".into();
+    form.links.fill(Some(Answer::New));
+    assert_eq!(form.waits(&[]), None);
+    let refused = |e: tyr_core::Error, kind| assert_eq!(e.kind, kind, "{}", e.message);
+    let who = Principal::local();
+    let (out, _) = hub.run("_", "split", form.args(), Source::Mcp, &who).await;
+    refused(out.unwrap_err(), tyr_core::ErrorKind::NotFound);
+    let by = By {
+        source: Source::Web,
+        who: &who,
+        look: false,
+        access: Some(Access::ReadOnly),
+    };
+    let (out, _) = (hub.run_then("_", "split", form.args(), &by, |o| o.to_json())).await;
+    refused(out.unwrap_err(), tyr_core::ErrorKind::ReadOnly);
+    // Changed on disk a moment before: the server reads it with the lock held.
+    std::fs::write(&file, before.replacen("shall", "will", 1)).unwrap();
+    let changed = read();
+    let r = post("split", form.args()).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(read(), changed);
+    std::fs::write(&file, &before).unwrap();
+    let r = post("split", form.args()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let done = get(&r.body);
+    assert_eq!(done["to_review"], form.to_review(), "{done}");
+    let went = format!("{} links went to", form.links.len());
+    assert!(done["said"].as_str().unwrap().contains(&went), "{done}");
+    assert!(read().contains("Log it"));
+    // Those to review are counted, not named again as findings.
+    assert!(
+        !done["findings"].to_string().contains("unreviewed-link"),
+        "{done}"
+    );
+    let id = done["new"].as_str().unwrap().to_string();
+    let r = post("show", serde_json::json!({"item": id})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let written = read();
+    let r = post("split", form.args()).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(read(), written);
+    for op in ["split", "split_look"] {
+        assert!(tyr_core::api::ops::find(op).is_err());
+    }
+}
+
 /// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">
 /// A write through the hub sends `changed` from the web with the changed item; a rescan
 /// after it sends nothing (no echo of tyr's own write); an edit on disk sends `changed`

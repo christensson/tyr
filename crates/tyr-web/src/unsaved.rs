@@ -29,6 +29,7 @@ fn title(of: &Of, item: Option<&str>, field: &str) -> Option<String> {
         Of::Field(..) => format!("{field} of {name}"),
         Of::Fields(_) => format!("Fields of {name}"),
         Of::Prose(_, file) => format!("Text in {file}"),
+        Of::Split(_) => format!("Split of {name}"),
         Of::Link(_) | Of::Many | Of::Model | Of::New(_) | Of::Chapter(_) => return None,
     })
 }
@@ -50,6 +51,7 @@ fn on_page(of: &Of, r: &Route) -> bool {
                 && (crate::edit::shown_here(id, true) || focused(id, r))
         }
         Of::Fields(_) => crate::edit::form_open(of),
+        Of::Split(id) => crate::splitting::on_page(id),
         // The document says it at the text, and of a text that is gone.
         Of::Prose(_, file) => r.persp == Persp::Document && r.file.as_ref() == Some(file),
         _ => true,
@@ -75,7 +77,12 @@ fn left() -> Vec<Left> {
             if on_page(&of, &r) {
                 return None;
             }
-            let (Of::Text(at) | Of::Field(at, _) | Of::Fields(at) | Of::Prose(_, at)) = &of else {
+            let (Of::Text(at)
+            | Of::Field(at, _)
+            | Of::Fields(at)
+            | Of::Prose(_, at)
+            | Of::Split(at)) = &of
+            else {
                 return None;
             };
             let (name, ty) = s.index.with(|i| match i.find(at) {
@@ -96,6 +103,9 @@ fn left() -> Vec<Left> {
 /// What Copy it gives of a draft `text` of `of`: of the fields, those typed in with what was
 /// typed, a line each.
 fn copied(of: &Of, text: String) -> String {
+    if let Of::Split(_) = of {
+        return crate::splitting::copied(&text).unwrap_or(text);
+    }
     let fields = match of {
         Of::Fields(_) => serde_json::from_str::<serde_json::Map<String, Value>>(&text).ok(),
         _ => None,
@@ -141,6 +151,7 @@ fn go_on(of: &Of) {
             }
         }
         Of::Prose(name, file) => crate::views::go_on_prose(name, file),
+        Of::Split(id) => crate::splitting::open(id),
         _ => {}
     }
 }
@@ -158,6 +169,7 @@ fn let_go(project: &str, of: &Of) {
         {
             s.field_edit.set(None);
         }
+        Of::Split(id) => return crate::splitting::drop_draft(project, id),
         _ => {}
     }
     drafts::discard(project, of);
@@ -236,6 +248,7 @@ mod tests {
         assert_eq!(named(Of::Fields(id())).unwrap(), "Fields of SW-7");
         let prose = Of::Prose("1".into(), "docs/a b.md".into());
         assert_eq!(named(prose).unwrap(), "Text in docs/a b.md");
+        assert_eq!(named(Of::Split(id())).unwrap(), "Split of SW-7");
         let gone = title(&Of::Text(id()), None, "").unwrap();
         assert_eq!(gone, "Text of an item that is gone");
         for of in [

@@ -1138,3 +1138,24 @@ The web UI shall point links at another item, as `tyr link --instead-of` does (S
 <tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bd321bd2-7981-459e-a726-809653605343" type="sw-req" status="implemented">
+```
+
+### Split an item in the browser
+
+**Split…** of an item, in the item pane beside Move…, as "Split the focused item…" in Go to, and in Document in a bar that names the item part of whose text is selected (`Part of ITEM selected`), shall open the form of SW-CREATE-20 on the item's page in Browse. The pieces that a selection in the text touches shall start on New one; the selection itself shall stay. Split read-only, or of an obsolete item, shall be off.
+
+- Each piece, as it reads, and each link, by the title of the item that has it with that item's text and code unfolded on asking, shall have the three answers **Stays**, **New one** and **Both** as one group, which the arrow keys go through. No link shall start on an answer, and a row shall keep the keyboard when it is answered.
+- Both texts shall be written anew with each answer, and each may be edited in the editor of an item's text. One edited shall stay as it was typed, saying so, with a button that writes it again from the pieces after a second press.
+- The new item shall have its title and key asked for, and what its type requires and it doesn't take; the other fields taken shall be named, and be changed on asking.
+- What **Split** still waits for, and how many links will need a review, shall stand beside it. Ctrl+Enter shall split as the button does.
+- What is answered and typed shall be kept as SW-WEB-6 has it, and be named as not finished over Browse and Document. Cancel and Escape shall ask once before it is dropped and go back to where the form was opened from. A refused write shall leave everything in the form, with the reason; the form shall follow the item and its links as they are on disk (SW-CREATE-20), also when nothing was written yet, and stay while the item it is of is deleted.
+- After the split a line over Browse and Document shall say what became of the text and the links, until it is closed, with a button that opens Review on the first of the links that need one. The new item shall have the focus.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-77</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```

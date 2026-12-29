@@ -34,6 +34,7 @@ mod rich;
 mod search;
 mod shell;
 mod sort;
+mod splitting;
 mod state;
 mod tex;
 mod topbar;

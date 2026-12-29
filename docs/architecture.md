@@ -414,7 +414,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   with `new` also where such an item starts in a source file,
   `ops/files` with the files a new item may go in, the likeliest first (`api::downstream::offered`),
   `ops/like` with what a new item like another takes of it (`api::create::like::look`,
-  [ADR 0064](adr/0064-links-pointed-at-another-item.md)),
+  [ADR 0064](adr/0064-links-pointed-at-another-item.md)), `ops/split_look` with what the form that
+  splits an item shows (`api::split::form::shown`), which `ops/split`, a write of the UIs alone
+  (`ops::of_uis`), then writes,
   `ops/chapter` with what `edit_doc` would do to a chapter, nothing written
   (`api::chapter::look`, [ADR 0053](adr/0053-chapters-move-with-their-level.md)),
   `ops/downstream` with what a new item downstream of one may be, the likeliest first

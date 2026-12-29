@@ -269,7 +269,7 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
 }
 
 /// `t` and the first of the `findings` after it; whether there is one.
-fn with_findings(mut t: String, findings: &[String]) -> (String, bool) {
+pub(crate) fn with_findings(mut t: String, findings: &[String]) -> (String, bool) {
     match findings {
         [] => {}
         [one] => t.push_str(&format!(" — check: {one}")),
@@ -1988,6 +1988,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
+            <button class="sm" data-split on:click=move |_| new_from.with_value(|(i, _)| crate::splitting::open(i)) prop:disabled=obsolete
+                title="Make two items of this one: deal out its text, and the links to it">{icon(Icon::Split)}"Split…"</button>
             <button class="sm" data-opens=new_from.with_value(|(i, _)| crate::build::refers(i)) on:click=move |_| named.with_value(|n| crate::build::toggle_refer(referring, n)) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             {part(move || match link_here.clone().filter(|_| retiring.get()) {
                 Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),

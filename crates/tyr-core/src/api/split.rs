@@ -3,6 +3,8 @@
 //! new one, or written for both. In no registry: the command line does the same with `create
 //! --like --prose` and `link`.
 
+pub mod form;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,7 @@ use crate::users::{Listed, Users};
 use crate::{Result, bail, err};
 
 /// A link to the item that is split, which somebody has to say of which part it is about.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Incoming {
     pub from: ItemSummary,
     pub link_type: String,
@@ -156,7 +158,7 @@ pub struct SplitArgs {
 }
 
 /// What a split did.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct SplitResult {
     /// The item split, as it is now.
     pub item: ItemSummary,
@@ -174,8 +176,12 @@ pub struct SplitResult {
     pub to_review: usize,
     /// The attributes of links that went which tyr does not know, such as who reviewed them:
     /// they belong to the old link and are not on the new one.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<String>,
+    /// All that in words, for both UIs; and what else to know of it (the words in neither text, among others).
+    pub said: String,
+    pub notes: Vec<String>,
+    /// The first of the links that need a review.
+    pub first: Option<form::ToReview>,
 }
 
 /// Split the item: every file written, or on any error none. Nothing is reviewed by it: each
@@ -349,24 +355,31 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         made.findings.extend(of_old);
         let said = |l: &LinkAnswer| l.answer.unwrap_or_default();
         let count = |a: Answer| args.links.iter().filter(|l| said(l) == a).count();
-        Ok(SplitResult {
+        let mut review = to_review(ws, i, n);
+        let mut done = SplitResult {
             item: ws.summary(i),
             stay: count(Answer::Stays),
             went: count(Answer::New),
             both: count(Answer::Both),
             open: args.links.iter().filter(|l| l.answer.is_none()).count(),
-            to_review: to_review(ws, i, n),
+            to_review: review.len(),
             dropped: changes.dropped(),
             new: made,
-        })
+            said: String::new(),
+            notes: Vec::new(),
+            first: (!review.is_empty()).then(|| review.swap_remove(0)),
+        };
+        done.said = done.say(&name, &ws.item(n).title);
+        done.notes = done.what_else();
+        Ok(done)
     })?;
     let home = ws.home_findings(&[(id, name)]);
     done.new.findings.extend(home);
     Ok(done)
 }
 
-/// How many links to items `i` and `n`, and from `n`, need a review.
-fn to_review(ws: &Workspace, i: usize, n: usize) -> usize {
+/// The links to items `i` and `n`, and from `n`, that need a review.
+fn to_review(ws: &Workspace, i: usize, n: usize) -> Vec<form::ToReview> {
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     let of = |r: ItemRef, out: bool| {
@@ -374,9 +387,24 @@ fn to_review(ws: &Workspace, i: usize, n: usize) -> usize {
             .filter(|e| !e.outgoing || out)
             .filter(|e| listed.sees(e.other.project) && !w.item(e.other).obsolete)
             .filter(|e| crate::review::edge_word(&w, r, e).is_some())
-            .count()
+            .map(|e| {
+                let (from, to) = if e.outgoing {
+                    (r, e.other)
+                } else {
+                    (e.other, r)
+                };
+                form::ToReview {
+                    item: w.item(from).id.clone(),
+                    name: ws.name_across(from),
+                    link_type: w.link(e).link_type.clone(),
+                    target: w.item(to).id.clone(),
+                }
+            })
+            .collect::<Vec<_>>()
     };
-    of(ItemRef::local(i), false) + of(ItemRef::local(n), true)
+    let mut out = of(ItemRef::local(i), false);
+    out.extend(of(ItemRef::local(n), true));
+    out
 }
 
 /// The links that change, by the item that has them, with whether the old one goes.
@@ -535,14 +563,14 @@ mod tests {
         "  - {name: verifies, from: [test], to: [req], review: true, require_incoming: true}\n",
         "  - {name: covers, from: [test], to: [req]}\n",
     );
-    const TEXT: &str = "It turns on the lamp.\nIt logs it. The limit is 5 K.";
-    const SEEN: &str = "v2:sha256:0011223344556677";
+    pub(super) const TEXT: &str = "It turns on the lamp.\nIt logs it. The limit is 5 K.";
+    pub(super) const SEEN: &str = "v2:sha256:0011223344556677";
 
-    fn id(n: usize) -> String {
+    pub(super) fn id(n: usize) -> String {
         format!("{n:08x}-0000-4000-8000-0000000000aa")
     }
 
-    fn link(of: &str, to: usize, reviewed: bool) -> String {
+    pub(super) fn link(of: &str, to: usize, reviewed: bool) -> String {
         let seen = match reviewed {
             true => format!(" reviewed=\"{SEEN}\""),
             false => String::new(),
@@ -557,13 +585,13 @@ mod tests {
         )
     }
 
-    fn test(n: usize, links: &str) -> String {
+    pub(super) fn test(n: usize, links: &str) -> String {
         let id = id(n);
         format!("<tyr-item id=\"{id}\" type=\"test\">\n\n## Test {n}\n\n{links}\n</tyr-item>\n")
     }
 
     /// R-1 refines R-2 and has the tests 11 to 14, each in a file of its own.
-    fn project(text: &str) -> (tempfile::TempDir, Workspace) {
+    pub(super) fn project(text: &str) -> (tempfile::TempDir, Workspace) {
         let d = tempfile::tempdir().unwrap();
         let put = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
         put("tyr-model.yaml", MODEL);
@@ -602,7 +630,7 @@ mod tests {
         }
     }
 
-    fn files(dir: &Path) -> BTreeMap<String, String> {
+    pub(super) fn files(dir: &Path) -> BTreeMap<String, String> {
         (std::fs::read_dir(dir).unwrap())
             .map(|e| e.unwrap().path())
             .filter(|p| p.is_file())

@@ -48,7 +48,7 @@ impl App {
     }
 
     /// The fields asked for: those a new item of the type is, without what is taken.
-    fn like_asked(&self, l: &LikeLook) -> Vec<tyr_core::model::FieldDef> {
+    pub(super) fn like_asked(&self, l: &LikeLook) -> Vec<tyr_core::model::FieldDef> {
         let def = self.ws.project().model.item_type(&l.item.item_type);
         (def.into_iter().flat_map(|d| d.asked_fields()))
             .filter(|f| !l.fields.iter().any(|t| t.name == f.name))
@@ -150,20 +150,12 @@ impl App {
         if !given.is_empty() {
             lines.push((Tone::Row, given.join(", ")));
         }
-        let fields = l
-            .fields
-            .iter()
-            .map(|f| format!("{} {}", f.shown.0, f.shown.1));
-        let links = l.link_words().map(|(w, review)| match review {
-            true => format!("{w} (to review)"),
-            false => w,
-        });
-        let taken: Vec<String> = fields.chain(links).collect();
+        let taken = l.taken_words(&|_| false);
         lines.push((
             Tone::Row,
             match taken.is_empty() {
                 true => format!("as {}: nothing but its type", w.name),
-                false => format!("as {}: {}", w.name, taken.join(", ")),
+                false => format!("as {}: {taken}", w.name),
             },
         ));
         if !l.left_out.is_empty() {

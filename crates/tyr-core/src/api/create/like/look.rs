@@ -66,6 +66,18 @@ impl LikeLook {
         (self.links.iter()).map(|l| (format!("{} → {}", l.link_type, l.to.full_name()), l.review))
     }
 
+    /// What a new item takes of it, in words, the fields that `given` names left out; empty for
+    /// nothing but its type.
+    pub fn taken_words(&self, given: &dyn Fn(&str) -> bool) -> String {
+        let fields = (self.fields.iter().filter(|f| !given(&f.name)))
+            .map(|f| format!("{} {}", f.shown.0, f.shown.1));
+        let links = self.link_words().map(|(w, review)| match review {
+            true => format!("{w} (to review)"),
+            false => w,
+        });
+        fields.chain(links).collect::<Vec<_>>().join(", ")
+    }
+
     /// That what links to the original, such as its tests, does not link to `new`; `None` where
     /// nothing links to it.
     pub fn not_linked(&self, new: &str) -> Option<String> {

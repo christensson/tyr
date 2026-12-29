@@ -236,7 +236,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
 fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
     let s = store();
     let id = row.id.clone();
-    let (id2, id3) = (row.id.clone(), row.id.clone());
+    let (id2, id3, id4) = (row.id.clone(), row.id.clone(), row.id.clone());
     let detail = crate::effects::memo(move || s.detail(&id));
     let specs = crate::edit::type_fields(&row.ty);
     let long: Vec<(String, String)> = (specs.iter())
@@ -266,7 +266,7 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
         </div>
         <h1 class="item-title">{row.title()}</h1>
         {part(move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3), from(&id3).as_ref()))) {
-            Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
+            Some(html) => view! { <div class="md" data-text-of=id4.clone() on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
         })}
         {part(move || detail.with(|d| d.as_ref().map(|d| {

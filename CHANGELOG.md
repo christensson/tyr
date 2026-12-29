@@ -570,6 +570,10 @@ pre-release and builds from source.
   link `to review`, and the form says what was not taken, why, and how many items link to SW-1.
 - The terminal UI makes one with `space` `N`: it asks for the title and the key, then shows what is
   taken and what not before it writes. `e` there writes the text first, from SW-1's.
+- The web UI splits a requirement in two: **Split…** in the item pane, or on text selected in
+  Document. One form deals out the sentences and list entries, and the links to the item with
+  their tests' text and code (stays, new one, both), shows both texts to edit and says how many
+  links will need a review. All is written at once or nothing.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to

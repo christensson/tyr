@@ -112,7 +112,7 @@ mod tests {
     /// <tyr-item id="f8f6cdcb-aca0-488a-8548-cf0982cd41ea" type="unittest">
     /// In every form where something is typed, Escape and Cancel are the same way out, which
     /// asks: the fields, an item's text, a document's text, a reference, the model, a change
-    /// of many items and a chapter's form.
+    /// of many items, a chapter's form and a split.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
@@ -135,6 +135,11 @@ mod tests {
                 "close()",
             ),
             (chapter, "pub fn form() ", "out()"),
+            (
+                include_str!("splitting.rs"),
+                "fn form() -> AnyView {",
+                "out()",
+            ),
         ] {
             let at = src.find(form).unwrap_or_else(|| panic!("{form}"));
             let body = &src[at..];
@@ -167,7 +172,9 @@ mod tests {
         ] {
             assert!(src.contains("leave.now("));
         }
-        assert!(chapter.contains("crate::leave::goes(typed, asked)"));
+        for src in [chapter, include_str!("splitting.rs")] {
+            assert!(src.contains("crate::leave::goes(typed, asked)"));
+        }
     }
     /// <tyr-item id="464622ce-4bee-4cba-abf9-3d425ee1f79a" type="unittest">
     /// Every form where one writes is saved by Ctrl+Enter and left by Escape, its saving button
@@ -221,6 +228,12 @@ mod tests {
                 "Ctrl+Enter",
             ),
             (moving, "pub fn form(", "ctrl_key()", "Ctrl+Enter"),
+            (
+                include_str!("splitting.rs"),
+                "fn form() -> AnyView {",
+                "ctrl_key()",
+                "go();",
+            ),
         ] {
             let at = src.find(form).unwrap_or_else(|| panic!("{form}"));
             let body = &src[at..];

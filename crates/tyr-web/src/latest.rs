@@ -397,6 +397,7 @@ pins.rs 1
 search.rs 3
 shell/inspector.rs 2
 shell/palette.rs 1
+splitting.rs 1
 state.rs 10
 views/check.rs 1
 views/diff.rs 1

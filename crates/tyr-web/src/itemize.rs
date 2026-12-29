@@ -29,9 +29,8 @@ mod form;
 pub mod like;
 pub(crate) mod new_item;
 pub use form::form_body;
-pub(crate) use form::shell_word;
-pub(crate) use form::target_with;
 use form::*;
+pub(crate) use form::{field_row, mark_unchosen, shell_word, target_with, ticked};
 pub use new_item::{
     Beside, in_the_way, land, like_focused, on_page, open_beside, open_file, open_new, or_page,
     page_of, page_renamed, settle, slot, start, to_next_line, unfinished, ways,
@@ -938,6 +937,9 @@ pub fn bar() -> AnyView {
                         <span class="muted">"↑ ↓ the next block, Shift+↑ ↓ more, Shift+click a handle"</span>
                     </div>
                 }.into_any();
+            }
+            if let Some(part) = crate::splitting::part_bar() {
+                return part;
             }
             match st().made.get() {
                 Some(m) => {

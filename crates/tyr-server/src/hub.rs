@@ -554,7 +554,12 @@ impl Hub {
             Ok(p) => p,
             Err(e) => return (Err(e), 0),
         };
-        let op = match tyr_core::api::ops::find(name) {
+        // What only the UIs offer is no assistant's to call.
+        let of_uis = (by.source == Source::Web).then(|| tyr_core::api::ops::of_uis(name));
+        let op = match of_uis
+            .flatten()
+            .map_or_else(|| tyr_core::api::ops::find(name), Ok)
+        {
             Ok(op) => op,
             Err(e) => return (Err(e), p.revision()),
         };

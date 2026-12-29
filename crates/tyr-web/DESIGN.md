@@ -768,6 +768,19 @@ line in it would be another tomorrow.
   The text (`text_row`) is the item editor (`mode_switch`, `rich_editor`), its headings off on
   the first line (`Headings::Below`): that is the title, which a pasted heading fills when it
   is empty. While empty a muted line below says that the template's text is written.
+- **Split…** (`splitting.rs`, ADR 0064) takes the place of the item on its page in Browse, as the
+  text's editor does (`page`), in three numbered parts: the pieces, the two texts beside each
+  other from 680 px of the form, and the links. Every row (`.deal`) has its three answers at its
+  right end, below it under 560 px: native radio buttons drawn as `.seg` (`.dealt`), so that
+  Tab goes from row to row and the arrows through the answers. They are set, never drawn anew
+  (`parts` holds no answer): the row keeps the keyboard. The state is the core's `split::form::Form`,
+  which is the draft too; each part of the page is a slot (`data-part`) that one effect fills when
+  its HTML changed, and only the two editors and Edit are views, for the wasm's size. The foot
+  sticks to the page's end with Split, Cancel and what it waits for, so that the count of reviews
+  is seen while answering. Split waits as `aria-disabled`. Text selected in Document is offered in
+  the bar chosen text has (`part_bar`); its letters are counted in what is shown, and the core
+  finds the pieces by them. After it a line (`.split-done`) with the core's words stands where the
+  lines of what is not finished do, until it is closed: a toast would go while it is read.
 - **Move…** (`moving.rs`, ADR 0051) is a form in the item pane under the actions, as wide as
   it: File, Chapter and Place, each a select under its label (`.move-item`), since a tree of
   headings and a list of places are too much for one; the headings are stepped in by three

@@ -1359,7 +1359,7 @@ pub fn unfinished() -> AnyView {
             })
             .collect_view()
     };
-    view! { {lines}{crate::unsaved::lines()} }.into_any()
+    view! { {crate::splitting::bar()}{lines}{crate::unsaved::lines()} }.into_any()
 }
 
 /// The item a form in Browse was opened from.

@@ -612,6 +612,33 @@ page, a line over Browse and Document says "New item under Vents: not finished, 
 typed is kept.": **Continue** goes on with it, **Drop it** drops it. **New item** at the
 same place goes on with it too.
 
+### Split a requirement in two
+
+**Split…** in the item pane (Go to: "split the focused item") opens one form on the item's page, for a
+requirement that says two things. Reading in Document, select the part you want apart: a bar says
+"Part of SW-12 selected" and offers **Split…** with that part on its way to the new one.
+
+1. **Its text.** Each sentence, list entry or table has three answers: **Stays**, **New one** or
+   **Both**, the last for a limit or a unit that holds for the two.
+2. **The two texts** they give. The new one's is in the editor, with its title and key; **Edit**
+   opens the other. Where one sentence says both things, put it on **Both** and shorten each text.
+   A text you changed is not written over by a later answer, until you press **Write it again from
+   the pieces**. Words that are in neither text any more are named.
+3. **What links to it**, its tests first: say of each which part it is about. A row opens to the
+   test's text and code. Nothing is chosen for you. A link you don't answer stays where it is and
+   Review asks about it later; where links of that type are not reviewed nothing would, so
+   **Split** waits for your answer.
+
+Beside **Split** (`Ctrl+Enter`) stands what it still waits for and how many links will need a review:
+no link counts as reviewed because of a split, and "Stays" is not a review either. All files are
+written, or none. When one of them changed on disk meanwhile the form follows, asks again for what
+is another now, and says so. What you answered and typed is kept as in the other forms ([What you
+typed and did not save](#what-you-typed-and-did-not-save)).
+
+Then a line says what became of the text and the links, and **Review 6 links** opens the first of
+those to judge. [Splitting a requirement](items.md#splitting-a-requirement) has the rules, and the
+command that does a part of it.
+
 ### Move an item
 
 **Move…** moves an item. It stands beside **Edit** at the item in Document (↕ where the key
@@ -703,8 +730,9 @@ In the item pane, or in Browse:
 - the pencil beside a link (**Point at another item…**) has it lead to another item instead, as `tyr
   link … --instead-of` does: the form says where it leads now, offers what the type may reach, and
   shows what **Point** will do. The link needs a review after that, whatever it had before;
-- **New after**, **New like this…** and **New downstream** make an item ([Add an item](#add-an-item)), and
-  **Move…** moves one ([Move an item](#move-an-item));
+- **New after**, **New like this…** and **New downstream** make an item ([Add an item](#add-an-item)),
+  **Move…** moves one ([Move an item](#move-an-item)), and **Split…** makes two of it ([Split a
+  requirement in two](#split-a-requirement-in-two));
 - **Mark obsolete** asks first when active items still link to the item, and names them;
 - **Delete…** deletes it: the confirm says what goes, a requirement left without a test, and the
   references, lists and tables that name the item, which then dangle. Of a test only the comment
@@ -846,7 +874,8 @@ It is kept in the browser until you save or cancel it, and cancelling asks once 
 `Escape` or **Cancel** says that another one drops what you typed; with nothing typed the form
 closes at once. **Add link**, **Point at another item…** and **Move…**, where you only choose, ask nothing. Kept are an item's text
 and fields, a link
-you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
+you were adding, a change of many items, the text between items, a [new item](#add-an-item), a
+[split](#split-a-requirement-in-two) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
 open the same form again, whose button says so (**Edit text (unsaved draft)**, **Edit
 (unsaved)** also in an item's margin in Document, **Add link (unfinished)**). In Browse and Document a line names
