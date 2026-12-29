@@ -17,7 +17,7 @@ pub enum Row {
     Group {
         label: String,
         count: usize,
-        /// Of items that changed, not of those a change reaches.
+        /// Of items that changed, not of those only reviewed or that a change reaches.
         changed: bool,
     },
     Item {
@@ -124,7 +124,7 @@ impl Impact {
             r.rows.push(Row::Group {
                 label: label.into(),
                 count: items.len(),
-                changed: true,
+                changed: change != Change::Reviewed,
             });
             for c in items {
                 // Reviewed items did not change: not marked so in the lists.

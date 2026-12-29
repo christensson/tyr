@@ -5009,7 +5009,8 @@ fn impact_compares_with_a_tag_or_branch() {
 
 /// <tyr-item id="34e62ab4-168e-4491-bcb8-fe8317caa20c" type="unittest">
 /// Impact lists an item whose link was only reviewed in a Reviewed group after the
-/// changed ones, and does not mark it changed in the lists.
+/// changed ones, and does not mark it changed in the lists, nor count it as changed in its
+/// tab and in what is said of a base.
 /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -5039,6 +5040,9 @@ fn impact_groups_reviews() {
         .iter()
         .find(|it| it.title.starts_with("Pedal"));
     assert!(!r.changed.contains(&sw.unwrap().id), "{s}");
+    assert!(s.contains("6 Impact (1)"), "{s}");
+    let said = app.set_impact_base(None).unwrap();
+    assert_eq!(said, "1 item changed since");
 }
 
 /// <tyr-item id="322a1f19-5cf6-45cb-adca-8b4478866da1" type="unittest">
