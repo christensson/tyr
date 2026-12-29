@@ -712,22 +712,21 @@ pub fn has_item(list: &Value, id: &str) -> bool {
     links.any(|l| l["item"]["id"] == id)
 }
 
-/// `text` without its first lines where they are the title alone, as a comment's are.
-pub fn after_title(text: &str, title: &str) -> String {
+/// `text` without its first lines where they are the title alone, as a comment's are; `None` where
+/// they are not, and a heading that starts it is the title.
+pub fn after_title<'a>(text: &'a str, title: &str) -> Option<&'a str> {
     let mut words = title.split_whitespace().peekable();
-    if words.peek().is_none() {
-        return text.to_string();
-    }
+    words.peek()?;
     let mut rest = text.trim_start();
     while words.peek().is_some() {
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
         let mut said = line.split_whitespace().peekable();
         if said.peek().is_none() || !said.all(|w| words.next() == Some(w)) {
-            return text.to_string();
+            return None;
         }
         rest = after;
     }
-    rest.to_string()
+    Some(rest)
 }
 
 /// Once the write answers that the links called `marked` ([`link_id`]) are reviewed, or removed,

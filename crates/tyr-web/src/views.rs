@@ -265,7 +265,10 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
             {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        {part(move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&match once { true => after_title(&d.data, &title), false => d.data.clone() }, true, Read::Item(&id3), from(&id3).as_ref()))) {
+        {part(move || match detail.with(|d| d.as_ref().map(|d| {
+            let rest = once.then(|| after_title(&d.data, &title)).flatten();
+            markdown_read(rest.unwrap_or(&d.data), rest.is_none(), Read::Item(&id3), from(&id3).as_ref())
+        })) {
             Some(html) => view! { <div class="md" data-text-of=id4.clone() on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
         })}
@@ -1287,29 +1290,23 @@ mod tests {
         assert_eq!(changed_in(&Value::Null), None);
         assert_eq!(shown(None), [(true, vec![1, 2, 0]), (false, vec![1, 0])]);
         // The title is not read twice where a comment starts with it.
-        assert_eq!(after_title("Off in time\n", "Off in time"), "");
-        assert_eq!(after_title("Off in time", "Off in time"), "");
+        assert_eq!(after_title("Off in time\n", "Off in time"), Some(""));
+        assert_eq!(after_title("Off in time", "Off in time"), Some(""));
         assert_eq!(
             after_title("Off in\n  time\n\nAt 1 l.", "Off in time"),
-            "\nAt 1 l."
+            Some("\nAt 1 l.")
         );
-        assert_eq!(
-            after_title("Off in\ntime, or", "Off in time"),
-            "Off in\ntime, or"
-        );
-        assert_eq!(
-            after_title("Off\n\nin time", "Off in time"),
-            "Off\n\nin time"
-        );
-        assert_eq!(after_title("  code", ""), "  code");
+        assert_eq!(after_title("Off in\ntime, or", "Off in time"), None);
+        assert_eq!(after_title("Off\n\nin time", "Off in time"), None);
+        assert_eq!(after_title("  code", ""), None);
+        // A heading that starts it then is the title, and only then.
+        assert_eq!(after_title("## Off\nAt 1 l.", "Off"), None);
+        assert_eq!(after_title("Off\n## Before\n", "Off"), Some("## Before\n"));
         assert_eq!(
             after_title("Off in time\nAt 1 l.", "Off in time"),
-            "At 1 l."
+            Some("At 1 l.")
         );
-        assert_eq!(
-            after_title("Off in time, at 1 l.", "Off"),
-            "Off in time, at 1 l."
-        );
+        assert_eq!(after_title("Off in time, at 1 l.", "Off"), None);
     }
 
     /// <tyr-item id="0301790c-84a9-43c8-bdb4-b95f4a8473f7" type="unittest">

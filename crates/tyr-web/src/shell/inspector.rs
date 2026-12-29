@@ -571,18 +571,53 @@ fn insp_head(v: Value) -> AnyView {
 
 /// Whether the text of an item written in `file` stands beside the pane, in the perspective of
 /// `r`: another project's (not `own`) never does. `listed`: that perspective's list, Search's
-/// chosen items or the links to review, has the item.
+/// chosen items or the links to review, has the item. `None`: that list is not read yet.
 pub(super) fn beside(
     r: &crate::state::Route,
     own: bool,
     file: &str,
-    listed: impl Fn() -> bool,
-) -> bool {
-    own && match r.persp {
-        Persp::Browse => true,
-        Persp::Document => r.file.as_deref().is_none_or(|f| f == file),
+    listed: impl Fn() -> Option<bool>,
+) -> Option<bool> {
+    if !own {
+        return Some(false);
+    }
+    match r.persp {
+        Persp::Browse => Some(true),
+        Persp::Document => Some(r.file.as_deref().is_none_or(|f| f == file)),
         Persp::Search | Persp::Review => listed(),
-        _ => false,
+        _ => Some(false),
+    }
+}
+
+/// Where the pane's item was found to have its text beside it, or not.
+#[derive(Clone, PartialEq)]
+pub(super) struct Beside {
+    at: (Persp, Option<String>),
+    pub is: bool,
+    /// Else it is taken to be, until the list that says so is read.
+    sure: bool,
+}
+
+/// What `now` makes of `was`, in the perspective and file `at`, so that the section does not fold
+/// or open under the reader. `on`: the address names the item shown; the next one's place says
+/// nothing of it. Nor does a list that lost it, as Review's does once its link is reviewed.
+pub(super) fn settle(
+    was: Option<&Beside>,
+    on: bool,
+    at: (Persp, Option<String>),
+    now: impl Fn() -> Option<bool>,
+) -> Beside {
+    let kept = was.filter(|w| !on || (w.at == at && w.sure && w.is));
+    if let Some(kept) = kept {
+        return kept.clone();
+    }
+    match now().filter(|_| on) {
+        Some(is) => Beside { at, is, sure: true },
+        None => (was.filter(|w| w.at == at).cloned()).unwrap_or(Beside {
+            at,
+            is: true,
+            sure: false,
+        }),
     }
 }
 
@@ -602,30 +637,46 @@ fn item_text(v: Memo<Value>) -> AnyView {
         return ().into_any();
     }
     let id2 = id.clone();
-    let name = crate::effects::memo(move || {
+    let place = Memo::new(move |was: Option<&Beside>| {
         let r = s.route.get();
         let listed = || match r.persp {
             Persp::Search => crate::search::reads(&id2),
             _ => s.review.with(|l| match l {
-                Some(Ok(l)) => views::review::has_item(l, &id2),
-                _ => false,
+                Some(Ok(l)) => Some(views::review::has_item(l, &id2)),
+                Some(Err(_)) => Some(false),
+                None => None,
             }),
         };
-        let beside = v.with(|v| beside(&r, own, v["file"].as_str().unwrap_or_default(), listed));
-        if beside { "text-beside" } else { "text" }
+        let on = !own
+            || r.item.as_ref().is_some_and(|i| {
+                s.index
+                    .with(|all| all.find(i).is_some_and(|row| row.id == id2))
+            });
+        settle(was, on, (r.persp, r.file.clone()), || {
+            v.with(|v| beside(&r, own, v["file"].as_str().unwrap_or_default(), listed))
+        })
+    });
+    let name = crate::effects::memo(move || match place.with(|p| p.is) {
+        true => "text-beside",
+        false => "text",
     });
     let opened = s.project();
     let html = crate::effects::memo(move || {
         v.with(|v| {
             let of = |k: &str| v[k].as_str().unwrap_or_default();
-            let text = views::review::after_title(of("data"), crate::edit::title_written(v));
+            let rest = views::review::after_title(of("data"), crate::edit::title_written(v));
             let from = Source::new(v["project"].as_str().unwrap_or(&opened), of("file"));
             let what = if own {
                 Read::Item(&id)
             } else {
                 Read::Elsewhere
             };
-            markdown_read(&text, true, what, Some(&from))
+            markdown_read(
+                rest.unwrap_or(of("data")),
+                rest.is_none(),
+                what,
+                Some(&from),
+            )
         })
     });
     let all = RwSignal::new(false);

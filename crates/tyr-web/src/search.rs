@@ -2134,10 +2134,15 @@ fn shown_ids(read: &[String], all: bool) -> Vec<String> {
 }
 
 /// Whether Search reads item `id` below the matches (an editor can open there); followed.
-pub fn reads(id: &str) -> bool {
-    shown_ids(&read_now(), state().show_all.get())
-        .iter()
-        .any(|r| r == id)
+/// `None`: not among those read, while others may be on their way.
+pub fn reads(id: &str) -> Option<bool> {
+    let st = state();
+    let is = (shown_ids(&read_now(), st.show_all.get()).iter()).any(|r| r == id);
+    let asked = !st.text.with(|t| t.trim().is_empty());
+    let unread = st
+        .results
+        .with(|r| r.loading || (asked && r.mode.is_none()));
+    (is || !unread).then_some(is)
 }
 
 /// The chosen items, read as Document shows them. Each is kept by its id while it stays

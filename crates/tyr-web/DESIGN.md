@@ -918,7 +918,7 @@ line in it would be another tomorrow.
   only folded (`.only-folded`): links "to review" and "missing", and the item's outcome in a run. The
   choice is kept per section, for all items (`tyr-item-folds`: the names of those not as at first);
   nothing opens by itself, also not Problems for an item with an error, or the pane would jump
-  while rows are stepped. `held`: a section with a form or question open is open and its button
+  while rows are stepped. `held`: a section with a form open, or a question of the actions, is open and its button
   `aria-disabled`; a new form in the pane goes into the memo of its section. What is folded is
   `display: none`, not taken away; `keyboard::head` gives the section's button the keyboard that would go
   to one folded away. The heading is drawn once, so that a change of the item leaves the keyboard on it.

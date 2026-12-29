@@ -109,9 +109,14 @@ pub fn cut(class: &'static str, html: Memo<String>, all: RwSignal<bool>) -> AnyV
     let at = NodeRef::<leptos::html::Div>::new();
     let more = RwSignal::new(false);
     let cut = move || more.get() && !all.get();
+    // It would keep a text taken off the page, and be kept by it.
+    let watch = StoredValue::new_local(None::<web_sys::ResizeObserver>);
+    on_cleanup(move || {
+        watch.try_with_value(|w| w.as_ref().map(web_sys::ResizeObserver::disconnect));
+    });
     crate::effects::effect(move || {
         if let Some(e) = at.get() {
-            measured(e.into(), more);
+            watch.set_value(measured(e.into(), more));
         }
     });
     // The keyboard on a link below the cut: it is to be seen.
@@ -165,7 +170,7 @@ fn see(e: web_sys::Element) {
 
 /// Keeps in `more` whether `e` is high enough to be cut: called before it is first painted, and
 /// with every other size it gets, by its text, an image, the pane's width or the section folded.
-fn measured(e: web_sys::HtmlElement, more: RwSignal<bool>) {
+fn measured(e: web_sys::HtmlElement, more: RwSignal<bool>) -> Option<web_sys::ResizeObserver> {
     let seen = e.clone();
     let f =
         wasm_bindgen::closure::Closure::<dyn FnMut(js_sys::Array, web_sys::ResizeObserver)>::new(
@@ -181,9 +186,9 @@ fn measured(e: web_sys::HtmlElement, more: RwSignal<bool>) {
             },
         )
         .into_js_value();
-    if let Ok(o) = web_sys::ResizeObserver::new(f.unchecked_ref()) {
-        o.observe(&e);
-    }
+    let o = web_sys::ResizeObserver::new(f.unchecked_ref()).ok()?;
+    o.observe(&e);
+    Some(o)
 }
 
 #[cfg(test)]
@@ -278,6 +283,8 @@ mod tests {
         let results = include_str!("../views/results/item.rs");
         assert!(!pane.contains("<h3>") && !results.contains("<h3>"));
         for name in [
+            "text",
+            "text-beside",
             "problems",
             "only-strict",
             "known",
@@ -288,6 +295,7 @@ mod tests {
         ] {
             assert!(pane.contains(&format!("\"{name}\"")), "{name}");
         }
+        assert!(edit.contains("\"fields\", \"Fields\"") && results.contains("\"results\""));
         for (code, held, by) in [
             (pane, "let linking =", "form_open(&Of::Link("),
             (pane, "let linking =", "pointing::is_open("),
@@ -321,7 +329,8 @@ mod tests {
             file: file.map(String::from),
             ..Default::default()
         };
-        let beside = |r: &Route, own, listed| inspector::beside(r, own, "a.md", || listed);
+        let beside =
+            |r: &Route, own, listed| inspector::beside(r, own, "a.md", || Some(listed)).unwrap();
         for persp in [Persp::Check, Persp::Impact, Persp::Log, Persp::Model] {
             assert!(!beside(&at(persp, None), true, true), "{persp:?}");
         }
@@ -338,6 +347,10 @@ mod tests {
         assert!(is_folded("", "text-beside") && !is_folded("", "text"));
         let opened = turn("", "text-beside");
         assert!(!is_folded(&opened, "text-beside") && !is_folded(&opened, "text"));
+        assert_eq!(
+            inspector::beside(&at(Persp::Review, None), true, "", || None),
+            None
+        );
         let list = json!({"links": [{"item": {"id": "x"}, "target": {"id": "y"}}]});
         assert!(views::review::has_item(&list, "x") && !views::review::has_item(&list, "y"));
     }
@@ -361,6 +374,34 @@ mod tests {
     }
 
     /// <tyr-item id="08379f22-6d18-41f3-889b-fdf4547efd93" type="unittest">
+    /// While rows are stepped the text's section neither folds nor opens for an item about to
+    /// leave the pane: not for the place of the next one, nor as its link, just reviewed, leaves
+    /// the list. Until a list is read the text is taken to be beside; another view decides anew.
+    /// <tyr-link type="verifies" target="f9f208f2-e981-4e24-8511-edf075482997"></tyr-link>
+    /// <tyr-link type="verifies" target="fe7b85cf-854c-403f-8fa7-11850be7b5eb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_text_stays_as_rows_are_stepped() {
+        use inspector::settle;
+        let doc = |f: &str| (Persp::Document, Some(f.to_string()));
+        let list = || (Persp::Review, None);
+        let here = settle(None, true, doc("a.md"), || Some(true));
+        assert!(here.is);
+        // The next item is in b.md, which the address says before the item is read.
+        assert!(settle(Some(&here), false, doc("b.md"), || Some(false)) == here);
+        assert!(!settle(Some(&here), true, doc("b.md"), || Some(false)).is);
+        let read = settle(None, true, list(), || Some(true));
+        assert!(settle(Some(&read), true, list(), || Some(false)).is);
+        let waits = settle(None, true, list(), || None);
+        assert!(waits.is);
+        assert!(!settle(Some(&waits), true, list(), || Some(false)).is);
+        let not = settle(None, true, list(), || Some(false));
+        assert!(!settle(Some(&not), true, list(), || None).is);
+        assert!(settle(Some(&not), true, list(), || Some(true)).is);
+        assert!(!settle(Some(&read), true, (Persp::Check, None), || Some(false)).is);
+    }
+
+    /// <tyr-item id="3923b35b-d00f-4011-bff0-843b70417381" type="unittest">
     /// The pane shows the text of the item it is headed by: of the one answer that gave the title,
     /// with the images found from its own file in its own project, and of an item read in the
     /// project that is open. In another project's text a reference is not called missing, nor taken

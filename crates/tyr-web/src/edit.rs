@@ -608,7 +608,7 @@ pub fn shown_here(id: &str, text: bool) -> bool {
             focused.as_deref() == Some(id)
         }
         Persp::Document => !text || row.is_some_and(|row| r.file.as_deref() == Some(&row.file)),
-        Persp::Search => untrack(|| crate::search::reads(id)),
+        Persp::Search => untrack(|| crate::search::reads(id)) == Some(true),
         _ => false,
     }
 }
