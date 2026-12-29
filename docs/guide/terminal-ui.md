@@ -221,7 +221,8 @@ With two or more items chosen, `space` [changes them together](#change-many-item
 What `tyr check` finds, grouped: errors, gaps (a link a rule requires or wants and an item
 lacks, see [Coverage](model.md#coverage)), [broken links](items.md#ordinary-links-that-lead-nowhere)
 where the model asks for them, warnings. `↑` `↓` go from problem to problem with the item beside
-it, and `Enter` goes on to its links to fix it, or to a broken link in its document.
+it (beside a broken link outside items, all that is said of it), and `Enter` goes on to its links to
+fix it, or to a broken link in its document.
 
 **Known gaps**, dim, are the links and required fields that are missing and that the project
 [accepts for now](model.md#a-rule-that-starts-softly), by what is missing and why. `tyr check` does

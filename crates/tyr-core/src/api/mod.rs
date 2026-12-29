@@ -2376,11 +2376,14 @@ fn stale_count(line: &str) -> Option<(&str, usize)> {
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
     let broken = format!("[{}]", crate::diagnostic::Code::BrokenLink);
     let start = crate::check::without_the_advice;
-    let again = |l: &String| {
-        l.contains(&broken)
-            && before
-                .iter()
-                .any(|b| b.contains(&broken) && start(b) == start(l))
+    // As many as there were, each once: another link to the same place is news.
+    let mut moved: Vec<&str> = (before.iter())
+        .filter(|b| b.contains(&broken) && !after.contains(b))
+        .map(|b| start(b))
+        .collect();
+    let mut again = |l: &str| {
+        let at = (moved.iter()).position(|b| l.contains(&broken) && *b == start(l));
+        at.map(|k| moved.swap_remove(k)).is_some()
     };
     let fewer = |l: &str| {
         stale_count(l).is_some_and(|(code, n)| {

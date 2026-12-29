@@ -1633,7 +1633,7 @@ impl Found {
         }
         let before = std::mem::take(&mut *self.targets.lock().unwrap());
         let (broken, read) = broken_links::find(model, tree, results, &self.in_memory, before);
-        for (rel, prose, stamp) in read {
+        for (rel, (prose, stamp)) in read {
             // One read from another version is no file here.
             let Some(stamp) = stamp else { continue };
             self.known.lock().unwrap().push(rel.clone());

@@ -184,6 +184,10 @@ fn a_link_that_may_work_is_not_called_broken() {
         ("src/x.rs", "fn main() {}\n"),
         ("nested/tyr-model.yaml", "items:\n  - name: req\n"),
         ("nested/n.md", "# N\n"),
+        // A link to a file, as git writes it where it makes none.
+        ("docs/w.md", "b.md"),
+        ("docs/bom.md", "\u{feff}# Bom ![CI](b.svg)\n"),
+        ("docs/sub/.git", "gitdir: ../../.git/modules/sub\n"),
     ];
     for address in [
         "b.md#own",
@@ -235,6 +239,10 @@ fn a_link_that_may_work_is_not_called_broken() {
         "with space.md",
         "./b.md",
         "../docs/./b.md",
+        "bom.md#bom-",
+        "sub/x.md",
+        "w.md#install",
+        "w.md#nothing",
     ] {
         let d = with(&format!("[x]({address})"), &there);
         assert_eq!(told(d.path()), [""; 0], "{address}");
@@ -246,11 +254,18 @@ fn a_link_that_may_work_is_not_called_broken() {
         "<!-- [x](gone.md) -->",
         "[unused]: gone.md",
         "\\[x](gone.md)",
+        "- a\n  - b\n\n  c\n\n      [x](gone.md)",
         "<tyr-ref to=\"L-1\">[L-1](gone.md)</tyr-ref>",
     ] {
         let d = with(text, &there);
         assert_eq!(told(d.path()), [""; 0], "{text}");
     }
+    // A submodule that is not checked out is an empty folder.
+    let d = with("[x](empty/x.md) [y](full/x.md)", &[("docs/full/a.txt", "")]);
+    std::fs::create_dir(d.path().join("docs/empty")).unwrap();
+    let only = told(d.path());
+    assert_eq!(only.len(), 1, "{only:?}");
+    assert!(only[0].contains("full/x.md"), "{only:?}");
     // What stands beside them is told.
     let d = with("[x](b.md#nothing) [y](gone.html) [z](../src/y.rs)", &there);
     assert_eq!(told(d.path()).len(), 3, "{:?}", told(d.path()));
@@ -434,5 +449,86 @@ fn links_are_judged_in_the_version_asked_for() {
         assert_eq!(told(&["--base", "v1"]), new);
         assert_eq!(told(&["--base", "v1", "--head", "v2"]), new);
         assert_eq!(told(&["--base", "v2"]), [""; 0]);
+    }
+}
+
+/// <tyr-item id="b7c9e2f4-6d18-4a35-9e0b-2f4a7c1d8e60" type="integrationtest">
+/// Where no command can change a broken link alone, the message names the line its address is on,
+/// also when the link starts above it and in an item in a quote, where tyr refuses an edit; the
+/// column is counted without a byte order mark. A name with an apostrophe is quoted so that the
+/// command reads the same over MCP.
+/// <tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_broken_link_no_command_changes_names_its_line() {
+    let d = with("[y](\ngone.md)", &[]);
+    let one = told(d.path());
+    assert!(one[0].starts_with("docs/a.md:3:1: "), "{one:?}");
+    assert!(one[0].ends_with("; change it on line 4"), "{one:?}");
+    let d = project(&[]);
+    let quoted: String = (item(1, "[z](gone.md)").lines())
+        .map(|l| format!("> {l}\n"))
+        .collect();
+    write_file(d.path(), "a.md", &format!("# A\n\n{quoted}"));
+    let one = told(d.path());
+    assert!(one[0].ends_with("; change it on line 7"), "{one:?}");
+    let d = project(&[]);
+    let text = format!("\u{feff}[x](it's.md)\n\n{}", item(1, "T."));
+    write_file(d.path(), "a.md", &text);
+    let one = told(d.path());
+    assert!(one[0].starts_with("a.md:1:1: "), "{one:?}");
+    assert!(
+        one[0].contains("--replace \"(it's.md)\" --with '(PATH)'"),
+        "{one:?}"
+    );
+}
+
+/// <tyr-item id="d3e8a1b5-90c7-4f26-8b4d-5e7f1a2c6d93" type="integrationtest">
+/// A write says each link that leads nowhere because of it, also one to a place that another link
+/// of the document named in vain before, and one written in the call that renames the heading.
+/// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_names_another_link_to_the_same_place() {
+    let d = with("[a](gone.md)\n\nText here.", &[]);
+    let args = [
+        "doc",
+        "docs/a.md",
+        "--line",
+        "5",
+        "--replace",
+        "Text here.",
+        "--with",
+    ];
+    let write = |with: &str| tyr(d.path(), &[&args[..], &[with]].concat()).stdout;
+    let said = write("Text [n](gone.md) here.");
+    assert_eq!(said.matches("[broken-link]").count(), 1, "{said}");
+    assert!(said.contains("--line 5"), "{said}");
+
+    let text = "[a](q.md#heat)\n\nText here.";
+    let rename =
+        serde_json::json!({"file": "docs/q.md", "replace": "## Heat", "with": "## Warmth"});
+    let add = serde_json::json!({"file": "docs/a.md", "replace": "here", "with": "[z](q.md#heat)"});
+    for (k, edits) in [[&rename, &add], [&add, &rename]].iter().enumerate() {
+        let d = with(text, &[("docs/q.md", "# Q\n\n## Heat\n")]);
+        let args: tyr_core::api::document::EditDocArgs =
+            serde_json::from_value(serde_json::json!({ "edits": edits })).unwrap();
+        let mut ws =
+            tyr_core::api::Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let r = tyr_core::api::document::run_edit_doc(&mut ws, &args).unwrap();
+        let lost: Vec<usize> = r.links.iter().map(|l| l.line).collect();
+        let found: Vec<&String> = r
+            .findings
+            .iter()
+            .filter(|f| f.contains("[broken-link]"))
+            .collect();
+        let lines = |n: usize| {
+            lost.contains(&n) as usize
+                + found
+                    .iter()
+                    .filter(|f| f.contains(&format!("--line {n} ")))
+                    .count()
+        };
+        assert_eq!((lines(3), lines(5)), (1, 1), "{k}: {lost:?} {found:?}");
     }
 }

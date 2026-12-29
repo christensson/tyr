@@ -1275,13 +1275,18 @@ impl EditDocResult {
     /// check does not look for such links, how to have it look.
     fn said_once(&mut self, ws: &crate::api::Workspace) {
         let nowhere = || self.links.iter().filter(|l| l.now.is_none());
-        let lost: Vec<(&str, &str)> = nowhere().map(|l| (&*l.file, &*l.link)).collect();
+        let lost: Vec<(&str, &str, usize)> =
+            nowhere().map(|l| (&*l.file, &*l.link, l.line)).collect();
         let p = ws.project();
         self.findings = match p.model.broken_links {
-            Some(_) => crate::check::not_said_twice(std::mem::take(&mut self.findings), p, &lost),
+            Some(_) => {
+                let findings = std::mem::take(&mut self.findings);
+                crate::check::not_said_twice(findings, p, ws.graph(), &lost)
+            }
             None => {
                 // Only of a document that it would look at.
-                let looked = |(file, _): &(&str, &str)| p.items.iter().any(|it| it.file == *file);
+                let looked =
+                    |(file, ..): &(&str, &str, usize)| p.items.iter().any(|it| it.file == *file);
                 if lost.iter().any(looked) {
                     self.hint = Some(
                         "with `broken_links: warn` in the model, `tyr check` names such a link in a Markdown file that holds items until it is mended".to_string(),

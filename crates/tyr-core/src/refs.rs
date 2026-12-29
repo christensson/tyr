@@ -187,13 +187,21 @@ pub fn slug(text: &str, style: AnchorStyle) -> String {
 /// left out, entities decoded, backticks dropped, repeated anchors numbered (`intro`,
 /// `intro-1`).
 pub fn heading_anchors(text: &str, style: AnchorStyle) -> Vec<(usize, String)> {
-    anchors_by(text, style, |title| title)
+    anchors_of(&crate::markdown::heading_lines(text), style)
+}
+
+/// A heading as [`crate::markdown::heading_lines`] gives it.
+type Heading<'a> = (usize, usize, std::borrow::Cow<'a, str>);
+
+/// [`heading_anchors`] of headings read already.
+pub(crate) fn anchors_of(headings: &[Heading], style: AnchorStyle) -> Vec<(usize, String)> {
+    anchors_by(headings, style, |title| title)
 }
 
 /// The anchors that tyr made before 0.2.0, whose titles left out brackets, stars and
 /// underscores also where they are no markup, but in code and between two letters or digits.
-pub(crate) fn earlier_heading_anchors(text: &str) -> Vec<(usize, String)> {
-    anchors_by(text, AnchorStyle::Github, |title| {
+pub(crate) fn earlier_anchors_of(headings: &[Heading]) -> Vec<(usize, String)> {
+    anchors_by(headings, AnchorStyle::Github, |title| {
         let mut out = String::with_capacity(title.len());
         for (n, part) in title.split('`').enumerate() {
             if n % 2 == 1 {
@@ -222,15 +230,15 @@ pub(crate) fn earlier_heading_anchors(text: &str) -> Vec<(usize, String)> {
 }
 
 fn anchors_by(
-    text: &str,
+    headings: &[Heading],
     style: AnchorStyle,
     read: impl Fn(String) -> String,
 ) -> Vec<(usize, String)> {
     // As github-slugger: a taken anchor gets the next free number.
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut anchors = Vec::new();
-    for (line, _, heading) in crate::markdown::heading_lines(text) {
-        let mut plain = without_tags(&heading);
+    for (line, _, heading) in headings {
+        let mut plain = without_tags(heading);
         if plain.contains('&') {
             plain = crate::parse::decode_entities(&plain).into();
         }
@@ -246,7 +254,7 @@ fn anchors_by(
             anchor = format!("{base}-{n}");
         }
         seen.insert(anchor.clone(), 0);
-        anchors.push((line, anchor));
+        anchors.push((*line, anchor));
     }
     anchors
 }

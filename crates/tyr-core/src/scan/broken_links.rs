@@ -31,6 +31,8 @@ pub struct Prose {
 pub struct Lead {
     pub line: usize,
     pub col: usize,
+    /// The line its address stands on, which may be a later one.
+    pub address_line: usize,
     /// The address as it is written.
     pub written: String,
     pub picture: bool,
@@ -107,6 +109,7 @@ pub(super) fn read(model: &Model, rel: &str, text: &str, items: &[RawItem]) -> P
             let item = item_at(items, w.start);
             Some(Lead {
                 line: w.line,
+                address_line: w.line + text[w.start..w.at.start].matches('\n').count(),
                 col: w.col,
                 written: text[w.at.clone()].to_string(),
                 picture: w.picture,
@@ -165,6 +168,10 @@ fn leads(from: &str, w: &Written) -> Option<(String, Option<String>)> {
 /// The text by which an edit finds the address of `w`: as little as leads to this link alone.
 /// `item`: the one it stands in, whose text `tyr set` changes; else `tyr doc` changes the prose.
 fn edit(text: &str, w: &Written, item: Option<&RawItem>, items: &[RawItem]) -> Option<Edit> {
+    if item.is_some_and(|r| r.in_quote(text)) {
+        // Refused there.
+        return None;
+    }
     let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |p| p + 1);
     // Just what opens the address, then all of the link.
     let open = match w.kind {
@@ -263,11 +270,15 @@ struct Judge<'a> {
     named: HashMap<&'a str, Vec<&'a str>>,
     /// Those of other files, read for a scan before or by this one.
     before: Targets,
-    read: BTreeMap<String, Option<(Arc<Prose>, Option<Stamp>)>>,
+    read: BTreeMap<String, Option<ReadProse>>,
     folders: HashMap<String, Option<Rc<Names>>>,
     ignores: HashMap<PathBuf, Rc<Vec<ignore::gitignore::Gitignore>>>,
     repository: Repository,
 }
+
+/// A document's links and anchors as they were read, and the stamp of its file; none of one that
+/// is not on disk.
+pub(super) type ReadProse = (Arc<Prose>, Option<Stamp>);
 
 /// The links of `results`, the files scanned, that lead nowhere in `tree`, in their order, and the
 /// other files read for their anchors.
@@ -277,7 +288,7 @@ pub(super) fn find(
     results: &[(String, FileScan)],
     in_memory: &HashMap<PathBuf, Vec<u8>>,
     before: Targets,
-) -> (Vec<Broken>, Vec<(String, Arc<Prose>, Option<Stamp>)>) {
+) -> (Vec<Broken>, Vec<(String, ReadProse)>) {
     if matches!(tree, Tree::Nowhere) {
         return Default::default();
     }
@@ -326,7 +337,7 @@ pub(super) fn find(
         }
     }
     let read = (judge.read.into_iter())
-        .filter_map(|(rel, r)| r.map(|(prose, stamp)| (rel, prose, stamp)))
+        .filter_map(|(rel, r)| Some((rel, r?)))
         .collect();
     (out, read)
 }
@@ -471,6 +482,12 @@ impl Judge<'_> {
                 return Look::Unsure;
             };
             link |= names.link;
+            // Nothing in it, or the mark of a repository of its own: a submodule, here or not,
+            // where git is not asked.
+            let unasked = !real.is_empty() && self.model.vcs.is_none();
+            if unasked && (names.names.is_empty() || names.names.contains(".git")) {
+                return Look::Unsure;
+            }
             let found = match names.names.contains(name) {
                 true => name,
                 false => {
@@ -544,7 +561,7 @@ impl Judge<'_> {
         prose
     }
 
-    fn prose_read(&mut self, to: &str) -> Option<(Arc<Prose>, Option<Stamp>)> {
+    fn prose_read(&mut self, to: &str) -> Option<ReadProse> {
         let ft = self.model.file_type_for(Path::new(to));
         if !ft.is_some_and(|f| f.is_markdown()) || self.nested_project(to) || self.ignored(to) {
             return None;

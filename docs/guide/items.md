@@ -519,7 +519,7 @@ A link is told only where it is sure to lead nowhere:
 - Capitals count on every system: `Firmware.md` for `firmware.md` works on Windows and macOS, and
   not on Linux or the code host.
 - Not told are: web addresses, paths out of the project, lines (`#L10`), files that `.gitignore` or
-  `.tyrignore` names, there or not, what is in a submodule or left out by a sparse checkout,
+  `.tyrignore` names, there or not, what is in a submodule or, with `vcs: git` in the model, left out by a sparse checkout,
   addresses without a file's ending (`guide/`), pages of HTML beside the text they are made from,
   and anchors of a document that a template completes (`{% include … %}`).
 

@@ -3623,6 +3623,10 @@ fn check_lists_broken_links() {
     app.check_sel = at + 1;
     let s = screen(&app, 160, 40);
     assert!(s.contains("brake.md:168  the link"), "{s}");
+    // In full beside the list: it is in no item.
+    assert!(s.contains("Broken link ─"), "{s}");
+    assert!(s.contains("'(PATH)'`"), "{s}");
+    assert!(s.contains("enter to its line"), "{s}");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.perspective, Perspective::Document);
     assert_eq!(

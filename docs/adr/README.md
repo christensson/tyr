@@ -72,5 +72,6 @@ whether it holds and which later decision amends or replaces it.
 - [0064: Links pointed at another item, and an item like another](0064-links-pointed-at-another-item.md)
 - [0065: Known gaps are listed, not dated](0065-known-gaps-are-listed.md)
 - [0066: A diff limited by a query](0066-a-diff-limited-by-a-query.md)
+- [0067: Links that lead nowhere are told where a project asks](0067-broken-links-are-told-where-asked.md)
 
 <!-- End of the generated list -->

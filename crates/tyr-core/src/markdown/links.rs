@@ -54,10 +54,8 @@ pub(crate) fn without_own(text: &str) -> std::borrow::Cow<'_, str> {
             let Some(end) = out[from..].find(&close).map(|p| p + from) else {
                 break;
             };
-            // A self-closing one before another's end.
-            if out[from..end].contains(&open) {
-                continue;
-            }
+            // Those before the last one that starts before this end close themselves.
+            let at = out[from..end].rfind(&open).map_or(at, |p| p + from);
             blank(&mut out, at..end);
             from = end;
         }
@@ -299,6 +297,10 @@ fn nested(text: &str, lines: &[&str], starts: &[usize], block: Range<usize>, out
         if gap && !marker && lead >= inner + 4 {
             continue;
         }
+        if gap && !marker && lead < inner {
+            // Back in the entry around the last one, or its own code would be read as text.
+            inner = lead;
+        }
         gap = false;
         // A piece starts with a marker, below a blank line, at a heading and at a row.
         if marker || t.starts_with(['#', '|']) {
@@ -442,7 +444,21 @@ fn opened(written: &str) -> String {
     entities(&super::inline::unescaped(t))
 }
 
-/// `s` with its entities as their characters: the named ones an address holds, and numbers.
+/// The names of the characters from U+00C0 to U+00FF.
+#[rustfmt::skip]
+const LETTERS: [&str; 64] = [
+    "Agrave", "Aacute", "Acirc", "Atilde", "Auml", "Aring", "AElig", "Ccedil",
+    "Egrave", "Eacute", "Ecirc", "Euml", "Igrave", "Iacute", "Icirc", "Iuml",
+    "ETH", "Ntilde", "Ograve", "Oacute", "Ocirc", "Otilde", "Ouml", "times",
+    "Oslash", "Ugrave", "Uacute", "Ucirc", "Uuml", "Yacute", "THORN", "szlig",
+    "agrave", "aacute", "acirc", "atilde", "auml", "aring", "aelig", "ccedil",
+    "egrave", "eacute", "ecirc", "euml", "igrave", "iacute", "icirc", "iuml",
+    "eth", "ntilde", "ograve", "oacute", "ocirc", "otilde", "ouml", "divide",
+    "oslash", "ugrave", "uacute", "ucirc", "uuml", "yacute", "thorn", "yuml",
+];
+
+/// `s` with its entities as their characters: the letters of western Europe and those an address
+/// holds by name, and numbers.
 pub(super) fn entities(s: &str) -> String {
     static NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"&#(?:[xX]([0-9a-fA-F]{1,6})|([0-9]{1,7}));").expect("valid regex")
@@ -450,7 +466,14 @@ pub(super) fn entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
-    let s = NUMBER.replace_all(s, |c: &regex::Captures| {
+    static LETTER: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"&([a-zA-Z]+);").expect("valid regex"));
+    let s = LETTER.replace_all(s, |c: &regex::Captures| {
+        let k = LETTERS.iter().position(|n| *n == &c[1]);
+        k.and_then(|k| char::from_u32(0xc0 + k as u32))
+            .map_or_else(|| c[0].to_string(), |l| l.to_string())
+    });
+    let s = NUMBER.replace_all(&s, |c: &regex::Captures| {
         let n = match (c.get(1), c.get(2)) {
             (Some(h), _) => u32::from_str_radix(h.as_str(), 16).ok(),
             (_, Some(d)) => d.as_str().parse().ok(),
@@ -490,7 +513,8 @@ pub(super) fn of_pieces(text: &str, pieces: &[Piece]) -> Vec<Written> {
         .collect();
     links.sort_by_key(|w| w.start);
     // Lines and columns in one pass over the text.
-    let (mut line, mut start) = (1, 0);
+    let mut line = 1;
+    let mut start = text.len() - text.trim_start_matches('\u{feff}').len();
     let mut seen = 0;
     for w in &mut links {
         for (k, _) in text[seen..w.start].match_indices('\n') {
@@ -529,11 +553,10 @@ impl Found {
         let text = p.text.as_str();
         let mut i = 0;
         // Definitions stand first in a paragraph, a line each.
-        while p.opens && !p.raw {
-            let end = text[i..].find('\n').map_or(text.len(), |e| i + e + 1);
-            let Some((label, at)) = definition(&text[i..end]) else {
-                break;
-            };
+        let line = |i: usize| text[i..].find('\n').map_or(text.len(), |e| i + e + 1);
+        let opens = p.opens && !p.raw;
+        while let Some((label, at)) = opens.then(|| definition(&text[i..line(i)])).flatten() {
+            let end = line(i);
             let lead = text[i..end].len() - text[i..end].trim_start().len();
             let kind = LinkKind::Definition { used: false };
             self.push(p, (i + lead, i + at.start..i + at.end), kind, false);

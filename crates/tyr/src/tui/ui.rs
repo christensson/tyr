@@ -1181,6 +1181,22 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
 }
 
 fn draw_center(f: &mut Frame, app: &App, area: Rect) {
+    // A broken link that is in no item: its row is too short for what is wrong and the command.
+    if let Some(p) = app.broken_link().filter(|p| p.item.is_none()) {
+        let b = block(" Broken link ", false);
+        let d = &p.diagnostic;
+        let faint = Style::new().fg(Color::DarkGray);
+        let lines = vec![
+            Line::styled(format!("{}:{}", d.file, d.line), faint),
+            Line::raw(d.message.clone()),
+        ];
+        let width = b.inner(area).width as usize;
+        let rows: Vec<Line> = (lines.into_iter())
+            .flat_map(|l| wrap_line(l, width))
+            .collect();
+        f.render_widget(Paragraph::new(rows).block(b), area);
+        return;
+    }
     if let Some((k, path)) = app.tree_doc() {
         let lines = doc_lines(app, k, &path);
         let b = block(" Document ", false);
@@ -2671,7 +2687,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         key_hints(
             &[
                 ("↑↓", if coverage { "item" } else { "problem" }),
-                ("enter", "to its links"),
+                (
+                    "enter",
+                    match app.broken_link() {
+                        Some(_) => "to its line",
+                        None => "to its links",
+                    },
+                ),
                 ("z c", if coverage { "problems" } else { "coverage" }),
                 ("space", "actions"),
                 ("1", "browse"),

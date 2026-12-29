@@ -19,11 +19,7 @@ impl App {
             // To the item's links, to fix what is missing.
             KeyCode::Enter => {
                 // Of a link that leads nowhere, to where it is written.
-                let broken = match rows.get(self.check_sel) {
-                    Some(check::Row::Problem(k)) => Some(&self.check.problems[*k]),
-                    _ => None,
-                };
-                if let Some(p) = broken.filter(|p| p.broken_link()) {
+                if let Some(p) = self.broken_link() {
                     let (file, line) = (p.diagnostic.file.clone(), p.diagnostic.line);
                     self.set_perspective(Perspective::Document);
                     self.show_document(0, &file);
@@ -40,6 +36,16 @@ impl App {
         self.check_sel = Self::problem_row(&rows, to, down).unwrap_or(self.check_sel);
         self.follow_check();
         true
+    }
+
+    /// The link that leads nowhere (ADR 0067) selected in Check, if one is.
+    pub fn broken_link(&self) -> Option<&check::Problem> {
+        if self.perspective != Perspective::Check || self.results_shown() {
+            return None;
+        }
+        let rows = self.check.rows();
+        let row = rows.get(self.check_sel)?;
+        self.check.problem(row).filter(|p| p.broken_link())
     }
 
     /// The problem row at `k`, else the nearest one in the direction moved, else the other.

@@ -33,6 +33,14 @@ static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SHORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r":[a-zA-Z0-9_+-]+:").expect("valid regex"));
+static PICTURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"!\[[^\[\]]*\](?:\([^()\n]*\)|\[[^\[\]]*\])?").expect("valid regex")
+});
+static ENTITY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"&[a-zA-Z][a-zA-Z0-9]*;").expect("valid regex"));
+/// What stands for something shown that has no text: no part of an anchor, but the spaces beside
+/// it are.
+const SHOWN: &str = "\u{1f680}";
 static REFERENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\[[^\[\]]*\])\[[^\[\]]*\]").expect("valid regex"));
 static HTML_HEADING: LazyLock<Regex> =
@@ -83,8 +91,17 @@ fn readings(title: &str) -> BTreeSet<String> {
             .collect();
         all.extend(new);
     };
+    // Pictures first, which may be the label of a link.
+    if plain.contains("![") {
+        more(&mut all, &|t| PICTURE.replace_all(t, SHOWN).into_owned());
+    }
     if plain.contains('<') {
         more(&mut all, &|t| MARKUP.replace_all(t, "").into_owned());
+        more(&mut all, &|t| MARKUP.replace_all(t, SHOWN).into_owned());
+    }
+    if plain.contains('&') {
+        // A sign, as nearly every one not known by its name is.
+        more(&mut all, &|t| ENTITY.replace_all(t, SHOWN).into_owned());
     }
     if plain.contains("][") {
         more(&mut all, &|t| REFERENCE.replace_all(t, "$1").into_owned());
@@ -101,6 +118,24 @@ fn readings(title: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The underlined headings of a piece in a list or a quote, whose lines stand further in than
+/// those of the text: the line of each in the piece, and its words.
+fn underlined(piece: &str) -> impl Iterator<Item = (usize, String)> {
+    let mut above: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for (k, l) in piece.lines().map(str::trim).enumerate() {
+        if super::setext_underline(l).is_some() && !above.is_empty() {
+            out.push((k - above.len(), above.join(" ")));
+            above.clear();
+        } else if l.is_empty() {
+            above.clear();
+        } else {
+            above.push(l);
+        }
+    }
+    out.into_iter()
+}
+
 impl Anchors {
     /// The anchors of `text`; those to offer in the style `style`.
     pub fn of(text: &str, style: AnchorStyle) -> Anchors {
@@ -110,26 +145,37 @@ impl Anchors {
     /// [`Anchors::of`], with the links of the text, whose reading they share.
     pub(crate) fn with_links(text: &str, style: AnchorStyle) -> (Anchors, Vec<Written>) {
         let mut out = Anchors::default();
-        let blanked = super::without_own(text);
+        // The mark some editors put first is no text of the first heading. The columns are
+        // counted without it too.
+        let bom = "\u{feff}";
+        let mut blanked = super::without_own(text);
+        if blanked.starts_with(bom) && super::front_matter_lines(text) == 0 {
+            blanked.to_mut().replace_range(..bom.len(), "   ");
+        }
+        let bare = text.strip_prefix(bom).unwrap_or(text);
         let pieces = pieces(&blanked);
         let starts: Vec<usize> = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(k, _)| k + 1))
             .collect();
         let line = |at: usize| starts.partition_point(|s| *s <= at) - 1;
         // The headings first, as the hosts number them: these win.
-        for (k, a) in crate::refs::heading_anchors(text, style) {
+        let read = heading_lines(bare);
+        for (k, a) in crate::refs::anchors_of(&read, style) {
             out.add(&a, k);
             if !a.is_empty() {
                 out.names.push(a);
             }
         }
-        for (k, a) in crate::refs::heading_anchors(text, AnchorStyle::Github)
-            .into_iter()
-            .chain(crate::refs::earlier_heading_anchors(text))
-        {
+        let github = match style {
+            AnchorStyle::Github => Vec::new(),
+            _ => crate::refs::anchors_of(&read, AnchorStyle::Github),
+        };
+        for (k, a) in (github.into_iter()).chain(crate::refs::earlier_anchors_of(&read)) {
             out.add(&a, k);
         }
-        let mut headings: Vec<(usize, String)> = (heading_lines(&blanked).into_iter())
+        // Without tags of tyr there is nothing blanked in them.
+        let own = matches!(blanked, std::borrow::Cow::Owned(_)).then(|| heading_lines(&blanked));
+        let mut headings: Vec<(usize, String)> = (own.unwrap_or(read).into_iter())
             .map(|(k, _, t)| (k, t.into_owned()))
             .collect();
         for p in &pieces {
@@ -145,6 +191,9 @@ impl Anchors {
                 // With the code in it, whose words are in the anchor.
                 let whole = heading(p.text.trim()).map_or(h, |(_, h)| h);
                 headings.push((line(p.at), whole.to_string()));
+            }
+            if p.nested {
+                headings.extend(underlined(&p.text).map(|(k, t)| (line(p.at) + k, t)));
             }
             if t.contains('<') {
                 out.html(t, p.at, &line, &mut headings);
@@ -259,8 +308,12 @@ impl Anchors {
     }
 
     /// The anchor probably meant by `anchor`: the nearest one ([`crate::diagnostic::did_you_mean`]).
-    /// Never one with another number, which is as probably another thing (`step-1`, `step-2`).
+    /// Never one with another number, which is as probably another thing (`step-1`, `step-2`),
+    /// and none of a text with very many: each link would be compared with all of them.
     pub(crate) fn near(&self, anchor: &str) -> Option<&str> {
+        if self.names.len() > 2000 {
+            return None;
+        }
         let anchor = percent_decoded(anchor);
         let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
         let own = digits(&anchor);
@@ -325,6 +378,16 @@ mod tests {
             ("> [!NOTE]\n> ### In an alert", &["in-an-alert"]),
             ("Term\n: What it is", &["term"]),
             ("Under\n===", &["under"]),
+            ("> In quote\n> ===", &["in-quote"]),
+            ("- Entry\n  ---", &["entry"]),
+            ("## Build ![CI](b.svg)", &["build-", "build-ci"]),
+            ("## Build [![CI](b.svg)](http://x.org)", &["build-"]),
+            ("## A ![pic][p] there", &["a--there"]),
+            ("## <img src=\"a.png\" alt=\"x\"> Logo", &["-logo", "logo"]),
+            ("## Foo &mdash; bar", &["foo--bar"]),
+            ("## Foo&nbsp;bar", &["foobar"]),
+            ("## &copy; Copy &amp; b", &["-copy--b"]),
+            ("## Caf&eacute;", &["café"]),
         ] {
             let text = format!("# T\n\n{heading}\n\nEnd.\n");
             for a in anchors {

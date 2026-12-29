@@ -24,8 +24,9 @@ picture whose file or heading is not there. Without the key nothing is read or s
   file.
 - **The report is the same everywhere.** Capitals count on every system, by the names a folder
   lists. What another copy may lack or have (an ignored file, a nested repository, what a sparse
-  checkout leaves out) is not judged, there or not. A version (`--head`, `--base`) is judged by its
-  own files.
+  checkout leaves out, which only a project with `vcs: git` can know) is not judged, there or not. A
+  version (`--head`, `--base`) is judged by its own files; ignore files above the project's folder
+  count as they are now, as for the scan of a version.
 - **The message gives a command that changes this link alone**, or the line where none can.
   `check --fix` changes none.
 - It is read with the scan (`scan/broken_links.rs`): the check itself reads no file. A target without

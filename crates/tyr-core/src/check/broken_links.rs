@@ -29,31 +29,60 @@ fn start(lead: &Lead) -> String {
 }
 
 /// `findings`, lines of what a write changed in the check, without the links that lead nowhere
-/// which `lost` names already, by document and address, and those that lead somewhere again.
+/// which `lost` names already, by document, address and line, and those that lead somewhere again.
 pub(crate) fn not_said_twice(
     findings: Vec<String>,
     project: &Project,
-    lost: &[(&str, &str)],
+    graph: &Graph,
+    lost: &[(&str, &str, usize)],
 ) -> Vec<String> {
-    let left: Vec<String> = (project.broken_links.iter())
-        .filter(|b| !lost.contains(&(b.file.as_str(), b.lead.written.as_str())))
-        .map(|b| start(&b.lead))
+    let names = names(project, graph);
+    let place = |b: &Broken| (b.file.clone(), b.lead.written.clone());
+    let gone: Vec<(String, String)> = (lost.iter())
+        .map(|(file, link, _)| (file.to_string(), link.to_string()))
         .collect();
+    let mut left: Vec<String> = Vec::new();
+    // What the call wrote itself, to a place it then took away: no edit alone found it.
+    let mut own: Vec<String> = Vec::new();
+    for b in &project.broken_links {
+        if lost.contains(&(b.file.as_str(), b.lead.written.as_str(), b.lead.line)) {
+            continue;
+        }
+        let m = message(b, &names);
+        if gone.contains(&place(b)) {
+            own.push(m.clone());
+        }
+        left.push(m);
+    }
     let code = format!("warning[{}]: ", Code::BrokenLink);
-    (findings.into_iter())
-        .filter(|f| match f.strip_prefix(&code) {
-            Some(m) => left.iter().any(|l| l == without_the_advice(m)),
+    let as_now = |f: &String| (f.strip_prefix(&code)).is_some_and(|m| left.iter().any(|l| l == m));
+    let exact: Vec<&str> = (findings.iter().filter(|f| as_now(f)))
+        .map(|f| without_the_advice(&f[code.len()..]))
+        .collect();
+    // One that an earlier edit of the call found may stand on another line now.
+    let kept: Vec<bool> = (findings.iter())
+        .map(|f| match f.strip_prefix(&code) {
+            Some(_) if as_now(f) => true,
+            Some(m) => {
+                let start = without_the_advice(m);
+                !exact.contains(&start) && left.iter().any(|l| without_the_advice(l) == start)
+            }
             None => true,
         })
-        .collect()
+        .collect();
+    let mut out: Vec<String> = (findings.into_iter().zip(kept))
+        .filter_map(|(f, kept)| kept.then_some(f))
+        .collect();
+    for m in own.iter().map(|m| format!("{code}{m}")) {
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out
 }
 
-/// A warning for each link of `project` that leads nowhere.
-pub(super) fn broken_links(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
-    if project.broken_links.is_empty() {
-        return Vec::new();
-    }
-    // The name a command finds each item by; none of an id that two have.
+/// The name a command finds each item by; none of an id that two have.
+fn names<'a>(project: &'a Project, graph: &Graph) -> HashMap<&'a str, Option<String>> {
     let mut names: HashMap<&str, Option<String>> = HashMap::new();
     for it in &project.items {
         (names.entry(it.id.as_str()))
@@ -61,6 +90,15 @@ pub(super) fn broken_links(project: &Project, graph: &Graph) -> Vec<Diagnostic> 
             .or_insert_with(|| Some(unique_name(project, graph, it)));
     }
     names.insert("", None);
+    names
+}
+
+/// A warning for each link of `project` that leads nowhere.
+pub(super) fn broken_links(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
+    if project.broken_links.is_empty() {
+        return Vec::new();
+    }
+    let names = names(project, graph);
     (project.broken_links.iter())
         .map(|b| Diagnostic {
             item: None,
@@ -171,7 +209,10 @@ fn no_scheme(address: &str) -> Option<(&'static str, String)> {
 /// to change it.
 fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String {
     let Lead {
-        line, edit, item, ..
+        address_line: line,
+        edit,
+        item,
+        ..
     } = &b.lead;
     let by_hand = || match new.contains("PATH") || new.contains("ANCHOR") {
         true => format!("change it on line {line}"),
@@ -200,7 +241,11 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
     }
 }
 
-/// `text` in single quotes: it holds parentheses, brackets or quotes.
+/// `text` in quotes: it holds parentheses, brackets or quotes. In double ones where that needs no
+/// `\\`, which would be no part of the text over MCP.
 fn quoted(text: &str) -> String {
+    if text.contains('\'') && !text.contains(['"', '$', '`', '\\', '!']) {
+        return format!("\"{text}\"");
+    }
     format!("'{}'", text.replace('\'', "'\\''"))
 }
