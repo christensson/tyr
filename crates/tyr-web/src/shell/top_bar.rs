@@ -262,7 +262,7 @@ pub(super) fn TopBar() -> impl IntoView {
                         on:click=move |_| s.persp(p) title=format!("{} ({})", p.name(), n + 1)>
                         {icon(persp_icon(p))}
                         <span class="tab-label">{p.name()}</span>
-                        {part(move || count().map(|c| view! { <span class="count">{c}</span> }))}
+                        {part(move || count().map(|c| view! { <span class="count" class:problems=p == Persp::Check>{c}</span> }))}
                         {part(move || (p == Persp::Model && unsaved.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> }))}
                     </button>
                 }

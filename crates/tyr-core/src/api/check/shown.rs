@@ -260,7 +260,10 @@ mod tests {
                     .filter(|i| i.project.is_some())
                     .count();
             }
-            let v = serde_json::to_value(shown(&ws, None).unwrap()).unwrap();
+            let shown = shown(&ws, None).unwrap();
+            let all = known_gaps::by_entry(&ws, &Scope::resolve(&ws, &[]).unwrap());
+            assert_eq!(shown.known_gaps.len(), all.len(), "{case}");
+            let v = serde_json::to_value(shown).unwrap();
             let list = &ws.project().model.known_gaps;
             if list.entries.is_empty() {
                 assert!(v.get("known_gaps").is_none(), "{case}");

@@ -398,6 +398,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     }
+    let used = chars(&spans) + chars(&state);
+    if errors + gaps + warnings > 0 && known > 0 && used > area.width as usize {
+        // Shorter before it is cut: it stands last.
+        state.pop();
+        state.push(Span::styled(format!("{known} known  "), faint));
+    }
     spans.extend(state);
     if only_strict > 0 {
         // Outside Check nothing else says it: shorter before it is cut.

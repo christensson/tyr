@@ -1096,10 +1096,12 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .top.compact-tabs .search { width: var(--h); padding: 0; justify-content: center; }
 /* Last, the project's name gives way (cut with an ellipsis), not the tabs. */
 .top.compact-tabs .tabs { flex-shrink: 0; }
-.top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 64px; }
+.top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }
 .top.compact-tabs .select-wrap select { width: 100%; min-width: 0; }
-/* The number of known gaps stays, so the tabs' numbers, which the chip has too, make room. */
-@media (max-width: 899.98px) { .top.compact-tabs:has(.check-chip .known) .tab .count { display: none; } }
+/* The number of known gaps stays: for it the name gives way further, and the Check tab's
+   number goes, which the chip beside it has too. */
+.top.compact-tabs:has(.check-chip .known) .select-wrap { min-width: 64px; }
+.top.compact-tabs:has(.check-chip .known) .tab .problems { display: none; }
 @media (max-width: 759.98px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }

@@ -33,11 +33,6 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
     if !coverage {
-        // What the groups after the problems are.
-        let mut about = Vec::new();
-        if !app.check.known.is_empty() {
-            about.push(format!("{}: {}", shown::KNOWN_HEADING, shown::KNOWN_ABOUT));
-        }
         if app.check.problems.is_empty() {
             // A known gap is still a gap: nothing reads as done.
             let (said, color) = match app.check.known.is_empty() {
@@ -50,13 +45,22 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 Some(but) => format!(" {but}:"),
             };
             area = above_rows(f, &more, Color::DarkGray, area);
-        } else if !app.check.only_strict.is_empty() {
-            about.push(match about.is_empty() {
-                true => shown::ABOUT.to_string(),
-                false => format!("{}: {}", shown::HEADING, shown::ABOUT),
-            });
         }
-        area = below_rows(f, about, rows.len(), area);
+        // What the groups after the problems are: of the two only one, for the list's room.
+        let on_strict = matches!(
+            rows.get(app.check_sel),
+            Some(check::Row::OnlyStrict(_) | check::Row::Strict(_))
+        );
+        let about = if !app.check.known.is_empty() {
+            Some(match on_strict {
+                true => format!("{}: {}", shown::HEADING, shown::ABOUT),
+                false => format!("{}: {}", shown::KNOWN_HEADING, shown::KNOWN_ABOUT),
+            })
+        } else {
+            let both = !app.check.problems.is_empty() && !app.check.only_strict.is_empty();
+            both.then(|| shown::ABOUT.to_string())
+        };
+        area = below_rows(f, about.into_iter().collect(), rows.len(), area);
     }
     if rows.is_empty() {
         return;

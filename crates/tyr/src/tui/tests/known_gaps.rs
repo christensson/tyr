@@ -142,6 +142,14 @@ fn known_gaps_are_listed_apart_and_counted() {
         assert!(at("New in 1.2.") < at("Known gaps: Still"), "{s}");
         assert!(!colours(&app, w, 40).contains(&Color::Green), "{w}");
     }
+    // Beside a problem too, shorter where there is less room.
+    d.write("last.md", &req(7, "5"));
+    let mut open = d.open();
+    for (w, said) in [(160, "1 gap  3 known gaps  "), (64, "1 gap  3 known  ")] {
+        open.fit(w);
+        let s = screen(&open, w, 40);
+        assert!(s.lines().next().unwrap().contains(said), "{w}: {s}");
+    }
     let rows = app.check.rows();
     let (entry, why) = (Row::Accepted, Row::Why);
     assert_eq!(

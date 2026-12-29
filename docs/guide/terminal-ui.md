@@ -64,7 +64,7 @@ it has one; else the row selected there last stays, and its item is focused.
 
 ### Rows and marks
 
-The header counts errors, gaps and warnings (a gap is a [missing link](model.md#coverage)), and apart from them [known gaps](#check).
+The header counts errors, gaps and warnings (a gap is a [missing link](model.md#coverage)), and apart from them [known gaps](#check) (`10 known` where there is little room).
 Wherever items are listed, a mark says what an item has:
 
 - `✗`: an error, or no link where the model requires one;
