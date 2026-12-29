@@ -2188,9 +2188,9 @@ pub struct TraceCli {
 
 #[derive(Args, Debug)]
 pub struct CreateCli {
-    /// Item type; may be left out with --like.
+    /// Item type; may be left out with --like, and with --from where each item names its own.
     #[arg(value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types),
-          required_unless_present = "like")]
+          required_unless_present_any = ["like", "from"])]
     pub item_type: Option<String>,
     /// File to append the item to (created if missing).
     #[arg(value_hint = ValueHint::FilePath)]

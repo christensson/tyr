@@ -1051,6 +1051,8 @@ fn create_each(
     let mut at_line = args.line.is_some();
     let mut under = args.under.clone();
     let mut list: Option<UnderList> = None;
+    // The last item that went next to one its own entry names: the next one there follows it.
+    let mut beside_last: BTreeMap<(bool, String), String> = BTreeMap::new();
     for (n, it) in args.items.iter().enumerate() {
         let mut one = it.clone();
         if n == 0 {
@@ -1093,7 +1095,21 @@ fn create_each(
         }
         let of = list.as_ref().filter(|_| !placed);
         lines.before(n);
-        let mut r = run_in_list(ws, &one, of).map_err(|e| {
+        // Next to an item by its own entry, or by the one it is like.
+        let named = |one: &CreateArgs| one.after.is_some() || one.before.is_some();
+        let own = placed || !named(&one);
+        let anchor = like::placed(ws, &one).map(|with| {
+            one = with;
+            let next_to = one.after.as_ref().or(one.before.as_ref()).filter(|_| own)?;
+            let id = ws.item(ws.resolve(next_to).ok()?).id.clone();
+            let anchor = (one.after.is_some(), id);
+            if let Some(last) = beside_last.get(&anchor) {
+                (one.after, one.before) = (Some(last.clone()), None);
+            }
+            Some(anchor)
+        });
+        let made = anchor.and_then(|anchor| Ok((anchor, run_in_list(ws, &one, of)?)));
+        let (anchor, mut r) = made.map_err(|e| {
             // The heading of the item's own entry, else of the flags around them.
             let own = it.under.is_some() || it.after.is_some() || it.before.is_some();
             let e = match own {
@@ -1104,6 +1120,9 @@ fn create_each(
         })?;
         if r.file.is_some() {
             settle(ws, &mut r)?;
+            if let Some(anchor) = anchor {
+                beside_last.insert(anchor, r.id.clone());
+            }
             if !placed && (args.after.is_some() || args.line.is_some() || args.under.is_some()) {
                 after = Some(r.id.clone());
                 at_line = false;

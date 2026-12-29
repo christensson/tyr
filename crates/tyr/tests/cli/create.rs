@@ -1328,3 +1328,77 @@ fn create_from_a_list_is_all_or_none() {
         "{now}"
     );
 }
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d31" type="integrationtest">
+/// Items of a list whose own entries name the same item, by `after`, `before` or `like`, stand
+/// there in the order of the list, and each answer names the one it stands after. Another
+/// entry between them keeps its own place.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_list_beside_one_item_keeps_its_order() {
+    let d = example();
+    let p = d.path();
+    let list = r#"[
+        {"type": "sw_req", "title": "A", "after": "SW-BRK-1", "fields": {"key": "SW-BRK-#", "asil": "B"}},
+        {"type": "sw_req", "title": "X", "before": "SW-BRK-2", "fields": {"key": "SW-BRK-#", "asil": "B"}},
+        {"title": "B", "like": "SW-BRK-1"},
+        {"type": "sw_req", "title": "C", "after": "8b8e724f", "fields": {"key": "SW-BRK-#", "asil": "B"}},
+        {"type": "sw_req", "title": "Y", "before": "SW-BRK-2", "fields": {"key": "SW-BRK-#", "asil": "B"}}
+    ]"#;
+    let r = tyr_stdin(p, &["create", "--from", "-", "--format", "json"], list);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let made = r.json()["created"].clone();
+    let keys: Vec<&str> = (0..5).map(|n| made[n]["key"].as_str().unwrap()).collect();
+    let after: Vec<&str> = (0..5)
+        .map(|n| made[n]["place"]["after"].as_str().unwrap())
+        .collect();
+    assert_eq!(after, ["SW-BRK-1", keys[0], keys[0], keys[2], keys[1]]);
+    let doc = read(p, "requirements/software/brake-sw.md");
+    let titles: Vec<&str> = (doc.lines())
+        .filter_map(|l| l.strip_prefix("### "))
+        .filter(|t| t.len() == 1)
+        .collect();
+    assert_eq!(titles, ["A", "B", "C", "X", "Y"]);
+}
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d32" type="integrationtest">
+/// With `--from` the type may be left out where each item names its own, and is asked for with
+/// the number of the item that names none; a first word that is a file and no type is the
+/// file, also with `--like`. Without a type and with none to take, nothing is written.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_type_of_a_list_may_be_left_out() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let was = read(p, f);
+    let two = |second: &str| {
+        let first = r#"{"type": "note", "title": "One"}"#;
+        format!("[{first}, {{{second}\"title\": \"Two\"}}]")
+    };
+    let r = tyr_stdin(p, &["create", f, "--from", "-"], &two(""));
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    let says = "item 2 of 2: give the item type (the model defines: sys_req, sw_req, test, note)";
+    assert!(r.stderr.contains(says), "{}", r.stderr);
+    let r = tyr(p, &["create", f, "--title", "X"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(r.stderr.contains("give the item type"), "{}", r.stderr);
+    assert_eq!(read(p, f), was);
+
+    let r = tyr_stdin(
+        p,
+        &["create", f, "--from", "-"],
+        &two(r#""type": "note", "#),
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, f).contains("### Two"));
+    let new = "requirements/software/new.md";
+    let r = tyr(
+        p,
+        &["create", new, "--like", "SW-BRK-1", "--title", "Three"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, new).contains("Three"));
+}

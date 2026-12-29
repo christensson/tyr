@@ -2646,10 +2646,19 @@ fn run_project(
             out(&crate::render::log_end_text(&end, &s))?;
         }
         Command::Create(a) => {
+            // `tyr create FILE --like ITEM`: a single word that is a file and no type.
+            let model = &ws.project().model;
+            let is_file = |t: &String| {
+                model.item_type(t).is_none() && model.file_type_for(Path::new(t)).is_some()
+            };
+            let (item_type, file) = match (a.item_type, a.file) {
+                (Some(t), None) if is_file(&t) => (None, Some(PathBuf::from(t))),
+                given => given,
+            };
             let args = create::CreateArgs {
-                item_type: a.item_type.unwrap_or_default(),
+                item_type: item_type.unwrap_or_default(),
                 like: a.like,
-                file: a.file,
+                file,
                 title: a.title,
                 fields: long_values(ws, a.field)?,
                 after: a.after,

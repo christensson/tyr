@@ -541,6 +541,10 @@ pre-release and builds from source.
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to
   SW-1 now need a review.
+- `tyr create --from FILE` needs no TYPE where each item names its own, and list items next to the
+  same item (`after`, `before`, `like`) stand in the order of the list; they came out in reverse,
+  each said to be right after it. `tyr create FILE --like ITEM` reads a single word that is a
+  file, and no type, as the file.
 - Links point at another item in one step: `tyr link T-1 T-2 SW-9 --instead-of SW-1` (MCP
   `instead_of`), or `-q QUERY` for the sources. Each link is changed in its place, keeps its type and
   **always needs a review afterwards**, whatever the old one had. All or nothing: a source without
