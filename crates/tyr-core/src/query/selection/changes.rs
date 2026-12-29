@@ -114,9 +114,20 @@ fn holds(m: &Member, c: &str) -> bool {
     m.graph.unique_values.contains_key(c)
         || m.graph.by_id.contains_key(c)
         || short() && m.graph.sorted_ids().names_one(c)
-        // A field `key` that need not be unique is in no index.
-        || (m.project.model.items.iter()).any(|t| t.field("key").is_some_and(|f| !f.unique))
-            && (m.project.items.iter()).any(|x| key_or_short(m.project, x) == c)
+}
+
+/// The keys of project `m` that are in no index: of a model whose field `key` need not be unique.
+fn other_keys(m: &Member) -> HashSet<String> {
+    let model = &m.project.model;
+    if !(model.items.iter()).any(|t| t.field("key").is_some_and(|f| !f.unique)) {
+        return HashSet::new();
+    }
+    let key = |x| {
+        #[cfg(test)]
+        crate::growth::step();
+        key_or_short(m.project, x)
+    };
+    m.project.items.iter().map(key).collect()
 }
 
 fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
@@ -160,26 +171,29 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
                         .filter_map(|mut r| (ix < r.len()).then(|| r.swap_remove(ix))),
                 ),
                 // Nothing says which item a row is of: the rows are compared whole.
-                None if !current => {
+                None => {
                     let rows = crate::refs::table_rows(world, 0, li);
-                    let now = crate::refs::compared(&crate::refs::table_lines(world, l, &rows));
-                    let mut now_by_row: HashMap<Vec<String>, usize> = HashMap::new();
-                    for r in rows_in(&now, &headings, None) {
-                        *now_by_row.entry(r).or_default() += 1;
-                    }
-                    for r in have {
-                        match now_by_row.get_mut(&r).filter(|n| **n > 0) {
-                            Some(n) => *n -= 1,
-                            None => fewer += 1,
+                    if !current {
+                        let now = crate::refs::table_lines(world, l, &rows);
+                        let now = rows_in(&crate::refs::compared(&now), &headings, None);
+                        let mut now_by_row: HashMap<Vec<String>, usize> = HashMap::new();
+                        for r in now {
+                            *now_by_row.entry(r).or_default() += 1;
                         }
+                        for r in have {
+                            match now_by_row.get_mut(&r).filter(|n| **n > 0) {
+                                Some(n) => *n -= 1,
+                                None => fewer += 1,
+                            }
+                        }
+                        further += now_by_row.values().sum::<usize>();
                     }
-                    further += now_by_row.values().sum::<usize>();
+                    // Its own items alone: another table names those that came into it.
                     unnamed.extend(rows.iter().filter_map(|r| match r {
                         crate::refs::Row::Item(t) => Some(*t),
                         _ => None,
                     }));
                 }
-                None => unnamed.extend(s.selected.iter()),
             }
         }
         for c in crate::refs::children(own, li) {
@@ -267,7 +281,13 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
             .filter(|k| !projects.contains(k) && listed.sees(*k))
             .filter_map(|k| world.member(k))
             .collect();
-        let elsewhere = |c: &str| others.iter().any(|m| holds(m, c));
+        // (Gathered once, and only for a cell that no index has.)
+        let keys = std::cell::OnceCell::new();
+        let elsewhere = |c: &str| {
+            others.iter().any(|m| holds(m, c))
+                || (keys.get_or_init(|| others.iter().flat_map(other_keys).collect::<HashSet<_>>()))
+                    .contains(c)
+        };
         removed.extend(
             (cells.iter())
                 .filter(|c| !found.contains(c))

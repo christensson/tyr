@@ -1217,6 +1217,25 @@ fn what_came_into_a_selection_is_named() {
         r.stdout
     );
 
+    // Beside a table without a key that is current.
+    let written = read(&boat, "scope.md");
+    let titles = format!(
+        "</tyr-table>\n\n<tyr-table columns=\"title\">\n{LIGHT}\n</tyr-table>\n\n<tyr-list>"
+    );
+    change(&boat, "scope.md", "</tyr-table>\n\n<tyr-list>", &titles);
+    tyr(&boat, &["check", "--fix"]);
+    write_file(
+        &lamp,
+        "storm.md",
+        &(four.clone() + &many + &req(6, "Hum.", storm)),
+    );
+    let (_, _, events) = judged(&boat, &["--strict"]);
+    assert!(events.contains("written (+L-6): "), "{events}");
+    let r = tyr(&boat, &["check", "--fix"]);
+    assert!(r.stdout.contains("(SCOPE-1: +L-6)"), "{}", r.stdout);
+    write_file(&boat, "scope.md", &written);
+    write_file(&lamp, "storm.md", &(four.clone() + &many));
+
     // Without a key nothing names a row.
     change(
         &boat,
@@ -1390,9 +1409,33 @@ fn a_query_that_drops_items_without_a_value() {
         LIGHT.replace("light.md\"", "light.md\" && title == \"Dim.\"")
     ));
     assert_eq!(noted(false), 0);
+    // Selected by another item of the type.
     write(&not);
+    let other = read(&boat, "scope.md")
+        .replace(&id('c', 1), &id('c', 3))
+        .replace("SCOPE-1", "SCOPE-2")
+        .replace(&not, LIGHT);
+    write_file(&boat, "other.md", &other);
+    tyr(&boat, &["check", "--fix"]);
+    assert_eq!(noted(false), 0);
+    std::fs::remove_file(boat.join("other.md")).unwrap();
     change(&boat, "scope.md", "\"storm\" in", "\"strom\" in");
     assert_eq!(noted(false), 1);
+    let q = not.split_once("q='").unwrap().1.trim_end_matches("'/>");
+    let r = tyr(
+        &boat,
+        &[
+            "ref",
+            "SCOPE-1",
+            "--table",
+            "-q",
+            q,
+            "--query-project",
+            "demo/lamp",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("without a status"), "{}", r.stdout);
 
     write_file(&boat, "scope.md", &scope.replace(&format!("{LIGHT}\n"), ""));
     let q = not.split_once("q='").unwrap().1.trim_end_matches("'/>");

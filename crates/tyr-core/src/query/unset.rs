@@ -90,13 +90,21 @@ impl Query {
         match once {
             Some(once) => {
                 let words: Vec<&str> = once.iter().map(|d| d.words.as_str()).collect();
-                let take: Vec<String> = (once.iter())
-                    .map(|d| format!("(!has({}) || {})", d.read, d.words))
-                    .collect();
+                let take = |d: &Differs| format!("(!has({}) || {})", d.read, d.words);
+                // Each in its place: the query may join them by `&&` or by `||`.
+                let take = match once.as_slice() {
+                    [d] => take(d),
+                    all => {
+                        let each: Vec<String> = (all.iter())
+                            .map(|d| format!("{} for {}", take(d), d.words))
+                            .collect();
+                        format!("write {}", each.join(", and "))
+                    }
+                };
+                let reads = if once.len() == 1 { "reads" } else { "read" };
                 format!(
-                    "{head}, though {} reads as if {they} {were}. To take {them} in: {}",
-                    words.join(" && "),
-                    take.join(" && ")
+                    "{head}, though {} {reads} as if {they} {were}. To take {them} in: {take}",
+                    words.join(" and ")
                 )
             }
             None => {
@@ -256,7 +264,13 @@ documents:
                 "type == \"req\" && status != \"rejected\" && asil != \"high\"",
                 2,
                 "without an asil or a status are not found",
-                "(!has(fields.asil) || asil != \"high\") && (!has(fields.status) || status != \"rejected\")",
+                "write (!has(fields.asil) || asil != \"high\") for asil != \"high\", and (!has(fields.status) || status != \"rejected\") for status != \"rejected\"",
+            ),
+            (
+                "type == \"req\" && (status != \"rejected\" || asil != \"low\")",
+                3,
+                "though asil != \"low\" and status != \"rejected\" read as if they were",
+                "write (!has(fields.asil) || asil != \"low\") for asil != \"low\", and (!has(fields.status) || status != \"rejected\") for status != \"rejected\"",
             ),
             (
                 "type == \"req\" && doc.state != \"high\"",
@@ -282,7 +296,13 @@ documents:
             assert!(note.contains(what), "{q}: {note}");
             assert!(note.contains(takes), "{q}: {note}");
             if !takes.is_empty() {
-                let mended = format!("type == \"req\" && {}", takes);
+                let mended = match takes.strip_prefix("write ") {
+                    None => format!("type == \"req\" && {takes}"),
+                    Some(each) => each.split(", and ").fold(q.to_string(), |q, one| {
+                        let (to, from) = one.split_once(" for ").unwrap();
+                        q.replace(from, to)
+                    }),
+                };
                 let snap = ws.snapshot();
                 let w = snap.world();
                 let find = |q: &str| {

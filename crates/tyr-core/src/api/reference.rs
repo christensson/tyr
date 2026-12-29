@@ -129,17 +129,11 @@ fn unset(ws: &Workspace, host: Option<usize>, spec: &crate::refs::QuerySpec) -> 
     let snap = ws.snapshot();
     let w = snap.world();
     let host = host.filter(|&i| crate::refs::in_selection(&w, Some(i)))?;
-    if !super::events::stale::is_asked(&w, &ws.item(host).item_type) {
-        return None;
-    }
     let k = match spec.project.as_deref() {
         Some(id) => w.index_of(id)?,
         None => 0,
     };
-    let sel = crate::query::Selections::of(&w).ok()?;
-    let s = sel.items.iter().find(|s| s.item == host);
-    let query = crate::query::Query::compile(&spec.q).ok()?;
-    query.unset(&w, k, &|r| s.is_none_or(|s| !s.selected.contains(&r)))
+    super::events::stale::unset_by(&w, &ws.item(host).item_type, k, &spec.q)
 }
 
 /// How many items the query `q` finds for a list in item `host` (in a document: None), or why

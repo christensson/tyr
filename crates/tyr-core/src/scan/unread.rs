@@ -66,22 +66,80 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// The tag starting at `at` of `s`, up to where the next may start.
+/// The tag starting at `at` of `s`, which need not be well formed: up to its `>`, where the next
+/// may start, or a blank line, so that nothing of the item's text is taken for the tag's.
 fn tag_at(s: &str, at: usize) -> &str {
     let rest = &s[at..];
-    let end = rest.get(1..).and_then(|r| r.find('<')).map(|p| p + 1);
-    let tag = &rest[..end.unwrap_or(rest.len())];
+    let mut quote = None;
+    // The last character but white space, and whether a line holds nothing yet.
+    let (mut last, mut blank) = (' ', false);
+    let mut end = rest.len();
+    for (i, c) in rest.char_indices().skip(1) {
+        let ends = match c {
+            '<' => true,
+            '>' => quote.is_none(),
+            '\n' => std::mem::replace(&mut blank, true),
+            _ => false,
+        };
+        if ends {
+            end = i;
+            break;
+        }
+        if c.is_whitespace() {
+            continue;
+        }
+        blank = false;
+        match quote {
+            Some(q) if q == c => quote = None,
+            // (Elsewhere a quote is a stray one.)
+            None if last == '=' && (c == '"' || c == '\'') => quote = Some(c),
+            _ => {}
+        }
+        last = c;
+    }
     #[cfg(test)]
-    crate::growth::step_by(tag.len());
-    tag
+    crate::growth::step_by(end);
+    &rest[..end]
+}
+
+/// Whether `tag` says `obsolete="true"` among its attributes, read one after the other: a word
+/// after them, where the tag is cut short, is the item's text.
+fn is_obsolete(tag: &str) -> bool {
+    let Some(at) = tag.find(char::is_whitespace) else {
+        return false;
+    };
+    let mut rest = &tag[at..];
+    loop {
+        let Some((name, value)) = rest.split_once('=') else {
+            return false;
+        };
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_-:".contains(c))
+        {
+            return false;
+        }
+        let value = value.trim_start();
+        let quoted = (value.chars().next().filter(|c| *c == '"' || *c == '\''))
+            .and_then(|q| value[1..].split_once(q));
+        let (value, after) = quoted
+            .or_else(|| value.split_once(char::is_whitespace))
+            .unwrap_or((value, ""));
+        if name == "obsolete" {
+            return value.trim_matches(['"', '\'']) == "true";
+        }
+        rest = after;
+    }
 }
 
 /// The selection types the item of `tag` may be of; none of an obsolete one, which selects
 /// nothing.
 fn of_tag(model: &Model, file: &str, tag: &str) -> Vec<String> {
-    match attribute(tag, "obsolete") {
-        Some("true") => Vec::new(),
-        _ => may_be(model, file, attribute(tag, "type")),
+    match is_obsolete(tag) {
+        true => Vec::new(),
+        false => may_be(model, file, attribute(tag, "type")),
     }
 }
 
@@ -186,4 +244,59 @@ fn of_unread(d: &Diagnostic, types: Vec<String>) -> Option<Unread> {
         why: d.message.clone(),
         types,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    /// <tyr-item id="b80f4c2e-67d1-4e95-a3b8-0c5d9e1f7a26" type="unittest">
+    /// Of a tag that is not well formed only what stands in it is read, not the item's text: up to
+    /// its `>`, not one in quotes, a blank line or the next tag; `obsolete` counts among its
+    /// attributes alone.
+    /// <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_text_of_an_item_is_not_its_tag() {
+        let ty = |s| super::attribute(super::tag_at(s, 0), "type");
+        let obsolete = |s| super::is_obsolete(super::tag_at(s, 0));
+        for (s, t, o) in [
+            (
+                "<tyr-itme type=\"scope\">\nNot obsolete=\"true\" type=\"x\".",
+                Some("scope"),
+                false,
+            ),
+            (
+                "<tyr-itme id=\"1\">\nA type=\"need\" obsolete=true.",
+                None,
+                false,
+            ),
+            (
+                "<tyr-item id=\"1\" type=\"scope\"\nThe obsolete=true. ",
+                Some("scope"),
+                false,
+            ),
+            ("<tyr-item id=\"1\"\n\ntype=\"need\"", None, false),
+            (
+                "<tyr-itme title=\"a > b\"\n  type=\"scope\" obsolete=\"true\">",
+                Some("scope"),
+                true,
+            ),
+            (
+                "<tyr-item type=scope\" obsolete=\"true\">",
+                Some("scope"),
+                true,
+            ),
+            (
+                "<tyr-item obsolete='true' type='scope'\nText",
+                Some("scope"),
+                true,
+            ),
+            (
+                "<tyr-item obsolete=\"false\" type=\"scope\">",
+                Some("scope"),
+                false,
+            ),
+        ] {
+            assert_eq!((ty(s), obsolete(s)), (t, o), "{s}");
+        }
+    }
 }

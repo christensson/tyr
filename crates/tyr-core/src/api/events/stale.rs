@@ -176,8 +176,8 @@ pub(crate) fn empty(world: &World, defs: &[&EventType]) -> Vec<(String, String)>
 
 /// The queries of the selections that a rule of `defs` reads which leave items out for want of a
 /// value though they read as if they found them ([`Query::unset`]), each with its file: only the
-/// author knows what was meant, so a note. Items that another query of the selection finds are
-/// none, nor is anything said while the selection is not known.
+/// author knows what was meant, so a note. Items that a selection of the type selects otherwise are
+/// none, nor is anything said while it is not known what those select there.
 pub(crate) fn unset(world: &World, defs: &[&EventType]) -> Vec<(String, String)> {
     let own = world.own().project;
     let asked = asked(world, defs);
@@ -187,9 +187,8 @@ pub(crate) fn unset(world: &World, defs: &[&EventType]) -> Vec<(String, String)>
     let Ok(sel) = Selections::of(world) else {
         return Vec::new();
     };
-    let known = |s: &&Selecting| !sel.unknown.iter().any(|u| u.item == Some(s.item));
     let mut out = Vec::new();
-    for s in sel.items.iter().filter(known) {
+    for s in &sel.items {
         let it = &own.items[s.item];
         if !asked.contains_key(&it.item_type) {
             continue;
@@ -200,10 +199,7 @@ pub(crate) fn unset(world: &World, defs: &[&EventType]) -> Vec<(String, String)>
                 None => Some(0),
                 Some(_) => crate::refs::asked(world, q),
             };
-            let note = k
-                .filter(|&k| !world.other_version(k))
-                .zip(Query::compile(&q.spec.q).ok())
-                .and_then(|(k, query)| query.unset(world, k, &|r| !s.selected.contains(&r)));
+            let note = k.and_then(|k| unset_in(world, &sel, &it.item_type, k, &q.spec.q));
             let key = key_or_short(own, it);
             out.extend(note.map(|n| (it.file.clone(), format!("{key}, line {}: {n}", q.line))));
         }
@@ -211,10 +207,24 @@ pub(crate) fn unset(world: &World, defs: &[&EventType]) -> Vec<(String, String)>
     out
 }
 
-/// Whether a rule of the opened project reads the selections of type `ty`.
-pub(crate) fn is_asked(world: &World, ty: &str) -> bool {
+/// What is noted of query `q` over project `k` in a selection item of type `ty`.
+fn unset_in(world: &World, sel: &Selections, ty: &str, k: usize, q: &str) -> Option<String> {
+    let known = !sel.unknown.iter().any(|u| u.ty == ty && u.concerns(k));
+    if !known || world.other_version(k) {
+        return None;
+    }
+    let selected = |r| sel.contains(ty, r).unwrap_or(true);
+    Query::compile(q).ok()?.unset(world, k, &|r| !selected(r))
+}
+
+/// The same of a query that is to be written into a selection item of type `ty`; nothing where no
+/// rule of the opened project reads such selections.
+pub(crate) fn unset_by(world: &World, ty: &str, k: usize, q: &str) -> Option<String> {
     let events: Vec<&EventType> = world.own().project.model.events.iter().collect();
-    asked(world, &events).contains_key(ty)
+    if !asked(world, &events).contains_key(ty) {
+        return None;
+    }
+    unset_in(world, &*Selections::of(world).ok()?, ty, k, q)
 }
 
 /// What is not read or has no answer, on which what is selected of a project in `asked` depends:
