@@ -9,6 +9,7 @@ mod answers;
 mod at_version;
 mod check;
 mod create;
+mod diff_query;
 mod doc;
 mod docs;
 mod document_fields;

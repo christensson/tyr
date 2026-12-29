@@ -37,6 +37,8 @@ pub(crate) struct ExternalAt {
     pub id: String,
     /// Its commit, where it is known.
     pub commit: Option<String>,
+    /// Why it is not, and the project is read as it is now.
+    pub unknown: Option<String>,
     /// The version that version's model names, and what the project read there is against it.
     pub version: Option<NamedVersion>,
 }
@@ -108,14 +110,19 @@ pub(crate) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str, beside: bool) -> Resu
                     }
                     None => l.clone(),
                 };
-                judged = version.map(|v| Judged::of(own, v, &loaded.project, commit.as_deref()));
+                let known = commit.as_ref().ok().map(String::as_str);
+                judged = version.map(|v| Judged::of(own, v, &loaded.project, known));
                 (ExternalState::Loaded(loaded), commit)
             }
-            ExternalState::Unavailable(why) => (ExternalState::Unavailable(why.clone()), None),
+            ExternalState::Unavailable(why) => {
+                let unknown = Err(format!("it is not available ({why})"));
+                (ExternalState::Unavailable(why.clone()), unknown)
+            }
         };
         commits.push(ExternalAt {
             id: e.id.clone(),
-            commit,
+            unknown: commit.as_ref().err().cloned(),
+            commit: commit.ok(),
             version: judged.as_ref().map(|j| j.named.clone()),
         });
         externals.push(External {
@@ -162,7 +169,7 @@ fn snapshot(project: Project, externals: Vec<External>) -> Snapshot {
 /// ([`Across::at`]): in this project's repository, at `rev`; in a repository of its own
 /// nested here (a git submodule), at the commit `rev` records for it; elsewhere, at `rev`
 /// when its history has the same commit, else at `version`, which the model names at `rev`.
-/// Otherwise it is taken as it is now (`None`), and a note says so.
+/// Otherwise it is taken as it is now (`None`), with why, and a note says so.
 fn external_at(
     ws: &Workspace,
     across: &Across,
@@ -170,13 +177,16 @@ fn external_at(
     (id, version): (&str, Option<&str>),
     project: &Project,
     notes: &mut Vec<String>,
-) -> Result<(Option<Project>, Option<String>)> {
+) -> Result<(Option<Project>, std::result::Result<String, String>)> {
     let model = &project.model;
-    let as_now = |why: &str, notes: &mut Vec<String>| {
+    let note = |why: &str, notes: &mut Vec<String>| {
         notes.push(format!(
             "project '{id}': {why}; it is taken as it is now at {rev}"
         ));
-        (None, None)
+    };
+    let as_now = |why: &str, notes: &mut Vec<String>| {
+        note(why, notes);
+        (None, Err(why.to_string()))
     };
     let vcs = match crate::vcs::open_external(&ws.project().model, model) {
         Ok(Some(v)) => v,
@@ -190,13 +200,13 @@ fn external_at(
                 "it is in another repository that this version does not name \
                  (`tyr report --base REV --project {id}` compares it in its own)"
             );
-            return Ok(as_now(&why, notes));
+            note(&why, notes);
+            let why = "this project's model names no version of it";
+            return Ok((None, Err(why.to_string())));
         }
         Err(Unknown::Named(why)) => {
-            return Ok(as_now(
-                &format!("it is in another repository, and {why}"),
-                notes,
-            ));
+            note(&format!("it is in another repository, and {why}"), notes);
+            return Ok((None, Err(why)));
         }
     };
     let commit = vcs.show(&at)?.commit.id;
@@ -207,7 +217,7 @@ fn external_at(
         false => n,
     }));
     match read {
-        Ok(p) => Ok((Some(p), Some(commit))),
+        Ok(p) => Ok((Some(p), Ok(commit))),
         Err(why) => Ok(as_now(
             &format!("its model does not load there: {why}"),
             notes,

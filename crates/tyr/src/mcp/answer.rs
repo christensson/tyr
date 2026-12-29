@@ -27,7 +27,7 @@ const NARROWER: &[(&str, &str)] = &[
         "report",
         "give `sections`, `limit`, `diff_limit` or `paths`",
     ),
-    ("diff", "give `item` or `paths`"),
+    ("diff", "give `item`, `paths` or `query`"),
     (
         "log",
         "give a smaller `limit` and go on with `next`, or `item`, `paths` or `since`; leave out `patch`",

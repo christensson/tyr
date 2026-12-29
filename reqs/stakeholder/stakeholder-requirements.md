@@ -743,3 +743,16 @@ As a requirements author, I need to take a part of a requirement out into one of
 <tyr-field name="key">STK-57</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f18049b0-19ee-4c5d-a367-7ef132c1f64d" type="stakeholder-req" priority="should">
+```
+
+### What changed for one customer or variant
+
+As a product manager of a product with variants, and as an engineer of a project that uses part of it, I need to see what changed between two versions in the requirements that apply to one variant or project, including those that began or ceased to apply without a change of their own, and to see what was left out, so that release notes and the decision to take a new version rest on the whole change.
+
+```xml tyr
+<tyr-field name="key">STK-58</tyr-field>
+</tyr-item>
+```

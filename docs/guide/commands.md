@@ -73,7 +73,7 @@ may come next. The terminal UI's status line shows the first of them.
 | Command | Does |
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [--depth N\|all] [--since DATE\|REV] [--next NEXT] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there ([more](#tyr-log)). |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit), for an item or for every item that changed ([more](#tyr-diff)). |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [-q QUERY] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit), for an item or for every item that changed ([more](#tyr-diff)). |
 | `tyr impact [--base REV] [--head REV] [--tui] [--readonly] [--no-mouse] [PATH…]` | Show changed items and the items they affect: those added, modified or removed between two versions, and every item downstream of them, nearest first ([more](#tyr-impact)). |
 
 **Project**
@@ -630,9 +630,23 @@ fields
   project's document.
 - `--only fields,links,text` and `--field NAME` (an item's field or a document's) limit it, `--summary` gives one row per item
   (field names, links, whether the text changed).
+- `-q QUERY` lists what changed for the items the query finds in the old version or the new
+  one, as `tyr list -q` finds them in a checkout of each: the requirements of one variant,
+  or of one project ([example](product-lines.md#what-a-release-changes-for-one-project)). An item that `came in` or `went out` is
+  listed too, also when only its document, a link or a selection changed, with the reason.
+  - The last lines always say how many items the query finds in each version and what is
+    not shown: what `--only` and `--field` leave out, the changed items it doesn't find, by
+    type, and the models' changes.
+  - Where something could not be asked (a project whose version the model doesn't name, a
+    field that one version's model lacks), the first and the last line say `Incomplete:` and
+    why; nothing is then said to have come in or gone out by it.
+  - Without `--base`, another project is compared from the version that the last commit names.
+  - It hides no links or reviews by itself: `--only text --field NAME` does. Not with an ITEM or
+    `--tui`.
 - `--style unified|side-by-side|words` lays the text out, `-U N` sets the context lines, `-w`
   ignores whitespace.
-- `--exit-code` exits 1 when something differs.
+- `--exit-code` exits 1 when something differs. A query doesn't change that: it exits 1 also when
+  it finds none of what differs, or could not be asked of everything.
 - `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the
   log.
 

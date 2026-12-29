@@ -4,6 +4,7 @@
 
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::command_word;
+use tyr_core::api::diff::narrow::{InQuery, Narrowed};
 use tyr_core::api::diff::{
     DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
 };
@@ -33,6 +34,105 @@ pub struct DiffText<'a> {
     /// Mark removed and added words with `[-…-]` and `{+…+}`, for output without colour.
     pub marks: bool,
     pub styles: &'a Styles,
+}
+
+/// What a diff by a query ends with, a line each: how many items it finds in the versions,
+/// then what changed and is not shown.
+pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
+    let items = |n: usize| format!("{n} item{}", if n == 1 { "" } else { "s" });
+    let at = |v: &Version| match (&v.commit, v.label.as_str()) {
+        (None, l @ "working tree") => format!("in the {l}"),
+        (None, l) => l.to_string(),
+        (Some(_), l) => format!("at {l}"),
+    };
+    let (base, head) = (at(&r.base), at(&r.head));
+    let mut found = match (n.found.base, n.found.head) {
+        (Some(0), Some(0)) => "The query finds no item in either version".to_string(),
+        (Some(b), Some(h)) => format!("The query finds {} {base}, {h} {head}", items(b)),
+        (Some(b), None) => format!(
+            "The query finds {} {base}, and is not asked {head}",
+            items(b)
+        ),
+        (None, Some(h)) => format!(
+            "The query finds {} {head}, and is not asked {base}",
+            items(h)
+        ),
+        (None, None) => "The query was asked in neither version".to_string(),
+    };
+    if let Some(c) = &n.found.change {
+        let of = |n: usize, what: &str, part: usize, name: &str| {
+            (n > 0).then(|| match part {
+                0 => format!("{n} {what}"),
+                p => format!("{n} {what} ({p} {name})"),
+            })
+        };
+        let parts: Vec<String> = [
+            of(c.more, "more", c.new, "new"),
+            of(c.fewer, "fewer", c.removed, "removed"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        match parts.is_empty() {
+            true if n.found.head == Some(0) => {}
+            true => found.push_str(": the same ones"),
+            false => found.push_str(&format!(": {}", parts.join(", "))),
+        }
+    }
+    let mut out = vec![found];
+    let l = &n.left_out;
+    let named = |parts: Vec<&str>, and: &str| match parts.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} {and} {last}", rest.join(", ")),
+        _ => parts.concat(),
+    };
+    let parts = || l.parts.keys().map(String::as_str).collect::<Vec<_>>();
+    match (l.items, l.also) {
+        (0, 0) => {}
+        (0, also) => out.push(format!(
+            "Not shown: {} of {} above, changed too",
+            named(parts(), "or"),
+            items(also)
+        )),
+        (n, also) => out.push(format!(
+            "Not shown: {} it finds, changed only in {}{}",
+            items(n),
+            named(parts(), "or"),
+            match also {
+                0 => String::new(),
+                a => format!("; {} above changed there too", items(a)),
+            }
+        )),
+    }
+    let types = |m: &std::collections::BTreeMap<String, usize>| {
+        let all: Vec<String> = m.iter().map(|(t, n)| format!("{n} {t}")).collect();
+        all.join(", ")
+    };
+    let mut rest = Vec::new();
+    if !l.types.is_empty() {
+        rest.push(format!("{} it does not find", types(&l.types)));
+    }
+    if !l.not_asked.is_empty() {
+        let what = types(&l.not_asked);
+        rest.push(format!(
+            "{what} changed, of which it is not known whether it finds them"
+        ));
+    }
+    if l.model > 0 {
+        let s = if l.model == 1 { "" } else { "s" };
+        rest.push(format!("{} change{s} of the model", l.model));
+    }
+    if !l.projects.is_empty() {
+        rest.push(format!(
+            "what changed in {}, whose models have nothing it asks for",
+            named(l.projects.iter().map(String::as_str).collect(), "and")
+        ));
+    }
+    match rest.is_empty() {
+        false => out.push(format!("Not shown: {}", rest.join("; "))),
+        true if l.items == 0 && l.also == 0 => out.push("Nothing else changed".into()),
+        true => {}
+    }
+    out
 }
 
 fn paint(s: &Styles, style: Style, t: &str) -> String {
@@ -80,6 +180,9 @@ impl DiffText<'_> {
     pub fn render(&self, r: &DiffResult) -> String {
         let s = self.styles;
         let between = format!("{}  →  {}", version(&r.base), version(&r.head));
+        if let Some(n) = &r.narrowed {
+            return self.narrowed(r, n, &between);
+        }
         if !r.differs() {
             return match r.items.first() {
                 Some(d) => {
@@ -125,6 +228,53 @@ impl DiffText<'_> {
         }
         for n in &r.notes {
             out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
+        }
+        out
+    }
+
+    /// The diff of what a query finds: the query first, and after the items how many it finds
+    /// and what is not shown.
+    fn narrowed(&self, r: &DiffResult, n: &Narrowed, between: &str) -> String {
+        let s = self.styles;
+        let mut out = String::new();
+        for x in &n.incomplete {
+            out.push_str(&format!(
+                "{}\n",
+                s.warn(&s.cmd(&format!("Incomplete: {x}")))
+            ));
+        }
+        let of = match r.scope.is_empty() {
+            true => String::new(),
+            false => format!(", in {}", r.scope.join(", ")),
+        };
+        out.push_str(&format!(
+            "{}\nOnly what this query finds in either version{of}: {}\n\n",
+            s.dim(between),
+            n.query.replace('\n', " ")
+        ));
+        for d in &r.items {
+            self.item(&mut out, d, r.head.commit.is_none());
+            out.push('\n');
+        }
+        if r.items.is_empty() {
+            out.push_str("No item to show.\n\n");
+        }
+        for x in summary(r, n) {
+            out.push_str(&format!("{x}\n"));
+        }
+        for x in &r.notes {
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(x))));
+        }
+        match n.incomplete.as_slice() {
+            [] => {}
+            [x] => out.push_str(&format!(
+                "{}\n",
+                s.warn(&s.cmd(&format!("Incomplete: {x}")))
+            )),
+            all => {
+                let last = format!("Incomplete, for the {} reasons at the top", all.len());
+                out.push_str(&format!("{}\n", s.warn(&last)));
+            }
         }
         out
     }
@@ -206,6 +356,8 @@ impl DiffText<'_> {
     fn item(&self, out: &mut String, d: &ItemDiff, now: bool) {
         let s = self.styles;
         let what = match d.change {
+            _ if d.in_query == Some(InQuery::Entered) => s.ok("came in "),
+            _ if d.in_query == Some(InQuery::Left) => s.err("went out"),
             ItemChange::Added => s.ok("added   "),
             ItemChange::Modified => s.warn("modified"),
             ItemChange::Removed => s.err("removed "),
@@ -218,6 +370,13 @@ impl DiffText<'_> {
         ));
         if let Some(m) = &d.moved {
             out.push_str(&format!("  moved from {} to {}\n", m.from, m.to));
+        }
+        if let Some(why) = &d.because {
+            let itself = match d.change {
+                ItemChange::Unchanged => "not changed itself; ",
+                _ => "",
+            };
+            out.push_str(&format!("  {itself}{why}\n"));
         }
         if d.formatting_only {
             out.push_str("  only the way the item is written changed, not its content\n");
@@ -822,6 +981,8 @@ mod tests {
             moved: None,
             formatting_only: false,
             derived: None,
+            in_query: None,
+            because: None,
             fields: vec![FieldDiff {
                 name: "status".into(),
                 old: Some("draft".into()),
@@ -919,6 +1080,8 @@ mod tests {
             moved: None,
             formatting_only: false,
             derived: None,
+            in_query: None,
+            because: None,
             fields: vec![
                 f("rule", Some(&format!("{long}2 s")), &format!("{long}3 s")),
                 f("why", None, "one\ntwo"),

@@ -2186,9 +2186,16 @@ pub struct DiffCli {
     /// item, a commit of that project's history.
     #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
     pub commit: Option<String>,
+    /// Only items this CEL query finds (see `tyr list --help`) in the old version, the new
+    /// one or both, as `tyr list -q` finds them in a checkout of each: also those that came
+    /// in or went out without a change of their own, with what did it. What is left out is
+    /// counted at the end; what could not be asked is said first. Not with an ITEM.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
     #[command(flatten)]
     pub opts: DiffOpts,
-    /// Exit with 1 when something differs, as `git diff --exit-code` does.
+    /// Exit with 1 when something differs, as `git diff --exit-code` does; a query changes
+    /// nothing of that, and one that could not be asked of everything exits with 1.
     #[arg(long)]
     pub exit_code: bool,
     /// One row per item: what changed, the names of the changed fields, the links, and

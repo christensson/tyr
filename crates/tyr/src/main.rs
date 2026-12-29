@@ -986,6 +986,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(feature = "tui")]
         Command::Diff(a) if a.tui => {
             use crate::tui::diff::Versions;
+            if a.query.is_some() {
+                bail!(
+                    "the terminal UI does not show a diff limited by a query yet; leave --tui \
+                     out, or the query"
+                );
+            }
             let ws = open(Access::ReadWrite)?;
             let versions = match (a.commit, a.base, a.head) {
                 (Some(c), _, _) => Some(Versions::Commit(c)),
@@ -2559,6 +2565,7 @@ fn run_project(
                 base: a.base,
                 head: a.head,
                 commit: a.commit,
+                query: a.query,
                 only,
                 fields: a.opts.fields.clone(),
                 context: a.opts.context,
@@ -2568,7 +2575,18 @@ fn run_project(
             let r = diff::diff(ws, &args)?;
             let width = crate::render::terminal_width();
             emit(f, &r, |s| diff_text(&a.opts, width, s).render(&r))?;
-            if a.exit_code && r.differs() {
+            // A query says what is shown, never what differs.
+            let differs = || -> Result<bool> {
+                if r.differs() || args.query.is_none() {
+                    return Ok(r.differs());
+                }
+                let whole = diff::DiffArgs {
+                    query: None,
+                    ..args.clone()
+                };
+                Ok(diff::diff(ws, &whole)?.differs())
+            };
+            if a.exit_code && differs()? {
                 return Ok(ExitCode::from(1));
             }
         }

@@ -201,6 +201,7 @@ tyr diff SW-FMT-1            # what my uncommitted changes did to SW-FMT-1
 tyr diff SW-FMT-1 -c 1a2b3c4 # what that commit changed in it
 tyr diff --base v1.0         # every item changed since v1.0, part by part
 tyr diff reqs/ --base v1.0 --only text --style words
+tyr diff --base v1.0 -q 'type == "sw-req"' # what changed for these, and what came in or went out
 tyr diff SW-FMT-1 --tui      # the same in the terminal UI's Log perspective
 tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each changed
 ```

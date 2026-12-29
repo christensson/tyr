@@ -11,7 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::from_text::Prose;
-use super::history::{At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, versions};
+use super::history::{
+    self, At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, versions,
+};
 use super::scope::Scope;
 use super::version::{Changes, changes, commit_changes};
 use super::{ItemSummary, Workspace};
@@ -22,6 +24,8 @@ use crate::scan::{Item, Link, RawFieldValue, canonical_id};
 use crate::vcs::across::{Across, Unknown};
 use crate::vcs::{self, Commit, Vcs};
 use crate::{ErrorKind, Result, bail};
+
+pub mod narrow;
 
 /// A part of an item that can be compared on its own; `fields` holds its type and whether
 /// it is obsolete too.
@@ -60,6 +64,9 @@ pub struct DiffArgs {
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub paths: Vec<String>,
+    /// Only items this CEL query finds in either version, those a change brought in or out too.
+    #[serde(default)]
+    pub query: Option<String>,
     /// The old version (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
@@ -252,6 +259,13 @@ pub struct ItemDiff {
     /// that changed. These items are not listed for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<Derived>,
+    /// With `query`: it finds the item in one of the versions only, though the item is in
+    /// both.
+    #[serde(default, rename = "query", skip_serializing_if = "Option::is_none")]
+    pub in_query: Option<narrow::InQuery>,
+    /// What brought it in or out, where its own fields do not say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<String>,
     /// What was asked of the text's lines, for a front end to compare a long field alike.
     #[serde(skip)]
     pub options: Options,
@@ -276,15 +290,21 @@ pub struct DiffResult {
     /// each (`links[satisfies].review: (none) → true`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
+    /// With `query`: what it found and what is not listed.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub narrowed: Option<narrow::Narrowed>,
     /// External projects whose changes could not be compared, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
 
 impl DiffResult {
-    /// Whether anything compared differs.
+    /// Whether anything compared differs, or with `query` could not be asked.
     pub fn differs(&self) -> bool {
-        !self.model.is_empty() || self.items.iter().any(|d| d.change != ItemChange::Unchanged)
+        !self.model.is_empty()
+            || (self.items.iter())
+                .any(|d| d.change != ItemChange::Unchanged || d.in_query.is_some())
+            || (self.narrowed.as_ref()).is_some_and(|n| !n.incomplete.is_empty())
     }
 }
 
@@ -352,6 +372,14 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             "give a commit, or a base and a head version, not both"
         );
     }
+    // Blank: none, as in `list`.
+    let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
+    if args.item.is_some() && query.is_some() {
+        bail!(
+            InvalidInput,
+            "give an item or a query, not both: one item is compared whatever a query finds"
+        );
+    }
     check_fields(model, &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     // The item named, when the project has it now. One that is gone is looked up in the
@@ -375,6 +403,9 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         context: args.context.unwrap_or(3),
         ignore_whitespace: args.ignore_whitespace,
     };
+    if let Some(q) = query {
+        return narrow::diff(ws, q, args, &scope, &sel, &opts);
+    }
     if let Some(t) = external {
         return external_item(ws, t, args, &sel, &opts);
     }
@@ -505,6 +536,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         items,
         last_change,
         model: model_lines,
+        narrowed: None,
         notes,
     })
 }
@@ -613,6 +645,7 @@ fn external_item(
         items: summarised(vec![d], args.summary),
         last_change,
         model: Vec::new(),
+        narrowed: None,
         notes: changes.left_out.into_iter().collect(),
     })
 }
@@ -716,6 +749,7 @@ fn external_doc(
         items: summarised(vec![d], args.summary),
         last_change: None,
         model: Vec::new(),
+        narrowed: None,
         notes: changes.left_out.into_iter().collect(),
     })
 }
@@ -1071,6 +1105,8 @@ pub(super) fn unchanged(item: ItemSummary) -> ItemDiff {
         text_changed: false,
         prose: None,
         derived: None,
+        in_query: None,
+        because: None,
         options: Options::default(),
     }
 }

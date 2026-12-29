@@ -112,10 +112,13 @@ Diagnostic.line
 Diagnostic.message
 Diagnostic.severity
 DiffResult.base
+DiffResult.found
 DiffResult.head
 DiffResult.items
+DiffResult.left_out
 DiffResult.model
 DiffResult.notes
+DiffResult.query
 DiffResult.vcs
 DocCount.fields
 DocCount.file
@@ -234,6 +237,12 @@ Fixed.known_gaps
 Fixed.refs
 Fixed.reviewed
 Fixed.targets
+Found.base
+Found.change
+Found.head
+FoundChange.more
+FoundChange.new
+FoundChange.removed
 Group.count
 Group.values
 GroupTarget.links
@@ -274,6 +283,7 @@ ItemDiff.item
 ItemDiff.links
 ItemDiff.moved
 ItemDiff.prose
+ItemDiff.query
 ItemDiff.text
 ItemSummary.end_line
 ItemSummary.file
@@ -461,6 +471,11 @@ NotNeeded.items
 NotNeeded.linked
 NotNeeded.linked_items
 NotNeeded.reason
+NotShown.items
+NotShown.model
+NotShown.parts
+NotShown.projects
+NotShown.types
 ObsoleteResult.changed
 ObsoleteResult.findings
 ObsoleteResult.item

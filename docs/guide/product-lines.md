@@ -209,6 +209,47 @@ the model names its [version](several-projects.md#which-version-of-it).
 A product whose model lists its variants under `externals` shows on its [first
 page](web-ui.md#the-first-page) in the web UI how far each of them is.
 
+## What a release changes for one project
+
+Release notes for one customer, or the decision to take a new version of the product, need what
+changed *in the requirements that apply*. `tyr diff -q` asks both versions, so it also finds what
+began or ceased to apply without a change of its own.
+
+The product's team asks by the features (here a customer with the heated nozzle only):
+
+```sh
+tyr diff --base v1.0 --head v1.1 --only text --field needs --style words \
+  -q 'type == "prd_req" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'
+```
+
+The project asks by its own selection. Its versions are its own; the product is compared between
+the [versions its model names](several-projects.md#which-version-of-it) in them, and the selection is
+the one of each version:
+
+```sh
+tyr diff --base r1 --head r2 -q 'selected("platform_scope")'
+tyr diff -q 'selected("platform_scope")'   # before the commit: what would the new version change?
+```
+
+```text
+came in   PRD-RAIN-1 5b0c1d7e prd_req  Rain starts the wiper  requirements/rain.md:9
+  not changed itself; its document: needs: rain → (none)
+
+The query finds 27 items at 4f101370, 28 at bc8419a7: 4 more (1 new), 3 fewer (1 removed)
+Not shown: 6 items it finds, changed only in links, owner or status
+Not shown: 5 decision, 7 prd_req, 29 test it does not find; 1 change of the model
+```
+
+- `came in` is not `added`: the item was there, and now applies. `went out` is one that applies no
+  longer, such as one that needs another feature now, or is obsolete.
+- Read the last lines. A query that is too narrow reads like a release that changed nothing: only the
+  counts tell. Ask so that a requirement without the field applies, as `.all(…)` does above;
+  `variant == "basic"` finds none that names no variant.
+- `Incomplete:` at the top means that a version could not be asked, and why. Name the product's
+  `version` in the project's model, and later releases can be compared.
+- `--only text --field needs` leaves out links, reviews and other fields, and counts them.
+- For evidence, make the project's own report (`tyr report --base`): it is never limited by a query.
+
 ## In CI and in an assessment
 
 Pin the product's version where versions belong (a submodule, or a checkout of a tag): every

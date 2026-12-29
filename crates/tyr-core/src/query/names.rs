@@ -364,6 +364,44 @@ impl Query {
         self.refused(w, ks, docs, &|_, _| false)
     }
 
+    /// The names it reads and the values it compares them with that nothing in `model` has:
+    /// two versions of a model that lack the same ones answer it alike.
+    pub fn unknown_in(&self, model: &Model) -> BTreeSet<String> {
+        let reads = self.reads_of();
+        let types: Vec<&ItemType> = model.items.iter().collect();
+        let docs = [&model.documents];
+        let field = |n: &str| types.iter().any(|t| t.field(n).is_some());
+        let mut out = BTreeSet::new();
+        out.extend((reads.names.iter()).filter(|n| {
+            !VARIABLES.contains(&n.as_str()) && !CEL_NAMES.contains(&n.as_str()) && !field(n)
+        }));
+        out.extend((reads.in_fields.iter().chain(&reads.asked)).filter(|n| !field(n)));
+        let mut out: BTreeSet<String> = out.into_iter().cloned().collect();
+        out.extend(
+            (reads.doc.iter())
+                .filter(|n| {
+                    let known = DOC_KEYS.contains(&n.as_str()) && !reads.in_doc_fields.contains(*n);
+                    !known && model.documents.field(n).is_none()
+                })
+                .map(|n| format!("doc.{n}")),
+        );
+        out.extend(
+            (reads.types.iter())
+                .filter(|t| model.item_type(t).is_none())
+                .map(|t| format!("type {t}")),
+        );
+        for (places, value) in &reads.compared {
+            let wrong = |p: &Place| match p {
+                Place::Item(n) => wrong_value(n, value, &types).is_some(),
+                Place::Doc(n) => wrong_value(n, value, &docs).is_some(),
+            };
+            if places.iter().all(wrong) {
+                out.insert(format!("value {value}"));
+            }
+        }
+        out
+    }
+
     /// [`Query::refusal`] for a list of the items there are now, where a value that the
     /// model dropped and items still have is none to refuse: those it asks for.
     pub fn refusal_now(&self, w: &World, k: usize) -> std::result::Result<Vec<Dropped>, Refusal> {

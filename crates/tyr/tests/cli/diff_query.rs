@@ -1,0 +1,203 @@
+use super::history::git_at;
+use super::*;
+
+const PUMP: &str = "\
+vcs: git
+field_types:
+  - {name: option, type: enum, values: [display, radio]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: needs, type: option, multiple: true}
+      - {name: owner, type: string}
+documents:
+  fields: [{name: needs, type: option, multiple: true}]
+";
+
+/// The pump without options.
+const BASIC: &str = "type == \"req\" && (needs + doc.needs).size() == 0";
+
+fn req(n: usize, attrs: &str, text: &str) -> String {
+    format!(
+        "```xml tyr\n<tyr-item id=\"{n:08}-3333-4333-8333-333333333333\" type=\"req\"{attrs}>\n```\n\n\
+         ### Limit {n}\n\n{text}\n\n```xml tyr\n<tyr-field name=\"key\">R-{n}</tyr-field>\n</tyr-item>\n```\n\n"
+    )
+}
+
+/// A pump with the tags `v1` and `v2`; `None` where git is not installed.
+fn pump() -> Option<tempfile::TempDir> {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return None;
+    }
+    let write = |file: &str, tag: &str, items: &[String]| {
+        std::fs::write(p.join(file), format!("# Part\n\n{tag}{}", items.concat())).unwrap();
+    };
+    let commit = |name: &str, date: &str| {
+        assert!(git(p, &["add", "-A"]));
+        assert!(git_at(p, date, &["commit", "-qm", name]) && git(p, &["tag", name]));
+    };
+    std::fs::write(p.join("tyr-model.yaml"), PUMP).unwrap();
+    let display = "```xml tyr\n<tyr-doc needs=\"display\"/>\n```\n\n";
+    write(
+        "flow.md",
+        "",
+        &[
+            req(1, "", "The pump stops within 60 ms."),
+            req(2, " needs=\"radio\"", "The pump sends its state."),
+            req(3, "", "The pump shows its state."),
+            req(4, "", "The pump beeps."),
+            req(5, " owner=\"ann\"", "The pump starts."),
+        ],
+    );
+    write("lamp.md", display, &[req(6, "", "The lamp is lit.")]);
+    commit("v1", "2026-01-05T10:00:00+0000");
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        PUMP.replace("  fields: [", "  fields: [{name: part, type: string}, "),
+    )
+    .unwrap();
+    write(
+        "flow.md",
+        "",
+        &[
+            req(1, "", "The pump stops within 40 ms."),
+            req(2, " needs=\"radio\"", "The pump sends its state at once."),
+            req(3, " needs=\"display\"", "The pump shows its state."),
+            req(5, " owner=\"bo\"", "The pump starts."),
+        ],
+    );
+    write("lamp.md", "", &[req(6, "", "The lamp is lit.")]);
+    commit("v2", "2026-06-05T10:00:00+0000");
+    Some(d)
+}
+
+/// <tyr-item id="4cc1b868-ab91-47b2-bb1f-328ef7edda5e" type="integrationtest">
+/// `tyr diff -q` names the query first; lists what changed for a variant, also what came in
+/// and went out, with the reason; and says last how many items it finds and what is not
+/// shown, also where it lists nothing. JSON has the same in `query`, `found`, `left_out`,
+/// and without a query none of these.
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_changed_for_one_variant() {
+    let Some(d) = pump() else { return };
+    let p = d.path();
+    let versions = ["--base", "v1", "--head", "v2"];
+    let run = |more: &[&str]| tyr(p, &[&["diff"], &versions[..], more].concat());
+    let ids = |text: &str| {
+        let short = |rev: &str| git_out(p, &["rev-parse", rev])[..8].to_string();
+        text.replace(&short("v1"), "<v1>")
+            .replace(&short("v2"), "<v2>")
+    };
+    let args = [
+        "-q", BASIC, "--only", "text", "--field", "needs", "--style", "words",
+    ];
+    let r = run(&args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        ids(&r.stdout),
+        concat!(
+            "<v1> 2026-01-05 v1  →  <v2> 2026-06-05 v2\n",
+            "Only what this query finds in either version: ",
+            "type == \"req\" && (needs + doc.needs).size() == 0\n",
+            "\n",
+            "modified  R-1 00000001 req  Limit 1  flow.md:4\n",
+            "text\n",
+            "### Limit 1\n",
+            "\n",
+            "The pump stops within [-60-] {+40+} ms.\n",
+            "\n",
+            "went out  R-3 00000003 req  Limit 3  flow.md:30\n",
+            "fields\n",
+            "+ needs: display\n",
+            "\n",
+            "removed   R-4 00000004 req  Limit 4  flow.md:43\n",
+            "text\n",
+            "[-### Limit 4\n",
+            "\n",
+            "The pump beeps.-]\n",
+            "\n",
+            "came in   R-6 00000006 req  Limit 6  lamp.md:4\n",
+            "  not changed itself; its document: needs: display → (none)\n",
+            "\n",
+            "The query finds 4 items at <v1>, 3 at <v2>: 1 more, 2 fewer (1 removed)\n",
+            "Not shown: 1 item it finds, changed only in owner\n",
+            "Not shown: 1 req, 1 tyr-doc it does not find; 1 change of the model\n",
+        )
+    );
+    let r = run(&["-q", "key == \"R-9\""]);
+    assert_eq!(
+        ids(&r.stdout).lines().skip(3).collect::<Vec<_>>(),
+        [
+            "No item to show.",
+            "",
+            "The query finds no item in either version",
+            "Not shown: 5 req, 1 tyr-doc it does not find; 1 change of the model",
+        ]
+    );
+    let j = run(&["-q", BASIC, "--format", "json", "--field", "needs"]).json();
+    assert_eq!(j["query"], BASIC);
+    assert_eq!(
+        j["found"],
+        json!({"base": 4, "head": 3, "change": {"more": 1, "new": 0, "fewer": 2, "removed": 1}})
+    );
+    assert_eq!(
+        j["left_out"],
+        json!({"types": {"req": 1, "tyr-doc": 1}, "items": 2, "parts": {"owner": 1, "text": 1}, "model": 1})
+    );
+    assert!(j.get("incomplete").is_none(), "{j}");
+    let last = j["items"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["query"], "entered");
+    assert_eq!(last["change"], "unchanged");
+    assert_eq!(last["because"], "its document: needs: display → (none)");
+    let j = run(&["--format", "json"]).json();
+    let keys: Vec<&String> = j.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["base", "head", "items", "model", "vcs"]);
+}
+
+/// <tyr-item id="680fd4d6-7771-4ce6-b4de-d62d17091907" type="integrationtest">
+/// A query changes nothing of `tyr diff --exit-code`: 1 when anything differs, also where
+/// it finds none of it; 0 when nothing does; 1 when it could not be asked of one version,
+/// which the first and the last line then say. A query with an item, and with `--tui`, is
+/// refused with the reason.
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_turns_no_gate_green() {
+    let Some(d) = pump() else { return };
+    let p = d.path();
+    let code = |args: &[&str]| tyr(p, &[&["diff", "--exit-code"], args].concat()).code;
+    let none = "key == \"R-9\"";
+    assert_eq!(code(&["--base", "v1", "--head", "v2", "-q", none]), 1);
+    assert_eq!(code(&["-c", "v2", "-q", none]), 1);
+    assert_eq!(code(&["-q", none]), 0);
+    // As without the query: the links did not change.
+    let links = ["--base", "v1", "--head", "v2", "--only", "links", "lamp.md"];
+    assert_eq!(code(&links), code(&[&links[..], &["-q", none]].concat()));
+
+    // Only the new model has the field: nothing says that nothing changed.
+    let args = ["--base", "v1", "--head", "v2", "-q", "doc.part == \"x\""];
+    assert_eq!(code(&args), 1);
+    let r = tyr(p, &[&["diff"], &args[..]].concat());
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    let says = "Incomplete: this project cannot be asked at v1: 'part' is no field of documents";
+    assert!(lines[0].starts_with(says), "{}", r.stdout);
+    assert_eq!(lines.last(), lines.first(), "{}", r.stdout);
+
+    let r = tyr(p, &["diff", "R-1", "-q", BASIC]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("an item or a query, not both"),
+        "{}",
+        r.stderr
+    );
+    if cfg!(feature = "tui") {
+        let r = tyr(p, &["diff", "-q", BASIC, "--tui"]);
+        assert_eq!(r.code, 2);
+        assert!(r.stderr.contains("limited by a query yet"), "{}", r.stderr);
+    }
+}

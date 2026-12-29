@@ -53,6 +53,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   piece of its text split off: `find` what may be cut, `edit/cutting.rs` the cut in the file; `like/pieces.rs` a text cut into pieces and
   dealt out, also run by the browser; `split.rs` that and the links written in one, for the UIs); `set/keys.rs` what a
   new key rewrites (ADR 0015);
+  `diff/narrow.rs` a diff by a query, asked of both versions read whole, and what it leaves out
+  (ADR 0066);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`

@@ -83,7 +83,7 @@ impl DocumentChange {
 
 /// `state: draft → approved`, `tags: +a -b`; of a document only one version has, `state:
 /// draft`. A long value is not said.
-fn field_words(f: &FieldDiff, modified: bool) -> String {
+pub(in crate::api) fn field_words(f: &FieldDiff, modified: bool) -> String {
     let name = &f.name;
     let both = f.old.is_some() && f.new.is_some();
     let value = |v: &Option<String>| match v.as_deref().map(str::trim) {

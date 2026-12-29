@@ -2453,6 +2453,47 @@ fn a_documents_fields_over_mcp() {
     assert_eq!(row["item"]["file"], "r.md", "{r}");
 }
 
+/// <tyr-item id="43a81d21-f27e-470d-873d-72a98b31da6b" type="integrationtest">
+/// `tyr_diff` takes a `query`: the structured answer has what it found and what is left out,
+/// the text the same in words, and a version that cannot be asked is told as `incomplete`.
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_diff_by_a_query_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let write = |fields: &str, state: &str| {
+        let model = format!("vcs: git\nitems:\n  - name: req\n    fields: [{fields}]\n");
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        let id = "11111111-3333-4333-8333-333333333333";
+        let text = format!(
+            "# R\n\n```xml tyr\n<tyr-item id=\"{id}\" type=\"req\" state=\"{state}\">\n```\n\nOne.\n\n```xml tyr\n</tyr-item>\n```\n"
+        );
+        std::fs::write(p.join("r.md"), text).unwrap();
+    };
+    write("{name: state, type: string}", "draft");
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    write(
+        "{name: state, type: string}, {name: part, type: string}",
+        "approved",
+    );
+    let mut c = Client::start(p, true);
+    let r = c.call("tyr_diff", json!({"query": "state == \"approved\""}));
+    let s = &r["structuredContent"];
+    assert_eq!(s["items"][0]["query"], "entered", "{r}");
+    assert_eq!(s["found"]["base"], 0, "{r}");
+    assert_eq!(s["left_out"], json!({"model": 1}), "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("came in"), "{text}");
+    let r = c.call("tyr_diff", json!({"query": "part == \"x\""}));
+    let why = r["structuredContent"]["incomplete"][0].as_str().unwrap();
+    assert!(why.contains("cannot be asked at HEAD"), "{why}");
+}
+
 /// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
 /// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
 /// call with the same arguments and that `next` lists the older commits, until the

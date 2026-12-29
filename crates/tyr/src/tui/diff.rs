@@ -808,6 +808,7 @@ mod tests {
         };
         let mut v = DiffView::new(Some("id".into()), Versions::WorkingTree);
         v.result = Some(DiffResult {
+            narrowed: None,
             vcs: "git".into(),
             base: version("old"),
             head: version("new"),
@@ -829,6 +830,8 @@ mod tests {
                 moved: None,
                 formatting_only: false,
                 derived: None,
+                in_query: None,
+                because: None,
                 fields,
                 links: Vec::new(),
                 text_changed: false,

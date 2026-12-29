@@ -140,7 +140,7 @@ tyr shall compare the two versions of an item itself, not through the version co
 
 ### The diff command
 
-`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style, a long field (SW-VCS-7) with its change below its name, indented, laid out in that style with the context lines asked for. Columns shall be counted as a terminal does: a wide character takes two, and a combining mark stays with its character. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. A version given in place of the item (`tyr diff HEAD~1`) shall be refused with the `tyr diff --base` that compares with it. The operation shall also be an MCP read tool.
+`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `--query` for what a query finds (SW-VCS-25), `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style, a long field (SW-VCS-7) with its change below its name, indented, laid out in that style with the context lines asked for. Columns shall be counted as a terminal does: a wide character takes two, and a combining mark stays with its character. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. A version given in place of the item (`tyr diff HEAD~1`) shall be refused with the `tyr diff --base` that compares with it. The operation shall also be an MCP read tool.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-8</tyr-field>
@@ -364,5 +364,24 @@ While nothing changes, they shall start no program for it: git is asked where th
 <tyr-field name="key">SW-VCS-24</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="378bda14-6981-4735-afd3-3aa9f78cc71c" type="sw-req" status="implemented">
+```
+
+### A diff limited by a query
+
+`tyr diff --query QUERY` (MCP `query`) shall list the changed items that the query finds in the old or the new version, as `tyr list --query` finds them in a checkout of that version, `selected`, links, derived fields and other projects at their versions included (SW-PROJ-14; a nested repository at the commit recorded for it), and the items it finds in one of the two only, marked as come in or gone out, also when they did not change themselves, then with what did it: their document's fields, a derived field, a selection item. Without `--base`, another project shall be compared from the version that stands for the last commit. With paths, an item shall be in them in either version; an item given beside a query shall be refused, and `--tui`.
+
+It shall name the query first, and last give how many items the query finds in each version, how many it finds changed only in parts not asked for (`--only`, `--field`, `-w`), with their names, how many changed items it does not find, by type, and the number of the models' changes, also when it lists nothing. What brings an item in or out shall be shown also in a field not asked for.
+
+Where a version of a project it could match is not known, a model does not load, the query can be asked of one version only, or an item it finds has no id, the result shall say first and last that it is incomplete and why (`incomplete` in JSON), and no item shall be called come in or gone out by it; changed items of which it is not known whether the query finds them shall be counted apart. A project that is not compared and whose model has nothing the query asks for shall be named with what is not shown. A query that can match in neither version shall be refused. `--exit-code` shall answer for the changes as if no query were given, and exit with 1 where the answer is incomplete.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-25</tyr-field>
+<tyr-link type="refines" target="f18049b0-19ee-4c5d-a367-7ef132c1f64d"/>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 </tyr-item>
 ```
