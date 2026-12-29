@@ -16,6 +16,7 @@ mod results;
 mod review;
 mod seen;
 mod shown;
+mod split;
 mod strict;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
@@ -2730,7 +2731,7 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "sTaxicnNoDbmflwtrpueyY");
+    assert_eq!(keys, "sTaxicnNSoDbmflwtrpueyY");
     // All can be used but reviewing links (they are reviewed), and turning it back into
     // text and deleting it (items link to it); u goes to the reference from overview.md.
     assert!(
@@ -2925,7 +2926,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "sTaxicnNoDbmflwtr");
+    assert_eq!(blocked, "sTaxicnNSoDbmflwtr");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));

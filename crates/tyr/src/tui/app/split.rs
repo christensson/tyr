@@ -1,0 +1,513 @@
+//! The focused item split in two (`space` `S`, ADR 0064): what goes to the new one, its title
+//! and fields, which part each link is about, and both items before they are written. The
+//! answers, the texts and the words are the core's [`Form`], which the web UI holds too.
+
+use super::many::{Look, Tone};
+use super::*;
+use std::rc::Rc;
+use tyr_core::api::split::form::{self, Form};
+use tyr_core::api::split::pieces::Answer;
+use tyr_core::model::FieldDef;
+
+/// A split being answered.
+#[derive(Debug, Clone)]
+pub struct Splitting {
+    pub form: Form,
+    /// The fields asked for: the key, and what the type requires and the item does not give.
+    pub asked: Vec<FieldDef>,
+    pub step: Step,
+    /// The piece or link selected in a list.
+    pub at: usize,
+    /// The question of [`Step::Title`] and [`Step::Field`], and the page of [`Step::Look`].
+    pub prompt: Option<Prompt>,
+    /// Why the last answer or the write was refused.
+    pub error: Option<String>,
+    /// Escape was pressed once with something answered.
+    pub leaving: bool,
+    /// Your editor's files, of what the item keeps and of the new text.
+    kept: [Option<PathBuf>; 2],
+    /// How far what is below or beside the list is scrolled, and can be.
+    pub scroll: u16,
+    pub max: Rc<std::cell::Cell<u16>>,
+}
+
+/// What is asked now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Text,
+    Title,
+    Field(usize),
+    Links,
+    Look,
+}
+
+/// One of the two texts, to be written in your editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitText {
+    pub name: String,
+    pub start: String,
+    pub kept: Option<PathBuf>,
+    /// The new one's, not what the item keeps.
+    pub new: bool,
+}
+
+impl Splitting {
+    fn steps(&self) -> Vec<Step> {
+        let mut all = vec![Step::Text, Step::Title];
+        all.extend((0..self.asked.len()).map(Step::Field));
+        if !self.form.shown.links.is_empty() {
+            all.push(Step::Links);
+        }
+        all.push(Step::Look);
+        all
+    }
+
+    /// `(2/5)`.
+    pub fn count(&self) -> String {
+        let all = self.steps();
+        let at = all.iter().position(|s| *s == self.step).unwrap_or(0);
+        format!("({}/{})", at + 1, all.len())
+    }
+
+    /// What the new item is called by now.
+    pub fn new_name(&self) -> String {
+        let key = self.asked.iter().find(|f| f.unique);
+        let key = key.and_then(|f| self.form.fields.get(&f.name));
+        key.filter(|k| !k.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "the new one".into())
+    }
+
+    /// How many rows the list has.
+    fn rows(&self) -> usize {
+        match self.step {
+            Step::Links => self.form.links.len(),
+            _ => self.form.given.len(),
+        }
+    }
+
+    /// Give the row selected the answer, or with none the one after its own.
+    fn give(&mut self, answer: Option<Answer>) {
+        let next = |now: Option<Answer>| match now {
+            None => Answer::Stays,
+            Some(Answer::Stays) => Answer::New,
+            Some(Answer::New) => Answer::Both,
+            Some(Answer::Both) => Answer::Stays,
+        };
+        let now = match self.step {
+            Step::Links => self.form.links.get(self.at).copied().flatten(),
+            _ => self.form.answers().get(self.at).copied(),
+        };
+        let all = match self.step {
+            Step::Links => &mut self.form.links,
+            _ => &mut self.form.given,
+        };
+        if let Some(row) = all.get_mut(self.at) {
+            *row = Some(answer.unwrap_or_else(|| next(now)));
+        }
+    }
+
+    /// Your editor on one of the texts.
+    fn text(&self, new: bool) -> Box<SplitText> {
+        let (name, text) = match new {
+            true => (format!("{} new", self.form.name()), self.form.takes()),
+            false => (self.form.name(), self.form.keeps()),
+        };
+        Box::new(SplitText {
+            name,
+            start: format!("{}\n", text.trim_end()),
+            kept: self.kept[usize::from(new)].clone(),
+            new,
+        })
+    }
+}
+
+impl App {
+    /// Why the item `f` cannot be split, for its menu.
+    pub(super) fn split_blocked(&self, f: ItemRef) -> Option<String> {
+        let it = self.ws.item_ref(f);
+        if it.obsolete {
+            return Some("it is obsolete".into());
+        }
+        tyr_core::api::split::pieces::pieces(&it.data)
+            .is_empty()
+            .then(|| "it has no text".into())
+    }
+
+    /// `space` `S`: the form of the focused item.
+    pub(super) fn start_split(&mut self) {
+        let Some(f) = self.focus.filter(|f| f.is_local()) else {
+            return;
+        };
+        let shown = match form::shown(&self.ws, &self.ws.item_ref(f).id) {
+            Ok(shown) => shown,
+            Err(e) => {
+                self.status = format!("error: {}", e.message);
+                return;
+            }
+        };
+        let mut s = Splitting {
+            asked: self.like_asked(&shown.like),
+            form: Form::new(shown),
+            step: Step::Text,
+            at: 0,
+            prompt: None,
+            error: None,
+            leaving: false,
+            kept: [None, None],
+            scroll: 0,
+            max: Rc::default(),
+        };
+        self.split_at(&mut s, Step::Text);
+        self.mode = Mode::Split(Box::new(s));
+    }
+
+    /// Ask what `step` is about.
+    fn split_at(&self, s: &mut Splitting, step: Step) {
+        if s.step != step {
+            (s.at, s.scroll) = (0, 0);
+        }
+        s.step = step;
+        s.prompt = match step {
+            Step::Text | Step::Links => None,
+            Step::Title => Some(Prompt::Input(Input {
+                title: format!(
+                    "Split {} {}: title of the new one",
+                    s.form.name(),
+                    s.count()
+                ),
+                hint: "what it requires, in a few words".into(),
+                value: s.form.title.clone(),
+            })),
+            Step::Field(k) => s.asked.get(k).map(|f| self.split_field(s, f)),
+            Step::Look => Some(Prompt::Look(self.split_look(s))),
+        };
+        if step == Step::Links
+            && let Some(first) = s.form.links.iter().position(Option::is_none)
+        {
+            s.at = first;
+        }
+    }
+
+    fn split_field(&self, s: &Splitting, f: &FieldDef) -> Prompt {
+        let item = &s.form.shown.like.item;
+        let at = KeyAt {
+            beside: self.ws.resolve(&item.id).ok(),
+            ..Default::default()
+        };
+        let mut p = self.field_prompt(&item.item_type, f, &at);
+        let title = format!(
+            "Split {} {}: {} of the new one",
+            s.form.name(),
+            s.count(),
+            self.name_shown(f)
+        );
+        let given = s.form.fields.get(&f.name);
+        match &mut p {
+            Prompt::Input(i) => {
+                i.title = title;
+                if let Some(v) = given {
+                    i.value.clone_from(v);
+                }
+            }
+            Prompt::Pick(p) => {
+                p.title = title;
+                if let Some(v) = given {
+                    p.choose(v);
+                }
+            }
+            Prompt::Look(_) => {}
+        }
+        p
+    }
+
+    /// The fields that still need a value.
+    fn split_missing(&self, s: &Splitting) -> Vec<String> {
+        (s.asked.iter())
+            .filter(|f| f.required && s.form.fields.get(&f.name).is_none_or(String::is_empty))
+            .map(|f| self.name_shown(f))
+            .collect()
+    }
+
+    /// The last page: both items, and how the links are dealt out.
+    fn split_look(&self, s: &Splitting) -> Look {
+        let (f, l) = (&s.form, &s.form.shown.like);
+        let (old, new) = (f.name(), s.new_name());
+        let text = |lines: &mut Vec<_>, t: &str| {
+            lines.extend(t.trim().lines().map(|t| (Tone::Row, t.to_string())));
+        };
+        let mut lines = vec![(Tone::Main, format!("{old} keeps"))];
+        text(&mut lines, &f.keeps());
+        lines.push((
+            Tone::Main,
+            format!("{new} {}, after {old}, {}", f.title, l.item.file),
+        ));
+        text(&mut lines, &f.takes());
+        let given = (s.asked.iter().filter(|a| !a.unique))
+            .filter_map(|a| Some((a, f.fields.get(&a.name).filter(|v| !v.is_empty())?)))
+            .map(|(a, v)| format!("{} {}", self.name_shown(a), self.values_shown(a, v)));
+        let given: Vec<String> = given.collect();
+        if !given.is_empty() {
+            lines.push((Tone::Row, given.join(", ")));
+        }
+        let taken = l.taken_words(&|n| f.fields.contains_key(n));
+        if !taken.is_empty() {
+            lines.push((Tone::Row, format!("as {old}: {taken}")));
+        }
+        if !l.left_out.is_empty() {
+            lines.push((Tone::Row, format!("not taken: {}", l.left_out.join(", "))));
+        }
+        lines.extend(f.notes().into_iter().map(|n| (Tone::Warn, n)));
+        lines.push((Tone::Main, f.deals(&new)));
+        lines.push((Tone::Main, f.comes()));
+        lines.extend(f.elsewhere().map(|e| (Tone::Faint, e)));
+        let waits = f.waits(&self.split_missing(s));
+        let go = waits.is_none().then(|| "split".to_string());
+        lines.extend(waits.map(|w| (Tone::Warn, format!("{w}."))));
+        Look::new(format!("Split {old} {}", s.count()), lines, go).with_keys("e E: texts")
+    }
+
+    pub(super) fn split_key(&mut self, mut s: Box<Splitting>, key: KeyEvent) -> Action {
+        self.status.clear();
+        let leaving = std::mem::take(&mut s.leaving);
+        let steps = s.steps();
+        let here = steps.iter().position(|x| *x == s.step).unwrap_or(0);
+        if key.code == KeyCode::Esc {
+            if !leaving && self.split_typed(&s) {
+                s.leaving = true;
+                self.mode = Mode::Split(s);
+                return Action::None;
+            }
+            self.status = match self.split_left(&s) {
+                Some(kept) => format!("cancelled: nothing written; {kept}"),
+                None => "cancelled: nothing written".into(),
+            };
+            return Action::None;
+        }
+        if leaving {
+            self.mode = Mode::Split(s);
+            return Action::None;
+        }
+        // What changed on disk is read first.
+        if !s.form.changed.is_empty() {
+            if key.code == KeyCode::Enter {
+                s.form.go_on();
+                s.error = None;
+                self.split_at(&mut s, Step::Text);
+            }
+            self.mode = Mode::Split(s);
+            return Action::None;
+        }
+        let list = matches!(s.step, Step::Text | Step::Links);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Enter => return self.split_on(s, steps.get(here + 1).copied()),
+            // With what is typed or chosen kept for when it is asked again.
+            KeyCode::BackTab if here > 0 => {
+                s.error = None;
+                self.split_at(&mut s, steps[here - 1]);
+            }
+            KeyCode::Backspace
+                if here > 0
+                    && match &s.prompt {
+                        Some(Prompt::Input(i)) => i.value.is_empty(),
+                        Some(Prompt::Pick(p)) => p.input.is_empty(),
+                        _ => true,
+                    } =>
+            {
+                s.error = None;
+                self.split_at(&mut s, steps[here - 1]);
+            }
+            KeyCode::Char(c @ ('e' | 'E'))
+                if !ctrl && matches!(s.step, Step::Text | Step::Look) =>
+            {
+                let text = s.text(c == 'e');
+                self.mode = Mode::Split(s);
+                return Action::SplitText(text);
+            }
+            _ if list => {
+                s.error = None;
+                let last = s.rows().saturating_sub(1);
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => s.at = s.at.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => s.at = (s.at + 1).min(last),
+                    KeyCode::Home | KeyCode::Char('g') => s.at = 0,
+                    KeyCode::End | KeyCode::Char('G') => s.at = last,
+                    KeyCode::PageUp => s.scroll = s.scroll.saturating_sub(5),
+                    KeyCode::PageDown => s.scroll = (s.scroll + 5).min(s.max.get()),
+                    KeyCode::Char('s') => s.give(Some(Answer::Stays)),
+                    KeyCode::Char('n') => s.give(Some(Answer::New)),
+                    KeyCode::Char('b') => s.give(Some(Answer::Both)),
+                    KeyCode::Char(' ') => s.give(None),
+                    _ => {}
+                }
+                if !matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) && s.step == Step::Links
+                {
+                    s.scroll = 0;
+                }
+            }
+            _ => match &mut s.prompt {
+                Some(Prompt::Pick(p)) => picker_key(p, key),
+                Some(Prompt::Input(i)) => input_key(&mut i.value, key),
+                Some(Prompt::Look(l)) => l.key(key),
+                None => {}
+            },
+        }
+        // What is typed is kept as it is typed, whatever comes.
+        if let (Step::Title, Some(Prompt::Input(i))) = (s.step, &s.prompt) {
+            s.form.title.clone_from(&i.value);
+        }
+        self.mode = Mode::Split(s);
+        Action::None
+    }
+
+    /// Enter: what is asked is answered, and `next` comes; on the last page all is written.
+    fn split_on(&mut self, mut s: Box<Splitting>, next: Option<Step>) -> Action {
+        s.error = None;
+        match s.step {
+            Step::Text => s.error = s.form.waits_for_text(),
+            Step::Title if s.form.title.trim().is_empty() => {
+                s.error = Some("Give Title first".into());
+            }
+            Step::Title => {}
+            Step::Field(k) => {
+                let answer = match &s.prompt {
+                    Some(Prompt::Input(i)) => Some(i.value.trim().to_string()),
+                    Some(Prompt::Pick(p)) => p.answer(),
+                    _ => None,
+                };
+                let ty = s.form.shown.like.item.item_type.clone();
+                match (answer, s.asked.get(k)) {
+                    (Some(a), Some(f)) => match self.check_answer(&ty, f, &a) {
+                        Ok(()) => {
+                            s.form.fields.insert(f.name.clone(), a);
+                        }
+                        Err(e) => s.error = Some(format!("{e:#}")),
+                    },
+                    _ => s.error = Some("choose one first: ↑ ↓ or type".into()),
+                }
+            }
+            Step::Links => s.error = s.form.waits_for_links(),
+            Step::Look => {
+                s.error = s.form.waits(&self.split_missing(&s));
+                if s.error.is_none() {
+                    return self.split_write(s);
+                }
+            }
+        }
+        if let (None, Some(next)) = (&s.error, next) {
+            self.split_at(&mut s, next);
+        }
+        self.mode = Mode::Split(s);
+        Action::None
+    }
+
+    fn split_write(&mut self, mut s: Box<Splitting>) -> Action {
+        // The operation compares the item and every link answered for with what was shown.
+        let seen = Seen::Hash(vec![s.form.shown.like.hash.clone()]);
+        let done = self.locked(&seen, |app, _| {
+            let args = serde_json::from_value(s.form.args())?;
+            let r = tyr_core::api::split::run(&mut app.ws, &args)?;
+            app.reload_written()?;
+            app.focus_id(&r.new.id, true);
+            Ok(r.done())
+        });
+        match done {
+            Ok(done) => {
+                for f in s.kept.iter().flatten() {
+                    let _ = std::fs::remove_file(f);
+                }
+                let mut said = done.said.clone();
+                for n in &done.notes {
+                    said.push_str(&format!(" · {n}"));
+                }
+                if done.to_review > 0 {
+                    let links = if done.to_review == 1 { "link" } else { "links" };
+                    said.push_str(&format!(" · 5 Review: {} {links}", done.to_review));
+                }
+                self.status = self.after_write(with_findings(said, &done.findings));
+            }
+            Err(e) => {
+                s.error = Some(format!("{e:#}"));
+                self.split_follow(&mut s);
+                // What would be written is always shown again first.
+                self.split_at(&mut s, Step::Look);
+                self.mode = Mode::Split(s);
+                self.status = self.after_write(String::new());
+            }
+        }
+        Action::None
+    }
+
+    /// The project was read again: the form follows it, and says what changed under an answer.
+    fn split_follow(&self, s: &mut Splitting) {
+        match form::shown(&self.ws, &s.form.shown.like.item.id) {
+            Ok(now) => {
+                s.form.follow(now);
+                s.asked = self.like_asked(&s.form.shown.like);
+                s.at = s.at.min(s.rows().saturating_sub(1));
+                // Asked for anew only where the question changed: what is typed stays.
+                let asked = matches!(s.step, Step::Field(k) if k >= s.asked.len());
+                if asked || s.step == Step::Look {
+                    self.split_at(s, Step::Look);
+                }
+                if s.step == Step::Links && s.form.links.is_empty() {
+                    self.split_at(s, Step::Look);
+                }
+            }
+            Err(e) => s.error = Some(e.message),
+        }
+    }
+
+    /// [`App::split_follow`] of the form that is open, after a change on disk was read.
+    pub(super) fn split_changed(&mut self) {
+        match std::mem::replace(&mut self.mode, Mode::Browse) {
+            Mode::Split(mut s) => {
+                self.split_follow(&mut s);
+                self.mode = Mode::Split(s);
+            }
+            other => self.mode = other,
+        }
+    }
+
+    /// Whether something would be thrown away.
+    fn split_typed(&self, s: &Splitting) -> bool {
+        s.form.answered()
+    }
+
+    /// The form closes: a text written in your editor is not thrown away, and named.
+    fn split_left(&self, s: &Splitting) -> Option<String> {
+        let own = [s.form.kept.is_some(), s.form.text.is_some()];
+        let mut files = Vec::new();
+        for (f, own) in s.kept.iter().zip(own) {
+            match f {
+                Some(f) if own => files.push(f.display().to_string()),
+                Some(f) => drop(std::fs::remove_file(f)),
+                None => {}
+            }
+        }
+        (!files.is_empty()).then(|| format!("your text is kept in {}", files.join(" and ")))
+    }
+
+    /// What came of a text in your editor.
+    pub fn split_text(&mut self, e: &SplitText, t: crate::tui::Typed) -> String {
+        let Mode::Split(mut s) = std::mem::replace(&mut self.mode, Mode::Browse) else {
+            return format!("your text is kept in {}", t.path.display());
+        };
+        s.kept[usize::from(e.new)] = Some(t.path.clone());
+        let said = match &t.failed {
+            Some(why) if t.text != e.start.trim() => {
+                format!("error: {why}; your text is kept in {}", t.path.display())
+            }
+            Some(why) => format!("error: {why}"),
+            None => {
+                s.form.edit(e.new, t.text);
+                String::new()
+            }
+        };
+        let step = s.step;
+        self.split_at(&mut s, step);
+        self.mode = Mode::Split(s);
+        said
+    }
+}

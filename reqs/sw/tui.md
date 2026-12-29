@@ -979,3 +979,23 @@ The tree in Browse shall start with a row for this project in every layout but c
 <tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="91d4e71c-a62d-468f-b613-86aa58052630" type="sw-req" status="implemented">
+```
+
+### Split the focused item in two
+
+`space` `S`, in the menu of actions below the item like this one, shall split the focused item in the form of SW-CREATE-20, asking in this order: what goes to the new one, its title, its key and what its type requires and it doesn't take, which part each link is about, and last a page with both texts, what is taken and not, how the links are dealt out and how many will need a review. It shall be off for an item that is obsolete or has no text, saying so.
+
+- A piece and a link shall be a row with its answer in words (`stays`, `NEW`, `both`, and `?` for a link not answered): `s`, `n` and `b` give one, space goes round them. The selected piece shall be shown whole, the selected link with its item's text and code, and both texts with every answer; beside the list from 110 columns, else below it.
+- `e` and `E` shall open the user's editor on the new text and on what the item keeps, in the first question and on the last page.
+- Shift+Tab shall go back a question with every answer kept, and so shall Backspace where nothing is typed. Escape shall say that the next one drops what was answered; any other key goes on. A text written in the editor shall stay in its file, which is named.
+- Nothing shall be written before the last page was shown. A refused write, and a change on disk that is read while the form is open, shall leave the answers and texts, name what changed and have it read first.
+- The status line shall say after it, in the core's words, what became of the text and the links and how many wait in Review; the new item shall be in focus.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-68</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```

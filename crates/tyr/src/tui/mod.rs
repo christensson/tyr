@@ -543,6 +543,18 @@ fn event_loop(
                     Err(err) => format!("error: {err:#}"),
                 };
             }
+            Action::SplitText(e) => {
+                set_mouse(false);
+                ratatui::restore();
+                let r =
+                    typed_in_editor(&e.name, &e.kept, &e.start, |p| crate::editor::open(p, 1, 1));
+                *terminal = ratatui::init();
+                set_mouse(app.mouse);
+                app.status = match r {
+                    Ok(t) => app.split_text(&e, t),
+                    Err(err) => format!("error: {err:#}"),
+                };
+            }
             Action::Edit(path, line, col) => {
                 // Changes made outside before are theirs, not put down to your editing.
                 app.files_changed();

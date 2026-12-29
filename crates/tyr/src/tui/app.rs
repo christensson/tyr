@@ -45,6 +45,7 @@ mod mouse;
 pub(in crate::tui) mod place;
 mod requests;
 pub(in crate::tui) mod seen;
+pub(in crate::tui) mod split;
 mod view_menu;
 mod wizard;
 pub(in crate::tui) use place::NonItem;
@@ -825,6 +826,8 @@ pub enum Mode {
     Browse,
     Search(Picker),
     Wizard(Box<Wizard>),
+    /// The focused item being split in two.
+    Split(Box<split::Splitting>),
     Filter(FilterPrompt),
     /// The files of a test run to show.
     ResultFiles(FilesPrompt),
@@ -927,6 +930,8 @@ pub enum Action {
     WriteText(Box<heading::TextEdit>),
     /// Write the text of a new item like another in your editor, then go on with its page.
     LikeText(Box<like::LikeText>),
+    /// One of the two texts of a split, written in your editor before the split.
+    SplitText(Box<split::SplitText>),
     /// Turn the terminal's mouse capture on or off.
     Mouse(bool),
 }
@@ -2052,6 +2057,7 @@ impl App {
             }
             Mode::Narrow(p) => self.narrow_key(p, key),
             Mode::MarkGroup(q) => self.mark_group_key(q, key),
+            Mode::Split(s) => self.split_key(s, key),
             Mode::Find(f) => self.find_key(f, key),
             Mode::Builder(b) => self.builder_key(b, key),
             Mode::Columns(mut p) => {
@@ -3155,6 +3161,7 @@ impl App {
             Ok(said) => {
                 self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into());
                 self.follow_move();
+                self.split_changed();
             }
             Err(e) => self.status = format!("rescan failed: {e:#}"),
         }
@@ -3162,9 +3169,9 @@ impl App {
     }
 
     /// Whether a rescan may come now: no dialog is open, or only the list of changes,
-    /// which shows them as they come, or the places or files of a move, which follow them.
+    /// which shows them as they come, or the places or files of a move, or the form of a split, which follow them.
     pub fn may_rescan(&self) -> bool {
-        matches!(self.mode, Mode::Browse | Mode::Activity(_)) || self.moving_open()
+        matches!(self.mode, Mode::Browse | Mode::Activity(_) | Mode::Split(_)) || self.moving_open()
     }
 
     /// After a key or a click: the item focused now, if another than `before`, was looked

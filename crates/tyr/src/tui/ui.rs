@@ -30,6 +30,8 @@ mod ui_project;
 mod ui_results;
 #[path = "ui/review.rs"]
 mod ui_review;
+#[path = "ui/split.rs"]
+mod ui_split;
 use ui_check::draw_check;
 use ui_results::draw_beside_results;
 use ui_review::draw_review;
@@ -177,6 +179,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
             draw_picker(f, area, p)
         }
         Mode::MarkGroup(q) => draw_look(f, area, &q.look, &Asked::default()),
+        Mode::Split(s) => ui_split::draw(f, area, s),
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
@@ -3704,7 +3707,11 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  space T       change the item's title, or rename the heading selected\n",
             "  space D       delete the item from its file (a test: only its comment),\n",
             "                after showing what goes and where it is named; not one that\n",
-            "                others link to",
+            "                others link to\n",
+            "  space S       split the focused item in two: each sentence and list entry,\n",
+            "                and each link to it, stays (s), goes to the new one (n) or\n",
+            "                both (b); space goes round them. e E: your editor on the new\n",
+            "                text, on what the item keeps; shift+tab: the question before",
         ),
     ),
     (

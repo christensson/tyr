@@ -522,6 +522,36 @@ written: the page is shown anew, with your answers and your text. `Esc` writes n
 the file your text is kept in. To give another value or link than SW-BRK-1's, change it on the new
 item, or use [`tyr create --like`](items.md#an-item-like-another-one).
 
+### Split a requirement in two
+
+`space` `S` splits the focused item when it says two things. First its sentences and list entries:
+`s` stays, `n` goes to the new one, `b` both, such as a limit that holds for the two; `space` goes
+round them. Below stands what each will read. `e` opens your editor on the new text, `E` on what the
+item keeps: where one sentence says both things, give it to both and shorten each. Words that are
+in neither text any more are named.
+
+Then come the title and the key, and which part each link is about, with the text and code of its
+item beside it:
+
+```text
+╭ Split SW-12 (4/5): which part is each about? ──────────────────────────────╮
+│   stays  “Lamp goes on above 600 °C”        verifies  tests/test_alarm.py  │
+│   NEW    “One log entry per second”         verifies  tests/test_alarm.py  │
+│ ▶ ?      “Lamp and log on a long descent”   verifies  tests/test_alarm.py  │
+│ 1 of 3 still to say                                                        │
+╰─── s stays  n new one  b both  enter: ok  backspace: back  esc: cancel ────╯
+```
+
+Nothing is chosen for you. A link you leave at `?` stays where it is and Review asks about it later;
+where links of its type are not reviewed nothing would, so you have to say. The last page shows both
+items and how many links will need a review; `Enter` there writes every file, or none. No link
+counts as reviewed because of a split, and "stays" is not a review either.
+
+`Shift+Tab` goes back a question and keeps every answer. `Esc` asks once before it drops them, and
+names the file a text you wrote is kept in. When the item or one of the tests changes on disk
+meanwhile, the form says what changed, asks again for that and keeps the rest. [Splitting a
+requirement](items.md#splitting-a-requirement) has the rules, and the command that does a part of it.
+
 ### Move an item
 
 `space` `m` moves the item as `tyr move` does. It lists the places of the item's own
@@ -631,6 +661,7 @@ The actions under `space`:
 - a new child or sibling;
 - a new item like this one (`space` `N`), as [`tyr create --like`](items.md#an-item-like-another-one) does:
   see [Add an item like another](#add-an-item-like-another);
+- split it in two (`space` `S`): see [Split a requirement in two](#split-a-requirement-in-two);
 - mark the item obsolete, or bring it back;
 - delete the item from its file (`space` `D`), as `tyr delete` does, after showing what goes, a
   requirement left without a test, and where the item is named, since those references then dangle.
@@ -789,6 +820,7 @@ window manager takes for itself.
 | `z o` / `z m` / `z R` `z M` / `z c` / `z e` / `z f` / `z i` / `z t` `z s` `z v` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Check: the results of a test run or the problems / in Check: name the files of a test run / in Document: items only / the left pane, the layout, rendered text, as `t` `s` `v` |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `N` | new item like the focused one, with its short fields and links upstream ([Add an item like another](#add-an-item-like-another)) |
+| `space` `S` | split the focused item in two: `s` stays, `n` new one, `b` both, `space` the next of them, `e` `E` your editor on the new text and on what the item keeps, `PgUp` `PgDn` scroll the texts, `Shift+Tab` the question before ([Split a requirement in two](#split-a-requirement-in-two)) |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |

@@ -117,6 +117,12 @@ impl App {
             },
             MenuItem {
                 on: None,
+                key: 'S',
+                label: "split it in two".into(),
+                blocked: w(self.split_blocked(f)),
+            },
+            MenuItem {
+                on: None,
                 key: 'o',
                 label: obsolete.into(),
                 blocked: w(None),
@@ -445,6 +451,7 @@ impl App {
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
             'N' => self.start(WizardKind::Like),
+            'S' => self.start_split(),
             'o' => self.start(WizardKind::Obsolete),
             'T' => self.start(WizardKind::Title),
             'D' => self.start(WizardKind::Delete),

@@ -574,6 +574,8 @@ pre-release and builds from source.
   Document. One form deals out the sentences and list entries, and the links to the item with
   their tests' text and code (stays, new one, both), shows both texts to edit and says how many
   links will need a review. All is written at once or nothing.
+- The terminal UI splits one with `space` `S`: the same form as questions, one key for each answer,
+  and both items on the last page before anything is written.
 - `tyr create --like SW-1 --prose TEXT --title T` splits a piece off SW-1's text: the new item gets
   it and SW-1 loses it, both or neither. Refused is a piece that stands twice or would cut a word,
   list entry, table, formula, link or reference in two. The answer says how many links to
