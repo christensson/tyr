@@ -198,6 +198,20 @@ it wrote whole, so that a write to such a file parses it once, to check it.
 Write operations first check the
 workspace's `Access`, so a read-only workspace refuses them whichever frontend asks.
 
+### The trace of the write lock
+
+`TYR_LOCK_TRACE=FILE` finds out which writers wait for which, and for how long: every tyr
+started with it appends to `FILE` lines `TIME PID THREAD FRONT-END EVENT VALUE…`. `TIME` is
+in microseconds since 1970; the front end is `cli`, `stdio` (MCP on standard input),
+`tui`, `web` or `http` (a write through the web UI or the MCP endpoint of a server), or
+`server`. The events are `requested KEY`, `acquired MS KEY` (how long it waited),
+`released MS KEY` (how long it held the lock) and `busy MS KEY` (it gave up), `KEY` naming
+the project as its lock file does; the phases of a write with their milliseconds: `open`
+(a scan of the whole project), `walk`, `read` (the files changed since), `op`,
+`refresh_written`, `findings` and `publish`, and `look`, a read of MCP over HTTP that
+waited for the server to read a change first; and `queue N`, the writes a server has
+waiting for one another. `cargo xtask bench locks` reads it.
+
 ## Extending tyr
 
 ### Add an operation

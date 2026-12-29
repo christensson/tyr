@@ -93,7 +93,7 @@ may come next. The terminal UI's status line shows the first of them.
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 | `tyr self-test [--out DIR] [--work DIR] [--cases DIR [--bless]] [--events FILE]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases (`check`, `coverage`, `info`, and `report`, `review --list` and `events` where the case expects them) with a verdict per classified use (U2–U5 and U7, U5 the reports); it says first and last which requirements it could not test and why, such as without git; run it as an ordinary user; `--out DIR` also writes the report as Markdown and JSON, `--events FILE` the results as events for `tyr events`; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Running the self-test](../validation.md#running-the-self-test). |
 
-**Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `report`, `review`, `tui`,
+**Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `known-gaps`, `report`, `review`, `tui`,
 `log`, `diff` and `impact` take PATHs: files or directories relative to the current
 directory (`tyr list .` lists what is below it), or globs such as `'reqs/**/*.md'`, which
 tyr matches itself (Windows shells do not expand them). The whole project is always read,

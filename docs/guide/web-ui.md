@@ -896,7 +896,8 @@ each text and the fields not saved elsewhere, "Text of SW-7: not saved.", with *
 **Drop it** (after a second click); more than three are one line, "5 texts not saved", which
 opens to the list. Of an item that is gone, **Copy it** gives you the text. With the same form
 open in two windows each keeps what you type in it, also over a reload, and says once that the other has it open; what waits from
-another window is a line of its own, "Another text of SW-7: not saved.". What you don't go on with for 30 days is dropped. The browser keeps it per
+another window is a line of its own, "Another text of SW-7: not saved.". A form that you open while
+such a text waits starts with it, and the other window keeps its own. What you don't go on with for 30 days is dropped. The browser keeps it per
 address, so after a new start of `tyr webui` it is found only on the same port: set one
 with `--port` or [`webui.port`](configuration.md).
 

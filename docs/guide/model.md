@@ -2,7 +2,7 @@
 
 `tyr-model.yaml` at the project root says what a project holds: its item types, fields,
 links and coverage rules, its file types, layouts and documents. This chapter is its
-reference; `tyr model --schema` gives the same as a JSON Schema.
+reference.
 
 ## A whole model
 

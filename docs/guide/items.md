@@ -132,9 +132,6 @@ block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with 
 the file, and in a new file the language's first line comment. A text for a block comment
 cannot hold `*/`, which would end it: tyr refuses it; write it with a space, `* /`.
 
-When a test goes, delete its item too, with `tyr delete`, before or after the function: only the
-item's own comment lines go, never code ([`tyr delete`](commands.md#tyr-delete)).
-
 In a documentation comment (`///`, `//!`, `/**`, `/*!`) tyr writes tags without content
 paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it does not know
 (`invalid_html_tags`). `tyr check` warns about a self-closing tag there
@@ -185,7 +182,8 @@ created SW-PED-4 under Tests (in Limits), reqs/brakes.md:52
 ```
 
 In the terminal UI, `n` on a heading makes the item under it, and `space` `m` moves one there
-([The terminal UI](terminal-ui.md)). In a source file both UIs offer the next test function
+([The terminal UI](terminal-ui.md#add-an-item)). In the web UI, **New item** stands beside each
+heading and **Move…** in the item pane ([The web UI](web-ui.md#add-an-item)). In a source file both UIs offer the next test function
 without an item first.
 
 ### The level of a title
@@ -225,7 +223,7 @@ each it left out with the reason:
 - **title, text** and fields of several lines: they say what SW-1 says;
 - **the status**: a field with `suspect: false`, or one whose type says which values are `done`.
   Nobody has approved the new item;
-- **what excuses SW-1 from a link** by an [exception](model.md) (`except`): the new item needs its
+- **what excuses SW-1 from a link** by an [exception](model.md#coverage) (`except`): the new item needs its
   own test until someone decides otherwise. Where it is excused all the same, by a value you give
   or by its document, the answer says so;
 - links downstream, and links to an item that is obsolete or gone. A link type that leads from a
@@ -330,6 +328,9 @@ refusal names it. (Of what a query finds, items without one are counted.)
 
 ### A test that is gone
 
+When a test goes, delete its item too, with `tyr delete`, before or after the function: only the
+item's own comment lines go, never code ([`tyr delete`](commands.md#tyr-delete)).
+
 When a test is deleted and its comment stays, the item still counts as a test of its requirement.
 Mark the item type in the model and `tyr check` warns of it:
 
@@ -418,7 +419,8 @@ line; `--title` adds a heading one level below the section's.
 refuses a text changed since it was read. `--from FILE` makes several items of one file's
 text in one write, all or nothing, keys counting up down the document.
 
-In the terminal UI, `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
+Both UIs do it by choosing the text: in the web UI with **Make items…** ([The web
+UI](web-ui.md#make-items-of-existing-text)), in the terminal UI as follows. `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
 `↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type,
 one item, one per section, one per paragraph or one per list entry (a paragraph or entry
 without the type's `required_words` joins the requirement before it as its note), a

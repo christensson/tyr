@@ -63,9 +63,7 @@ Pins are kept per project opened: the items and documents of its external projec
 there, or while looking at one of them (a UI navigated to it, `--project`), are in the
 same list, which every project of that session shows, each pin named from the project
 looked at (`PROJECT:KEY` for another project's). An external project opened on its own
-(`tyr -C DIR`, a UI started in it) has its own list. Pins made while looking at an
-external project before this was so are in that project's own list: `tyr -C DIR pins`
-shows them, and `tyr pin PROJECT:KEY` in the project opened pins them there.
+(`tyr -C DIR`, a UI started in it) has its own list.
 
 Where they are kept: `$TYR_STATE_DIR` when set; else `$XDG_STATE_HOME/tyr` or
 `~/.local/state/tyr` on Linux, `~/Library/Application Support/tyr` on macOS, and
@@ -98,7 +96,7 @@ Every command that changes the project (the [Change](commands.md) commands, `doc
 the same operations, re-read the file they change, keep its line endings (LF or CRLF),
 byte-order mark, indentation and comment style, change nothing else, check that the result
 parses back to the intended change (the model: that it is a valid model), and replace the
-file atomically (`tyr edit` is the exception: see the known issue below). A link is written in
+file atomically (`tyr edit` is the exception: see below). A link is written in
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
@@ -195,7 +193,7 @@ directory yours alone with the `chmod 700` command the error names, or set
 project. Commands that only read work without one; `tyr webui` needs it to start, and
 `tyr mcp --port` for the token it keeps.
 
-Known issue: `tyr edit`, `tyr create --edit` and `e` in the terminal UI open the whole file
+One limit: `tyr edit`, `tyr create --edit` and `e` in the terminal UI open the whole file
 in your editor, and the editor's save replaces the file. A change written to that file
 meanwhile (by an assistant over MCP, the command line or another window) is lost when you
 save, and tyr does not say so; some editors warn that the file changed on disk. Don't let an
@@ -212,21 +210,9 @@ meanwhile.
 | `TYR_RUNTIME_DIR` | The runtime directory, an absolute path: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
 | `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, and the record of a write under way ([Editing behaviour](#editing-behaviour)), instead of the platform's. |
 | `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
-| `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
+| `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write, to find out who waits for whom ([the format](../architecture.md#the-trace-of-the-write-lock)). |
 | `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |
 | `TYR_WATCH` | `poll` turns the server's file watcher off (`tyr webui`, `tyr mcp --port`, `tyr tui --mcp`): it then looks every 2 s and walks as configured. |
 | `TYR_BROWSER`, `BROWSER` | The program that opens a web address (`tyr webui`, links in the terminal UI), unless `webui.browser` in your configuration names one. |
 | `VISUAL`, `EDITOR` | Your editor (`tyr edit`, `create --edit`, `e` in the terminal UI). |
 | `NO_COLOR` | No colours, as `--color never`. |
-
-`TYR_LOCK_TRACE=FILE` finds out which writers wait for which, and for how long: every tyr
-started with it appends to `FILE` lines `TIME PID THREAD FRONT-END EVENT VALUE…`. `TIME` is
-in microseconds since 1970; the front end is `cli`, `stdio` (MCP on standard input),
-`tui`, `web` or `http` (a write through the web UI or the MCP endpoint of a server), or
-`server`. The events are `requested KEY`, `acquired MS KEY` (how long it waited),
-`released MS KEY` (how long it held the lock) and `busy MS KEY` (it gave up), `KEY` naming
-the project as its lock file does; the phases of a write with their milliseconds: `open`
-(a scan of the whole project), `walk`, `read` (the files changed since), `op`,
-`refresh_written`, `findings` and `publish`, and `look`, a read of MCP over HTTP that
-waited for the server to read a change first; and `queue N`, the writes a server has
-waiting for one another. `cargo xtask bench locks` reads it.

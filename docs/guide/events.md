@@ -13,6 +13,8 @@ results are the main use, but tyr has no test words built in: reviews, analyses 
 are events too, and the model names them. The design is in [ADR
 0044](../adr/0044-events-records-of-a-run.md).
 
+Not yet: a status carried up `refines`, and reading JUnit or CTest results without tags.
+
 ## A first run
 
 In the [brake example](../../examples/brake), two runs wrote their results:
@@ -865,6 +867,3 @@ tyr webui --events 'build/logs/*.log'
 
 [Results](web-ui.md#results-of-a-test-run) in Check shows the same rows in the browser, by the same
 rules: they are followed as their files change and are not the evidence.
-
-Not yet: a status carried up `refines`, and reading
-JUnit or CTest results without tags.

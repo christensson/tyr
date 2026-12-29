@@ -100,7 +100,8 @@ or after the text as a block under its name.
 `f` filters the tree: by type, by status, items with a problem, items changed since the
 version [Impact](#impact) compares with (**Changed since the last commit**), links to
 review, or a CEL query you write (the query language of `tyr list`). `F` removes the filter.
-The web UI's **New since you looked** is another: the items marked `●` here.
+The web UI can also show only the items marked `●` (**New since you looked**); the terminal UI
+has no such filter.
 
 ### Small terminals and the mouse
 
@@ -121,9 +122,10 @@ emphasis, code, lists, quotes, links, rules) and the extensions GitHub and GitLa
 support: tables, task lists, strikethrough, alerts (`> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title) and
 footnotes (`[^1]`, listed at the end of the text) and bare web addresses
-(`https://…`, `www.…`) as links. Math (`$…$`, `$$`, ```` ```math ````), which the web UI
-draws, and Mermaid or PlantUML diagrams, which the forges draw, are shown as their source,
-labelled.
+(`https://…`, `www.…`) as links. A formula within a line (`$v^2$`) shows its source without the
+dollars; blocks of math (`$$`, ```` ```math ````), Mermaid and PlantUML show theirs under a
+label. The web UI draws the formulas; GitHub and GitLab draw the diagrams too. A picture shows as
+`[image: Block diagram]`, its description; the web UI shows the picture.
 What has no terminal form is shown as written, and `v` shows the text exactly as written.
 `examples/markdown` shows each feature.
 
@@ -150,12 +152,13 @@ it. An item's pane names its document, with the document's fields.
 
 The first row of the tree is the project itself (not in the layout current, while a filter is on,
 or before there is an item). `g` in the tree selects it, as `P` does from anywhere while an item of
-this project is in focus, and beside it stands how far the project is, in the lines and numbers of [`tyr info`](commands.md):
+this project is in focus, and beside it stands how far the project is, in the lines and numbers of [`tyr info`](commands.md#tyr-info):
 
 ```text
 Decided    sys_req: 2, 1 review, 1 approved
            sw_req: 2, 1 draft, 1 approved
-Linked     2 of 2 sw_req have a refines link to sys_req
+Linked     3 of 3 tyr/brake-customer-reqs:customer_req have a sys_req
+           2 of 2 sw_req have a refines link to sys_req
            4 of 4 sw_req and sys_req have a test
 To review  0 links changed since their review, 0 never reviewed
 To repair  0 errors, 0 warnings
@@ -260,7 +263,7 @@ not available in which a missing link may be, what the rule's exceptions excuse,
 reasons, and the items without the link, the known gaps last under their reason and counted beside
 the rule (`38/41, 2 known gaps`).
 
-`z e` shows Results, what the files of a test run leave open and why, when tyr was started with
+Where the model has [events](events.md), `z e` shows Results, what the files of a test run leave open and why, when tyr was started with
 them (`tyr events PATH… --tui`, `tyr tui --events PATH`) or they were named with `z f`: `↑` `↓` go from row to row, `e` opens
 the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. What the
 run says of the focused item stands in its item pane too, in the other perspectives as well. See
