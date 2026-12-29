@@ -256,8 +256,8 @@ struct Sample {
     shows: Vec<String>,
 }
 
-/// The samples of the Markdown file `doc` marked `<!-- sample: EXAMPLE -->` on the line above
-/// their block, whose lines `$ COMMAND` each start one; a part of an output has its command in
+/// The samples of the Markdown file `doc` marked `<!-- sample: EXAMPLE -->` above their
+/// block, a blank line between, whose lines `$ COMMAND` each start one; a part of an output has its command in
 /// the mark (`<!-- sample: EXAMPLE: COMMAND -->`).
 fn samples(doc: &str, text: &str) -> Vec<Sample> {
     let lines: Vec<&str> = text.lines().collect();
@@ -269,9 +269,12 @@ fn samples(doc: &str, text: &str) -> Vec<Sample> {
             continue;
         };
         let at = format!("{doc}:{}", i + 1);
-        let fence = lines.get(i + 1).copied().unwrap_or_default();
+        let fence = lines.get(i + 2).copied().unwrap_or_default();
         let indent = fence.len() - fence.trim_start().len();
-        assert!(fence.trim().starts_with("```"), "{at}: no block below it");
+        assert!(
+            fence.trim().starts_with("```"),
+            "{at}: no block after a blank line"
+        );
         let (example, command) = match mark.split_once(": ") {
             Some((example, command)) => (example, Some(command)),
             None => (mark, None),
@@ -283,7 +286,7 @@ fn samples(doc: &str, text: &str) -> Vec<Sample> {
             shows: Vec::new(),
         };
         let mut found: Vec<Sample> = command.map(sample).into_iter().collect();
-        for l in lines[i + 2..].iter().take_while(|l| l.trim() != "```") {
+        for l in lines[i + 3..].iter().take_while(|l| l.trim() != "```") {
             let l = l.get(indent..).unwrap_or_default().trim_end();
             match l.strip_prefix("$ ") {
                 Some(c) => found.push(sample(c)),

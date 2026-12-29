@@ -48,6 +48,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
 (Týr is the Norse god of law, justice and oaths.)
 
 <!-- sample: brake -->
+
 ```console
 $ tyr check
 ok: 8 items, 10 links, 8 references in 7 files; 0 errors, 0 warnings

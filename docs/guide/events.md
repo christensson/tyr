@@ -21,6 +21,7 @@ In the [brake example](../../examples/brake), two runs wrote their results:
 `test-results/run.log` and `test-results/hil.xml`. `tyr events` judges them together:
 
 <!-- sample: brake -->
+
 ```text
 $ tyr events 'test-results/*'
 Test results (testrun, 5 events)
@@ -338,6 +339,7 @@ run and on which line. The rest is counted, and the last line and the exit statu
 same, so it suits a gate over thousands of tests and an assistant that pays for each line:
 
 <!-- sample: brake -->
+
 ```text
 $ tyr events 'test-results/*' --summary
 open, and why:
@@ -642,6 +644,7 @@ safety level or one option of a product, and every target that links to them (he
 `examples/wiper-platform`):
 
 <!-- sample: wiper-platform -->
+
 ```text
 $ tyr events test-results/rig-base.log -q '"heated_nozzle" in needs'
 filtered: only items matching `"heated_nozzle" in needs` and the targets linking to them
@@ -703,6 +706,7 @@ table of [the runs](#a-result-in-each-run). It answers for every safety level (o
 in place of the lists:
 
 <!-- sample: wiper-platform -->
+
 ```text
 $ tyr events test-results/rig-base.log --group-by needs
 Test results (testrun, 7 events)
