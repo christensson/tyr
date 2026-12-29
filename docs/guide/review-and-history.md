@@ -395,7 +395,8 @@ Its last line is the check's verdict, or with `--events` the worst of the check'
 run's.
 
 The first line is `<!-- tyr-report -->`; then come the verdict (where the model says
-which values mean [done](model.md#which-values-mean-done), with how many items are decided), the manifest (tyr's
+which values mean [done](model.md#which-values-mean-done), with how many items are decided; of a report limited to paths,
+`Only` and the paths first), the manifest (tyr's
 version and build, the model's SHA-256, the commit: the
 [stamp](#reports-that-name-their-source), always there) and each section folded
 (`<details>`) with its counts. `--format json` gives the same as JSON. Without `vcs: git`

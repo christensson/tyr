@@ -1599,7 +1599,7 @@ fn log_tui(
     let paths = if item.is_some() {
         Vec::new()
     } else {
-        query_hint(&ws, targets)?;
+        query_hint(&ws, targets, Asks::Changes)?;
         targets.to_vec()
     };
     let match_rows = versions.is_some() || explain;
@@ -1802,7 +1802,7 @@ fn start_tui_linked(
         }
         .into());
     }
-    query_hint(&ws, paths)?;
+    query_hint(&ws, paths, Asks::Query)?;
     let app = crate::tui::prepare(ws, item, query, paths, view, tui_mouse(no_mouse))?;
     let (link, _registration) = match serve {
         Some(serve) => {
@@ -1861,7 +1861,7 @@ fn run_project(
             readonly: _,
             no_mouse: _,
         }) => {
-            query_hint(ws, &paths)?;
+            query_hint(ws, &paths, Asks::Nothing)?;
             let r = check::run(
                 ws,
                 &check::CheckArgs {
@@ -2070,7 +2070,7 @@ fn run_project(
             events,
             stamp,
         }) => {
-            query_hint(ws, &paths)?;
+            query_hint(ws, &paths, Asks::Nothing)?;
             let r = info::run(
                 ws,
                 &info::InfoArgs {
@@ -2082,7 +2082,7 @@ fn run_project(
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Coverage(a) => {
-            query_hint(ws, &a.paths)?;
+            query_hint(ws, &a.paths, Asks::Nothing)?;
             let mut r = coverage::run(
                 ws,
                 &coverage::CoverageArgs {
@@ -2129,7 +2129,7 @@ fn run_project(
                 Err(e) => {
                     // A path that is no file may be a query without `-q`; a glob is none.
                     if e.kind == tyr_core::ErrorKind::NotFound {
-                        query_hint(ws, &args.paths)?;
+                        query_hint(ws, &args.paths, Asks::Query)?;
                     }
                     return Err(e.into());
                 }
@@ -2140,7 +2140,7 @@ fn run_project(
             }
         }
         Command::Report(a) => {
-            query_hint(ws, &a.paths)?;
+            query_hint(ws, &a.paths, Asks::Nothing)?;
             let sections = (a.section.iter())
                 .map(|s| api::report::Section::parse(s).map_err(|e| anyhow::anyhow!(e)))
                 .collect::<Result<Vec<_>>>()?;
@@ -2169,7 +2169,7 @@ fn run_project(
             emit(f, &r, |s| r.text(s))?;
         }
         Command::List(a) => {
-            query_hint(ws, &a.paths)?;
+            query_hint(ws, &a.paths, Asks::Query)?;
             let args = list::ListArgs {
                 query: a.query,
                 types: a.types,
@@ -2546,7 +2546,7 @@ fn run_project(
         Command::Impact(ImpactCli {
             base, head, paths, ..
         }) => {
-            query_hint(ws, &paths)?;
+            query_hint(ws, &paths, Asks::Changes)?;
             let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;
             emit(f, &r, |s| r.text(s))?;
         }
@@ -2555,7 +2555,7 @@ fn run_project(
             let paths = if item.is_some() {
                 Vec::new()
             } else {
-                query_hint(ws, &a.targets)?;
+                query_hint(ws, &a.targets, Asks::Query)?;
                 a.targets
             };
             let only = diff_parts(&a.opts.only)?;
@@ -2572,7 +2572,13 @@ fn run_project(
                 ignore_whitespace: a.opts.ignore_whitespace,
                 summary: a.summary,
             };
-            let r = diff::diff(ws, &args)?;
+            let r = match diff::diff(ws, &args) {
+                Err(e) if e.kind == tyr_core::ErrorKind::NotFound => {
+                    query_hint(ws, args.item.as_slice(), Asks::Query)?;
+                    return Err(e.into());
+                }
+                r => r?,
+            };
             let width = crate::render::terminal_width();
             emit(f, &r, |s| diff_text(&a.opts, width, s).render(&r))?;
             // A query says what is shown, never what differs.
@@ -2604,6 +2610,9 @@ fn run_project(
             if let Some(t) = &item
                 && let Err(e) = ws.resolve_own(t, "show the history of")
             {
+                if e.kind == tyr_core::ErrorKind::NotFound {
+                    query_hint(ws, &targets, Asks::Changes)?;
+                }
                 return Err(match e.kind {
                     tyr_core::ErrorKind::NotFound => {
                         tyr_core::err!(NotFound, "no item, file or directory '{t}'{}", e.near_key())
@@ -2615,7 +2624,7 @@ fn run_project(
             let paths = if item.is_some() {
                 Vec::new()
             } else {
-                query_hint(ws, &targets)?;
+                query_hint(ws, &targets, Asks::Changes)?;
                 targets
             };
             // The diff options imply the diffs.
@@ -2892,19 +2901,38 @@ fn config_command(init: bool, f: Format) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The commands whose arguments [`query_hint`] looks at, by what they do with a query.
+#[derive(Clone, Copy)]
+enum Asks {
+    /// They take one, with `-q`.
+    Query,
+    /// They tell of changes and take none: `tyr diff` does.
+    Changes,
+    /// They take none.
+    Nothing,
+}
+
 /// Positional arguments are paths. One that does not exist but reads like a query was
 /// probably meant as one (before 0.2, `tyr list QUERY` took it positionally): say how to
-/// give it.
-fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
+/// give it, or which command takes it.
+fn query_hint(ws: &Workspace, paths: &[String], asks: Asks) -> Result<()> {
     for p in paths {
         let looks_like_query = ["==", "!=", "&&", "||", "(", "\"", ">=", "<="]
             .iter()
             .any(|t| p.contains(t));
         if looks_like_query && !ws.locate(p).exists() {
-            bail!(
-                "no file or directory '{p}'. To filter with a query, use -q '{}'",
-                p.replace('\'', "'\\''")
-            );
+            let query = p.replace('\'', "'\\''");
+            let hint = match asks {
+                Asks::Query => format!("To filter with a query, use -q '{query}'"),
+                Asks::Changes => format!(
+                    "This command takes no query; `tyr diff -q '{query}'` shows what changed in \
+                     the items it finds"
+                ),
+                Asks::Nothing => format!(
+                    "This command takes no query; `tyr list -q '{query}'` lists the items it finds"
+                ),
+            };
+            bail!("no file or directory '{p}'. {hint}");
         }
     }
     Ok(())

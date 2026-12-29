@@ -1117,6 +1117,10 @@ pre-release and builds from source.
 
 - `tyr diff --field NAME` and `tyr log --field NAME` take a field that only another project they compare has;
   it was refused.
+- A report limited to paths says `Only` and the paths beside its verdict; before, only the folded manifest
+  named them. Its verdict is of those paths, not of the project.
+- `tyr log`, `impact`, `check` and others that take no query no longer advise `-q` for one given as a path:
+  they name `tyr diff -q` or `tyr list -q`.
 - Both UIs read a link's address with parentheses or, in `<…>`, spaces whole, and a mail address in
   angle brackets as a link; emphasis no longer ends inside an address, code or a formula; a link's
   text holds no second link. A shell's variables (`${HOME}/bin:${PATH}`) are no formula. A text with

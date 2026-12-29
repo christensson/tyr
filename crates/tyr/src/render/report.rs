@@ -609,6 +609,21 @@ fn events_said(e: &EventsVerdict) -> String {
     said
 }
 
+/// The paths a report is limited to, before its verdict: at most three, all are in the
+/// manifest. Nothing for a report of the whole project.
+fn only_said(scope: &[String]) -> String {
+    const SHOWN: usize = 3;
+    if scope.is_empty() {
+        return String::new();
+    }
+    let shown: Vec<String> = scope.iter().take(SHOWN).map(|p| code(p)).collect();
+    let more = match scope.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("**Only** {}{more} · ", shown.join(", "))
+}
+
 /// The report's last line: the check's verdict, and with a run's events the worst of both,
 /// then each.
 fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
@@ -646,6 +661,7 @@ impl Text for ReportResult {
         });
         if let Some(v) = &self.verdict {
             let c = &v.check;
+            out.push_str(&only_said(&self.scope));
             out.push_str(&format!(
                 "**Check{}:** {} · **Coverage:** {} of {} met, {}{}",
                 if c.strict { " --strict" } else { "" },

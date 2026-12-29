@@ -246,7 +246,16 @@ fn report_names_model_and_input_changes() {
     assert!(row["answer"].to_string().contains("satisfies"), "{row}");
     assert_eq!(v["verdict"]["change"]["gaps_introduced"], 1, "{v}");
 
-    // Limited to paths, the model's change is still named.
+    // Limited to paths, the verdict line says so first, before it calls anything ok.
+    let r = tyr(p, &["report", "requirements/software"]);
+    let line = r.stdout.lines().find(|l| l.contains("**Check:**")).unwrap();
+    assert!(
+        line.starts_with("**Only** `requirements/software/` · **Check:**"),
+        "{line}"
+    );
+    let r = tyr(p, &["report"]);
+    assert!(r.stdout.contains("\n**Check:**"), "{}", r.stdout);
+    // The model's change is still named.
     let scoped = tyr(
         p,
         &[

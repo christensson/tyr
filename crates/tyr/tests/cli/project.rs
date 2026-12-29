@@ -242,6 +242,17 @@ fn paths_limit_commands() {
         "{}",
         r.stderr
     );
+    // A command that takes none names the one that does.
+    for (command, instead) in [("impact", "diff"), ("log", "diff"), ("check", "list")] {
+        let r = tyr(&sw, &[command, "asil == \"D\""]);
+        assert!(
+            r.stderr.contains(&format!(
+                "takes no query; `tyr {instead} -q 'asil == \"D\"'`"
+            )),
+            "{}",
+            r.stderr
+        );
+    }
 }
 
 /// <tyr-item id="72a4f289-4d26-4412-a1e0-c68672eab206" type="integrationtest">
