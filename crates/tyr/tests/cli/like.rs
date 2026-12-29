@@ -546,3 +546,48 @@ fn a_piece_of_a_comment_is_split_off() {
         assert_eq!(now.replace("\r\n", "").contains('\n'), nl == "\n");
     }
 }
+
+/// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d41" type="integrationtest">
+/// `+=` on a field that is not taken names the values that the new item has not. In a list the
+/// lines are those of the file as it is in the end. An item that would come between the original
+/// and the items below its title says so, with a command that puts it after them.
+/// <tyr-link type="verifies" target="cd9361b6-be87-4132-b775-186cc5e12726"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_like_another_says_what_it_displaces() {
+    let d = project("");
+    let p = d.path();
+    let model = MODEL.replace("multiple: true}", "multiple: true, suspect: false}");
+    write_file(p, "tyr-model.yaml", &model);
+    let v = made(p, &["--like", "R-1", "--title", "A", "-f", "parts+=c"]);
+    let parts = ("parts".to_string(), "not_reviewed".to_string());
+    assert!(left(&v).contains(&parts), "{v}");
+    assert!(ok(p, &["show", "R-3"]).contains("c"));
+
+    let list = r#"[{"like": "R-2", "title": "B"}, {"like": "R-1", "title": "C"}]"#;
+    let r = tyr_stdin(p, &["create", "--from", "-", "--format", "json"], list);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let doc = read(p, "reqs.md");
+    let lines: Vec<&str> = doc.lines().collect();
+    for made in r.json()["created"].as_array().unwrap() {
+        let at = made["line"].as_u64().unwrap() as usize;
+        assert!(
+            lines[at - 1].contains(made["id"].as_str().unwrap()),
+            "{made}"
+        );
+    }
+
+    let deeper = read(p, "reqs.md") + &item(99, "type=\"req\" key=\"R-9\"", "Sub", "S.", "");
+    write_file(p, "reqs.md", &deeper.replace("### Sub", "#### Sub"));
+    let v = made(p, &["--like", "R-4", "--title", "D"]);
+    let key = v["key"].as_str().unwrap();
+    let note = v["place"]["note"].as_str().unwrap();
+    let command = format!("tyr move {key} --after R-9");
+    assert!(
+        note.starts_with("R-9 below it stood under R-4") && note.contains(&command),
+        "{v}"
+    );
+    ok(p, &["move", key, "--after", "R-9"]);
+    let doc = read(p, "reqs.md");
+    assert!(doc.find("#### Sub") < doc.find("### D\n"), "{doc}");
+}

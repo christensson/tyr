@@ -60,7 +60,8 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
                 1 => "1 link to it needs a review".to_string(),
                 n => format!("{n} links to it need a review"),
             };
-            then.push(format!("{links}: `tyr review --list --to {old}`"));
+            let word = tyr_core::api::command_word(&old);
+            then.push(format!("{links}: `tyr review --list --to {word}`"));
         }
         if !split.read_again.is_empty() {
             then.push(format!("read again: {}", named(&split.read_again)));

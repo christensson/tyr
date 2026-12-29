@@ -665,6 +665,12 @@ impl Outline {
         Some(code.text.as_str()).filter(|t| !t.is_empty())
     }
 
+    /// The line of the heading that item `id` stands under.
+    pub fn heading_line(&self, id: &str) -> Option<usize> {
+        let (c, _) = self.find(id)?;
+        self.chapters[c].heading.as_ref().map(|h| h.line)
+    }
+
     /// Where the item `id` is now, in the words of the place asked for, `at`; `None` when it
     /// is not in the document. Give the document as it is with the item in it.
     pub fn landed(&self, id: &str, at: &At) -> Option<Place> {

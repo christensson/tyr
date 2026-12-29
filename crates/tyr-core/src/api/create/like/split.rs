@@ -109,6 +109,27 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         (None, Some(next)) => ws.item(ws.resolve(next)?).path != it.path,
         _ => false,
     };
+    let to = match (
+        &placed.file,
+        placed.after.as_ref().or(placed.before.as_ref()),
+    ) {
+        (Some(f), _) => {
+            let model = &ws.project().model;
+            model.rel_path(&model.root.join(f))
+        }
+        (None, Some(next)) => ws.item(ws.resolve(next)?).file.clone(),
+        _ => it.file.clone(),
+    };
+    if elsewhere
+        && markdown
+        && let Some(why) = link_apart(&it.data, &cut.text, &it.file, &to)
+    {
+        bail!(
+            InvalidInput,
+            "{why} in another file; put the new item in {}, or change the link first",
+            it.file
+        );
+    }
     if elsewhere
         && markdown
         && let Some(label) = footnote_apart(&it.data, &cut.range)
@@ -224,6 +245,8 @@ struct Cut {
     range: Range<usize>,
     /// What the new item gets of it: without the marker of an entry that was not given.
     text: Range<usize>,
+    /// It starts where the text of a list entry does.
+    entry: bool,
     /// It is the start of a list entry whose marker stays, with the rest of the entry.
     marker: bool,
 }
@@ -269,6 +292,7 @@ fn find(data: &str, piece: &str, heading: bool) -> std::result::Result<Cut, Refu
     let mut cut = Cut {
         range: start..start + piece.len(),
         text: start..start + piece.len(),
+        entry: false,
         marker: false,
     };
     let lines = Lines::of(data);
@@ -321,11 +345,12 @@ fn find(data: &str, piece: &str, heading: bool) -> std::result::Result<Cut, Refu
             "it starts or ends inside a word; take whole words",
         ));
     }
+    reads_the_same(data, &lines, &cut)?;
     let title = markdown::headings(data).first().map(|h| h.0);
     if let Some(at) = title.filter(|_| heading) {
         let mut line = lines.text(&(at..at + 1));
         // Underlined with `===`.
-        if data[line.clone()].trim_start().chars().next() != Some('#') {
+        if !data[line.clone()].trim_start().starts_with('#') {
             line.end = lines.text(&(at..at + 2)).end;
         }
         if touches(&line, &cut.range) {
@@ -366,6 +391,48 @@ fn apart(before: &str, piece: &str, after: &str) -> bool {
         .is_none_or(|c| c.is_whitespace() || c == '—' || WIDE.contains(c));
     // The end of a sentence written without spaces.
     at_start && (at_end || piece.ends_with(|c| WIDE.contains(c)))
+}
+
+/// Whether a line that starts with `text` is one of a paragraph, and no list, quote, heading,
+/// code or underline.
+fn plain(text: &str) -> bool {
+    let line = text.lines().next().unwrap_or_default().trim_start();
+    line.starts_with("<tyr-ref")
+        || markdown::paragraph_text(line)
+            && markdown::heading(line).is_none()
+            && markdown::fence(line).is_none()
+            && markdown::setext_underline(line).is_none()
+            && !line.starts_with("$$")
+}
+
+/// Refuse a cut within a paragraph after which words of it start a line and read as something
+/// else there, in the new item or in what is left: `# 5`, `> 5`, `1986.`.
+fn reads_the_same(data: &str, lines: &Lines, cut: &Cut) -> std::result::Result<(), Refused> {
+    const OTHER: &str = "a line would start with what reads as a list, quote or heading there; \
+                         take more or less of the text";
+    let (from, to) = (cut.text.start, cut.range.end);
+    let line = &data[data[..from].rfind('\n').map_or(0, |k| k + 1)..from];
+    let (at_start, rest) = (line.trim().is_empty(), &data[to..]);
+    let next = rest.trim_start();
+    let gap = &rest[..rest.len() - next.len()];
+    let paragraph = (markdown::blocks(data).iter())
+        .filter(|b| matches!(b.kind, BlockKind::Paragraph | BlockKind::Html))
+        .map(|b| lines.text(&b.lines))
+        .find(|b| touches(b, &(to - 1..to)));
+    let first = (markdown::blocks(data).iter())
+        .filter(|b| b.kind == BlockKind::Paragraph)
+        .map(|b| lines.text(&b.lines))
+        .find(|b| touches(b, &(from..from + 1)));
+    let starts = !cut.entry && (!at_start || first.is_some_and(|b| b.start < from));
+    if starts && !plain(&data[from..]) {
+        return Err(Refused::Why(OTHER));
+    }
+    let within = paragraph.is_some_and(|b| to < b.end);
+    let goes_on = !next.is_empty() && (!gap.contains('\n') || within);
+    if (at_start || cut.entry) && goes_on && !plain(next) {
+        return Err(Refused::Why(OTHER));
+    }
+    Ok(())
 }
 
 /// The lines of a text, as byte ranges without their line ends.
@@ -451,6 +518,7 @@ fn entries(
             return Err(Refused::Why(PART));
         }
         if cut.range.start == from {
+            cut.entry = true;
             if cut.range.end >= r.end {
                 // All of it but the marker, which would be left alone.
                 cut.range.start = r.start;
@@ -459,7 +527,7 @@ fn entries(
             let rest = &data[cut.range.end..r.end];
             let next = rest.trim_start();
             let gap = &rest[..rest.len() - next.len()];
-            if gap.contains("\n\n") || gap.contains('\n') && !markdown::paragraph_text(next) {
+            if gap.contains("\n\n") || gap.contains('\n') && !plain(next) {
                 return Err(Refused::Why(
                     "a list entry would be left without its first text; take the whole entry",
                 ));
@@ -548,6 +616,15 @@ fn spans(data: &str) -> Vec<(Range<usize>, &'static str)> {
             '<' => {
                 if let Some(n) = tag_len(rest) {
                     out.push((i..i + n, TAG));
+                }
+            }
+            '&' => {
+                let name = rest[1..].bytes();
+                let n = name
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'#')
+                    .count();
+                if n > 0 && rest[1 + n..].starts_with(';') {
+                    out.push((i..i + n + 2, TAG));
                 }
             }
             '[' => {
@@ -671,6 +748,33 @@ fn footnote_apart(data: &str, piece: &Range<usize>) -> Option<String> {
         .map(|(label, _, _)| label.to_string())
 }
 
+/// The first link that would lead elsewhere once `piece` is in the file `to` instead of `from`:
+/// one of either part by a label that the other defines, or one of the piece by a relative address.
+fn link_apart(data: &str, piece: &Range<usize>, from: &str, to: &str) -> Option<String> {
+    let taken = &data[piece.clone()];
+    let left = data[..piece.start].to_string() + "\n" + &data[piece.end..];
+    let labels = |t: &str| -> Vec<String> {
+        (t.lines().map(str::trim_start))
+            .filter(|l| l.starts_with('[') && !l.starts_with("[^"))
+            .filter_map(|l| Some(l[1..].split_once("]:")?.0.to_lowercase()))
+            .collect()
+    };
+    let uses = |t: &str, label: &str| t.to_lowercase().contains(&format!("[{label}]"));
+    let apart = (labels(&left).into_iter().filter(|l| uses(taken, l)))
+        .chain(labels(taken).into_iter().filter(|l| uses(&left, l)))
+        .next();
+    if let Some(label) = apart {
+        return Some(format!(
+            "the link [{label}] would be apart from its address"
+        ));
+    }
+    // References are written anew by `tyr check --fix`.
+    let own = crate::refs::without_refs(taken);
+    (markdown::links(&own).into_iter())
+        .find(|(_, url)| markdown::link_target(from, url) != markdown::link_target(to, url))
+        .map(|(_, url)| format!("the link to {url} would lead elsewhere"))
+}
+
 /// The piece as a text of its own: the indentation of the entry it stood in left out.
 fn dedented(data: &str, cut: &Cut) -> String {
     let piece = &data[cut.text.clone()];
@@ -699,10 +803,11 @@ fn dedented(data: &str, cut: &Cut) -> String {
 /// Why `piece` is not in the text of item `i`: what a person or an agent did otherwise.
 fn not_there(ws: &Workspace, i: usize, piece: &str, name: &str) -> crate::Error {
     let it = ws.item(i);
+    let word = crate::api::command_word(name);
     if solid(&it.data).contains(&solid(piece)) {
         return err!(
             NotFound,
-            "that text is in {name}, but with other spaces or line breaks; give it as `tyr show {name}` does"
+            "that text is in {name}, but with other spaces or line breaks; give it as `tyr show {word}` does"
         );
     }
     if let Some(f) = it
@@ -718,7 +823,7 @@ fn not_there(ws: &Workspace, i: usize, piece: &str, name: &str) -> crate::Error 
     }
     err!(
         NotFound,
-        "that text is not in the text of {name}; give it as written in the file (`tyr show {name}`), references included"
+        "that text is not in the text of {name}; give it as written in the file (`tyr show {word}`), references included"
     )
 }
 
@@ -825,6 +930,47 @@ mod tests {
                 "{piece:?} of {data:?}"
             );
         }
+    }
+
+    /// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d15" type="unittest">
+    /// Refused is a piece after which words of a paragraph would start a line as a quote, heading
+    /// or list, in what is left or in the new item, and half of a character's name; a list
+    /// entry or quote that is one already is taken, and so is a paragraph above one. In another
+    /// file, a link by a label or a relative address would lead elsewhere.
+    /// <tyr-link type="verifies" target="0ab54cb5-bb3d-419e-897c-f14c35471888"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_word_becomes_markup() {
+        for (data, piece, why) in [
+            ("It holds\nthat x > 5 bar.", "that x", "reads as"),
+            ("Use item # 5 here.", "Use item", "reads as"),
+            ("Use item # 5 here.", "# 5 here.", "reads as"),
+            ("See year. 1986. That was.", "See year.", "reads as"),
+            ("- A task. - 5 bar", "A task.", "reads as"),
+            ("A &lt; b. C", "A &lt", "reference"),
+        ] {
+            let got = split(data, piece).expect_err(piece);
+            assert!(got.contains(why), "{piece:?} of {data:?}: {got}");
+        }
+        for (data, piece) in [
+            ("A.\n- b\n- c", "A."),
+            ("A.\n\n> b", "A."),
+            ("A.\n\n> b", "> b"),
+            ("A.\n\n1. b\n2. c", "2. c"),
+            ("- A\n- B", "A"),
+        ] {
+            assert!(split(data, piece).is_ok(), "{piece:?} of {data:?}");
+        }
+        let data = "See [a][b]. C [d](e.md). F [g](https://h.i).\n\n[b]: https://b.c";
+        let apart = |piece: &str, to: &str| {
+            let at = data.find(piece).unwrap();
+            link_apart(data, &(at..at + piece.len()), "x/r.md", to).is_some()
+        };
+        assert!(apart("See [a][b].", "x/s.md"));
+        assert!(apart("[b]: https://b.c", "x/s.md"));
+        assert!(apart("C [d](e.md).", "s.md"));
+        assert!(!apart("C [d](e.md).", "x/s.md"));
+        assert!(!apart("F [g](https://h.i).", "s.md"));
     }
 
     /// <tyr-item id="d1c0f6a2-3b84-4e57-9a61-0f5e7c2b8d12" type="unittest">

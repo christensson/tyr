@@ -3131,9 +3131,13 @@ fn items_under_headings_over_mcp() {
     );
     assert_eq!(r["isError"], false, "{r}");
     let made = &r["structuredContent"]["created"];
+    // The heading's line once all are written: the third went above it.
+    let now = read(d.path(), "r.md");
+    let line = now.lines().position(|l| l == "## B").unwrap() + 1;
+    assert!(line > 7, "{now}");
     assert_eq!(
         made[1]["place"],
-        json!({"text": "under B, after R-1", "under": "B", "line": 7, "after": "R-1"})
+        json!({"text": "under B, after R-1", "under": "B", "line": line, "after": "R-1"})
     );
     assert_eq!(
         made[2]["place"],

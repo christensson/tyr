@@ -111,7 +111,7 @@ pub struct CreateResult {
     /// What tyr cannot know of the place on `line`: a macro right above the item that may be a
     /// part of the code below it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    pub note: Option<Box<str>>,
     /// In a Markdown document, where it stands: under which heading, next to which item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Box<Place>>,
@@ -382,7 +382,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 line: Some(line),
                 end_line: None,
                 code_below,
-                note,
+                note: note.map(Into::into),
                 place: place.map(Box::new),
                 text: None,
                 assigned,
@@ -727,6 +727,8 @@ pub(crate) fn prepare<'w>(
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
     // Those typed, `NAME=` among them, which leaves out what the original has.
     let mut typed: std::collections::BTreeSet<String> = Default::default();
+    // Those changed by `+=` or `-=`: values not taken that they are not added to are named.
+    let mut changed: std::collections::BTreeSet<String> = Default::default();
     for f in &args.fields {
         if original.is_some()
             && let Ok((k, crate::model::FieldOp::Set, v)) = super::split_field_op(def, f)
@@ -740,6 +742,12 @@ pub(crate) fn prepare<'w>(
         let value = (super::split_field_op(def, f).ok()).and_then(|(k, _, _)| of(&k));
         let g = given_field(ws, def, f, taken, value.map(|(_, v)| v.as_str()))?;
         let k = g.name;
+        if !matches!(
+            super::split_field_op(def, f),
+            Ok((_, crate::model::FieldOp::Set, _))
+        ) {
+            changed.insert(k.clone());
+        }
         typed.insert(k.clone());
         if let Some(a) = g.assigned {
             assigned.insert(k.clone(), a);
@@ -753,7 +761,8 @@ pub(crate) fn prepare<'w>(
         }
     }
     copied.fields.retain(|(k, _)| !typed.contains(k));
-    copied.left_out.retain(|l| !typed.contains(&l.name));
+    let named = |n: &String| changed.contains(n) || !typed.contains(n);
+    copied.left_out.retain(|l| named(&l.name));
     fields.extend(copied.fields.iter().cloned());
     // A required unique key whose pattern is a fixed prefix and a number gets the next one,
     // and so does the key of an item like one whose key ends in a number.
@@ -774,7 +783,7 @@ pub(crate) fn prepare<'w>(
             fields.insert(fd.name.clone(), v);
         }
     }
-    copied.left_out.retain(|l| !fields.contains_key(&l.name));
+    (copied.left_out).retain(|l| changed.contains(&l.name) || !fields.contains_key(&l.name));
     let missing: Vec<String> = def
         .fields
         .iter()
@@ -948,6 +957,9 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
     r.no_key = key::how_to_key(ws, i).map(Into::into);
     if let Some(like) = &mut r.like {
         like.settle(ws, i);
+        if let Some(place) = r.place.as_mut().filter(|p| p.note.is_none()) {
+            place.note = like.over_others(ws, i);
+        }
     }
     Ok(())
 }
@@ -1133,6 +1145,18 @@ fn create_each(
         created.push(r);
     }
     crate::edit::written();
+    // Where each is now: those after it in the list may have gone above it.
+    for c in &mut created {
+        let Some(i) = ws.graph().by_id.get(&c.id).copied() else {
+            continue;
+        };
+        let it = ws.item(i);
+        (c.line, c.end_line) = (Some(it.line), Some(it.end_line));
+        if let Some(place) = c.place.as_mut().filter(|p| p.line.is_some()) {
+            let now = edit::places::outline(&ws.project().model, &it.path)?;
+            place.line = now.heading_line(&c.id).or(place.line);
+        }
+    }
     // What the check finds in each, once all are written (later ones may link to earlier).
     let ids: Vec<&str> = created
         .iter()

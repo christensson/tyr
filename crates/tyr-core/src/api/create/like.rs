@@ -351,6 +351,56 @@ impl Like {
         }
     }
 
+    /// What to say when the new item `made`, right after the original, stands above items whose
+    /// titles are below the original's: a reader now takes them for the new one's.
+    pub(super) fn over_others(&self, ws: &Workspace, made: usize) -> Option<String> {
+        let (new, old) = (
+            ws.item(made),
+            ws.item(*ws.graph().by_id.get(&self.item.id)?),
+        );
+        let next_to = |a: &Item, b: &Item| {
+            !(ws.project().items.iter())
+                .any(|x| x.path == a.path && x.line > a.line && x.line < b.line)
+        };
+        let markdown =
+            (ws.project().model.file_type_for(&new.path)).is_some_and(FileType::is_markdown);
+        if !markdown || new.path != old.path || old.line > new.line || !next_to(old, new) {
+            return None;
+        }
+        let text = String::from_utf8(crate::store::read(&new.path).ok()?).ok()?;
+        let headings = crate::markdown::headings(&text);
+        let (_, level, _) =
+            (headings.iter()).find(|h| h.0 + 1 >= new.line && h.0 < new.end_line)?;
+        let end = (headings.iter())
+            .find(|h| h.0 >= new.end_line && h.1 <= *level)
+            .map_or(usize::MAX, |h| h.0);
+        let below = |x: &&Item| {
+            x.path == new.path
+                && x.line > new.end_line
+                && x.line <= end
+                && (headings.iter()).any(|h| h.0 + 1 >= x.line && h.0 < x.end_line)
+        };
+        let items = || ws.project().items.iter().filter(below);
+        let first = items().min_by_key(|x| x.line)?;
+        let last = items().max_by_key(|x| x.line)?;
+        // The original's only where the first heading below is one of an item, deeper.
+        let deeper = (headings.iter())
+            .find(|h| h.0 >= new.end_line)
+            .is_some_and(|h| h.1 > *level && h.0 < first.end_line);
+        let name = |x: &Item| crate::graph::key_or_short(ws.project(), x);
+        let words = |x: &Item| api::command_word(&name(x));
+        deeper.then(|| {
+            format!(
+                "{} below it stood under {} and now reads as part of the new item; \
+                 `tyr move {} --after {}` puts it after them",
+                name(first),
+                name(old),
+                words(new),
+                words(last)
+            )
+        })
+    }
+
     /// Once the new item `made` is written and read: who links to the original, and from
     /// which links an exception excuses the new item.
     pub(super) fn settle(&mut self, ws: &Workspace, made: usize) {

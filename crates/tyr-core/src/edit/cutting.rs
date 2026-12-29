@@ -17,7 +17,8 @@ fn read_with_places(doc: &Doc, raw: &RawItem) -> Result<(String, Vec<usize>)> {
     // The lines of the body, each byte with its place, the nodes left out.
     let mut lines: Vec<Vec<(u8, usize)>> = vec![Vec::new()];
     let mut at = raw.open.end;
-    for node in nodes.into_iter().chain([close.start..close.start]) {
+    nodes.push(close.start..close.start);
+    for node in nodes {
         for k in at..node.start.max(at) {
             match data.as_bytes()[k] {
                 b'\n' => lines.push(Vec::new()),
@@ -103,9 +104,12 @@ pub(crate) fn cut_text(
     let goes_on = piece.end + after.len() - after.trim_start().len();
     let space = before.ends_with(char::is_whitespace) || after.starts_with(char::is_whitespace);
     let breaks = text[piece.clone()].contains("\n\n");
+    let read = doc.format.views(&doc.text).data;
     let blank_line = |ls: usize| {
         let line = doc.text[ls..doc.line_end(ls)].trim();
-        !line.contains(char::is_alphanumeric)
+        // Text such as `$$` is in the data view, a comment's marker is not.
+        read[ls..doc.line_end(ls)].trim().is_empty()
+            && !line.contains(char::is_alphanumeric)
             && line.len() <= 3
             && !["`", "<", ">", "/*", "*/"].iter().any(|m| line.contains(m))
     };
@@ -268,6 +272,12 @@ mod tests {
                 assert_eq!(now, nl(&text.replacen(from, to, 1)), "{piece:?} of {name}");
             }
         }
+        // A formula or rule below is no blank line.
+        for below in ["$$\nx = 1\n$$", "***"] {
+            let text = format!("{open}\n\nOne.\n\nTwo.\n\n{below}\n\n{end}\n");
+            let now = cut("a.md", &text, "Two.").unwrap();
+            assert_eq!(now, text.replacen("Two.\n\n", "", 1));
+        }
         // The text of a comment's last line goes, and its end stays.
         let now = cut("a.c", &c, "C d.").unwrap();
         assert!(now.contains("*/\n/* </tyr-item> */\nint b;\n"), "{now}");
@@ -302,7 +312,8 @@ mod tests {
                 for b in crate::markdown::with_entries(&it.data, &blocks) {
                     let start: usize = lines[..b.lines.start].iter().map(|l| l.len() + 1).sum();
                     let block = lines[b.lines.clone()].join("\n");
-                    let mut pieces = vec![start..start + block.len()];
+                    let mut pieces = Vec::new();
+                    pieces.push(start..start + block.len());
                     if let Some(k) = block.find(". ") {
                         pieces.push(start..start + k + 1);
                         pieces.push(start + k + 2..start + block.len());

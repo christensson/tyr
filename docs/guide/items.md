@@ -228,7 +228,9 @@ each it left out with the reason:
 - **what excuses SW-1 from a link** by an [exception](model.md) (`except`): the new item needs its
   own test until someone decides otherwise. Where it is excused all the same, by a value you give
   or by its document, the answer says so;
-- links downstream, and links to an item that is obsolete or gone.
+- links downstream, and links to an item that is obsolete or gone. A link type that leads from a
+  requirement to its tests needs `direction: down` in the model: without it the test counts as
+  upstream, and the link is taken, to be reviewed.
 
 `NAME=` leaves a value out, and `-l refines=` the links of that type. A required field that is
 not taken has to be given, and the refusal says why it was not taken.
