@@ -1126,6 +1126,10 @@ pre-release and builds from source.
 
 ### Fixed
 
+- The headings after a line that starts with code in three backticks (```` ```a``` is shown ````), and those
+  after a comment that holds a fence, are read: they were missing from the outline, from the places a text
+  or chapter can go to, and from the links that a rename names. A heading in a comment no longer counts in
+  the numbered anchors of equal headings, as on GitHub and GitLab.
 - `tyr diff --field NAME` and `tyr log --field NAME` take a field that only another project they compare has;
   it was refused.
 - A report limited to paths says `Only` and the paths beside its verdict; before, only the folded manifest

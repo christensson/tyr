@@ -71,11 +71,8 @@ pub(super) fn heading_as_written(data: &str, plain: fn(&str) -> String) -> Optio
             continue;
         }
         if indent <= 3 {
-            for c in ['`', '~'] {
-                if run(c) >= 3 {
-                    fence = Some((c, run(c)));
-                }
-            }
+            // By the rule every reader of headings has: ```` ```a``` ```` in a line is no fence.
+            fence = crate::markdown::fence(t).map(|(c, n, _)| (c, n));
             if fence.is_some() {
                 prev = None;
                 continue;

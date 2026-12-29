@@ -504,10 +504,9 @@ fn fence(l: &str) -> Option<(&str, &str)> {
                     .chars()
                     .take_while(|&c| c == f.as_bytes()[0] as char)
                     .count()];
-            return Some((
-                marker,
-                rest.trim_start_matches(f.as_bytes()[0] as char).trim(),
-            ));
+            let words = rest.trim_start_matches(f.as_bytes()[0] as char).trim();
+            // Code in a line of text, not a fence.
+            return (f != "```" || !words.contains('`')).then_some((marker, words));
         }
     }
     None
@@ -796,7 +795,10 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
             flush(&mut para, out);
             let mut j = i + 1;
             let mut code = Vec::new();
-            while j < lines.len() && !lines[j].trim_start().starts_with(marker) {
+            let closes = |l: &str| {
+                fence(l).is_some_and(|(m, rest)| m.starts_with(marker) && rest.is_empty())
+            };
+            while j < lines.len() && !closes(lines[j]) {
                 code.push(lines[j]);
                 j += 1;
             }
@@ -2731,6 +2733,24 @@ mod tests {
             2
         );
         assert_eq!(inline("a  b", &()), "a  b");
+    }
+
+    /// <tyr-item id="9f357dee-1a0e-4dc9-bf0e-f88dfd14c16b" type="unittest">
+    /// A line that starts with code in three backticks is text, for the reader and the text
+    /// editor: what follows it is drawn, and does not become code.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn code_in_backticks_opens_no_block() {
+        let md = "```a``` is shown\n\n# After\n\n```\n```b``` x\nc\n```\n\nEnd";
+        let html = render(md, &Read, false);
+        assert!(html.contains("<code>a</code> is shown"), "{html}");
+        assert!(html.contains("After</h1>"), "{html}");
+        assert!(html.contains("```b``` x\nc"), "{html}");
+        let (bs, _) = crate::rich::blocks(md);
+        let kinds: Vec<_> = bs.iter().map(|b| b.kind).collect();
+        use crate::rich::Kind::*;
+        assert_eq!(kinds, [Paragraph, Heading(1), Atom, Paragraph]);
     }
 
     /// <tyr-item id="e30ca473-1329-4639-94dd-6c44407755ca" type="unittest">

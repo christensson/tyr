@@ -325,7 +325,9 @@ fn fence(line: &str) -> Option<(u8, usize)> {
     }
     let c = *t.as_bytes().first()?;
     let n = t.bytes().take_while(|&b| b == c).count();
-    (matches!(c, b'`' | b'~') && n >= 3).then_some((c, n))
+    // Code in a line of text (```` ```a``` ````) is no fence.
+    let code = c == b'`' && t[n..].contains('`');
+    (matches!(c, b'`' | b'~') && n >= 3 && !code).then_some((c, n))
 }
 
 /// `line` closes a code block opened by `n` of `c`.

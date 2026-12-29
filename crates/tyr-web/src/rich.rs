@@ -251,7 +251,9 @@ fn fence(l: &str) -> Option<(char, usize)> {
     let t = unindent(l)?;
     let c = t.chars().next()?;
     let n = t.chars().take_while(|&x| x == c).count();
-    ((c == '`' || c == '~') && n >= 3).then_some((c, n))
+    // Code in a line of text (```` ```a``` ````) is no fence.
+    let code = c == '`' && t[n..].contains('`');
+    ((c == '`' || c == '~') && n >= 3 && !code).then_some((c, n))
 }
 
 fn is_rule(l: &str) -> bool {

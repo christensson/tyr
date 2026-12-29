@@ -78,7 +78,8 @@ pub fn heading(line: &str) -> Option<(usize, &str)> {
     Some((level, rest))
 }
 
-/// A code fence line: (fence character, its count, the info string).
+/// A code fence line: (fence character, its count, the info string). A line that goes on after
+/// its backticks with others (```` ```a``` is code ````) is text with code in it, no fence.
 pub fn fence(line: &str) -> Option<(char, usize, &str)> {
     let t = line.trim_start();
     if line.len() - t.len() > 3 {
@@ -89,7 +90,7 @@ pub fn fence(line: &str) -> Option<(char, usize, &str)> {
         return None;
     }
     let n = t.chars().take_while(|&x| x == c).count();
-    (n >= 3).then(|| (c, n, t[n..].trim()))
+    (n >= 3 && !(c == '`' && t[n..].contains('`'))).then(|| (c, n, t[n..].trim()))
 }
 
 /// Markdown links (label and address, also images and `[label][ref]`), autolinks
@@ -100,7 +101,7 @@ pub(crate) static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock
         .expect("valid regex")
 });
 
-/// The headings of a Markdown text, ATX and setext, outside code blocks: (0-based line,
+/// The headings of a Markdown text, ATX and setext, outside code blocks and comments: (0-based line,
 /// level, text). An underlined (setext) heading is the paragraph above its underline: its
 /// first line, its lines joined.
 pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
@@ -126,6 +127,7 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'
     let mut in_fence: Option<(char, usize)> = None;
     // The first line of the paragraph of plain text open above, if any.
     let mut para: Option<usize> = None;
+    let mut in_comment = false;
     // Front matter holds no heading (its closing `---` is no underline).
     let front = front_matter_lines(text);
     for (k, line) in lines.iter().enumerate().skip(front) {
@@ -137,6 +139,14 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'
             {
                 in_fence = None;
             }
+            continue;
+        }
+        // A comment that starts a line is shown nowhere, up to the line that ends it: neither
+        // a heading nor a fence in it is one.
+        let t = line.trim_start();
+        if in_comment || t.starts_with("<!--") && line.len() - t.len() <= 3 {
+            in_comment = !line.contains("-->");
+            para = None;
             continue;
         }
         if let Some((c, n, _)) = fence(line) {
@@ -1038,6 +1048,28 @@ mod tests {
         // A rule opening the text, another later: not front matter.
         let got = headings("---\n\n# Intro\n\nText.\n\n---\n");
         assert_eq!(got, [(2, 1, "Intro".to_string())]);
+    }
+
+    /// <tyr-item id="66a9a048-b851-407a-8d3d-a829c8748157" type="unittest">
+    /// A line that starts with code in three backticks is text, not the start of a code block,
+    /// and a fence in a comment is hidden with it: the headings after either are read, by the
+    /// reader of titles too, and a heading in a comment is none.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn headings_after_code_in_a_line_and_after_a_comment() {
+        let of = |text: &str| headings(text).into_iter().map(|h| h.2).collect::<Vec<_>>();
+        let text = "```a``` is shown\n\n# After\n\n~~~ a`b\n# code\n~~~\n";
+        assert_eq!(of(text), ["After"]);
+        assert_eq!(
+            crate::formats::markdown_heading(text).as_deref(),
+            Some("After")
+        );
+        // An opened fence with words after it stays one, and a closing one has none.
+        assert_eq!(of("```sh\n# x\n```a``` b\n# y\n```\n# z\n"), ["z"]);
+        let text = "<!-- old:\n```\n# Hidden\n-->\n# One\n\n<!-- ``` -->\n\n# Two\n";
+        assert_eq!(of(text), ["One", "Two"]);
+        assert_eq!(blocks("```a``` b\n")[0].kind, BlockKind::Paragraph);
     }
 
     /// <tyr-item id="5a0d8f53-3c1e-4f0b-9a57-61d2b7c90e14" type="unittest">
