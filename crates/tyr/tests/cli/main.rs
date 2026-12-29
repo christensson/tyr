@@ -40,6 +40,7 @@ mod project;
 mod refs;
 mod report;
 mod review;
+mod selections;
 mod selftest;
 mod set;
 mod show;

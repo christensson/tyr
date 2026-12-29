@@ -294,7 +294,7 @@ mod tests {
     /// obsolete selection item selects nothing; a type that is no selection type, or no
     /// type, is refused naming the selection types; a query in a selection item that calls
     /// `selected` selects nothing, `check` reports it, a table gets no rows from it,
-    /// `--fix` writes none into its list, no item is listed by it, and in the item's text
+    /// `--fix` leaves its list's and its table's text, no item is listed by it, and in the item's text
     /// as a reader sees it the list shows it refused; the selections are computed once per
     /// state; `tyr model` says which types select.
     /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
@@ -395,8 +395,8 @@ mod tests {
             let e = found(&w, ext_k, q).unwrap_err();
             assert!(e.contains(want), "{q}: {e}");
         }
-        // Nor does it list any rows: a table gets none from it, `--fix` writes none into
-        // its list, and a reader sees it refused.
+        // Nor does it list any rows: a table gets none from it, `--fix` leaves the text of
+        // its list and table, and a reader sees it refused.
         let own = w.own().project;
         let host = (own.items.iter()).position(|it| it.id == id(0x14)).unwrap();
         let li = (own.lists.iter())
@@ -405,8 +405,7 @@ mod tests {
         assert_eq!(crate::refs::table_rows(&w, 0, li), vec![]);
         assert_eq!(crate::refs::query_fixes(&w).get("m.md"), None);
         let fixes = crate::refs::table_fixes(&w);
-        let lines = &fixes["m.md"].iter().find(|f| f.nth == li).unwrap().lines;
-        assert_eq!(lines, &["| Key | Title |", "| --- | ----- |"]);
+        assert!(!fixes["m.md"].iter().any(|f| f.nth == li), "{fixes:?}");
         for t in 0..own.items.len() {
             let r = crate::graph::ItemRef {
                 project: 0,

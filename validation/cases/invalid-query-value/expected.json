@@ -80,7 +80,7 @@
     "refs": {
       "dangling": 0,
       "in_items": 0,
-      "invalid_queries": 0,
+      "invalid_queries": 5,
       "items_referred_to": 0,
       "lists": 8,
       "outside_items": 0,

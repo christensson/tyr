@@ -3891,3 +3891,26 @@ fn links_pointed_at_another_item() {
         "{text}"
     );
 }
+
+/// <tyr-item id="c94e6b17-20fd-4a83-8d5e-6f3a91b7e05c" type="integrationtest">
+/// With a feature that the product lacks in a selection's query, `tyr_assign_ids` leaves its
+/// rows as they are written, and says that the query is invalid, not that its rows are stale.
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// </tyr-item>
+#[test]
+fn rows_wait_over_mcp() {
+    let d = examples(&["wiper-vehicle", "wiper-platform"]);
+    let p = d.top().join("wiper-vehicle");
+    let file = path(&p, "requirements/scope.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("| [PRD-"), "{text}");
+    let spoiled = text.replace("\"heated_nozzle\"", "\"heated_nossle\"");
+    assert_ne!(spoiled, text);
+    std::fs::write(&file, &spoiled).unwrap();
+    let mut c = Client::start(&p, false);
+    let r = c.call("tyr_assign_ids", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = r.to_string();
+    assert!(r.contains("invalid-query") && !r.contains("stale-"), "{r}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), spoiled);
+}

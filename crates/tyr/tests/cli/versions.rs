@@ -290,8 +290,8 @@ fn what_an_older_copy_lacks_is_not_put_down_to_this_project() {
 
 /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c0d" type="integrationtest">
 /// While the copy is another version, `check --fix` leaves a reference's and a list's text as
-/// written, since it may be the version's, and an unreviewed link is not to be confirmed. With
-/// the version there, both are written.
+/// written, since it may be the version's, also the text of a list that finds nothing in the
+/// copy, and an unreviewed link is not to be confirmed. With the version there, both are written.
 /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -301,7 +301,8 @@ fn text_of_another_version_is_not_written() {
     };
     let doc = format!(
         "# Doc\n\nSee <tyr-ref target=\"{A}\" project=\"x/lib\" show=\"title\">Old</tyr-ref>.\n\n\
-         <tyr-list>\n<tyr-query q=\"type == 'need'\" project=\"x/lib\">\n- Old\n</tyr-query>\n</tyr-list>\n"
+         <tyr-list>\n<tyr-query q=\"type == 'need'\" project=\"x/lib\">\n- Old\n</tyr-query>\n</tyr-list>\n\n\
+         <tyr-list>\n<tyr-query q=\"title == 'Beep.'\" project=\"x/lib\">\n- Old\n</tyr-query>\n</tyr-list>\n"
     );
     write_file(&app, "doc.md", &doc);
     let t = read(&app, "t.md");
@@ -315,13 +316,18 @@ fn text_of_another_version_is_not_written() {
         assert!(l.ends_with("(see `external-version-differs`)"), "{l}");
         assert!(!l.contains("`tyr "), "{l}");
     }
+    let stale = r.stdout.lines().filter(|l| l.contains("[stale-query]"));
+    let stale: Vec<&str> = stale.collect();
+    assert_eq!(stale.len(), 2, "{}", r.stdout);
+    let wait = "(see `external-version-differs`)";
+    assert!(stale.iter().all(|l| l.ends_with(wait)), "{stale:?}");
     tyr(&app, &["check", "--fix"]);
     assert_eq!(read(&app, "doc.md"), doc);
     assert!(git(&lib, &["checkout", "-q", "v1.0"]));
     tyr(&app, &["check", "--fix"]);
     let now = read(&app, "doc.md");
     assert!(
-        now.contains("Stop in 5 s.") && !now.contains("Old"),
+        now.contains("Stop in 5 s.") && now.matches("Beep.").count() == 3 && !now.contains("Old"),
         "{now}"
     );
 }

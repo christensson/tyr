@@ -1724,8 +1724,9 @@ fn tags_written_mid_text_are_filled_where_they_stand() {
 }
 
 /// <tyr-item id="d5aeeddd-11b6-4d9f-bd7c-566a73d50081" type="integrationtest">
-/// `check` reports a `<tyr-query>` that can never match as an error at its line and keeps
-/// its rows, naming the project that has the type it asks for; `ref` refuses to write one.
+/// `check` reports a `<tyr-query>` that can never match as an error at its line, naming the
+/// project that has the type it asks for, and `--fix` leaves its text, not writing the rows
+/// it finds; `ref` refuses to write one.
 /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
 /// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
 /// </tyr-item>
@@ -1736,16 +1737,17 @@ fn impossible_queries_in_documents() {
     write_file(
         p,
         "notes.md",
-        "# Notes\n\n<tyr-list>\n\n<tyr-query q='type != \"prd_req\"'/>\n\n</tyr-list>\n",
+        "# Notes\n\n<tyr-list>\n\n<tyr-query q='type != \"prd_req\"'>\n\n- As written\n\n</tyr-query>\n\n</tyr-list>\n",
     );
+    let before = read(p, "notes.md");
     let why = "unknown item type 'prd_req' (the model defines: veh_req, platform_scope); another project has it: project=\"tyr/wiper-platform\"";
     let r = tyr(p, &["check", "--fix"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
     let at =
         format!("notes.md:5:1: error[invalid-query]: <tyr-query q='type != \"prd_req\"'>: {why}");
     assert!(r.stdout.contains(&at), "{}", r.stdout);
-    let text = read(p, "notes.md");
-    assert!(text.contains("- [VEH-1"), "{text}");
+    assert!(!r.stdout.contains("stale-query"), "{}", r.stdout);
+    assert_eq!(read(p, "notes.md"), before);
     let r = tyr(p, &["ref", "VEH-1", "-q", r#"type == "prd_req""#]);
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(r.stderr.contains(why), "{}", r.stderr);

@@ -2494,7 +2494,7 @@ Fault: Five `<tyr-query>`s ask for what no item can have: a label in place of th
 
 Near miss: Queries for a value no item has yet, for any text in a field that is an enum in one type and free text in another, and for a value only the second of two lists added up can have.
 
-Expected: `invalid-query` errors at `r.md:3`, `:9`, `:19`, `:25` and `:31`, each naming what is wrong; the negated query holds the item it finds and gets no `stale-query`; nothing on the near misses.
+Expected: `invalid-query` errors at `r.md:3`, `:9`, `:19`, `:25` and `:31`, each naming what is wrong; the negated query holds the item it finds and gets no `stale-query`; `info` counts five invalid queries; nothing on the near misses.
 
 Malfunction it reveals: A query that can never match passed as an empty or a full list, or a possible one refused.
 
@@ -4787,5 +4787,26 @@ Malfunction it reveals: A change that breaks a link reviewed as if it broke none
 ```xml tyr
 <tyr-field name="case">report-change-broken-link</tyr-field>
 <tyr-link type="verifies" target="03c3dcf4-cbe0-48ce-9213-a5bb83ea6a2c"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8714c8f7-60a0-4142-8c83-5609eb960f4f" type="case">
+```
+
+### Rows written from a project that is missing are left
+
+Fault: The product that `SCOPE-1` selects from does not exist at its `path`. The rows of its table, by a query and by a reference, are written.
+
+Near miss: A list whose query over this project can be answered has no text.
+
+Expected: One `external-unavailable` warning at `tyr-model.yaml:1` counting 1 reference and 1 query not checked; no `stale-table` for the rows; `stale-query` for the list alone.
+
+Malfunction it reveals: The rows called out of date because the product is not there, which `check --fix` would take out of the file.
+
+```xml tyr
+<tyr-field name="case">selection-project-missing</tyr-field>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+<tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
 </tyr-item>
 ```

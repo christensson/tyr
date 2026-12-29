@@ -1,0 +1,10 @@
+id: vehicle
+externals:
+  - {id: product, path: missing, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: platform_scope
+    selection: true            # its tables name the vehicle's part of the product
+    fields:
+      - {name: key, type: string, unique: true}

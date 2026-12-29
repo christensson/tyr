@@ -57,6 +57,11 @@ written apart from the text.
   (`write_results: false`, default `true`): then the content is to be empty and only
   tyr's views show the items. The content is left out of the fingerprint; the query's
   attributes stay in it. A query runs once per snapshot (cached in the project's graph).
+- **Text waits for an answer** (amended 2026-12). While a query can't be answered (its project
+  is not listed or not there, it is malformed, fails or asks for what cannot be there), no
+  command rewrites its text or the rows of its table: finding nothing then says nothing of what
+  was asked for, and the rows taken out would be a loss that reads as a decision. The fault is
+  reported, not the text as stale. A query that is answered and finds nothing empties its text.
 - A `<tyr-table columns="…">` holds references and queries like a list and shows one row
   per item, with the columns it names (`tyr list --select` names and fields). Its
   children hold no text; tyr writes the rows after them: a pipe table in Markdown (the key

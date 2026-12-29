@@ -830,12 +830,42 @@ pub fn rows_of(w: &World, k: usize, q: &RefQuery) -> std::result::Result<Vec<Ite
 
 /// Why query `spec`, written in project `k`, asks for what cannot be there
 /// ([`crate::query::Query::refusal`]); `None` also where it cannot be told: the query does
-/// not compile, or its project is not loaded. It runs all the same, so that a list keeps
-/// its rows.
+/// not compile, or its project is not loaded.
 pub fn refusal(w: &World, k: usize, spec: &QuerySpec) -> Option<String> {
     let j = query_project(w, k, spec.project.as_deref()).ok()?;
     let q = crate::query::Query::compile(&spec.q).ok()?;
     Some(q.refusal(w, j, false)?.for_document())
+}
+
+/// Why query `q` of the opened project has no answer now; `None` when it has one, be it that
+/// it finds nothing. Not answered is: its attributes are not well formed, its project is not
+/// listed or not available, it fails, or it asks for what cannot be there. What it finds then
+/// says nothing of what it asks for, so no text is written from it (ADR 0015).
+pub(crate) fn unanswered(w: &World, q: &RefQuery) -> Option<QueryError> {
+    if !q.valid {
+        return Some(QueryError::Invalid(
+            "its attributes are not well formed".into(),
+        ));
+    }
+    if let Err(e) = query_project(w, 0, q.spec.project.as_deref()) {
+        return Some(e);
+    }
+    // What cannot be there says more than how the query fails by it.
+    (refusal(w, 0, &q.spec).map(QueryError::Invalid)).or_else(|| rows_of(w, 0, q).err())
+}
+
+/// Whether what table `li` of the opened project shows cannot be told now: a query of it is
+/// [`unanswered`], or a reference of it is into a project not listed or not available.
+pub(crate) fn table_unanswered(w: &World, li: usize) -> bool {
+    let own = w.own().project;
+    (own.queries.iter()).any(|q| q.list == li && unanswered(w, q).is_some())
+        || (own.refs.iter()).any(|r| {
+            r.list == Some(li)
+                && matches!(
+                    target(w, r),
+                    Target::Unavailable(_) | Target::UnknownProject(_)
+                )
+        })
 }
 
 /// The selection type of item `item` of `project` when it is one and query `q` calls
@@ -883,16 +913,21 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// The lines tyr writes between the tags of query `q` of the opened project for its rows:
 /// `- ` and the row as a reference in that file reads it (a Markdown link in a Markdown
-/// file). None when `write_results` is false for the file or the query is in a table,
-/// which shows its rows.
+/// file). None when the text of `q` is to be empty ([`holds_rows`]).
 pub fn query_lines(w: &World, q: &RefQuery, rows: &[ItemRef]) -> Vec<String> {
     let own = w.own().project;
-    if !own.model.writes_results(&q.file) || own.lists[q.list].columns.is_some() {
+    if !holds_rows(own, q) {
         return Vec::new();
     }
     rows.iter()
         .map(|&t| format!("- {}", text_for(w, &q.file, t, q.spec.show)))
         .collect()
+}
+
+/// Whether the rows of query `q` stand between its tags: not when `write_results` is false for
+/// the file, nor in a table, which shows them. Its text is to be empty then, whatever it finds.
+fn holds_rows(own: &Project, q: &RefQuery) -> bool {
+    own.model.writes_results(&q.file) && own.lists[q.list].columns.is_none()
 }
 
 /// What `tyr check --fix` writes in one query: the lines between its tags.
@@ -905,21 +940,34 @@ pub struct QueryFix {
 
 /// Whether query `q` of the opened project looks in a copy that is not the version the model
 /// names: `check --fix` leaves its text, which may be that of the version, as it is.
-fn query_waits(w: &World, q: &crate::scan::RefQuery) -> bool {
+fn of_another_version(w: &World, q: &RefQuery) -> bool {
     query_project(w, 0, q.spec.project.as_deref()).is_ok_and(|k| w.other_version(k))
 }
 
-/// As [`query_waits`], of table `li`.
+/// Whether the text of query `q` of the opened project is left as it is written: what it
+/// finds now is not what it asks for.
+fn query_waits(w: &World, q: &RefQuery) -> bool {
+    of_another_version(w, q) || unanswered(w, q).is_some()
+}
+
+/// Whether the text of table `li` of the opened project is left as it is written, as
+/// [`query_waits`].
 fn table_waits(w: &World, li: usize) -> bool {
+    table_of_another_version(w, li) || table_unanswered(w, li)
+}
+
+/// As [`of_another_version`], of table `li`.
+fn table_of_another_version(w: &World, li: usize) -> bool {
     let own = w.own().project;
     let other = |p: &Option<String>| {
         (p.as_deref().and_then(|p| w.index_of(p))).is_some_and(|k| w.other_version(k))
     };
-    (own.queries.iter()).any(|q| q.list == li && query_waits(w, q))
+    (own.queries.iter()).any(|q| q.list == li && of_another_version(w, q))
         || (own.refs.iter()).any(|r| r.list == Some(li) && other(&r.project))
 }
 
-/// The queries of the opened project whose text is not what they find, by file.
+/// The queries of the opened project whose text is not what they find, by file; not those
+/// whose text waits ([`query_waits`]).
 pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
     let own = w.own().project;
     let mut out: BTreeMap<String, Vec<QueryFix>> = BTreeMap::new();
@@ -940,7 +988,7 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
         };
         let lines = query_lines(w, q, &rows);
         if q.content.as_deref().unwrap_or_default() != lines.as_slice()
-            && (lines.is_empty() || !query_waits(w, q))
+            && (!holds_rows(own, q) || !query_waits(w, q))
         {
             out.entry(q.file.clone())
                 .or_default()
@@ -1124,6 +1172,11 @@ pub fn check_queries(
                 ),
             ));
         }
+        let holds = holds_rows(own, q);
+        // The rows of what cannot be there: said above, and the text stays.
+        if cannot_match && holds {
+            continue;
+        }
         let lines = query_lines(w, q, &rows);
         let have = q.content.as_deref().unwrap_or_default();
         if have == lines.as_slice() {
@@ -1148,7 +1201,7 @@ pub fn check_queries(
                 query_difference(have, &lines)
             )
         };
-        let message = match query_waits(w, q) && !lines.is_empty() {
+        let message = match holds && of_another_version(w, q) {
             true => crate::check::first_get_it(&message),
             false => message,
         };
@@ -1669,7 +1722,7 @@ pub struct TableFix {
 }
 
 /// The tables of the opened project whose text is not their rows as tyr writes them, by
-/// file.
+/// file; not those whose text waits ([`table_waits`]).
 pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
     let own = w.own().project;
     let mut out: BTreeMap<String, Vec<TableFix>> = BTreeMap::new();
@@ -1686,7 +1739,9 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
             continue;
         }
         let lines = table_lines(w, l, &table_rows(w, 0, li));
-        if compared(&lines) != l.content && (lines.is_empty() || !table_waits(w, li)) {
+        if compared(&lines) != l.content
+            && (!own.model.writes_results(&l.file) || !table_waits(w, li))
+        {
             out.entry(l.file.clone())
                 .or_default()
                 .push(TableFix { nth: n, lines });
@@ -1714,11 +1769,16 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
         if compared(&table_lines(w, l, &rows)) == l.content {
             continue;
         }
+        let writes = own.model.writes_results(&l.file);
+        // The query, the reference or the missing project is reported, and the text stays.
+        if writes && table_unanswered(w, li) {
+            continue;
+        }
         let n = match rows.len() {
             1 => "1 row".to_string(),
             n => format!("{n} rows"),
         };
-        let message = if !own.model.writes_results(&l.file) {
+        let message = if !writes {
             "<tyr-table> holds text, which the model keeps out of files (`write_results: false`); \
              `tyr check --fix` removes it"
                 .to_string()
@@ -1731,7 +1791,7 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
                 if rows.len() == 1 { "is" } else { "are" }
             )
         };
-        let message = match table_waits(w, li) && own.model.writes_results(&l.file) {
+        let message = match writes && table_of_another_version(w, li) {
             true => crate::check::first_get_it(&message),
             false => message,
         };

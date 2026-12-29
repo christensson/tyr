@@ -31,7 +31,8 @@ merge conflicts. One line in the model, written by a person, is neither.
   can move). All but the first give one warning, `external-version-differs`, at the model; an
   error with `--require-externals`, as for a project that is not there.
 - **A message judged against another version gives no command**: it says to get the version
-  first, and `check --fix` writes no text taken from that copy. The severity stays, as nobody knows yet whether the link is right.
+  first, and `check --fix` writes no text taken from that copy, nor empties a list or table that
+  finds nothing in it. The severity stays, as nobody knows yet whether the link is right.
 - **A version belongs to the project that names it.** The state is kept with the workspace's
   own list of externals, never with the shared copy (ADR 0056); a server's round keeps what it
   compared, so that twenty projects naming one version of a copy cost one comparison. Only the

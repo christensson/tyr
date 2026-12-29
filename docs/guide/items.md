@@ -572,6 +572,12 @@ In a source comment the items are plain lines (`- SYS-BRK-2`) with the comment's
 a query that fails, or that [can never match](commands.md#queries), as an error
 (`invalid-query`).
 
+While a query can't be answered, tyr leaves its text as it is written, and a table's rows
+too: `tyr check --fix`, `tyr ref` and a new key take nothing out of your files because a
+project isn't there, a query has a mistake, or a product renamed the value it asks for.
+`tyr check` tells what stands in the way; mend that, and the next `tyr check --fix` writes
+the text. A query that is answered and finds nothing empties its text.
+
 A query that names items by key (`key in ["SW-BRK-1", "SW-BRK-2"]`) loses an item whose key
 changes, since tyr never rewrites a query. `tyr check` warns of a key that no item has
 (`unknown-key`): write the present key, or take it out. To list certain items
@@ -636,8 +642,8 @@ When the grid is too wide for the line, each row is a record:
 /// Key:    SYS-BRK-2
 ```
 
-`tyr check` warns when the rows are not as tyr writes them now (`stale-table`), and
-`write_results` keeps them out of files as it does a query's items. The rows are left out
+`tyr check` warns when the rows are not as tyr writes them now (`stale-table`; they stay as
+they are while a query of the table can't be answered), and `write_results` keeps them out of files as it does a query's items. The rows are left out
 of the item's fingerprint; the columns and children count.
 
 ### What check, show and doc say
@@ -686,7 +692,7 @@ nothing. A type that is no selection type of the opened model is refused, naming
 selection types, so `!selected("typo")` never matches every item (an `out_of_scope` rule
 must give the type in quotes, so that it is checked when the model is read); a query in a
 selection item may not call `selected` itself (`invalid-query`): it lists nothing,
-`tyr check --fix` writes no rows for it, and `tyr ref` refuses it.
+`tyr check --fix` leaves the rows of its table or list, and `tyr ref` refuses it.
 
 `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query. [Product
 lines](product-lines.md) tells the whole story with an example pair.

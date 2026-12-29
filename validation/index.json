@@ -1358,7 +1358,7 @@
     },
     {
       "case": "invalid-query-value",
-      "hash": "12c782324f20be1b",
+      "hash": "aefcb7f900189e2f",
       "id": "b975b6f1-ead1-4b19-a924-a0d356a13197",
       "title": "A query for what the project cannot have is an error",
       "verifies": [
@@ -1968,6 +1968,16 @@
       "title": "Paths the scan cannot read, built at run time",
       "verifies": [
         "SW-SCAN-5"
+      ]
+    },
+    {
+      "case": "selection-project-missing",
+      "hash": "0bf772c08cdd7acc",
+      "id": "8714c8f7-60a0-4142-8c83-5609eb960f4f",
+      "title": "Rows written from a project that is missing are left",
+      "verifies": [
+        "SW-TREF-16",
+        "SW-TREF-13"
       ]
     },
     {
