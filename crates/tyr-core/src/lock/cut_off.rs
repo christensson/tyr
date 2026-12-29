@@ -813,7 +813,20 @@ mod tests {
     /// operation `name` runs with `args`, the words after "cut off: " up to the advice (and
     /// that of a move); with `fail`, the file of that number is saved by another first.
     fn cuts(root: &Path, name: &str, args: serde_json::Value, fail: Option<usize>) -> Vec<String> {
-        use crate::api::{Access, Workspace, ops};
+        cuts_of(root, fail, |ws| {
+            (crate::api::ops::find(name).unwrap())
+                .run(ws, args)
+                .map(drop)
+        })
+    }
+
+    /// [`cuts`] of the change that `run` makes.
+    fn cuts_of(
+        root: &Path,
+        fail: Option<usize>,
+        run: impl FnOnce(&mut crate::api::Workspace) -> crate::Result<()>,
+    ) -> Vec<String> {
+        use crate::api::{Access, Workspace};
         use crate::store::BEFORE_REPLACE;
         let mut ws = Workspace::open(root, Access::ReadWrite).unwrap();
         let root = root.canonicalize().unwrap();
@@ -840,7 +853,7 @@ mod tests {
             }
             at += 1;
         })));
-        let done = ops::find(name).unwrap().run(&mut ws, args);
+        let done = run(&mut ws);
         BEFORE_REPLACE.set(None);
         assert_eq!(done.is_err(), fail.is_some(), "{:?}", done.err());
         assert!(!note_of(&ws.project().model.root).unwrap().exists());
@@ -922,6 +935,76 @@ mod tests {
                 "overview.md is written, software/b.md is not, src/lib.rs has changed since",
             ]
         );
+    }
+
+    /// <tyr-item id="a48bb392-775b-4471-9979-61331171c1b1" type="unittest">
+    /// A split writes each file once, the new item's before the one the text leaves, and a kill
+    /// before any of them is told with every file of it, written and not: of the split a form
+    /// makes, with an item per piece and links that go, and of `create` with `like` and `prose`
+    /// into a new file. Where another program saves a file meanwhile, that file stays as it was
+    /// saved, every other one is as it was, and the new file is gone with its folder.
+    /// <tyr-link type="verifies" target="6efbed66-22f5-4283-9184-1008b64c4937"></tyr-link>
+    /// <tyr-link type="verifies" target="8206cde1-e4f8-4693-94f0-a35a073f2e70"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_split_is_one_write() {
+        use crate::api::split::{self, form, pieces::Answer};
+        use split::tests::{TEXT, files, project};
+        let done = |ws: &mut crate::api::Workspace, file: Option<&str>| {
+            let _lock = WriteLock::acquire(&ws.project().model.root)?;
+            let mut f = form::Form::new(form::shown(ws, "R-1")?);
+            f.given = vec![Some(Answer::Stays), Some(Answer::New), Some(Answer::New)];
+            f.set_each(true);
+            for k in f.ones() {
+                f.own.entry(k).or_default().title = format!("One {k}");
+            }
+            let ones = f.ones();
+            for (n, k) in [(1, ones[0]), (2, ones[1])] {
+                f.about(n, Some(k), true);
+            }
+            let mut args: split::SplitArgs = serde_json::from_value(f.args()).unwrap();
+            if let Some(file) = file {
+                (args.new.file, args.new.after) = (Some(file.into()), None);
+            }
+            split::run(ws, &args).map(drop)
+        };
+        let (d, _) = project(TEXT);
+        assert_eq!(
+            cuts_of(d.path(), None, |ws| done(ws, None)),
+            [
+                "",
+                "reqs.md is written, t12.md and t13.md are not",
+                "reqs.md and t12.md are written, t13.md is not",
+            ]
+        );
+        let into = Some("new/later.md");
+        let whole = [
+            "",
+            "new/later.md is written, reqs.md, t12.md and t13.md are not",
+            "new/later.md and reqs.md are written, t12.md and t13.md are not",
+            "new/later.md, reqs.md and t12.md are written, t13.md is not",
+        ];
+        let (d, _) = project(TEXT);
+        assert_eq!(cuts_of(d.path(), None, |ws| done(ws, into)), whole);
+        for (at, file) in [(1, "reqs.md"), (3, "t13.md")] {
+            let (d, _) = project(TEXT);
+            let mut was = files(d.path());
+            let seen = cuts_of(d.path(), Some(at), |ws| done(ws, into));
+            assert_eq!(seen[..=at], whole[..=at]);
+            was.insert(file.into(), "Saved meanwhile.\n".into());
+            assert_eq!(files(d.path()), was);
+            assert!(!d.path().join("new").exists());
+        }
+        for file in [None, into] {
+            let (d, _) = project(TEXT);
+            let args = serde_json::json!({"like": "R-1", "prose": "It logs it.", "title": "Log it",
+                "file": file});
+            let due: &[&str] = match file {
+                None => &[""],
+                Some(_) => &["", "new/later.md is written, reqs.md is not"],
+            };
+            assert_eq!(cuts(d.path(), "create", args, None), due);
+        }
     }
 
     /// <tyr-item id="654f464b-cd81-4a17-8d45-f16e635f4c03" type="unittest">

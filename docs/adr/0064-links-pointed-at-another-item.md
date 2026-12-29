@@ -92,7 +92,9 @@ requirement and sees that it says two things can answer that at once.
   same code. A cut in the wrong place costs an answer more, never a word: every word of the text is
   in at least one of the two. Once a text is edited, words in neither are named, not refused:
   putting it another way is the point.
-- **One write** (`api::split`): two commands would leave tests at the wrong part between them.
+- **One write** (`api::split`): two commands would leave tests at the wrong part between them. It is
+  made in memory (`Workspace::all_or_nothing_back`, as a new key is) and each file written once, so
+  that a refusal halfway has touched nothing and a write cut off names every file of it.
 - **An answer is no review.** "Stays" leaves the link as it is, to be reviewed, since the text it
   was reviewed against changed: only Review reviews. A link without an answer may stay where the
   review asks about it, and has to be answered where nothing would.

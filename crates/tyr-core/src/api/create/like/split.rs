@@ -127,7 +127,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
     };
     // Refused before anything is written, where it can be.
     cut_out(ws, true)?;
-    let mut made = ws.together(|ws| {
+    let (mut made, _) = ws.all_or_nothing_back(|ws| {
         // First, so that a `line` means the file as it was read.
         let mut r = super::super::run(ws, &args)?;
         settle(ws, &mut r)?;
@@ -139,15 +139,13 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
             );
         }
         let (file, lines) = (new.path.clone(), |ws: &Workspace| -> Result<usize> {
-            Ok(crate::store::read_string(&path)
-                .map_err(|e| err!(Io, "cannot read {}: {e}", ws.project().model.rel_path(&path)))?
-                .lines()
-                .count())
+            let text = crate::store::read(&path)
+                .map_err(|e| err!(Io, "cannot read {}: {e}", ws.project().model.rel_path(&path)))?;
+            Ok(String::from_utf8_lossy(&text).lines().count())
         });
         let was = lines(ws)?;
         let above = ws.item(ws.resolve(&id)?).line;
         cut_out(ws, false)?;
-        edit::written();
         ws.refresh_written()?;
         let lost = was.saturating_sub(lines(ws)?);
         let i = ws.resolve(&r.id)?;

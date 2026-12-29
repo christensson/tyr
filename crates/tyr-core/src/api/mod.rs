@@ -1010,19 +1010,58 @@ impl Workspace {
         &mut self,
         f: impl FnOnce(&mut Workspace) -> Result<T>,
     ) -> Result<T> {
+        self.once_each(f, false).map(|(done, _)| done)
+    }
+
+    /// [`Workspace::all_or_nothing`], the files written in the order `f` first wrote them, so
+    /// that a text is in the file it goes to before it leaves the other; with what takes the
+    /// change back ([`crate::edit::together_back`]).
+    pub(crate) fn all_or_nothing_back<T>(
+        &mut self,
+        f: impl FnOnce(&mut Workspace) -> Result<T>,
+    ) -> Result<(T, Option<crate::edit::Back>)> {
+        self.once_each(f, true)
+    }
+
+    fn once_each<T>(
+        &mut self,
+        f: impl FnOnce(&mut Workspace) -> Result<T>,
+        in_order: bool,
+    ) -> Result<(T, Option<crate::edit::Back>)> {
+        use crate::edit;
         let (snapshot, wrote) = (self.snapshot.clone(), self.wrote);
-        let (done, files) = crate::edit::in_memory(|| f(self));
+        let ((done, order), mut files) = edit::in_memory(|| edit::recording_writes(|| f(self)));
         // It follows the disk, again.
-        self.snapshot = snapshot;
+        let made = std::mem::replace(&mut self.snapshot, snapshot);
         self.wrote = wrote;
-        crate::edit::offer_again(self.kept_parses());
+        edit::offer_again(self.kept_parses());
         let done = done?;
-        self.together(|ws| {
-            crate::edit::write_changes(&ws.project().model, &files)?;
-            crate::edit::written();
-            (ws.refresh_written()).map_err(|e| crate::edit::nothing_changed("", e))
+        if in_order {
+            let mut first = HashMap::new();
+            for (at, path) in order.into_iter().enumerate() {
+                first.entry(path).or_insert(at);
+            }
+            files.sort_by_key(|(path, ..)| first.get(path).copied());
+        }
+        let (_, back) = self.together_back(|ws| {
+            edit::write_changes(&ws.project().model, &files)?;
+            edit::written();
+            (ws.refresh_written()).map_err(|e| edit::nothing_changed("", e))?;
+            // In memory a new file is read without a walk, which may leave it out.
+            let model = &ws.project().model;
+            let read = |p: &Project, rel: &String| p.known_files.binary_search(rel).is_ok();
+            match (files.iter().map(|(path, ..)| model.rel_path(path)))
+                .find(|rel| read(&made.project, rel) && !read(ws.project(), rel))
+            {
+                None => Ok(()),
+                Some(rel) => bail!(
+                    InvalidInput,
+                    "tyr would not read {rel}: an ignore file (`.gitignore`, `.tyrignore`), a \
+                     hidden folder or one with its own model leaves it out"
+                ),
+            }
         })?;
-        Ok(done)
+        Ok((done, back))
     }
 
     /// Run `f`, whose writes are all made or, on any error, none ([`crate::edit::together`]);
@@ -1197,6 +1236,7 @@ impl Workspace {
         let snap = self.snapshot.clone();
         let w = snap.world();
         let mut touched = vec![false; w.members.len()];
+        let mut made = vec![Vec::new(); w.members.len()];
         for path in &written {
             // The project it lies in: of those holding it, the one with the longest root.
             let member = (w.members.iter().enumerate())
@@ -1211,10 +1251,16 @@ impl Workspace {
                 .binary_search(&p.model.rel_path(path))
                 .is_ok();
             let list = *path == crate::known_gaps::path(&p.model);
-            if ignore || *path == p.model.model_path || list || !known {
+            // Made, or given its first tag, in memory: a walk does not find the one, and is
+            // not needed for the other ([`Workspace::once_each`] looks whether it is read).
+            let new = !known
+                && crate::store::writes_in_memory()
+                && crate::scan::is_scanned(&crate::scan::scanned_extensions(&p.model), path);
+            if ignore || *path == p.model.model_path || list || !(known || new) {
                 return self.refresh();
             }
             touched[i] = true;
+            made[i].extend(new.then(|| path.clone()));
         }
         if touched.contains(&true) {
             let mut read = vec![Vec::new(); touched.len()];
@@ -1226,7 +1272,8 @@ impl Workspace {
                     continue;
                 };
                 let p = m.project;
-                total[i] = p.files_scanned;
+                total[i] =
+                    p.files_scanned + made[i].iter().filter(|f| crate::store::made(f)).count();
                 unreadable[i] = p.walk_unreadable();
                 read[i] = (p.known_files.iter())
                     .map(|rel| {
@@ -1240,6 +1287,7 @@ impl Workspace {
                         };
                         (f, s)
                     })
+                    .chain(made[i].drain(..).map(|f| (f, None)))
                     .collect();
             }
             drop(w);

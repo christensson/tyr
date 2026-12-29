@@ -288,14 +288,13 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     let had = heading(&data);
     let findings = |ws: &Workspace| ws.findings(&[id.as_str()], true, true);
     let before = findings(ws)?;
-    let (mut done, back) = ws.together_back(|ws| {
+    let (mut done, back) = ws.all_or_nothing_back(|ws| {
         // First, so that a line it is put at means the file as it was read.
         let mut made: Vec<CreateResult> = Vec::new();
         for n in &news {
             let mut new = placed(ws, &n.args)?;
             if let Some(last) = made.last() {
                 (new.after, new.file, new.line) = (Some(last.id.clone()), None, None);
-                crate::edit::written();
                 ws.refresh_written()?;
             }
             let CreateOutput::One(one) = create::run_any(ws, &new)? else {
@@ -323,12 +322,10 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
                 }
             }
         }
-        crate::edit::written();
         ws.refresh_written()?;
         let links = changes.of(ws, &ids)?;
         if !links.is_empty() {
             crate::edit::change_files(&ws.project().model, links)?;
-            crate::edit::written();
             ws.refresh_written()?;
         }
 
@@ -734,7 +731,7 @@ impl Changes {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ErrorKind;
     use crate::api::Access;
@@ -749,7 +746,7 @@ mod tests {
         "  - {name: verifies, from: [test], to: [req], review: true, require_incoming: true}\n",
         "  - {name: covers, from: [test], to: [req]}\n",
     );
-    pub(super) const TEXT: &str = "It turns on the lamp.\nIt logs it. The limit is 5 K.";
+    pub(crate) const TEXT: &str = "It turns on the lamp.\nIt logs it. The limit is 5 K.";
     pub(super) const SEEN: &str = "v2:sha256:0011223344556677";
 
     pub(super) fn id(n: usize) -> String {
@@ -777,7 +774,7 @@ mod tests {
     }
 
     /// R-1 refines R-2 and has the tests 11 to 14, each in a file of its own.
-    pub(super) fn project(text: &str) -> (tempfile::TempDir, Workspace) {
+    pub(crate) fn project(text: &str) -> (tempfile::TempDir, Workspace) {
         let d = tempfile::tempdir().unwrap();
         let put = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
         put("tyr-model.yaml", MODEL);
@@ -818,7 +815,7 @@ mod tests {
         }
     }
 
-    pub(super) fn files(dir: &Path) -> BTreeMap<String, String> {
+    pub(crate) fn files(dir: &Path) -> BTreeMap<String, String> {
         (std::fs::read_dir(dir).unwrap())
             .map(|e| e.unwrap().path())
             .filter(|p| p.is_file())
@@ -923,6 +920,47 @@ mod tests {
         );
         assert!(e.unwrap_err().message.contains("nope"));
         assert_eq!(run(&mut ws, &all).unwrap().went, 4);
+    }
+
+    /// <tyr-item id="ad87623e-ef20-45d9-a4c0-d062ef0daf57" type="unittest">
+    /// Into a new file in a new folder a split writes both, and taken back leaves neither. Where
+    /// an ignore file keeps tyr from reading the new file, or its folder cannot be made, the
+    /// split is refused with the reason, and no file or folder is left of it.
+    /// <tyr-link type="verifies" target="8206cde1-e4f8-4693-94f0-a35a073f2e70"></tyr-link>
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_split_into_a_new_file() {
+        let (d, mut ws) = project(TEXT);
+        let was = files(d.path());
+        let mut a = args(&ws, &DEALT, &TESTS);
+        a.new.file = Some("a/b/new.md".into());
+        let r = run(&mut ws, &a).unwrap();
+        assert_eq!(r.new.file.as_deref(), Some("a/b/new.md"));
+        let made = std::fs::read_to_string(d.path().join("a/b/new.md")).unwrap();
+        assert!(made.contains("It logs it."), "{made}");
+        assert!(!files(d.path())["reqs.md"].contains("It logs it."));
+        assert_eq!(ws.item(ws.resolve(&r.new.id).unwrap()).file, "a/b/new.md");
+        let undo = undo::UndoArgs {
+            undo: r.undo.unwrap(),
+        };
+        undo::run(&mut ws, &undo).unwrap();
+        assert_eq!(files(d.path()), was);
+        assert!(!d.path().join("a").exists());
+
+        std::fs::write(d.path().join(".tyrignore"), "a/\n").unwrap();
+        let mut was = files(d.path());
+        let e = run(&mut ws, &a).unwrap_err();
+        assert!(e.message.contains("would not read a/b/new.md"), "{e}");
+        assert!(e.message.contains(".tyrignore"), "{e}");
+        assert_eq!(files(d.path()), was);
+        assert!(!d.path().join("a").exists());
+        std::fs::remove_file(d.path().join(".tyrignore")).unwrap();
+        std::fs::write(d.path().join("a"), "").unwrap();
+        was = files(d.path());
+        run(&mut ws, &a).unwrap_err();
+        assert_eq!(files(d.path()), was);
+        assert_eq!(ws.project().items.len(), 6);
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c813" type="unittest">

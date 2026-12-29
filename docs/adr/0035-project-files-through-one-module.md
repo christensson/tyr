@@ -44,7 +44,8 @@ silently not be read back.
   on its thread is kept, and read back by its own reads and scans, until
   `Workspace::all_or_nothing` writes each file once, or none, or `Workspace::tried` drops
   it. For a write whose later parts read what the earlier ones wrote (a key and the
-  references that show it, ADR 0015).
+  references that show it, ADR 0015; a split, ADR 0064). A new file is read there without a
+  walk; whether tyr reads it is looked at once it is written, and the write undone if not.
 - **`disk.rs` keeps its logic** (the racy rule, `look`, `changes`, `after_write`): it
   compares stamps and paths, and calls the store for its stamps, listing and real paths.
 - **`lock.rs` and `pins.rs` keep `std::fs`**: their files are the user's, not the

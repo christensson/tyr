@@ -47,8 +47,8 @@ pub fn read_utf8(path: &Path) -> io::Result<Option<String>> {
 
 /// A file an operation in memory read or wrote ([`in_memory`]).
 struct Held {
-    /// As it is on disk.
-    was: Vec<u8>,
+    /// As it is on disk; `None`: it is not there.
+    was: Option<Vec<u8>>,
     /// As written in memory.
     now: Option<Vec<u8>>,
 }
@@ -60,17 +60,20 @@ thread_local! {
 
 /// The bytes of `path` as an operation in memory on this thread has them, `disk` read once.
 fn held(path: &Path, disk: impl FnOnce() -> io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
-    let has = |h: &Held| h.now.as_ref().unwrap_or(&h.was).clone();
+    let has = |h: &Held| h.now.as_ref().or(h.was.as_ref()).cloned();
     let (on, there) = HELD.with(|h| {
         let h = h.borrow();
-        (h.is_some(), h.as_ref().and_then(|h| h.get(path)).map(has))
+        (
+            h.is_some(),
+            h.as_ref().and_then(|h| h.get(path)).and_then(has),
+        )
     });
     if let Some(bytes) = there {
         return Ok(bytes);
     }
     let was = disk()?;
     if on {
-        let (path, was) = (path.to_path_buf(), was.clone());
+        let (path, was) = (path.to_path_buf(), Some(was.clone()));
         HELD.with(|h| {
             h.borrow_mut()
                 .as_mut()
@@ -80,8 +83,17 @@ fn held(path: &Path, disk: impl FnOnce() -> io::Result<Vec<u8>>) -> io::Result<V
     Ok(was)
 }
 
-/// A file that changes: its path, its bytes on disk and those to write.
-pub(crate) type Change = (PathBuf, Vec<u8>, Vec<u8>);
+/// Whether an operation in memory on this thread made the file `path`, which is not on disk.
+pub(crate) fn made(path: &Path) -> bool {
+    HELD.with(|h| {
+        let h = h.borrow();
+        let held = h.as_ref().and_then(|h| h.get(path));
+        held.is_some_and(|h| h.was.is_none() && h.now.is_some())
+    })
+}
+
+/// A file that changes: its path, its bytes on disk (`None`: it is new) and those to write.
+pub(crate) type Change = (PathBuf, Option<Vec<u8>>, Vec<u8>);
 
 /// Run `f` with what it writes on this thread kept in memory, where its own reads, and the
 /// scans it starts, find it: nothing on disk changes. Returns what it gave and the files
@@ -104,7 +116,7 @@ pub(crate) fn in_memory<T>(f: impl FnOnce() -> T) -> (T, Vec<Change>) {
     drop(end);
     let changed = (files.into_iter())
         .filter_map(|(path, h)| Some((path, h.was, h.now?)))
-        .filter(|(_, was, now)| was != now)
+        .filter(|(_, was, now)| was.as_ref() != Some(now))
         .collect();
     (out, changed)
 }
@@ -129,10 +141,18 @@ fn keep(path: &Path, text: &[u8]) -> Result<bool> {
     if HELD.with(|h| h.borrow().is_none()) {
         return Ok(false);
     }
-    read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    if let Err(e) = read(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(err!(Io, "cannot read {}: {e}", path.display()));
+    }
     HELD.with(|h| {
-        if let Some(h) = h.borrow_mut().as_mut().and_then(|h| h.get_mut(path)) {
-            h.now = Some(text.to_vec());
+        if let Some(h) = h.borrow_mut().as_mut() {
+            let new = Held {
+                was: None,
+                now: None,
+            };
+            h.entry(path.to_path_buf()).or_insert(new).now = Some(text.to_vec());
         }
     });
     Ok(true)
@@ -188,8 +208,12 @@ pub fn create_parent(path: &Path) -> Result<()> {
     }
 }
 
-/// Create the directory `dir`, and those above it, unless they are there.
+/// Create the directory `dir`, and those above it, unless they are there. None while an
+/// operation writes in memory: its files are written later, with their folders.
 pub fn create_dir(dir: &Path) -> Result<()> {
+    if writes_in_memory() {
+        return Ok(());
+    }
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))
 }
 
@@ -352,13 +376,13 @@ pub(crate) fn remove_empty_dir(dir: &Path) -> io::Result<()> {
 /// Whether `path` is there, links followed.
 #[inline]
 pub fn exists(path: &Path) -> bool {
-    path.exists()
+    made(path) || path.exists()
 }
 
 /// Whether `path` is a file, links followed.
 #[inline]
 pub fn is_file(path: &Path) -> bool {
-    path.is_file()
+    made(path) || path.is_file()
 }
 
 /// Whether `path` is a directory, links followed.
@@ -384,7 +408,7 @@ pub(crate) fn permissions(path: &Path) -> Option<Mode> {
 /// Whether `path` is there, not following a link: a link that leads nowhere is.
 #[inline]
 pub fn present(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
+    made(path) || path.symlink_metadata().is_ok()
 }
 
 /// What stands at a path, links not followed.
@@ -400,6 +424,9 @@ pub(crate) enum Stands {
 
 /// What stands at `path` itself; `None` when nothing does, or it cannot be looked at.
 pub(crate) fn stands(path: &Path) -> Option<Stands> {
+    if made(path) {
+        return Some(Stands::File { read_only: false });
+    }
     let meta = path.symlink_metadata().ok()?;
     let kind = meta.file_type();
     Some(match (kind.is_symlink(), kind.is_dir()) {

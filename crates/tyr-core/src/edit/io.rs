@@ -117,13 +117,16 @@ pub(crate) fn write_changes(model: &Model, files: &[crate::store::Change]) -> Re
             &model.root,
             (files.iter()).map(|(path, was, now)| Planned {
                 path,
-                was: Some(was),
+                was: was.as_deref(),
                 now: Some(Some(now)),
                 source: false,
             }),
         );
         (files.iter())
-            .try_for_each(|(path, was, now)| write_atomic(model, path, Was::Text(was), now))
+            .try_for_each(|(path, was, now)| {
+                let was = was.as_deref().map_or(Was::Absent, Was::Text);
+                write_atomic(model, path, was, now)
+            })
             .map_err(|e| nothing_changed("", e))
     })
 }
@@ -166,7 +169,8 @@ pub(crate) fn together<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 /// [`together`], with what takes the change back; none where another program saved one of the
-/// files between two of the writes, or inside another change, of which it is a part only.
+/// files between two of the writes, or inside another change, of which it is a part only, or in
+/// memory ([`in_memory`]).
 pub(crate) fn together_back<T>(f: impl FnOnce() -> Result<T>) -> Result<(T, Option<Back>)> {
     /// Also where `f` panics: a server's thread goes on.
     struct End;
@@ -175,7 +179,8 @@ pub(crate) fn together_back<T>(f: impl FnOnce() -> Result<T>) -> Result<(T, Opti
             NOTES.with(|n| n.borrow_mut().take());
         }
     }
-    if NOTES.with(|n| n.borrow().is_some()) {
+    // In memory there is nothing to put back: all of it is dropped where it fails.
+    if NOTES.with(|n| n.borrow().is_some()) || crate::store::writes_in_memory() {
         return f().map(|done| (done, None));
     }
     NOTES.with(|n| *n.borrow_mut() = Some(Vec::new()));
