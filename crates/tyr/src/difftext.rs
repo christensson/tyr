@@ -445,7 +445,7 @@ impl DiffText<'_> {
                 let (sign, style) = match l.change {
                     LinkChange::Added => ("+", add()),
                     LinkChange::Removed => ("-", del()),
-                    LinkChange::Reviewed => ("~", Style::new()),
+                    LinkChange::Reviewed | LinkChange::Unreviewed => ("~", Style::new()),
                 };
                 let target = match &l.item {
                     Some(it) => it.one_line(s),
@@ -456,8 +456,14 @@ impl DiffText<'_> {
                     (Some(p), None) => format!("  {}", s.dim(&format!("[{p}]"))),
                     _ => String::new(),
                 };
-                if l.change == LinkChange::Reviewed {
-                    project.push_str(&format!("  {}", s.dim("(reviewed)")));
+                match l.change {
+                    LinkChange::Reviewed => {
+                        project.push_str(&format!("  {}", s.dim("(reviewed)")));
+                    }
+                    LinkChange::Unreviewed => {
+                        project.push_str(&format!("  {}", s.warn("(review removed)")));
+                    }
+                    LinkChange::Added | LinkChange::Removed => {}
                 }
                 out.push_str(&format!(
                     "{} {target}{project}\n",

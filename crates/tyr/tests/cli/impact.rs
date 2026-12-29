@@ -438,3 +438,102 @@ fn impact_claims_no_review_that_nobody_made() {
     let later = of_r1(&["--base", "HEAD~1", "--head", "HEAD"]);
     assert_eq!(later[..2], ["T-1 < R-1 reviewed", "T-2 < R-1 suspect"]);
 }
+
+/// <tyr-item id="dac2950b-d8eb-4d02-ac5e-16a1c5c3b940" type="integrationtest">
+/// A link that lost its review is said to have: `impact`, `log`, `diff`, `log -p` and `report`
+/// with `--base` and `--since` name it and show its item as modified, also where another link
+/// of the item was reviewed. A review written in another way is only written differently, and
+/// an item only reviewed is still that. In text and JSON, also of one item and two commits.
+/// <tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_removed_review_is_said() {
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/report-change-review-lost");
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    for f in ["tyr-model.yaml", "r.md", "t.md"] {
+        std::fs::copy(case.join("base").join(f), p.join(f)).unwrap();
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    std::fs::copy(case.join("t.md"), p.join("t.md")).unwrap();
+
+    let row = |text: &str, key: &str| {
+        let line = text.lines().find(|l| l.contains(&format!("  {key} ")));
+        let line = line.unwrap_or_else(|| panic!("no {key} in {text}"));
+        let words = line.rsplit_once("  (").map_or("", |(_, w)| w);
+        format!(
+            "{} {}",
+            line.split_whitespace().next().unwrap(),
+            words.trim_end_matches(')')
+        )
+    };
+    for args in [
+        &["--base", "HEAD"][..],
+        &["--base", "HEAD~1", "--head", "HEAD"],
+    ] {
+        let impact = tyr(p, &[&["impact"], args].concat()).stdout;
+        assert_eq!(row(&impact, "T-1"), "modified only a review removed");
+        assert_eq!(
+            row(&impact, "T-2"),
+            "modified only its links and a review removed"
+        );
+        assert_eq!(row(&impact, "T-3"), "modified only the way it is written");
+        assert_eq!(row(&impact, "T-4"), "reviewed ");
+        assert_eq!(row(&impact, "T-5"), "modified review removed, text");
+        let j = tyr(p, &[&["impact", "--format", "json"], args].concat()).json();
+        let one = (j["changed"].as_array().unwrap().iter())
+            .find(|c| c["item"]["key"] == "T-1")
+            .unwrap();
+        assert_eq!(one["change"], "modified", "{one}");
+        assert_eq!(one["affects"], false, "{one}");
+        assert_eq!(one["parts"], json!(["review removed"]), "{one}");
+
+        let diff = tyr(p, &[&["diff"], args].concat()).stdout;
+        let of = |key: &str| {
+            let from = diff.find(&format!("modified  {key} ")).unwrap();
+            let rest = &diff[from + 8..];
+            rest[..rest.find("modified  T-").unwrap_or(rest.len())].to_string()
+        };
+        for (key, target) in [("T-1", "R-1"), ("T-2", "R-1"), ("T-5", "R-2")] {
+            let said = of(key);
+            let line = said.lines().find(|l| l.ends_with("(review removed)"));
+            let line = line.unwrap_or_else(|| panic!("{said}"));
+            assert!(line.starts_with("~ verifies → ") && line.contains(target));
+        }
+        assert!(of("T-2").contains("(reviewed)") && of("T-4").contains("(reviewed)"));
+        for key in ["T-3", "T-4"] {
+            assert!(!of(key).contains("review removed"), "{diff}");
+        }
+        let one = tyr(p, &[&["diff", "T-1", "--format", "json"], args].concat()).json();
+        assert_eq!(one["items"][0]["links"][0]["change"], "unreviewed", "{one}");
+        assert!(one["items"][0].get("formatting_only").is_none(), "{one}");
+
+        let report = tyr(p, &[&["report"], args].concat()).stdout;
+        for target in ["R-1", "R-2"] {
+            let line = format!("- review removed: `verifies` → {target}\n");
+            assert!(report.contains(&line), "{report}");
+        }
+        assert_eq!(report.matches("- review removed").count(), 3, "{report}");
+        assert_eq!(report.matches("only the way it is").count(), 1, "{report}");
+        let log = tyr(p, &["log"]).stdout;
+        assert_eq!(row(&log, "T-1"), "modified review removed");
+        assert_eq!(row(&log, "T-2"), "modified review removed");
+        assert_eq!(row(&log, "T-3"), "modified affects nothing downstream");
+        assert_eq!(row(&log, "T-4"), "reviewed ");
+        assert_eq!(row(&log, "T-5"), "modified review removed");
+        let log = tyr(p, &["log", "-p", "T-1"]).stdout;
+        assert!(log.contains("(review removed)"), "{log}");
+        // The same between two commits.
+        if args.len() == 2 {
+            let since = tyr(p, &["report", "--since", "HEAD"]).stdout;
+            let line = "| T-1 Holds. | modified | review removed | t.md:1 |";
+            assert!(since.contains(line), "{since}");
+            assert!(git(p, &["commit", "-qam", "Second"]));
+        }
+    }
+}

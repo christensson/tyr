@@ -524,7 +524,7 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         <ul class="diff-links">{links.into_iter().map(|l| {
                             let ch = l["change"].as_str().unwrap_or("").to_string();
                             let target = l["item"].as_object().map(|_| name_of(&l["item"])).unwrap_or_else(|| l["target"].as_str().unwrap_or("").chars().take(8).collect());
-                            view! { <li class=format!("c-{ch}")>{format!("{ch} link {} → ", l["type"].as_str().unwrap_or(""))}<strong>{target}</strong></li> }
+                            view! { <li class=format!("c-{ch}")>{format!("{} {} → ", link_change(&ch), l["type"].as_str().unwrap_or(""))}<strong>{target}</strong></li> }
                         }).collect_view()}</ul>
                     })}
                 </div>
@@ -532,6 +532,14 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
         })
         .collect_view()
         .into_any()
+}
+
+/// What became of a link, before its type and target: `added link`, `review removed:`.
+pub fn link_change(change: &str) -> String {
+    match change {
+        "unreviewed" => "review removed:".into(),
+        _ => format!("{change} link"),
+    }
 }
 
 /// Whether a diff shows a text, an item's or a long field's, for the switches above it.

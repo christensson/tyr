@@ -1997,6 +1997,16 @@
       ]
     },
     {
+      "case": "report-change-review-lost",
+      "hash": "3214aa9b3be2ed50",
+      "id": "de56ed82-5eeb-48e6-867a-81807310c7ab",
+      "title": "A review taken away",
+      "verifies": [
+        "SW-REP-3",
+        "SW-VCS-26"
+      ]
+    },
+    {
       "case": "report-change-reviewed",
       "hash": "abb6773f00c93558",
       "id": "9f65a219-a515-4c90-96bd-8070f332e727",
@@ -4259,6 +4269,7 @@
       "cases": [
         "report-change-document",
         "report-change-findings",
+        "report-change-review-lost",
         "report-change-reviewed"
       ],
       "hash": "ca86d7d807eeb000",

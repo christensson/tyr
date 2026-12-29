@@ -194,9 +194,11 @@ pub enum LinkChange {
     Removed,
     /// In both versions, with a new fingerprint: reviewed again (`tyr review`).
     Reviewed,
+    /// In both versions, without the fingerprint it had: its review was removed.
+    Unreviewed,
 }
 
-/// A link that is in one version only, or that was reviewed again.
+/// A link that is in one version only, that was reviewed again, or whose review was removed.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LinkDiff {
     pub change: LinkChange,
@@ -1033,12 +1035,44 @@ pub(super) fn item_diffs(
     items
 }
 
+/// What changed in an item of which a link lost its review ([`reviews_removed`]).
+pub const REVIEW_REMOVED: &str = "review removed";
+
+/// What makes two links the same: type, target and project.
+fn link_key(l: &Link) -> (&str, String, Option<&str>) {
+    (&l.link_type, canonical_id(&l.target), l.project.as_deref())
+}
+
+/// The links of `now`, an item as it was `before` in another version, that had a fingerprint
+/// there and have none now, nor another link that says the same.
+pub(super) fn reviews_removed<'a>(before: &Item, now: &'a Item) -> Vec<&'a Link> {
+    let marked = |it: &'a Item| (it.links.iter()).filter(|l| is_marked(l)).map(link_key);
+    let had: BTreeSet<_> = (before.links.iter())
+        .filter(|l| is_marked(l))
+        .map(link_key)
+        .collect();
+    if had.is_empty() {
+        return Vec::new();
+    }
+    let has: BTreeSet<_> = marked(now).collect();
+    (now.links.iter())
+        .filter(|l| had.contains(&link_key(l)) && !has.contains(&link_key(l)))
+        .collect()
+}
+
+/// Whether a link records a review: a value that is no fingerprint is none.
+pub(super) fn is_marked(l: &Link) -> bool {
+    (l.reviewed.as_deref()).is_some_and(crate::review::is_fingerprint)
+}
+
 /// What changed in an item, as `impact` and the report's `--since` name it: `fields`,
-/// `links`, `text`, `file`.
+/// `links`, `review removed`, `text`, `file`.
 pub(super) fn parts(d: &ItemDiff) -> Vec<String> {
+    let removed = |l: &LinkDiff| l.change == LinkChange::Unreviewed;
     let parts = [
         ("fields", !d.fields.is_empty()),
-        ("links", !d.links.is_empty()),
+        ("links", d.links.iter().any(|l| !removed(l))),
+        (REVIEW_REMOVED, d.links.iter().any(removed)),
         ("text", d.text_changed || d.text.is_some()),
         ("file", d.moved.is_some()),
     ];
@@ -1268,10 +1302,15 @@ fn compare(
             push(l, LinkChange::Added);
         }
         // Reviewed again: the link is in both, and the fingerprint written now is new.
-        for l in links(b).iter().filter(|l| l.reviewed.is_some()) {
+        for l in links(b).iter().filter(|l| is_marked(l)) {
             let before = links(a).iter().find(|o| key(o) == key(l));
             if before.is_some_and(|o| o.reviewed != l.reviewed) {
                 push(l, LinkChange::Reviewed);
+            }
+        }
+        if let (Some(a), Some(b)) = (a, b) {
+            for l in reviews_removed(a, b) {
+                push(l, LinkChange::Unreviewed);
             }
         }
     }

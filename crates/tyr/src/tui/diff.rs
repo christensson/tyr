@@ -493,7 +493,7 @@ fn item_lines(
             let (sign, style) = match l.change {
                 LinkChange::Added => ("+", add()),
                 LinkChange::Removed => ("-", del()),
-                LinkChange::Reviewed => ("~", Style::default()),
+                LinkChange::Reviewed | LinkChange::Unreviewed => ("~", Style::default()),
             };
             let target = match &l.item {
                 Some(it) => format!(
@@ -512,14 +512,13 @@ fn item_lines(
                 Span::styled(format!("{sign} {} → ", l.link_type), style),
                 Span::raw(target),
                 Span::styled(project, dim()),
-                Span::styled(
-                    if l.change == LinkChange::Reviewed {
-                        "  (reviewed)"
-                    } else {
-                        ""
-                    },
-                    dim(),
-                ),
+                match l.change {
+                    LinkChange::Reviewed => Span::styled("  (reviewed)", dim()),
+                    LinkChange::Unreviewed => {
+                        Span::styled("  (review removed)", Style::new().fg(Color::Yellow))
+                    }
+                    LinkChange::Added | LinkChange::Removed => Span::raw(""),
+                },
             ]);
             out.extend(mddiff::wrap(&line, room));
         }
@@ -868,6 +867,33 @@ mod tests {
         (lines(v, width).lines.iter().map(mddiff::plain))
             .map(|l| l.trim_end().to_string())
             .collect()
+    }
+
+    /// <tyr-item id="9e49577f-19b0-478c-af67-018df8ff7ec2" type="unittest">
+    /// The diff pane says of a link whether it was reviewed or its review was removed.
+    /// <tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_removed_review_is_drawn() {
+        let mut v = view(Vec::new(), None);
+        let link = |change, target: &str| tyr_core::api::diff::LinkDiff {
+            change,
+            link_type: "verifies".into(),
+            target: target.into(),
+            project: None,
+            item: None,
+        };
+        v.result.as_mut().unwrap().items[0].links = vec![
+            link(LinkChange::Reviewed, "a"),
+            link(LinkChange::Unreviewed, "b"),
+        ];
+        let text = drawn(&v, 100).join("\n");
+        for line in [
+            "~ verifies → a (not in the project now)  (reviewed)",
+            "~ verifies → b (not in the project now)  (review removed)",
+        ] {
+            assert!(text.contains(line), "{text}");
+        }
     }
 
     /// <tyr-item id="9346e80e-def7-4476-8f57-8fa16fd66a5f" type="unittest">

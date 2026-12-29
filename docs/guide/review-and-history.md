@@ -210,8 +210,10 @@ tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each ch
 
 An item is modified when a changed line is inside it or it moved to another file; one whose
 lines differ only in the review fingerprints `tyr review` wrote is listed as `reviewed` and
-affects nothing. Items with another text come first, each modified one with what changed in it
-(`text`, `fields`, `links`, `file`); one of which `only fields that need no review` or `only the
+affects nothing. Where a link no longer has the review it had, the item is `modified`, with
+`review removed`, and `tyr diff` shows the link as `~ verifies → SW-1 (review removed)`: that
+link waits for a review again. Items with another text come first, each modified one with what
+changed in it (`text`, `fields`, `links`, `review removed`, `file`); one of which `only fields that need no review` or `only the
 way it is written` changed affects nothing either. Affected items are everything downstream of
 the changed ones (the direction `tyr trace` shows), plus items that link to a removed one. Where
 links are reviewed, each says whether it still needs work:

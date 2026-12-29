@@ -3299,6 +3299,27 @@ Malfunction it reveals: A change reported to affect nothing once its links are r
 ```
 
 ```xml tyr
+<tyr-item id="de56ed82-5eeb-48e6-867a-81807310c7ab" type="case">
+```
+
+### A review taken away
+
+Fault: Between the base and the head the links of `T-1` and `T-2` to `R-1`, and that of `T-5` to `R-2`, lose the review they had. `T-2` has another link that is reviewed meanwhile, and the text of `T-5` changes too.
+
+Near miss: the review of `T-3` is the same, written with other quotes and at another place in the tag; that of `T-4` is new.
+
+Expected: `report --base HEAD` lists `T-1`, `T-2` and `T-5` among the changed items, each with `review removed`, `T-3` as changed only in the way it is written, and `T-4` not, but under the reviews done, with that of `T-2`; `report --since HEAD` names `review removed` for the same three. The three links are unreviewed.
+
+Malfunction it reveals: A review that was taken away shown as a change of layout, or its item as reviewed.
+
+```xml tyr
+<tyr-field name="case">report-change-review-lost</tyr-field>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2e1a154f-b5df-48e7-b52a-2db80299ee5e" type="case">
 ```
 

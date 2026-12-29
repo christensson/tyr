@@ -899,7 +899,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .change { font: 600 var(--t-xs) var(--mono); text-transform: uppercase; }
 .c-added { color: var(--ok); }
 .c-removed { color: var(--err); }
-.c-modified { color: var(--warn); }
+.c-modified, .c-unreviewed { color: var(--warn); }
 .diff-fields, .diff-links { margin: var(--s2) 10px; font-size: var(--t-ui); }
 .diff-fields td { padding: 1px 6px; }
 .diff-fields td:not(:first-child) { overflow-wrap: anywhere; }

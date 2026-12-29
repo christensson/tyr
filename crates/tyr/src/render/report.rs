@@ -533,6 +533,7 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
             tyr_core::api::diff::LinkChange::Added => "link added",
             tyr_core::api::diff::LinkChange::Removed => "link removed",
             tyr_core::api::diff::LinkChange::Reviewed => "link reviewed",
+            tyr_core::api::diff::LinkChange::Unreviewed => "review removed",
         };
         t.push_str(&format!(
             "- {sign}: {} → {}\n",

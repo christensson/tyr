@@ -94,9 +94,10 @@ impl Text for ImpactResult {
 }
 
 /// What the log says of a modified item that needs no look downstream: it does not say what
-/// changed.
+/// changed, but for a review that was removed.
 fn quiet_words(c: &ChangedItem) -> &'static str {
     match c.change {
+        Change::Modified if !c.parts.is_empty() => tyr_core::api::diff::REVIEW_REMOVED,
         Change::Modified if !c.affects && !c.is_document() => "affects nothing downstream",
         _ => "",
     }

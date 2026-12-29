@@ -28,6 +28,7 @@ pub fn modified_words(parts: &[String], affects: bool) -> String {
         .filter_map(|p| match p.as_str() {
             "fields" => Some("fields that need no review"),
             "links" => Some("its links"),
+            crate::api::diff::REVIEW_REMOVED => Some("a review removed"),
             "file" => Some("its file"),
             // Its white space: the way it is written.
             _ => None,

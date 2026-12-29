@@ -1814,6 +1814,23 @@ mod tests {
         assert_eq!(impact::focus_beside(None, id("a")), id("a"));
     }
 
+    /// <tyr-item id="0f398337-f3fd-41fc-84df-18384005f168" type="unittest">
+    /// A diff names a link whose review was removed, and neither calls it unreviewed as if it
+    /// had never been, nor reviewed; Impact says it of the item, which is modified.
+    /// <tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_removed_review_is_named() {
+        assert_eq!(diff::link_change("unreviewed"), "review removed:");
+        assert_eq!(diff::link_change("reviewed"), "reviewed link");
+        assert_eq!(diff::link_change("added"), "added link");
+        let c = json!({"change": "modified", "affects": false, "parts": ["review removed"]});
+        assert_eq!(
+            impact::what_changed(&c).as_deref(),
+            Some("(only a review removed)")
+        );
+    }
+
     /// <tyr-item id="af13d3a9-67d2-4df2-a267-bcdcd7f142f4" type="unittest">
     /// Impact says of a modified item what changed in it, and why one that affects nothing
     /// does so; of an added one nothing.

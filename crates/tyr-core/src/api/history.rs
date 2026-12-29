@@ -64,9 +64,9 @@ pub enum Change {
     Modified,
     /// Only in the base version; `item` shows where it was.
     Removed,
-    /// Only the review fingerprints of its links changed (`tyr review`): in the same
-    /// file, its lines are the same once their `reviewed="…"` are left out. It affects
-    /// nothing downstream.
+    /// Only the review fingerprints of its links changed (`tyr review`), and none of them went:
+    /// in the same file, its lines are the same once their `reviewed="…"` are left out. It
+    /// affects nothing downstream.
     Reviewed,
 }
 
@@ -82,7 +82,8 @@ pub struct ChangedItem {
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub affects: bool,
     /// In `impact`, of a modified item, and of a modified document: what changed in it,
-    /// `fields`, `links`, `text`, `file`; none of them when only the way it is written did.
+    /// `fields`, `links`, `review removed` (a link has no longer the review it had), `text`,
+    /// `file`; none of them when only the way it is written did. In `log` only `review removed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
     /// Added: its text stood as prose in the same file before (made from the text).
@@ -387,10 +388,32 @@ fn lines_of(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Whether item `b` of `before` and `it` of `now` differ only in their links' review
-/// fingerprints.
+/// fingerprints, at least one of them new.
 fn reviewed_only(before: &Scanned, b: &Item, now: &Scanned, it: &Item) -> bool {
     let strip = |v, x| item_lines(v, x).map(crate::review::without_reviewed);
     strip(before, b).eq(strip(now, it))
+        && (b.links.iter().zip(&it.links))
+            .any(|(o, l)| super::diff::is_marked(l) && o.reviewed != l.reviewed)
+}
+
+/// What became of an item of both versions of a changed file, of a project with `model`:
+/// whether it affects what is downstream, and its [`ChangedItem::parts`] so far; `None` where
+/// it is as it was.
+fn changed_between(
+    model: &Model,
+    (b, bv): (&Item, &Scanned),
+    (it, v): (&Item, &Scanned),
+) -> Option<(Change, bool, Vec<String>)> {
+    if b.file == it.file && item_lines(bv, b).eq(item_lines(v, it)) {
+        return None;
+    }
+    let removed = !super::diff::reviews_removed(b, it).is_empty();
+    if !removed && b.file == it.file && reviewed_only(bv, b, v, it) {
+        return Some((Change::Reviewed, false, Vec::new()));
+    }
+    let affects = crate::review::fingerprint(model, b) != crate::review::fingerprint(model, it);
+    let parts = removed.then(|| super::diff::REVIEW_REMOVED.to_string());
+    Some((Change::Modified, affects, parts.into_iter().collect()))
 }
 
 /// What `impact` says when nothing changed: who plans a change asks another command.
@@ -624,20 +647,12 @@ fn classify_external(
     };
     let mut out = Vec::new();
     for (id, (it, v)) in now {
-        let (change, affects) = match before.get(id) {
-            None => (Change::Added, true),
-            Some((b, bv)) if b.file != it.file || !item_lines(bv, b).eq(item_lines(v, it)) => {
-                if b.file == it.file && reviewed_only(bv, b, v, it) {
-                    (Change::Reviewed, false)
-                } else {
-                    (
-                        Change::Modified,
-                        crate::review::fingerprint(model, b)
-                            != crate::review::fingerprint(model, it),
-                    )
-                }
-            }
-            Some(_) => continue,
+        let (change, affects, parts) = match before.get(id) {
+            None => (Change::Added, true, Vec::new()),
+            Some((b, bv)) => match changed_between(model, (b, bv), (it, v)) {
+                Some(changed) => changed,
+                None => continue,
+            },
         };
         out.push(ChangedItem {
             change,
@@ -648,7 +663,7 @@ fn classify_external(
                 .flatten()
                 .map(|f| f.prose.clone()),
             review: None,
-            parts: Vec::new(),
+            parts,
             document: DocumentChange::default(),
         });
     }
@@ -1114,20 +1129,12 @@ fn classify(
     };
     let mut changed = Vec::new();
     for (id, (it, v)) in now.iter().filter(|(id, _)| wanted(id)) {
-        let (change, affects) = match before.get(id) {
-            None => (Change::Added, true),
-            Some((b, bv)) if b.file != it.file || !item_lines(bv, b).eq(item_lines(v, it)) => {
-                if b.file == it.file && reviewed_only(bv, b, v, it) {
-                    (Change::Reviewed, false)
-                } else {
-                    (
-                        Change::Modified,
-                        crate::review::fingerprint(&project.model, b)
-                            != crate::review::fingerprint(&project.model, it),
-                    )
-                }
-            }
-            Some(_) => continue,
+        let (change, affects, parts) = match before.get(id) {
+            None => (Change::Added, true, Vec::new()),
+            Some((b, bv)) => match changed_between(&project.model, (b, bv), (it, v)) {
+                Some(changed) => changed,
+                None => continue,
+            },
         };
         if scope.contains(&it.file) {
             let made = change == Change::Added;
@@ -1140,7 +1147,7 @@ fn classify(
                     .flatten()
                     .map(|f| f.prose.clone()),
                 review: None,
-                parts: Vec::new(),
+                parts,
                 document: DocumentChange::default(),
             });
         }
