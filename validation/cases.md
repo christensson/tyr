@@ -2864,7 +2864,7 @@ Malfunction it reveals: A missing link in either direction not found, the satisf
 <tyr-item id="8fbecf55-baed-46ca-8f2a-b5f7629110c1" type="case">
 ```
 
-### An item without a type is reported and checked no further
+### An item without a type is reported, and not checked against a type's rules
 
 Fault: One item has no `type` (and an `asil` not in the enum); another has `type=""`.
 
@@ -4131,7 +4131,7 @@ Fault: `r.md` holds an unresolved merge conflict whose sides are two new items, 
 
 Near miss: A third test's link is suspect too, and its target's file holds no conflict.
 
-Expected: `conflict-marker` in `r.md`, naming both items and the line to copy; `dangling-link` and `dangling-ref` for the hidden item and `suspect-link` for the second test, each naming the file with the conflict to resolve first and no command; `suspect-link` for the third test with the command that confirms the link.
+Expected: `conflict-marker` in `r.md`, naming both items and the line to copy; `nested-item` at the hidden item, which is read as part of the other; `dangling-link` and `dangling-ref` for the hidden item and `suspect-link` for the second test, each naming the file with the conflict to resolve first and no command; `suspect-link` for the third test with the command that confirms the link.
 
 Malfunction it reveals: A link to an item that a merge hides answered with the command that removes it, a link confirmed against a text with both sides of a conflict in it, or a finding left out while a conflict is open.
 

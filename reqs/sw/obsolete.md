@@ -36,7 +36,7 @@ tyr shall read `obsolete="true"` on an item's open tag as retiring it, shall rep
 
 ### Obsolete items still checked
 
-`tyr check` shall apply every rule to obsolete items, including unique values, so retired keys are not reused, except the required-link rules: obsolete items shall neither need links nor count as links for other items, and a link from an active item to an obsolete one shall be a `link-to-obsolete` warning.
+`tyr check` shall apply every rule to obsolete items, including unique values, so retired keys are not reused, except these: obsolete items shall neither need links nor count as links for other items; their links shall be neither suspect nor unreviewed (SW-CHECK-9), nor reported as leading to an obsolete item or outside a selection (SW-CHECK-27), and a reference in their text not as naming an obsolete item; and they shall not be reported for a placeholder (SW-CHECK-14), a key written as plain text (SW-TREF-22) or a missing test function (SW-CHECK-38). A link from an active item to an obsolete one shall be a `link-to-obsolete` warning.
 
 ```xml tyr
 <tyr-field name="key">SW-OBS-3</tyr-field>

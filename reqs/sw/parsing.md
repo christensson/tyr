@@ -6,7 +6,7 @@
 
 ### Item syntax
 
-tyr shall read items as `<tyr-item id type ...>` nodes whose other attributes and `<tyr-field>` children are fields and whose `<tyr-link type target>` children are links; the remaining text is the item's data and its first line the title.
+tyr shall read items as `<tyr-item id type ...>` nodes whose other attributes and `<tyr-field>` children are fields and whose `<tyr-link type target>` children are links; the remaining text is the item's data, which gives its title (SW-PARSE-5).
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-1</tyr-field>

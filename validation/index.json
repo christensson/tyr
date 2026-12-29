@@ -401,7 +401,7 @@
     },
     {
       "case": "dangling-in-conflict",
-      "hash": "527fbc24a434d17c",
+      "hash": "5645402dd06eedca",
       "id": "7b2f588c-7d35-485a-8ba1-d41b6d420e14",
       "title": "A link into a file with an open conflict is not to be repaired yet",
       "verifies": [
@@ -1605,9 +1605,9 @@
     },
     {
       "case": "missing-type",
-      "hash": "bca922ffb83ac5b9",
+      "hash": "822186999abcf07e",
       "id": "8fbecf55-baed-46ca-8f2a-b5f7629110c1",
-      "title": "An item without a type is reported and checked no further",
+      "title": "An item without a type is reported, and not checked against a type's rules",
       "verifies": [
         "SW-CHECK-1"
       ]
@@ -2569,7 +2569,7 @@
         "unknown-item-type",
         "unknown-link-type"
       ],
-      "hash": "c7024bdfa5e26904",
+      "hash": "9e34d6ef6fd7e26e",
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
       "title": "Validation",
@@ -2602,7 +2602,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "ebbffc55edd8be0a",
+      "hash": "798e027afb9aa9fe",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -2754,7 +2754,7 @@
         "old-fingerprint",
         "reviewed-links"
       ],
-      "hash": "bba00ffeb7a453cd",
+      "hash": "d06bd2fcd7ba92af",
       "id": "c33ef0d1-5b0a-4dcb-8172-ee42547cc84e",
       "key": "SW-CHECK-9",
       "title": "Suspect and unreviewed links",
@@ -2881,7 +2881,7 @@
       "cases": [
         "link-outside-selection"
       ],
-      "hash": "0afa700f9cdfc57e",
+      "hash": "79526df45a945f31",
       "id": "9c6bc14c-508e-48d9-9840-5c5ab0839ffe",
       "key": "SW-CHECK-27",
       "title": "A link outside the project's selections",
@@ -2965,7 +2965,7 @@
         "known-gaps-stale",
         "known-gaps-unavailable"
       ],
-      "hash": "1b0598a1ea8a894d",
+      "hash": "7a613018dc6c3a7b",
       "id": "dcc7d53c-fd02-4c70-8100-3e1dfedd5f04",
       "key": "SW-CHECK-40",
       "title": "The list of known gaps only shrinks by itself",
@@ -3123,7 +3123,7 @@
         "events-runs",
         "events-strict"
       ],
-      "hash": "c4f20ee16d03b6d7",
+      "hash": "ddd30a0d896e4ae9",
       "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
       "key": "SW-EVT-4",
       "title": "The status of an item through links",
@@ -3167,7 +3167,7 @@
         "events-runs-unlinked",
         "events-strict"
       ],
-      "hash": "99528d6466b0153e",
+      "hash": "e4fd3e59a01516e2",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -3414,7 +3414,7 @@
         "missing-field-multiple",
         "unknown-field"
       ],
-      "hash": "1e8b4ba33097edf5",
+      "hash": "40f3727351d43ec1",
       "id": "1d879d63-2d19-4476-a3d6-903c049c509f",
       "key": "SW-MODEL-3",
       "title": "Typed fields",
@@ -3647,7 +3647,7 @@
         "link-to-obsolete",
         "ref-to-obsolete"
       ],
-      "hash": "1079fbf5569a86db",
+      "hash": "39c8abc48514b6f5",
       "id": "de0600a2-4ff6-4b3f-927d-0d7d8b1db422",
       "key": "SW-OBS-3",
       "title": "Obsolete items still checked",
@@ -3665,7 +3665,7 @@
         "self-closing-tag",
         "unterminated-node"
       ],
-      "hash": "f64a3e85ab1b7e80",
+      "hash": "0f202c6cafca8ba6",
       "id": "8454cb39-8c77-495a-a5b4-a4a71848f773",
       "key": "SW-PARSE-1",
       "title": "Item syntax",
@@ -4119,7 +4119,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "98096a05a8e59663",
+      "hash": "05fda043d1bf6e0a",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
