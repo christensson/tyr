@@ -85,6 +85,59 @@ fn findings_delta(
     (introduced, closed, unchanged)
 }
 
+/// Take out of `closed`, the findings of the base that the head does not have, those whose gap
+/// the head accepts (ADR 0065): the link or field is still missing. A gap whose rule the change
+/// worded anew is found by its item and code.
+fn accepted_now(
+    head_ws: &Workspace,
+    base_ws: &Workspace,
+    closed: &mut Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    use crate::api::check::known_as_findings;
+    type Key = (String, String, String);
+    let keys = |ws: &Workspace| -> Vec<Key> {
+        (known_as_findings(ws).iter())
+            .map(|d| finding_key(ws, d))
+            .collect()
+    };
+    let mut known = keys(head_ws);
+    if known.is_empty() || closed.is_empty() {
+        return Vec::new();
+    }
+    let before: std::collections::HashSet<Key> = keys(base_ws).into_iter().collect();
+    known.retain(|k| !before.contains(k));
+    let mut exact: std::collections::HashSet<Key> = known.into_iter().collect();
+    let mut rest: Vec<(usize, (String, String))> = Vec::new();
+    let mut taken = vec![false; closed.len()];
+    for (n, d) in closed.iter().enumerate() {
+        let k = finding_key(base_ws, d);
+        match exact.remove(&k) {
+            true => taken[n] = true,
+            false => rest.push((n, (k.0, k.1))),
+        }
+    }
+    let mut like: HashMap<(String, String), usize> = HashMap::new();
+    for (code, item, _) in exact {
+        *like.entry((code, item)).or_default() += 1;
+    }
+    for (n, k) in rest {
+        if let Some(left) = like.get_mut(&k).filter(|left| **left > 0) {
+            *left -= 1;
+            taken[n] = true;
+        }
+    }
+    let mut accepted = Vec::new();
+    let mut at = 0;
+    closed.retain(|d| {
+        at += 1;
+        if taken[at - 1] {
+            accepted.push(d.clone());
+        }
+        !taken[at - 1]
+    });
+    accepted
+}
+
 fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionInfo {
     VersionInfo {
         rev: rev.to_string(),
@@ -378,9 +431,13 @@ pub(super) fn change(
     };
 
     // Findings and gaps.
-    let (introduced, closed, unchanged) = match (&base, &base_ws) {
+    let (introduced, mut closed, unchanged) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
         _ => (Vec::new(), Vec::new(), 0),
+    };
+    let accepted = match &base_ws {
+        Some(bw) => accepted_now(&head_ws, bw, &mut closed),
+        None => Vec::new(),
     };
     let excepts = head.rules.iter().any(|r| !r.not_needed.is_empty());
     let (gaps, needed) = match (&base, &base_ws) {
@@ -434,8 +491,10 @@ pub(super) fn change(
             compared: base.is_some(),
             findings_introduced: introduced.len(),
             findings_closed: closed.len(),
+            findings_accepted: accepted.len(),
             gaps_introduced: gaps_count(|g| g.introduced.count),
             gaps_closed: gaps_count(|g| g.closed.count),
+            gaps_accepted: gaps_count(|g| g.now_known.iter().map(|k| k.items.count).sum()),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
             only_reviewed: reviewed,
@@ -461,6 +520,7 @@ pub(super) fn change(
         r.findings = Some(Findings {
             introduced: Rows::new(introduced, size),
             closed: Rows::new(closed, size),
+            accepted: Rows::new(accepted, size),
             unchanged,
         });
     }
@@ -517,7 +577,8 @@ fn asked(ws: &Workspace, paths: &[String]) -> Result<Vec<Asked>> {
 
 /// Per rule (matched by its words), the items uncovered at the head and not at the base,
 /// and the reverse, and those the head excepts from it (`asked`: at the base and at the
-/// head, empty when the head has no exceptions); only rules whose numbers or items changed. Also, by item id, the
+/// head, empty when the head has no exceptions), and those that are known gaps since; only rules
+/// whose numbers or items changed. Also, by item id, the
 /// sentences of the rules each item introduced is uncovered by.
 fn gap_changes(
     base: &[RuleCoverage],
@@ -576,9 +637,30 @@ fn gap_changes(
             .filter(|(k, _)| !hi.contains_key(*k) && !now_excepted.contains_key(*k))
             .map(|(_, n)| n.clone())
             .collect();
+        // Accepted since: still without the link.
+        let key = |s: &ItemSummary| format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id);
+        let known_then: BTreeSet<String> = (b.into_iter().flat_map(|b| &b.known_gaps))
+            .flat_map(|g| g.items.iter().map(key))
+            .collect();
+        let now_known: Vec<KnownItems> = (h.known_gaps.iter())
+            .map(|g| {
+                let items = (g.items.iter()).filter(|s| !known_then.contains(&key(s)));
+                KnownItems {
+                    reason: g.reason.clone(),
+                    items: Rows::new(sorted(items.map(named_summary).collect()), size),
+                }
+            })
+            .filter(|k| !k.items.is_empty())
+            .collect();
+        let known = [b.map_or(0, RuleCoverage::known), h.known()];
         let before = b.map(|b| [b.covered, b.total]);
         let after = Some([h.covered, h.total]);
-        if introduced.is_empty() && closed.is_empty() && now_excepted.is_empty() && before == after
+        if introduced.is_empty()
+            && closed.is_empty()
+            && now_excepted.is_empty()
+            && now_known.is_empty()
+            && known[0] == known[1]
+            && before == after
         {
             continue;
         }
@@ -600,6 +682,8 @@ fn gap_changes(
             introduced: Rows::new(sorted(introduced), size),
             closed: Rows::new(sorted(closed), size),
             now_excepted: Rows::new(sorted(now_excepted.into_values().cloned().collect()), size),
+            now_known,
+            known_gaps: (known != [0, 0]).then_some(known),
         });
     }
     for b in base.iter().filter(|b| !seen.contains(&b.rule)) {
@@ -613,6 +697,8 @@ fn gap_changes(
             may_be_in: Vec::new(),
             closed: Rows::new(sorted(closed), size),
             now_excepted: Rows::new(Vec::new(), size),
+            now_known: Vec::new(),
+            known_gaps: (b.known() > 0).then(|| [b.known(), 0]),
         });
     }
     (out, needed)

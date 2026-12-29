@@ -26,6 +26,9 @@ pub struct Stamp {
     pub build: Option<String>,
     /// The model file read, relative to the project's root, and its SHA-256.
     pub model: ModelStamp,
+    /// The list of known gaps read beside the model, when there is one (ADR 0065).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_gaps: Option<FileStamp>,
     /// With version control: the last commit, and whether the files differ from it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vcs: Option<Revision>,
@@ -138,6 +141,10 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
         tyr,
         build,
         model: model_stamp(model),
+        known_gaps: (model.known_gaps.sha256.clone()).map(|sha256| FileStamp {
+            file: crate::known_gaps::FILE.to_string(),
+            sha256,
+        }),
         vcs,
         problem,
         externals,

@@ -1,8 +1,12 @@
 //! What a change of the model makes weaker, in words, for the tool owner to read in
 //! `tyr report` (ADR 0041).
 
+use std::collections::BTreeMap;
+
+use crate::api::Workspace;
 use crate::diagnostic::Severity;
 use crate::graph::World;
+use crate::known_gaps::{FILE, KnownGaps, Missing};
 use crate::model::{EventSourceType, Exception, LinkRule, Model, ScopeRule};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
@@ -57,6 +61,97 @@ fn not_in<'a>(list: &'a [Exception], other: &[Exception]) -> Vec<&'a Exception> 
     (list.iter())
         .filter(|x| !other.iter().any(|y| y.items == x.items))
         .collect()
+}
+
+/// What changed from one list of known gaps to the other, in lines, and the gaps accepted
+/// since with their reasons (ADR 0065), named as `at`, the project at the head, does. A gap
+/// whose reason alone changed is no new one.
+pub(super) fn known_gaps_changed(
+    [old, new]: [&KnownGaps; 2],
+    at: &Workspace,
+) -> (Vec<String>, Vec<String>) {
+    // By what is missing, in the order of the lists: each item with its reason.
+    type Listed<'a> = Vec<(&'a Missing, BTreeMap<(Option<&'a str>, &'a str), &'a str>)>;
+    fn listed(list: &KnownGaps) -> Listed<'_> {
+        let mut out: Listed = Vec::new();
+        for e in &list.entries {
+            let k = (out.iter().position(|(m, _)| m.same(&e.missing))).unwrap_or_else(|| {
+                out.push((&e.missing, BTreeMap::new()));
+                out.len() - 1
+            });
+            let items = (e.items.iter()).map(|l| (l.project.as_deref(), l.id.as_str()));
+            out[k].1.extend(items.map(|i| (i, e.reason.as_str())));
+        }
+        out
+    }
+    let (was, is) = (listed(old), listed(new));
+    let none = BTreeMap::new();
+    let find = |list: &'_ Listed, m: &Missing| list.iter().position(|(x, _)| x.same(m));
+    let w = at.snapshot().world();
+    let name = |(project, id): (Option<&str>, &str)| {
+        let item = (project.map_or(Some(0), |p| w.index_of(p)))
+            .and_then(|k| Some((k, *w.member(k)?.graph.by_id.get(id)?)))
+            .map(|(project, item)| crate::graph::ItemRef { project, item });
+        match (item, project) {
+            (Some(r), _) => at.name_across(r),
+            (None, Some(p)) => format!("{p}:{}", crate::scan::short_id(id)),
+            (None, None) => crate::scan::short_id(id).to_string(),
+        }
+    };
+    let names = |items: &[(Option<&str>, &str)]| {
+        const SHOWN: usize = 50;
+        let shown: Vec<String> = items.iter().take(SHOWN).map(|&i| name(i)).collect();
+        match items.len().saturating_sub(SHOWN) {
+            0 => shown.join(", "),
+            n => format!("{} and {n} more", shown.join(", ")),
+        }
+    };
+    let (mut lines, mut accepted) = (Vec::new(), Vec::new());
+    for (missing, now) in &is {
+        let what = format!("known gaps of '{}'", missing.words());
+        let before = find(&was, missing).map_or(&none, |k| &was[k].1);
+        let mut more: Vec<(&str, Vec<_>)> = Vec::new();
+        let mut reworded: Vec<(&str, Vec<_>)> = Vec::new();
+        for (item, reason) in now {
+            let to = match before.get(item) {
+                None => &mut more,
+                Some(r) if r != reason => &mut reworded,
+                Some(_) => continue,
+            };
+            match to.iter_mut().find(|(r, _)| r == reason) {
+                Some((_, items)) => items.push(*item),
+                None => to.push((reason, vec![*item])),
+            }
+        }
+        let fewer = before.keys().filter(|i| !now.contains_key(*i)).count();
+        let added: usize = more.iter().map(|(_, items)| items.len()).sum();
+        if added + fewer > 0 {
+            let (a, b) = (before.len(), now.len());
+            lines.push(format!(
+                "{what}: {a} → {b} ({added} added, {fewer} taken off)"
+            ));
+        }
+        for (reason, items) in &more {
+            let n = items.len();
+            accepted.push(format!("{what}: {n} more: {}: {reason}", names(items)));
+        }
+        for (reason, items) in &reworded {
+            lines.push(format!("{what}: reason of {} now: {reason}", names(items)));
+        }
+    }
+    for (missing, before) in &was {
+        if find(&is, missing).is_none() {
+            let (what, n) = (missing.words(), before.len());
+            lines.push(format!("known gaps of '{what}': {n} → 0 ({n} taken off)"));
+        }
+    }
+    if new.problems.is_empty() != old.problems.is_empty() {
+        lines.push(match new.problems.is_empty() {
+            true => format!("{FILE} can be read again"),
+            false => format!("{FILE} has a mistake in it, and accepts nothing"),
+        });
+    }
+    (lines, accepted)
 }
 
 /// `text` in a code span: a backtick inside would end it.

@@ -279,19 +279,25 @@ pub struct CheckVerdict {
     pub ok: bool,
     pub errors: usize,
     pub warnings: usize,
+    /// Gaps the project knows and accepts for now, which are neither (ADR 0065).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub known_gaps: usize,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CoverageVerdict {
-    /// No item misses a link that an error-level rule requires.
+    /// No item misses a link that an error-level rule requires, known gaps apart.
     pub ok: bool,
     pub rules: usize,
     /// Rules every item meets.
     pub met: usize,
     /// Items missing a required link, over all rules.
     pub gaps: usize,
+    /// How many of them the project knows and accepts for now (ADR 0065).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub known_gaps: usize,
     /// Rules with no items yet.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub no_items: usize,
@@ -314,8 +320,14 @@ pub struct ChangeVerdict {
     pub compared: bool,
     pub findings_introduced: usize,
     pub findings_closed: usize,
+    /// Findings that are gone because the gap is accepted now: not closed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub findings_accepted: usize,
     pub gaps_introduced: usize,
     pub gaps_closed: usize,
+    /// Missing links that the change puts on the list of known gaps: still missing.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gaps_accepted: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
     /// Items whose only change is a review: under the reviews done, not the changed items.
@@ -438,6 +450,9 @@ pub struct RuleTrace {
     pub total: usize,
     /// Items without the link the rule requires.
     pub gaps: Rows<Named>,
+    /// Those of `gaps` that the project knows and accepts for now, by reason (ADR 0065).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known_gaps: Vec<KnownItems>,
     /// Projects not available in which the link of the `gaps` here may be written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub may_be_in: Vec<String>,
@@ -452,6 +467,13 @@ pub struct RuleTrace {
     pub subjects: Rows<TraceRow>,
     /// Each item at the other end with the items it covers.
     pub others: Rows<TraceRow>,
+}
+
+/// The missing links of a rule that are accepted for one reason.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct KnownItems {
+    pub reason: String,
+    pub items: Rows<Named>,
 }
 
 /// An exception of a coverage rule with the items it excuses.
@@ -576,7 +598,8 @@ pub struct ModelChanges {
     /// What changed, one line each, as `diff` gives it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
-    /// Rules made weaker, in words: for the tool owner to read.
+    /// Rules made weaker, in words, and the gaps that the list of known ones accepts since:
+    /// for the tool owner to read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weakened: Vec<String>,
     /// Exceptions of link rules changed both ways, in words, with how many more and fewer
@@ -641,6 +664,10 @@ pub struct Findings {
     pub introduced: Rows<Diagnostic>,
     /// Findings of the base that the head does not have.
     pub closed: Rows<Diagnostic>,
+    /// Findings of the base that the head does not have because it accepts the gap now
+    /// (ADR 0065): the link or field is still missing.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub accepted: Rows<Diagnostic>,
     /// Findings both have.
     pub unchanged: usize,
 }
@@ -668,6 +695,14 @@ pub struct GapChange {
     /// (ADR 0049); not among `closed`.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub now_excepted: Rows<Named>,
+    /// Items without the link that are known gaps at the head and were not at the base, by
+    /// reason (ADR 0065): uncovered all the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub now_known: Vec<KnownItems>,
+    /// How many known gaps the rule had at the base and has at the head, where it had or has
+    /// any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_gaps: Option<[usize; 2]>,
 }
 
 /// A link whose review was written by the change.
@@ -1051,6 +1086,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
             ok: checked.ok,
             errors: checked.errors,
             warnings: checked.warnings,
+            known_gaps: checked.known_gaps.iter().map(|g| g.count).sum(),
             strict: args.strict,
         },
         findings: checked.diagnostics.unwrap_or_default(),
@@ -1065,13 +1101,14 @@ fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
     CoverageVerdict {
         ok: !rules
             .iter()
-            .any(|r| r.severity == Severity::Error && r.covered < r.total),
+            .any(|r| r.severity == Severity::Error && r.known() < r.missing()),
         rules: rules.len(),
         met: rules
             .iter()
             .filter(|r| r.total > 0 && r.covered == r.total)
             .count(),
         gaps: rules.iter().map(|r| r.total - r.covered).sum(),
+        known_gaps: rules.iter().map(RuleCoverage::known).sum(),
         no_items: rules.iter().filter(|r| r.no_items()).count(),
         none_needed: rules.iter().filter(|r| r.none_needed()).count(),
         excepted: rules.iter().map(RuleCoverage::excepted).sum(),
@@ -1395,7 +1432,13 @@ fn model_changes(
             }
         }
     }
-    if old == new && taken_lines.is_empty() {
+    // The list of known gaps likewise (ADR 0065).
+    let lists = [
+        &crate::known_gaps::KnownGaps::at(model, vcs, base)?,
+        &*at.project().model.known_gaps,
+    ];
+    let (known_lines, accepted) = weakened::known_gaps_changed(lists, at);
+    if old == new && taken_lines.is_empty() && known_lines.is_empty() {
         return Ok(ModelChanges {
             changed: false,
             lines: Vec::new(),
@@ -1406,14 +1449,17 @@ fn model_changes(
     }
     let mut lines = crate::model::model_changes(old.as_deref(), new.as_deref());
     lines.extend(taken_lines);
+    lines.extend(known_lines);
+    let mut weaker = match (base_model, &head_model) {
+        (Ok(m), Some(h)) => weakened(m, h),
+        _ => Vec::new(),
+    };
+    weaker.extend(accepted);
     Ok(ModelChanges {
         changed: true,
         lines,
         notes,
-        weakened: match (base_model, &head_model) {
-            (Ok(m), Some(h)) => weakened(m, h),
-            _ => Vec::new(),
-        },
+        weakened: weaker,
         exceptions_changed: match (base_model, &head_model) {
             (Ok(m), Some(h)) => exceptions_changed(m, h, &at.snapshot().world()),
             _ => Vec::new(),
@@ -1502,6 +1548,20 @@ pub(super) fn value_text(v: &serde_json::Value) -> String {
     }
 }
 
+/// The known gaps of a rule by reason, named.
+fn known_items(c: &RuleCoverage, size: Size) -> Vec<KnownItems> {
+    (c.known_gaps.iter())
+        .map(|g| {
+            let mut items: Vec<Named> = g.items.iter().map(named_summary).collect();
+            items.sort();
+            KnownItems {
+                reason: g.reason.clone(),
+                items: Rows::new(items, size),
+            }
+        })
+        .collect()
+}
+
 /// A matrix per coverage rule, in the model's order, both ways, the gaps first.
 fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
     let shown = super::coverage::rules(ws, scope, &[], &[], true);
@@ -1549,6 +1609,7 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                     sorted(c.uncovered.iter().map(named_summary).collect()),
                     size,
                 ),
+                known_gaps: known_items(&c, size),
                 may_be_in: c.may_be_in.clone(),
                 unchecked: Rows::new(
                     sorted(

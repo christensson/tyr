@@ -439,3 +439,190 @@ fn nothing_else_writes_the_list() {
     }
     refused(&["doc", FILE, "--replace", "L-2", "--with", "L-1"]);
 }
+
+/// <tyr-item id="6ff06a1c-9e1d-4c55-8f7e-3d1f7a2b6c17" type="integrationtest">
+/// A change report tells a gap that is only accepted from one that is closed: accepted
+/// findings and links stand apart, still missing, each new entry with its reason among the
+/// weakened rules though the model file is the same, a changed reason and a shorter list
+/// among the changes; a gap taken off the list and still open is introduced. A new gap that
+/// is accepted in the same change is both. The baseline names the list with its hash and
+/// the known gaps by reason; both verdicts count them. At a version, the list is that
+/// version's.
+/// <tyr-link type="verifies" target="c192f7f2-3a0d-4e84-9462-4c1214cd55c7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_report_never_calls_an_accepted_gap_closed() {
+    let d = project();
+    let run = |args: &[&str]| tyr(d.path(), args);
+    let model = std::fs::read_to_string(d.path().join("tyr-model.yaml")).unwrap();
+    write_file(d.path(), "tyr-model.yaml", &format!("vcs: git\n{model}"));
+    if !git(d.path(), &["init", "-q"]) {
+        return;
+    }
+    let commit = |what: &str| {
+        assert!(git(d.path(), &["add", "-A"]) && git(d.path(), &["commit", "-qm", what]));
+    };
+    let change = |args: &[&str]| {
+        let args = [&["report", "--base", "HEAD"], args].concat();
+        let v = run(&[&args[..], &["--format", "json"]].concat()).json();
+        (v, run(&args).stdout)
+    };
+    commit("one");
+    // L-2 and L-3 lack a test, and L-2 an owner: L-3 gets its test, the others are accepted.
+    run(&["link", &id(11), "verifies", "L-3"]);
+    run(&[
+        "known-gaps",
+        "--add",
+        "--rule",
+        "verifies",
+        "--reason",
+        "Tests follow.",
+    ]);
+    run(&[
+        "known-gaps",
+        "--add",
+        "--field",
+        "owner",
+        "--reason",
+        "New.",
+    ]);
+    let (v, text) = change(&[]);
+    let ch = &v["verdict"]["change"];
+    let n = |k: &str| ch[k].as_u64().unwrap_or(0);
+    assert_eq!(
+        (n("findings_closed"), n("findings_accepted")),
+        (1, 2),
+        "{ch}"
+    );
+    assert_eq!((n("gaps_closed"), n("gaps_accepted")), (1, 1), "{ch}");
+    assert_eq!(v["findings"]["closed"]["rows"][0]["item"], "L-3", "{v}");
+    assert_eq!(v["verdict"]["check"]["known_gaps"], 2);
+    assert_eq!(v["verdict"]["check"]["ok"], true);
+    assert_eq!(v["verdict"]["coverage"]["known_gaps"], 1);
+    assert_eq!(v["verdict"]["coverage"]["met"], 0);
+    let gap = &v["gaps"][0];
+    assert_eq!(gap["closed"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(gap["now_known"][0]["items"]["rows"][0]["name"], "L-2");
+    assert_eq!(gap["known_gaps"], serde_json::json!([0, 1]));
+    for says in [
+        "ok (0 errors, 0 warnings, 2 known gaps) · **Coverage:** 0 of 1 rule met, 1 missing link, known",
+        "findings 0 introduced, 1 closed, 2 accepted",
+        "**Accepted as known gaps, still missing:**",
+        "1 known gap accepted, still missing: L-2 (Tests follow.); known gaps 0 → 1",
+        "Rules weakened (for the tool owner)",
+        "known gaps of 'incoming verifies from test': 1 more: L-2: Tests follow.",
+        "known gaps of 'field owner': 1 more: L-2: New.",
+        "| known gaps | `tyr-known-gaps.yaml` sha256 `",
+    ] {
+        assert!(text.contains(says), "{says}\n{text}");
+    }
+    assert!(
+        text.trim_end()
+            .ends_with("ok: 0 errors, 0 warnings, 2 known gaps"),
+        "{text}"
+    );
+    commit("two");
+
+    // Nothing of the list changed: nothing about it.
+    let (v, text) = change(&[]);
+    assert_eq!(v["model"]["changed"], false, "{v}");
+    assert!(
+        !text.contains("accepted") && v["gaps"] == serde_json::json!([]),
+        "{text}"
+    );
+
+    // Another reason, one off the list though still open, and a new gap accepted at once.
+    let at = list(&d);
+    let owner = at.find("  - missing: field owner").unwrap();
+    write_file(
+        d.path(),
+        FILE,
+        &at[..owner].replace("Tests follow.", "Never."),
+    );
+    write_file(
+        d.path(),
+        "c.md",
+        &item(
+            4,
+            "req",
+            "<tyr-field name=\"key\">L-4</tyr-field>\n<tyr-field name=\"owner\">x</tyr-field>\n",
+        ),
+    );
+    run(&[
+        "known-gaps",
+        "--add",
+        "--rule",
+        "verifies",
+        "--reason",
+        "Never.",
+        "L-4",
+    ]);
+    let (v, text) = change(&[]);
+    let ch = &v["verdict"]["change"];
+    let n = |k: &str| ch[k].as_u64().unwrap_or(0);
+    assert_eq!(
+        (
+            n("findings_introduced"),
+            n("findings_closed"),
+            n("findings_accepted")
+        ),
+        (1, 0, 0),
+        "{ch}"
+    );
+    assert_eq!((n("gaps_introduced"), n("gaps_accepted")), (1, 1), "{ch}");
+    for says in [
+        "known gaps of 'incoming verifies from test': 1 more: L-4: Never.",
+        "known gaps of 'incoming verifies from test': reason of L-2 now: Never.",
+        "known gaps of 'field owner': 1 → 0 (1 taken off)",
+        "known gaps 1 → 2",
+    ] {
+        assert!(text.contains(says), "{says}\n{text}");
+    }
+    assert!(!text.contains("1 more: L-2"), "{text}");
+    commit("three");
+
+    // The baseline, and an older version with the list it had.
+    let of = |args: &[&str]| run(&[&["report", "--format", "json"], args].concat()).json();
+    let v = of(&[]);
+    let rule = &v["trace"][0];
+    assert_eq!(rule["gaps"]["count"], 2);
+    assert_eq!(rule["known_gaps"][0]["reason"], "Never.");
+    assert_eq!(rule["known_gaps"][0]["items"]["count"], 2);
+    assert_eq!(v["manifest"]["known_gaps"]["file"], FILE);
+    assert!(
+        run(&["report"])
+            .stdout
+            .contains("**2 known gaps:** Never.\\\nL-2, L-4")
+    );
+    let count = |rev: &str| of(&["--head", rev])["verdict"]["check"]["known_gaps"].as_u64();
+    assert_eq!(
+        (count("HEAD~2"), count("HEAD~1"), count("HEAD")),
+        (None, Some(2), Some(2))
+    );
+    let since = run(&["report", "--since", "HEAD~1"]).stdout;
+    assert!(since.contains("1 more: L-4: Never."), "{since}");
+
+    // The rule worded anew in the same change: still accepted, never closed.
+    let text = std::fs::read_to_string(d.path().join("tyr-model.yaml")).unwrap();
+    std::fs::remove_file(d.path().join(FILE)).unwrap();
+    commit("four");
+    let wider = text
+        .replace("from: test, to: req", "from: [test, bench], to: req")
+        .replace("  - name: test\n", "  - name: test\n  - name: bench\n");
+    write_file(d.path(), "tyr-model.yaml", &wider);
+    run(&[
+        "known-gaps",
+        "--add",
+        "--rule",
+        "verifies",
+        "--reason",
+        "Bench.",
+    ]);
+    let (v, _) = change(&[]);
+    let f = &v["findings"];
+    assert_eq!(
+        (&f["closed"]["count"], &f["accepted"]["count"]),
+        (&0.into(), &2.into()),
+        "{f}"
+    );
+}

@@ -536,6 +536,15 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 /// [`check`], with the gaps it doesn't report because the project knows them (ADR 0065), in
 /// the order of its entries and items: whoever tells the first tells how many the second are.
 pub fn check_known(w: &World) -> (Vec<Diagnostic>, Vec<Known>) {
+    judge(w, true)
+}
+
+/// [`check`] as if the project had no list of known gaps.
+pub(crate) fn check_without_list(w: &World) -> Vec<Diagnostic> {
+    judge(w, false).0
+}
+
+fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let Member { project, graph } = w.own();
     count_run(&project.model.root);
     let model = &project.model;
@@ -666,7 +675,10 @@ pub fn check_known(w: &World) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unique_seen: HashMap<(String, String), String> = HashMap::new();
     // The items known to lack a required field, by its name.
     let accepted = Accepted::new(w);
-    let by_field = accepted.fields();
+    let by_field = match with_list {
+        true => accepted.fields(),
+        false => HashMap::new(),
+    };
     let nobody = HashMap::new();
     let known_field = |name: &str| by_field.get(name).unwrap_or(&nobody);
     let known_fields = std::cell::RefCell::new(Vec::new());
@@ -1125,8 +1137,9 @@ pub fn check_known(w: &World) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut known = known_fields.into_inner();
     let rules = coverage_with(w, &|_| true, true, !accepted.is_empty());
     for c in &rules {
-        known.extend((c.known.iter()).map(|&(entry, item)| Known { entry, item }));
-        let accepted: HashSet<ItemRef> = c.known.iter().map(|(_, r)| *r).collect();
+        let listed = c.known.iter().filter(|_| with_list);
+        known.extend((listed.clone()).map(|&(entry, item)| Known { entry, item }));
+        let accepted: HashSet<ItemRef> = listed.map(|(_, r)| *r).collect();
         let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
         let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));
         let keyed_to = |r: ItemRef| keyed.iter().any(|&(_, t, ty)| t == r && meets(ty));
@@ -1359,7 +1372,9 @@ pub fn check_known(w: &World) -> (Vec<Diagnostic>, Vec<Known>) {
         ));
     }
 
-    out.extend(crate::known_gaps::problems(w, &rules));
+    if with_list {
+        out.extend(crate::known_gaps::problems(w, &rules));
+    }
 
     drop_after_nested(items, &mut out);
     of_other_versions(w, &mut out);

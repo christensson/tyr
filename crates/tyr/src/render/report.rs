@@ -7,6 +7,7 @@ use super::*;
 use tyr_core::api::coverage::may_be_in_line;
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
+use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, ExternalVersion,
     Mode, Named, OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
@@ -564,7 +565,20 @@ fn problems(errors: usize, warnings: usize) -> String {
 /// The check's verdict, in the words of the report's first and last line.
 fn check_said(c: &CheckVerdict) -> String {
     let word = if c.ok { Overall::Ok } else { Overall::Failed }.word();
-    format!("{word} {}", problems(c.errors, c.warnings))
+    let said = format!("{word} {}", problems(c.errors, c.warnings));
+    match (c.known_gaps, said.strip_suffix(')')) {
+        (0, _) | (_, None) => said,
+        (n, Some(said)) => format!("{said}, {})", known_gaps::counted(n)),
+    }
+}
+
+/// `, 2 accepted`: what a change put on the list of known gaps, beside what it closed; nothing
+/// for none.
+fn accepted(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {n} accepted"),
+    }
 }
 
 /// How many items are decided, in the report's first line: at most three of the fields counted.
@@ -601,10 +615,14 @@ fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
     let check = if c.ok { Overall::Ok } else { Overall::Failed };
     let Some(e) = events else {
         return format!(
-            "{}: {}, {}\n",
+            "{}: {}, {}{}\n",
             check.word(),
             count(c.errors, "error"),
-            count(c.warnings, "warning")
+            count(c.warnings, "warning"),
+            match c.known_gaps {
+                0 => String::new(),
+                n => format!(", {}", known_gaps::counted(n)),
+            }
         );
     };
     let strict = if c.strict { " --strict" } else { "" };
@@ -629,12 +647,13 @@ impl Text for ReportResult {
         if let Some(v) = &self.verdict {
             let c = &v.check;
             out.push_str(&format!(
-                "**Check{}:** {} · **Coverage:** {} of {} met, {}",
+                "**Check{}:** {} · **Coverage:** {} of {} met, {}{}",
                 if c.strict { " --strict" } else { "" },
                 check_said(c),
                 v.coverage.met,
                 count(v.coverage.rules, "rule"),
-                count(v.coverage.gaps, "missing link")
+                count(v.coverage.gaps, "missing link"),
+                known_gaps::of_missing(v.coverage.gaps, v.coverage.known_gaps)
             ));
             if v.coverage.no_items > 0 {
                 out.push_str(&format!(
@@ -712,12 +731,16 @@ impl Text for ReportResult {
                 let mut parts = Vec::new();
                 if ch.compared {
                     parts.push(format!(
-                        "findings {} introduced, {} closed",
-                        ch.findings_introduced, ch.findings_closed
+                        "findings {} introduced, {} closed{}",
+                        ch.findings_introduced,
+                        ch.findings_closed,
+                        accepted(ch.findings_accepted)
                     ));
                     parts.push(format!(
-                        "gaps {} introduced, {} closed",
-                        ch.gaps_introduced, ch.gaps_closed
+                        "gaps {} introduced, {} closed{}",
+                        ch.gaps_introduced,
+                        ch.gaps_closed,
+                        accepted(ch.gaps_accepted)
                     ));
                 } else {
                     parts.push("findings and gaps not compared".to_string());
@@ -752,6 +775,13 @@ impl Text for ReportResult {
             code(&m.model.file),
             code(&m.model.sha256)
         ));
+        if let Some(g) = &m.known_gaps {
+            t.push_str(&format!(
+                "| known gaps | {} sha256 {} |\n",
+                code(&g.file),
+                code(&g.sha256)
+            ));
+        }
         if let Some(r) = &m.vcs {
             t.push_str(&format!(
                 "| commit | {} |\n",
@@ -881,6 +911,18 @@ impl Text for ReportResult {
                         names(&r.gaps.rows)
                     ));
                     t.push_str(&format!("{}\n\n", more(&r.gaps).trim_end()));
+                }
+                for k in &r.known_gaps {
+                    t.push_str(&format!(
+                        "**{}:** {}",
+                        cell(&known_gaps::counted(k.items.count)),
+                        cell(&k.reason)
+                    ));
+                    if !k.items.rows.is_empty() {
+                        let more = more_inline(&k.items);
+                        t.push_str(&format!("\\\n{}{more}", names(&k.items.rows)));
+                    }
+                    t.push_str("\n\n");
                 }
                 if let Some(line) = may_be_in_line(&r.may_be_in) {
                     t.push_str(&format!("{}\n\n", cell(&line)));
@@ -1058,19 +1100,26 @@ impl Text for ReportResult {
                 t.push_str(&diagnostics(&f.closed));
                 t.push('\n');
             }
+            if !f.accepted.rows.is_empty() {
+                t.push_str("**Accepted as known gaps, still missing:**\n\n");
+                t.push_str(&diagnostics(&f.accepted));
+                t.push('\n');
+            }
             t.push_str(&format!("{} unchanged\n", count(f.unchanged, "finding")));
             section(
                 &mut out,
                 &format!(
-                    "Findings ({} introduced, {} closed)",
-                    f.introduced.count, f.closed.count
+                    "Findings ({} introduced, {} closed{})",
+                    f.introduced.count,
+                    f.closed.count,
+                    accepted(f.accepted.count)
                 ),
                 &t,
             );
         }
         if let Some(g) = &self.gaps {
             let mut t = String::new();
-            let (mut i, mut c) = (0, 0);
+            let (mut i, mut c, mut a) = (0, 0, 0);
             for r in g {
                 i += r.introduced.count;
                 c += r.closed.count;
@@ -1103,6 +1152,18 @@ impl Text for ReportResult {
                         listed(&r.now_excepted)
                     ));
                 }
+                for k in &r.now_known {
+                    a += k.items.count;
+                    t.push_str(&format!(
+                        "; {} accepted, still missing: {} ({})",
+                        known_gaps::counted(k.items.count),
+                        listed(&k.items),
+                        cell(&k.reason)
+                    ));
+                }
+                if let Some([was, now]) = r.known_gaps {
+                    t.push_str(&format!("; known gaps {was} → {now}"));
+                }
                 t.push('\n');
             }
             if g.is_empty() {
@@ -1110,7 +1171,7 @@ impl Text for ReportResult {
             }
             section(
                 &mut out,
-                &format!("Coverage gaps ({i} introduced, {c} closed)"),
+                &format!("Coverage gaps ({i} introduced, {c} closed{})", accepted(a)),
                 &t,
             );
         }

@@ -264,6 +264,31 @@ fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
     ))
 }
 
+/// The known gaps of `ws` as the findings `check` would give without the project's list, to
+/// tell in a change report which findings are gone only because they are accepted now.
+pub(super) fn known_as_findings(ws: &Workspace) -> Vec<Diagnostic> {
+    use crate::diagnostic::Code;
+    let snap = ws.snapshot();
+    let checked = snap.checked();
+    if checked.known.is_empty() {
+        return Vec::new();
+    }
+    let mut all = crate::check::check_without_list(&snap.world());
+    name_items(snap, &mut all);
+    let id = |d: &Diagnostic| (d.file.clone(), d.line, d.col, d.message.clone());
+    let told: std::collections::HashSet<_> = checked.base.iter().map(id).collect();
+    let gap = |d: &Diagnostic| {
+        let codes = [
+            Code::MissingField,
+            Code::MissingIncomingLink,
+            Code::MissingOutgoingLink,
+        ];
+        codes.contains(&d.code) && !told.contains(&id(d))
+    };
+    all.retain(gap);
+    all
+}
+
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
 /// Each diagnostic is looked up among its file's items only, by bisection on their lines,
 /// so that one file of many items with a diagnostic each is named in linear time.

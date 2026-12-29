@@ -1829,6 +1829,7 @@ mod tests {
             "show" | "trace" | "log" | "diff" | "obsolete" => json!({"item": "SW-BRK-1"}),
             "review" => json!({"items": ["."]}),
             "events" => json!({"paths": ["test-results/run.log"]}),
+            "known_gaps" => json!({"add": true, "rules": ["verifies"], "reason": "Later."}),
             _ => json!({}),
         };
         let mut writes = 0;
@@ -1858,7 +1859,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 13); // init, edit_model, edit_doc, ref, delete and move among them
+        assert_eq!(writes, 14); // init, edit_model, edit_doc, ref, delete and move among them
         // Listing the links to review only reads: allowed.
         let review = find("review").unwrap();
         let listed = review.run(&mut ws, json!({"list": true}));
@@ -2052,6 +2053,11 @@ mod tests {
             ),
             ("delete", json!({"items": ["SW-BRK-3"]}), true),
             ("assign_ids", json!({}), true),
+            (
+                "known_gaps",
+                json!({"add": true, "rules": ["verifies"], "reason": "The tests follow."}),
+                true,
+            ),
             (
                 "edit_model",
                 json!({"replace": "name: Brake controller", "with": "name: Brake unit"}),

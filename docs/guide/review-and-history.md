@@ -451,13 +451,16 @@ the working tree, or with `--head REV`:
 - the items affected, marked as `tyr impact` marks them (`suspect`, `reviewed since`), and the
   links made suspect;
 - the check findings and coverage gaps introduced and closed. The base is checked too, read as
-  it wrote its files and model;
+  it wrote its files and model. One that is gone only because the change accepts the gap, on
+  the list of [known gaps](model.md#a-rule-that-starts-softly), is told as accepted and still
+  missing, never as closed;
 - the reviews done;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
   required, unique or suspect, a type or file type removed, an exception added; of a run's
   events a value more that passes or one fewer that fails, a link no longer followed, a new
-  `out_of_scope` rule; the `version` of another project no longer named). Exceptions changed both ways, such as one whose query changed, are
+  `out_of_scope` rule; the `version` of another project no longer named), and each gap accepted since
+  with its reason. Exceptions changed both ways, such as one whose query changed, are
   named apart with how many more and fewer items they excuse at the head, and
   `out_of_scope` rules changed both ways with what they say now;
 - the external projects whose version moved, with what here must answer their changes. Of one

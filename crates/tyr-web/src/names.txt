@@ -676,6 +676,7 @@ SourceRow.type
 Split.text
 Split.title
 Stamp.externals
+Stamp.known_gaps
 Stamp.model
 Stamp.tyr
 Stamp.vcs

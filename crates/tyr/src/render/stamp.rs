@@ -47,6 +47,10 @@ pub(crate) fn stamp_line(s: &Styles, stamp: Option<&Stamp>) -> String {
         None => format!("tyr {}", st.tyr),
     }];
     parts.push(model_words(&st.model));
+    parts.extend(
+        (st.known_gaps.as_ref())
+            .map(|g| format!("known gaps {} sha256 {}", g.file, short(&g.sha256))),
+    );
     parts.extend(st.vcs.as_ref().map(revision_words));
     parts.extend(st.problem.clone());
     let mut line = parts.join(", ");

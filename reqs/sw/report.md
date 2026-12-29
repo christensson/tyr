@@ -131,3 +131,21 @@ With `--events`, the report's table of the items whose result comes from their t
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c192f7f2-3a0d-4e84-9462-4c1214cd55c7" type="sw-req" status="implemented" uses="U5">
+```
+
+### Accepted is not closed
+
+`tyr report` shall count the known gaps (SW-MODEL-33) in the verdict of the check and of the coverage, whose `ok` is as `check` and `coverage --strict` judge them, list them by reason under their rule, among its missing links, and name the list with its SHA-256 in the manifest, as every stamp does.
+
+With `--base`, a finding or a missing link that is gone or left only because the change put it on the list shall be told as accepted and still missing, with its reason, never as closed, also when the rule is worded anew in the same change; one put on the list in the change that introduced it shall be both introduced and accepted; and one taken off the list and still open shall be introduced. The number of known gaps of a rule before and after shall be given where one of them is not 0.
+
+With `--base` and `--since`, the gaps accepted shall be named with their reasons among the weakened rules, and a changed reason and entries taken off among the changes of the model, also where the model file did not change. A report of a version (`--head`) shall read the list of that version.
+
+```xml tyr
+<tyr-field name="key">SW-REP-10</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
