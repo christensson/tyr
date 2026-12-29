@@ -664,6 +664,9 @@ pub struct DocItem {
     pub title: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obsolete: bool,
+    /// With `item_text`: the file it is written in, in its project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     /// With `item_text`: the item's text, as `show` gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -718,6 +721,7 @@ fn doc_item(
         item_type: it.item_type.clone(),
         title: it.title.clone(),
         obsolete: it.obsolete,
+        file: text.then(|| it.file.clone()),
         text: text.then(|| it.data.clone()),
         placed: placed.map(|(model, choice)| lay_item_named(model, &choice, it)),
     }

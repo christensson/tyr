@@ -29,9 +29,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use tyr_core::api::images;
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
-    JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
+    ImageSays, ImagesArgs, JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -266,6 +267,8 @@ impl Server {
                     "/api/v1/projects/{project}/ops/model_lines",
                     post(model_lines),
                 )
+                .route("/api/v1/projects/{project}/ops/images", post(images))
+                .route("/api/v1/projects/{project}/images/{*file}", get(image))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -781,6 +784,80 @@ async fn model_lines(body: axum::body::Bytes) -> Response {
     let lines = tyr_core::model::lines::answer(&ask);
     let lines = serde_json::to_value(lines).map_err(|e| tyr_core::err!(Internal, "{e}"));
     answer(lines, 0)
+}
+
+/// `POST …/ops/images`: the images that texts of the project name, each with its size or why it
+/// can't be shown ([`ImagesArgs`]), for the web UI.
+async fn images(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let ask: ImagesArgs = match asked("images", &body) {
+        Ok(ask) => ask,
+        Err(refused) => return *refused,
+    };
+    let read = move |ws: &tyr_core::api::Workspace| {
+        let root = &ws.project().model.root;
+        let mut says = Vec::new();
+        for of in &ask.of {
+            for address in &of.addresses {
+                tyr_core::stop::here();
+                says.push(match images::look(root, &of.file, address) {
+                    Ok(p) => ImageSays::Shown(p),
+                    Err(e) => ImageSays::Not(e.message),
+                });
+            }
+        }
+        serde_json::to_value(says).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// What an image may do when it is opened by itself: nothing. An SVG is a document then, whose
+/// scripts would run as the app's; in the page, an `<img>`, no browser runs them.
+const IMAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+/// `GET …/images/{file}`: an image of the project, the only files of it that are handed out as
+/// they are ([`tyr_core::api::images`]).
+async fn image(
+    State(app): State<App>,
+    UrlPath((project, file)): UrlPath<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let read = move |ws: &tyr_core::api::Workspace| images::read(&ws.project().model.root, &file);
+    let mut r = match app.hub.read(&project, read).await.0 {
+        Ok((kind, bytes)) => {
+            let tag = etag(&bytes, "");
+            let kept = headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|v| v.to_str().ok());
+            let fresh = kept.is_some_and(|v| v.split(',').any(|t| t.trim() == tag));
+            let of = [
+                (header::CONTENT_TYPE, kind.content_type().to_string()),
+                (header::ETAG, tag),
+            ];
+            match fresh {
+                true => (StatusCode::NOT_MODIFIED, of).into_response(),
+                false => (of, bytes).into_response(),
+            }
+        }
+        Err(e) => plain(status_of(e.kind), &e.message),
+    };
+    for (k, v) in [
+        (header::CACHE_CONTROL, "private, no-cache"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, IMAGE_CSP),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (
+            header::HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+    ] {
+        r.headers_mut().insert(k, HeaderValue::from_static(v));
+    }
+    r
 }
 
 /// `POST …/ops/chapter`: what `edit_doc` with these arguments would do to a chapter

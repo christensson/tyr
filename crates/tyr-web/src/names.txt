@@ -124,6 +124,7 @@ DocCount.project
 DocCount.refs
 DocHeading.line
 DocHeading.text
+DocItem.file
 DocItem.id
 DocItem.item
 DocItem.obsolete

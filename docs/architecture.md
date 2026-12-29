@@ -425,9 +425,12 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   `ops/users` with the projects that use this one, ten at a time, each counted again
   only after a change of it or of a project its model lists,
   `ops/model_lines` with where an entry, or what an error says, stands in the text of a model
-  file it is sent (`model::lines`), and
+  file it is sent (`model::lines`),
+  `ops/images` with the size of each image that texts name, or why it can't be shown, and
   `ops/find` with the items to choose one from, here and in the listed projects
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
+  `GET /api/v1/projects/{project}/images/{file}` hands out an image of the project, the only files
+  of it that are served (`api::images`, ADR 0020 "Images").
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects
   it uses that it reads otherwise now, `externals`, when only they changed the others are
   empty; whether its model says something else; source; actor:

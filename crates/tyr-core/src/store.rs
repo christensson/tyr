@@ -24,6 +24,16 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     held(path, || std::fs::read(path))
 }
 
+/// A file opened to read some of it.
+pub(crate) type File = std::fs::File;
+
+/// The file `path`, opened, with when it last changed and its length.
+pub(crate) fn open(path: &Path) -> io::Result<(File, SystemTime, u64)> {
+    let f = File::open(path)?;
+    let m = f.metadata()?;
+    Ok((f, m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
+}
+
 /// The text of `path`; fails with `InvalidData` when it is not UTF-8.
 #[inline]
 pub fn read_string(path: &Path) -> io::Result<String> {

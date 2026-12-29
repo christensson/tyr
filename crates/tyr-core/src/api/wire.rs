@@ -146,6 +146,47 @@ pub struct ModelLines {
     pub entry: Option<usize>,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/images` takes: images to show, by the files whose
+/// text names them; a read for the web UI alone. It answers with an [`ImageSays`] for each
+/// address, in their order ([`super::images::look`]). The picture itself is at
+/// `GET /api/v1/projects/{project}/images/{file}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImagesArgs {
+    pub of: Vec<ImagesOf>,
+}
+
+/// The images that one file's text names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImagesOf {
+    /// The file they are named in, which their addresses are relative to.
+    pub file: String,
+    /// The addresses as written.
+    pub addresses: Vec<String>,
+}
+
+/// What is known of an image before it is loaded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageSays {
+    Shown(Picture),
+    /// Why it can't be shown, to say in its place.
+    Not(String),
+}
+
+/// An image of the project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Picture {
+    /// Its path in the project.
+    pub file: String,
+    /// Its size in CSS pixels, so that its place is kept free while it loads.
+    pub width: f64,
+    pub height: f64,
+    /// Another one once the file changed.
+    pub version: String,
+}
+
 /// What a new item downstream of another may be.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Way {

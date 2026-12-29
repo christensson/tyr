@@ -191,7 +191,7 @@ lists](items.md#references-in-text) or a `<tyr-doc>` tag), with how many items e
 without headings and prose (a last line names `--outline`).
 
 - `--outline` gives a file's prose, its lines numbered, and its items' keys and titles;
-  `--item-text` adds the items' text (and in JSON their ids and, as `placed`, the values
+  `--item-text` adds the items' text (and in JSON their ids, files and, as `placed`, the values
   their layout places). `--from-line N` gives either from line N on.
 - Any Markdown file of the project without items shows its prose, rendered on a terminal as
   `tyr show` renders text (`tyr doc README.md --rendered | less -R` pages it), as written

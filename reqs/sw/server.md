@@ -116,3 +116,23 @@ The server shall hold one copy of each project directory, however many of the pr
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="76bea085-b95e-479e-9dfc-dd2706620ade" type="sw-req" status="implemented">
+```
+
+### Images of the project
+
+The server shall hand out the project's images, for the web UI (SW-WEB-72), and no other file of it: `GET /api/v1/projects/{project}/images/{file}` gives one by its path in that project, and `ops/images`, a read for the web UI alone, says for addresses as a file's text has them which file each is, relative to that file, with its size in CSS pixels and a version that changes with the file, or in words why it can't be shown.
+
+- Only to a request that is signed in, as every other of the API.
+- Only PNG, JPEG, GIF, WebP and SVG, when the ending of the name and the content say the same one, and up to 20 MB.
+- Only a file whose real path, links followed, lies inside the project that is asked: never by `..`, a path from a root, a drive, a device's name or another stream of a file, however they are written.
+- With its type, not to be guessed otherwise, not for a page of another site, and with a policy under which it runs and loads nothing when it is opened by itself, also an SVG with a script.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-9</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+</tyr-item>
+```

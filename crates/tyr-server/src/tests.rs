@@ -2225,6 +2225,111 @@ async fn pages_carry_a_policy() {
     );
 }
 
+/// <tyr-item id="a20bd142-5bd7-4be4-93e3-83c559b89743" type="unittest">
+/// The images of a project are asked for with their sizes, or why one can't be shown, and
+/// handed out with their type: only to someone signed in, only from the project named, no
+/// other file, however its path is spelled; an SVG opened by itself runs and loads nothing. An
+/// unchanged one is answered 304.
+/// <tyr-link type="verifies" target="76bea085-b95e-479e-9dfc-dd2706620ade"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn images_are_handed_out() {
+    let (_d, root) = example();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"><script>x</script></svg>";
+    std::fs::create_dir(root.join("requirements/a b")).unwrap();
+    std::fs::write(root.join("requirements/a b/ü.svg"), svg).unwrap();
+    std::fs::write(root.join("page.png"), "<html></html>").unwrap();
+    let customer = root.parent().unwrap().join("brake-customer-reqs");
+    std::fs::write(customer.join("theirs.svg"), svg).unwrap();
+    let (port, token, ..) = serve(&root).await;
+    blocking(move || {
+        let bearer = format!("Bearer {token}");
+        let signed = [
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        let at = |project: &str, file: &str| format!("/api/v1/projects/{project}/images/{file}");
+        let get = |path: &str| http(port, "GET", path, &signed, "");
+        let ours = at("_", "requirements/a%20b/%C3%BC.svg?v=1");
+
+        let ask = serde_json::json!({"of": [
+            {"file": "requirements/overview.md", "addresses": ["a%20b/ü.svg", "no.png"]},
+            {"file": "x.md", "addresses": ["page.png", "../brake-customer-reqs/theirs.svg"]},
+        ]});
+        let path = "/api/v1/projects/_/ops/images";
+        let r = http(port, "POST", path, &signed, &ask.to_string());
+        let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        let says = &v["result"];
+        assert_eq!(says[0]["shown"]["file"], "requirements/a b/ü.svg", "{v}");
+        assert_eq!(says[0]["shown"]["width"], 30.0, "{v}");
+        assert_eq!(says[1]["not"], "image not found: no.png");
+        assert!(
+            says[2]["not"]
+                .as_str()
+                .unwrap()
+                .contains("page.png is not a PNG")
+        );
+        assert!(
+            says[3]["not"]
+                .as_str()
+                .unwrap()
+                .contains("not a file of the project")
+        );
+
+        for path in [ours.as_str(), &at("_", "none.png"), path] {
+            let r = http(port, "GET", path, &[], "");
+            assert_eq!((r.status, r.body.contains("<svg")), (401, false), "{path}");
+        }
+        let r = get(&ours);
+        assert_eq!((r.status, r.body.as_str()), (200, svg), "{}", r.head);
+        let head = r.head.to_lowercase();
+        for line in [
+            "content-type: image/svg+xml",
+            "x-content-type-options: nosniff",
+            "content-security-policy: default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "cross-origin-resource-policy: same-origin",
+            "cache-control: private, no-cache",
+        ] {
+            assert!(head.lines().any(|l| l == line), "{line}: {head}");
+        }
+        let tag = head.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap();
+        let again = [signed[0], ("If-None-Match", tag)];
+        let r = http(port, "GET", &ours, &again, "");
+        assert_eq!((r.status, r.body.as_str()), (304, ""));
+        assert!(r.head.to_lowercase().contains("sandbox"), "{}", r.head);
+
+        // Another project's image is that project's alone.
+        assert_eq!(
+            get(&at("tyr%2Fbrake-customer-reqs", "theirs.svg")).status,
+            200
+        );
+        assert_eq!(get(&at("_", "theirs.svg")).status, 404);
+        assert_eq!(get(&at("none", "theirs.svg")).status, 404);
+        for file in [
+            "../brake-customer-reqs/theirs.svg",
+            "%2e%2e/brake-customer-reqs/theirs.svg",
+            "..%2Fbrake-customer-reqs%2Ftheirs.svg",
+            "%2E%2E%5Cbrake-customer-reqs%5Ctheirs.svg",
+            "requirements/%2e%2e/%2e%2e/brake-customer-reqs/theirs.svg",
+            "%2Fetc%2Fpasswd",
+            "/etc/passwd",
+            "tyr-model.yaml",
+            "requirements/overview.md",
+            "page.png",
+            "page.png%00.svg",
+            "%ff.png",
+        ] {
+            let r = get(&at("_", file));
+            assert!((400..500).contains(&r.status), "{file}: {}", r.head);
+            assert!(
+                !r.body.contains("<svg") && !r.body.contains("<html>"),
+                "{file}"
+            );
+        }
+    })
+    .await;
+}
+
 /// <tyr-item id="927e7e13-1c93-46e5-8af8-ff6fcab6d3df" type="unittest">
 /// The app's files are checked again on each use: they carry an ETag of their bytes and
 /// `no-cache`, and a request naming that ETag is answered 304 without the file. Fonts,
