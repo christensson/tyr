@@ -20,7 +20,7 @@ pub fn usage() -> &'static str {
     "cargo xtask release-check vX.Y.Z | --dry-run [--notes FILE]\n  \
      whether the version may be released: the tag names Cargo.toml's version,\n  \
      CHANGELOG.md has its section ([Unreleased] with --dry-run) once, with no\n  \
-     heading twice, starting with\n  \
+     heading twice and no more than a release's text may hold, starting with\n  \
      \"Classified uses\", which names every case whose expected.json changed since\n  \
      the previous release tag; --notes writes the section to FILE\n"
 }
@@ -208,10 +208,15 @@ struct Section {
     uses: String,
 }
 
+/// The most characters a section may have: it is the text of the release, and GitHub is
+/// reported to refuse one of more than 125,000 characters, after everything was built.
+const NOTES_AT_MOST: usize = 120_000;
+
 /// The section of `version` (`## [X.Y.Z]`, a date after it allowed), or with `unreleased`
 /// `## [Unreleased]` when there is none; it must start with a "Classified uses" that says
-/// something, and no heading twice: `CHANGELOG.md` is merged by keeping both sides' lines
-/// (`.gitattributes`), which now and then repeats one, with entries under the wrong one.
+/// something, have no heading twice (`CHANGELOG.md` is merged by keeping both sides' lines
+/// (`.gitattributes`), which now and then repeats one, with entries under the wrong one) and
+/// at most [`NOTES_AT_MOST`] characters.
 fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String> {
     let lines: Vec<&str> = log.lines().collect();
     let mut twice = false;
@@ -266,6 +271,14 @@ fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String
         return Err(format!(
             "CHANGELOG.md, section {}: the heading `{twice}` stands twice: a merge that kept \
              both sides' lines may have made it. Put each entry under its own heading, once",
+            section.heading
+        ));
+    }
+    let length = section.text.chars().count();
+    if length > NOTES_AT_MOST {
+        return Err(format!(
+            "CHANGELOG.md, section {}: {length} characters, more than the {NOTES_AT_MOST} that \
+             the text of a release on GitHub takes: shorten it",
             section.heading
         ));
     }
@@ -362,6 +375,26 @@ mod tests {
         assert!(section(&twice, "Unreleased", false).is_ok());
         let e = section(&format!("{LOG}\n## [0.3.0]\n"), "0.3.0", false).unwrap_err();
         assert!(e.contains("has the section [0.3.0] twice"), "{e}");
+    }
+
+    /// <tyr-item id="c3ab97e7-fd4d-4a7c-acd8-bdc6e4136df9" type="unittest">
+    /// `release-check` refuses a section longer than the text of a release may be, with its
+    /// length and the limit; one as long as the limit passes.
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_section_fits_the_text_of_a_release() {
+        let of = |length: usize| {
+            let start = "\n### Classified uses\n\n- U3: ";
+            let text = format!("{start}{}", "ü".repeat(length - start.chars().count()));
+            section(&format!("## [0.3.0]\n{text}\n"), "0.3.0", false)
+        };
+        assert!(of(NOTES_AT_MOST).is_ok());
+        let e = of(NOTES_AT_MOST + 1).unwrap_err();
+        assert!(
+            e.contains("section [0.3.0]: 120001 characters, more than the 120000"),
+            "{e}"
+        );
     }
 
     /// <tyr-item id="34d581af-72c3-47aa-b4a0-9e4e66961a21" type="unittest">

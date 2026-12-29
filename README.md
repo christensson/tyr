@@ -333,9 +333,9 @@ strictly with `--web` (ADR 0045). What CI runs is in
 makes a release (`.github/workflows/release.yml`; `cargo xtask release-check vX.Y.Z` first, or
 `--dry-run` for the version not tagged yet). tyr's own requirements are tyr items under
 `reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must
-stay at 100 % coverage. A change to a classified use goes into the `[Unreleased]` section
-of [CHANGELOG.md](CHANGELOG.md) under "Classified uses", naming every case whose
-`expected.json` it changes.
+stay at 100 % coverage. From the first release on, a change to a classified use goes into the
+`[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) under "Classified uses", naming every case
+whose `expected.json` it changes; until then changes add no entries.
 
 ## License
 

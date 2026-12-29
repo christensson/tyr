@@ -5,7 +5,7 @@ Status: accepted (2026-12). Amends ADR 0019 (moving), whose rule it shares.
 ## Context
 
 `delete` refused items in source files, since tyr can't parse every language. `move` took them out
-all the same, and could take code along (KI-27). A test that is deleted leaves its item behind, or
+all the same, and could take code along. A test that is deleted leaves its item behind, or
 its item goes by hand; either way nobody is told that a requirement lost its last test.
 
 ## Decision

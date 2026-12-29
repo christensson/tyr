@@ -32,6 +32,8 @@ description: How to make a change in the tyr repository from plan to report — 
   `/// <tyr-link type="verifies" target="UUID"></tyr-link>` (paired in doc comments, or
   check warns `self-closing-tag`), `/// </tyr-item>`. Get a fresh id with `tyr create` or `uuidgen`.
 - Changing a test's assertions: update its sentence too.
+- No entry in `CHANGELOG.md` until the first release; README or the guide tells of a feature.
+  From then on, one for each change a user notices (AGENTS.md, "Every change").
 - Where: TUI → `crates/tyr/src/tui/tests.rs` (`example()`, `screen(&app, w, h)`, `key()`);
   CLI → `crates/tyr/tests/cli/<topic>.rs`, the module of the command the test runs
   first (shared helpers and the `mod` lines in `cli/main.rs`); MCP →

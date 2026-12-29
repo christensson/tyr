@@ -241,7 +241,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `validation/cases.md` (fault, near miss, expected, the malfunction it reveals) that
   `verifies` what it pins; every sw-req with `uses` (U2–U5, U7: the classified uses) needs
   one, and `validation/index.json` lists them by use (blessed with the cases), with the
-  `known-issue` items of `docs/known-issues.md` (KI-n: kind, uses, `found_in`, `fixed_in`).
+  `known-issue` items of `docs/known-issues.md` (KI-n: kind, uses, `found_in`, `fixed_in`; one that
+  no released version had is taken out when it is fixed, any other stays; no number is used twice).
   `tyr self-test` runs them through the binary, after `validation/control` (wrong in
   one line on purpose); `run-time/NAME` items are the cases it builds when it runs.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
@@ -273,8 +274,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
   Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr coverage`).
 - A change to a classified decision (any re-blessed `expected.json`, a new or fixed known
-  issue) gets its line in `CHANGELOG.md` `[Unreleased]` under "Classified uses", naming
-  the cases: a release is refused otherwise (`cargo xtask release-check`).
+  issue) is named in the commit message, with the cases. **Until the first release no change
+  adds an entry to `CHANGELOG.md`**: `[Unreleased]` holds the one on the first release. From
+  then on such a change gets its line there under "Classified uses", naming the cases: a
+  release is refused otherwise (`cargo xtask release-check`).
 - README and the user guide (`docs/guide/`), `--help`, MCP descriptions, TUI help and
   `reqs/sw/*.md` change together. Tests hold the guide to the help: every flag in its
   command's row of `commands.md` (`commands_doc_names_every_flag`), the keys tables of
@@ -377,7 +380,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`vcs::Watched`) that its answer is kept by was noted (ADR 0007, "Each question once").
 - `CHANGELOG.md` merges and rebases without a conflict (`merge=union`), keeping both sides'
   lines. Read its diff afterwards: where both sides changed the same entry, lines of
-  different entries mix, and an entry can end up in a section released meanwhile.
+  different entries mix, and an entry can end up in a section released meanwhile. A branch cut
+  before the section was emptied (2026-12) can bring its old entries back: take them out.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`;

@@ -349,6 +349,8 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-11: an item in a blockquote is read with the quote's marks | `check --strict` in the gate fails on its warning (A15) |
 | KI-13: a run that stopped or never came is not missed | `expect_each` in the model, and all files judged together with `--strict`; without it, each run's file wrapped in its source tag, present, and judged alone, then all together (A15); the runner's own exit status |
 | KI-14: a pass is not always known to be of the present wording | `check --strict` and `events --strict` in one pipeline, on committed files, with the commit in every source (A15) |
+| KI-20: links are judged against the copy of the other project that is there | Its `version` in the model, or a submodule (A11); `--require-externals` in the gate (A15) |
+| KI-29: items in a submodule's own files are not compared | A model of its own in the submodule, listed as an external; the change report run there too |
 
 ## Where the standards are answered
 

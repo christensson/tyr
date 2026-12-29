@@ -62,7 +62,7 @@ links as *suspect* until someone confirms them.
   On the command line and over MCP it is optional, as in the other operations: `tyr review
   PATH` confirms many links as they are. The hash covers the whole item, so a change of a
   field that does not count (`suspect: false`) asks once more too. (Until 2026-12 `review`
-  had no `expected`, and the UIs confirmed what the file held at that moment: KI-18.)
+  had no `expected`, and the UIs confirmed what the file held at that moment.)
   Rejected: giving the hash in `review --list` (`show` has it, and the list's reports are
   compared by teams), and recording the version read in the link (the fingerprint is it).
 - The fingerprint names no version of the target, but with version control the version a link was
@@ -83,7 +83,7 @@ links as *suspect* until someone confirms them.
   open for a future version: `reviewed_from` chooses where the walk starts, and starting
   it at the last commit gives that answer.
 - Each version is compared by the model as it is now, then by the models of its time (added
-  2026-12, KI-24): a fingerprint depends on the model, which says what a field's values are
+  2026-12): a fingerprint depends on the model, which says what a field's values are
   and which fields count. After a value was renamed the model of today does not give an old
   version the fingerprint it had. The models are those of the commit that changed the target,
   of the one that wrote the fingerprint (the model may have changed where the target did not)

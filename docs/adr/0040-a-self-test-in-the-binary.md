@@ -62,7 +62,9 @@ give the same reports twice; a few seconds on threads. The case files are about 
 - **Known issues, as known at the build** (added 2026-12). The malfunctions and limits
   of the classified uses are `known-issue` items in `docs/known-issues.md`, each with the
   uses it affects, the first version it affects (`found_in`) and the one that fixed it
-  (`fixed_in`), and `validation/index.json` lists them. The report gives those whose
+  (`fixed_in`), and `validation/index.json` lists them. (Amended 2026-12: those fixed before
+  the first release were taken out, since they affected no release; from then on a fixed one
+  stays, for the teams on an older version.) The report gives those whose
   range holds the binary's version, compared as dotted numbers, and the address of the
   current list: an issue found after the build is the tool owner's to watch there.
   Rejected: a table in prose (no versions to filter by, nothing the report can read).

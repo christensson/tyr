@@ -571,7 +571,9 @@ a query that fails, or that [can never match](commands.md#queries), as an error
 A query that names items by key (`key in ["SW-BRK-1", "SW-BRK-2"]`) loses an item whose key
 changes, since tyr never rewrites a query. `tyr check` warns of a key that no item has
 (`unknown-key`): write the present key, or take it out. To list certain items
-whatever their keys become, use `<tyr-ref>`s, which name the id.
+whatever their keys become, use `<tyr-ref>`s, which name the id. A query by a part of the key
+(`key.startsWith("SW-BRK-")`) lists what has such a key now, and nothing warns when an item
+gets another.
 
 With `write_results: false` in the model, or on the file type (which wins), the text stays
 empty and tyr shows the items only in its own views. The text is left out of the item's

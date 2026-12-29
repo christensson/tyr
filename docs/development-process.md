@@ -137,9 +137,11 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **Changelog:** [CHANGELOG.md](../CHANGELOG.md), one section per version starting with what
   changed in each classified use (decisions, cases whose expected report changed and why,
   known issues found and fixed); a test requires the section of the current version or
-  `[Unreleased]` (`changelog_has_this_version`).
+  `[Unreleased]` (`changelog_has_this_version`). Until the first release, changes add no
+  entries: `[Unreleased]` holds one, on the first release, and git has the rest.
 - **Known issues:** [known-issues.md](known-issues.md), `known-issue` items with the uses
-  they affect and the versions they affect; the self-test lists those of its version.
+  they affect and the versions they affect; from the first release on a fixed one stays listed,
+  with the version that fixed it. The self-test lists those of its version.
 
 ## Problem reports
 
@@ -147,7 +149,9 @@ Problems are reported in the [issue tracker](https://github.com/christensson/tyr
 One that is confirmed to affect a classified use is labelled `malfunction` and with the use
 (`use: U2` … `use: U5`, `use: U7`), and becomes a `known-issue` item in the commit that
 confirms it, with its `issue`; the commit that fixes it sets `fixed_in` and names it in the
-changelog's "Classified uses". Problems are handled on a best-effort basis: no response time
+changelog's "Classified uses". An issue that no released version had is taken out instead when it
+is fixed. Before the first release 17 were found and fixed: they stand in the git history of
+[known-issues.md](known-issues.md). Problems are handled on a best-effort basis: no response time
 is promised.
 
 ## What is missing

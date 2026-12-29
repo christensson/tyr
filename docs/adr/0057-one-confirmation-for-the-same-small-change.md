@@ -35,7 +35,7 @@ at the change confirms the group (`tyr review --group ID`).
 - **A group is named by a hash of all it holds:** its links, their recorded fingerprints, the
   targets' fingerprints now, and the change. Nothing is stored. Confirming works the groups out
   again under the write lock; when none has the id, nothing is marked. So a confirmation counts
-  only for what was shown, as `--expected` does for one link (ADR 0006, KI-18).
+  only for what was shown, as `--expected` does for one link (ADR 0006).
 - **A group holds links written in one project.** Their targets can be in several, each judged by
   its own models. Links that other projects write are grouped, listed and confirmed there, where
   the review is recorded.

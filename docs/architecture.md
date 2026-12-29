@@ -219,7 +219,8 @@ workspace's `Access`, so a read-only workspace refuses them whichever frontend a
    `arguments_have_the_same_names` while an argument has no flag of its name.
 4. Bring it to the terminal UI and the web UI, or say in the change why it has no place there.
 5. Add its row to `docs/guide/commands.md`, the tool to the skill for assistants
-   (`skills/tyr-requirements/SKILL.md`) where they need it, and a line to `CHANGELOG.md`.
+   (`skills/tyr-requirements/SKILL.md`) where they need it, and, from
+   the first release on, a line to `CHANGELOG.md`.
 6. Add a requirement and tests, as tyr items.
 
 ### Add a frontend

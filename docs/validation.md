@@ -111,7 +111,7 @@ Deliberately not classified, with the reason:
 | Control | `validation/control/` | a case whose expected report is wrong in one line on purpose |
 | Self-test | `tyr self-test` | the binary run on every case it carries, in your environment |
 | Stamp and report | `--stamp`, `tyr report` | reports that name the tyr, model and commit that made them |
-| Known issues | [known-issues.md](known-issues.md) | malfunctions and limits per use, with the versions they affect |
+| Known issues | [known-issues.md](known-issues.md) | malfunctions and limits per use, with the versions they affect; from the first release on also those fixed since, with the version that fixed them |
 | Changelog | [CHANGELOG.md](../CHANGELOG.md) | per version, what changed in each classified use first |
 | Process | [development-process.md](development-process.md) | how tyr is developed and checked, with what is missing |
 
@@ -260,8 +260,8 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
 `.github/workflows/release.yml`, which:
 
 1. refuses the release unless the tag equals the version in `Cargo.toml`, `CHANGELOG.md` has
-   one section for it that starts with "Classified uses" and has no heading twice, and every case whose expected report
-   changed since the previous release is named in that section (`cargo xtask
+   one section for it that starts with "Classified uses", has no heading twice and is no longer than a release's text
+   may be, and every case whose expected report changed since the previous release is named in that section (`cargo xtask
    release-check`);
 2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
    (universal), with the commit built into `tyr --version`;

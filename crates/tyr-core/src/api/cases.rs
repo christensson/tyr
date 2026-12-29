@@ -827,6 +827,12 @@ mod tests {
         );
     }
 
+    /// The numbers of the known issues found and fixed before the first release (and 25, which
+    /// was never one): `docs/known-issues.md` promises that none is used again.
+    const TAKEN_OUT: [u32; 18] = [
+        4, 8, 12, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31,
+    ];
+
     /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
     /// Each classified use, U2 to U5 and U7, is named by the field `uses` of some of tyr's own
     /// software requirements and by no item of another type but the known issues; every
@@ -834,7 +840,8 @@ mod tests {
     /// `*`), and `validation/index.json` lists the uses with their requirements and cases,
     /// each by key, id, title and hash, and the known issues with their texts, uses,
     /// versions and the requirements they affect, as the items say, with no `<` written
-    /// as such (`TYR_BLESS=1` rewrites it).
+    /// as such (`TYR_BLESS=1` rewrites it). No known issue was fixed in the version it was
+    /// found in, since no release had it, and none has a number of one taken out so.
     /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
     /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
     /// </tyr-item>
@@ -874,6 +881,21 @@ mod tests {
             // A known issue names the uses it affects: listed apart.
             if item.item_type == "known-issue" && !item.obsolete {
                 let field = |name: &str| item.fields.get(name).and_then(Value::as_str);
+                assert_ne!(
+                    field("found_in"),
+                    field("fixed_in"),
+                    "{}: no release had it: take it out (docs/known-issues.md)",
+                    key(item)
+                );
+                let number = key(item)
+                    .strip_prefix("KI-")
+                    .and_then(|n| n.parse::<u32>().ok());
+                assert!(
+                    !number.is_some_and(|n| TAKEN_OUT.contains(&n)),
+                    "{} was another issue, fixed before the first release: take the next number \
+                     after KI-31",
+                    key(item)
+                );
                 let affects: Vec<String> = (item.links.iter())
                     .filter(|l| l.link_type == "affects")
                     .filter_map(|l| by_id.get(l.target.as_str()).map(|t| key(t)))
