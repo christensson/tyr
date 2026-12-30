@@ -339,7 +339,7 @@ fn scan_version(model: &Model, rel: &str, text: String) -> Scanned {
 }
 
 /// The version of `rel` named by `handle`, else read `at`.
-fn version(
+pub(super) fn version(
     model: &Model,
     vcs: &dyn Vcs,
     cache: &mut ScanCache,

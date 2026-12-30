@@ -25,13 +25,15 @@ const MOST_CATS: usize = 16;
 
 /// The questions whose answer is of the history alone, by git's subcommand: they stay when a
 /// file is written. Any other may be of the work tree.
-const OF_HISTORY: [&str; 6] = [
+const OF_HISTORY: [&str; 8] = [
     "rev-parse",
     "cat-file",
     "log",
     "ls-tree",
     "describe",
     "for-each-ref",
+    "merge-base",
+    "rev-list",
 ];
 
 /// What git answered in a folder, by its arguments.

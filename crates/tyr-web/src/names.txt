@@ -119,6 +119,7 @@ DiffResult.head
 DiffResult.items
 DiffResult.left_out
 DiffResult.model
+DiffResult.not_kept
 DiffResult.notes
 DiffResult.query
 DiffResult.vcs
@@ -436,6 +437,9 @@ LogResult.read_to
 LogResult.vcs
 LogResult.working_tree
 LogResult.working_tree_model
+Lost.change
+Lost.item
+Lost.parts
 LostLink.file
 LostLink.line
 LostLink.link
@@ -473,6 +477,8 @@ NamedVersion.name
 Narrowed.choices
 Narrowed.links
 Narrowed.words
+NotKept.dropped
+NotKept.lines
 NotNeeded.count
 NotNeeded.items
 NotNeeded.linked
@@ -580,6 +586,8 @@ Refers.item
 Refers.line
 Refers.to
 RefsRemoved.refs
+Retired.item
+Retired.removed
 ReviewCounts.suspect
 ReviewCounts.unreviewed
 ReviewElsewhere.command
@@ -699,6 +707,7 @@ Shown.cut_off
 Shown.diagnostics
 Shown.known_gaps
 Shown.only_strict
+Side.items
 SmallChange.kind
 SmallChange.name
 SmallChange.new

@@ -144,13 +144,13 @@ decision: it is reviewed as a diff, and named in the changelog (below).
 Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
 directories deep, symbolic links (not on Windows), paths that cannot be read (not on
 Windows, not as root), a review of a text that changed after it was read, a group of links
-confirmed after one of its targets changed and a change that git was told not to look at
-(these two need git), and the git history of the change cases (`report-change-*`: the base
+confirmed after one of its targets changed, a change that git was told not to look at and
+merges that did not keep a change (these three need git), and the git history of the change cases (`report-change-*`: the base
 committed in a new git repository, the head laid over it, then `report --base HEAD` and
 `--since HEAD`; `events-change-*`: the head committed too, then `events` and `report` on a
 run that names the base's commit, some with `--head` at it; `review-*`: the head laid over
 the base, then `review --list`). Each is a `case` item named `run-time/NAME` or by its
-directory. A case a system cannot build (without git, the change cases and the two above) is
+directory. A case a system cannot build (without git, the change cases and the three above) is
 listed as not run, with the reason, never as passed.
 
 Every classified requirement has at least one committed case. A case that cannot run on a

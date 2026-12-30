@@ -326,6 +326,11 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     for n in &r.notes {
         out.push(Line::styled(n.clone(), Style::new().fg(Color::Yellow)));
     }
+    for n in r.not_kept.iter().flat_map(|n| &n.lines) {
+        // Whole: it ends in the command that shows the change.
+        let line = Line::styled(n.clone(), Style::new().fg(Color::Yellow));
+        out.extend(super::ui::wrap_line(line, width as usize));
+    }
     if r.items.is_empty() {
         out.push(Line::raw(match (v.item.is_some(), r.model.is_empty()) {
             (true, _) => "The item is in neither version.",
@@ -812,6 +817,7 @@ mod tests {
         let mut v = DiffView::new(Some("id".into()), Versions::WorkingTree);
         v.result = Some(DiffResult {
             narrowed: None,
+            not_kept: None,
             vcs: "git".into(),
             base: version("old"),
             head: version("new"),

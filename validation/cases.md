@@ -5413,3 +5413,21 @@ Malfunction it reveals: A requirement that leaves the project's gate since nobod
 <tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7c4a5d2b-2d69-4088-96bf-3007efbf3c18" type="case">
+```
+
+### What a merge did not keep, built at run time
+
+Fault: tyr self-test builds a project with version control in which one branch changes the text of a requirement, another makes it obsolete and a third changes another requirement. Then it merges the first branch into the third with `-s ours`, which drops the changed text, and into the second, which git does without a conflict and leaves the requirement obsolete with the new text. Expected: `diff --commit` of the first merge names the requirement, its text and the commit of the branch in `not_kept`, and that of the second merge names it as retired and changed by that branch; `check` is ok in both. Built at run time, since a case in git holds one state of its files.
+
+Near miss: the same first merge made by git's own rules, which keeps both changes: `not_kept` is absent.
+
+Malfunction it reveals: a requirement that a merge set back or retired against another branch's change, with nothing that tells of it.
+
+```xml tyr
+<tyr-field name="case">run-time/merge-not-kept</tyr-field>
+<tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"/>
+</tyr-item>
+```

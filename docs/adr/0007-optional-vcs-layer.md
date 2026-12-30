@@ -1,6 +1,7 @@
 # ADR 0007: Optional version control behind one trait
 
-Status: accepted (2026-12). Extended by ADR 0061 (what git was told not to look at).
+Status: accepted (2026-12). Extended by ADR 0061 (what git was told not to look at) and
+ADR 0068 (what a merge did not keep: `Vcs::made_on`, `joining`, `common`).
 
 ## Context
 

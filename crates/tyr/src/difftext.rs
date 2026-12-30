@@ -219,7 +219,7 @@ impl DiffText<'_> {
                     }
                     out
                 }
-            };
+            } + &self.not_kept(r);
         }
         let mut out = format!("{}\n", s.dim(&between));
         if !r.model.is_empty() {
@@ -235,6 +235,21 @@ impl DiffText<'_> {
         }
         for n in &r.notes {
             out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
+        }
+        out + &self.not_kept(r)
+    }
+
+    /// What a merge did not keep, below the rest; empty when it kept all.
+    fn not_kept(&self, r: &DiffResult) -> String {
+        let s = self.styles;
+        let mut out = String::new();
+        for line in r.not_kept.iter().flat_map(|n| &n.lines) {
+            let shown = match line.starts_with(' ') {
+                true => s.cmd(line),
+                false => s.warn(&s.cmd(line)),
+            };
+            let gap = if out.is_empty() { "\n" } else { "" };
+            out.push_str(&format!("{gap}{shown}\n"));
         }
         out
     }
@@ -283,7 +298,7 @@ impl DiffText<'_> {
                 out.push_str(&format!("{}\n", s.warn(&last)));
             }
         }
-        out
+        out + &self.not_kept(r)
     }
 
     /// An item's diff as it stands under a commit of the log: its item line indented,

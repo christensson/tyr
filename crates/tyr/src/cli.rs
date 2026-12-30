@@ -2187,8 +2187,9 @@ pub struct DiffCli {
     /// revision of that project's history.
     #[arg(long, value_name = "REV")]
     pub head: Option<String>,
-    /// What this commit changed: the version before it against it. For another project's
-    /// item, a commit of that project's history.
+    /// What this commit changed: the version before it against it; of a merge also what it did
+    /// not keep of the branches it joined. For another project's item, a commit of that
+    /// project's history.
     #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
     pub commit: Option<String>,
     /// Only items this CEL query finds (see `tyr list --help`) in the old version, the new

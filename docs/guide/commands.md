@@ -641,6 +641,10 @@ fields
   +- A second press has no effect.
 ```
 
+- **A merge** (`-c MERGE`): below what changed, `Not kept by this merge` lists by branch what it
+  dropped of the branches it joined, and `Retired here` the items one branch retired and another
+  changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
+  cannot see.
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that
   changed, marked `[PROJECT]`: their uncommitted changes, and for versions given those of a

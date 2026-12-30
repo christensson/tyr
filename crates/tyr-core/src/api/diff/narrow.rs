@@ -443,6 +443,7 @@ pub(super) fn diff(
         Some(c) if args.commit.is_some() => Between::Commit(&c.id, 0),
         _ => Between::Versions(at.0, at.1),
     };
+    let not_kept = merged(ws, vcs.as_ref(), args, sel)?.and_then(|l| l.in_scope(scope));
     let own = asking.compare(project, None, vcs.as_ref(), &changes, (at, between))?;
     notes.extend(own.notes.iter().cloned());
     let mut all: Vec<(Option<String>, Compared, [Option<Asked>; 2])> = Vec::new();
@@ -578,6 +579,7 @@ pub(super) fn diff(
         items: summarised(out.items, args.summary),
         last_change: None,
         model: Vec::new(),
+        not_kept,
         narrowed: Some(Narrowed {
             query: source.to_string(),
             found: Found {

@@ -381,7 +381,9 @@ fn texts(v: &Value) -> Vec<String> {
 pub fn diff_words(v: &Value) -> (Vec<String>, bool, Vec<String>) {
     let model = texts(&v["model"]);
     let none = model.is_empty() && v["items"].as_array().is_some_and(Vec::is_empty);
-    (model, none, texts(&v["notes"]))
+    let mut notes = texts(&v["notes"]);
+    notes.extend(texts(&v["not_kept"]["lines"]));
+    (model, none, notes)
 }
 
 /// Which project the `diff` with these arguments is asked of (`home`: the one shown), and

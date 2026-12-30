@@ -176,29 +176,37 @@ impl Drop for LogStream {
 /// submodule. A rebase that merges (`--rebase-merges`) has the file too, so one under way
 /// counts as no merge.
 pub(super) fn merging(root: &Path) -> bool {
-    let Ok(root) = std::path::absolute(root) else {
-        return false;
+    merge_head(root).is_some()
+}
+
+/// [`Vcs::made_on`] of the last commit, without asking first whether `root` is in a work tree.
+pub(super) fn last_made_on(root: &Path) -> Option<(String, Vec<String>)> {
+    let g = Git {
+        root: root.to_path_buf(),
+        cat: Cat::default(),
     };
-    let Some(top) = (root.ancestors()).find(|d| crate::store::exists(&d.join(".git"))) else {
-        return false;
-    };
+    g.made_on(g.head()).ok()
+}
+
+/// Where the commits are named that a merge under way joins ([`merging`]).
+fn merge_head(root: &Path) -> Option<PathBuf> {
+    let root = std::path::absolute(root).ok()?;
+    let top = (root.ancestors()).find(|d| crate::store::exists(&d.join(".git")))?;
     let git = top.join(".git");
     let dir = match crate::store::is_file(&git) {
         true => {
             // `gitdir: PATH`, relative to where the file is.
             let text = crate::store::read_string(&git).unwrap_or_default();
-            match text.trim_end().strip_prefix("gitdir: ") {
-                Some(path) => top.join(path),
-                None => return false,
-            }
+            top.join(text.trim_end().strip_prefix("gitdir: ")?)
         }
         false => git,
     };
     let has = |name: &str| crate::store::exists(&dir.join(name));
-    has("MERGE_HEAD")
+    let merge = has("MERGE_HEAD")
         && ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"]
             .iter()
-            .all(|name| !has(name))
+            .all(|name| !has(name));
+    merge.then(|| dir.join("MERGE_HEAD"))
 }
 
 /// What on the disk says which repository a folder is in: each `.git` from the folder upwards,
@@ -1318,6 +1326,86 @@ impl Vcs for Git {
             Some(c) => Ok(c),
             None => bail!(NotFound, "unknown revision '{rev}'"),
         }
+    }
+
+    fn made_on(&self, rev: &str) -> Result<(String, Vec<String>)> {
+        if rev.starts_with('-') {
+            bail!(InvalidInput, "invalid revision '{rev}'");
+        }
+        // As stored: `%P` leaves out the parents that a shallow clone lacks.
+        let out = self.run_raw(&[
+            "log",
+            "-1",
+            "--no-patch",
+            "--no-notes",
+            "--no-decorate",
+            "--pretty=raw",
+            rev,
+            "--",
+        ])?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let head = || text.lines().take_while(|l| !l.is_empty());
+        let Some(id) = head().find_map(|l| l.strip_prefix("commit ")) else {
+            bail!(NotFound, "unknown revision '{rev}'");
+        };
+        let on = head().filter_map(|l| l.strip_prefix("parent "));
+        Ok((
+            id.trim().to_string(),
+            on.map(|p| p.trim().to_string()).collect(),
+        ))
+    }
+
+    fn joining(&self) -> Result<Option<Vec<String>>> {
+        let Some(file) = merge_head(&self.root) else {
+            return Ok(None);
+        };
+        let Some(ours) = self.start(None)? else {
+            return Ok(None);
+        };
+        let text = crate::store::read_if_present(&file)
+            .map_err(|e| err!(Io, "cannot read {}: {e}", file.display()))?;
+        let is_id =
+            |l: &&str| matches!(l.len(), 40 | 64) && l.bytes().all(|b| b.is_ascii_hexdigit());
+        let theirs: Vec<String> = (text.unwrap_or_default().lines())
+            .map(str::trim)
+            .filter(is_id)
+            .map(str::to_string)
+            .collect();
+        // Committed or given up since the look.
+        if theirs.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(std::iter::once(ours).chain(theirs).collect()))
+    }
+
+    fn common(&self, a: &str, b: &str) -> Result<Option<Vec<String>>> {
+        if [a, b].iter().any(|c| c.starts_with('-')) {
+            bail!(InvalidInput, "invalid revision");
+        }
+        let out = self.run_raw(&["merge-base", "--all", a, b])?;
+        // 1: they have none in common. Anything else: one of them is not there.
+        if !matches!(out.status.code(), Some(0 | 1)) {
+            return Ok(None);
+        }
+        let found: Vec<String> = (String::from_utf8_lossy(&out.stdout).lines())
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        let Some(begins) = self.begins()? else {
+            return Ok(Some(found));
+        };
+        // Cut off: another way back to where they went apart may be missing. None is when the
+        // history ends nowhere between.
+        let ends: HashSet<&str> = begins.lines().map(str::trim).collect();
+        let without: Vec<String> = found.iter().map(|c| format!("^{c}")).collect();
+        let mut args = vec!["rev-list", a, b];
+        args.extend(without.iter().map(String::as_str));
+        args.push("--");
+        let between = self.run(&args)?;
+        let whole = !found.is_empty()
+            && !ends.is_empty()
+            && !between.lines().any(|c| ends.contains(c.trim()));
+        Ok(whole.then_some(found))
     }
 
     fn before(&self, commit: &str) -> String {

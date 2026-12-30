@@ -1,7 +1,7 @@
 //! The cases `tyr self-test` builds at run time, since they cannot be committed: paths
 //! the scan cannot read, symbolic links, a tree of a thousand files, a review of a text
-//! that changed after it was read, and a change that git was told not to look at. Each is an item
-//! `run-time/NAME` of `validation/cases.md`; a case a system cannot build (symbolic links
+//! that changed after it was read, a change that git was told not to look at, and what a merge
+//! did not keep. Each is an item `run-time/NAME` of `validation/cases.md`; a case a system cannot build (symbolic links
 //! on Windows, permissions that deny nothing to root) is not run there, and says why.
 
 use std::path::{Path, PathBuf};
@@ -54,6 +54,11 @@ pub(super) fn all() -> Vec<Built> {
             name: "hidden-changes",
             build: hidden_changes,
             check: hidden_changes_reports,
+        },
+        Built {
+            name: "merge-not-kept",
+            build: merge_not_kept,
+            check: merge_not_kept_reports,
         },
     ]
 }
@@ -453,6 +458,75 @@ fn hidden_changes(env: &Env, dir: &Path) -> Result<PathBuf, String> {
 /// The project itself is sound: what is there is counted.
 fn hidden_changes_reports(got: &Value, codes: &[i32]) -> Vec<String> {
     wanted(got, codes, 4, &[], [0, 0, 0])
+}
+
+/// Three merges of two branches: one that keeps both changes, one with one side whole, and one
+/// without a conflict that leaves an item obsolete whose text the other branch had changed.
+/// Of each, what `diff --commit` says it did not keep, the branches told by their names.
+fn merge_not_kept(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let git = |args: &[&str]| super::change::git(dir, args).map_err(|e| format!("{e:#}"));
+    git(&["init", "-q"])?;
+    write(&dir.join("tyr-model.yaml"), &format!("vcs: git\n{MODEL}"))?;
+    // The text apart from the tag, or git takes the two changes for a conflict.
+    let apart = |n: usize| item(n).replace("Text.", "\n\nText.");
+    for (n, file) in [(1, "a.md"), (2, "b.md")] {
+        write(&dir.join(file), &apart(n))?;
+    }
+    let commit = |what: &str| {
+        git(&["add", "-A"]).and_then(|_| git(&["commit", "-q", "--allow-empty", "-m", what]))
+    };
+    commit("first")?;
+    git(&["branch", "-M", "first"])?;
+    let on = |branch: &str, file: &str, text: &str| {
+        git(&["switch", "-q", "-c", branch, "first"])?;
+        write(&dir.join(file), text)?;
+        commit(branch)
+    };
+    on("reworded", "a.md", &apart(1).replace("Text.", "Another."))?;
+    let retired = apart(1).replace("type=\"req\"", "type=\"req\" obsolete=\"true\"");
+    on("retired", "a.md", &retired)?;
+    on("kept", "b.md", &apart(2).replace("Text.", "Another."))?;
+    let by = git(&["rev-parse", "reworded"])?;
+    let first = "aaaaaaaa-0000-4000-8000-000000000001";
+    for (branch, how, want) in [
+        ("kept", &["--no-ff"][..], Value::Null),
+        (
+            "kept",
+            &["-s", "ours"],
+            json!({"lost": [by, "changed", ["text"], first]}),
+        ),
+        ("retired", &["--no-ff"], json!({"retired": [[by], first]})),
+    ] {
+        git(&["switch", "-q", "--detach", branch])?;
+        let merge = [&["merge", "-q", "-m", "merge"], how, &["reworded"]].concat();
+        git(&merge)?;
+        let args = ["diff", "--commit", "HEAD"].map(str::to_string);
+        let got = env.run(dir, &args).map_err(|e| format!("{e:#}"))?.value;
+        let n = &got["not_kept"];
+        let (lost, item) = (&n["sides"][0], &n["sides"][0]["items"][0]);
+        let retired = &n["retired"][0];
+        let told = match (n.is_null(), lost.is_null()) {
+            (true, _) => Value::Null,
+            (_, false) => {
+                json!({"lost": [lost["commit"], item["change"], item["parts"], item["item"]["id"]]})
+            }
+            _ => json!({"retired": [retired["changed_by"], retired["item"]["id"]]}),
+        };
+        if told != want {
+            return Err(format!(
+                "diff --commit of {branch} {how:?}: {n}, expected {want}"
+            ));
+        }
+    }
+    // The merge that dropped the change once more: what `check` counts there.
+    git(&["switch", "-q", "--detach", "kept"])?;
+    git(&["merge", "-q", "-m", "merge", "-s", "ours", "reworded"])?;
+    Ok(dir.to_path_buf())
+}
+
+/// The merge that dropped a change is a sound project: that is why the loss is told apart.
+fn merge_not_kept_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 2, &[], [0, 0, 0])
 }
 
 /// Make what a case made unreadable readable again, so that it can be removed.

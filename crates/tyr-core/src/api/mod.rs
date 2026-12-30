@@ -33,6 +33,7 @@ pub mod known_gaps;
 pub mod left;
 pub mod link;
 pub mod list;
+pub mod merge;
 pub mod moving;
 pub mod obsolete;
 pub mod ops;

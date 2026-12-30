@@ -401,3 +401,26 @@ Where a version of a project it could match, or with paths one it follows links 
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="99896054-d3ec-449c-b061-a1dc2807879f" type="sw-req" status="implemented">
+```
+
+### What a merge did not keep
+
+`tyr diff --commit` of a merge shall say, below what it shows of any commit, what the merge does not keep of what the branches it joined changed since they went apart. Each item shall be compared by its id, wherever it stands, part by part: its type, its text, each field and each value of a multiple field, each link and its review, and whether it is obsolete. Told shall be:
+
+- what one branch changed, added or removed and the merge has as it was before, or not at all, unless another branch changed the same part to what the merge has: somebody decided that;
+- what every branch still had and the merge has not;
+- an item that one branch made obsolete or removed while another changed what a review of it looks at.
+
+White space, a move of the item and what tyr writes itself (the text of a reference, the rows of a query) shall be no change. An item, paths or parts given with the command shall limit it, a query shall not. Where a merge joins more branches than two, each pair shall be compared; where two branches went apart at several commits, only what holds against each of these shall be told.
+
+It shall name the commit of the branch, the item and the parts, with the `tyr diff` that shows them (`not_kept` in JSON), and never say alone that no item changed. Where the clone lacks commits that are needed, or more than eight branches were joined, it shall say that this is not known, and why. It shall compare the project's own items, only read the repository, and answer nothing of a commit that is no merge: what a squash, a rebase or a fast-forward lost can't be seen. The exit status shall not depend on it.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-27</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```

@@ -494,6 +494,17 @@ pub trait Vcs {
     /// for a time to come and one that a history cut off (a shallow clone) does not reach,
     /// and with `NotFound` for one before the history begins.
     fn version_at(&self, when: &When) -> Result<Commit>;
+    /// The commit `rev` names and those it was made on, the line it was merged into first, as
+    /// the commit itself says: also those that a history cut off lacks. More than one: a merge.
+    fn made_on(&self, rev: &str) -> Result<(String, Vec<String>)>;
+    /// The commits that a merge joins which waits for its commit in the work tree, the last
+    /// commit first; `None` without one ([`merging`]).
+    fn joining(&self) -> Result<Option<Vec<String>>>;
+    /// The commits that the histories of `a` and `b` have in common, but for those in the
+    /// history of another such: where the two went apart, more than one after merges both ways,
+    /// none for histories that never met. `None` where it cannot be told: a history cut off (a
+    /// shallow clone), or a commit that is not there.
+    fn common(&self, a: &str, b: &str) -> Result<Option<Vec<String>>>;
     /// Which history a directory sees: the same for every directory of one work tree, so
     /// that two projects can tell whether they share their commits, their last commit
     /// included (another worktree of the repository has its own); `None` when it cannot be
@@ -758,6 +769,14 @@ pub fn merging(model: &Model) -> bool {
     match model.vcs {
         Some(VcsKind::Git) => git::merging(&model.root),
         None => false,
+    }
+}
+
+/// [`Vcs::made_on`] of the last commit of the project of `model`, in one question to version
+/// control: `check` asks it each time. `None` without version control, a repository or a commit.
+pub fn last_made_on(model: &Model) -> Option<(String, Vec<String>)> {
+    match model.vcs? {
+        VcsKind::Git => git::last_made_on(&model.root),
     }
 }
 

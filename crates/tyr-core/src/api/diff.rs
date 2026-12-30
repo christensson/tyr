@@ -27,6 +27,8 @@ use crate::{ErrorKind, Result, bail};
 
 pub mod narrow;
 
+use super::merge::{Merge, NotKept, not_kept};
+
 /// A part of an item that can be compared on its own; `fields` holds its type and whether
 /// it is obsolete too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,7 +75,7 @@ pub struct DiffArgs {
     /// The new version (default: the working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// What this commit changed. Not with `base` or `head`.
+    /// What this commit changed; a merge: also what it lost (`not_kept`). Not with `base` or `head`.
     #[serde(default)]
     pub commit: Option<String>,
     /// Only these parts (default: all).
@@ -295,6 +297,9 @@ pub struct DiffResult {
     /// With `query`: what it found and what is not listed.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub narrowed: Option<narrow::Narrowed>,
+    /// With `commit`, a merge: what it did not keep of the branches it joined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_kept: Option<NotKept>,
     /// External projects whose changes could not be compared, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -424,6 +429,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let vcs = ws.vcs()?;
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let (base, head, changes, at) = versions_named(project, vcs.as_ref(), args)?;
+    let lost = merged(ws, vcs.as_ref(), args, &sel)?;
     let (model_lines, model_notes) = if args.item.is_none() && scope.is_all() && sel.everything() {
         let between = match &head.commit {
             Some(c) if args.commit.is_some() => Between::Commit(&c.id, 0),
@@ -472,6 +478,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         (None, Some(r)) => match find(ws, before, now, r) {
             Some(id) => vec![id],
             None if !documents.is_empty() => Vec::new(),
+            None if lost.iter().flat_map(NotKept::items).any(|i| is_named(i, r)) => Vec::new(),
             // A version given where the item goes (`tyr diff HEAD~1`): say where it goes.
             None if vcs.show(r).is_ok() => bail!(
                 NotFound,
@@ -491,6 +498,11 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         (None, None) => ids_in(before, now, &scope),
     };
 
+    let lost = lost.and_then(|l| match (own, gone) {
+        (Some(i), _) => l.only(|s| s.id == ws.item(i).id),
+        (None, Some(r)) => l.only(|s| ids.contains(&s.id) || is_named(s, r)),
+        (None, None) => l.in_scope(&scope),
+    });
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
     let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
@@ -550,8 +562,42 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         last_change,
         model: model_lines,
         narrowed: None,
+        not_kept: lost,
         notes,
     })
+}
+
+/// What the commit `args` names, when it is a merge, did not keep, of the parts asked for.
+fn merged(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    args: &DiffArgs,
+    sel: &Selection,
+) -> Result<Option<NotKept>> {
+    let Some(rev) = &args.commit else {
+        return Ok(None);
+    };
+    let lost = not_kept(ws, vcs, Merge::Commit(rev))?;
+    if sel.everything() {
+        return Ok(lost);
+    }
+    Ok(lost.and_then(|l| {
+        l.parts(|p| match p {
+            "text" => sel.wants(Part::Text),
+            p if p.starts_with("link ") || p.starts_with("review of ") => sel.wants(Part::Links),
+            p => {
+                sel.wants(Part::Fields) && sel.wants_field(p.split(' ').next().unwrap_or_default())
+            }
+        })
+    }))
+}
+
+/// Whether `reference` names the item `i`: its key, its id or the beginning of it.
+fn is_named(i: &ItemSummary, reference: &str) -> bool {
+    i.key.as_deref() == Some(reference)
+        || reference.len() >= 4
+            && i.id
+                .starts_with(&canonical_id(reference).to_ascii_lowercase())
 }
 
 /// With `summary`: the diffs without the values and text, only whether the text changed.
@@ -659,6 +705,7 @@ fn external_item(
         last_change,
         model: Vec::new(),
         narrowed: None,
+        not_kept: None,
         notes: changes.left_out.into_iter().collect(),
     })
 }
@@ -763,6 +810,7 @@ fn external_doc(
         last_change: None,
         model: Vec::new(),
         narrowed: None,
+        not_kept: None,
         notes: changes.left_out.into_iter().collect(),
     })
 }

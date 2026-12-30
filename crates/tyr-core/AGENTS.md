@@ -24,6 +24,8 @@ change needs, common pitfalls.
   dealt out, also run by the browser; `split.rs` that and the links written in one, for the UIs, `split/form.rs` the form both UIs
   hold: its answers, words and arguments, `split/own.rs` the reviews that the item's own links lose, `split/undo.rs` a split taken back, kept in the process only); `set/keys.rs` what a
   new key rewrites (ADR 0015);
+  `merge.rs` what a merge did not keep of its branches, for `diff --commit`, `check` and both UIs
+  (`Watching` asks git once for all projects of a repository; ADR 0068);
   `diff/narrow.rs` a diff by a query, asked of both versions read whole, and what it leaves out
   (ADR 0066);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`

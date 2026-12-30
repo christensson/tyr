@@ -2189,6 +2189,15 @@
       ]
     },
     {
+      "case": "run-time/merge-not-kept",
+      "hash": "1d744b835a9bdfb9",
+      "id": "7c4a5d2b-2d69-4088-96bf-3007efbf3c18",
+      "title": "What a merge did not keep, built at run time",
+      "verifies": [
+        "SW-VCS-27"
+      ]
+    },
+    {
       "case": "run-time/review-as-read",
       "hash": "738373f04577d020",
       "id": "aa2120d2-f939-4241-8012-3593fd0090d3",
