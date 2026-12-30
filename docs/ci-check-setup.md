@@ -15,7 +15,7 @@ Both pipelines:
 - gate on `tyr check --strict --require-externals --unscanned` and `tyr coverage --strict`;
 - post `tyr report --base` on a change review, and replace that comment on every push
   (they find it by its first line, `<!-- tyr-report -->`);
-- make `tyr report --since` on a baseline tag (`v*`), and fail unless it is clean and green;
+- make `tyr report --strict --since` on a baseline tag (`v*`), and fail unless it is clean and green;
 - write to `.evidence/`, which `.git/info/exclude` hides from git, so that tyr does not
   read it and the stamp does not count it as an uncommitted change.
 

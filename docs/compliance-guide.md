@@ -191,7 +191,7 @@ Full history, submodules, no path arguments; the checks of
 - If not met: a missing link, a suspect link or an unavailable input reaches the baseline.
 
 **A16. The evidence of each baseline is archived, outside the host.**
-With the tag: `tyr report --since PREVIOUS_TAG` in Markdown and JSON, clean and green; the
+With the tag: `tyr report --strict --since PREVIOUS_TAG` in Markdown and JSON, clean and green; the
 self-test report; the host's export of the approvals and comments of every change review
 since the last baseline; the test results, in the report with `--events` (A17). Kept for as
 long as the product's records must be kept. At each baseline, one person samples the trace
@@ -300,7 +300,7 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
 | `tyr events --strict RESULTS…` | every pipeline that runs the tests, on their result files | Each requirement's status from this run's results. Fails unless every test with a result passed and every requirement passed, on this commit; a requirement without a test fails too. Only the model's own rules excuse one, with their reason: `out of scope` and `no link needed` |
 | `tyr coverage --strict` | every pipeline | Each rule as a sentence with its numbers, for the record. Fails on every missing link that isn't a known gap, on a rule without items, on an input that is unavailable, on a file or tag that could not be read, whose items are in no count, on a copy of another project that is not the version the model names, and on an item covered only through a test that isn't there (`no-test-function`). Known gaps (`tyr-known-gaps.yaml`) are counted with their reason, and no rule reads covered by them; gate a release with `tyr known-gaps --strict`. The check above already fails on a missing link; this adds that no rule is over zero items |
 | `tyr report --base MERGE_BASE` | change review | The change: word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews done, model and input changes. Posted as a comment, replaced on every push |
-| `tyr report --since PREVIOUS_TAG --events 'RESULTS/*.log'` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256. With `--head TAG` the same later, from any checkout |
+| `tyr report --strict --since PREVIOUS_TAG --events 'RESULTS/*.log'` | baseline tag | The baseline, judged as the gates above judge it: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256. With `--head TAG` the same later, from any checkout |
 
 - `tyr coverage` and `tyr review --list` exit 1 with `--strict` when something is
   incomplete, and 0 without it. `tyr report` exits 0 whatever it finds (2 when it cannot be
@@ -309,8 +309,10 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
   first MiB of a file (KI-3). That is why A4 puts the ignore files under the tool owner.
 - `--stamp` adds to `check`, `coverage`, `info` and `review --list` which tyr, model and
   commit made the result; `tyr report` always carries it.
-- The same binary on the same commit gives the same report, byte for byte: a report has no
-  date. Rerunning an old baseline with the archived binary is a check you can make.
+- The same binary on the same commit, with the same options and the same copies of the other
+  projects, gives the same report, byte for byte: a report has no date. Its manifest names the
+  options (`options`) and the commit of each copy. Rerunning an old baseline with the archived
+  binary is a check you can make.
 
 ## Host settings
 
