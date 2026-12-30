@@ -175,7 +175,7 @@ pub(crate) struct CaseResult {
     /// What differed from the expected report, one entry per report.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<String>,
-    /// A team's case that expects an error of every command, and no report.
+    /// A team's case that expects an error of a command, and no report of it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub expects_error: bool,
 }
@@ -342,14 +342,12 @@ impl Case {
     }
 }
 
-/// The error of `reports` when each of them is only an error, the first command's.
-fn only_error(reports: &Value) -> Option<&str> {
-    let all = reports.as_object()?;
-    let errors: Vec<&str> = (all.values())
-        .filter(|v| v.as_object().is_some_and(|o| o.len() == 1))
-        .filter_map(|v| v["error"].as_str())
-        .collect();
-    (errors.len() == all.len()).then(|| errors.first().copied())?
+/// The commands of `reports` that gave only an error, with it.
+fn only_errors(reports: &Value) -> Vec<(&str, &str)> {
+    (reports.as_object().into_iter().flatten())
+        .filter(|(_, v)| v.as_object().is_some_and(|o| o.len() == 1))
+        .filter_map(|(k, v)| Some((k.as_str(), v["error"].as_str()?)))
+        .collect()
 }
 
 /// Whether a case runs `review --list`: as its `expected.json` says, or, for a team's new
@@ -1249,26 +1247,32 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
                 "expected.json: `expects` takes only \"error\", not {other}"
             ));
         }
-        if case.has_report() && case.expects_error() && only_error(&case.wanted()).is_none() {
+        if case.has_report() && case.expects_error() && only_errors(&case.wanted()).is_empty() {
             verdict = "fail";
             differences.push(
-                "expected.json says `\"expects\": \"error\"`, but holds a report that is none"
+                "expected.json says `\"expects\": \"error\"`, but holds no report that is one"
                     .to_string(),
             );
         }
         if !case.has_report() && verdict == "pass" {
-            let error = match runs.first() {
-                Some(Ok((_, given))) => only_error(&given["reports"]),
-                _ => None,
+            let reports = match runs.first() {
+                Some(Ok((_, given))) => &given["reports"],
+                _ => &Value::Null,
             };
-            let unexpected = match (error, case.expects_error()) {
-                (Some(e), false) => Some(format!(
-                    "every command gave an error: {e}\nIf the case is about that error, add \
-                     `\"expects\": \"error\"` to expected.json"
+            let errors = only_errors(reports);
+            // One error among reports is as likely a mistake in the case as all of them.
+            let every = Some(errors.len()) == reports.as_object().map(|o| o.len());
+            let unexpected = match (errors.first(), case.expects_error()) {
+                (Some((command, e)), false) => Some(format!(
+                    "{} an error: {e}\nIf the case is about that error, add \
+                     `\"expects\": \"error\"` to expected.json",
+                    match every {
+                        true => "every command gave".to_string(),
+                        false => format!("`tyr {command}` gave only"),
+                    }
                 )),
                 (None, true) => Some(
-                    "expected.json says `\"expects\": \"error\"`, but not every command gave \
-                     only an error"
+                    "expected.json says `\"expects\": \"error\"`, but no command gave only an error"
                         .to_string(),
                 ),
                 _ => None,
@@ -1309,7 +1313,7 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
             verdict: verdict.to_string(),
             reason,
             differences,
-            expects_error: only_error(&case.wanted()).is_some(),
+            expects_error: !only_errors(&case.wanted()).is_empty(),
         });
     }
     Ok(results)

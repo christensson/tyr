@@ -32,14 +32,22 @@ fn self_test_passes_on_this_binary() {
         ("TYR_CONFIG", config.as_str()),
         ("TYR_PROJECTS", "regs=/nowhere"),
     ];
-    // Two cases of a team that expect an error: as `--bless` wrote one, and as it wrote
-    // such a case before it refused to.
+    // Cases of a team that expect an error: as `--bless` wrote one, and as it wrote
+    // such cases before it refused to, also with one error among reports.
     let blessed = &team_run().expected["about-it"];
-    let before = blessed.replace("  \"expects\": \"error\",\n", "");
-    assert_ne!(before, *blessed);
-    for (name, expected) in [("about-it", blessed), ("mistyped", &before)] {
+    let one = &team_run().expected["about-one"];
+    let before = |blessed: &str| {
+        let before = blessed.replace("  \"expects\": \"error\",\n", "");
+        assert_ne!(before, *blessed);
+        before
+    };
+    for (name, from, expected) in [
+        ("about-it", "link-cycle", blessed),
+        ("mistyped", "link-cycle", &before(blessed)),
+        ("one", "event-no-type", &before(one)),
+    ] {
         let case = dir.join("acc").join(name);
-        copy_dir(&tyrs_cases().join("link-cycle"), &case);
+        copy_dir(&tyrs_cases().join(from), &case);
         std::fs::write(case.join("expected.json"), expected).unwrap();
     }
     let args = [
@@ -63,7 +71,8 @@ fn self_test_passes_on_this_binary() {
         "{}",
         first.stdout
     );
-    let want = "your 2 cases: 2 passed; 2 of your cases expect an error: `about-it`, `mistyped`";
+    let want =
+        "your 3 cases: 3 passed; 3 of your cases expect an error: `about-it`, `mistyped`, `one`";
     assert!(first.stdout.contains(want), "{}", first.stdout);
     assert!(first.stdout.contains("\nwritten: "), "{}", first.stdout);
     assert!(!first.stdout.contains("not tested"), "{}", first.stdout);
@@ -303,6 +312,12 @@ fn team_run() -> &'static TeamRun {
                 Some(r#"{"args": ["nowhere"], "expects": "error"}"#.into()),
             ),
             ("mistyped", "link-cycle", Some(MISTYPED.into())),
+            ("one", "event-no-type", Some(ONE.into())),
+            (
+                "about-one",
+                "event-no-type",
+                Some(ONE.replacen('{', "{\"expects\": \"error\", ", 1)),
+            ),
             (
                 "no-error",
                 "link-cycle",
@@ -346,6 +361,7 @@ fn wrong_line(expected: &str) -> String {
 }
 
 const TYPO: &str = "{\"args\": [\"--stric\"]}\n";
+const ONE: &str = r#"{"args": ["--events", "nowhere.xml"]}"#;
 const MISTYPED: &str = r#"{"args": ["nowhere"]}"#;
 
 /// <tyr-item id="90424e3f-5fee-4db0-97a9-d7edca556b4f" type="integrationtest">
@@ -383,9 +399,10 @@ fn self_test_runs_and_blesses_a_teams_cases() {
 
 /// <tyr-item id="036d9aaf-80da-40b1-aa8c-da9b8960c455" type="integrationtest">
 /// `--bless` writes nothing for a team's case whose every command gives an error (a path
-/// that is not there), which fails with the error and how to accept it; one that says
+/// that is not there), or one of them among reports (a result file that is not there), which
+/// fails with the error, the command and how to accept it; one that says
 /// `"expects": "error"` gets it written, and keeps that line; one that says so and gives
-/// reports fails, and so does another value of `expects`.
+/// only reports fails, and so does another value of `expects`.
 /// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -397,10 +414,15 @@ fn self_test_does_not_bless_only_errors() {
             "mistyped",
             "every command gave an error: no file or directory 'nowhere'",
         ),
+        (
+            "one",
+            "`tyr events` gave only an error: no such file: nowhere.xml",
+        ),
+        ("one", "add `\"expects\": \"error\"` to expected.json"),
         ("mistyped", "add `\"expects\": \"error\"` to expected.json"),
-        ("no-error", "but not every command gave only an error"),
+        ("no-error", "but no command gave only an error"),
         ("other", "`expects` takes only \"error\", not \"eror\""),
-        ("reports", "holds a report that is none"),
+        ("reports", "holds no report that is one"),
     ] {
         let (verdict, why) = run.case(name);
         assert!(
@@ -409,8 +431,13 @@ fn self_test_does_not_bless_only_errors() {
         );
     }
     assert_eq!(run.expected["mistyped"], MISTYPED);
-    let blessed = &run.expected["about-it"];
-    assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
+    assert_eq!(run.expected["one"], ONE);
+    assert_eq!(run.case("about-one").0, "blessed");
+    for name in ["about-it", "about-one"] {
+        let blessed = &run.expected[name];
+        assert!(blessed.contains("\"expects\": \"error\""), "{blessed}");
+    }
+    assert!(run.expected["about-one"].contains("\"diagnostics\""));
 }
 
 /// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest" runs_on="linux, macos">
