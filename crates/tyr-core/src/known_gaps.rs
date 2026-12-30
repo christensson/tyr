@@ -20,6 +20,7 @@ use crate::diagnostic::{Code, Diagnostic, Severity, suggestion};
 use crate::graph::{ItemRef, World};
 use crate::model::Model;
 
+mod conflict;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -195,10 +196,8 @@ struct RawEntry {
 /// The entries of `text`, or every mistake in it.
 fn parse(text: &str, own: Option<&str>) -> std::result::Result<Vec<Entry>, Vec<Problem>> {
     let at = |line: usize, col: usize, message: String| Problem { line, col, message };
-    if let Some(n) = (text.lines()).position(crate::scan::is_conflict_marker) {
-        let what = "a merge conflict is not resolved: keep the lines of both sides, or either, \
-                    then run `tyr check --fix`";
-        return Err(vec![at(n + 1, 1, what.to_string())]);
+    if let Some(open) = conflict::told(text, own) {
+        return Err(open);
     }
     // Nothing but comments: a list with nothing on it.
     let blank = |l: &str| l.trim().is_empty() || l.trim_start().starts_with('#');
@@ -401,6 +400,13 @@ impl KnownGaps {
             }
             None => KnownGaps::default(),
         })
+    }
+
+    /// Whether a merge conflict in the file is not resolved.
+    pub fn in_conflict(&self) -> bool {
+        !self.problems.is_empty()
+            && (self.text.as_deref())
+                .is_some_and(|t| crate::scan::yaml_conflict::left_over(t).is_some())
     }
 
     /// Whether the project has the file.

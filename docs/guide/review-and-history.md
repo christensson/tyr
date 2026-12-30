@@ -412,6 +412,41 @@ branch replaced or moved the item that the other one changed, git may have taken
 without a conflict, and the change would become part of the wrong item, without a word from
 `check`. Put it into the item it was written for, or leave it out if that one is gone.
 
+**A conflict inside a tag.** Where the attributes of a tag stand on lines of their own, git parts
+the tag in the middle, and each side may end it with its own `>`. Both sides joined as they
+stand would end the tag after the first, and the attributes below would be text. `check` names
+the tag: keep the attributes of both, each once, with one `>` after the last. Where it is too
+late, `text-in-tag-block` shows what stands behind the `>` in a tag block.
+
+```text
+<tyr-item id="96d2105f-…" type="sw_req"
+  key="SW-7"
+<<<<<<< HEAD
+  since="1.1">
+=======
+  owner="Ann">
+>>>>>>> horn
+```
+
+**A conflict in the list of [known gaps](model.md#a-rule-that-starts-softly).** `check` says whether
+the lines of both sides give what both accept, or which line is of both and needs a copy.
+
+**A requirement split on one branch and corrected on the other.** One branch moved a part of the
+text to a new item, the other corrected a word in that part. Git stops on a conflict in the old
+item, and the new one has the part as it was before the correction. tyr doesn't know which item
+came from which. When the new item stands right below the old one, both are in the conflict:
+the corrected line takes the place of the old one in the new item, and the old item stays
+without it. When it stands elsewhere, one side of the conflict is short and git says nothing of
+the new item, so look yourself:
+
+1. Find where the part went: `tyr diff --base HEAD` when the other branch made the split,
+   `tyr diff --base MERGE_HEAD` when yours did. It lists the old item with a shorter text, and
+   beside it the new items; the part stands in one of them.
+2. In the conflict keep the short side, and what the other side changed in the part that stayed.
+3. Write the correction into the new item, with `tyr set NEW --text "…"` or in your editor.
+4. Links to the old item may be about the part that went. `tyr show OLD` lists them; point one at
+   the new item with `tyr link ITEM NEW --instead-of OLD`.
+
 **A chapter moved on one branch, its items changed on the other.** The conflict holds the
 chapter at its old place, and the new place has the items as they were. Take the file from the
 side with the move, then bring back what the other side changed:

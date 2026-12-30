@@ -32,6 +32,7 @@ mod like;
 mod link;
 mod list;
 mod many;
+mod merge_advice;
 mod merges;
 mod model;
 mod moves;

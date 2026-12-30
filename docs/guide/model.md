@@ -477,8 +477,10 @@ gaps:
   gaps are reported again and tyr names the nearest rule; correct the line. The items are named
   by their full ids; what follows `#` is for the reader.
 - **A mistake in the file accepts nothing**, and each is an error with its line
-  (`invalid-known-gaps`), a merge conflict too. When two branches took out neighbouring lines,
-  take either side and run `tyr check --fix`.
+  (`invalid-known-gaps`), a merge conflict too, with what to do: mostly to keep the lines of both
+  sides, else to copy the line `- missing: …` that git wrote only once. When two branches took
+  out neighbouring lines, those of both stand there again; `tyr check --fix` takes out what is
+  closed.
 - **`except` or a known gap?** An exception says that the item *needs no* such link, and takes it
   out of the total. A known gap says that it *has none yet*.
 - **People accept a gap**, never an assistant: no MCP tool writes the file. Review its changes

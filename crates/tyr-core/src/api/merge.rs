@@ -404,7 +404,7 @@ pub fn of_the_last(ws: &Workspace) -> Option<NotKept> {
     let project = ws.project();
     if crate::vcs::merging(&project.model) {
         // Its files hold both sides until then.
-        if !project.open_conflicts().is_empty() {
+        if project.in_conflict() {
             return None;
         }
         return told(not_kept(ws, ws.vcs().ok()?.as_ref(), Merge::Waiting, None));

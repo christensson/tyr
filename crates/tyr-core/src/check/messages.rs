@@ -76,6 +76,17 @@ impl<'a> Conflicts<'a> {
         )
     }
 
+    /// What to do of two that stand in `files` of the opened project, when a conflict is open
+    /// in one of them: which of the two is left is not known before.
+    pub(super) fn resolve_first(&self, files: [&str; 2]) -> Option<String> {
+        let open = self.0.first()?;
+        let file = files.into_iter().find(|f| open.contains_key(f))?;
+        Some(format!(
+            "{file} holds an unresolved merge conflict. Resolve that first, then see whether \
+             two are left"
+        ))
+    }
+
     /// The end of a message on an item that project `k` lacks, when a conflict there may
     /// hide it; `pid`: its id, when it is not the opened project.
     pub(crate) fn hiding(&self, k: usize, pid: Option<&str>) -> Option<String> {
@@ -391,15 +402,8 @@ pub(super) fn duplicate_id(
         true => String::new(),
         false => differences((project, graph), first, it, more),
     };
-    let open = conflicts.0.first();
-    if let Some(file) = ([it, first].iter())
-        .map(|x| x.file.as_str())
-        .find(|f| open.is_some_and(|o| o.contains_key(f)))
-    {
-        return format!(
-            "{used}{differ}. {file} holds an unresolved merge conflict. Resolve that first, then \
-             see whether two are left"
-        );
+    if let Some(says) = conflicts.resolve_first([&it.file, &first.file]) {
+        return format!("{used}{differ}. {says}");
     }
     let which: &[&Item] = if more { &[it] } else { &[it, first] };
     let deletes: Vec<String> = (which.iter())

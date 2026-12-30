@@ -1,0 +1,11 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: owner, type: string}
+      - {name: since, type: string}
+      - {name: release, type: string, multiple: true}
+links:
+  - {name: refines, from: req, to: req}

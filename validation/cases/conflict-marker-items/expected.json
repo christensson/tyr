@@ -32,7 +32,7 @@
         "col": 1,
         "file": "c-same.md",
         "line": 1,
-        "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both, and delete the marker lines",
+        "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both (`key` is on both sides: keep one value), and delete the marker lines",
         "severity": "error"
       },
       {
@@ -258,7 +258,7 @@
             "col": 1,
             "file": "c-same.md",
             "line": 1,
-            "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both, and delete the marker lines",
+            "message": "a merge conflict is not resolved (to line 5): both sides hold the tag of 55555555: keep one tag, with the values of both (`key` is on both sides: keep one value), and delete the marker lines",
             "severity": "error"
           },
           {

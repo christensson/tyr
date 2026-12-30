@@ -83,6 +83,15 @@
       ]
     },
     {
+      "case": "conflict-in-a-tag",
+      "hash": "c16f274b7005a335",
+      "id": "01f07e42-3da6-4535-bed3-7c104ef07965",
+      "title": "A conflict inside a tag keeps the values of both sides",
+      "verifies": [
+        "SW-CHECK-29"
+      ]
+    },
+    {
       "case": "conflict-marker",
       "hash": "715f75990735a3ae",
       "id": "43e38fab-de38-4b0e-909c-ea5850c455b4",
@@ -1611,6 +1620,15 @@
         "SW-CHECK-39",
         "SW-MODEL-33",
         "SW-REP-10"
+      ]
+    },
+    {
+      "case": "known-gaps-conflict",
+      "hash": "8e75d665469a2320",
+      "id": "591c616b-b7d3-4c52-8508-c0d5e9c22348",
+      "title": "A conflict in the list of known gaps keeps the gaps of both",
+      "verifies": [
+        "SW-MODEL-33"
       ]
     },
     {
@@ -3167,7 +3185,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "331fdbef41840c08",
+      "hash": "770df956b7caae4c",
       "id": "758dc8c9-0259-4352-8f5f-27d3e95f270f",
       "key": "SW-CHECK-21",
       "title": "A problem names its remedy",
@@ -3239,12 +3257,13 @@
     },
     {
       "cases": [
+        "conflict-in-a-tag",
         "conflict-marker",
         "conflict-marker-items",
         "dangling-in-conflict",
         "no-conflict-marker"
       ],
-      "hash": "dc67db64982386c6",
+      "hash": "abca0e5742e80fe7",
       "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
       "key": "SW-CHECK-29",
       "title": "Unresolved merge conflicts",
@@ -3994,10 +4013,11 @@
       "cases": [
         "invalid-known-gaps",
         "known-gaps",
+        "known-gaps-conflict",
         "known-gaps-external",
         "known-gaps-shared"
       ],
-      "hash": "796d8a2501ecb89c",
+      "hash": "24a005464cc015b6",
       "id": "749054ae-e0ca-4f56-9e98-e79fb30aa94f",
       "key": "SW-MODEL-33",
       "title": "List known gaps in a file",

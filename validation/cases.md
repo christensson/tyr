@@ -2652,6 +2652,26 @@ Malfunction it reveals: Advice that makes one item of two, leaves an item twice 
 ```
 
 ```xml tyr
+<tyr-item id="01f07e42-3da6-4535-bed3-7c104ef07965" type="case">
+```
+
+### A conflict inside a tag keeps the values of both sides
+
+Fault: Two branches changed the tag of `R-1`, whose attributes stand on lines of their own, so that both sides of the conflict end it (`a-tag.md`): `owner` and `release`, which takes several values, on both, `since` on one. In `c-field.md` both sides of a conflict hold the field `owner`, and each something else.
+
+Near miss: In `b-whole.md` each side holds the whole tag of `R-2`, no value on both: nothing is named beside the tag.
+
+Expected: One `conflict-marker` error per file: for `a-tag.md` the tag of 11111111 by line, to keep the attributes of both once, one value of `owner` and both of `release`, with one `>` after the last; for `b-whole.md` to keep one tag; for `c-field.md` one side or both joined with `owner` only once, and the item both are read as.
+
+Malfunction it reveals: Advice to join the two sides, by which the first `>` ends the tag and what the other branch wrote stands as text: a value gone while the check passes, or a field twice.
+
+```xml tyr
+<tyr-field name="case">conflict-in-a-tag</tyr-field>
+<tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="36385a6c-ffe9-4f74-bf5d-513d336f24df" type="case">
 ```
 
@@ -5082,6 +5102,26 @@ Malfunction it reveals: A list that is read in part, or as if it were empty of m
 <tyr-field name="case">invalid-known-gaps</tyr-field>
 <tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
 <tyr-link type="verifies" target="af833a13-8d86-4f46-9dfc-3b8752711e00"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="591c616b-b7d3-4c52-8508-c0d5e9c22348" type="case">
+```
+
+### A conflict in the list of known gaps keeps the gaps of both
+
+Fault: The list of known gaps holds two unresolved merge conflicts. In the second each side is an entry of its own, with its reason, and git wrote the line `- missing: …` of both once above it.
+
+Near miss: The sides of the first conflict are two items of one entry, which the lines of both sides joined give right.
+
+Expected: `invalid-known-gaps` at each conflict: for the first to keep the lines of both sides; for the second to copy line 11 below the `=======` first; and a missing incoming link on each of `R-1` to `R-5`, since a list with a conflict accepts nothing.
+
+Malfunction it reveals: Advice to join the two sides that gives a list that cannot be read, or one that accepts a gap for another reason or rule than the branch gave.
+
+```xml tyr
+<tyr-field name="case">known-gaps-conflict</tyr-field>
+<tyr-link type="verifies" target="749054ae-e0ca-4f56-9e98-e79fb30aa94f"/>
 </tyr-item>
 ```
 

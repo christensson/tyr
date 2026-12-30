@@ -15,7 +15,7 @@ use crate::parse::{self, RawItem};
 
 mod broken_links;
 mod conflict;
-pub(crate) use conflict::is_marker as is_conflict_marker;
+pub(crate) use conflict::yaml as yaml_conflict;
 mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
@@ -836,7 +836,9 @@ pub(crate) fn scan_text_views(
         })
         .collect();
     let open = conflicts(text, Some(&views.scan), &*ft.format);
-    let remedies = conflict::remedies(text, &*ft.format, &open);
+    let multiple =
+        |name: &str| (model.items.iter()).any(|t| t.field(name).is_some_and(|f| f.multiple));
+    let remedies = conflict::remedies(text, &*ft.format, &open, &multiple);
     for (r, remedy) in open.iter().zip(remedies) {
         let (line, col) = idx.pos(text, r.start);
         let (to, _) = idx.pos(text, r.end);
@@ -1183,7 +1185,13 @@ pub(crate) fn scan_text_views(
                 col,
                 severity: Severity::Warning,
                 code: Code::TextInTagBlock,
-                message: "only tyr tags belong in an ```xml tyr block; rendered Markdown shows this text as code".into(),
+                message: format!(
+                    "{}only tyr tags belong in an ```xml tyr block; rendered Markdown shows this text as code",
+                    cut_off_attributes(&text[block.start..block.end], o - block.start)
+                        .map_or(String::new(), |a| format!(
+                            "`{a}` stands after the `>` that ends the tag, so it is not read: put it before; "
+                        ))
+                ),
             });
         }
     }
@@ -1278,6 +1286,21 @@ pub(crate) fn scan_text_views(
         unread,
     };
     Some((fs, views))
+}
+
+/// The attributes that the line at `at` of the tag block `block` holds, as written, when they
+/// follow an opening tag and so are text: as after a merge that joined two ends of one tag.
+fn cut_off_attributes(block: &str, at: usize) -> Option<&str> {
+    let above = block[..at].trim_end();
+    let tag = above.rfind('<')?;
+    if !(above.ends_with('>') && above[tag..].starts_with("<tyr-")) {
+        return None;
+    }
+    let line = block[at..].lines().next()?.trim();
+    let written = line.strip_suffix('>').unwrap_or(line);
+    let written = written.strip_suffix('/').unwrap_or(written).trim_end();
+    let read = parse::parse_attrs(&format!("{written}>"), 0, false).ok()?;
+    (!read.0.is_empty()).then_some(written)
 }
 
 /// A count per file, kept by the tests, by the file's path as its project's root joined

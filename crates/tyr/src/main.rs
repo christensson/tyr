@@ -1840,10 +1840,7 @@ fn beside_a_check(ws: &Workspace, f: Format) -> Vec<String> {
         return out;
     }
     let lost = tyr_core::api::merge::of_the_last(ws).map_or(Vec::new(), |n| n.warnings());
-    if lost.is_empty()
-        && project.open_conflicts().is_empty()
-        && tyr_core::vcs::merging(&project.model)
-    {
+    if lost.is_empty() && !project.in_conflict() && tyr_core::vcs::merging(&project.model) {
         out.push(
             "hint: before you commit this merge: `tyr diff --base HEAD` shows what it changes in \
              this branch, `tyr diff --base MERGE_HEAD` in the other one; look for values, links \

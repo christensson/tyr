@@ -13,7 +13,7 @@ const MODEL: &str = concat!(
     "links:\n  - {name: refines, from: req, to: req}\n",
 );
 
-fn item(n: usize, title: &str, more: &str) -> String {
+pub(super) fn item(n: usize, title: &str, more: &str) -> String {
     format!(
         "```xml tyr\n<tyr-item id=\"9aa15014-0a1b-4c2d-8e3f-00000000000{n}\" type=\"req\">\n```\n\n### {title}\n\nThe text of {title}.\n\n```xml tyr\n<tyr-field name=\"key\">R-{n}</tyr-field>\n{more}</tyr-item>\n```\n"
     )
@@ -21,7 +21,7 @@ fn item(n: usize, title: &str, more: &str) -> String {
 
 /// A project of four items in `z.md` with its first commit on `main`, the last linking to
 /// the first; `None` without git.
-fn repository() -> Option<(tempfile::TempDir, std::path::PathBuf)> {
+pub(super) fn repository() -> Option<(tempfile::TempDir, std::path::PathBuf)> {
     let d = tempfile::tempdir().unwrap();
     let p = real_path(d.path());
     if !git(&p, &["--version"]) {
@@ -42,11 +42,11 @@ fn repository() -> Option<(tempfile::TempDir, std::path::PathBuf)> {
     Some((d, p))
 }
 
-fn git_ok(p: &std::path::Path, args: &[&str]) {
+pub(super) fn git_ok(p: &std::path::Path, args: &[&str]) {
     assert!(git(p, args), "git {args:?}");
 }
 
-fn commit(p: &std::path::Path, message: &str) {
+pub(super) fn commit(p: &std::path::Path, message: &str) {
     git_ok(p, &["add", "-A"]);
     git_ok(p, &["commit", "-q", "-m", message]);
 }
@@ -399,7 +399,7 @@ fn log_of_merges_across_projects() {
 }
 
 /// Run tyr and expect success; its output.
-fn ok(p: &std::path::Path, args: &[&str]) -> String {
+pub(super) fn ok(p: &std::path::Path, args: &[&str]) -> String {
     let r = tyr(p, args);
     assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
     r.stdout
@@ -407,7 +407,7 @@ fn ok(p: &std::path::Path, args: &[&str]) -> String {
 
 /// The items of the project by id: title, text, fields (the key is one of them) and links
 /// with their review.
-fn items_of(p: &std::path::Path) -> std::collections::BTreeMap<String, Value> {
+pub(super) fn items_of(p: &std::path::Path) -> std::collections::BTreeMap<String, Value> {
     let v: Value = serde_json::from_str(&ok(p, &["list", "--full", "--format", "json"])).unwrap();
     (v["items"].as_array().unwrap().iter())
         .map(|i| {
@@ -423,7 +423,7 @@ fn items_of(p: &std::path::Path) -> std::collections::BTreeMap<String, Value> {
 }
 
 /// The messages of `check` with the code `code`, each with its file and line.
-fn found(p: &std::path::Path, code: &str) -> Vec<(String, usize, String)> {
+pub(super) fn found(p: &std::path::Path, code: &str) -> Vec<(String, usize, String)> {
     let v: Value = serde_json::from_str(&tyr(p, &["check", "--format", "json"]).stdout).unwrap();
     (v["diagnostics"].as_array().unwrap().iter())
         .filter(|d| d["code"] == code)
@@ -511,14 +511,14 @@ fn reviewed_model(tags: &str) -> String {
 }
 
 /// The number in `text` after `before`.
-fn number(text: &str, before: &str) -> usize {
+pub(super) fn number(text: &str, before: &str) -> usize {
     let rest = text.split_once(before).unwrap_or_else(|| panic!("{text}"));
     let digits = rest.1.split(|c: char| !c.is_ascii_digit()).next();
     digits.unwrap().parse().unwrap()
 }
 
 /// `lines` without the marker lines of a conflict and the old text of git's diff3 styles.
-fn unmarked(lines: &[String]) -> String {
+pub(super) fn unmarked(lines: &[String]) -> String {
     let mut out = String::new();
     let mut old = false;
     for l in lines {

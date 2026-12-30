@@ -7,6 +7,8 @@ use std::ops::Range;
 use crate::formats::Format;
 
 mod sides;
+mod tag;
+pub(crate) mod yaml;
 
 /// The unresolved merge conflicts of `text`, from the start of the line `<<<<<<<` to the end
 /// of the line `>>>>>>>`: these two and a `=======` between them, each at the start of a line.
@@ -22,29 +24,8 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
     let scan = scan.or(made.as_deref()).unwrap_or_default();
     let code = Code::of(text, scan, format);
     // Those of examples: judged again below.
-    let mut examples = Vec::new();
-    let mut out = Vec::new();
-    // The conflict being read: its first line, and whether its sides are parted yet.
-    let mut open: Option<(usize, bool)> = None;
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let t = line.trim_end_matches(['\n', '\r']);
-        let end = at + t.len();
-        match (marker(t), &mut open) {
-            (Some('<'), _) => open = Some((at, false)),
-            (Some('='), Some((_, parted))) => *parted = true,
-            (Some('>'), Some((start, true))) => {
-                let all = *start..end;
-                match code.holds(&all) {
-                    true => examples.push(all),
-                    false => out.push(all),
-                }
-                open = None;
-            }
-            _ => {}
-        }
-        at += line.len();
-    }
+    let (mut examples, mut out): (Vec<_>, Vec<_>) =
+        (triples(text).into_iter()).partition(|r| code.holds(r));
     // A code fence that both sides of a conflict open turns text and code about in what
     // follows: with one side alone, a conflict there is none of an example.
     for _ in 0..ROUNDS {
@@ -62,6 +43,29 @@ pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> 
         }
         out.extend(more);
         out.sort_by_key(|r| r.start);
+    }
+    out
+}
+
+/// The three marker lines wherever they stand, each at the start of a line and in order.
+fn triples(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    // The conflict being read: its first line, and whether its sides are parted yet.
+    let mut open: Option<(usize, bool)> = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_end_matches(['\n', '\r']);
+        let end = at + t.len();
+        match (marker(t), &mut open) {
+            (Some('<'), _) => open = Some((at, false)),
+            (Some('='), Some((_, parted))) => *parted = true,
+            (Some('>'), Some((start, true))) => {
+                out.push(*start..end);
+                open = None;
+            }
+            _ => {}
+        }
+        at += line.len();
     }
     out
 }
@@ -107,12 +111,18 @@ impl<'a> Code<'a> {
     }
 }
 
-/// What to do about each of the conflicts `all` of `text`, for the message that reports it.
-pub(crate) fn remedies(text: &str, format: &dyn Format, all: &[Range<usize>]) -> Vec<String> {
+/// What to do about each of the conflicts `all` of `text`, for the message that reports it;
+/// `multiple` tells the fields that take several values.
+pub(crate) fn remedies(
+    text: &str,
+    format: &dyn Format,
+    all: &[Range<usize>],
+    multiple: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
     if all.is_empty() {
         return Vec::new();
     }
-    sides::advice(text, format, all)
+    sides::advice(text, format, all, multiple)
         .into_iter()
         .map(|a| {
             a.unwrap_or_else(|| {
@@ -149,6 +159,12 @@ impl super::Project {
             }
         }
         out
+    }
+
+    /// Whether a merge still waits for somebody to resolve it: in a file with items, or in
+    /// the list of known gaps. A model in conflict is not read at all.
+    pub fn in_conflict(&self) -> bool {
+        !self.open_conflicts().is_empty() || self.model.known_gaps.in_conflict()
     }
 }
 

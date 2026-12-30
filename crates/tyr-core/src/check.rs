@@ -318,17 +318,18 @@ fn dangling(w: &World, l: &crate::scan::Link) -> bool {
 /// command names the subject (an item's short id, a document's path); `numbered` is the
 /// project whose numbers give the next free value of a duplicate (items only); `copy` that
 /// the item is reported as a `duplicate-id`. `needs` tells whether a required field without a
-/// value is reported.
+/// value is reported; `conflicts` the files that hold both sides of a merge at once.
 #[allow(clippy::too_many_arguments)]
-fn check_fields(
+fn check_fields<'a>(
     def: &crate::model::ItemType,
-    file: &str,
+    file: &'a str,
     (line, col): (usize, usize),
     raw_fields: &[crate::scan::RawFieldValue],
     fields: &std::collections::BTreeMap<String, serde_json::Value>,
     (location, name, numbered, copy): (String, &str, Option<&Project>, bool),
     needs: &dyn Fn(&str) -> bool,
-    unique_seen: &mut HashMap<(String, String), String>,
+    conflicts: &Conflicts,
+    unique_seen: &mut HashMap<(String, String), (String, &'a str)>,
     out: &mut Vec<Diagnostic>,
 ) {
     let e = Severity::Error;
@@ -449,8 +450,8 @@ fn check_fields(
                 } else if fd.unique {
                     let v = value_text(&fields[&f.name]);
                     match unique_seen.get(&(f.name.clone(), v.clone())) {
-                        Some(first) if same_item(first) => {}
-                        Some(first) => out.push(d(
+                        Some((first, _)) if same_item(first) => {}
+                        Some((first, there)) => out.push(d(
                             f.line,
                             f.col,
                             e,
@@ -458,11 +459,12 @@ fn check_fields(
                             format!(
                                 "field '{}' must be unique, but '{v}' is also used {first}; {}",
                                 f.name,
-                                another_value(numbered, &f.name, &v, name)
+                                (conflicts.resolve_first([file, there]))
+                                    .unwrap_or_else(|| another_value(numbered, &f.name, &v, name))
                             ),
                         )),
                         None => {
-                            unique_seen.insert((f.name.clone(), v), location.clone());
+                            unique_seen.insert((f.name.clone(), v), (location.clone(), file));
                         }
                     }
                 }
@@ -476,19 +478,21 @@ fn check_fields(
         };
         let v = value_text(v);
         match unique_seen.get(&(fd.name.clone(), v.clone())) {
-            Some(first) if same_item(first) => {}
-            Some(first) => out.push(d(
+            Some((first, _)) if same_item(first) => {}
+            Some((first, there)) => out.push(d(
                 line,
                 col,
                 e,
                 Code::DuplicateUniqueValue,
                 format!(
-                    "derived field '{}' must be unique, but '{v}' is also used {first}",
-                    fd.name
+                    "derived field '{}' must be unique, but '{v}' is also used {first}{}",
+                    fd.name,
+                    (conflicts.resolve_first([file, there]))
+                        .map_or(String::new(), |says| format!("; {says}"))
                 ),
             )),
             None => {
-                unique_seen.insert((fd.name.clone(), v), location.clone());
+                unique_seen.insert((fd.name.clone(), v), (location.clone(), file));
             }
         }
     }
@@ -682,7 +686,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     }
 
     // Document fields; required ones only in the documents `documents: paths` covers.
-    let mut doc_unique: HashMap<(String, String), String> = HashMap::new();
+    let mut doc_unique: HashMap<(String, String), (String, &str)> = HashMap::new();
     for doc in &project.docs {
         check_fields(
             &model.documents,
@@ -697,13 +701,14 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 false,
             ),
             &|_| model.documents.allows_path(&doc.key),
+            &conflicts,
             &mut doc_unique,
             &mut out,
         );
     }
 
     // Item types, placement and fields
-    let mut unique_seen: HashMap<(String, String), String> = HashMap::new();
+    let mut unique_seen: HashMap<(String, String), (String, &str)> = HashMap::new();
     // The items known to lack a required field, by its name.
     let accepted = Accepted::new(w);
     let by_field = match with_list {
@@ -791,6 +796,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 }
                 None => true,
             },
+            &conflicts,
             &mut unique_seen,
             &mut out,
         );
