@@ -3220,12 +3220,11 @@ mod tests {
                     ids.push((x.to_string(), y.to_string()));
                 }
                 let (here, there) = (on.display().to_string(), off.display().to_string());
+                let here_dbg = here.escape_debug().to_string();
+                let there_dbg = there.escape_debug().to_string();
                 let text = |r: &std::result::Result<Value, _>| as_other(&format!("{r:?}"), &ids);
-                assert_eq!(
-                    text(&a),
-                    format!("{b:?}").replace(&there, &here),
-                    "{name} {args}"
-                );
+                let norm = |s: String| s.replace(&there_dbg, &here_dbg).replace(&there, &here);
+                assert_eq!(text(&a), norm(format!("{b:?}")), "{name} {args}");
                 let files = |root: &Path| -> Vec<(std::path::PathBuf, String)> {
                     contents(root)
                         .into_iter()
@@ -3247,7 +3246,7 @@ mod tests {
                 let (x, y) = (shown_at(&on), shown_at(&off));
                 assert_eq!(
                     as_other(&format!("{x:?}"), &ids),
-                    format!("{y:?}").replace(&there, &here),
+                    norm(format!("{y:?}")),
                     "{name} {args}"
                 );
             }

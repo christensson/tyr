@@ -579,7 +579,7 @@ fn a_conflict_in_another_model_or_the_index() {
         "p/tyr-model.yaml",
         &format!("{head}{}", conflict(one, two)),
     );
-    let at = p.join("p/tyr-model.yaml");
+    let at = p.join("p").join("tyr-model.yaml");
     let r = tyr(&p.join("a"), &["check"]);
     let says = format!(
         "tyr can't read: {}:5: a merge conflict is not resolved (to line 9): keep one side, or \
