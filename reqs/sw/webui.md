@@ -1202,3 +1202,22 @@ The web UI's item pane shall show the focused item's text below its title, as it
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="738e17a1-bcb8-42ce-a40b-a96577cbc1fa" type="sw-req" status="implemented">
+```
+
+### Keep the perspective and view when switching projects
+
+Choosing another project in the top bar shall keep the perspective and, where the target supports it, its view (Model Source; Check Coverage; Check Results only when the target model defines event types). It shall clear the previous project's item, document file, search query and sort and Impact base, fall back to Browse when the target is unavailable or lacks that perspective, and push a history entry so Back and reload stay correct.
+
+The server's project list shall say whether each project's model defines event types (`events`), like `vcs` and `review`, and keep it current when the model changes.
+
+The brand link still opens the current project's Browse view. The existing cross-project Results notice remains as in SW-WEB-65; no notice link is added.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-80</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```

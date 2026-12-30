@@ -975,13 +975,17 @@ impl Store {
         let asked = self.model_asked.get_value();
         if self.model_for.get_value() != project
             && let Ok(m) = api::read(project, "model", json!({})).await
+            && self.project() == project
+            && self.model_asked.get_value() == asked
         {
-            // What the model turns on (Review, Impact and Log), as the hello said it at
-            // the start: a model changed since may have turned it on or off.
+            // What the model turns on (Review, Impact, Log and Results), as the hello said it
+            // at the start: a model changed since may have turned it on or off.
             let (review, vcs) = flags_of(&m);
+            let events = has_events(&m);
             let stale = self.hello.with_untracked(|h| {
-                (h.as_ref().into_iter().flat_map(|h| &h.projects))
-                    .any(|p| p.id == project && (p.review, p.vcs) != (review, vcs))
+                (h.as_ref().into_iter().flat_map(|h| &h.projects)).any(|p| {
+                    p.id == project && (p.review, p.vcs, p.events) != (review, vcs, events)
+                })
             });
             if stale {
                 self.hello.update(|h| {
@@ -990,6 +994,7 @@ impl Store {
                     {
                         p.review = review;
                         p.vcs = vcs;
+                        p.events = events;
                     }
                 });
             }
@@ -1001,9 +1006,7 @@ impl Store {
             if self.model.with_untracked(|old| *old != m) {
                 self.model.set(m);
             }
-            if self.model_asked.get_value() == asked {
-                self.model_for.set_value(project.to_string());
-            }
+            self.model_for.set_value(project.to_string());
         }
         self.model.with_untracked(|m| {
             (m["links"].as_array().into_iter().flatten())
@@ -1737,6 +1740,12 @@ pub fn flags_of(model: &Value) -> (bool, bool) {
     (review, vcs)
 }
 
+/// Whether a model (as the `model` operation gives it) defines event types, so that Check
+/// can show Results (SW-WEB-65).
+pub fn has_events(model: &Value) -> bool {
+    model["events"].as_array().is_some_and(|e| !e.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1946,6 +1955,49 @@ mod tests {
         assert_eq!(flags_of(&m), (false, false));
         let m = serde_json::json!({"vcs": "git", "links": [{"name": "a"}, {"name": "b", "review": true}]});
         assert_eq!(flags_of(&m), (true, true));
+    }
+
+    /// <tyr-item id="4f73e2cf-0c1f-4cf0-9d15-4191db83fd64" type="unittest">
+    /// A model says whether it defines event types; a read of it updates the hello's `events`
+    /// with Review and VCS only while its project is shown and was not asked again, so the
+    /// project selector knows the target supports Results, and Check offers Results only for a
+    /// served model with events, sending an address that names Results back to Problems.
+    /// <tyr-link type="verifies" target="738e17a1-bcb8-42ce-a40b-a96577cbc1fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_model_says_when_it_has_events() {
+        for m in [
+            serde_json::json!({}),
+            serde_json::json!({"events": []}),
+            serde_json::json!({"events": null}),
+        ] {
+            assert!(!has_events(&m), "{m}");
+        }
+        assert!(has_events(
+            &serde_json::json!({"events": [{"name": "run"}]})
+        ));
+        let state = include_str!("state.rs");
+        let model = &state[state.find("async fn model_for").unwrap()..];
+        let model = &model[..model.find("\n    }\n").unwrap()];
+        assert!(model.contains("let events = has_events(&m);"));
+        assert!(model.contains("(p.review, p.vcs, p.events) != (review, vcs, events)"));
+        assert!(model.contains("p.events = events;"));
+        let guard = model.find("&& self.project() == project").unwrap();
+        assert!(
+            guard
+                < model
+                    .find("&& self.model_asked.get_value() == asked")
+                    .unwrap()
+        );
+        assert!(guard < model.find("self.hello.update").unwrap());
+        assert!(guard < model.find("self.model.set(m)").unwrap());
+        let check = include_str!("views/check.rs");
+        assert!(check.contains("s.served().is_some_and(|p| p.events)"));
+        assert!(!check.contains("s.model.with(|m| crate::state::has_events(m))"));
+        assert!(!check.contains("on_results.get() ||"));
+        assert!(check.contains("on_results.get() && has_events.get()"));
+        assert!(check.contains("on_results.get() && !has_events.get()"));
+        assert!(check.contains("r.view = None;\n            s.go_replace(r);"));
     }
 
     /// <tyr-item id="25aeee98-0b8a-44a1-8d64-ae44f3c91a05" type="unittest">

@@ -1119,6 +1119,73 @@ async fn a_restarted_server_counts_on() {
     }
 }
 
+/// <tyr-item id="51b298fa-3749-43cf-a416-db745d31fc1f" type="unittest">
+/// A served project says whether its model defines event types, as the web UI's project
+/// selector reads it: false without event types, true with them, and current again after
+/// the model changes on disk, with `projects` told once to every window.
+/// <tyr-link type="verifies" target="738e17a1-bcb8-42ce-a40b-a96577cbc1fa"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn served_projects_say_when_they_have_events() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("p");
+    std::fs::create_dir_all(&root).unwrap();
+    let plain = "id: demo/p\nitems:\n  - name: req\n";
+    let with_events = concat!(
+        "id: demo/p\n",
+        "items:\n",
+        "  - name: req\n",
+        "event_sources:\n",
+        "  - name: run\n",
+        "events:\n",
+        "  - name: res\n",
+        "    sources: [run]\n",
+        "    targets: [req]\n",
+    );
+    std::fs::write(root.join("tyr-model.yaml"), plain).unwrap();
+    let root = root.canonicalize().unwrap();
+    let r = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r, false, false, Locations::default()).unwrap()).await,
+    );
+    assert!(!hub.home().served().events);
+    assert_eq!(
+        serde_json::to_value(hub.home().served()).unwrap()["events"],
+        false
+    );
+    let mut rx = hub.subscribe(&Principal::local());
+    let told = |rx: &mut tokio::sync::broadcast::Receiver<Event>| {
+        let (mut changed, mut events, mut projects_told) = (false, None, 0);
+        while let Ok(e) = rx.try_recv() {
+            match e {
+                Event::Changed { project, model, .. } => {
+                    assert_eq!(project, "demo/p");
+                    assert!(model);
+                    changed = true;
+                }
+                Event::Projects { projects } => {
+                    projects_told += 1;
+                    events = Some(projects[0].events);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        (changed, events, projects_told)
+    };
+    std::fs::write(root.join("tyr-model.yaml"), with_events).unwrap();
+    hub.rescan(Source::Disk).await;
+    assert!(hub.home().served().events);
+    assert_eq!(
+        serde_json::to_value(hub.home().served()).unwrap()["events"],
+        true
+    );
+    assert_eq!(told(&mut rx), (true, Some(true), 1));
+    std::fs::write(root.join("tyr-model.yaml"), plain).unwrap();
+    hub.rescan(Source::Disk).await;
+    assert!(!hub.home().served().events);
+    assert_eq!(told(&mut rx), (true, Some(false), 1));
+}
+
 /// <tyr-item id="94129004-7428-46f4-b9b6-11ad2715a832" type="unittest">
 /// An external the opened project's model gains while the server runs is served from then
 /// on, and every window is told: read, watched like the others, written only where the

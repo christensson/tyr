@@ -299,7 +299,9 @@ pub(super) fn TopBar() -> impl IntoView {
                 all.iter().find(|p| p.id == cur).map(|p| project_title(p, &home, server_readonly)).unwrap_or_default()
             } on:change=move |ev| {
                 let id = event_target_value(&ev);
-                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None, view: None, sort: None, base: None });
+                let target = projects().into_iter().find(|p| p.id == id);
+                let r = s.route.with_untracked(|r| r.switched_to(&id, target.as_ref()));
+                s.go(r);
             }>
                 {part(move || {
                     let cur = s.route.with(|r| r.project.clone());

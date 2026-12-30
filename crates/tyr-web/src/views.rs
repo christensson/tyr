@@ -994,6 +994,7 @@ mod tests {
             revision: 1,
             vcs: false,
             review: true,
+            events: false,
             unavailable: unavailable.map(str::to_string),
             broken: None,
         };

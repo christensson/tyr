@@ -83,6 +83,12 @@ says how it looks and behaves.
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
   just created is not in the web index yet: focus it by the result's `key`.
+- Web: project switches go through `Route::switched_to` (`state/route.rs`) and `s.go`,
+  clearing project-bound fields; never build a fresh Browse route or call `Store::persp` on a
+  switch (it restores old `left_results` or Search state). Target feature checks use
+  `ServedProject` (`review`, `vcs`, `events`, `unavailable`); Check's Results button reads the
+  served `events`, not `Store::model`, which can still be the project left, and sends an
+  eventless `?view=results` address back to Problems.
 - The wasm budgets are for CI's build: on CI's Rust, after `wasm-opt -Oz` of the binaryen
   CI pins. Without it the file is 8 % larger, and another Rust or wasm-opt differs by tens
   of kB, so `verify --web --full` builds on CI's Rust (`crates/tyr-web/target/pinned`) and

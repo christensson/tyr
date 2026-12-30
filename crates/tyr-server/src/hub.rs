@@ -87,6 +87,15 @@ struct State {
     vcs_disk: VcsState,
 }
 
+/// The capabilities of `model` that [`ServedProject`] tells windows: VCS, Review, Results.
+fn served_flags(model: Option<&Model>) -> (bool, bool, bool) {
+    (
+        model.is_some_and(|m| m.vcs.is_some()),
+        model.is_some_and(|m| m.links.iter().any(|l| m.reviewed_type(&l.name))),
+        model.is_some_and(|m| !m.events.is_empty()),
+    )
+}
+
 impl Project {
     /// The times of the files that the project's version control changes with the history;
     /// `walk`: also where it is asked again when it could not say so far. Else a program runs
@@ -146,7 +155,7 @@ impl Project {
 
     pub fn served(&self) -> ServedProject {
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let model = s.ws.as_ref().map(|w| w.project().model.clone());
+        let (vcs, review, events) = served_flags(s.ws.as_ref().map(|w| &w.project().model));
         ServedProject {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -154,10 +163,9 @@ impl Project {
             readonly: self.access == Access::ReadOnly,
             maintained_in: (self.readonly_here).then(|| self.dir.display().to_string()),
             revision: s.revision,
-            vcs: model.as_ref().is_some_and(|m| m.vcs.is_some()),
-            review: model
-                .as_ref()
-                .is_some_and(|m| m.links.iter().any(|l| m.reviewed_type(&l.name))),
+            vcs,
+            review,
+            events,
             unavailable: s.unavailable.clone(),
             broken: s.broken.clone(),
         }
@@ -893,6 +901,9 @@ impl Hub {
             ),
             _ => (Vec::new(), changed),
         };
+        let flags_changed = old.as_ref().is_some_and(|old| {
+            served_flags(Some(&old.project().model)) != served_flags(Some(&ws.project().model))
+        });
         let others_only = old.as_ref().is_some_and(|old| {
             let same = ws.snapshot().counts_as(old.snapshot());
             delta.is_empty() && files.is_empty() && !model && as_was(old) && same
@@ -929,19 +940,20 @@ impl Hub {
             model,
             check,
         });
-        if p.home {
-            self.take_new_externals(round);
+        let told = p.home && self.take_new_externals(round);
+        if flags_changed && !told {
+            self.tell_projects();
         }
         revision
     }
 
     /// Serve the externals the opened project's model gained, and those not available that
-    /// it now looks for elsewhere, and tell every window. Called with the gate held, once the
-    /// opened project is published. One the model no longer lists stays served until the
-    /// server ends: a window may show it.
-    fn take_new_externals(&self, round: Option<&Round>) {
+    /// it now looks for elsewhere, and tell every window when it did. Called with the gate
+    /// held, once the opened project is published. One the model no longer lists stays served
+    /// until the server ends: a window may show it. Returns whether every window was told.
+    fn take_new_externals(&self, round: Option<&Round>) -> bool {
         let Ok((home, _)) = self.home().workspace() else {
-            return;
+            return false;
         };
         let served = self.projects();
         let place = |id: &str| served.iter().position(|p| p.id == id);
@@ -981,7 +993,7 @@ impl Hub {
             })
             .collect();
         if new.is_empty() {
-            return;
+            return false;
         }
         {
             let mut projects = self.projects.write().unwrap_or_else(|e| e.into_inner());
@@ -994,6 +1006,7 @@ impl Hub {
         }
         self.relist();
         self.tell_projects();
+        true
     }
 
     /// Send what is served as it is now.

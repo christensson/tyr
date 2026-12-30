@@ -168,7 +168,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 
 - Header 48 px, in two groups: at the left the brand (back to the overview), project,
   perspectives (icon, name, count) and, 24 px after them, Go to (Lucide
-  `corner-down-right`, the palette: Search has the magnifier); at the right end
+  `corner-down-right`, the palette: Search has the magnifier). The project selector keeps the
+  current perspective and compatible view across a switch (Model's Source, Check's Coverage,
+  and Results only when the target model has events; otherwise Browse or Problems) and clears
+  project-bound fields, while the brand resets to the current project's overview; at the right end
   (`.top-end`) the check chip, the agents' requests (⚑), Live / Offline with the count of
   unseen changes, theme and help, so that a status that changes never moves Go to or the
   tabs and the settings keep their place at the window's edge. The chip counts errors
@@ -184,7 +187,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   "Only with --strict", heading and messages in `--muted`, no icons, and what it is in one
   line; in the item pane a section of that name after its problems and
   known gaps, above its results and fields. What a write cut off left stands above
-  Check's views as a `.alert-warning`. Check's third view, Results (a model with events), is as high
+  Check's views as a `.alert-warning`. Check's third view, Results (a model with events, preserved
+  across a project switch only for a target model with events; otherwise the target's Check opens
+  Problems), is as high
   as its place: the lines above the rows (`.results-head`, the core's, in its `Tone`s: `--err`,
   `--warn`, `--muted`, 600), the only part that scrolls (`#results-list`, rows of 32 px, those in sight
   drawn, one Tab stop, the place in a log cut at its start), and the selected row whole

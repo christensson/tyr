@@ -886,7 +886,7 @@ mod tests {
         let served = |id: &str, home: bool, revision: u64| -> ServedProject {
             serde_json::from_value(json!({
                 "id": id, "name": id, "home": home, "readonly": false,
-                "revision": revision, "vcs": false, "review": false
+                "revision": revision, "vcs": false, "review": false, "events": false
             }))
             .unwrap()
         };

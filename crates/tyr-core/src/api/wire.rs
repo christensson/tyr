@@ -293,6 +293,8 @@ pub struct ServedProject {
     pub vcs: bool,
     /// A link type has `review: true`, so Review can be shown.
     pub review: bool,
+    /// The model defines event types, so Check can show Results (SW-WEB-65).
+    pub events: bool,
     /// Why it could not be loaded, when it could not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
@@ -430,7 +432,9 @@ pub enum Event {
         check: CheckCounts,
     },
     /// What is served changed in itself: a project can't be read any more, or can again
-    /// ([`ServedProject::broken`]), or the opened project's model gained an external, or
+    /// ([`ServedProject::broken`]), its model changed which perspectives or views it
+    /// supports ([`ServedProject::vcs`], [`ServedProject::review`],
+    /// [`ServedProject::events`]), or the opened project's model gained an external, or
     /// one became available. All of them, as in [`Hello`].
     Projects {
         projects: Vec<ServedProject>,

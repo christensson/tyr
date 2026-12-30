@@ -2,6 +2,7 @@
 //! written.
 
 use super::*;
+use tyr_core::api::wire::ServedProject;
 
 /// The perspectives, in the order of the header and keys 1–8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -250,6 +251,36 @@ pub struct Route {
 }
 
 impl Route {
+    /// The route after choosing `project` in the project selector. Keeps the perspective and
+    /// its view where `target` supports them; clears everything bound to the old project.
+    pub fn switched_to(&self, project: &str, target: Option<&ServedProject>) -> Route {
+        let keep = target.is_some_and(|t| {
+            t.unavailable.is_none() && crate::views::available(self.persp, Some(t))
+        });
+        let view = if keep {
+            match (self.persp, self.view.as_deref()) {
+                (Persp::Model, Some("source")) => Some("source".to_string()),
+                (Persp::Check, Some(COVERAGE)) => Some(COVERAGE.to_string()),
+                (Persp::Check, Some(RESULTS)) if target.is_some_and(|t| t.events) => {
+                    Some(RESULTS.to_string())
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        Route {
+            project: project.to_string(),
+            persp: if keep { self.persp } else { Persp::Browse },
+            item: None,
+            file: None,
+            q: None,
+            view,
+            sort: None,
+            base: None,
+        }
+    }
+
     /// Only Model and Check keep a view and only Impact a base: the address drops them
     /// elsewhere, and so does the route.
     pub fn drop_others(&mut self) {
@@ -467,6 +498,215 @@ mod tests {
         };
         let (route, _, _) = place_route(&place, "tyr/brake", &Index::default(), true, true);
         assert_eq!(route.url(), "/p/tyr/brake/impact?item=SW-1&base=v1");
+    }
+
+    /// <tyr-item id="d772d9eb-e5a8-42e5-aa5f-66542e14076e" type="unittest">
+    /// Choosing another project keeps the perspective and its compatible view (Model's
+    /// Source, Check's Coverage, and Check's Results only when the target model has events),
+    /// and clears the old project's item, document file, search query and sort and Impact
+    /// base.
+    /// <tyr-link type="verifies" target="738e17a1-bcb8-42ce-a40b-a96577cbc1fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_project_selector_keeps_a_compatible_view() {
+        let served = |events: bool| ServedProject {
+            id: "a/target".into(),
+            name: "Target".into(),
+            home: false,
+            readonly: false,
+            maintained_in: None,
+            revision: 1,
+            vcs: true,
+            review: true,
+            events,
+            unavailable: None,
+            broken: None,
+        };
+        let bound = Route {
+            project: "a/old".into(),
+            persp: Persp::Check,
+            item: Some("OLD-1".into()),
+            file: Some("old.md".into()),
+            q: Some("old".into()),
+            view: Some(RESULTS.into()),
+            sort: Some("key".into()),
+            base: Some("v1".into()),
+        };
+        let target = served(true);
+        let r = bound.switched_to("a/target", Some(&target));
+        assert_eq!(r.project, "a/target");
+        assert_eq!(r.persp, Persp::Check);
+        assert_eq!(r.view.as_deref(), Some(RESULTS));
+        assert_eq!(
+            (&r.item, &r.file, &r.q, &r.sort, &r.base),
+            (&None, &None, &None, &None, &None)
+        );
+        assert_eq!(r.url(), "/p/a/target/check?view=results");
+
+        let search = Route {
+            persp: Persp::Search,
+            ..bound.clone()
+        };
+        let r = search.switched_to("a/target", Some(&target));
+        assert_eq!(r.persp, Persp::Search);
+        assert_eq!(
+            (&r.item, &r.file, &r.q, &r.view, &r.sort, &r.base),
+            (&None, &None, &None, &None, &None, &None)
+        );
+        assert_eq!(r.url(), "/p/a/target/search");
+
+        let doc = Route {
+            persp: Persp::Document,
+            ..bound.clone()
+        };
+        let r = doc.switched_to("a/target", Some(&target));
+        assert_eq!(r.persp, Persp::Document);
+        assert_eq!((&r.item, &r.file, &r.view), (&None, &None, &None));
+        assert_eq!(r.url(), "/p/a/target/doc");
+
+        let impact = Route {
+            persp: Persp::Impact,
+            ..bound.clone()
+        };
+        let r = impact.switched_to("a/target", Some(&target));
+        assert_eq!(r.persp, Persp::Impact);
+        assert_eq!((&r.item, &r.base, &r.view), (&None, &None, &None));
+        assert_eq!(r.url(), "/p/a/target/impact");
+
+        let source = Route {
+            persp: Persp::Model,
+            view: Some("source".into()),
+            ..bound.clone()
+        };
+        let r = source.switched_to("a/target", Some(&target));
+        assert_eq!(r.persp, Persp::Model);
+        assert_eq!(r.view.as_deref(), Some("source"));
+        assert_eq!(
+            (&r.item, &r.file, &r.q, &r.sort, &r.base),
+            (&None, &None, &None, &None, &None)
+        );
+        assert_eq!(r.url(), "/p/a/target/model?view=source");
+        let unknown = Route {
+            view: Some("other".into()),
+            ..source.clone()
+        };
+        let r = unknown.switched_to("a/target", Some(&target));
+        assert_eq!((r.persp, r.view.as_deref()), (Persp::Model, None));
+        assert_eq!(r.url(), "/p/a/target/model");
+
+        let browse = Route {
+            persp: Persp::Browse,
+            ..bound.clone()
+        };
+        let r = browse.switched_to("a/target", Some(&target));
+        assert_eq!(r.persp, Persp::Browse);
+        assert_eq!(
+            (&r.item, &r.file, &r.q, &r.view, &r.sort, &r.base),
+            (&None, &None, &None, &None, &None, &None)
+        );
+        assert_eq!(r.url(), "/p/a/target/browse");
+
+        let plain = served(false);
+        let coverage = Route {
+            view: Some(COVERAGE.into()),
+            ..bound.clone()
+        };
+        let r = coverage.switched_to("a/target", Some(&plain));
+        assert_eq!(r.persp, Persp::Check);
+        assert_eq!(r.view.as_deref(), Some(COVERAGE));
+        assert_eq!(r.url(), "/p/a/target/check?view=coverage");
+
+        let r = bound.switched_to("a/target", Some(&plain));
+        assert_eq!(r.persp, Persp::Check);
+        assert_eq!(r.view, None);
+        assert_eq!(r.url(), "/p/a/target/check");
+        let stale = Route {
+            view: Some("stale".into()),
+            ..bound.clone()
+        };
+        assert_eq!(stale.switched_to("a/target", Some(&target)).view, None);
+    }
+
+    /// <tyr-item id="daa10bb5-3734-457e-92b7-5f6f51d3f25a" type="unittest">
+    /// Choosing a project that lacks the perspective, is unavailable, or is gone from the
+    /// list falls back to Browse with its fields and view cleared; a broken project with
+    /// its flags still keeps an available perspective.
+    /// <tyr-link type="verifies" target="738e17a1-bcb8-42ce-a40b-a96577cbc1fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_project_selector_falls_back_when_the_view_does_not_fit() {
+        use tyr_core::api::wire::Broken;
+        let target = |vcs: bool, review: bool, events: bool, unavailable: Option<&str>, broken| {
+            ServedProject {
+                id: "a/target".into(),
+                name: "Target".into(),
+                home: false,
+                readonly: false,
+                maintained_in: None,
+                revision: 1,
+                vcs,
+                review,
+                events,
+                unavailable: unavailable.map(str::to_string),
+                broken,
+            }
+        };
+        let bound = Route {
+            project: "a/old".into(),
+            persp: Persp::Review,
+            item: Some("OLD-1".into()),
+            file: Some("old.md".into()),
+            q: Some("old".into()),
+            view: Some(RESULTS.into()),
+            sort: Some("key".into()),
+            base: Some("v1".into()),
+        };
+        let cleared = |r: &Route| {
+            assert_eq!(r.project, "a/target");
+            assert_eq!(r.persp, Persp::Browse);
+            assert_eq!(
+                (&r.item, &r.file, &r.q, &r.view, &r.sort, &r.base),
+                (&None, &None, &None, &None, &None, &None)
+            );
+            assert_eq!(r.url(), "/p/a/target/browse");
+        };
+        let r = bound.switched_to("a/target", Some(&target(true, false, true, None, None)));
+        cleared(&r);
+
+        for persp in [Persp::Impact, Persp::Log] {
+            let route = Route {
+                persp,
+                ..bound.clone()
+            };
+            let r = route.switched_to("a/target", Some(&target(false, true, true, None, None)));
+            cleared(&r);
+        }
+        let check = Route {
+            persp: Persp::Check,
+            ..bound.clone()
+        };
+        let r = check.switched_to(
+            "a/target",
+            Some(&target(true, true, true, Some("missing"), None)),
+        );
+        cleared(&r);
+        let r = check.switched_to("a/target", None);
+        cleared(&r);
+
+        let broken = Some(Broken {
+            message: "can't be read".into(),
+            since: 0,
+            gone: None,
+        });
+        let r = check.switched_to("a/target", Some(&target(true, true, true, None, broken)));
+        assert_eq!(r.persp, Persp::Check);
+        assert_eq!(r.view.as_deref(), Some(RESULTS));
+        assert_eq!(r.item, None);
+        let review = bound.switched_to("a/target", Some(&target(true, true, false, None, None)));
+        assert_eq!(
+            (review.persp, review.view.as_deref()),
+            (Persp::Review, None)
+        );
     }
 
     /// <tyr-item id="a44e7ec2-a789-47f3-8500-bfab9fa1a230" type="unittest">

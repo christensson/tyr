@@ -17,10 +17,22 @@ pub(super) fn check() -> AnyView {
         crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some(name)))
     };
     let (on_results, on_coverage) = (view(RESULTS), view(COVERAGE));
+    // Only for a target whose model says what a run's events are: the served flags, not
+    // `Store::model`, which can still be the project left.
+    let has_events = crate::effects::memo(move || s.served().is_some_and(|p| p.events));
+    let results = crate::effects::memo(move || on_results.get() && has_events.get());
+    crate::effects::effect(move || {
+        // An address on Results for a project whose model has no events opens Problems.
+        if on_results.get() && !has_events.get() {
+            let mut r = s.route.get_untracked();
+            r.view = None;
+            s.go_replace(r);
+        }
+    });
     crate::effects::effect(move || {
         // Check left for another perspective comes back to them.
         if s.route.with(|r| r.persp == Persp::Check) {
-            let on = on_results.get().then(|| s.project());
+            let on = results.get().then(|| s.project());
             s.left_results.set_value(on);
         }
     });
@@ -29,12 +41,6 @@ pub(super) fn check() -> AnyView {
         r.view = view.map(str::to_string);
         s.go(r);
     };
-    // Only for a model that says what a run's events are.
-    let has_events = crate::effects::memo(move || {
-        on_results.get()
-            || s.model
-                .with(|m| m["events"].as_array().is_some_and(|e| !e.is_empty()))
-    });
     // The project whose known gaps, and whose findings of the strict check, are all drawn.
     let all_known = RwSignal::new(None::<String>);
     let all_strict = RwSignal::new(None::<String>);
@@ -62,15 +68,15 @@ pub(super) fn check() -> AnyView {
     // A memo, read where it is drawn: read here, every change of the project would draw all of
     // Check again, and the results would lose their selected row and their place.
     let can_write = crate::effects::memo(crate::edit::writable);
-    let problems = move || !on_coverage.get() && !on_results.get();
+    let problems = move || !on_coverage.get() && !results.get();
     view! {
-        <div class="pad check-view" class:with-results=move || on_results.get()>
+        <div class="pad check-view" class:with-results=move || results.get()>
             <div class="toolbar">
                 <div class="seg" role="group" aria-label="Check">
                     <button class:active=problems aria-pressed=move || problems().to_string() on:click=move |_| show(None)>{icon(Icon::Warning)}"Problems"</button>
                     <button class:active=move || on_coverage.get() aria-pressed=move || on_coverage.get().to_string() on:click=move |_| show(Some(COVERAGE))>{icon(Icon::Table)}"Coverage"</button>
                     {part(move || has_events.get().then(|| view! {
-                        <button class:active=move || on_results.get() aria-pressed=move || on_results.get().to_string() on:click=move |_| show(Some(RESULTS))
+                        <button class:active=move || results.get() aria-pressed=move || results.get().to_string() on:click=move |_| show(Some(RESULTS))
                             title="What the files of a test run leave open, and why: tyr events">{icon(Icon::Run)}"Results"</button>
                     }))}
                 </div>
@@ -92,7 +98,7 @@ pub(super) fn check() -> AnyView {
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
                     {format!("In {label}")}{icon(Icon::X)}</button></div>
             }))}
-            {part(move || if on_results.get() {
+            {part(move || if results.get() {
                 super::results::results()
             } else if on_coverage.get() {
                 match coverage.get() {

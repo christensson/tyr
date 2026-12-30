@@ -40,8 +40,12 @@ what you typed is kept. It goes on by itself once the folder is back.
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),
 and at its right end what the check found, the agents' requests, the activity, the theme and
 the help. In a window too narrow for all of it the words go first, then the bar takes a second
-line. The tree is at the left, the focused item with its fields and links in the item
-pane at the right.
+line. Choosing another project in the top bar keeps the perspective and, where the target
+supports it, its view (Model's Source, Check's Coverage, and Check's Results when the model
+has events); it clears the old project's item, document file, search query and sort and
+Impact base, and falls back to Browse when the target is unavailable or lacks that
+perspective. The brand always returns to the current project's first page. The tree is at
+the left, the focused item with its fields and links in the item pane at the right.
 
 A click anywhere on a row or card of an item selects it: in the tree, the document, the item
 pane's links, the check and the activity.
@@ -387,7 +391,9 @@ are refused, such as a name that no file has, are told so beside the line, and t
 - When a file, the project or its history changes, the view says `may be out of date` and why, and
   follows by itself, as the terminal UI does. It says so too when the server stops answering.
 - The files belong to the project you started the server in, and names count from the directory you started
-  it in. With another project chosen in the top bar no results are shown.
+  it in. With another project chosen in the top bar no results are shown. Choosing the project the files
+  belong to in the top bar keeps Results open when that project's model has event types; a project with no
+  events opens Check's Problems.
 - The server reads any file you name that you can read, as `tyr events` does, and shows what stands in tyr's
   event tags in it. Only signed-in browsers can ask for it; think of that before you open the server to
   other computers with `--allowed-host`.

@@ -1164,6 +1164,7 @@ mod tests {
             revision: 1,
             vcs: false,
             review: false,
+            events: false,
             unavailable: None,
             broken: None,
         };
@@ -1192,6 +1193,23 @@ mod tests {
         let top = crate::shell::SOURCE;
         let top = &top[top.find("<select class=\"project\"").unwrap()..];
         assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
+    }
+
+    /// <tyr-item id="b2f07e22-2b06-44ec-8710-f225bd1114b2" type="unittest">
+    /// The project selector builds the new route with `Route::switched_to`, so choosing a
+    /// project keeps the perspective and compatible view and clears old project fields.
+    /// <tyr-link type="verifies" target="738e17a1-bcb8-42ce-a40b-a96577cbc1fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_project_selector_uses_the_switch_route() {
+        let top = crate::shell::SOURCE;
+        let select = &top[top.find("<select class=\"project\"").unwrap()..];
+        let select = &select[..select.find("</select>").unwrap()];
+        let change = &select[select.find("on:change").unwrap()..];
+        assert!(change.contains("r.switched_to(&id, target.as_ref())"));
+        assert!(change.contains("s.go(r)"));
+        assert!(!change.contains("Persp::Browse"));
+        assert!(!change.contains("go_replace"));
     }
 
     /// <tyr-item id="cf9da6ef-839a-409f-b14e-2ecf07fc3503" type="unittest">
