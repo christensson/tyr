@@ -1,0 +1,626 @@
+//! What a merge did not keep: `tyr diff --commit` of it, and what `tyr check` says beside its
+//! report.
+
+use std::path::Path;
+
+use super::*;
+
+const MODEL: &str = concat!(
+    "vcs: git\n",
+    "items:\n  - name: req\n    fields:\n",
+    "      - {name: key, type: string, unique: true, required: true}\n",
+    "      - {name: limit, type: int}\n",
+    "      - {name: owner, type: string, suspect: false}\n",
+    "links:\n  - {name: refines, from: req, to: req, review: true}\n",
+);
+
+fn item(n: usize, title: &str) -> String {
+    format!(
+        "```xml tyr\n<tyr-item id=\"{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-000000000000\" type=\"req\">\n```\n\n### {title}\n\nThe text of {title}.\n\n```xml tyr\n<tyr-field name=\"key\">S-{n}</tyr-field>\n<tyr-field name=\"limit\">{n}</tyr-field>\n</tyr-item>\n```\n"
+    )
+}
+
+fn sure(p: &Path, args: &[&str]) {
+    assert!(git(p, args), "git {args:?}");
+}
+
+fn commit(p: &Path, message: &str) {
+    sure(p, &["add", "-A"]);
+    sure(p, &["commit", "-q", "--allow-empty", "-m", message]);
+}
+
+fn ok(p: &Path, args: &[&str]) -> String {
+    let r = tyr(p, args);
+    assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+    r.stdout
+}
+
+/// What `check` says beside its report.
+fn said(p: &Path) -> String {
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("ok: "), "{}{}", r.stdout, r.stderr);
+    r.stderr
+}
+
+fn id(p: &Path, rev: &str) -> String {
+    git_out(p, &["rev-parse", rev])[..8].to_string()
+}
+
+/// `not_kept` of `tyr diff --commit REV`.
+fn not_kept(p: &Path, rev: &str) -> Value {
+    let out = ok(p, &["diff", "--commit", rev, "--format", "json"]);
+    serde_json::from_str::<Value>(&out).unwrap()["not_kept"].take()
+}
+
+/// The keys told, by branch in the order of the merge, with what the branch did.
+fn told(p: &Path, rev: &str) -> Vec<String> {
+    let v = not_kept(p, rev);
+    let mut out = Vec::new();
+    for s in v["sides"].as_array().into_iter().flatten() {
+        for l in s["items"].as_array().unwrap() {
+            let parts = l["parts"].as_array().into_iter().flatten();
+            let parts: Vec<&str> = parts.map(|p| p.as_str().unwrap()).collect();
+            let (what, key) = (l["change"].as_str().unwrap(), l["item"]["key"].as_str());
+            out.push(
+                format!("{what} {} {}", key.unwrap(), parts.join("+"))
+                    .trim()
+                    .to_string(),
+            );
+        }
+    }
+    for r in v["retired"].as_array().into_iter().flatten() {
+        out.push(format!("retired {}", r["item"]["key"].as_str().unwrap()));
+    }
+    for d in v["dropped"].as_array().into_iter().flatten() {
+        out.push(format!("dropped {}", d["item"]["key"].as_str().unwrap()));
+    }
+    out
+}
+
+/// A project of three items with its first commit on `main`, in `dir` of the repository.
+fn repository(dir: &str) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    if !git(&top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return None;
+    }
+    let p = top.join(dir);
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::write(p.join("tyr-model.yaml"), MODEL).unwrap();
+    let items = [item(1, "Flaps"), item(2, "Fan"), item(3, "Lamp")];
+    std::fs::write(p.join("z.md"), format!("# Z\n\n{}", items.join("\n"))).unwrap();
+    sure(&top, &["init", "-q", "-b", "main"]);
+    commit(&top, "First");
+    Some((d, p))
+}
+
+type Edit = fn(&Path);
+
+/// `edit` committed on a new branch `name` from `from`.
+fn branch(p: &Path, name: &str, from: &str, edit: Edit) {
+    sure(p, &["switch", "-q", "-c", name, from]);
+    edit(p);
+    commit(p, name);
+}
+
+fn set(p: &Path, args: &[&str]) {
+    ok(p, &[&["set"], args].concat());
+}
+
+/// <tyr-item id="0a7c2e95-4b18-4d6f-8f23-c5e9170d6b42" type="integrationtest">
+/// A merge made with one side whole: `check` names beside its report what is gone of the other
+/// branch, before the commit with the comparison that shows it and after it with
+/// `tyr diff --commit`, which lists it by branch with the command that shows each part; so too
+/// when the other branch's file is taken at a conflict. One commit later `check` is silent, and
+/// the diff still tells. The report, JSON and the exit status are the same with it and
+/// without, also with `--strict`.
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_that_a_merge_drops_is_named() {
+    let Some((_d, p)) = repository("") else {
+        return;
+    };
+    branch(&p, "side", "main", |p| {
+        set(p, &["S-1", "-f", "limit=25", "--text", "Close them."]);
+        ok(p, &["link", "S-2", "refines", "S-3"]);
+        ok(
+            p,
+            &[
+                "create", "req", "z.md", "-f", "key=S-4", "--title", "Horn", "--text", "Loud.",
+            ],
+        );
+    });
+    branch(&p, "work", "main", |p| set(p, &["S-3", "-f", "limit=30"]));
+
+    sure(&p, &["merge", "-q", "--no-commit", "-s", "ours", "side"]);
+    let before = tyr(&p, &["check", "--strict"]);
+    let what = "does not keep what a branch changed: S-1, S-2, S-4";
+    assert_eq!(
+        before.stderr,
+        format!("warning: this merge {what}; `tyr diff --base MERGE_HEAD` shows it\n")
+    );
+    assert_eq!(before.code, 0);
+    let shown = ok(&p, &["diff", "--base", "MERGE_HEAD"]);
+    assert!(shown.contains("limit: 25"), "{shown}");
+
+    commit(&p, "Merge side");
+    let (m, side) = (id(&p, "HEAD"), id(&p, "side"));
+    let line =
+        format!("warning: the last commit, merge {m}, {what}; `tyr diff --commit {m}` shows it\n");
+    let (plain, strict) = (tyr(&p, &["check"]), tyr(&p, &["check", "--strict"]));
+    assert_eq!([&plain.stderr, &strict.stderr], [&line, &line]);
+    assert_eq!([plain.code, strict.code], [0, 0]);
+    assert_eq!(strict.stdout, before.stdout);
+    let json = tyr(&p, &["check", "--format", "json"]);
+    assert_eq!((json.code, json.stderr.as_str()), (0, ""));
+
+    let diff = ok(&p, &["diff", "--commit", &m]);
+    let show = |key: &str| format!("`tyr diff --base {side} --head {m} {key}`");
+    for says in [
+        format!("Not kept by this merge (what {side} brought):\n"),
+        format!(
+            "  changed  S-1 11111111 req  Flaps (text, limit)  {}\n",
+            show("S-1")
+        ),
+        format!(
+            "  changed  S-2 22222222 req  Fan (link refines S-3)  {}\n",
+            show("S-2")
+        ),
+    ] {
+        assert!(diff.contains(&says), "{says}\n{diff}");
+    }
+    assert!(diff.contains("  added    S-4 "), "{diff}");
+    let shown = ok(&p, &["diff", "--base", &side, "--head", &m, "S-1"]);
+    assert!(shown.contains("limit: 25 → 1"), "{shown}");
+    assert_eq!(
+        told(&p, "HEAD"),
+        [
+            "changed S-1 text+limit",
+            "changed S-2 link refines S-3",
+            "added S-4"
+        ]
+    );
+    // Limited as the rest of it is.
+    let of = |args: &[&str]| ok(&p, &[&["diff", "--commit", &m], args].concat());
+    assert!(!of(&["S-2"]).contains("S-1 "));
+    assert!(of(&["S-4"]).contains("added    S-4"));
+    assert!(!of(&["S-3"]).contains("Not kept"));
+    assert!(of(&["--field", "limit"]).contains("Flaps (limit)"));
+    assert!(tyr(&p, &["diff", "--commit", &m, "--exit-code"]).code == 0);
+
+    // Brought back in the files, it is no longer missed; a commit later nothing is said.
+    set(&p, &["S-1", "-f", "limit=25", "--text", "Close them."]);
+    ok(&p, &["link", "S-2", "refines", "S-3"]);
+    assert!(said(&p).contains("changed: S-4;"), "{}", said(&p));
+    commit(&p, "Later");
+    assert_eq!(said(&p), "");
+    assert_eq!(told(&p, &m).len(), 3);
+
+    // One file taken whole at a conflict: what had none goes with it.
+    sure(&p, &["switch", "-q", "work"]);
+    sure(&p, &["reset", "-q", "--hard", "work~3"]);
+    set(&p, &["S-1", "-f", "limit=9"]);
+    set(&p, &["S-3", "-f", "limit=30"]);
+    commit(&p, "Work");
+    assert!(!git(&p, &["merge", "-q", "side"]));
+    sure(&p, &["checkout", "-q", "--theirs", "z.md"]);
+    let line = "changed: S-3; `tyr diff --base HEAD` shows it\n";
+    assert!(said(&p).ends_with(line), "{}", said(&p));
+    commit(&p, "Merge side");
+    // Both changed the limit of S-1: somebody chose, and it is not called lost.
+    assert_eq!(told(&p, "HEAD"), ["changed S-3 limit"]);
+}
+
+/// <tyr-item id="b3d8f6a1-92c4-4e07-a5b9-1f60e8c27d54" type="integrationtest">
+/// An item that one branch retired and the other changed is named after a merge without a
+/// conflict, in both directions of the merge, with the command that brings it back; after that
+/// command, and where the other branch changed only what no review looks at, nothing is said.
+/// Removed in place of retired, the comparison that shows the change is named.
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_retired_here_and_changed_there_is_named() {
+    let Some((_d, p)) = repository("") else {
+        return;
+    };
+    branch(&p, "retire", "main", |p| drop(ok(p, &["obsolete", "S-1"])));
+    branch(&p, "change", "main", |p| {
+        set(p, &["S-1", "--text", "Close at 24 m/s."])
+    });
+    branch(&p, "owner", "main", |p| set(p, &["S-1", "-f", "owner=Ann"]));
+    branch(&p, "remove", "main", |p| drop(ok(p, &["delete", "S-1"])));
+    for (on, other) in [("retire", "change"), ("change", "retire")] {
+        sure(&p, &["switch", "-q", "--detach", on]);
+        sure(&p, &["merge", "-q", "--no-ff", "-m", "Merge", other]);
+        let (m, by) = (id(&p, "HEAD"), id(&p, "change"));
+        assert_eq!(
+            said(&p),
+            format!(
+                "warning: S-1 is obsolete by the last commit, merge {m}, and the other branch \
+                 changed it; bring it back (`tyr obsolete S-1 --undo`) or leave it so on purpose\n"
+            )
+        );
+        let diff = ok(&p, &["diff", "--commit", &m]);
+        let head =
+            format!("Retired here, changed by {by}:\n  S-1 11111111 req  Flaps (obsolete)  ");
+        assert!(diff.contains(&head), "{diff}");
+        let command = diff.rsplit('`').nth(1).unwrap();
+        let args: Vec<&str> = command.split(' ').skip(1).collect();
+        assert!(ok(&p, &args).contains("+Close at 24 m/s."));
+        ok(&p, &["obsolete", "S-1", "--undo"]);
+        assert_eq!(said(&p), "");
+        sure(&p, &["checkout", "-q", "--", "."]);
+    }
+    sure(&p, &["switch", "-q", "--detach", "retire"]);
+    sure(&p, &["merge", "-q", "-s", "ours", "--no-commit", "owner"]);
+    set(&p, &["S-1", "-f", "owner=Ann"]);
+    assert!(said(&p).starts_with("hint: "), "{}", said(&p));
+    commit(&p, "Merge");
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD").len()), ("", 0));
+
+    sure(&p, &["switch", "-q", "--detach", "remove"]);
+    sure(
+        &p,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "--no-commit",
+            "-s",
+            "ours",
+            "change",
+        ],
+    );
+    let line = said(&p);
+    let of =
+        "warning: S-1 is gone by this merge, and the other branch changed it; `tyr diff --base ";
+    assert!(line.starts_with(of), "{line}");
+    let args: Vec<&str> = line.split('`').nth(1).unwrap().split(' ').skip(1).collect();
+    assert!(ok(&p, &args).contains("+Close at 24 m/s."));
+    commit(&p, "Merge");
+    assert_eq!(told(&p, "HEAD"), ["retired S-1"]);
+}
+
+/// <tyr-item id="7e5a1c30-d86f-4b2e-93d7-48ab0f61e2c9" type="integrationtest">
+/// What each of a dozen changes on one branch makes of the other branch's work (the item or its
+/// file moved, its key changed, its document renamed, reformatted, the same change made, the
+/// value changed again): with the work in the merge nothing is said, without it the item is
+/// named, by its id wherever it stands.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_change_that_is_there_is_not_called_gone() {
+    let Some((_d, p)) = repository("") else {
+        return;
+    };
+    let work: Edit = |p| set(p, &["11111111", "-f", "limit=25"]);
+    let link: Edit = |p| drop(ok(p, &["link", "22222222", "refines", "33333333"]));
+    let review: Edit = |p| drop(ok(p, &["review", "S-2"]));
+    let gone: Edit = |p| drop(ok(p, &["delete", "33333333"]));
+    let kept: Edit = |p| std::fs::write(p.join("notes.txt"), "Of this branch.\n").unwrap();
+    let key: Edit = |p| set(p, &["11111111", "-f", "key=S-9"]);
+    let moved: Edit = |p| drop(ok(p, &["move", "11111111", "--to", "other.md"]));
+    let last: Edit = |p| drop(ok(p, &["move", "11111111", "--after", "33333333"]));
+    let renamed: Edit = |p| std::fs::rename(p.join("z.md"), p.join("new.md")).unwrap();
+    let airy: Edit = |p| {
+        let t = std::fs::read_to_string(p.join("z.md")).unwrap();
+        let t = t
+            .replace("The text of Flaps.", "The text\nof Flaps.")
+            .replace('\n', "\r\n");
+        std::fs::write(p.join("z.md"), t).unwrap();
+    };
+    let away: Edit = |p| {
+        let t = std::fs::read_to_string(p.join("z.md")).unwrap();
+        std::fs::write(p.join("z.md"), t.replace("### Lamp", "### Lamps")).unwrap();
+    };
+    let shapes: [(&str, Edit, Edit, &str); 13] = [
+        ("nothing", kept, work, "changed S-1 limit"),
+        ("another item", away, work, "changed S-1 limit"),
+        ("the key", key, work, "changed S-9 limit"),
+        ("its file", moved, work, "changed S-1 limit"),
+        ("its place", last, work, "changed S-1 limit"),
+        ("the document", renamed, work, "changed S-1 limit"),
+        ("the layout", airy, work, "changed S-1 limit"),
+        ("a link", moved, link, "changed S-2 link refines S-3"),
+        (
+            "a link, renamed",
+            renamed,
+            link,
+            "changed S-2 link refines S-3",
+        ),
+        ("a removal", moved, gone, "removed S-3"),
+        ("a removal, renamed", renamed, gone, "removed S-3"),
+        (
+            "an obsolete mark",
+            moved,
+            |p| drop(ok(p, &["obsolete", "S-3"])),
+            "changed S-3 obsolete",
+        ),
+        (
+            "a new item",
+            renamed,
+            |p| {
+                drop(ok(
+                    p,
+                    &[
+                        "create", "req", "new-1.md", "-f", "key=S-5", "--title", "Horn", "--text",
+                        "Loud.",
+                    ],
+                ))
+            },
+            "added S-5",
+        ),
+    ];
+    for (n, (what, here, there, lost)) in shapes.iter().enumerate() {
+        let (a, b) = (format!("a{n}"), format!("b{n}"));
+        branch(&p, &b, "main", *there);
+        branch(&p, &a, "main", *here);
+        let first = git_out(&p, &["rev-parse", "HEAD"]);
+        sure(&p, &["merge", "-q", "--no-commit", "-s", "ours", &b]);
+        assert!(said(&p).starts_with("warning: "), "{what}");
+        commit(&p, "Without it");
+        assert_eq!(told(&p, "HEAD"), [*lost], "{what}");
+        // The same merge with the other branch's work in it.
+        sure(&p, &["reset", "-q", "--hard", &first]);
+        sure(&p, &["merge", "-q", "--no-commit", "-s", "ours", &b]);
+        match lost.starts_with("added") {
+            true => sure(&p, &["checkout", "-q", &b, "--", "new-1.md"]),
+            false => there(&p),
+        }
+        assert!(said(&p).starts_with("hint: "), "{what}: {}", said(&p));
+        commit(&p, "With it");
+        assert_eq!(
+            (said(&p).as_str(), told(&p, "HEAD")),
+            ("", vec![]),
+            "{what}"
+        );
+        // Seen from the other branch, the first one's work is there too.
+        sure(&p, &["switch", "-q", "-C", "back", &b]);
+        sure(&p, &["merge", "-q", "--no-commit", "-s", "ours", &first]);
+        sure(&p, &["rm", "-rq", "--", "*.md"]);
+        sure(&p, &["checkout", "-q", &first, "--", "."]);
+        if n > 0 {
+            assert!(said(&p).starts_with("warning: "), "{what}");
+        }
+        commit(&p, "Theirs whole");
+        assert_eq!(told(&p, "HEAD"), [*lost], "{what}");
+    }
+
+    // The same change on both; the value changed again by one of them, in the merge too.
+    branch(&p, "same-a", "main", work);
+    branch(&p, "same-b", "main", work);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "Same", "same-a"]);
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
+    branch(&p, "again", "same-a", |p| set(p, &["S-1", "-f", "limit=1"]));
+    sure(&p, &["switch", "-q", "same-a"]);
+    away(&p);
+    commit(&p, "Beside");
+    sure(
+        &p,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Back to 1 on purpose",
+            "again",
+        ],
+    );
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
+
+    // A review that a branch recorded; its link stays.
+    branch(&p, "linked", "main", |p| {
+        ok(p, &["link", "S-2", "refines", "S-3"]);
+        // The link waits for a review again.
+        set(p, &["S-3", "--text", "Lit."]);
+    });
+    branch(&p, "reviewed", "linked", review);
+    branch(&p, "more", "linked", work);
+    sure(
+        &p,
+        &["merge", "-q", "-s", "ours", "-m", "Merge", "reviewed"],
+    );
+    assert_eq!(told(&p, "HEAD"), ["changed S-2 review of refines S-3"]);
+    sure(&p, &["reset", "-q", "--hard", "HEAD~1"]);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "Merge", "reviewed"]);
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
+}
+
+/// <tyr-item id="d90b4f27-6ae3-4c51-8b1d-2e7f35c08a96" type="integrationtest">
+/// The shapes a history can have: several branches joined at once, two that went apart at two
+/// commits, branches without a common commit, a further worktree, a project in a subdirectory
+/// and one in a submodule are answered as a merge of two is. In a clone without the commits
+/// joined, `diff --commit` says that it is not known and how to fetch them, and `check` is
+/// silent, as it is in a rebase, a cherry-pick, a squash, a fast-forward, without `vcs: git`,
+/// without a repository and without a commit.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn merges_of_every_shape_are_answered() {
+    let Some((d, p)) = repository("docs") else {
+        return;
+    };
+    let top = real_path(d.path());
+    let named = |p: &Path, keys: &str| {
+        let s = said(p);
+        assert!(
+            s.contains(&format!("does not keep what a branch changed: {keys}; ")),
+            "{s}"
+        );
+    };
+    branch(&p, "one", "main", |p| set(p, &["S-1", "-f", "limit=11"]));
+    branch(&p, "two", "main", |p| set(p, &["S-2", "-f", "limit=12"]));
+    branch(&p, "three", "main", |p| set(p, &["S-3", "-f", "limit=13"]));
+
+    // Three at once, all kept, then all but the first dropped.
+    sure(&p, &["switch", "-q", "-c", "octopus", "one"]);
+    let first = std::fs::read_to_string(p.join("z.md")).unwrap();
+    sure(
+        &p,
+        &["merge", "-q", "--no-commit", "-s", "ours", "two", "three"],
+    );
+    named(&p, "S-2, S-3");
+    for (key, limit) in [("S-2", "limit=12"), ("S-3", "limit=13")] {
+        set(&p, &[key, "-f", limit]);
+    }
+    assert!(said(&p).starts_with("hint: "));
+    commit(&p, "Three");
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
+    std::fs::write(p.join("z.md"), first).unwrap();
+    sure(&p, &["commit", "-q", "-a", "--amend", "-m", "One alone"]);
+    named(&p, "S-2, S-3");
+    assert_eq!(told(&p, "HEAD"), ["changed S-2 limit", "changed S-3 limit"]);
+
+    // One and two joined into each other, then each result once more: two starts.
+    sure(&p, &["switch", "-q", "-c", "x", "one"]);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "x", "two"]);
+    sure(&p, &["switch", "-q", "-c", "y", "two"]);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "y", "one"]);
+    set(&p, &["S-3", "-f", "limit=33"]);
+    commit(&p, "y more");
+    sure(&p, &["switch", "-q", "x"]);
+    assert_eq!(
+        git_out(&p, &["merge-base", "--all", "x", "y"])
+            .lines()
+            .count(),
+        2
+    );
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "Criss-cross", "y"]);
+    assert_eq!((said(&p).as_str(), told(&p, "HEAD")), ("", vec![]));
+    sure(&p, &["reset", "-q", "--hard", "HEAD~1"]);
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Criss-cross", "y"]);
+    named(&p, "S-3");
+
+    // A further worktree of the repository, while its merge waits and after.
+    let away = tempfile::tempdir().unwrap();
+    let tree = real_path(away.path()).join("tree");
+    sure(
+        &p,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "more",
+            tree.to_str().unwrap(),
+            "one",
+        ],
+    );
+    let t = tree.join("docs");
+    sure(&t, &["merge", "-q", "--no-commit", "-s", "ours", "two"]);
+    named(&t, "S-2");
+    commit(&t, "Merge");
+    named(&t, "S-2");
+    let merge = git_out(&t, &["rev-parse", "HEAD"]);
+
+    // A clone without the commits joined, then with them.
+    let url = file_url(&top);
+    let clone = real_path(away.path()).join("clone");
+    sure(
+        &top,
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--branch",
+            "more",
+            &url,
+            clone.to_str().unwrap(),
+        ],
+    );
+    let c = clone.join("docs");
+    assert_eq!(said(&c), "");
+    let r = tyr(&c, &["diff", "--commit", "HEAD"]);
+    let out = format!("{}{}", r.stdout, r.stderr);
+    assert!(out.contains("git fetch --unshallow"), "{} {out}", r.code);
+    assert!(!out.contains("Not kept"), "{out}");
+    sure(&clone, &["fetch", "-q", "--depth", "2", "origin", "more"]);
+    assert_eq!(said(&c), "", "the start is still missing");
+    let lines = &not_kept(&c, "HEAD")["unknown"];
+    assert!(
+        lines.as_str().is_some_and(|l| l.contains("lacks commits")),
+        "{lines}"
+    );
+    sure(&clone, &["fetch", "-q", "--unshallow"]);
+    named(&c, "S-2");
+
+    // The same project as a submodule of another repository.
+    let outer = real_path(away.path()).join("outer");
+    std::fs::create_dir(&outer).unwrap();
+    sure(&outer, &["init", "-q", "-b", "main"]);
+    let add = [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        "-b",
+        "more",
+        &url,
+        "sub",
+    ];
+    sure(&outer, &add);
+    assert_eq!(git_out(&outer.join("sub"), &["rev-parse", "HEAD"]), merge);
+    named(&outer.join("sub/docs"), "S-2");
+
+    // No branch has the other's items: they began from nothing.
+    sure(&p, &["switch", "-q", "--orphan", "apart"]);
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::write(p.join("tyr-model.yaml"), MODEL).unwrap();
+    std::fs::write(p.join("own.md"), item(7, "Own")).unwrap();
+    commit(&p, "Apart");
+    sure(
+        &p,
+        &[
+            "merge",
+            "-q",
+            "-s",
+            "ours",
+            "--allow-unrelated-histories",
+            "-m",
+            "Join",
+            "one",
+        ],
+    );
+    named(&p, "S-1, S-2, S-3");
+    assert_eq!(told(&p, "HEAD"), ["added S-1", "added S-2", "added S-3"]);
+
+    // One parent: nothing in the repository says that something was joined.
+    for how in [
+        &["rebase", "-q", "-X", "ours", "one", "side"][..],
+        &["cherry-pick", "side"],
+        &["merge", "-q", "--squash", "side"],
+        &["merge", "-q", "--ff-only", "side"],
+    ] {
+        sure(&p, &["switch", "-q", "-C", "line", "one"]);
+        sure(&p, &["branch", "-q", "-f", "side", "three"]);
+        if how[1] == "-q" && how[2] == "--ff-only" {
+            sure(&p, &["branch", "-q", "-f", "side", "line"]);
+        }
+        sure(&p, how);
+        commit(&p, "After");
+        assert_eq!(
+            (said(&p).as_str(), told(&p, "HEAD")),
+            ("", vec![]),
+            "{how:?}"
+        );
+    }
+
+    // Without `vcs: git`, a repository or a commit.
+    sure(&p, &["switch", "-q", "-C", "line", "octopus"]);
+    named(&p, "S-2, S-3");
+    let model = MODEL.replace("vcs: git", "vcs: none");
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert_eq!(said(&p), "");
+    std::fs::write(p.join("tyr-model.yaml"), MODEL).unwrap();
+    std::fs::rename(top.join(".git"), top.join("git-away")).unwrap();
+    assert_eq!(said(&p), "");
+    sure(&top, &["init", "-q", "-b", "main"]);
+    assert_eq!(said(&p), "");
+}

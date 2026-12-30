@@ -249,6 +249,8 @@ there. `tyr check --strict --tui` shows them as the errors they are there.
 
 After a write that was cut off (tyr killed between two files), Check says [what it
 left](configuration.md#editing-behaviour) above the rows, until the files are whole again.
+After a git merge it says there which items lack [what a branch
+changed](review-and-history.md#after-a-merge), until they have it back or the next commit.
 
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
 sentence and linked/total, how many of its items have the link. `z c` again shows the problems.

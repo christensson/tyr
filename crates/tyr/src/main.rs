@@ -1836,7 +1836,11 @@ fn beside_a_check(ws: &Workspace, f: Format) -> Vec<String> {
     let mut out = Vec::new();
     let project = ws.project();
     out.extend(cut_off::left(&project.model.root));
-    if f == Format::Text
+    if f != Format::Text {
+        return out;
+    }
+    let lost = tyr_core::api::merge::of_the_last(ws).map_or(Vec::new(), |n| n.warnings());
+    if lost.is_empty()
         && project.open_conflicts().is_empty()
         && tyr_core::vcs::merging(&project.model)
     {
@@ -1847,6 +1851,7 @@ fn beside_a_check(ws: &Workspace, f: Format) -> Vec<String> {
                 .to_string(),
         );
     }
+    out.extend(lost);
     out
 }
 

@@ -35,6 +35,7 @@ mod many;
 mod merges;
 mod model;
 mod moves;
+mod not_kept;
 mod outdated;
 mod pins;
 mod project;

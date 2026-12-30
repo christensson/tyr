@@ -86,7 +86,7 @@ pub(super) fn check() -> AnyView {
                 }))}
             </div>
             // Not of the project left, while this one's check is read.
-            {part(move || s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done)).map(|left| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(&left)}</p> }))}
+            {part(move || matches!(wait.get(), Wait::Done).then(|| s.beside.get().iter().map(|x| view! { <p class="alert alert-warning cut-off" role="status">{crate::shell::said(x)}</p> }).collect_view()))}
             {part(move || only.get().filter(|_| problems()).map(|(_, _, label)| view! {
                 <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
                     title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>

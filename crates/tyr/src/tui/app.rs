@@ -1065,6 +1065,10 @@ pub struct App {
     /// What the last write left when it was cut off, as last looked at: Check says it above
     /// its rows for as long as it is so ([`App::look_at_cut_off`]).
     pub cut_off: Option<String>,
+    /// What the last merge did not keep, in words: Check says it there too
+    /// ([`App::look_at_merge`]).
+    pub not_kept: Vec<String>,
+    merges: tyr_core::api::merge::Watching,
     /// Drawn on a terminal ([`super::show`]): a write waiting for the lock says so on the
     /// screen at once ([`super::say_now`]).
     pub on_screen: bool,
@@ -1353,6 +1357,8 @@ impl App {
             said: None,
             left: None,
             cut_off: None,
+            not_kept: Vec::new(),
+            merges: Default::default(),
             on_screen: false,
             repaint: false,
             watched: Default::default(),
@@ -1750,6 +1756,7 @@ impl App {
         self.focus = None;
         // Before Impact is read: a commit made meanwhile then shows at the next look.
         self.watch_history();
+        self.look_at_merge();
         // Before the filter: the quick filter of changed items reads Impact.
         self.recompute_impact();
         // Item indices changed: run the filter again.
@@ -3017,6 +3024,7 @@ impl App {
             return false;
         }
         self.vcs_disk = now;
+        self.look_at_merge();
         self.recompute_impact();
         if matches!(self.quick, Some(Quick::Changed)) {
             let _ = self.refilter();
@@ -3052,6 +3060,12 @@ impl App {
         }
         self.cut_off = now;
         true
+    }
+
+    /// Look what the last merge did not keep of the items as they are now, for Check to say:
+    /// at the start, and when the files or the history were read again.
+    pub fn look_at_merge(&mut self) {
+        self.not_kept = self.merges.warnings(&self.ws, &self.vcs_disk);
     }
 
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another

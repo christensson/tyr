@@ -807,7 +807,7 @@ async fn shown(State(app): State<App>, UrlPath(project): UrlPath<String>) -> Res
     let hub = app.hub.clone();
     let id = project.clone();
     let read = move |ws: &tyr_core::api::Workspace| {
-        let v = tyr_core::api::check::shown::shown(ws, hub.project(&id)?.cut_off())?;
+        let v = tyr_core::api::check::shown::shown(ws, hub.beside_check(&*hub.project(&id)?, ws))?;
         serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;

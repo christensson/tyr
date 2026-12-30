@@ -249,3 +249,32 @@ pub fn cut_off(root: &Path, files: &[(&str, bool)]) {
     std::fs::create_dir_all(state_dir()).unwrap();
     std::fs::write(state_dir().join(place.file_name().unwrap()), text).unwrap();
 }
+
+/// A project of one item in `p`, `R-1`, whose last commit is a merge that dropped what the
+/// other branch changed; `git` runs git there. Nothing is committed where that fails.
+pub fn merge_that_drops(p: &Path, git: &dyn Fn(&[&str]) -> bool) {
+    let model = concat!(
+        "vcs: git\nitems:\n  - name: req\n    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let write = |text: &str| {
+        let item = format!(
+            "<tyr-item id=\"5c41d0a7-0000-4000-8000-000000000001\" type=\"req\" key=\"R-1\">\n{text}\n</tyr-item>\n"
+        );
+        std::fs::write(p.join("a.md"), item).unwrap();
+    };
+    write("It opens.");
+    if !git(&["init", "-q", "-b", "main"]) {
+        return;
+    }
+    let sure = |args: &[&str]| assert!(git(args), "git {args:?}");
+    sure(&["add", "-A"]);
+    sure(&["commit", "-q", "-m", "First"]);
+    sure(&["switch", "-q", "-c", "side"]);
+    write("It opens at once.");
+    sure(&["commit", "-q", "-a", "-m", "Side"]);
+    sure(&["switch", "-q", "main"]);
+    sure(&["commit", "-q", "--allow-empty", "-m", "Main"]);
+    sure(&["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
+}

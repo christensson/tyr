@@ -20,8 +20,8 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(b, area);
     let mut area = inner;
     // First what a write cut off left: what is listed below is of files half written.
-    if let Some(left) = &app.cut_off {
-        area = above_rows(f, left, Color::Yellow, area);
+    for said in app.cut_off.iter().chain(&app.not_kept) {
+        area = above_rows(f, said, Color::Yellow, area);
     }
     let rows = app.check.rows();
     if coverage && rows.is_empty() {

@@ -941,8 +941,8 @@ fn moved_and_changed(
 /// names each of its items with the line where the move put it, and each `duplicate-id` in
 /// what the two differ, with no command. Its items left out of the conflict after what
 /// differs is carried over, as the message says, or the side with the move taken whole and
-/// what `tyr diff` of the hint shows brought back, as the guide says, the merge has every
-/// value, link and text. With the other side taken, the other comparison of the hint shows
+/// what the comparison that `check` names shows brought back, as the guide says, the merge has every
+/// value, link and text. With the other side taken, the other comparison shows
 /// the move's branch without the changes.
 /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
 /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
@@ -1013,7 +1013,9 @@ fn a_moved_chapter_keeps_the_changes_of_the_other_branch() {
         let commands: Vec<Vec<&str>> = (r.stderr.split("`tyr ").skip(1))
             .map(|c| c.split('`').next().unwrap().split(' ').collect())
             .collect();
-        assert_eq!(commands.len(), 2, "{}", r.stderr);
+        assert_eq!(commands.len(), 1, "{}", r.stderr);
+        assert!(r.stderr.contains(" changed: R-1, R-2; "), "{}", r.stderr);
+        let theirs = ["diff", "--base", "MERGE_HEAD"];
         let lost = ok(&p, &commands[0]);
         for says in [
             "- release: 3",
@@ -1023,7 +1025,7 @@ fn a_moved_chapter_keeps_the_changes_of_the_other_branch() {
         ] {
             assert!(lost.contains(says), "{says}\n{lost}");
         }
-        assert!(ok(&p, &commands[1]).starts_with("No item changed"));
+        assert!(ok(&p, &theirs).starts_with("No item changed"));
         ok(&p, &["set", "R-1", "-f", "release=3"]);
         ok(&p, &["link", "R-1", "refines", "R-3"]);
         ok(&p, &["set", "R-2", "--text", "Changed on main."]);
@@ -1035,7 +1037,7 @@ fn a_moved_chapter_keeps_the_changes_of_the_other_branch() {
         // The other side whole: nothing gone here, and the other branch lacks the changes.
         git_ok(&p, &["checkout", "-q", "--ours", "z.md"]);
         assert!(ok(&p, &commands[0]).starts_with("No item changed"));
-        assert!(ok(&p, &commands[1]).contains("+ release: 3"));
+        assert!(ok(&p, &theirs).contains("+ release: 3"));
     }
 }
 

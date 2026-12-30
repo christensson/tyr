@@ -848,9 +848,9 @@ mod tests {
         );
         at(
             check,
-            "s.cut_off.get().filter(|_| matches!(wait.get(), Wait::Done))",
+            "matches!(wait.get(), Wait::Done).then(|| s.beside.get()",
         );
-        assert!(at(check, "s.cut_off.get()") < at(check, "if on_coverage.get()"));
+        assert!(at(check, "s.beside.get()") < at(check, "if on_coverage.get()"));
         let pane = include_str!("shell/inspector.rs");
         at(
             pane,
@@ -900,7 +900,7 @@ mod tests {
                 known += rule.known();
                 open += ids.len();
             }
-            let shown = serde_json::to_value(shown::shown(&ws, None).unwrap()).unwrap();
+            let shown = serde_json::to_value(shown::shown(&ws, Vec::new()).unwrap()).unwrap();
             let all: Vec<crate::state::KnownGaps> =
                 serde_json::from_value(shown["known_gaps"].clone()).unwrap();
             let n = crate::state::known_count(&all);

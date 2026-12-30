@@ -255,6 +255,8 @@ pub struct Hub {
     pub points: crate::point::Points,
     /// Passes an answer given here on to the other UIs (`Options::relay`).
     pub relay: Option<crate::Relay>,
+    /// What the last merge of each repository did not keep, for Check.
+    merges: Mutex<tyr_core::api::merge::Watching>,
     /// The result files named for the opened project, and what they were judged as.
     pub(crate) runs: crate::results::Runs,
     /// The windows open on the events (and a terminal UI's link): who a request reaches.
@@ -429,6 +431,7 @@ impl Hub {
             locations,
             points: Default::default(),
             relay: None,
+            merges: Default::default(),
             runs: Default::default(),
             windows: Default::default(),
             gate: Default::default(),
@@ -1051,6 +1054,26 @@ impl Hub {
         if watch.changed() {
             self.send_pins(&w, &|| {});
         }
+    }
+
+    /// What the last merge did not keep of the opened project's items.
+    pub fn not_kept(&self) -> Vec<String> {
+        let home = self.home();
+        let ws = home.workspace();
+        ws.map_or(Vec::new(), |(ws, _)| self.lost(&home, &ws))
+    }
+
+    /// What Check shows of project `p` above the problems: what a write cut off left, and what
+    /// the last merge did not keep of the items of `ws`.
+    pub(crate) fn beside_check(&self, p: &Project, ws: &Workspace) -> Vec<String> {
+        p.cut_off().into_iter().chain(self.lost(p, ws)).collect()
+    }
+
+    fn lost(&self, p: &Project, ws: &Workspace) -> Vec<String> {
+        // Noted before it is asked: a commit made meanwhile is another state.
+        let state = p.vcs_state(ws, false);
+        let mut merges = self.merges.lock().unwrap_or_else(|e| e.into_inner());
+        merges.warnings(ws, &state)
     }
 
     /// Send `check` for each project where what a write cut off left is another than at the

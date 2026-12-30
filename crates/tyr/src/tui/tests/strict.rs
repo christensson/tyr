@@ -314,3 +314,84 @@ fn a_write_cut_off_stands_above_check() {
     assert_eq!(app.status, "");
     assert!(!screen(&app, 160, 40).contains("cut off"));
 }
+
+/// <tyr-item id="8d2f5c16-e7b0-4a93-b6f8-30c94d1e7a52" type="unittest">
+/// What the last merge did not keep stands above Check's rows in the words of `tyr check`,
+/// from the start, and in the diff of that commit; the look that finds a merge made
+/// meanwhile brings it, a change brought back in the files or the next commit takes it away.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_merge_did_not_keep_stands_above_check() {
+    let (d, _) = doors("vcs: git\n");
+    let p = d.path();
+    if !git(p, &["init", "-q", "-b", "main"]) {
+        return;
+    }
+    let sure = |args: &[&str]| assert!(git(p, args), "git {args:?}");
+    let commit = |what: &str| {
+        sure(&["add", "-A"]);
+        sure(&["commit", "-q", "--allow-empty", "-m", what]);
+    };
+    let edit = |from: &str, to: &str| {
+        let t = std::fs::read_to_string(p.join("lids.md")).unwrap();
+        std::fs::write(p.join("lids.md"), t.replace(from, to)).unwrap();
+    };
+    commit("First");
+    sure(&["switch", "-q", "-c", "side"]);
+    edit("It shall open.", "It shall open at once.");
+    commit("Side");
+    sure(&["switch", "-q", "main"]);
+    commit("Main");
+    let mut app = opened(p);
+    press(&mut app, KeyCode::Char('4'));
+    app.look_at_merge();
+    assert!(app.not_kept.is_empty());
+
+    sure(&["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
+    assert!(app.history_moved() && app.history_changed());
+    let line = app.not_kept.join(" ");
+    assert!(
+        line.starts_with("warning: the last commit, merge "),
+        "{line}"
+    );
+    assert!(line.contains("does not keep what a branch changed: R-3; `tyr diff --commit "));
+    for w in [160, 100, 70] {
+        app.fit(w);
+        let s = screen(&app, w, 40);
+        let rows: Vec<&str> = (s.lines())
+            .map(|l| l.split('│').nth(1).unwrap_or_default().trim())
+            .collect();
+        assert!(rows.join(" ").contains(&line), "{w}: {line}\n{s}");
+    }
+    let mut started = opened(p);
+    started.look_at_merge();
+    assert_eq!(started.not_kept, app.not_kept);
+    use crate::tui::diff::{DiffView, Versions};
+    let mut view = DiffView::new(None, Versions::Commit("HEAD".into()));
+    let args = tyr_core::api::diff::DiffArgs {
+        commit: Some("HEAD".into()),
+        ..Default::default()
+    };
+    view.result = Some(tyr_core::api::diff::diff(&app.ws, &args).unwrap());
+    let drawn: Vec<String> = (crate::tui::diff::lines(&view, 160).lines.iter())
+        .map(|l| l.to_string())
+        .collect();
+    assert!(
+        drawn
+            .iter()
+            .any(|l| l.starts_with("Not kept by this merge")),
+        "{drawn:?}"
+    );
+
+    edit("It shall open.", "It shall open at once.");
+    app.reload().unwrap();
+    assert!(app.not_kept.is_empty());
+    sure(&["checkout", "-q", "--", "."]);
+    app.reload().unwrap();
+    assert_eq!(app.not_kept.len(), 1);
+    commit("Next");
+    assert!(app.history_changed());
+    assert!(app.not_kept.is_empty());
+}

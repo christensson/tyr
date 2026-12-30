@@ -1695,3 +1695,41 @@ fn webui_shows_the_results_of_the_files_named() {
     let e = refused(d.path(), &[&web[..], &["test-results/run.log"]].concat());
     assert!(e.contains("event"), "{e}");
 }
+
+/// <tyr-item id="1b6d9e30-84c7-4f25-a0e3-5d7c2f96b814" type="integrationtest">
+/// `tyr_check` through the server says what the last merge did not keep as over standard input,
+/// and the server tells it to the web UI beside the check.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_merge_did_not_keep_is_said_over_http() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let git = |args: &[&str]| {
+        let out = tyr_core::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(p)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", p.join(".no-global-gitconfig"))
+            .output();
+        out.is_ok_and(|o| o.status.success())
+    };
+    common::merge_that_drops(p, &git);
+    if !p.join(".git").exists() {
+        return;
+    }
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, web) = webui_with_mcp(p, runtime.path(), &[]);
+    let r = Mcp::open(port, &token).call("tyr_check", serde_json::json!({}));
+    let note = r["structuredContent"]["note"].as_str().unwrap();
+    assert!(note.contains("a branch changed: R-1; "), "{note}");
+    let headers = [
+        ("Authorization", web.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let path = "/api/v1/projects/_/ops/shown";
+    let (_, shown) = http(port, "POST", path, &headers, "{}");
+    assert_eq!(body(&shown)["result"]["beside"][0], note, "{shown}");
+}

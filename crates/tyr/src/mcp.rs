@@ -180,6 +180,21 @@ impl TyrServer {
         }
     }
 
+    /// What is said beside a check of the opened project: what a write cut off left there, and
+    /// what the last merge did not keep.
+    fn beside_a_check(&self) -> Vec<String> {
+        let root = self.root();
+        #[cfg(feature = "mcp-http")]
+        let hub = self.hub.as_ref().map(|hub| hub.not_kept());
+        #[cfg(not(feature = "mcp-http"))]
+        let hub: Option<Vec<String>> = None;
+        let lost = hub.unwrap_or_else(|| {
+            tyr_core::api::merge::of_the_last_in(&root, &crate::config::locations())
+        });
+        let left = tyr_core::lock::cut_off::left(&root);
+        left.into_iter().chain(lost).collect()
+    }
+
     /// The directory of the project it opened, else its own.
     fn root(&self) -> PathBuf {
         (self.opened().as_ref()).map_or_else(|| self.dir.clone(), |o| o.root().to_path_buf())
@@ -997,8 +1012,8 @@ impl ServerHandler for TyrServer {
         let before = takes().await.unwrap_or(false);
         let name = request.name.to_string();
         let reads = stoppable(&name, &args);
-        // Of the opened project: what a write cut off left there is said beside a check, whose
-        // result is made of the project's files alone.
+        // Of the opened project: what a write cut off left there and what the last merge did
+        // not keep are said beside a check, whose result is made of the project's files alone.
         let checks = name == "tyr_check" && args.get("project").is_none_or(Value::is_null);
         // Over HTTP the server's hub runs the operations; the server's own tools run as on
         // stdio (`tyr_point` asks the UIs over HTTP, perhaps this server among them).
@@ -1036,13 +1051,15 @@ impl ServerHandler for TyrServer {
         };
         let result = match called {
             Ok((mut value, mut text)) => {
-                let root = self.root();
-                let left =
-                    move || Ok((checks.then(|| tyr_core::lock::cut_off::left(&root))).flatten());
-                if let Some(left) = blocking(left).await.ok().flatten() {
-                    text = format!("{text}{left}\n");
-                    if value.is_object() {
-                        value["note"] = left.into();
+                if checks {
+                    let server = self.clone();
+                    let beside = blocking(move || Ok(server.beside_a_check())).await;
+                    let beside = beside.unwrap_or_default().join("\n");
+                    if !beside.is_empty() {
+                        text = format!("{text}{beside}\n");
+                        if value.is_object() {
+                            value["note"] = beside.into();
+                        }
                     }
                 }
                 let content = vec![ContentBlock::text(text)];

@@ -82,8 +82,9 @@ pub struct Store {
     /// The gaps the project knows, by entry of its list: no problems either, and counted
     /// apart.
     pub known_gaps: RwSignal<Vec<KnownGaps>>,
-    /// What the last write to the project left when it was cut off, in words.
-    pub cut_off: RwSignal<Option<String>>,
+    /// What the last write to the project left when it was cut off, and what the last merge did
+    /// not keep, in words.
+    pub beside: RwSignal<Vec<String>>,
     /// The items `diags` names, by id, and whether each has an error ([`problem_map`]):
     /// built once per check or index, read by every row's marks.
     pub problems: Memo<HashMap<String, bool>>,
@@ -353,7 +354,7 @@ pub struct Checked {
     #[serde(default)]
     known_gaps: Vec<KnownGaps>,
     #[serde(default)]
-    cut_off: Option<String>,
+    beside: Vec<String>,
 }
 
 /// The lowest notice the mouse or the keyboard is on.
@@ -408,7 +409,7 @@ impl Store {
             diags,
             only_strict: RwSignal::new(Vec::new()),
             known_gaps: RwSignal::new(Vec::new()),
-            cut_off: RwSignal::new(None),
+            beside: RwSignal::new(Vec::new()),
             problems,
             failing,
             counts: RwSignal::new(CheckCounts::default()),
@@ -1429,7 +1430,7 @@ impl Store {
             s.diags.set(c.diagnostics);
             s.only_strict.set(c.only_strict);
             s.known_gaps.set(c.known_gaps);
-            s.cut_off.set(c.cut_off);
+            s.beside.set(c.beside);
             s.checked.set((p, Wait::Done));
         });
         if s.served().is_some_and(|p| p.review) {
@@ -1599,7 +1600,13 @@ impl Store {
             }
             // Another project's history may be in this one's log (an external project of
             // this one, in its own repository): any history read again.
-            Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
+            Event::Vcs { project } => {
+                self.vcs_rev.update(|v| *v += 1);
+                // What the last merge did not keep.
+                if project == self.project() {
+                    self.read_check(&project);
+                }
+            }
             // A write was cut off, or what it left is whole again: no file need have changed.
             Event::Check { project } => {
                 if project == self.project() {
@@ -1989,18 +1996,15 @@ mod tests {
         let case = root.join("../../validation/cases/wording");
         let ws = Workspace::open(&case, Access::ReadOnly).unwrap();
         let read = |left: Option<&str>| -> Checked {
-            let v = shown::shown(&ws, left.map(str::to_string)).unwrap();
+            let v = shown::shown(&ws, left.map(str::to_string).into_iter().collect()).unwrap();
             serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap()
         };
         let c = read(Some("warning: the last write was cut off"));
         assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
         assert!(c.only_strict.iter().any(|d| d.code == "forbidden-word"));
         assert!(c.only_strict.iter().all(|d| d.item_name().is_some()));
-        assert_eq!(
-            c.cut_off.as_deref(),
-            Some("warning: the last write was cut off")
-        );
-        assert_eq!(read(None).cut_off, None);
+        assert_eq!(c.beside, ["warning: the last write was cut off"]);
+        assert!(read(None).beside.is_empty());
         let state = include_str!("state.rs");
         let event = &state[state.find("Event::Check { project } =>").unwrap()..];
         assert!(event[..200].contains("self.read_check(&project)"));
@@ -2022,7 +2026,7 @@ mod tests {
             ("wording", 0),
         ] {
             let mut ws = Workspace::open(&cases.join(case), Access::ReadOnly).unwrap();
-            let v = serde_json::to_value(shown::shown(&ws, None).unwrap()).unwrap();
+            let v = serde_json::to_value(shown::shown(&ws, Vec::new()).unwrap()).unwrap();
             assert_eq!(v.get("known_gaps").is_none(), n == 0, "{case}");
             let c: Checked = serde_json::from_value(v).unwrap();
             let r = check::run(&mut ws, &Default::default()).unwrap();

@@ -4024,7 +4024,7 @@ async fn a_changed_list_of_known_gaps_is_told() {
             }
         }
         let (ws, _) = hub.home().workspace().unwrap();
-        let shown = tyr_core::api::check::shown::shown(&ws, None).unwrap();
+        let shown = tyr_core::api::check::shown::shown(&ws, Vec::new()).unwrap();
         let known: Vec<String> = (shown.known_gaps.iter().flat_map(|g| &g.items))
             .map(|i| i.id.clone())
             .collect();
@@ -4083,7 +4083,7 @@ async fn check_shows_strict_findings_and_a_write_cut_off() {
     let only = v["only_strict"].as_array().unwrap();
     assert!(!only.is_empty());
     assert!(only.iter().all(|d| d["code"] == "forbidden-word"), "{v}");
-    assert!(v.get("cut_off").is_none(), "{v}");
+    assert!(v.get("beside").is_none(), "{v}");
     assert!(tyr_core::api::ops::find("shown").is_err());
 
     let mut events = hub.subscribe(&Principal::local());
@@ -4112,7 +4112,7 @@ async fn check_shows_strict_findings_and_a_write_cut_off() {
     look().await;
     assert_eq!(told(), 1);
     let says = |v: &serde_json::Value| {
-        let said = v["cut_off"].as_str().unwrap_or_default();
+        let said = v["beside"][0].as_str().unwrap_or_default();
         said.contains("(tyr move A-1 --to b.md) was cut off: src/gone.rs is written")
     };
     assert!(says(&ask("shown").await));
@@ -4132,5 +4132,5 @@ async fn check_shows_strict_findings_and_a_write_cut_off() {
         n = told();
     }
     assert_eq!(n, 1);
-    assert!(ask("shown").await.get("cut_off").is_none());
+    assert!(ask("shown").await.get("beside").is_none());
 }

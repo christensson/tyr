@@ -354,6 +354,7 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-14: a pass is not always known to be of the present wording | `check --strict` and `events --strict` in one pipeline, on committed files, with the commit in every source (A15) |
 | KI-20: links are judged against the copy of the other project that is there | Its `version` in the model, or a submodule (A11); `--require-externals` in the gate (A15) |
 | KI-29: items in a submodule's own files are not compared | A model of its own in the submodule, listed as an external; the change report run there too |
+| KI-32: a merge can drop or retire what a branch changed, and the check passes | `not_kept` of `tyr diff --commit HEAD --format json` in the pipeline of the main branch ([After a merge](guide/review-and-history.md#after-a-merge)); the change report read in the review (A12) |
 
 ## Where the standards are answered
 

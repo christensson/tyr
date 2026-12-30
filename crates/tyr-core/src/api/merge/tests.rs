@@ -441,3 +441,149 @@ fn by_id(told: &str, ws: &Workspace) -> String {
         Err(_) => told.to_string(),
     }
 }
+
+/// A start, and a merge of two branches from it: the second one's change dropped or kept.
+/// Between, `commits` commits on both branches, of another file.
+fn long(import: &mut Import, items: usize, commits: usize, kept: bool) -> usize {
+    let base: Project = (0..items).map(new).collect();
+    let with = |p: &Project, note: usize| {
+        let mut f = files(p);
+        f.push(("notes.txt".into(), format!("Note {note}.\n")));
+        f
+    };
+    let start = import.commit(&[], &with(&base, 0));
+    let mut two = base.clone();
+    two[1].parts.insert("limit".into(), "7".into());
+    let (mut a, mut b) = (start, import.commit(&[start], &with(&two, 0)));
+    for n in 0..commits {
+        a = import.commit(&[a], &with(&base, n + 1));
+        b = import.commit(&[b], &with(&two, 0));
+    }
+    import.commit(&[a, b], &with(if kept { &two } else { &base }, commits))
+}
+
+/// <tyr-item id="c2f7d8e0-15a9-4b36-9d4e-6a03b7f51c28" type="unittest">
+/// What `check` asks of git: one question at a commit that is no merge, and at a merge a
+/// handful, as many after 200 commits on both branches as after two, and for a project of 300
+/// items as for one of three; none without `vcs: git`.
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_check_asks_git_little() {
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut import = Import::default();
+    let short = long(&mut import, 3, 1, false);
+    let far = long(&mut import, 3, 100, false);
+    let large = long(&mut import, 300, 1, false);
+    let kept = long(&mut import, 3, 1, true);
+    let plain = import.commit(&[short], &files(&(0..3).map(new).collect()));
+    import.write(d.path());
+    let runs = |mark: usize| {
+        let ws = on(d.path(), mark);
+        let _ = crate::vcs::take_runs();
+        let _once = crate::vcs::once();
+        let found = of_the_last(&ws);
+        (
+            found.map(|n| n.sides[0].items.len()),
+            crate::vcs::take_runs(),
+        )
+    };
+    let (none, asked) = runs(plain);
+    assert!(none.is_none());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let (lost, few) = runs(short);
+    assert_eq!(lost, Some(1));
+    assert!(few.len() <= 8, "{few:?}");
+    for (mark, lost) in [(far, Some(1)), (large, Some(1)), (kept, None)] {
+        let (found, asked) = runs(mark);
+        assert_eq!(found, lost);
+        assert!(asked.len() <= few.len(), "{asked:?}");
+    }
+    let mut ws = on(d.path(), short);
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        MODEL.replace("vcs: git\n", ""),
+    )
+    .unwrap();
+    ws.refresh().unwrap();
+    let _ = crate::vcs::take_runs();
+    assert!(of_the_last(&ws).is_none());
+    assert_eq!(crate::vcs::take_runs().len(), 0);
+}
+
+/// <tyr-item id="4e9b06d3-7c51-42fa-8b6e-d1f5a20c39e7" type="unittest">
+/// The user interfaces ask once whether the last commit is a merge, for 21 projects of one
+/// repository together, and again only when the history changed; a project whose items the
+/// merge keeps is compared once, and one that lacks a change is told until its files have it
+/// back.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn many_projects_of_one_repository_ask_once() {
+    if !has_git() {
+        return;
+    }
+    const PROJECTS: usize = 21;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    let write = |n: usize, items: &Project| {
+        let dir = root.join(format!("p{n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+        for (f, t) in files(items) {
+            std::fs::write(dir.join(f), t).unwrap();
+        }
+    };
+    let commit = |what: &str| {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "--allow-empty", "-m", what]);
+    };
+    let base: Project = (0..3).map(new).collect();
+    (0..PROJECTS).for_each(|n| write(n, &base));
+    commit("First");
+    git(root, &["switch", "-q", "-c", "side"]);
+    let mut changed = base.clone();
+    changed[1].parts.insert("limit".into(), "25".into());
+    write(4, &changed);
+    commit("Side");
+    git(root, &["switch", "-q", "main"]);
+    commit("Main");
+
+    let mut spaces: Vec<(Workspace, crate::vcs::Watched)> = (0..PROJECTS)
+        .map(|n| {
+            let ws = Workspace::open(&root.join(format!("p{n}")), Access::ReadOnly).unwrap();
+            (ws, Default::default())
+        })
+        .collect();
+    let mut watching = Watching::default();
+    // What each project is told, and the git runs that took.
+    let mut look = |spaces: &mut Vec<(Workspace, crate::vcs::Watched)>| {
+        let states: Vec<State> = (spaces.iter_mut())
+            .map(|(ws, w)| w.look([&ws.project().model], false))
+            .collect();
+        let _ = crate::vcs::take_runs();
+        let told: Vec<usize> = (spaces.iter().zip(&states).enumerate())
+            .filter(|(_, ((ws, _), state))| !watching.warnings(ws, state).is_empty())
+            .map(|(n, _)| n)
+            .collect();
+        (told, crate::vcs::take_runs().len())
+    };
+    assert_eq!(look(&mut spaces), (vec![], 1));
+    assert_eq!(look(&mut spaces), (vec![], 0));
+
+    git(root, &["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
+    let (told, _) = look(&mut spaces);
+    assert_eq!(told, [4]);
+    let (told, runs) = look(&mut spaces);
+    assert_eq!(told, [4]);
+    assert!(runs <= 16, "of one project alone: {runs}");
+    write(4, &changed);
+    spaces[4].0.refresh().unwrap();
+    assert_eq!(look(&mut spaces).0, Vec::<usize>::new());
+    commit("Back");
+    assert_eq!(look(&mut spaces), (vec![], 1));
+}

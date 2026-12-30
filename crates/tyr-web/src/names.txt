@@ -703,7 +703,7 @@ ShowResult.short_id
 ShowResult.title
 ShowResult.title_source
 ShowResult.type
-Shown.cut_off
+Shown.beside
 Shown.diagnostics
 Shown.known_gaps
 Shown.only_strict

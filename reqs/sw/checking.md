@@ -510,12 +510,32 @@ A merge conflict left in a file that holds tyr tags shall be reported as a `conf
 <tyr-item id="5d9c607c-a278-4bb2-99f4-08429cc1f6ac" type="sw-req" status="implemented">
 ```
 
-### A look before a merge is committed
+### What a merge did not keep, beside the report
 
-While a git merge waits for its commit and no file of the project holds an unresolved conflict any more, `tyr check` on the command line shall add one line to its text report, on standard error: that `tyr diff --base HEAD` shows what the merge changes in this branch and `tyr diff --base MERGE_HEAD` what it changes in the other one, to look for what is gone. It shall say so also in a further worktree of the repository and for a project in a subdirectory, and shall run no program to find out. Without `vcs: git`, in a rebase or a cherry-pick (where the two names mean something else), with an open conflict, after the commit and in JSON it shall say nothing. The report and the exit status shall not depend on it.
+While a git merge waits for its commit, and as long as a merge is the last commit, `tyr check` on the command line shall say beside its text report, on standard error, what that merge does not keep of what a branch changed (SW-VCS-27): a line that names the first six such items and counts the rest, a line of what every branch had, and a line of the items that one branch retired and another changed, each with the command that shows it or brings it back. What the project's files have back since the commit shall not be named, nor an item deleted since. Where the merge keeps all, as far as it can be known, it shall say nothing once the merge is committed; before that, one line that `tyr diff --base HEAD` shows what the merge changes in this branch and `tyr diff --base MERGE_HEAD` what it changes in the other one, to look for what is gone.
+
+It shall do so also in a further worktree of the repository and for a project in a subdirectory. Without `vcs: git`, in a rebase or a cherry-pick (where the two names mean something else), while a file of the project holds an unresolved conflict and in JSON it shall say nothing, nor in a clone without the commits joined. The report and the exit status shall not depend on it, also with `--strict`: a merge cannot be repaired in itself, and a loss may be meant.
+
+It shall ask git one question where the last commit is no merge, and at a merge a number of questions that depends on the branches joined, not on the length of the history or the number of items.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-31</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6e498ef3-8136-4006-b290-28d1878a9c36" type="sw-req" status="implemented">
+```
+
+### What a merge did not keep, beside every check
+
+Check in the web UI and the terminal UI shall say above its list, and `tyr_check` below its report (`note` in the result), what `tyr check` says on the command line of the last commit or of a merge that waits for its commit (SW-CHECK-31), in the same words. The answer shall follow the files and the history without being asked: a change brought back is no longer named, and one commit later nothing is said.
+
+The UIs shall ask version control whether the last commit is a merge only when the history is another than at the last look, once for all projects of a repository, however many the server holds, and compare a project whose items a merge keeps only once.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-46</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```

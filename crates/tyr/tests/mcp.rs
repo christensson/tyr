@@ -3518,6 +3518,35 @@ fn a_write_cut_off_is_said_over_mcp() {
     assert!(r["content"][0]["text"].as_str().unwrap().contains(note));
 }
 
+/// <tyr-item id="a5e0c792-3f4b-4d86-8a17-e6b92d5f1c08" type="integrationtest">
+/// After a merge that dropped a change, `tyr_check` says it in its text and as `note` in the
+/// words of `tyr check`, the rest of its report as before the merge; a commit later it does not.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_merge_did_not_keep_is_said_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    common::merge_that_drops(p, &|args| git(p, args));
+    if !p.join(".git").exists() {
+        return;
+    }
+    let mut c = Client::start(p, true);
+    let r = c.call("tyr_check", json!({}));
+    let note = r["structuredContent"]["note"].as_str().unwrap();
+    assert!(
+        note.contains("does not keep what a branch changed: R-1; "),
+        "{note}"
+    );
+    let said = common::tyr(p, &["check"]);
+    assert_eq!(format!("{note}\n"), said.stderr);
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.ends_with(&said.stderr), "{text}");
+    assert!(git(p, &["commit", "-q", "--allow-empty", "-m", "Next"]));
+    let r = c.call("tyr_check", json!({}));
+    assert!(r["structuredContent"].get("note").is_none(), "{r}");
+}
+
 /// <tyr-item id="5910a64c-fadf-4baa-b5b2-ae564c4aade8" type="integrationtest">
 /// An item too long to show names what is long in it and the call that gives that: its text
 /// in parts, its links in pieces, or the file that has its field.

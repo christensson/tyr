@@ -44,20 +44,21 @@ pub struct Shown {
     /// items.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub known_gaps: Vec<KnownGaps>,
-    /// What the last write left when it was cut off, in words
-    /// ([`crate::lock::cut_off`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cut_off: Option<String>,
+    /// What to know before the rest, in words: what the last write left when it was cut off
+    /// ([`crate::lock::cut_off`]), and what the last merge did not keep
+    /// ([`crate::api::merge`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<String>,
 }
 
-/// [`Shown`] of the whole project, with what the front end knows of a write `cut_off`.
-pub fn shown(ws: &Workspace, cut_off: Option<String>) -> crate::Result<Shown> {
+/// [`Shown`] of the whole project, with what the front end knows `beside` it.
+pub fn shown(ws: &Workspace, beside: Vec<String>) -> crate::Result<Shown> {
     let scope = Scope::resolve(ws, &[])?;
     Ok(Shown {
         diagnostics: super::diagnostics(ws, &scope, false, false),
         only_strict: only_strict(ws, &scope),
         known_gaps: known_gaps::by_entry(ws, &scope),
-        cut_off,
+        beside,
     })
 }
 
@@ -260,7 +261,7 @@ mod tests {
                     .filter(|i| i.project.is_some())
                     .count();
             }
-            let shown = shown(&ws, None).unwrap();
+            let shown = shown(&ws, Vec::new()).unwrap();
             let all = known_gaps::by_entry(&ws, &Scope::resolve(&ws, &[]).unwrap());
             assert_eq!(shown.known_gaps.len(), all.len(), "{case}");
             let v = serde_json::to_value(shown).unwrap();
@@ -300,7 +301,7 @@ mod tests {
         );
         assert!(g.ratio() < crate::growth::LIMIT, "{g}");
         assert_eq!(crate::growth::steps(|| of(&small)), (300, 0));
-        assert_eq!(shown(&small, None).unwrap().only_strict.len(), 300);
+        assert_eq!(shown(&small, Vec::new()).unwrap().only_strict.len(), 300);
         // Shared out over the cores: each item's, in the items' order.
         let (_d, shared) = project(2001, true);
         let found = crate::check::strict(shared.project());

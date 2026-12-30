@@ -574,7 +574,7 @@ fn core(app: &Source) -> Results {
             count: 1,
             items: Vec::new(),
         }],
-        cut_off: Some(String::new()),
+        beside: vec![String::new()],
     };
     let shown = serde_json::to_value(shown).unwrap();
     core.sample(&shown, "Shown", "`shown`");

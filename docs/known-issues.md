@@ -1,6 +1,6 @@
 # Known issues
 
-The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-31 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
+The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-32 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
 
 ```xml tyr
 <tyr-item id="48965f9a-5a26-4967-a3b2-9bdfe43fe49c" type="known-issue"
@@ -226,5 +226,23 @@ When a git submodule has no model of its own, the project around it reads its fi
 ```xml tyr
 <tyr-field name="key">KI-29</tyr-field>
 <tyr-link type="affects" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2fe5973c-4827-4379-953d-bafcd6b13c50" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U2, U3, U5">
+```
+
+### A merge can drop or retire what a branch changed, and the check passes
+
+A merge without a conflict can leave an item obsolete that the other branch had just changed, and one side taken whole (`git merge -s ours`, `git checkout --ours`) drops what the other wrote: a value, a link, a review, an item. `tyr check` names such items beside its report while the merge waits for its commit or is the last commit, with the exit status as without them, `--strict` included; `tyr diff --commit MERGE` lists them at any time. Of a squash, a rebase, a cherry-pick or a fast-forward neither says anything, since nothing in the repository tells what was joined, nor of a clone without the commits joined (`diff --commit` says that it is not known), of a value that somebody chose at a conflict or wrote anew in the merge, of the model, of a document's own fields and of text outside items. Workaround: compare the result with both branches (`tyr diff --base`), and in CI read `not_kept` of `tyr diff --commit HEAD --format json`, with the whole history fetched.
+
+```xml tyr
+<tyr-field name="key">KI-32</tyr-field>
+<tyr-link type="affects" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"/>
+<tyr-link type="affects" target="99896054-d3ec-449c-b061-a1dc2807879f"/>
 </tyr-item>
 ```

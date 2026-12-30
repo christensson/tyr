@@ -302,16 +302,56 @@ nothing, and is right again once the conflict is resolved. `tyr review` confirms
 item in such a file (`tyr review .` lists it under `not reviewed:`), and a link you add to one
 is written unreviewed, since what stands there is both sides at once.
 
-Once no conflict is open and before you commit the merge, `tyr check` (with `vcs: git`) names
-two comparisons, since a side taken whole can drop what the other branch wrote and still pass:
+**What the merge did not keep.** A side taken whole drops what the other branch wrote, and a
+merge without a conflict can leave an item obsolete that the other branch had just changed. The
+project is sound then, and every check passes. So `tyr check` (with `vcs: git`) compares each
+item, by its id, on both branches, in the merge and where the branches went apart, and names
+beside its report what is gone, before you commit the merge and as long as it is the last
+commit. Check in both UIs and `tyr_check` say the same:
+
+```text
+warning: the last commit, merge 3fd898e4, does not keep what a branch changed: S-1, S-2, S-3; `tyr diff --commit 3fd898e4` shows it
+warning: S-1 is obsolete by the last commit, merge e62a913d, and the other branch changed it; bring it back (`tyr obsolete S-1 --undo`) or leave it so on purpose
+```
+
+It is a hint and fails no check, with `--strict` either, since a merge may be meant so
+(`git merge -s ours`). Bring back what you miss with `tyr set`, `tyr link` or `tyr obsolete
+--undo`: it is no longer named then, committed or not. `tyr diff --commit MERGE` lists it for any
+merge, whenever it was made: by branch, with the parts that are gone and the command that shows
+them.
+
+```text
+Not kept by this merge (what 762a5ce2 brought):
+  changed  S-1 11111111 req  Flaps (text, limit)  `tyr diff --base 762a5ce2 --head 3fd898e4 S-1`
+  added    S-3 33333333 req  Horn
+```
+
+What it does not say:
+
+- **A squash, a rebase, a cherry-pick, a fast-forward**: nothing in the repository tells that
+  something was joined, so nothing lost there is seen. A project that only rebases never sees
+  these lines. Compare with the other branch before you delete it
+  (`tyr diff --base OTHER-BRANCH`), or read `tyr report --base` in the merge request.
+- **Where both branches changed the same part** (a field, a link, the text) and the merge has one
+  of the two, somebody chose. Nothing is said of it, nor of a value written anew in the merge.
+- **A clone without the commits joined** (`--depth`): `check` is silent, and `diff --commit` says
+  that it is not known.
+- **The model, a document's own fields and text outside items** are not compared.
+
+When nothing is gone, `check` names two comparisons before you commit the merge, for what only
+you can see:
 
 ```sh
 tyr diff --base HEAD         # what the merge changes in this branch
 tyr diff --base MERGE_HEAD   # what it changes in the other one
 ```
 
-Look for values, links and items that are gone. Which of the two shows a loss depends on the
-side you took: with the other branch's file taken whole, the first.
+A line in a pipeline that fails when a merge dropped something (it needs the whole history,
+`fetch-depth: 0` or `GIT_DEPTH: 0`):
+
+```sh
+tyr diff --commit HEAD --format json | jq -e '.not_kept == null'
+```
 
 **Two new items at one place.** Both branches added an item after the same one. Git keeps the
 lines that both items have, such as the closing `</tyr-item>`, only once, below the conflict,
@@ -366,8 +406,9 @@ their id). That moves lines, so run `tyr check` again, then delete the other wit
 prints now: `tyr delete reqs/brakes.md:25` keeps the one elsewhere, and the links to the item with
 it. When several are reported, run `tyr check` again after each deletion too.
 
-**Already committed.** `tyr diff --base MERGE^1 --head MERGE` compares the merge with the branch
-it was made on, `--base MERGE^2` with the one it joined.
+**Already committed.** `tyr diff --commit MERGE` lists what the merge did not keep.
+`tyr diff --base MERGE^1 --head MERGE` compares it with the branch it was made on,
+`--base MERGE^2` with the one it joined.
 
 **In a rebase or a cherry-pick** `check` prints no comparison. `--ours` is there what you stand
 on, in a rebase the branch you rebase *onto*, and `--theirs` the commit being applied, in a
@@ -380,7 +421,8 @@ There is less to resolve when a chapter is moved in a commit of its own that is 
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
 in is listed under the branch's own commits. The log of one item names the same commits, also
 those of a branch whose version of the item the merge did not keep. `tyr diff -c MERGE` compares the merge with the
-first of them only, so it also shows what the others brought in.
+first of them only, so it also shows what the others brought in, and below that what
+the merge did not keep.
 
 ## Evidence reports
 

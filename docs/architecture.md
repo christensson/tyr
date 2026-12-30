@@ -457,7 +457,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   `ops/downstream` with what a new item downstream of one may be, the likeliest first
   (`api::downstream`),
   `ops/shown` with what Check shows: what the check finds, apart from it what only the strict
-  one does, and what a write cut off left (`api::check::shown`),
+  one does, and beside it what a write cut off left and what the last merge did not keep
+  (`api::check::shown`; `api::merge`, [ADR 0068](adr/0068-what-a-merge-did-not-keep.md)),
   `ops/how_far` with the first page: `tyr info` and how far the project is in lines, the tested one of
   the asking window's files, never waiting for a judgement
   (`api::how_far`, [ADR 0063](adr/0063-how-far-a-project-is.md)),

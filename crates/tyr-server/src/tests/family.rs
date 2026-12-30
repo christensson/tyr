@@ -1463,3 +1463,50 @@ async fn the_next_request_sees_the_history() {
     f.git(&["commit", "-qm", "alone"]);
     assert_eq!((changed(None).await, changed(Some("v1")).await), (0, 1));
 }
+
+/// <tyr-item id="f7a3b8c4-2d60-4e19-9c75-81be5f0d3a26" type="unittest">
+/// A product and the 20 projects using it in one repository: after a merge that drops a change
+/// of the product, the windows are told that the history changed, and what Check shows names
+/// the item for the product alone; one commit later for none.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn check_shows_what_a_merge_did_not_keep() {
+    let f = Family::new(20);
+    f.git(&["switch", "-qc", "side"]);
+    f.edit("product/reqs/a.md", "shall start", "shall start at once");
+    f.git(&["commit", "-qam", "side"]);
+    f.git(&["switch", "-q", "-"]);
+    f.git(&["commit", "-q", "--allow-empty", "-m", "main"]);
+    let hub = f.serve().await;
+    let shown = || {
+        let hub = hub.clone();
+        blocking(move || {
+            let projects = hub.projects();
+            let of = projects.iter().map(|p| {
+                let (ws, _) = p.workspace().unwrap();
+                (p.id.clone(), hub.beside_check(p, &ws))
+            });
+            of.filter(|(_, l)| !l.is_empty()).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(shown().await, []);
+    let mut rx = hub.subscribe(&Principal::local());
+    f.git(&["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
+    hub.rescan(Source::Disk).await;
+    let mut told = false;
+    while let Ok(e) = rx.try_recv() {
+        told |= matches!(e, Event::Vcs { project } if project == "x/product");
+    }
+    assert!(told);
+    let now = shown().await;
+    assert_eq!(now.len(), 1, "{now:?}");
+    let (project, lines) = &now[0];
+    assert_eq!((project.as_str(), lines), ("x/product", &hub.not_kept()));
+    assert!(
+        lines[0].contains("does not keep what a branch changed: REQ-1; "),
+        "{lines:?}"
+    );
+    f.git(&["commit", "-q", "--allow-empty", "-m", "next"]);
+    assert_eq!(shown().await, []);
+}
