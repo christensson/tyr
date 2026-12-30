@@ -7,6 +7,8 @@
 use serde_json::json;
 use wasm_bindgen::JsCast;
 
+use tyr_core::api::ItemSummary;
+use tyr_core::api::split::Way;
 use tyr_core::api::split::form::{Done, Form, Shown, ShownLink, short};
 use tyr_core::api::split::pieces::Answer;
 use tyr_core::api::split::undo::Undone;
@@ -552,22 +554,25 @@ fn ones_html(ones: &[usize]) -> String {
     ones.iter().enumerate().map(row).collect()
 }
 
-/// The rows of the links: what the item that has it says, and the code below it, unfolded; then
-/// what `ask` asks of it.
+/// The rows of the links that lead `up`, or the others: what the item at the other end says, and
+/// the code below it, unfolded; then what `ask` asks of it.
 fn links_html(
-    links: &[ShownLink],
-    read: &dyn Fn(&str, &str) -> String,
+    links: &[(usize, &ShownLink)],
+    up: bool,
+    read: &dyn Fn(&ItemSummary, &str) -> String,
     ask: &dyn Fn(usize, &str) -> String,
 ) -> String {
-    (links.iter().enumerate())
-        .map(|(k, l)| {
+    (links.iter().filter(|(_, l)| up == (l.link.way == Way::Up)))
+        .map(|&(k, l)| {
             let from = &l.link.from;
             let key = from.key.as_ref().filter(|_| !from.title.is_empty());
-            let key = key.map_or(String::new(), |k| format!("<span class=\"key\">{}</span> ", escape(k)));
+            let key = key.map_or(String::new(), |_| format!("<span class=\"key\">{}</span> ", escape(&from.full_name())));
+            // As it reads from the item.
+            let way = if l.link.way == Way::To { "" } else { " →" };
             let title = if from.title.is_empty() { from.name() } else { from.title.clone() };
             let mut more = match l.text.is_empty() {
                 true => String::new(),
-                false => format!("<div class=\"md\">{}</div>", read(&from.id, &l.text)),
+                false => format!("<div class=\"md\">{}</div>", read(from, &l.text)),
             };
             if let Some(c) = &l.code {
                 more.push_str(&format!(
@@ -582,7 +587,7 @@ fn links_html(
                 more = "<p class=\"muted\">(no text)</p>".into();
             }
             format!(
-                "<div class=\"deal\"><details><summary><span class=\"ltype\">{}</span> {key}{} <span class=\"muted small\">{}:{}</span></summary>{more}</details>{}</div>",
+                "<div class=\"deal\"><details><summary><span class=\"ltype\">{}{way}</span> {key}{} <span class=\"muted small\">{}:{}</span></summary>{more}</details>{}</div>",
                 escape(&l.link.link_type),
                 escape(&title),
                 escape(&from.file),
@@ -678,9 +683,9 @@ fn fields_html(form: &Form, more: bool) -> String {
 /// What the new item takes, on a line, and what not.
 fn taken_html(form: &Form, more: bool) -> String {
     let l = &form.shown.like;
-    let mut taken = l.taken_words(&|n| form.fields.contains_key(n));
+    let mut taken = l.taken_fields(&|n| form.fields.contains_key(n));
     if taken.is_empty() {
-        taken = "nothing but its type".into();
+        taken = "its type".into();
     }
     let button = match more {
         true => "",
@@ -693,8 +698,12 @@ fn taken_html(form: &Form, more: bool) -> String {
             escape(&l.left_out.join(", "))
         ),
     };
+    let links = match form.links_taken() {
+        Some(links) => format!("<p class=\"small\">{}</p>", escape(&links)),
+        None => String::new(),
+    };
     format!(
-        "<p class=\"small\">As {}: {}{button}</p>{not}",
+        "<p class=\"small\">As {}: {}{button}</p>{links}{not}",
         escape(&form.name()),
         escape(&taken)
     )
@@ -717,7 +726,8 @@ fn changed_html(f: &Form) -> String {
 const ONE: &str = "<h4 data-part=\"head\"></h4><h5>1 · Its text: what goes to the new one?</h5><div class=\"seg dealt each\" role=\"radiogroup\" aria-label=\"How many new items\"><label><input type=\"radio\" name=\"each\" value=\"one\"><span>One new item</span></label><label><input type=\"radio\" name=\"each\" value=\"each\"><span>One per piece</span></label></div><div class=\"deals\" data-part=\"pieces\"></div><h5>2 · The texts</h5>";
 const NEW: &str = "<h6 data-part=\"new\"></h6><div data-part=\"ones\"></div><label class=\"row single\"><span class=\"label\">Title</span><input type=\"text\" class=\"wide\" data-title placeholder=\"What it requires, in a few words\"></label>";
 const AS: &str = "<div data-part=\"again-new\"></div><div class=\"asked\" data-part=\"fields\"></div><div data-part=\"taken\"></div>";
-const THREE: &str = "<div data-part=\"notes\"></div><div data-part=\"links\"></div>";
+const THREE: &str =
+    "<div data-part=\"notes\"></div><div data-part=\"links\"></div><div data-part=\"lacks\"></div>";
 const FOOT: &str = "<div data-part=\"changed\"></div><p class=\"error-text\" role=\"alert\" data-part=\"said\"></p><button type=\"button\" class=\"primary\" aria-keyshortcuts=\"Control+Enter\" title=\"Ctrl+Enter\" data-part=\"go\"></button><button type=\"button\" data-cancel>Cancel</button><span role=\"status\" data-part=\"status\"></span><span class=\"muted\" role=\"status\" data-part=\"comes\"></span>";
 
 /// The parts of the form by name, as HTML. The answers chosen are not in it: a row drawn again
@@ -731,29 +741,53 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
         ),
         false => String::new(),
     };
-    let notes: String = (f.notes().iter())
-        .map(|n| format!("<p class=\"notice\">{}</p>", escape(n)))
-        .collect();
+    let notices = |all: Vec<String>| -> String {
+        (all.iter())
+            .map(|n| format!("<p class=\"notice\">{}</p>", escape(n)))
+            .collect()
+    };
     let elsewhere = (f.elsewhere())
         .map(|e| format!("<p class=\"muted small\">{}</p>", escape(&e)))
         .unwrap_or_default();
     let ones = f.ones();
-    let links = match f.to_say() {
-        None => format!(
+    let asked: Vec<_> = (f.shown.links.iter().enumerate())
+        .filter(|(k, _)| f.asks(*k))
+        .collect();
+    let rows = |up: bool| {
+        links_html(
+            &asked,
+            up,
+            &|of, t| {
+                let read = match of.project {
+                    Some(_) => Read::Elsewhere,
+                    None => Read::Item(&of.id),
+                };
+                markdown_read(t, false, read, None)
+            },
+            &|k, who| match f.each {
+                true => boxes(k, who, &name, &ones),
+                false => choices(&format!("l{k}"), who),
+            },
+        )
+    };
+    let (own, to) = (rows(true), rows(false));
+    let mut links = String::new();
+    let say = " <span class=\"muted\" data-part=\"to-say\"></span></h5>";
+    if !own.is_empty() {
+        let say = if to.is_empty() { say } else { "</h5>" };
+        links = format!(
+            "<h5>3 · Its own links: which part keeps each?{say}<div class=\"deals\">{own}</div>"
+        );
+    }
+    links += &match to.is_empty() {
+        true => format!(
             "<p class=\"muted\">Nothing links to {}.</p>{elsewhere}",
             escape(&name)
         ),
-        Some(_) => format!(
-            "<h5>3 · What links to {}: which part is each about? <span class=\"muted\" data-part=\"to-say\"></span></h5><div class=\"deals\">{}</div>{elsewhere}",
+        false => format!(
+            "<h5>{} · What links to {}: which part is each about?{say}<div class=\"deals\">{to}</div>{elsewhere}",
+            if own.is_empty() { 3 } else { 4 },
             escape(&name),
-            links_html(
-                &f.shown.links,
-                &|of, t| markdown_read(t, false, Read::Item(of), None),
-                &|k, who| match f.each {
-                    true => boxes(k, who, &name, &ones),
-                    false => choices(&format!("l{k}"), who),
-                }
-            )
         ),
     };
     let asks = said == AGAIN;
@@ -789,8 +823,9 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
         ("again-new", again("new", f.text.is_some() && !f.each)),
         ("fields", fields_html(f, more)),
         ("taken", taken_html(f, more)),
-        ("notes", notes),
+        ("notes", notices(f.notes())),
         ("links", links),
+        ("lacks", notices(f.lacks())),
         ("to-say", escape(&f.to_say().unwrap_or_default())),
         (
             "said",
@@ -908,7 +943,8 @@ fn form() -> AnyView {
             }
         };
         let pieces = f.answers().into_iter().map(Some);
-        for (kind, answers) in [("p", pieces.collect::<Vec<_>>()), ("l", f.links.clone())] {
+        let links = (0..f.links.len()).map(|k| f.said(k)).collect();
+        for (kind, answers) in [("p", pieces.collect::<Vec<_>>()), ("l", links)] {
             for (k, a) in answers.iter().enumerate() {
                 for (value, _, of) in &WORDS {
                     let sel = format!("input[name={kind}{k}][value={value}]");
@@ -1046,7 +1082,7 @@ fn form() -> AnyView {
                         })}
                     </div>
                     <div data-part="again-kept"></div>
-                    <p class="muted small">"Its fields and links stay as they are."</p>
+                    <p class="muted small">"Its fields stay as they are."</p>
                 </div>
                 <div>
                     <div class="asks" inner_html=NEW></div>
@@ -1338,9 +1374,12 @@ mod tests {
     fn each_piece_and_link_is_asked_for() {
         let f = a_form();
         let html = pieces_html(&f, &escape)
-            + &links_html(&f.shown.links, &|_, t| escape(t), &|k, who| {
-                choices(&format!("l{k}"), who)
-            });
+            + &links_html(
+                &f.shown.links.iter().enumerate().collect::<Vec<_>>(),
+                false,
+                &|_, t| escape(t),
+                &|k, who| choices(&format!("l{k}"), who),
+            );
         for name in ["p0", "p1", "p2", "p3", "l0", "l1"] {
             for value in ["stays", "new", "both"] {
                 let one = format!("<input type=\"radio\" name=\"{name}\" value=\"{value}\">");
@@ -1428,5 +1467,51 @@ mod tests {
             all.starts_with(said) && all.contains("needs a test"),
             "{all}"
         );
+    }
+
+    /// <tyr-item id="78121ddd-fcd7-4820-a4c9-b5ceae2e6ac1" type="unittest">
+    /// The item's own links upstream stand apart from what links to it, each once with the three
+    /// answers under the number the form knows it by, as it reads from the item, one of another
+    /// project with that project's name; with one item per piece only those that are asked about
+    /// stand there. A form kept before they were asked about loads as it was.
+    /// <tyr-link type="verifies" target="bd321bd2-7981-459e-a726-809653605343"></tyr-link>
+    /// <tyr-link type="verifies" target="16b03083-da1f-4141-8bc0-95968953b0a8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_own_links_are_asked_for() {
+        let f = a_form();
+        assert!(f.shown.links.iter().all(|l| l.link.way == Way::To));
+        let mut v = serde_json::to_value(&f).unwrap();
+        let mut own = v["shown"]["links"][0].clone();
+        for (way, review) in [("up", true), ("up", false)] {
+            (own["way"], own["review"]) = (json!(way), json!(review));
+            own["from"]["key"] = json!("S-1");
+            own["from"]["project"] = json!("sup");
+            let links = v["shown"]["links"].as_array_mut().unwrap();
+            links.insert(0, own.clone());
+        }
+        v["links"] = json!([null, null, null, null]);
+        let mut f: Form = serde_json::from_value(v).unwrap();
+        let html = |f: &Form, up: bool| {
+            let asked: Vec<_> = (f.shown.links.iter().enumerate())
+                .filter(|(k, _)| f.asks(*k))
+                .collect();
+            links_html(&asked, up, &|_, t| escape(t), &|k, who| {
+                choices(&format!("l{k}"), who)
+            })
+        };
+        let at = |html: String| -> Vec<bool> {
+            (0..4)
+                .map(|k| html.contains(&format!("name=\"l{k}\"")))
+                .collect()
+        };
+        assert_eq!(at(html(&f, true)), [true, true, false, false]);
+        assert_eq!(at(html(&f, false)), [false, false, true, true]);
+        assert!(html(&f, true).contains("verifies →</span> <span class=\"key\">sup:S-1<"));
+        assert!(!html(&f, false).contains("→"));
+        // The one a review asks about later is shown at both, the other as not said.
+        assert_eq!((f.said(0), f.said(1)), (None, Some(Answer::Both)));
+        f.set_each(true);
+        assert_eq!(at(html(&f, true)), [true, false, false, false]);
     }
 }

@@ -286,9 +286,10 @@ model): leave them out where none are.
 | both | `tyr link T-3 verifies SW-9`, then `tyr review T-3 --to SW-1` |
 
 SW-1's own links lose their review too, since they were judged with the text it had: `tyr diff` says
-`(review removed)` of them. Look whether SW-1 still refines what it refined, remove a link that only
-SW-9 needs now, and review the others (`tyr review SW-1`). A link that was suspect stays so, and
-where the text of SW-1 is the same after the split no review goes.
+`(review removed)` of them. The form in the UIs asks which part keeps which where SW-1 has two or
+more; on the command line both have them. Look whether SW-1 still refines what it refined, remove a
+link that only SW-9 needs now, and review the others (`tyr review SW-1`). A link that was suspect
+stays so, and where the text of SW-1 is the same after the split no review goes.
 
 Last, give SW-9 its status and whatever else the answer names as not taken, and review its links
 upstream (`tyr review SW-9`). `tyr check --strict` and `tyr coverage` name what is still open: a

@@ -4,6 +4,7 @@
 use super::*;
 use crate::tui::app::split::{Splitting, Step};
 use crate::tui::document::plain_lines;
+use tyr_core::api::split::Way;
 use tyr_core::api::split::form::ShownLink;
 use tyr_core::api::split::pieces::Answer;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -67,17 +68,21 @@ fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usi
         Step::Links => (s.form.shown.links.iter().enumerate())
             .map(|(k, l)| {
                 let from = &l.link.from;
-                let note = format!("{}  {}", l.link.link_type, from.file);
+                let (note, name) = match l.link.way {
+                    Way::To => (format!("{}  {}", l.link.link_type, from.file), l.name()),
+                    // Read from the item, as its own.
+                    _ => (from.file.clone(), l.whole()),
+                };
                 let about = (ones.iter().enumerate())
                     .filter(|(_, one)| s.form.is_about(k, Some(**one)))
                     .map(|(n, _)| (n + 1).to_string());
                 let about: Vec<String> = about.collect();
                 match (s.form.each, k == s.at) {
-                    (true, true) => (l.name(), boxes(s, k)),
+                    (true, true) => (name, boxes(s, k)),
                     (true, false) if !about.is_empty() => {
-                        (l.name(), format!("new {}  {note}", about.join(", ")))
+                        (name, format!("new {}  {note}", about.join(", ")))
                     }
-                    _ => (l.name(), note),
+                    _ => (name, note),
                 }
             })
             .collect(),
@@ -94,11 +99,15 @@ fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usi
             .collect(),
     };
     let answers: Vec<Option<Answer>> = match s.step {
-        Step::Links => s.form.links.clone(),
+        Step::Links => (0..texts.len()).map(|k| s.form.said(k)).collect(),
         _ => s.form.answers().into_iter().map(Some).collect(),
     };
     let (mut lines, mut at) = (Vec::new(), 0..0);
+    let asked = |k: &usize| s.step != Step::Links || s.form.asks(*k);
     for (k, ((text, note), answer)) in texts.iter().zip(&answers).enumerate() {
+        if !asked(&k) {
+            continue;
+        }
         let selected = k == s.at;
         let style = match selected {
             true => Style::new().add_modifier(Modifier::BOLD),
@@ -256,6 +265,8 @@ pub(super) fn draw(f: &mut Frame, area: Rect, s: &Splitting) {
     // Always seen, under the list.
     let mut foot = error_lines(s.error.as_deref(), left as u16);
     if links {
+        let lacks = s.form.lacks().into_iter();
+        foot.extend(lacks.flat_map(|n| plain_lines(&n, left, WARN)));
         foot.extend((s.form.to_say()).map(|t| Line::styled(t, Style::new().fg(Color::Gray))));
         let elsewhere = s.form.elsewhere();
         foot.extend(

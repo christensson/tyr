@@ -67,7 +67,7 @@ impl Splitting {
             false => all.push(Step::Title),
         }
         all.extend((0..self.asked.len()).map(Step::Field));
-        if !self.form.shown.links.is_empty() {
+        if !self.links().is_empty() {
             all.push(Step::Links);
         }
         all.push(Step::Look);
@@ -90,12 +90,29 @@ impl Splitting {
             .unwrap_or_else(|| "the new one".into())
     }
 
-    /// How many rows the list has.
-    fn rows(&self) -> usize {
+    /// The links asked about, by their place in the form.
+    pub fn links(&self) -> Vec<usize> {
+        let all = 0..self.form.links.len();
+        all.filter(|k| self.form.asks(*k)).collect()
+    }
+
+    /// The rows of the list, each by its place in the form.
+    fn rows(&self) -> Vec<usize> {
         match self.step {
-            Step::Links => self.form.links.len(),
-            _ => self.form.given.len(),
+            Step::Links => self.links(),
+            _ => (0..self.form.given.len()).collect(),
         }
+    }
+
+    /// Select the row `by` rows on, at most the last one.
+    fn go(&mut self, by: isize) {
+        let rows = self.rows();
+        let now = rows.iter().position(|k| *k >= self.at).unwrap_or(0);
+        let last = rows.len().saturating_sub(1);
+        self.at = rows
+            .get(now.saturating_add_signed(by).min(last))
+            .copied()
+            .unwrap_or(0);
     }
 
     /// What is typed or chosen in the question that is open.
@@ -153,7 +170,7 @@ impl Splitting {
             Some(Answer::Both) => Answer::Stays,
         };
         let now = match self.step {
-            Step::Links => self.form.links.get(self.at).copied().flatten(),
+            Step::Links => self.form.said(self.at),
             _ => self.form.answers().get(self.at).copied(),
         };
         let answer = answer.unwrap_or_else(|| next(now));
@@ -275,9 +292,10 @@ impl App {
             Step::Look => Some(Prompt::Look(self.split_look(s))),
         };
         if step == Step::Links
-            && let Some(first) = s.form.links.iter().position(Option::is_none)
+            && let rows = s.links()
+            && let Some(first) = (rows.iter().find(|k| s.form.said(**k).is_none())).or(rows.first())
         {
-            s.at = first;
+            s.at = *first;
         }
     }
 
@@ -328,7 +346,7 @@ impl App {
 
     /// The last page: both items, and how the links are dealt out.
     fn split_look(&self, s: &Splitting) -> Look {
-        let (f, l) = (&s.form, &s.form.shown.like);
+        let (f, l) = (&s.form, s.form.takes_like());
         let (old, new) = (f.name(), s.new_name());
         let text = |lines: &mut Vec<_>, t: &str| {
             lines.extend(t.trim().lines().map(|t| (Tone::Row, t.to_string())));
@@ -368,7 +386,7 @@ impl App {
         if !l.left_out.is_empty() {
             lines.push((Tone::Row, format!("not taken: {}", l.left_out.join(", "))));
         }
-        lines.extend(f.notes().into_iter().map(|n| (Tone::Warn, n)));
+        lines.extend((f.notes().into_iter().chain(f.lacks())).map(|n| (Tone::Warn, n)));
         lines.push((Tone::Main, f.deals(&new)));
         lines.push((Tone::Main, f.comes()));
         lines.extend(f.elsewhere().map(|e| (Tone::Faint, e)));
@@ -447,7 +465,6 @@ impl App {
             }
             _ if list => {
                 s.error = None;
-                let last = s.rows().saturating_sub(1);
                 let boxes = s.step == Step::Links && s.form.each;
                 match key.code {
                     code if boxes && s.box_key(code) => {}
@@ -455,10 +472,10 @@ impl App {
                         let each = !s.form.each;
                         s.form.set_each(each);
                     }
-                    KeyCode::Up | KeyCode::Char('k') => s.at = s.at.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => s.at = (s.at + 1).min(last),
-                    KeyCode::Home | KeyCode::Char('g') => s.at = 0,
-                    KeyCode::End | KeyCode::Char('G') => s.at = last,
+                    KeyCode::Up | KeyCode::Char('k') => s.go(-1),
+                    KeyCode::Down | KeyCode::Char('j') => s.go(1),
+                    KeyCode::Home | KeyCode::Char('g') => s.go(isize::MIN),
+                    KeyCode::End | KeyCode::Char('G') => s.go(isize::MAX),
                     KeyCode::PageUp => s.scroll = s.scroll.saturating_sub(5),
                     KeyCode::PageDown => s.scroll = (s.scroll + 5).min(s.max.get()),
                     KeyCode::Char('s') => s.give(Some(Answer::Stays)),
@@ -618,7 +635,7 @@ impl App {
                     let same = |f: &FieldDef| was.get(k).is_some_and(|w| w.name == f.name);
                     s.step = Step::Field(s.asked.iter().position(same).unwrap_or(usize::MAX));
                 }
-                s.at = s.at.min(s.rows().saturating_sub(1));
+                s.go(0);
                 // Asked for anew only where the question changed: what is typed stays.
                 let asked = match s.step {
                     Step::Field(k) => k >= s.asked.len(),
@@ -632,7 +649,7 @@ impl App {
                 if asked || s.step == Step::Look {
                     self.split_at(s, Step::Look);
                 }
-                if s.step == Step::Links && s.form.links.is_empty() {
+                if s.step == Step::Links && s.links().is_empty() {
                     self.split_at(s, Step::Look);
                 }
             }

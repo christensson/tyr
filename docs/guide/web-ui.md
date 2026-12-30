@@ -649,16 +649,21 @@ requirement that says two things. Reading in Document, select the part you want 
    opens the other. Where one sentence says both things, put it on **Both** and shorten each text.
    A text you changed is not written over by a later answer, until you press **Write it again from
    the pieces**. Words that are in neither text any more are named.
-3. **What links to it**, its tests first: say of each which part it is about. A row opens to the
+3. **Its own links**, only where it refines two items or more: say which part keeps each. They
+   start on **Both**, which loses nothing, since Review asks about each later; where links of that
+   type are not reviewed nothing is chosen, and **Split** waits. With a single one there is nothing
+   to ask, and a line says that both have it. A line also says when a part would have no such link.
+4. **What links to it**, its tests first: say of each which part it is about. A row opens to the
    test's text and code. Nothing is chosen for you. A link you don't answer stays where it is and
    Review asks about it later; where links of that type are not reviewed nothing would, so
    **Split** waits for your answer.
 
 **One per piece**, at the top, makes an item of each piece on New one: for a list of conditions that
 are to be requirements of their own. A piece on Both goes into each, and so does the line that leads
-the list. Each new one has a row with its title and, unfolded, its text; the first gets the key shown,
-the others the next free ones. A link then has a box for the item and one for every new one, by the
-numbers of the rows. Take a piece back, and the links that were about its item are asked for again.
+the list. Each new one has a row with its title and, unfolded, its text; the first gets the key
+shown, the others the next free ones. A link then has a box for the item and one for every new one,
+by the numbers of the rows; what the item refines goes to all of them, each to be reviewed. Take a
+piece back, and the links that were about its item are asked for again.
 
 Beside **Split** (`Ctrl+Enter`) stands what it still waits for and how many links will need a review:
 no link counts as reviewed because of a split, and "Stays" is not a review either. The links that the

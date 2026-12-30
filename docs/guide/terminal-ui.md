@@ -560,12 +560,19 @@ items and how many links will need a review; `Enter` there writes every file, or
 counts as reviewed because of a split, and "stays" is not a review either. The links the item has
 itself, such as to what it refines, lose their review too when its text changes.
 
+**Where the item refines two items or more**, these links come first, as `refines → SYS-3 Warn the
+driver`: say which part keeps each. They start on `both`, which loses nothing, since Review asks about
+each later; where links of that type are not reviewed they start on `?`, and you have to say. So do
+links the item has to its tests, in models where requirements link to tests. The form says when a
+part would have no such link at all. With a single one there is nothing to ask: both have it.
+
 `o` in the first question makes **one item per piece** instead: each piece on `n` gets an item, for
-a list of conditions that are to be requirements of their own. A piece on both goes into each, and so
-does the line that leads the list. Each is asked a title, `e` on a piece opens your editor on its
-item's text, and the first gets the key you give, the others the next free ones. A link then has
-a box for the item and one for every new one: `←` `→` go to one and `space` ticks it, or its number
-does, and `a` ticks all.
+a list of conditions that are to be requirements of their own. A piece on both goes into each, and
+so does the line that leads the list. Each is asked a title, `e` on a piece opens your editor on its
+item's text, and the first gets the key you give, the others the next free ones. A link then has a
+box for the item and one for every new one: `←` `→` go to one and `space` ticks it, or its number
+does, and `a` ticks all. What the item refines goes to all of them, each to be reviewed, without a
+question.
 
 `space` `U` on either item undoes the split: every file is as it was, the reviews of the links
 included. The menu has it until one of those files changes, also by a review of such a link, something

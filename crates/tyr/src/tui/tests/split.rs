@@ -434,3 +434,113 @@ fn a_text_not_edited_is_not_kept() {
     app.split_changed();
     assert!(screen(&app, 100, 40).contains(&key));
 }
+
+/// <tyr-item id="9181ab87-d466-47f7-848d-74027438932b" type="unittest">
+/// The item's own links, where it refines two items, stand above the tests as they read from it,
+/// at both until a key says otherwise; the one asked about first is the first that has no answer.
+/// At 80 columns and 24 rows every row, the number still to say and the keys are there. The last
+/// page names the links the new one takes by the answers, and a part that would have none, and
+/// each part gets its own. With one item per piece they are no rows, and every key goes past them.
+/// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
+/// <tyr-link type="verifies" target="16b03083-da1f-4141-8bc0-95968953b0a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_own_links_are_dealt_out() {
+    let (d, mut app) = split();
+    press(&mut app, KeyCode::Esc);
+    let one = "7712bd70-d5e9-4d9f-92a2-e1c40e5490e6";
+    let two = "90d90628-8b5a-426d-8caf-9f707e50f4ff";
+    let link = |to: &str| format!("<tyr-link type=\"refines\" target=\"{to}\"");
+    let was = read(&d, SW);
+    let now = was.replacen(&link(one), &format!("{}/>\n{}", link(two), link(one)), 1);
+    std::fs::write(d.path().join(SW), now).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('S'));
+    to_links(&mut app);
+    let rows = ["refines → SYS-BRK-2", "refines → SYS-BRK-1"];
+    assert_eq!(form(&app).at, 2);
+    for (w, h) in [(160, 40), (80, 24)] {
+        let s = screen(&app, w, h);
+        for row in rows {
+            let line = s
+                .lines()
+                .find(|l| l.contains(row))
+                .unwrap_or_else(|| panic!("{s}"));
+            assert!(line.contains("  both   refines"), "{line}");
+        }
+        assert!(
+            s.contains("2 of 2 still to say") && s.contains("s stays"),
+            "{s}"
+        );
+    }
+    // Up past the first row, and one step down.
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('n'));
+    let (stays, new) = (Some(Answer::Stays), Some(Answer::New));
+    assert_eq!(form(&app).form.links, [new, new, None, None]);
+    let s = screen(&app, 80, 24);
+    assert!(s.contains("SW-BRK-1 would have no refines link"), "{s}");
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(form(&app).form.links[1], stays);
+    // Nothing would ask about the note's later.
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('s'));
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&app, 80, 60);
+    let takes = s
+        .lines()
+        .find(|l| l.contains("as SW-BRK-1: "))
+        .unwrap_or_else(|| panic!("{s}"));
+    let after = &s[s.find(takes).unwrap_or_else(|| panic!("{s}"))..];
+    let after = &after[..after.find("not taken").unwrap()];
+    assert!(
+        after.contains("SYS-BRK-2") && !after.contains("SYS-BRK-1"),
+        "{s}"
+    );
+    let key = form(&app).new_name();
+    assert!(
+        s.contains(&format!("Its own: 1 link stays, 1 goes to {key}.")),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status
+            .contains(&format!("Its own: 1 link stays, 1 went to {key}.")),
+        "{}",
+        app.status
+    );
+    let targets = |app: &App, item: &str| -> Vec<String> {
+        let it = app.ws.item(app.ws.resolve(item).unwrap());
+        assert!(it.links.iter().all(|l| l.reviewed.is_none()));
+        it.links.iter().map(|l| l.target.clone()).collect()
+    };
+    assert_eq!(targets(&app, "SW-BRK-1"), [one]);
+    assert_eq!(targets(&app, &key), [two]);
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('U'));
+
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('S'));
+    press(&mut app, KeyCode::Char('o'));
+    to_links(&mut app);
+    let s = screen(&app, 80, 24);
+    assert!(
+        !s.contains("refines") && s.contains("2 of 2 still to say"),
+        "{s}"
+    );
+    for (key, at) in [
+        (KeyCode::Up, 2),
+        (KeyCode::Home, 2),
+        (KeyCode::End, 3),
+        (KeyCode::Down, 3),
+    ] {
+        press(&mut app, key);
+        assert_eq!(form(&app).at, at);
+    }
+}
