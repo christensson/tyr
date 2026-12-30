@@ -414,7 +414,7 @@ Where a version of a project it could match, or with paths one it follows links 
 - what every branch still had and the merge has not;
 - an item that one branch made obsolete or removed while another changed what a review of it looks at.
 
-White space, a move of the item and what tyr writes itself (the text of a reference, the rows of a query) shall be no change. An item, paths or parts given with the command shall limit it, a query shall not. Where a merge joins more branches than two, each pair shall be compared; where two branches went apart at several commits, only what holds against each of these shall be told.
+White space, a move of the item and what tyr writes itself (the text of a reference, the rows of a query) shall be no change. An item, paths or parts given with the command shall limit it, a query shall not. Where a merge joins more branches than two, each pair shall be compared; where two branches went apart at two commits, since each had joined the other, what these have together shall be the start, else only what holds against each of these shall be told.
 
 It shall name the commit of the branch, the item and the parts, with the `tyr diff` that shows them (`not_kept` in JSON), and never say alone that no item changed. Where the clone lacks commits that are needed, or more than eight branches were joined, it shall say that this is not known, and why. It shall compare the project's own items, only read the repository, and answer nothing of a commit that is no merge: what a squash, a rebase or a fast-forward lost can't be seen. The exit status shall not depend on it.
 
@@ -433,7 +433,7 @@ It shall name the commit of the branch, the item and the parts, with the `tyr di
 
 When no item here or in a project that this one uses is called what `tyr log` was asked for, and the project has `vcs: git`, the history shall be searched for the item that had this key or id last, found by its id then: under `S-3 is not here any more`, the log shall say whether a commit removed it, which one, a merge did not keep it, or it is removed and not committed yet, show the item as it was last written, and list its commits as those of any item (`gone` in JSON). An item that has another key since shall be named by it. A key that another item has now is that item's.
 
-The search shall take 2 s at most: where time ends it, the answer shall say that the item is not here and how far back the history was searched; no git shall run on, then or when the reader stops. A name that no item can have shall not be searched for, and where nothing is found, the error shall be as without a history. No other command searches.
+The search shall take 2 s at most: where time ends it, the answer shall say that the item is not here and how far back the history was searched; no git shall run on, then or when the reader stops. A clone that git fetches old files for as they are read shall not be searched, and the answer say so. A name that no item can have shall not be searched for, and where nothing is found, the error shall be as without a history. No other command searches.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-28</tyr-field>

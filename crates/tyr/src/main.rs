@@ -2663,25 +2663,21 @@ fn run_project(
             tui: _,
         }) => {
             let item = item_target(ws, &targets)?;
-            if let Some(t) = &item
-                && let Err(e) = ws.resolve_own(t, "show the history of")
-            {
-                match e.kind {
-                    // The history may tell of one that is gone.
-                    tyr_core::ErrorKind::NotFound => query_hint(ws, &targets, Asks::Changes)?,
-                    _ => return Err(e.into()),
-                }
-            }
-            // Here a name may also be a path's.
-            let or_a_path = |mut e: tyr_core::Error| {
-                if e.kind == tyr_core::ErrorKind::NotFound {
+            // The history may tell of an item that is gone. Else the name may be a path's, or
+            // a query.
+            let named = item.clone();
+            let or_a_path = |mut e: tyr_core::Error| -> anyhow::Error {
+                if e.message.starts_with("no item matches '") {
+                    if let Err(hint) = query_hint(ws, named.as_slice(), Asks::Changes) {
+                        return hint;
+                    }
                     e.message = (e.message).replacen(
                         "no item matches '",
                         "no item, file or directory '",
                         1,
                     );
                 }
-                e
+                e.into()
             };
             let paths = if item.is_some() {
                 Vec::new()

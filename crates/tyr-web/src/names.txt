@@ -67,6 +67,7 @@ CommitLog.changed
 CommitLog.date
 CommitLog.id
 CommitLog.model
+CommitLog.not_kept
 CommitLog.project
 CommitLog.summary
 CountGroup.count

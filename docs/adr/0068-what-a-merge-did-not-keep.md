@@ -27,8 +27,9 @@ its review, the obsolete mark (`api/merge.rs`).
   two, somebody decided at a conflict. A third value is somebody's too. The exception is a text that
   both changed in different lines, of which the merge has one side alone: nobody needed to choose.
 - Moves, white space and what tyr writes itself are no change.
-- More than two branches are compared in pairs. Where two went apart at several commits, a change
-  counts only if it is one against each. Without a common commit, the start is empty. Where a clone
+- More than two branches are compared in pairs. Where two went apart at two commits (each
+  had joined the other), the start is what both have together, part by part, as git makes one; at
+  more, or where these two contradict each other, a change counts only if it is one against each. Without a common commit, the start is empty. Where a clone
   lacks a commit needed for this, the answer is "not known", never "nothing".
 
 It is said beside the check, not in it. A merge cannot be repaired in itself, and it can be meant so,

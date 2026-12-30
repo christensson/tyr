@@ -291,7 +291,8 @@ S-3 6d0e9b1c req  Horn  reqs.md:14
 The first line says which commit removed it, which merge did not keep it, that it is removed and not
 committed yet, or which key it has now. If two items had the key in turn, it is the one that had it
 last; the log of the other one is found by its id. tyr searches the history for the key for at most
-2 s, and says so when it stopped before the beginning.
+2 s, and says so when it stopped before the beginning. A clone that lacks old files
+(`git clone --filter`) is not searched, which it says too.
 
 git starts programs that a repository's own settings name. A clone brings no settings, except
 where a folder among its files is itself laid out as a repository (`HEAD`, `objects` and
@@ -351,7 +352,10 @@ What it does not say:
   of the two, somebody chose. Nothing is said of it, nor of a value written anew in the merge.
 - **A clone without the commits joined** (`--depth`): `check` is silent, and `diff --commit` says
   that it is not known.
-- **The model, a document's own fields and text outside items** are not compared.
+- **A merge below the last commit**: `check` looks at the last one. `tyr diff --commit` and
+  `tyr log ITEM` tell of any.
+- **The model, a document's own fields and text outside items** are not compared, nor items in
+  files that only the model of the branch not kept reads.
 
 When nothing is gone, `check` names two comparisons before you commit the merge, for what only
 you can see:
@@ -366,6 +370,16 @@ A line in a pipeline that fails when a merge dropped something (it needs the who
 
 ```sh
 tyr diff --commit HEAD --format json | jq -e '.not_kept == null'
+```
+
+It looks at the last commit alone. A merge further down, such as one that brought `main` into a
+branch before the branch was merged, is seen by asking for each merge since the last run
+(`$BEFORE`):
+
+```sh
+for m in $(git rev-list --merges "$BEFORE..HEAD"); do
+  tyr diff --commit "$m" --format json | jq -e '.not_kept == null' || exit 1
+done
 ```
 
 **Two new items at one place.** Both branches added an item after the same one. Git keeps the

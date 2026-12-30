@@ -172,8 +172,47 @@ impl Iterator for LogStream {
 impl Drop for LogStream {
     fn drop(&mut self) {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if self._until.is_some() {
+            end(&mut child);
+        }
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+/// End `child` and what it started: on Windows the `git` found first may be a small program
+/// that starts the real one, which would go on alone and hold the pipe that is read.
+fn end(child: &mut Child) {
+    #[cfg(windows)]
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+}
+
+/// How the history is listed.
+#[derive(Default)]
+struct Listing<'a> {
+    options: &'a [&'a str],
+    /// See [`LogStream`].
+    every_side: bool,
+    /// Also what is outside the project's folder.
+    whole: bool,
+    /// For so long, and where to note that it was cut short.
+    limit: Option<(Duration, &'a Arc<AtomicBool>)>,
+}
+
+impl<'a> Listing<'a> {
+    fn of(options: &'a [&'a str]) -> Listing<'a> {
+        Listing {
+            options,
+            ..Listing::default()
+        }
     }
 }
 
@@ -192,7 +231,7 @@ fn stop_after(
             // One that ended by itself has said all.
             if matches!(child.try_wait(), Ok(None)) {
                 stopped.store(true, Ordering::SeqCst);
-                let _ = child.kill();
+                end(&mut child);
             }
         }
     });
@@ -430,10 +469,7 @@ impl Git {
         paths: &[String],
         from: Option<&Position>,
         after: Option<&str>,
-        options: &[&str],
-        every_side: bool,
-        whole: bool,
-        limit: Option<(Duration, &Arc<AtomicBool>)>,
+        how: Listing,
     ) -> Result<(CommitStream<'static>, String)> {
         let Some(start) = self.start(from)? else {
             return Ok((Box::new(std::iter::empty()), String::new()));
@@ -452,13 +488,13 @@ impl Git {
             "--no-renames",
             "--format=%x1e%P%x1f%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
         ]);
-        args.extend(options);
+        args.extend(how.options);
         // The whole repository, its paths from its top.
-        args.extend((!whole).then_some("--relative"));
+        args.extend((!how.whole).then_some("--relative"));
         args.push("--");
         let paths: Vec<String> = paths.iter().map(|p| format!("./{p}")).collect();
         if paths.is_empty() {
-            args.push(if whole { ":/" } else { "." });
+            args.push(if how.whole { ":/" } else { "." });
         }
         args.extend(paths.iter().map(String::as_str));
         let mut child = self
@@ -474,12 +510,12 @@ impl Git {
         };
         let child = Arc::new(Mutex::new(child));
         let stream = LogStream {
-            _until: limit.map(|(within, stopped)| stop_after(&child, within, stopped)),
+            _until: (how.limit).map(|(within, stopped)| stop_after(&child, within, stopped)),
             child,
             ahead: None,
             out: BufReader::new(out),
             done: false,
-            every_side,
+            every_side: how.every_side,
         };
         Ok((Box::new(stream), start))
     }
@@ -1653,29 +1689,44 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)> {
         // All a commit changed, not only what is under `paths`.
-        self.log(paths, from, after, &["--full-diff"], false, false, None)
+        self.log(paths, from, after, Listing::of(&["--full-diff"]))
     }
 
     fn wrote(&self, text: &str, within: Duration) -> Result<Search> {
         let stopped = Arc::new(AtomicBool::new(false));
-        if !searchable(text) || text.len() > PICKAXE_BYTES {
-            return Ok(Search {
-                commits: Box::new(std::iter::empty()),
-                stopped,
-            });
+        if text.len() > PICKAXE_BYTES || text.chars().any(char::is_control) {
+            bail!(InvalidInput, "git cannot search for it");
+        }
+        // There git fetches each old version it reads, one by one, whatever time that takes.
+        let fetched = self.run_raw(&["config", "--get-regexp", r"^remote\..*\.promisor$"]);
+        if fetched.is_ok_and(|o| o.status.success()) {
+            bail!(
+                InvalidInput,
+                "this clone holds the old files only in part (`git clone --filter`)"
+            );
         }
         // A value stands in quotes or between tags. The end counts too: a commit that takes
-        // S-3 away and adds S-30 would else have as many as before. Only the beginning of
-        // an id is known where it has no end.
+        // S-3 away and adds S-30 would else have as many as before. Of an id only the
+        // beginning may be known, and it may be written in capitals.
         let space = "[[:space:]]*";
-        let end = match text.len() >= 8 && text.bytes().all(|b| b.is_ascii_hexdigit()) {
-            true => String::new(),
-            false => format!("{space}[\"'<]"),
+        let hex = |b: u8| b.is_ascii_hexdigit() || b == b'-';
+        let search = match text.len() >= 8 && text.bytes().all(hex) {
+            true => {
+                let either = |c: char| match c.is_ascii_alphabetic() {
+                    true => format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()),
+                    false => c.to_string(),
+                };
+                let id: String = text.chars().map(either).collect();
+                format!("-S[\"'>]{space}{id}")
+            }
+            false => format!("-S[\"'>]{space}{}{space}[\"'<]", as_written(text)),
         };
-        let search = format!("-S[\"'>]{space}{}{end}", escaped(text));
         let options = ["--full-history", "--no-merges", "--pickaxe-regex", &search];
-        let limit = Some((within, &stopped));
-        let commits = self.log(&[], None, None, &options, false, false, limit)?.0;
+        let how = Listing {
+            limit: Some((within, &stopped)),
+            ..Listing::of(&options)
+        };
+        let commits = self.log(&[], None, None, how)?.0;
         Ok(Search { commits, stopped })
     }
 
@@ -1686,7 +1737,11 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'static>, String)> {
         // Each side of a merge is read, also one whose version of a file it did not keep.
-        self.log(paths, from, after, &["--full-history"], true, false, None)
+        let how = Listing {
+            every_side: true,
+            ..Listing::of(&["--full-history"])
+        };
+        self.log(paths, from, after, how)
     }
 
     fn every(&self, start: &str) -> Result<CommitStream<'static>> {
@@ -1699,9 +1754,12 @@ impl Vcs for Git {
         let prefix = self.run(&["rev-parse", "--show-prefix"])?;
         let prefix = prefix.trim_end_matches(['\r', '\n']).to_string();
         let whole = !prefix.is_empty();
-        let log = self
-            .log(&[], Some(&from), None, &options, true, whole, None)?
-            .0;
+        let how = Listing {
+            every_side: true,
+            whole,
+            ..Listing::of(&options)
+        };
+        let log = self.log(&[], Some(&from), None, how)?.0;
         if !whole {
             return Ok(log);
         }
@@ -1731,6 +1789,21 @@ fn searchable(text: &str) -> bool {
 /// A [`searchable`] text as a part of an extended regular expression matching it alone.
 fn escaped(text: &str) -> String {
     text.replace('.', "\\.").replace('+', "\\+")
+}
+
+/// Any text as a part of an extended regular expression that matches it as an attribute or an
+/// element may hold it.
+fn as_written(text: &str) -> String {
+    let one = |c: char| match c {
+        '&' => "(&|&amp;)".to_string(),
+        '<' => "(<|&lt;)".to_string(),
+        '>' => "(>|&gt;)".to_string(),
+        '"' => "(\"|&quot;)".to_string(),
+        '\'' => "('|&apos;|&#39;)".to_string(),
+        c if r"\.[]{}()*+?^$|".contains(c) => format!("\\{c}"),
+        c => c.to_string(),
+    };
+    text.chars().map(one).collect()
 }
 
 /// The most bytes of texts `last_written` puts into one search.

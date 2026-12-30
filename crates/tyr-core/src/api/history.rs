@@ -1470,7 +1470,7 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
 pub fn log_each(
     ws: &Workspace,
     args: &LogArgs,
-    on: impl FnMut(LogEvent) -> Result<bool>,
+    mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     check_fields(&models_compared(ws), &args.fields)?;
     // It would give the same `next` back: no step further.
@@ -1482,7 +1482,7 @@ pub fn log_each(
     }
     match &args.item {
         Some(_) if !args.paths.is_empty() => bail!(InvalidInput, "give an item or paths, not both"),
-        Some(item) => item_log_each(ws, item, args, on),
+        Some(item) => item_log_each(ws, item, args, &mut on),
         None => project_log_each(ws, args, on),
     }
 }
@@ -1559,7 +1559,7 @@ fn item_log_each(
     ws: &Workspace,
     item: &str,
     args: &LogArgs,
-    mut on: impl FnMut(LogEvent) -> Result<bool>,
+    on: &mut dyn FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     let i = match ws.resolve_own(item, "show the history of") {
         Ok(i) => i,
@@ -1568,6 +1568,15 @@ fn item_log_each(
                 return Err(e);
             };
             let gone = gone::find(ws, vcs.as_ref(), item, e, gone::AT_MOST)?;
+            if gone.here {
+                let words = Some(gone.words);
+                return item_log_each(ws, &gone.id, args, &mut |mut e| {
+                    if let LogEvent::Start(s) = &mut e {
+                        s.gone = words.clone();
+                    }
+                    on(e)
+                });
+            }
             return gone_log_each(ws, vcs.as_ref(), gone, args, on);
         }
         Err(e) => return Err(e),

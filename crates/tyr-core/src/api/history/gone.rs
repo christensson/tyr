@@ -30,6 +30,8 @@ pub(super) struct Gone {
     pub(super) words: String,
     /// It is in the last commit, and only the files lack it.
     pub(super) uncommitted: bool,
+    /// It is here, under another name.
+    pub(super) here: bool,
 }
 
 /// The item that had `name` last, when no item here has it now: `missing` says so, and is the
@@ -46,9 +48,17 @@ pub(super) fn find(
     if !may_be_a_name(ws, name) {
         return Err(missing);
     }
-    // What git cannot say is not known: the item is not here all the same.
-    let Ok((found, stopped)) = written(ws, vcs, &canonical_id(name), until) else {
-        return Err(missing);
+    let (found, stopped) = match written(ws, vcs, &canonical_id(name), until) {
+        Ok(found) => found,
+        // The item is not here all the same, but it may have been.
+        Err(e) => {
+            return Err(err!(
+                NotFound,
+                "{}; the history was not searched for it: {}",
+                missing.message,
+                e.message
+            ));
+        }
     };
     let Some((mut item, mut path)) = found else {
         return Err(match stopped {
@@ -70,6 +80,7 @@ pub(super) fn find(
             paths: vec![path],
             item,
             uncommitted: false,
+            here: true,
         });
     }
     // It may have gone on under another key, or in another file: as it was last written.
@@ -82,18 +93,22 @@ pub(super) fn find(
     let model = &project.model;
     let head = At::Rev(vcs.head());
     let there = version(model, vcs, &mut cache, None, head, &path)?
-        .is_some_and(|v| v.items.iter().any(|i| i.id == id));
-    let summary = ItemSummary::new(project, &item);
-    let words = match there {
-        true => "removed from the files, not committed yet".to_string(),
-        false => how(ws, vcs, &id, &path)?,
+        .and_then(|v| v.items.iter().find(|i| i.id == id).cloned());
+    let (words, last) = match &there {
+        Some(_) => (
+            "removed from the files, not committed yet".to_string(),
+            there.clone(),
+        ),
+        None => how(ws, vcs, &id, &path)?,
     };
+    let summary = ItemSummary::new(project, &last.unwrap_or(item));
     Ok(Gone {
         words: format!("{name} is not here any more: {words}"),
         id,
         item: summary,
         paths: vec![path],
-        uncommitted: there,
+        uncommitted: there.is_some(),
+        here: false,
     })
 }
 
@@ -170,29 +185,37 @@ fn stopped_early(missing: Error, within: Duration, back: Option<&str>) -> Error 
     )
 }
 
-/// By which commit the item went that is not in the last one.
-fn how(ws: &Workspace, vcs: &dyn Vcs, id: &str, path: &str) -> Result<String> {
+/// By which commit the item went that is not in the last one, and the item as it was then.
+fn how(ws: &Workspace, vcs: &dyn Vcs, id: &str, path: &str) -> Result<(String, Option<Item>)> {
     let model = &ws.project().model;
     let mut reads = ItemReads::of(id);
     let mut walk =
         ItemWalk::new((model, vcs), &mut reads, id, vec![path.to_string()], None).with_losses(ws);
     let short = |c: &str| c[..c.len().min(8)].to_string();
+    let mut words: Option<String> = None;
     while let Some(c) = walk.next()? {
         let by = format!("{} {}", short(&c.commit.id), c.commit.summary);
-        if let Some(n) = &c.not_kept {
-            let added = n.sides.iter().flat_map(|s| &s.items);
-            if added.clone().any(|l| l.change == What::Added) || !n.dropped.is_empty() {
-                return Ok(format!("not kept by merge {by}"));
-            }
-            if n.retired.iter().any(|r| r.removed) {
-                continue;
-            }
+        let lost = c.not_kept.as_ref().is_some_and(|n| {
+            let mut of = n.sides.iter().flat_map(|s| &s.items);
+            of.any(|l| l.change == What::Added) || !n.dropped.is_empty()
+        });
+        if lost {
+            words.get_or_insert(format!("not kept by merge {by}"));
         }
-        if c.now.is_none() {
-            return Ok(format!("removed by {by}"));
+        match &c.now {
+            Some(item) => {
+                let words = words.unwrap_or("no commit found that removed it".to_string());
+                return Ok((words, Some(item.clone())));
+            }
+            // Of a branch's removal and a merge that took it, the removal says more.
+            None if c.not_kept.is_none() => {
+                words.get_or_insert(format!("removed by {by}"));
+            }
+            None => {}
         }
     }
-    Ok("no commit found that removed it".to_string())
+    let words = words.unwrap_or("no commit found that removed it".to_string());
+    Ok((words, None))
 }
 
 #[cfg(test)]

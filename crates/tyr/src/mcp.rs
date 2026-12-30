@@ -184,13 +184,11 @@ impl TyrServer {
     /// what the last merge did not keep.
     fn beside_a_check(&self) -> Vec<String> {
         let root = self.root();
+        let asked = || tyr_core::api::merge::of_the_last_in(&root, &crate::config::locations());
         #[cfg(feature = "mcp-http")]
-        let hub = self.hub.as_ref().map(|hub| hub.not_kept());
+        let lost = (self.hub.as_ref()).map_or_else(asked, |hub| hub.not_kept());
         #[cfg(not(feature = "mcp-http"))]
-        let hub: Option<Vec<String>> = None;
-        let lost = hub.unwrap_or_else(|| {
-            tyr_core::api::merge::of_the_last_in(&root, &crate::config::locations())
-        });
+        let lost = asked();
         let left = tyr_core::lock::cut_off::left(&root);
         left.into_iter().chain(lost).collect()
     }

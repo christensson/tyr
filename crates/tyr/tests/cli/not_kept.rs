@@ -718,13 +718,35 @@ fn the_log_of_an_item_that_is_gone_says_how_it_went() {
     );
     assert_eq!(commits, ["Join", "Add the bell"]);
 
+    // Changed before the merge dropped it: as it was at last. Keys with any signs in them, and
+    // an id by a part of it, or in capitals.
+    sure(&p, &["switch", "-q", "-c", "horn"]);
+    write("horn.md", item(9, "Horn").replace(">S-9<", ">Ä & (9)<"));
+    commit(&p, "Add");
+    let text = std::fs::read_to_string(p.join("horn.md")).unwrap();
+    write("horn.md", text.replace("Horn", "Loud horn"));
+    commit(&p, "Louder");
+    sure(&p, &["switch", "-q", "-"]);
+    commit(&p, "Meanwhile again");
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Join it", "horn"]);
+    for name in ["Ä & (9)", "99999999-0000", "99999999"] {
+        assert_eq!(gone(&p, name).1, ["Join it", "Louder", "Add"], "{name}");
+        assert!(ok(&p, &["log", name]).contains("Loud horn"), "{name}");
+    }
+    let capital = item(4, "Tall").replace("44444444-", "ABCDEF01-");
+    write("tall.md", capital.replace(">S-4<", ">S-50<"));
+    commit(&p, "Add a tall one");
+    std::fs::remove_file(p.join("tall.md")).unwrap();
+    commit(&p, "Take it out");
+    assert_eq!(gone(&p, "abcdef01").1, ["Take it out", "Add a tall one"]);
+
     // No item had it.
     let error = |name: &str| {
         let r = tyr(&p, &["log", name]);
         assert_eq!((r.code, r.stdout.as_str()), (2, ""));
         r.stderr
     };
-    for name in ["S-77", "Meanwhile", "99999999"] {
+    for name in ["S-77", "Meanwhile", "98989898"] {
         let said = error(name);
         assert!(
             said.contains(&format!("no item, file or directory '{name}'")),
@@ -732,6 +754,13 @@ fn the_log_of_an_item_that_is_gone_says_how_it_went() {
         );
         assert!(!said.contains("searched"), "{said}");
     }
+    // Where git would fetch what it searches.
+    sure(&p, &["config", "remote.origin.promisor", "true"]);
+    let said = error("S-8");
+    assert!(
+        said.contains("'S-8'; the history was not searched for it: this clone"),
+        "{said}"
+    );
     let model = MODEL.replace("vcs: git", "vcs: none");
     write("tyr-model.yaml", model);
     assert!(error("S-8").contains("no item, file or directory 'S-8'"));
@@ -776,4 +805,55 @@ fn the_log_of_an_item_lists_the_merge_that_dropped_a_change() {
         );
     }
     assert!(!ok(&p, &["log", "S-2"]).contains("Join"));
+}
+
+/// <tyr-item id="8ff00d37-8858-47e1-8c40-77f215a5911d" type="integrationtest">
+/// Two branches that joined each other and went on: what one changed after that and a merge
+/// has not is told, though the other branch's first value differs from the older start; what
+/// it has is not. An item whose key another one has now is named by its id in the commands.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_loss_after_branches_joined_each_other_is_told() {
+    let Some((_d, p)) = repository("docs") else {
+        return;
+    };
+    sure(&p, &["switch", "-q", "-c", "a"]);
+    ok(&p, &["set", "S-1", "-f", "limit=12"]);
+    commit(&p, "A1");
+    sure(&p, &["switch", "-q", "-c", "b", "a~1"]);
+    ok(&p, &["set", "S-2", "-f", "limit=22"]);
+    commit(&p, "B1");
+    sure(&p, &["branch", "-q", "b1"]);
+    sure(&p, &["merge", "-q", "-m", "A into B", "a"]);
+    sure(&p, &["switch", "-q", "a"]);
+    sure(&p, &["merge", "-q", "-m", "B into A", "b1"]);
+    sure(&p, &["commit", "-q", "--allow-empty", "-m", "A2"]);
+    sure(&p, &["switch", "-q", "b"]);
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "All kept", "a"]);
+    assert_eq!(told(&p, "HEAD"), Vec::<String>::new());
+    sure(&p, &["reset", "-q", "--hard", "HEAD~1"]);
+    sure(&p, &["switch", "-q", "a"]);
+    ok(&p, &["set", "S-1", "-f", "limit=13"]);
+    commit(&p, "A3");
+    sure(&p, &["switch", "-q", "b"]);
+    assert!(
+        git_out(&p, &["merge-base", "--all", "a", "b"])
+            .trim()
+            .lines()
+            .count()
+            == 2
+    );
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Join", "a"]);
+    assert_eq!(told(&p, "HEAD"), ["changed S-1 limit"]);
+    let log = ok(&p, &["log", "S-1"]);
+    assert!(log.contains("not kept: what "), "{log}");
+
+    let merge = id(&p, "HEAD");
+    ok(&p, &["set", "S-1", "-f", "key=S-9"]);
+    ok(&p, &["set", "S-2", "-f", "key=S-1"]);
+    commit(&p, "Other keys");
+    let shown = ok(&p, &["diff", "--commit", &merge]);
+    let command = format!("--head {merge} 11111111`");
+    assert!(shown.contains(&command), "{shown}");
 }

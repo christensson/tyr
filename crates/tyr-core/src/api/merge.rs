@@ -61,6 +61,10 @@ pub struct NotKept {
     pub unknown: Option<String>,
     /// All of this in words, a line each.
     pub lines: Vec<String>,
+    /// The ids of those whose key names another item now, or several: named by their id.
+    #[serde(skip)]
+    #[schemars(skip)]
+    reused: BTreeSet<String>,
 }
 
 /// What a merge did not keep of one branch.
@@ -159,6 +163,27 @@ impl NotKept {
         self.only(|_| true)
     }
 
+    /// What finds the item in a command: its key, unless that is another's now.
+    fn name<'a>(&self, i: &'a ItemSummary) -> &'a str {
+        match self.reused.contains(&i.id) {
+            true => &i.short_id,
+            false => name(i),
+        }
+    }
+
+    /// The first [`NAMED`] of `items`, each once, and how many there are.
+    fn named<'a>(&self, items: impl Iterator<Item = &'a ItemSummary>) -> (String, usize) {
+        let mut seen = BTreeSet::new();
+        let names: Vec<&str> = (items.filter(|i| seen.insert(i.id.clone())))
+            .map(|i| self.name(i))
+            .collect();
+        let mut said = names[..names.len().min(NAMED)].join(", ");
+        if names.len() > NAMED {
+            said.push_str(&format!(" and {} more", names.len() - NAMED));
+        }
+        (said, names.len())
+    }
+
     /// Every item named.
     pub(super) fn items(&self) -> impl Iterator<Item = &ItemSummary> {
         (self.sides.iter().flat_map(|s| &s.items))
@@ -178,7 +203,7 @@ impl NotKept {
                         " ({}; `tyr diff --base {} --head {m} {}`)",
                         l.parts.join(", "),
                         s.name,
-                        command_word(name(&l.item))
+                        command_word(self.name(&l.item))
                     ),
                     _ => String::new(),
                 };
@@ -202,7 +227,7 @@ impl NotKept {
                     " (`tyr diff --base {} --head {} {}`)",
                     short(from),
                     r.by,
-                    command_word(name(&r.item))
+                    command_word(self.name(&r.item))
                 ),
                 None => String::new(),
             };
@@ -228,7 +253,7 @@ impl NotKept {
         let diff = |base: &str, head: &str, item: &ItemSummary| {
             format!(
                 "`tyr diff --base {base}{head} {}`",
-                command_word(name(item))
+                command_word(self.name(item))
             )
         };
         let row = |l: &Lost| {
@@ -305,19 +330,19 @@ impl NotKept {
             let bases = self.sides.iter().map(|s| s.name.as_str()).collect();
             out.push(format!(
                 "warning: {this} does not keep what a branch changed: {}; {}",
-                named(items).0,
+                self.named(items).0,
                 shows(bases)
             ));
         }
         if !self.dropped.is_empty() {
             out.push(format!(
                 "warning: {this} lacks what no branch removed: {}; {}",
-                named(self.dropped.iter().map(|l| &l.item)).0,
+                self.named(self.dropped.iter().map(|l| &l.item)).0,
                 shows(vec!["HEAD"])
             ));
         }
         let retired = |removed| self.retired.iter().filter(move |r| r.removed == removed);
-        let (names, n) = named(retired(false).map(|r| &r.item));
+        let (names, n) = self.named(retired(false).map(|r| &r.item));
         if let Some(first) = retired(false).next() {
             let (are, them) = are(n);
             let (one, it) = if n == 1 {
@@ -328,10 +353,10 @@ impl NotKept {
             out.push(format!(
                 "warning: {names} {are} obsolete by {by} and the other branch changed {them}; \
                  bring {one} back (`tyr obsolete {} --undo`) or leave {it} so on purpose",
-                command_word(name(&first.item)),
+                command_word(self.name(&first.item)),
             ));
         }
-        let (names, n) = named(retired(true).map(|r| &r.item));
+        let (names, n) = self.named(retired(true).map(|r| &r.item));
         if let Some(first) = retired(true).next() {
             let (are, them) = are(n);
             let how = match (&self.merge, &first.from) {
@@ -370,19 +395,6 @@ fn one_line(i: &ItemSummary) -> String {
     let key = (i.key.as_ref()).map_or(String::new(), |k| format!("{k} "));
     let obsolete = if i.obsolete { " (obsolete)" } else { "" };
     format!("{key}{} {}  {}{obsolete}", i.short_id, i.item_type, i.title)
-}
-
-/// The first [`NAMED`] of `items`, each once, and how many there are.
-fn named<'a>(items: impl Iterator<Item = &'a ItemSummary>) -> (String, usize) {
-    let mut seen = BTreeSet::new();
-    let names: Vec<&str> = (items.filter(|i| seen.insert(i.id.clone())))
-        .map(name)
-        .collect();
-    let mut said = names[..names.len().min(NAMED)].join(", ");
-    if names.len() > NAMED {
-        said.push_str(&format!(" and {} more", names.len() - NAMED));
-    }
-    (said, names.len())
 }
 
 /// What the last commit of the project, or the merge that waits for its commit, does not keep,
@@ -641,6 +653,11 @@ struct Look<'a> {
     beside: bool,
     /// The commits where two branches went apart, by the branches' numbers.
     bases: HashMap<(usize, usize), Vec<usize>>,
+    /// Where two went apart at two commits, the one that these came from.
+    before: HashMap<(usize, usize), usize>,
+    /// Of the item judged, for such two: its number among the versions as both commits together
+    /// have it.
+    together: HashMap<(usize, usize), usize>,
     revs: Vec<String>,
     cache: ScanCache,
     /// By id, the copies of an item in each version.
@@ -707,9 +724,48 @@ impl Read {
         all.all(|v| v == first).then_some(first)
     }
 
+    fn has_same(&self, other: &Read, part: &Part) -> bool {
+        self.there() && other.there() && self.one(part) == other.one(part)
+    }
+
     fn obsolete(&self) -> bool {
         self.there() && self.copies.iter().all(|c| c.contains_key(&Part::Obsolete))
     }
+}
+
+/// An item as `a` and `b` have it together, both made from `then`: each part as the one that
+/// changed it has it. `None` where both changed the same, or it stands twice.
+fn both(then: &Read, a: &Read, b: &Read) -> Option<Read> {
+    if [then, a, b].iter().any(|r| r.copies.len() > 1) {
+        return None;
+    }
+    let one = |t: Option<&Parts>, a: Option<&Parts>, b: Option<&Parts>| match (t, a, b) {
+        (_, a, b) if a == b => Some(a.cloned()),
+        (t, a, b) if a == t => Some(b.cloned()),
+        (t, a, b) if b == t => Some(a.cloned()),
+        (t, Some(a), Some(b)) => {
+            let none = Parts::new();
+            let t = t.unwrap_or(&none);
+            let mut out = Parts::new();
+            for k in a.keys().chain(b.keys()).chain(t.keys()) {
+                let (t, a, b) = (t.get(k), a.get(k), b.get(k));
+                let v = match () {
+                    () if a == b || b == t => a,
+                    () if a == t => b,
+                    () => return None,
+                };
+                if let Some(v) = v {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+            Some(Some(out))
+        }
+        _ => None,
+    };
+    let copies = one(then.copies.first(), a.copies.first(), b.copies.first())?;
+    Some(Read {
+        copies: copies.into_iter().collect(),
+    })
 }
 
 /// What became of one item, by the numbers of the branches.
@@ -738,6 +794,8 @@ impl<'a> Look<'a> {
             only,
             beside: false,
             bases: HashMap::new(),
+            before: HashMap::new(),
+            together: HashMap::new(),
             cache: ScanCache::default(),
             items: BTreeMap::new(),
         }
@@ -786,6 +844,17 @@ impl<'a> Look<'a> {
                     at.push(known.map_or(self.revs.len(), |k| k + 1));
                     if known.is_none() {
                         self.revs.push(rev);
+                    }
+                }
+                if let &[a, b] = at.as_slice()
+                    && let Some(of) = self.vcs.common(&self.revs[a], &self.revs[b])?
+                    && let [first] = of.as_slice()
+                {
+                    let known = self.revs.iter().skip(1).position(|r| r == first);
+                    self.before
+                        .insert((i, j), known.map_or(self.revs.len(), |k| k + 1));
+                    if known.is_none() {
+                        self.revs.push(first.clone());
                     }
                 }
                 self.bases.insert((i, j), at.clone());
@@ -950,9 +1019,19 @@ impl<'a> Look<'a> {
                 continue;
             }
             let mut versions: Vec<Read> = at.iter().map(|c| read(c)).collect();
-            let texts: Vec<Option<&str>> = (at.iter())
+            let mut texts: Vec<Option<&str>> = (at.iter())
                 .map(|c| c.first().map(|(s, k)| s.items[*k].data.as_str()))
                 .collect();
+            self.together.clear();
+            for (pair, before) in &self.before {
+                let of = &self.bases[pair];
+                if let Some(both) = both(&versions[*before], &versions[of[0]], &versions[of[1]]) {
+                    let text = |v: &&usize| versions[**v].has_same(&both, &Part::Text);
+                    texts.push(of.iter().find(text).and_then(|v| texts[*v]));
+                    self.together.insert(*pair, versions.len());
+                    versions.push(both);
+                }
+            }
             let mut found = self.judge(&versions, &texts);
             if self.beside && !found.is_empty() {
                 let now = files.get(self.ws, self.vcs, &id);
@@ -1019,6 +1098,13 @@ impl<'a> Look<'a> {
         out.dropped.sort_by_key(|l| (l.change, place(&l.item)));
         out.retired
             .sort_by_key(|r| (r.removed, r.changed_by.clone(), place(&r.item)));
+        let another = |i: &&ItemSummary| {
+            (i.key.as_deref()).is_some_and(|k| match self.ws.resolve(k) {
+                Ok(now) => self.ws.item(now).id != i.id,
+                Err(e) => e.kind != crate::ErrorKind::NotFound,
+            })
+        };
+        out.reused = (out.items().filter(another).map(|i| i.id.clone())).collect();
         out.lines = out.in_words();
         (!out.is_empty()).then_some(out)
     }
@@ -1052,6 +1138,9 @@ impl<'a> Look<'a> {
 
     /// The commits two branches went apart at; `None` for a start without anything.
     fn starts(&self, i: usize, j: usize) -> Vec<Option<usize>> {
+        if let Some(both) = self.together.get(&(i.min(j), i.max(j))) {
+            return vec![Some(*both)];
+        }
         match self.bases[&(i, j)].as_slice() {
             [] => vec![None],
             all => all.iter().map(|b| Some(*b)).collect(),
