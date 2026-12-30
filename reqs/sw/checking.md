@@ -559,6 +559,20 @@ It is a warning, since a document may show half an item: `tyr check --strict` fa
 ```
 
 ```xml tyr
+<tyr-item id="5add034e-8efa-410a-8149-4c09e477bf25" type="sw-req" status="implemented" uses="U2">
+```
+
+### Two projects with the same ids
+
+`tyr check` shall warn (`shared-ids`) when items of two projects have the same id, as in a project made by copying the folder of another: reviews, known gaps and results are kept by id, and one item's are taken for the other's. It shall compare the opened project and those its own model lists under `externals`, and name no other: a project that only one of those lists, such as another customer of a product, is no business of this one. The warning shall stand once for each two projects, at the entry of the second in the model, with how many of its items share an id; an id that several hold is counted against the first that holds it. Finding them shall take one look at each item of the projects listed, whatever their number.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-51</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2afdc391-9ff5-41ed-8124-4e27388ff5e5" type="sw-req" status="implemented">
 ```
 

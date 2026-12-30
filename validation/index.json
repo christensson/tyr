@@ -2357,6 +2357,15 @@
       ]
     },
     {
+      "case": "shared-ids",
+      "hash": "b6bd8a69a00eac07",
+      "id": "59b8a8b8-278f-4497-a5df-763a50b645cd",
+      "title": "A project copied from another is told",
+      "verifies": [
+        "SW-CHECK-51"
+      ]
+    },
+    {
       "case": "shared-item-type",
       "hash": "d583a4c4b4ee3e84",
       "id": "a00bcf8f-9a83-4761-8fd9-ffa91cd0ea9b",
@@ -3319,6 +3328,18 @@
       "uses": [
         "U2",
         "U3"
+      ]
+    },
+    {
+      "cases": [
+        "shared-ids"
+      ],
+      "hash": "318e88826da62c12",
+      "id": "5add034e-8efa-410a-8149-4c09e477bf25",
+      "key": "SW-CHECK-51",
+      "title": "Two projects with the same ids",
+      "uses": [
+        "U2"
       ]
     },
     {
@@ -4737,6 +4758,7 @@
         "SW-CHECK-27",
         "SW-CHECK-29",
         "SW-CHECK-50",
+        "SW-CHECK-51",
         "SW-CHECK-38",
         "SW-CHECK-39",
         "SW-CHECK-40",

@@ -3998,6 +3998,26 @@ Malfunction it reveals: A file of items skipped without a word because of the pr
 ```
 
 ```xml tyr
+<tyr-item id="59b8a8b8-278f-4497-a5df-763a50b645cd" type="case">
+```
+
+### A project copied from another is told
+
+Fault: `copy` was made by copying this project's folder: two of its three items have the ids of items here.
+
+Near miss: `apart` has items with the same keys and texts, and ids of its own.
+
+Expected: One `shared-ids` warning at the entry of `copy` in the model, for 2 of its 3 items.
+
+Malfunction it reveals: A review or a known gap of one project taken for one of another, with no word.
+
+```xml tyr
+<tyr-field name="case">shared-ids</tyr-field>
+<tyr-link type="verifies" target="5add034e-8efa-410a-8149-4c09e477bf25"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="8e51223e-0c0a-4aec-9f6b-739f0583729f" type="case">
 ```
 

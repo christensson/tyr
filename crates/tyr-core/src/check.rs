@@ -11,6 +11,7 @@ use crate::scan::{Item, Project};
 
 mod broken_links;
 mod messages;
+mod shared_ids;
 
 pub(crate) use broken_links::{not_said_twice, without_the_advice};
 pub(crate) use messages::{Conflicts, FIRST_GET_IT, first_get_it, without_the_copy};
@@ -1171,6 +1172,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             message,
         ));
     }
+
+    out.extend(shared_ids::shared_ids(w));
 
     // Required links
     // Links written by key, with the item each names: reported as `link-by-key` already,

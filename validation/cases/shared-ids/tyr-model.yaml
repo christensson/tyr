@@ -1,0 +1,10 @@
+id: lamp
+externals:
+  - {id: apart, path: apart}
+  - {id: copy, path: copy}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}

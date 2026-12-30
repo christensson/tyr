@@ -258,6 +258,20 @@ Repair it there, or get a copy that is sound. You hear only of a project that an
 to, or that a link rule or event type of your model names. A product that lists the projects using
 it hears nothing of their mistakes.
 
+### A project made by copying another
+
+Copying a project's folder to start a new one copies the ids of its items. An id means one item
+everywhere: reviews, known gaps and results are kept by it, so those of one project are taken for
+the other's. `tyr check` warns, once for each two projects, at the entry of your model:
+
+```text
+tyr-model.yaml:3:1: warning[shared-ids]: 7 of the 7 items of demo/copy have ids of items of demo/lamp: was one copied from the other? What is kept by id, such as reviews and known gaps, is taken for both
+```
+
+It compares your project and those your model lists under `externals`. A copy that no model
+lists beside its origin is told by nobody, so start a new project with `tyr init` and create its
+items there. Of two projects that another one lists you hear nothing.
+
 ## Definitions from another project
 
 A model can take field types, item types, link types, event sources and event types from a

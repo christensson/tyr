@@ -1,0 +1,145 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "shared-ids",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 4,
+        "message": "2 of the 3 items of copy have ids of items of lamp: was one copied from the other? What is kept by id, such as reviews and known gaps, is taken for both",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": true,
+    "warnings": 1
+  },
+  "codes": [
+    "shared-ids"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "apart",
+        "items": 2,
+        "links": 0,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "copy",
+        "items": 3,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "353550001a87dead",
+          "id": "00000001-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The lamp shall light.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "74b8f50720256b10",
+          "id": "00000002-0000-4000-8000-000000000001",
+          "key": "R-2",
+          "line": 5,
+          "title": "The lamp shall dim.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "apart",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "e867e7c382541586fb73a7802505f41058d0b6453e48799a65aab54b53a71a78"
+          }
+        },
+        {
+          "id": "copy",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "90ac18c07789d3c991c09847f7461289a6d45800dfd79ea38a5182e9511ac3a6"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "44026a2ad30a2550032e18f236711d036b5e69d7c589e31a2918caecbc148e1a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "shared-ids",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 4,
+            "message": "2 of the 3 items of copy have ids of items of lamp: was one copied from the other? What is kept by id, such as reviews and known gaps, is taken for both",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}
