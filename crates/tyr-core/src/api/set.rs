@@ -977,8 +977,7 @@ impl Planned {
     fn change(self) -> FieldChange {
         let (mut added, mut removed) = (Vec::new(), Vec::new());
         if let Some(fd) = &self.several {
-            let list =
-                |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+            let list = |v: &Option<String>| fd.values_as_written(v.as_deref().unwrap_or(""));
             let (was, now) = (list(&self.old), list(&self.value));
             added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
             removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();

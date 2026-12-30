@@ -1226,7 +1226,8 @@ fn field_diff(
     let def = def.and_then(|d| d.field(name));
     let (mut added, mut removed) = (Vec::new(), Vec::new());
     if let Some(fd) = def.filter(|f| f.multiple) {
-        let list = |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+        // Each side whole, also a value that the model has no more.
+        let list = |v: &Option<String>| fd.values_as_written(v.as_deref().unwrap_or(""));
         let (was, now) = (list(&old), list(&new));
         // The same values in another order or spacing: not a change.
         if was == now {
@@ -1470,6 +1471,39 @@ mod tests {
             .iter()
             .find(|d| d.item.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("no {key} in {:?}", r.items))
+    }
+
+    /// <tyr-item id="b7f3d5a2-1e6c-4c80-95ab-27d4e8f0c913" type="unittest">
+    /// Of a field with several values, one that the model takes no longer, or never took, is
+    /// said to be removed or added as written, and those beside it are not; the same values in
+    /// another order are no change, with such a value among them too.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_value_the_model_lacks_is_not_left_out() {
+        let model = "items:\n  - name: req\n    fields: [{name: on, type: {type: enum, values: [b, a, c]}, multiple: true}]\n";
+        let at = Path::new("/p");
+        let m = crate::model::Model::from_str(model, at, &at.join("tyr-model.yaml")).unwrap();
+        let sel = Selection {
+            only: &[],
+            fields: &[],
+        };
+        let change = |old: Option<&str>, new: Option<&str>| {
+            let values = (old.map(str::to_string), new.map(str::to_string));
+            let d = field_diff(m.item_type("req"), "on", values, &sel)?;
+            assert_eq!((d.old.as_deref(), d.new.as_deref()), (old, new));
+            Some((d.added.join(" "), d.removed.join(" ")))
+        };
+        let said = |a: &str, r: &str| Some((a.to_string(), r.to_string()));
+        assert_eq!(change(Some("a, red"), Some("a")), said("", "red"));
+        assert_eq!(change(Some("a"), Some("a, red")), said("red", ""));
+        assert_eq!(
+            change(Some("red, a"), Some("c, a, blue")),
+            said("c blue", "red")
+        );
+        assert_eq!(change(Some("red"), None), said("", "red"));
+        assert_eq!(change(Some("red, a, b"), Some("b, a,red")), None);
+        assert_eq!(change(Some("a, b"), Some("a, c")), said("c", "b"));
     }
 
     /// <tyr-item id="c955210e-e689-40ea-b6b8-78a042f5fccc" type="unittest">

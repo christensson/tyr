@@ -525,6 +525,28 @@ impl FieldDef {
         Ok(out)
     }
 
+    /// [`FieldDef::values`] of another version of the item, or of one with a mistake: a value
+    /// the field does not take (any longer) is kept as it is written, after those of an enum,
+    /// never left out.
+    pub fn values_as_written(&self, raw: &str) -> Vec<String> {
+        if let Ok(all) = self.values(raw) {
+            return all;
+        }
+        let mut out: Vec<String> = Vec::new();
+        for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let one = (self.values(part).ok()).and_then(|v| v.into_iter().next());
+            let v = one.unwrap_or_else(|| part.to_string());
+            if !out.contains(&v) {
+                out.push(v);
+            }
+        }
+        out.sort();
+        if let FieldKind::Enum(order) = &self.kind {
+            out.sort_by_key(|v| order.iter().position(|o| o == v).unwrap_or(order.len()));
+        }
+        out
+    }
+
     /// How many values a multiple field's raw value repeats.
     pub fn repeated(&self, raw: &str) -> Vec<String> {
         let mut seen: Vec<&str> = Vec::new();
