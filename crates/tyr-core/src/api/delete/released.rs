@@ -3,7 +3,7 @@
 //! `vcs:`, and only of items in documents: that of a test goes with its function.
 //!
 //! The newest tag is searched whole, by one search for all items. Only for those not in it,
-//! mostly drafts, are the documents of every tag read, each text once. So the number of
+//! mostly drafts, are the files of every tag read that may be documents, each text once. So the number of
 //! questions to git grows neither with the items nor with the tags.
 
 use std::collections::HashMap;
@@ -11,6 +11,12 @@ use std::collections::HashMap;
 use super::super::Workspace;
 use crate::Result;
 use crate::vcs::{Ref, RefKind, Vcs};
+
+/// Files of these names hold no text.
+const NO_TEXT: [&str; 14] = [
+    "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "docx", "xlsx", "pptx", "zip", "gz", "jar",
+    "woff2",
+];
 
 /// What the tags say of some items.
 #[derive(Debug, Default)]
@@ -56,15 +62,21 @@ fn look(
         let left = items.iter().filter(|i| !found.contains_key(i));
         left.copied().collect()
     };
+    let mut unread = None;
     if let Some(newest) = tags.first() {
-        let ids: Vec<&str> = items.iter().map(|i| id(*i)).collect();
+        // Also as it is written without its hyphens.
+        let written = |i: &usize| [id(*i).to_string(), id(*i).replace('-', "")];
+        let ids: Vec<String> = items.iter().flat_map(written).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         for path in vcs.files_holding(&newest.commit, &ids)? {
             crate::stop::here();
-            let text = vcs
-                .read_from_top(&newest.commit, &path)?
-                .unwrap_or_default();
+            let Some(text) = vcs.read_from_top(&newest.commit, &path)? else {
+                unread = Some(format!("{path} in {} cannot be read", newest.name));
+                continue;
+            };
+            let there = item_ids(&text);
             for i in not_yet(found) {
-                if is_item(&text, id(i)) {
+                if there.iter().any(|t| t == id(i)) {
                     found.insert(i, newest.name.clone());
                 }
             }
@@ -73,26 +85,37 @@ fn look(
     let commits: Vec<&str> = tags.iter().skip(1).map(|t| t.commit.as_str()).collect();
     if !commits.is_empty() && !not_yet(found).is_empty() {
         let model = &ws.project().model;
+        // A file of any other name may have been a document, or be the same as one: git names
+        // each content once. Only code and what is no text are left out.
+        let no_document = |path: &str| {
+            let path = std::path::Path::new(path);
+            let ext = path.extension().and_then(|e| e.to_str());
+            (model.file_type_for(path)).is_some_and(|ft| !ft.is_markdown())
+                || ext.is_some_and(|e| NO_TEXT.iter().any(|n| n.eq_ignore_ascii_case(e)))
+        };
         for (path, content) in vcs.contents_of(&commits)? {
             crate::stop::here();
             let left = not_yet(found);
             if left.is_empty() {
                 break;
             }
-            let ft = model.file_type_for(std::path::Path::new(&path));
-            if !ft.is_some_and(|ft| ft.is_markdown()) {
+            if no_document(&path) {
                 continue;
             }
             let text = vcs.read_content(&content)?.unwrap_or_default();
-            for i in left.into_iter().filter(|i| is_item(&text, id(*i))) {
-                if let Some(tag) = newest_with(vcs, &tags, &path, id(i))? {
-                    found.insert(i, tag);
-                }
+            let there = item_ids(&text);
+            for i in left
+                .into_iter()
+                .filter(|i| there.iter().any(|t| t == id(*i)))
+            {
+                // None: the file's name is not one that git can be asked for as text.
+                let tag = newest_with(vcs, &tags, &path, id(i))?;
+                found.insert(i, tag.unwrap_or_else(|| "an older tag".into()));
             }
         }
     }
     if not_yet(found).is_empty() || !vcs.cut_off()? {
-        return Ok(None);
+        return Ok(unread);
     }
     Ok(Some(
         "this clone holds only a part of the history, so tags may be missing (`git fetch \
@@ -105,27 +128,36 @@ fn look(
 fn newest_with(vcs: &dyn Vcs, tags: &[Ref], path: &str, id: &str) -> Result<Option<String>> {
     for t in tags {
         let text = vcs.read_from_top(&t.commit, path)?;
-        if text.is_some_and(|text| is_item(&text, id)) {
+        if text.is_some_and(|text| item_ids(&text).iter().any(|t| t == id)) {
             return Ok(Some(t.name.clone()));
         }
     }
     Ok(None)
 }
 
-/// Whether `text` has the item `id`, not only a link or a reference to it.
-fn is_item(text: &str, id: &str) -> bool {
-    text.match_indices(id).any(|(at, _)| {
-        let before = &text[..at];
-        let Some(tag) = before.rfind("<tyr-") else {
-            return false;
-        };
-        let (tag, attribute) = (&before[tag..], before.trim_end_matches(['"', '\'']));
-        let name = (attribute.trim_end().strip_suffix('=')).map(str::trim_end);
-        tag.starts_with("<tyr-item")
-            && name
-                .and_then(|n| n.strip_suffix("id"))
-                .is_some_and(|n| n.ends_with(char::is_whitespace))
-    })
+/// The ids of the items in `text`, as tyr reads them; those of links and references are not.
+fn item_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for (at, open) in text.match_indices("<tyr-item") {
+        let mut rest = &text[at + open.len()..];
+        // Its attributes, up to the end of the tag.
+        while let Some(q) = rest.find(['"', '\'', '>']) {
+            let Some(quote) = rest[q..].chars().next().filter(|c| *c != '>') else {
+                break;
+            };
+            let Some((value, after)) = rest[q + 1..].split_once(quote) else {
+                break;
+            };
+            let name = rest[..q].trim_end().strip_suffix('=').map(str::trim_end);
+            let name = name.and_then(|n| n.strip_suffix("id"));
+            if name.is_some_and(|n| n.ends_with(char::is_whitespace)) {
+                ids.push(crate::scan::canonical_id(value));
+                break;
+            }
+            rest = after;
+        }
+    }
+    ids
 }
 
 #[cfg(test)]

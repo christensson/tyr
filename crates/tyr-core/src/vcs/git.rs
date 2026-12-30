@@ -26,7 +26,7 @@ use super::{
 use crate::{Result, bail, err};
 
 /// How many ids one call of git takes: Windows allows 32,767 characters in all.
-const PER_CALL: usize = 500;
+const PER_CALL: usize = 400;
 
 pub struct Git {
     root: PathBuf,
@@ -1132,7 +1132,16 @@ impl Vcs for Git {
     fn files_holding(&self, rev: &str, texts: &[&str]) -> Result<Vec<String>> {
         let mut found = BTreeSet::new();
         for some in texts.chunks(PER_CALL) {
-            let mut args = vec!["grep", "-l", "-z", "-a", "-F", "--full-name", "--no-color"];
+            let mut args = vec![
+                "grep",
+                "-l",
+                "-z",
+                "-a",
+                "-F",
+                "-i",
+                "--full-name",
+                "--no-color",
+            ];
             args.push("--no-recurse-submodules");
             args.extend(some.iter().flat_map(|t| ["-e", *t]));
             args.extend([rev, "--", ":(top)"]);

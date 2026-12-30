@@ -2103,6 +2103,18 @@ mod tests {
         assert!(show.find("closest(\"details\")") < show.find("keyboard::give(&e)"));
     }
 
+    /// <tyr-item id="a75f8563-29ea-4a4d-b38b-ffae663bf283" type="unittest">
+    /// The form sends the links chosen once for several new items as not reviewed, and those of
+    /// one item as reviewed.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_for_several_items_wait() {
+        let code = include_str!("form.rs");
+        let sends = concat!(r#""link": link, "unrev"#, r#"iewed": n > 1}"#);
+        assert_eq!(code.matches(sends).count(), 1);
+    }
+
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c837" type="unittest">
     /// The target of the item a new one is like stands first; several of one type are one
     /// choice, also of another project's items. A form that is like none is unchanged by it.

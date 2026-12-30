@@ -133,13 +133,12 @@ impl App {
         if let Some(new) = named.iter().find(|p| !look.named().contains(p)) {
             anyhow::bail!("{} is named at {new} by now: nothing deleted", w.name);
         }
-        if let Some(tag) = (now.released.as_ref()).filter(|t| !look.named().contains(t)) {
-            anyhow::bail!("{} is in {tag} by now: nothing deleted", w.name);
-        }
+        let shown = (now.released.clone()).filter(|t| look.named().contains(t));
         let file = self.ws.item(i).file.clone();
         let r = delete::run(
             &mut self.ws,
             &DeleteArgs {
+                shown: Some(shown.unwrap_or_default()),
                 items: vec![w.origin.clone()],
                 expected: read,
                 force: now.force,

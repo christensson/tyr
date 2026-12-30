@@ -538,7 +538,7 @@ pub trait Vcs {
         Ok(Vec::new())
     }
     /// The files of the whole repository, by their path from its top, that hold one of `texts`
-    /// (each a plain text of one line) at revision `rev`.
+    /// (each a plain text of one line, upper or lower case) at revision `rev`.
     fn files_holding(&self, rev: &str, texts: &[&str]) -> Result<Vec<String>> {
         let _ = (rev, texts);
         crate::bail!(NotAllowed, "{} cannot search a version", self.name())

@@ -94,8 +94,10 @@ CreateResult.line
 CreateResult.note
 CreateResult.place
 CreateResult.text
+DeleteLook.force
 DeleteLook.hash
 DeleteLook.named
+DeleteLook.released
 DeleteLook.says
 DeleteResult.code_left
 DeleteResult.deleted
@@ -103,6 +105,7 @@ DeleteResult.files_empty
 DeleteResult.files_removed
 DeleteResult.findings
 DeleteResult.kept
+DeleteResult.note
 DeleteResult.stays
 Derived.fields
 Derived.items

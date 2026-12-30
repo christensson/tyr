@@ -50,6 +50,7 @@ fn open(dir: &Path) -> Workspace {
 
 fn args(items: &[&str]) -> DeleteArgs {
     DeleteArgs {
+        shown: None,
         items: items.iter().map(|s| s.to_string()).collect(),
         expected: Vec::new(),
         force: false,
@@ -355,4 +356,102 @@ fn git_is_asked_a_fixed_number_of_times() {
         git(dir, &["tag", "-d", &format!("v{n}")]);
     }
     assert!(counted(&["R-1"]).len() <= one.len());
+}
+
+/// <tyr-item id="759c7214-c15d-4227-a4d7-7568bf098926" type="unittest">
+/// A released item is found however its id was written, in upper case, without hyphens or with
+/// spaces, in the newest tag and in an older one, and in a file of another name: one that is
+/// no document now, or a copy with the same bytes.
+/// <tyr-link type="verifies" target="92a775fb-5874-4bdd-ba60-b3f0dbe4fa0e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_release_however_it_was_written() {
+    let long = "abcdefab-0000-4000-8000-000000000001";
+    let text = |written: &str| item(1).replace(&id(1), written);
+    for written in [
+        long.to_uppercase(),
+        long.replace('-', ""),
+        format!(" {long} "),
+    ] {
+        let Some(d) = repo(VCS, &[&[("a.md", text(&written))]]) else {
+            return;
+        };
+        let dir = d.path();
+        git(dir, &["tag", "v1"]);
+        assert!(refusal(dir, &["R-1"]).starts_with("R-1 is in v1: "));
+        std::fs::write(dir.join("a.md"), text(long)).unwrap();
+        assert!(refusal(dir, &["R-1"]).starts_with("R-1 is in v1: "));
+        commit(dir, &[("a.md", "x\n".into())]);
+        git(dir, &["tag", "v2"]);
+        std::fs::write(dir.join("a.md"), text(long)).unwrap();
+        assert!(refusal(dir, &["R-1"]).starts_with("R-1 is in v1: "));
+    }
+    let gone = [("a.bak", "x\n".into()), ("b.md", "x\n".into())];
+    let files = [("a.bak", item(1)), ("b.md", item(1)), ("c.txt", item(2))];
+    let d = repo(VCS, &[&files, &gone, &[("c.txt", "y\n".into())]]).unwrap();
+    git(d.path(), &["tag", "v1", "HEAD~2"]);
+    git(d.path(), &["tag", "v2"]);
+    std::fs::write(d.path().join("a.md"), item(1) + &item(2)).unwrap();
+    for key in ["R-1", "R-2"] {
+        let said = refusal(d.path(), &[key]);
+        assert!(said.starts_with(&format!("{key} is in v1: ")), "{said}");
+    }
+}
+
+/// <tyr-item id="bf1d03b1-0827-431f-a513-dbf13cb9ded7" type="unittest">
+/// An item tagged after the question of a UI was shown stays, though `force` was sent since a
+/// reference names it; with the tag that was shown it goes.
+/// <tyr-link type="verifies" target="92a775fb-5874-4bdd-ba60-b3f0dbe4fa0e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_tag_that_was_not_shown() {
+    let Some(d) = repo(VCS, &[&[("a.md", item(1))]]) else {
+        return;
+    };
+    git(d.path(), &["tag", "v1"]);
+    let confirmed = |shown: &str| DeleteArgs {
+        force: true,
+        shown: Some(shown.into()),
+        ..args(&["R-1"])
+    };
+    for shown in ["", "v0"] {
+        let e = run(&mut open(d.path()), &confirmed(shown)).unwrap_err();
+        assert_eq!(e.message, "R-1 is in v1 by now: nothing deleted");
+    }
+    let r = run(&mut open(d.path()), &confirmed("v1")).unwrap();
+    assert_eq!(r.deleted.len(), 1);
+}
+
+/// <tyr-item id="ec401e37-2c8a-4db7-a8ee-0e6ab3fe2eb8" type="unittest" runs_on="linux">
+/// A document in a tag whose name is no Unicode is not passed over: in the newest tag the
+/// answer says that it cannot be read, in an older one the item is refused.
+/// <tyr-link type="verifies" target="92a775fb-5874-4bdd-ba60-b3f0dbe4fa0e"></tyr-link>
+/// </tyr-item>
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_no_unicode() {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(d) = repo(VCS, &[]) else {
+        return;
+    };
+    let dir = d.path();
+    let odd = dir.join(std::ffi::OsStr::from_bytes(b"sm\xf6r.md"));
+    std::fs::write(&odd, item(1) + &item(2)).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-qm", "odd"]);
+    git(dir, &["tag", "old"]);
+    std::fs::remove_file(&odd).unwrap();
+    std::fs::write(dir.join("a.md"), item(1) + &item(2)).unwrap();
+    let r = run(&mut open(dir), &args(&["R-2"])).unwrap();
+    let note = r.note.unwrap();
+    assert!(note.contains("in old cannot be read"), "{note}");
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-qm", "gone"]);
+    std::fs::write(dir.join("a.md"), "x\n").unwrap();
+    git(dir, &["commit", "-qam", "none"]);
+    // Both of one second: git gives them by their names.
+    git(dir, &["tag", "new"]);
+    std::fs::write(dir.join("a.md"), item(1)).unwrap();
+    let said = refusal(dir, &["R-1"]);
+    assert!(said.starts_with("R-1 is in an older tag: "), "{said}");
 }

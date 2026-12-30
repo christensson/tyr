@@ -1938,7 +1938,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
         write(
             "delete",
             look.with_untracked(|l| {
-                json!({"items": [id2], "expected": [l["hash"]], "force": l["force"]})
+                json!({"items": [id2], "expected": [l["hash"]], "force": l["force"], "shown": l["released"].as_str().unwrap_or("")})
             }),
             "Deleted",
             move |r| {

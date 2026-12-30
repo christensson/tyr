@@ -874,6 +874,7 @@ impl App {
             let r = tyr_core::api::delete::run(
                 &mut app.ws,
                 &tyr_core::api::delete::DeleteArgs {
+                    shown: None,
                     items: vec![id],
                     expected: read,
                     force: false,

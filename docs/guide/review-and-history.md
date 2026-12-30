@@ -75,8 +75,9 @@ through them one link at a time: the item, for a test with its code, over that d
 the other links to it. `x` there offers what to do when a link does not hold; one left as it is
 stays suspect, which is all that is recorded of a no.
 
-`tyr link` and `tyr create` write the fingerprint, except to an obsolete item
-(`tyr link --unreviewed` does not: for a link brought in from another tool where it needed a
+`tyr link` of one item to one other and `tyr create` write the fingerprint, except to an obsolete
+item. Links from several items, from those of `-q`, or to several targets wait for a review, since
+nobody has read each pair (`tyr link --unreviewed` does not: for a link brought in from another tool where it needed a
 review, which then shows as unreviewed). A link pointed at another item with
 `tyr link … --instead-of OLD` never gets one, whatever the old link had: nobody has compared the
 item with its new target yet, so it waits here as unreviewed.

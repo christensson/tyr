@@ -47,6 +47,11 @@ pub struct DeleteArgs {
     /// Keep each item's text as prose; only its tags, fields and links go.
     #[serde(default)]
     pub keep_text: bool,
+    /// The tag that the question of a UI showed to hold the item, empty: none. With `force`, one
+    /// that another tag holds by now is refused. In no schema.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub shown: Option<String>,
 }
 
 /// With `keep_text`: where an item's text now stands as the document's prose.
@@ -173,6 +178,7 @@ pub struct Say {
 /// but for what names it, which the answer says.
 pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
     let args = DeleteArgs {
+        shown: None,
         items: vec![item.to_string()],
         expected: Vec::new(),
         force: true,
@@ -541,6 +547,12 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
             bail!(NotAllowed, "{}", why.join(". Besides, "));
         }
         note = released.unknown.as_deref().map(unknown);
+    } else if let Some(shown) = &args.shown {
+        let held = released::released(ws, &documents).held;
+        if let Some((i, tag)) = held.iter().find(|(_, tag)| tag != shown) {
+            let me = name(ws.summary(*i));
+            bail!(Conflict, "{me} is in {tag} by now: nothing deleted");
+        }
     }
     Ok(Asked {
         set,
@@ -765,6 +777,7 @@ mod tests {
 
     fn delete(ws: &mut Workspace, items: &[&str], keep_text: bool) -> Result<DeleteResult> {
         let args = DeleteArgs {
+            shown: None,
             items: items.iter().map(|s| s.to_string()).collect(),
             expected: Vec::new(),
             force: false,
@@ -973,6 +986,7 @@ mod tests {
         // The hash is that of the copy named, not of the other.
         let hashes: Vec<String> = ws.project().items.iter().map(|i| i.hash()).collect();
         let mut args = DeleteArgs {
+            shown: None,
             items: vec![format!("a.md:{}", copies[1])],
             expected: vec![hashes[0].clone()],
             force: false,
@@ -1133,6 +1147,7 @@ mod tests {
             (vec!["00000002", "00000003"], true),
         ] {
             let args = DeleteArgs {
+                shown: None,
                 items: items.iter().map(|s| s.to_string()).collect(),
                 expected: Vec::new(),
                 force,
@@ -1144,6 +1159,7 @@ mod tests {
         let e = delete(&mut ws, &["00000002"], true).unwrap_err();
         assert!(e.message.contains("is for Markdown"), "{}", e.message);
         let args = DeleteArgs {
+            shown: None,
             items: vec!["00000002".into()],
             expected: vec!["0".into()],
             force: false,

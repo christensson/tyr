@@ -2395,6 +2395,7 @@ fn run_project(
             let r = api::delete::run(
                 ws,
                 &api::delete::DeleteArgs {
+                    shown: None,
                     items: item,
                     expected,
                     force,
