@@ -243,7 +243,7 @@ As an engineer changing requirements or tests, I need to see which items a chang
 
 ### Retire requirements without deleting them
 
-As a requirements engineer, I need to retire an item while keeping its text, key and links, so that its history and references stay valid and its key is never reused, while everyday listings, counts and coverage only show the items that still apply.
+As a requirements engineer, I need to retire an item while keeping its text, key and links, so that its history and references stay valid and its key is never reused, also when somebody would delete a released one by the way, while everyday listings, counts and coverage only show the items that still apply.
 
 ```xml tyr
 <tyr-field name="key">STK-19</tyr-field>

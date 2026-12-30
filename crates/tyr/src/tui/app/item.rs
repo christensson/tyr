@@ -114,7 +114,9 @@ impl App {
         }));
         let title = format!("Delete {}?", w.name);
         let shown = Look::new(title, lines, Some("delete".into()));
-        Ok(Some(Prompt::Look(shown.of(vec![look.hash], look.named))))
+        let mut needs = look.named;
+        needs.extend(look.released);
+        Ok(Some(Prompt::Look(shown.of(vec![look.hash], needs))))
     }
 
     /// `tyr delete`, with `--force` when what dangles then was shown.
@@ -126,9 +128,13 @@ impl App {
             anyhow::bail!("nothing was shown to delete");
         };
         // Named somewhere else since it was shown: shown anew.
-        let named = delete::look(&self.ws, &w.origin)?.named;
+        let now = delete::look(&self.ws, &w.origin)?;
+        let named = &now.named;
         if let Some(new) = named.iter().find(|p| !look.named().contains(p)) {
             anyhow::bail!("{} is named at {new} by now: nothing deleted", w.name);
+        }
+        if let Some(tag) = (now.released.as_ref()).filter(|t| !look.named().contains(t)) {
+            anyhow::bail!("{} is in {tag} by now: nothing deleted", w.name);
         }
         let file = self.ws.item(i).file.clone();
         let r = delete::run(
@@ -136,7 +142,7 @@ impl App {
             &DeleteArgs {
                 items: vec![w.origin.clone()],
                 expected: read,
-                force: !named.is_empty(),
+                force: now.force,
                 keep_text: false,
             },
         )?;
@@ -152,6 +158,9 @@ impl App {
         }
         if !r.files_empty.is_empty() {
             from.push_str(&format!(" · empty now: {file}"));
+        }
+        if let Some(note) = &r.note {
+            from.push_str(&format!(" · {note}"));
         }
         let said = with_findings(format!("deleted {} {from}", w.name), &r.findings);
         // It is deleted all the same.

@@ -40,7 +40,7 @@ pub struct Look {
     pub go: Option<String>,
     /// The items' hashes as looked at: one changed meanwhile refuses the write.
     expected: Vec<String>,
-    /// Where the item to delete was named, as shown.
+    /// Where the item to delete was named, and the tag that holds it, as shown.
     named: Vec<String>,
     /// Another key of this page, as its frame says it: `e: text`.
     pub keys: Option<&'static str>,

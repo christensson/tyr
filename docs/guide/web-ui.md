@@ -768,8 +768,9 @@ In the item pane, or in Browse:
   **Move…** moves one ([Move an item](#move-an-item)), and **Split…** makes two of it ([Split a
   requirement in two](#split-a-requirement-in-two));
 - **Mark obsolete** asks first when active items still link to the item, and names them;
-- **Delete…** deletes it: the confirm says what goes, a requirement left without a test, and the
-  references, lists and tables that name the item, which then dangle. Of a test only the comment
+- **Delete…** deletes it: the confirm says what goes, a requirement left without a test, the
+  references, lists and tables that name the item, which then dangle, and the release (tag) that
+  holds it: mark such a one obsolete instead. Of a test only the comment
   goes, and the function that stays is named. An item that cannot be deleted says why at once;
 - a changed link is reviewed ([Review changed links](#review-changed-links)).
 

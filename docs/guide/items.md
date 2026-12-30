@@ -469,7 +469,8 @@ title, the required fields (a choice has nothing chosen until you choose one), t
 links, then one write. `space` `b` turns an item back into text.
 
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
-its text stays byte for byte (a heading `--title` added stays, and the answer says so).
+its text stays byte for byte (a heading `--title` added stays, and the answer says so). It is refused
+for a released item, as every [`tyr delete`](commands.md#a-released-item-stays).
 
 `tyr diff`, `tyr log`, `tyr impact` and `tyr report --base` mark an item made from the text
 that stood in the same file in the version compared with ("made from the text, wording

@@ -426,6 +426,45 @@ fn an_item_is_deleted_from_the_actions_menu() {
     assert_eq!(focused_key(&app), "SW-BRK-2");
 }
 
+/// <tyr-item id="5fd73f2f-d749-43af-b08c-916d2b6075da" type="unittest">
+/// The question before a delete names the release that holds the item, and Enter then deletes
+/// it; one tagged only after the question was shown stays, and the question names the tag then.
+/// <tyr-link type="verifies" target="92a775fb-5874-4bdd-ba60-b3f0dbe4fa0e"></tyr-link>
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_released_item_is_named_before_it_is_deleted() {
+    let (d, _) = example();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    std::fs::write(p.join("tyr-model.yaml"), format!("vcs: git\n{model}")).unwrap();
+    let file = p.join("requirements/new.md");
+    std::fs::write(
+        &file,
+        "<tyr-item id=\"00000007-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-BRK-7\" asil=\"B\">\n\nHill hold.\n\n</tyr-item>\n",
+    )
+    .unwrap();
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.focus_key_for_test("SW-BRK-7");
+    act(&mut app, 'D');
+    assert!(!screen(&app, 160, 40).contains("It is in"));
+    assert!(git(p, &["tag", "v1.0"]));
+    press(&mut app, KeyCode::Enter);
+    assert!(file.exists(), "{}", app.status);
+    for width in [160, 70] {
+        let s = screen(&app, width, 40);
+        assert!(s.contains("It is in v1.0: mark it obsolete instead"), "{s}");
+    }
+    press(&mut app, KeyCode::Enter);
+    assert!(!file.exists(), "{}", app.status);
+}
+
 /// <tyr-item id="94ad70de-948a-4d3c-83a5-8e0936aadb30" type="unittest">
 /// A new item gets no link that nobody chose. After another item (`n`) each link its type
 /// must have, or that item has, is asked for with nothing chosen: what that item links to

@@ -25,6 +25,9 @@ use super::{
 };
 use crate::{Result, bail, err};
 
+/// How many ids one call of git takes: Windows allows 32,767 characters in all.
+const PER_CALL: usize = 500;
+
 pub struct Git {
     root: PathBuf,
     cat: Cat,
@@ -1124,6 +1127,51 @@ impl Vcs for Git {
                 .map(|d| shared.join(d))
                 .to_vec(),
         }
+    }
+
+    fn files_holding(&self, rev: &str, texts: &[&str]) -> Result<Vec<String>> {
+        let mut found = BTreeSet::new();
+        for some in texts.chunks(PER_CALL) {
+            let mut args = vec!["grep", "-l", "-z", "-a", "-F", "--full-name", "--no-color"];
+            args.push("--no-recurse-submodules");
+            args.extend(some.iter().flat_map(|t| ["-e", *t]));
+            args.extend([rev, "--", ":(top)"]);
+            let out = self.run_raw(&args)?;
+            // 1: found nowhere.
+            if !matches!(out.status.code(), Some(0 | 1)) {
+                let msg = String::from_utf8_lossy(&out.stderr);
+                bail!(InvalidInput, "git grep failed: {}", msg.trim());
+            }
+            // `<rev>:<path>`
+            let text = String::from_utf8_lossy(&out.stdout);
+            let paths = (text.split('\0')).filter_map(|l| l.strip_prefix(rev)?.strip_prefix(':'));
+            found.extend(paths.map(str::to_string));
+        }
+        Ok(found.into_iter().collect())
+    }
+
+    fn contents_of(&self, commits: &[&str]) -> Result<Vec<(String, String)>> {
+        let mut found = Vec::new();
+        let mut seen = HashSet::new();
+        for some in commits.chunks(PER_CALL) {
+            // Narrowed to paths, git leaves out files of all but the first commits.
+            let mut args = vec!["rev-list", "--objects", "--no-walk"];
+            args.extend(some);
+            // `<id> <path>`; a commit has no path, the top folder an empty one.
+            for line in self.run(&args)?.lines() {
+                if let Some((id, path)) = line.split_once(' ')
+                    && !path.is_empty()
+                    && seen.insert(id.to_string())
+                {
+                    found.push((path.to_string(), id.to_string()));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn read_from_top(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        self.cat(&format!("{rev}:{path}"))
     }
 
     fn named(&self, name: &str) -> Result<Named> {

@@ -53,7 +53,8 @@ Why version 4:
   across projects. Readability is already served by keys and short ids.
 - **Sequential numbers.** They need a shared counter and clash when branches merge; keys
   give readable numbers where a team wants them, with `-f key=SW-ARCH-#` taking the next
-  free one.
+  free one. A key is free again once its item is deleted, so `delete` refuses a released one
+  (ADR 0062); an obsolete item keeps its key.
 
 ## Consequences
 

@@ -537,6 +537,23 @@ pub trait Vcs {
     fn refs(&self) -> Result<Vec<Ref>> {
         Ok(Vec::new())
     }
+    /// The files of the whole repository, by their path from its top, that hold one of `texts`
+    /// (each a plain text of one line) at revision `rev`.
+    fn files_holding(&self, rev: &str, texts: &[&str]) -> Result<Vec<String>> {
+        let _ = (rev, texts);
+        crate::bail!(NotAllowed, "{} cannot search a version", self.name())
+    }
+    /// The files of the whole repository at any of `commits`, each content once: a path from the
+    /// top that has it, and its handle for [`Vcs::read_content`].
+    fn contents_of(&self, commits: &[&str]) -> Result<Vec<(String, String)>> {
+        let _ = commits;
+        crate::bail!(NotAllowed, "{} cannot list its versions", self.name())
+    }
+    /// [`Vcs::read_at`] of a file by its path from the top of the repository.
+    fn read_from_top(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        let _ = (rev, path);
+        crate::bail!(NotAllowed, "{} cannot read a version", self.name())
+    }
     /// What `name`, written in a model as the version of this project, names in its history.
     fn named(&self, name: &str) -> Result<Named>;
 

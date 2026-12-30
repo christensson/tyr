@@ -1869,6 +1869,52 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
     assert!(!tools.contains(&"tyr_set".to_string()), "{tools:?}");
 }
 
+/// <tyr-item id="c7e264dd-d072-49a1-aa40-08f2fcc0d45a" type="integrationtest">
+/// `tyr_delete` refuses an item that a tag holds, naming the tag and `tyr_obsolete`, the one
+/// beside it with it, and nothing is deleted; a draft goes, and with `force` the released one.
+/// <tyr-link type="verifies" target="92a775fb-5874-4bdd-ba60-b3f0dbe4fa0e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_released_item_is_not_deleted_by_the_way() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        "vcs: git\nitems:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    let mut c = Client::start(p, false);
+    let make = |c: &mut Client, title: &str| {
+        let one = json!({"type": "req", "file": "r.md", "items": [{"title": title}]});
+        let r = c.call("tyr_create", one);
+        assert_eq!(r["isError"], false, "{r}");
+    };
+    make(&mut c, "One");
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    assert!(git(p, &["tag", "v1.0"]));
+    make(&mut c, "Two");
+    let r = c.call("tyr_delete", json!({"items": ["R-1", "R-2"]}));
+    assert_eq!(r["isError"], true, "{r}");
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        msg.contains("R-1 is in v1.0: retire it (`tyr_obsolete")
+            && !msg.contains("R-2 is")
+            && !msg.contains("tyr delete"),
+        "{msg}"
+    );
+    let text = std::fs::read_to_string(p.join("r.md")).unwrap();
+    assert!(text.contains("One") && text.contains("Two"), "{text}");
+    let r = c.call("tyr_delete", json!({"items": ["R-2"]}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(r["structuredContent"].get("note").is_none(), "{r}");
+    let r = c.call("tyr_delete", json!({"items": ["R-1"], "force": true}));
+    assert_eq!(r["isError"], false, "{r}");
+}
+
 /// <tyr-item id="3f7c1a9e-6b2d-4e85-9a0c-8d4e2b7f1c36" type="integrationtest">
 /// `tyr_delete` with several items: refused, naming the link, while an item outside the set
 /// links in, and nothing is deleted; with that item included, all go in one call whatever

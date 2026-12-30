@@ -55,7 +55,7 @@ the command's summary from the help.
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N] [--query-project ID]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a [reference, a list, a query or a table](items.md#references-in-text) into the text of FROM, an item or a Markdown document's file, and takes it out again with `--remove` ([more](#tyr-ref)). |
 | `tyr unlink FROM\|-q QUERY [LINKTYPE] TO…` | Remove links: FROM [LINKTYPE] TO…. Without LINKTYPE, links of every type are removed. FROM is one item, also with several TO: `tyr unlink T-1 T-2 SW-1` asks for T-1's links to T-2 and SW-1. When one of them is not there, nothing is written and the refusal names it, with the right command where T-2 is the one that links to SW-1. With `-q`, the links of every item the query finds go, and those without one are counted. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
-| `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Retire a released one with `tyr obsolete` ([more](#tyr-delete)). |
+| `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Refused for one in a Markdown file that a tag holds (`vcs: git`; `--force` deletes it): retire that with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N [--expected-line CODE]\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list [--all]] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
@@ -486,7 +486,25 @@ order. It is refused:
   `--force`: unlink those first;
 - while a reference, list or table names one, naming the places (`--force` deletes anyway,
   leaving those dangling);
+- when one is released: with `vcs: git`, when its id is in a tag, on any branch, whatever its key and
+  file were then ([below](#a-released-item-stays); `--force` deletes it all the same);
 - while its tags share a line with other tags or text, or in a source file with code (below).
+
+#### A released item stays
+
+```
+$ tyr delete R-3
+error: R-3 is in v2.0: retire it (`tyr obsolete R-3`), so that its key is not given again, or delete all the same (`tyr delete R-3 --force`)
+```
+
+An obsolete item keeps its key. After `--force` the key is free: where R-3 had the highest number,
+the next requirement becomes R-3, and v2.0 has another R-3. The same holds with `--keep-text`. An
+item in a source file is never refused for this: it goes with its test. Only tags count, not
+branches. Without `vcs: git` in the model nothing is looked up. Where tyr can't tell, the item is
+deleted and the answer says why it isn't known: in a shallow clone, as many CI jobs have, whose tags
+don't show the item (`git fetch --unshallow --tags` gets the rest), or where git can't be asked.
+
+#### What the answer says
 
 The answer says for each link of the item how many other items still link so to the same one: a
 requirement that lost its last test is named there.

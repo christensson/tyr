@@ -556,7 +556,8 @@ pub enum Command {
     /// together do not count. An item that a reference, list or table names is refused,
     /// saying where, unless --force; one whose tags share a line with other tags or text
     /// always. With --keep-text only the tags, fields and links go and
-    /// the text stays as the document's prose. A released item is retired with `tyr obsolete` instead,
+    /// the text stays as the document's prose. A released item, one of a Markdown file that a tag holds
+    /// (`vcs: git`), is refused unless --force: retire it with `tyr obsolete` instead,
     /// so that its key and history stay. Of two items with the same id, such as a merge can
     /// leave, FILE:LINE names the one to delete; links then lead to the other. It ends with what the write changed in `tyr check`'s
     /// report about the items around (`findings` in JSON).
@@ -1414,8 +1415,8 @@ pub struct DeleteCli {
     /// refuse the change if any changed since.
     #[arg(long, value_name = "HASH", value_delimiter = ',')]
     pub expected: Vec<String>,
-    /// Delete even when references, lists or tables name the items: they then dangle
-    /// (`dangling-ref` in the answer). Links still refuse.
+    /// Delete even released items, and when references, lists or tables name the items: they
+    /// then dangle (`dangling-ref` in the answer). Links still refuse.
     #[arg(long)]
     pub force: bool,
     /// Keep each item's text in its place as the document's prose: only its tags, fields

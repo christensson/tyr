@@ -498,6 +498,8 @@ fn core(app: &Source) -> Results {
             warns: false,
         }],
         named: vec![String::new()],
+        released: Some(String::new()),
+        force: false,
     };
     let look = serde_json::to_value(look).unwrap();
     core.sample(&look, "DeleteLook", "`deleting`");

@@ -29,6 +29,12 @@ its item goes by hand; either way nobody is told that a requirement lost its las
   reads names, not code; `coverage` names it, and `--strict` fails. What only a build can tell
   (`#ifdef`) is never called gone.
 
+- **A released item in a document is refused without `force`** (added 2026-12): with `vcs: git`, one
+  whose id stands in a tag. By id, not by file or key, since both change; in every tag, since a
+  project may tag a patch of an old version last. The answer names the tag and `tyr obsolete`. A
+  test's item goes with its function, also after a release. Where it can't be known (a shallow
+  clone), the delete goes on and says so: a refusal there would refuse every draft.
+
 ## Alternatives turned down
 
 - **Deleting the function too:** it is code, and where it ends can't be known in every language.
@@ -36,6 +42,8 @@ its item goes by hand; either way nobody is told that a requirement lost its las
 - **Deleting the tags and keeping the words:** the text would read as a description nobody wrote
   as one.
 - **Removing the emptied file:** a build may name it.
+- **Released by a field's value** (`status: released`): each model names it differently, and it can
+  be forgotten; a tag is what was given out.
 
 ## Consequences
 

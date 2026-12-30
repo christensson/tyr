@@ -881,11 +881,12 @@ impl App {
                 },
             )?;
             app.reload_written()?;
+            let note = (r.note.as_ref()).map_or(String::new(), |n| format!(" · {n}"));
             let Some(k) = r.kept.first() else {
                 // An item without text goes whole.
                 let name = r.deleted.first().map(|d| d.name()).unwrap_or_default();
                 return Ok(with_findings(
-                    format!("deleted {name}: it had no text"),
+                    format!("deleted {name}: it had no text{note}"),
                     &r.findings,
                 ));
             };
@@ -902,7 +903,7 @@ impl App {
             };
             Ok(with_findings(
                 format!(
-                    "turned {} back into text: {}:{}{heading}",
+                    "turned {} back into text: {}:{}{heading}{note}",
                     k.item,
                     k.file,
                     lines(k.line, k.end_line)

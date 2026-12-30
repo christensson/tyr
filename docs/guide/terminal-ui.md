@@ -688,7 +688,8 @@ The actions under `space`:
 - split it in two (`space` `S`): see [Split a requirement in two](#split-a-requirement-in-two);
 - mark the item obsolete, or bring it back;
 - delete the item from its file (`space` `D`), as `tyr delete` does, after showing what goes, a
-  requirement left without a test, and where the item is named, since those references then dangle.
+  requirement left without a test, where the item is named, since those references then dangle, and
+  the release (tag) that holds it: mark such a one obsolete instead.
   Of a test only the comment goes, and the function that stays is named. An item that others link to
   is not deleted, nor one whose comment shares its lines with code or other text: the menu says why;
 - move it in its document or to another ([Move an item](#move-an-item));

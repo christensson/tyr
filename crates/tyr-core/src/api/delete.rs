@@ -4,7 +4,8 @@
 //! item how many others still link so to what it linked to.
 //!
 //! A released item is retired with `obsolete` instead, so that its key is not handed out
-//! again and its history stays readable. `delete` refuses an item that any item of a loaded
+//! again and its history stays readable: one in a document that a tag holds ([`released`]) is
+//! refused without `force`. `delete` refuses an item that any item of a loaded
 //! project links to, unless that item is deleted in the same call, and says which, since
 //! those links would then lead nowhere. It refuses as well an item that a reference, a
 //! list or a table of the project names, saying where, unless `force`: those then dangle,
@@ -22,6 +23,8 @@ use crate::edit::Which;
 use crate::graph::ItemRef;
 use crate::{Result, bail};
 
+mod released;
+
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteArgs {
@@ -37,8 +40,8 @@ pub struct DeleteArgs {
     )]
     #[schemars(with = "Vec<String>")]
     pub expected: Vec<String>,
-    /// Delete though references, lists or tables name them (they then dangle); links still
-    /// refuse.
+    /// Delete though released, or named by references, lists or tables (they then dangle);
+    /// links still refuse.
     #[serde(default)]
     pub force: bool,
     /// Keep each item's text as prose; only its tags, fields and links go.
@@ -132,6 +135,9 @@ pub struct DeleteResult {
     /// With `keep_text`: each item's text, where it stays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptText>,
+    /// Without `force`, where it is not known whether a release holds one of the items: why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// What the write changed in the check about the items and documents around the
     /// deleted ones (linked to them, or naming them in a reference), one line each as
     /// `check` prints it without the place: a `dangling-ref` with `force`, a coverage gap.
@@ -146,9 +152,13 @@ pub struct DeleteLook {
     pub hash: String,
     /// In sentences: what goes, what stays, and what is then missing or dangles.
     pub says: Vec<Say>,
-    /// Where references, lists and tables name it, `FILE:LINE (KEY)`: the delete needs `force`
-    /// while there are any.
+    /// Where references, lists and tables name it, `FILE:LINE (KEY)`.
     pub named: Vec<String>,
+    /// The newest tag that holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub released: Option<String>,
+    /// Whether the delete needs `force`: it is named somewhere, or released.
+    pub force: bool,
 }
 
 /// A sentence of a [`DeleteLook`].
@@ -179,6 +189,18 @@ pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
     };
     let mut says = Vec::new();
     let mut say = |text: String, warns| says.push(Say { text, warns });
+    let mut released = released::released(ws, &asked.documents);
+    if let Some((_, tag)) = released.held.first() {
+        let how = match it.obsolete {
+            true => "leave it there as obsolete",
+            false => "mark it obsolete instead",
+        };
+        say(format!("It is in {tag}: {how}{}.", so_that(ws, &[i])), true);
+    }
+    if let Some(why) = &released.unknown {
+        say(format!("{}.", unknown(why)), true);
+    }
+    let released = released.held.pop().map(|(_, tag)| tag);
     if in_source(ws, it) {
         let lines = lines(s.line, s.end_line);
         say(format!("Its comment goes from {}:{lines}.", it.file), false);
@@ -232,8 +254,65 @@ pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
     Ok(DeleteLook {
         hash: it.hash(),
         says,
+        force: !named.is_empty() || released.is_some(),
         named,
+        released,
     })
+}
+
+/// Why the released items `items` had better stay.
+fn so_that(ws: &Workspace, items: &[usize]) -> &'static str {
+    let keyless = |i: &usize| ws.summary(*i).key.is_none();
+    match (items.iter().any(keyless), items.len()) {
+        (true, _) => ", so that whoever has that release finds it",
+        (false, 1) => ", so that its key is not given again",
+        (false, _) => ", so that their keys are not given again",
+    }
+}
+
+/// That it is not known whether an item was released.
+fn unknown(why: &str) -> String {
+    format!("Whether a release holds it is not known: {why}")
+}
+
+/// Why the items `held`, each in the tag beside it, are not deleted, and what to do; `words`:
+/// the items as the call named them, with its flags.
+fn refuse_released(ws: &Workspace, held: &[(usize, String)], words: &str) -> String {
+    /// How many items of a tag are named.
+    const NAMED: usize = 10;
+    let mut tags: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (i, tag) in held {
+        match tags.iter_mut().find(|(t, _)| t == tag) {
+            Some((_, items)) => items.push(*i),
+            None => tags.push((tag, vec![*i])),
+        }
+    }
+    let said: Vec<String> = (tags.iter())
+        .map(|(tag, items)| {
+            let mut names: Vec<String> = (items.iter().take(NAMED))
+                .map(|i| name(ws.summary(*i)))
+                .collect();
+            if let more @ 1.. = items.len().saturating_sub(NAMED) {
+                names.push(format!("{more} more"));
+            }
+            let are = if items.len() == 1 { "is" } else { "are" };
+            format!("{} {are} in {tag}", names.join(", "))
+        })
+        .collect();
+    let items: Vec<usize> = held.iter().map(|(i, _)| *i).collect();
+    let how = match (items.as_slice(), items.iter().all(|i| ws.item(*i).obsolete)) {
+        (_, true) => "obsolete already: leave it there".to_string(),
+        ([i], _) => {
+            let word = super::command_word(&name(ws.summary(*i)));
+            format!("retire it (`tyr obsolete {word}`)")
+        }
+        _ => "retire each (`tyr obsolete ITEM`)".to_string(),
+    };
+    format!(
+        "{}: {how}{}, or delete all the same (`tyr delete {words} --force`)",
+        said.join("; "),
+        so_that(ws, &items)
+    )
 }
 
 /// The file of item `i`, and which item it is there.
@@ -301,6 +380,10 @@ struct Asked {
     set: Vec<usize>,
     /// The ids that another item keeps, with the place of the one deleted.
     kept_ids: Vec<(String, String)>,
+    /// Those in documents whose id goes with them: a release may hold them.
+    documents: Vec<usize>,
+    /// Why it is not known whether one of them was released.
+    note: Option<String>,
 }
 
 /// Whether `it` is in a source file, where only its comment goes.
@@ -406,6 +489,11 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
             refused.join("; ")
         );
     }
+    // The test of a source file goes with its function, also after a release (ADR 0062).
+    let documents: Vec<usize> = (last.iter().copied())
+        .filter(|i| !in_source(ws, ws.item(*i)))
+        .collect();
+    let mut note = None;
     if !args.force {
         let mut named: Vec<String> = Vec::new();
         let mut removes: Vec<String> = Vec::new();
@@ -433,22 +521,43 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
                 named.push(format!("{me} is named at {}", at.join(", ")));
             }
         }
-        if !named.is_empty() {
-            bail!(
-                NotAllowed,
-                "{}: remove those references first ({}), or delete anyway, leaving them dangling (`tyr delete {} --force`)",
+        let released = released::released(ws, &documents);
+        let words = match args.keep_text {
+            true => format!("{} --keep-text", args.items.join(" ")),
+            false => args.items.join(" "),
+        };
+        let named = match named.is_empty() {
+            true => None,
+            false => Some(format!(
+                "{}: remove those references first ({}), or delete anyway, leaving them dangling (`tyr delete {words} --force`)",
                 named.join("; "),
                 removes.join(", "),
-                args.items.join(" ")
-            );
+            )),
+        };
+        // Both at once: one `--force` overrides both.
+        let held = (!released.held.is_empty()).then(|| refuse_released(ws, &released.held, &words));
+        if held.is_some() || named.is_some() {
+            let why: Vec<String> = [held, named].into_iter().flatten().collect();
+            bail!(NotAllowed, "{}", why.join(". Besides, "));
         }
+        note = released.unknown.as_deref().map(unknown);
     }
-    Ok(Asked { set, kept_ids })
+    Ok(Asked {
+        set,
+        kept_ids,
+        documents,
+        note,
+    })
 }
 
 pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     ws.require_write("delete items")?;
-    let Asked { set, kept_ids } = asked(ws, args)?;
+    let Asked {
+        set,
+        kept_ids,
+        note,
+        ..
+    } = asked(ws, args)?;
     let ids: Vec<&str> = set.iter().map(|&i| ws.item(i).id.as_str()).collect();
     // The items and documents around the deleted ones, whose check the write changes.
     let mut around: Vec<String> = kept_ids.iter().map(|(id, _)| id.clone()).collect();
@@ -619,6 +728,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         files_removed,
         files_empty,
         kept,
+        note,
         findings,
     })
 }

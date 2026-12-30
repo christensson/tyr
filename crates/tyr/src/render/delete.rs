@@ -61,6 +61,9 @@ impl Text for DeleteResult {
         for f in &self.files_empty {
             out.push_str(&format!("{f} is empty now; it stays\n"));
         }
+        if let Some(note) = &self.note {
+            out.push_str(&s.warn(&format!("  {note}\n")));
+        }
         out.push_str(&findings_text(s, &self.findings));
         out
     }
