@@ -253,6 +253,32 @@ fn a_change_is_judged_against_the_versions_named() {
     assert!(md.contains(&line), "{line}\n{md}");
 }
 
+/// <tyr-item id="e81b6f3c-4d90-4c27-b5fa-0a9e7d2c6148" type="integrationtest">
+/// A query that finds nothing where a project is not compared is said to find nothing in the
+/// versions compared, beside the line that names the project; with all compared, in either
+/// version.
+/// <tyr-link type="verifies" target="378bda14-6981-4735-afd3-3aa9f78cc71c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_that_finds_nothing_says_where_it_looked() {
+    for (version, says) in [
+        ("", "The query finds no item in the versions compared\n"),
+        (
+            ", version: v1.0",
+            "The query finds no item in either version\n",
+        ),
+    ] {
+        let Some((_d, _lib, app)) = two(version) else {
+            return;
+        };
+        let r = tyr(&app, &["diff", "--base", "HEAD", "-q", "key == \"N-9\""]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(r.stdout.contains(says), "{}", r.stdout);
+        let away = r.stdout.contains("x/lib is not compared");
+        assert_eq!(away, version.is_empty(), "{}", r.stdout);
+    }
+}
+
 /// <tyr-item id="5f0c2d8e-9b17-4a63-8de4-71c3a6b0f925" type="integrationtest">
 /// While the model names another version of a project than the last commit does, not committed,
 /// `impact` and `diff` without versions, and `diff` limited by a query, compare the project

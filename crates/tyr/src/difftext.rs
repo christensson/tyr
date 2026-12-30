@@ -50,6 +50,10 @@ pub fn summary(r: &DiffResult, n: &Narrowed) -> Vec<String> {
     };
     let (base, head) = (at(&r.base), at(&r.head));
     let mut found = match (n.found.base, n.found.head) {
+        // What was not compared may have some.
+        (Some(0), Some(0)) if !n.incomplete.is_empty() => {
+            "The query finds no item in the versions compared".to_string()
+        }
         (Some(0), Some(0)) => "The query finds no item in either version".to_string(),
         (Some(b), Some(h)) => format!("The query finds {} {base}, {h} {head}", items(b)),
         (Some(b), None) => format!(
