@@ -1957,7 +1957,7 @@ fn list_item(t: &str) -> (bool, &str) {
 
 /// Whether a block starts with `prefix`, in any case and with emphasis left out on both
 /// sides (`**Acceptance:**`, `**Acceptance**:`).
-fn starts_with(block: &str, prefix: &str) -> bool {
+pub(crate) fn starts_with(block: &str, prefix: &str) -> bool {
     fn plain(s: &str) -> impl Iterator<Item = char> {
         s.chars()
             .filter(|c| !matches!(c, '*' | '_'))

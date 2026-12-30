@@ -3486,6 +3486,27 @@ Malfunction it reveals: a missing link told as closed because its rule or its it
 ```
 
 ```xml tyr
+<tyr-item id="c2a504a3-4f64-4a23-85c0-df254f71f879" type="case">
+```
+
+### Wording rules that ask for less
+
+Fault: Between the base and the head the model takes a second required word, lets `easily` through, turns `one_requirement` off, allows the items in one more file and lets the enum `class` be any text. `R-1` uses `easily` in both versions.
+
+Near miss: `appropriate` in place of `as appropriate`, and the paragraph start `Why: since` in place of `Why:`, ask for as much: neither is named. `R-2` gets the required word that it lacked.
+
+Expected: `report --base HEAD --strict` names five rules weakened; the forbidden word of `R-1` is no longer asked for, and the missing word of `R-2` is closed.
+
+Malfunction it reveals: a model that asks for less of a requirement's text changed without the tool owner being told, or its findings told as repaired.
+
+```xml tyr
+<tyr-field name="case">report-change-wording-weaker</tyr-field>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+<tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2e1a154f-b5df-48e7-b52a-2db80299ee5e" type="case">
 ```
 

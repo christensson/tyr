@@ -592,7 +592,8 @@ the working tree, or with `--head REV`:
 - the reviews done;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
-  required, unique or suspect, a type or file type removed, an exception added; of a run's
+  required, unique or suspect, an enum or pattern field that takes any text, a wording rule that asks
+  for less, a type allowed in more files, a type or file type removed, an exception added; of a run's
   events a value more that passes or one fewer that fails, a link no longer followed, a new
   `out_of_scope` rule; the `version` of another project no longer named), and each gap accepted since
   with its reason. Exceptions changed both ways, such as one whose query changed, are

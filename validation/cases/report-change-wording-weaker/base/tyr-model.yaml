@@ -1,0 +1,13 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    paths: ["r.md"]
+    required_words: [shall]
+    forbidden_words: [as appropriate, easily]
+    required_paragraphs: ["Why:"]
+    one_requirement: true
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: class, type: {type: enum, values: ["1", "2"]}}

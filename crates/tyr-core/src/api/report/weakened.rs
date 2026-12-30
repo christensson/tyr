@@ -7,7 +7,7 @@ use crate::api::Workspace;
 use crate::diagnostic::Severity;
 use crate::graph::World;
 use crate::known_gaps::{FILE, KnownGaps, Missing};
-use crate::model::{EventSourceType, Exception, LinkRule, Model, ScopeRule};
+use crate::model::{EventSourceType, Exception, FieldKind, ItemType, LinkRule, Model, ScopeRule};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
 /// is still there.
@@ -360,10 +360,151 @@ fn done_weakened(old: &Model, new: &Model, out: &mut Vec<String>) {
     }
 }
 
+/// `items` quoted, for a message.
+fn quoted(items: &[&str]) -> String {
+    let all: Vec<String> = items.iter().map(|i| format!("\"{i}\"")).collect();
+    all.join(", ")
+}
+
+/// What `check --strict` no longer asks of the text of an item type: words, as
+/// [`crate::check::strict`] reads them, so that one entry in another's place that asks as much
+/// is none.
+fn wording_weakened(o: &ItemType, n: &ItemType, out: &mut Vec<String>) {
+    let at = &o.name;
+    let gone = |a: &'_ [String], b: &[String]| -> Vec<String> {
+        a.iter().filter(|w| !b.contains(w)).cloned().collect()
+    };
+    let refs = |all: &[String]| quoted(&all.iter().map(String::as_str).collect::<Vec<_>>());
+    // One of them is enough: a word more lets more texts through, and none asks for nothing.
+    if !o.required_words.is_empty() {
+        let more = gone(&n.required_words, &o.required_words);
+        if n.required_words.is_empty() {
+            out.push(format!(
+                "items[{at}].required_words was removed: no text needs one of {} any more",
+                refs(&o.required_words)
+            ));
+        } else if !more.is_empty() {
+            out.push(format!(
+                "items[{at}].required_words is also met by {}",
+                refs(&more)
+            ));
+        }
+        let fewer = gone(&o.required_words, &n.required_words);
+        if o.one_requirement && !n.one_requirement {
+            out.push(format!(
+                "items[{at}].one_requirement was turned off: several requirements in one item are not told any more"
+            ));
+        } else if o.one_requirement && !n.required_words.is_empty() && !fewer.is_empty() {
+            out.push(format!(
+                "items[{at}].required_words no longer has {}: one_requirement does not count a sentence with it any more",
+                refs(&fewer)
+            ));
+        }
+    }
+    let phrase = |p: &str| -> Vec<String> {
+        (p.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    // A phrase is still refused where one of its words, or of its parts, is.
+    let kept: Vec<Vec<String>> = (n.forbidden_words.iter().map(|p| phrase(p)))
+        .filter(|p| !p.is_empty())
+        .collect();
+    let let_through: Vec<&str> = (o.forbidden_words.iter())
+        .filter(|p| {
+            let p = phrase(p);
+            let refused = |k: &Vec<String>| p.windows(k.len()).any(|part| part == &k[..]);
+            !p.is_empty() && !kept.iter().any(refused)
+        })
+        .map(String::as_str)
+        .collect();
+    if !let_through.is_empty() {
+        out.push(format!(
+            "items[{at}].forbidden_words no longer has {}",
+            quoted(&let_through)
+        ));
+    }
+    // A paragraph that starts with the longer start has the shorter too.
+    let not_asked: Vec<&str> = (o.required_paragraphs.iter())
+        .filter(|p| !(n.required_paragraphs.iter()).any(|q| crate::check::starts_with(q, p)))
+        .map(String::as_str)
+        .collect();
+    if !not_asked.is_empty() {
+        out.push(format!(
+            "items[{at}].required_paragraphs no longer has {}",
+            quoted(&not_asked)
+        ));
+    }
+}
+
+/// Where items of a type may stand now that they might not: a file type or path more, or any.
+fn places_opened(o: &ItemType, n: &ItemType, out: &mut Vec<String>) {
+    let at = &o.name;
+    for (what, a, b) in [("files", &o.files, &n.files), ("paths", &o.paths, &n.paths)] {
+        if a.is_empty() {
+            continue;
+        }
+        if b.is_empty() {
+            out.push(format!(
+                "items[{at}].{what} was removed: its items may be in any {}",
+                if what == "files" { "file type" } else { "path" }
+            ));
+            continue;
+        }
+        let more: Vec<&str> = (b.iter().filter(|p| !a.contains(p)))
+            .filter(|p| what == "files" || !example_paths(p).iter().all(|e| o.allows_path(e)))
+            .map(String::as_str)
+            .collect();
+        if !more.is_empty() {
+            out.push(format!(
+                "items[{at}].{what} also allows {}",
+                more.join(", ")
+            ));
+        }
+    }
+}
+
+/// Paths the glob `p` matches, with names no model has: a glob that matches them all allows
+/// what `p` does, such as `reqs/**` for `reqs/a/*.md`.
+fn example_paths(p: &str) -> Vec<String> {
+    const NAME: &str = "zqxj";
+    let mut out = Vec::new();
+    let mut open = vec![p.to_string()];
+    while let Some(p) = open.pop() {
+        // Each of `{a,b}`, the innermost first; the first and the last of a class (`[ab]`).
+        let within = |a: char, b: char| {
+            let at = if a == '{' { p.rfind(a) } else { p.find(a) }?;
+            // A `]` that stands first in a class is one of it.
+            let first = (p[at + 1..].chars().next()).filter(|_| a == '[');
+            let from = at + 1 + first.map_or(0, char::len_utf8);
+            Some((at, from + p[from..].find(b)?))
+        };
+        if let Some((at, end)) = within('{', '}') {
+            let parts = p[at + 1..end].split(',');
+            open.extend(parts.map(|part| format!("{}{part}{}", &p[..at], &p[end + 1..])));
+        } else if let Some((at, end)) = within('[', ']') {
+            let class = &p[at + 1..end];
+            let ends = [class.chars().next(), class.chars().last()];
+            let one = |c| format!("{}{c}{}", &p[..at], &p[end + 1..]);
+            open.extend(ends.into_iter().flatten().map(one));
+        } else {
+            // `**/x` and `x/**` match with no directory too.
+            for p in [
+                p.replace("**/", "").replace("**", NAME),
+                p.replace("**", &format!("{NAME}/{NAME}/{NAME}")),
+            ] {
+                out.push(p.replace('*', NAME).replace('?', "z"));
+            }
+        }
+    }
+    out
+}
+
 /// The rules of `new` weaker than in `old`, in words: a required link no longer required
 /// or only warned about, a reviewed link type no longer reviewed, a required field no
 /// longer required or gone, a link type with a rule removed, a run's events that need to
-/// show less, items that count as decided for less.
+/// show less, items that count as decided for less, a text, field or place less restricted.
 pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
     let mut out = Vec::new();
     for o in (old.externals.iter()).filter(|o| o.version.is_some()) {
@@ -472,7 +613,22 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             ));
         }
     }
+    for o in &old.event_sources {
+        let Some(n) = new.event_source(&o.name) else {
+            continue;
+        };
+        if let (Some(field), None) = (&o.commit, &n.commit) {
+            out.push(format!(
+                "event_sources[{}].fields[{field}].role: commit was removed: a run of another commit is not told any more",
+                o.name
+            ));
+        }
+    }
     for t in &old.items {
+        if let Some(n) = new.item_type(&t.name) {
+            wording_weakened(t, n, &mut out);
+            places_opened(t, n, &mut out);
+        }
         if new.item_type(&t.name).is_none() && t.fields.iter().any(|f| f.required) {
             out.push(format!(
                 "item type '{}' was removed, with its required fields",
@@ -484,6 +640,21 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             let Some(n) = new.item_type(&t.name).and_then(|n| n.field(&f.name)) else {
                 continue;
             };
+            let was = match &f.kind {
+                FieldKind::Enum(_) => Some("one of its values"),
+                FieldKind::Pattern(_) => Some("a text of its pattern"),
+                _ => None,
+            };
+            let free = matches!(
+                n.kind,
+                FieldKind::String | FieldKind::Text | FieldKind::Markdown
+            );
+            if let Some(was) = was.filter(|_| free) {
+                out.push(format!(
+                    "items[{}].fields[{}] takes any text, no longer only {was}",
+                    t.name, f.name
+                ));
+            }
             if f.unique && !n.unique {
                 out.push(format!(
                     "items[{}].fields[{}] is no longer unique",
@@ -596,6 +767,162 @@ mod tests {
         );
         assert!(super::weakened(&off, &on).is_empty());
         assert!(super::weakened(&on, &model("items:\n  - name: other\n")).is_empty());
+    }
+
+    /// <tyr-item id="e4c0b7a5-93d1-4f6e-a2c8-5f1d7b9e3a60" type="unittest">
+    /// A wording rule that asks for less is named as weaker: a required word more, or none left,
+    /// `one_requirement` off or counting fewer words, a forbidden word or a required paragraph
+    /// taken out. The way back is not, nor a change that asks for as much: another order or
+    /// case, a word in place of a phrase that has it, a longer start in place of a shorter.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_weaker_wording_rule_is_named() {
+        let m = |rules: &str| model(&format!("items:\n  - {{name: req{rules}}}\n"));
+        let weaker = |a: &str, b: &str| super::weakened(&m(a), &m(b));
+        let one = |a: &str, b: &str, says: &str| {
+            assert_eq!(weaker(a, b), [format!("items[req].{says}")]);
+            assert_eq!(weaker(b, a), [String::new(); 0], "{b} to {a}");
+        };
+        let words = |w: &str| format!(", required_words: [{w}]");
+        one(
+            &words("shall"),
+            &words("shall, may"),
+            "required_words is also met by \"may\"",
+        );
+        one(
+            &words("shall"),
+            "",
+            "required_words was removed: no text needs one of \"shall\" any more",
+        );
+        let single = |w: &str| format!("{}, one_requirement: true", words(w));
+        one(
+            &single("shall"),
+            &words("shall"),
+            "one_requirement was turned off: several requirements in one item are not told any more",
+        );
+        // Of two words: fewer texts pass, and fewer sentences are counted.
+        assert_eq!(
+            weaker(&single("shall, must"), &single("shall")),
+            [
+                "items[req].required_words no longer has \"must\": one_requirement does not count a sentence with it any more"
+            ]
+        );
+        let not = |w: &str| format!(", forbidden_words: [{w}]");
+        one(
+            &not("easily, as appropriate"),
+            &not("easily"),
+            "forbidden_words no longer has \"as appropriate\"",
+        );
+        let starts = |w: &str| format!(", required_paragraphs: [{w}]");
+        one(
+            &starts("'Why:', 'How:'"),
+            &starts("'How:'"),
+            "required_paragraphs no longer has \"Why:\"",
+        );
+        for (a, b) in [
+            (words("shall, must"), words("must, Shall")),
+            (not("easily, as appropriate"), not("Appropriate, EASILY")),
+            (starts("'Why:'"), starts("'**Why:** since'")),
+            (String::new(), single("shall")),
+        ] {
+            assert_eq!(weaker(&a, &b), [String::new(); 0], "{a} to {b}");
+        }
+        // All at once, and an item type that is gone.
+        let all = [single("shall"), not("easily"), starts("'Why:'")].concat();
+        assert_eq!(weaker(&all, "").len(), 4);
+        assert!(super::weakened(&m(&all), &model("items:\n  - name: other\n")).is_empty());
+    }
+
+    /// <tyr-item id="1a7c9f42-6e0b-4d85-b3f9-c24e8d5a7b16" type="unittest">
+    /// A type whose items may stand in more places is named as weaker, not one whose new globs
+    /// match only what the old did; as an enum or pattern that any text is taken for now, and an
+    /// event source with no field of `role: commit` any more. A commit in another field, one
+    /// pattern for another and a stricter field are not.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_place_a_value_and_a_commit_less_restricted() {
+        let m = |rules: &str| model(&format!("items:\n  - {{name: req{rules}}}\n"));
+        let weaker = |a: &str, b: &str| super::weakened(&m(a), &m(b));
+        let none = [String::new(); 0];
+        let paths = |p: &str| format!(", paths: [{p}]");
+        for (a, b, says) in [
+            ("a/**", "a/**, b/**", "also allows b/**"),
+            ("a/**", "b/**", "also allows b/**"),
+            ("a/*.md", "'a/*'", "also allows a/*"),
+            ("'a/x[12].md'", "'a/x?.md'", "also allows a/x?.md"),
+            ("'x[a-c]'", "'x[a-z]'", "also allows x[a-z]"),
+            ("'{a,b}/*'", "'{a,c}/*'", "also allows {a,c}/*"),
+        ] {
+            let says = format!("items[req].paths {says}");
+            assert_eq!(weaker(&paths(a), &paths(b)), [says], "{a} to {b}");
+        }
+        for (a, b) in [
+            ("a/**", "a/b/**"),
+            // `*` matches a `/` too.
+            ("a/*.md", "'a/**/*.md'"),
+            ("a/**", "'a/{b,c}/*.md', a/d.md"),
+            ("'**/*.md'", "'*.md', 'a/**/x-[ab].md'"),
+            ("'{a,b}/*'", "a/*"),
+            ("a/**, b/**", "b/**, a/**"),
+            ("a/**", "'a/{}[]é].md'"),
+        ] {
+            assert_eq!(weaker(&paths(a), &paths(b)), none, "{a} to {b}");
+        }
+        assert_eq!(
+            weaker(&paths("a/**"), ""),
+            ["items[req].paths was removed: its items may be in any path"]
+        );
+        assert_eq!(weaker("", &paths("a/**")), none);
+        let files = |f: &str| {
+            model(&format!(
+                "files:\n  - {{name: md, syntax: markdown, extensions: [.md]}}\n  - {{name: cpp, syntax: cpp, extensions: [.cpp]}}\nitems:\n  - {{name: req{f}}}\n"
+            ))
+        };
+        let (md, both) = (files(", files: [md]"), files(", files: [cpp, md]"));
+        assert_eq!(
+            super::weakened(&md, &both),
+            ["items[req].files also allows cpp"]
+        );
+        assert_eq!(
+            super::weakened(&md, &files("")),
+            ["items[req].files was removed: its items may be in any file type"]
+        );
+        assert_eq!(super::weakened(&both, &md), none);
+
+        let field = |k: &str| format!(", fields: [{{name: asil, type: {k}}}]");
+        let (list, digits) = (
+            field("{type: enum, values: [a, b]}"),
+            field("{type: pattern, regex: '[0-9]+'}"),
+        );
+        let any = "items[req].fields[asil] takes any text, no longer only";
+        assert_eq!(
+            weaker(&list, &field("string")),
+            [format!("{any} one of its values")]
+        );
+        assert_eq!(
+            weaker(&digits, &field("string")),
+            [format!("{any} a text of its pattern")]
+        );
+        assert_eq!(weaker(&field("string"), &list), none);
+        assert_eq!(weaker(&list, &digits), none);
+
+        let runs = |fields: &str| {
+            model(&format!(
+                "items:\n  - name: req\nevent_sources:\n  - {{name: ci, fields: [{fields}]}}\n"
+            ))
+        };
+        let commit = |name: &str| format!("{{name: {name}, type: string, role: commit}}");
+        let (on, off) = (runs(&commit("sha")), runs("{name: sha, type: string}"));
+        assert_eq!(
+            super::weakened(&on, &off),
+            [
+                "event_sources[ci].fields[sha].role: commit was removed: a run of another commit is not told any more"
+            ]
+        );
+        assert_eq!(super::weakened(&off, &on), none);
+        assert_eq!(super::weakened(&on, &runs(&commit("rev"))), none);
     }
 
     /// <tyr-item id="d2f6c1a8-7b04-4e39-8c5d-3a9e0b7f4d15" type="unittest">

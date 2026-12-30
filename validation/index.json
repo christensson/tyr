@@ -2222,6 +2222,16 @@
       ]
     },
     {
+      "case": "report-change-wording-weaker",
+      "hash": "02de0d12467d8fde",
+      "id": "c2a504a3-4f64-4a23-85c0-df254f71f879",
+      "title": "Wording rules that ask for less",
+      "verifies": [
+        "SW-REP-6",
+        "SW-REP-12"
+      ]
+    },
+    {
       "case": "review-renamed-value",
       "hash": "0f183defd0d992e9",
       "id": "b43a53b2-ddff-4420-aab1-89dd9e141e96",
@@ -4694,9 +4704,10 @@
         "report-change-exceptions",
         "report-change-external-version",
         "report-change-input",
-        "report-change-model"
+        "report-change-model",
+        "report-change-wording-weaker"
       ],
-      "hash": "a2558c8840c2bc6d",
+      "hash": "b4659e933299e1dc",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -4756,7 +4767,8 @@
     },
     {
       "cases": [
-        "report-change-rule-gone"
+        "report-change-rule-gone",
+        "report-change-wording-weaker"
       ],
       "hash": "16bdf4b01966cc9b",
       "id": "aac77f9e-ab36-4691-a7f9-71126b94211d",

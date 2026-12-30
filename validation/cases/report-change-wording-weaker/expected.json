@@ -1,0 +1,277 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "aeeedd09c02c3ef238819569f8d4c1c37a6b0bb04b6a1cf63cb3779b1521164a"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 1,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 11,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 7,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "It shall hold.",
+            "type": "req"
+          },
+          "text": {
+            "added": 2,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "It "
+              },
+              {
+                "op": "delete",
+                "text": "holds. "
+              },
+              {
+                "op": "insert",
+                "text": "shall hold.\n\n"
+              },
+              {
+                "op": "equal",
+                "text": "Why: since it must."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-required-word",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 7,
+            "message": "the text has none of the words shall (required_words of req)",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 0
+      },
+      "no_longer_asked": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "forbidden-word",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "the text uses \"easily\" (forbidden_words of req): say what is meant, measurably",
+            "reason": "the model no longer asks for it",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "628b62caf49c35717adb2ac13d67d599624388c79319ed2e79cc8464a8e3044e"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "628b62caf49c35717adb2ac13d67d599624388c79319ed2e79cc8464a8e3044e"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "items[req].fields[class].type: {\"type\":\"enum\",\"values\":[\"1\",\"2\"]} → string",
+        "items[req].forbidden_words: [\"as appropriate\",\"easily\"] → [\"appropriate\"]",
+        "items[req].one_requirement: true → (none)",
+        "items[req].paths: [\"r.md\"] → [\"r.md\",\"n.md\"]",
+        "items[req].required_paragraphs: [\"Why:\"] → [\"Why: since\"]",
+        "items[req].required_words: [\"shall\"] → [\"shall\",\"may\"]"
+      ],
+      "weakened": [
+        "items[req].required_words is also met by \"may\"",
+        "items[req].one_requirement was turned off: several requirements in one item are not told any more",
+        "items[req].forbidden_words no longer has \"easily\"",
+        "items[req].paths also allows n.md",
+        "items[req].fields[class] takes any text, no longer only one of its values"
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 1,
+        "findings_introduced": 0,
+        "findings_no_longer_asked": 1,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "aeeedd09c02c3ef238819569f8d4c1c37a6b0bb04b6a1cf63cb3779b1521164a"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "f482193eb2b798b5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "It shall hold easily.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "dbf09d6a0fd0c304",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "It shall hold.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "628b62caf49c35717adb2ac13d67d599624388c79319ed2e79cc8464a8e3044e"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 1,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 11,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "key": "R-2",
+              "line": 7,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "title": "It shall hold.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "items[req].fields[class].type: {\"type\":\"enum\",\"values\":[\"1\",\"2\"]} → string",
+          "items[req].forbidden_words: [\"as appropriate\",\"easily\"] → [\"appropriate\"]",
+          "items[req].one_requirement: true → (none)",
+          "items[req].paths: [\"r.md\"] → [\"r.md\",\"n.md\"]",
+          "items[req].required_paragraphs: [\"Why:\"] → [\"Why: since\"]",
+          "items[req].required_words: [\"shall\"] → [\"shall\",\"may\"]"
+        ],
+        "weakened": [
+          "items[req].required_words is also met by \"may\"",
+          "items[req].one_requirement was turned off: several requirements in one item are not told any more",
+          "items[req].forbidden_words no longer has \"easily\"",
+          "items[req].paths also allows n.md",
+          "items[req].fields[class] takes any text, no longer only one of its values"
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}
