@@ -96,8 +96,9 @@ fn many_projects_are_compared_in_one_pass() {
     let ws = Workspace::open(&d.path().join("product"), Access::ReadOnly).unwrap();
     let snapshot = ws.snapshot();
     let world = snapshot.world();
-    let (told, steps) = crate::growth::steps(|| shared(&world));
+    LOOKED.with(|n| n.set(0));
+    let told = shared(&world);
     assert_eq!(told.len(), 23);
     assert!(told.values().all(|n| *n == 50));
-    assert_eq!(steps, 24 * 50);
+    assert_eq!(LOOKED.with(|n| n.get()), 24 * 50);
 }

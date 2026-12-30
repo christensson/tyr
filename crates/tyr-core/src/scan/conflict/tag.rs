@@ -166,11 +166,12 @@ pub(super) fn in_tag(
     alone: &[Alone; 2],
     all: &Range<usize>,
     p: &Parts,
-    delete: &str,
-    multiple: Multiple,
+    (delete, multiple): (&str, Multiple),
     line: &dyn Fn(usize) -> usize,
     // The closing tag below the conflict, when one is next.
     below: Option<usize>,
+    // What to say of the items that a side holds below the tag, by the id of the tag's.
+    items: &dyn Fn(Option<&str>) -> Option<String>,
 ) -> Option<String> {
     let (a, b) = (alone[0].cut(all.start)?, alone[1].cut(all.start)?);
     let at = line(a.at);
@@ -200,13 +201,16 @@ pub(super) fn in_tag(
             Some(t) => format!(", and those below it to line {}", line(t)),
             None => String::new(),
         };
+        let (x, y) = (canonical_id(x), canonical_id(y));
+        let (x, y) = match (short_id(&x), short_id(&y)) {
+            (a, b) if a == b => (x.as_str(), y.as_str()),
+            short => short,
+        };
         return Some(format!(
-            "its sides are two items, {} and {}, whose tags begin together at line {at}: write \
+            "its sides are two items, {x} and {y}, whose tags begin together at line {at}: write \
              each of them whole, one after the other, each to a closing `</tyr-item>` of its \
              own; the lines above the conflict from the heading or the code fence that \
-             belongs to the tag{down}, belong to both; then {delete}",
-            short_id(&canonical_id(x)),
-            short_id(&canonical_id(y)),
+             belongs to the tag{down}, belong to both; then {delete}"
         ));
     }
     let of = match (a.name.as_str(), a.value("id").or(b.value("id"))) {
@@ -215,9 +219,12 @@ pub(super) fn in_tag(
         (name, _) => format!("the `<{name}>` tag at line {at}"),
     };
     let within = |c: &Cut, r: &Range<usize>| -> Vec<(String, String)> {
-        (c.attrs.iter().filter(|a| r.contains(&a.span.start)))
-            .map(|a| (a.name.clone(), a.value.clone()))
-            .collect()
+        // (A value of several lines may begin above the conflict, or end below it.)
+        (c.attrs
+            .iter()
+            .filter(|a| a.span.start < r.end && a.span.end > r.start))
+        .map(|a| (a.name.clone(), a.value.clone()))
+        .collect()
     };
     let (x, y) = (within(&a, &p.first), within(&b, &p.second));
     fn pairs(v: &[(String, String)]) -> Vec<(&str, &str)> {
@@ -235,9 +242,13 @@ pub(super) fn in_tag(
     let more = |one: &Alone, end: Option<usize>, r: &Range<usize>| {
         end.is_some_and(|e| !one.scan[e..r.end].trim().is_empty())
     };
-    let after = match more(&alone[0], first, &p.first) || more(&alone[1], second, &p.second) {
-        true => "; below the tag keep what each side changed there, and what both have once",
-        false => "",
+    let more = more(&alone[0], first, &p.first) || more(&alone[1], second, &p.second);
+    let after = match items(a.value("id").or(b.value("id"))) {
+        Some(says) => says,
+        None if more => {
+            "; below the tag keep what each side changed there, and what both have once".to_string()
+        }
+        None => String::new(),
     };
     Some(format!(
         "both sides are inside {of}: keep the attributes of both, each once{names}{sign}{after}; \
@@ -272,4 +283,35 @@ pub(super) fn once(alone: &[Alone; 2], p: &Parts, multiple: Multiple) -> String 
         names.push(format!("{more} more"));
     }
     format!(", with {} only once", listed(&names))
+}
+
+/// Where the closing tag stands below the conflict `p`, which ends at `end`, when it ends a field
+/// or a link of each side, not the same: git writes a line that both have only once, and joined
+/// the second one would become text of the first.
+pub(super) fn ended_below(alone: &[Alone; 2], p: &Parts, end: usize) -> Option<usize> {
+    // The last tag of a side, when it has no end in it, and where its end is.
+    let open = |one: &Alone, r: &Range<usize>| -> Option<(String, usize)> {
+        let last = one.last(r)?;
+        let (_, closing, from) = parse_attrs(&one.scan, one.name_end(last), false).ok()?;
+        let tag = format!("</{}>", &one.scan[last + 1..one.name_end(last)]);
+        if closing || from > r.end || one.scan[from..r.end].contains(&tag) {
+            return None;
+        }
+        // Before any other tag, so that nothing is read further than there.
+        let next = one.tags.partition_point(|&t| t < end);
+        let until = one.tags.get(next).copied().unwrap_or(one.scan.len());
+        let at = end + one.scan.get(end..until)?.find(&tag)?;
+        let what = one.nodes(&(last..last + 1)).pop()?.0;
+        Some((what, at))
+    };
+    let (a, b) = (open(&alone[0], &p.first)?, open(&alone[1], &p.second)?);
+    (a.0 != b.0 && a.1 == b.1).then_some(a.1)
+}
+
+impl Alone {
+    /// The last opening tag that begins in `r`.
+    fn last(&self, r: &Range<usize>) -> Option<usize> {
+        let before = self.tags.partition_point(|&t| t < r.end);
+        (self.tags[..before].last().copied()).filter(|t| r.contains(t))
+    }
 }

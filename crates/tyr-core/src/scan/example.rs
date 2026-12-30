@@ -11,10 +11,10 @@ use crate::parse;
 
 const ITEM: &[u8] = b"tyr-item";
 
-/// Whether the only line ends of `text` are CR and it holds a tyr tag: tyr takes it for one
-/// line, so its tags and headings do not stand where they seem to.
+/// Whether the only line ends of `text` are CR, but for its last, and it holds a tyr tag: tyr
+/// takes it for one line, so its tags and headings do not stand where they seem to.
 pub(crate) fn old_mac(text: &str) -> bool {
-    let b = text.as_bytes();
+    let b = text.trim_end().as_bytes();
     memchr::memchr(b'\n', b).is_none()
         && memchr::memchr(b'\r', b).is_some()
         && memchr::memmem::find(b, b"<tyr-").is_some()
@@ -52,6 +52,8 @@ pub(super) fn not_read(
         };
         ids.get_or_init(all).contains(id)
     };
+    // The block looked through for a tag block that it shows: how far, and whether one is there.
+    let mut looked = (usize::MAX, 0, false);
     // Items that are read, in which the text stands.
     let mut read = 0usize;
     for name in memchr::memmem::find_iter(text.as_bytes(), ITEM) {
@@ -68,7 +70,12 @@ pub(super) fn not_read(
             // Not read, nor in a block: a code span.
             (None, _) if scan[at] != b'<' => {}
             (Some((k, b)), false) => {
-                open = (opens(text, at, &b.content))
+                if looked.0 != *k {
+                    looked = (*k, b.content.start, false);
+                }
+                looked.2 = looked.2 || shows_tag_block(&text[looked.1..at]);
+                looked.1 = at;
+                open = (opens(text, at, &b.content).filter(|_| !looked.2))
                     .filter(|id| read == 0 && !is_read(id))
                     .map(|id| (*k, at, id));
             }
@@ -114,7 +121,7 @@ pub(super) fn not_read(
 }
 
 /// The id of the item that the tag at `at` of the code block `block` opens as a document has
-/// one: a real id, not self-closing, and not in a tag block that the code block shows.
+/// one: with a real id, not self-closing.
 fn opens(text: &str, at: usize, block: &Range<usize>) -> Option<uuid::Uuid> {
     let end = at + ITEM.len() + 1;
     let Ok((attrs, false, _)) = parse::parse_attrs(&text[..block.end], end, false) else {
@@ -122,12 +129,18 @@ fn opens(text: &str, at: usize, block: &Range<usize>) -> Option<uuid::Uuid> {
     };
     let id = attrs.iter().find(|a| a.name == "id")?;
     let id = uuid::Uuid::parse_str(id.value.trim()).ok()?;
-    let shown = text[block.start..at].lines().any(|l| {
+    (!id.is_nil()).then_some(id)
+}
+
+/// Whether a line of `text` opens a tag block.
+fn shows_tag_block(text: &str) -> bool {
+    #[cfg(test)]
+    crate::growth::step_by(text.len());
+    text.lines().any(|l| {
         let l = l.trim_start();
         let info = l.trim_start_matches(['`', '~']);
         l.len() - info.len() >= 3 && crate::formats::is_tag_block_info(info)
-    });
-    (!id.is_nil() && !shown).then_some(id)
+    })
 }
 
 #[cfg(test)]
@@ -275,7 +288,7 @@ mod tests {
     }
 
     /// <tyr-item id="6f1189d8-543c-412a-a8d0-c0a1e1568a50" type="unittest">
-    /// A file whose lines all end in CR is told at its first line, with tags in any style and in
+    /// A file whose lines all end in CR, but for a last LF, is told at its first line, with tags in any style and in
     /// a source file, and nothing of it is read; not one with a tag and LF or CR LF line ends,
     /// also with a lone CR in it, one on a single line, nor one without a tag.
     /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
@@ -286,8 +299,11 @@ mod tests {
         let hidden = format!("<tyr-item id=\"{ID}\" type=\"req\">\nText.\n</tyr-item>\n");
         let code: String = hidden.lines().map(|l| format!("// {l}\n")).collect();
         for (name, text) in [("a.md", &fenced), ("a.md", &hidden), ("a.rs", &code)] {
-            let mac = scan(name, &text.replace('\n', "\r"));
-            assert_eq!(mac, (0, vec![(1, OLD_MAC.to_string())]), "{name}: {text}");
+            let mac = text.replace('\n', "\r");
+            for mac in [mac.clone(), mac + "\n"] {
+                let told = (0, vec![(1, OLD_MAC.to_string())]);
+                assert_eq!(scan(name, &mac), told, "{name}: {text}");
+            }
             for right in [
                 text.clone(),
                 text.replace('\n', "\r\n"),
@@ -302,7 +318,7 @@ mod tests {
 
     /// <tyr-item id="bb6fa09f-1047-4010-928d-8bd429c2da19" type="unittest">
     /// Looking for items in code blocks takes work that grows with the file: sixteen times as
-    /// many examples, items and items in the wrong blocks take less than 64 times the steps
+    /// many examples, items and items in the wrong blocks, or whole items in one block, take less than 64 times the steps
     /// and allocations.
     /// <tyr-link type="verifies" target="9bf6d0f6-cf22-4aa1-9898-f76ef6b8678d"></tyr-link>
     /// </tyr-item>
@@ -322,6 +338,17 @@ mod tests {
         let run = |t: &str, n| assert_eq!(scan("a.md", t).1.len(), n);
         let (small, large) = (text(50), text(800));
         let g = growth(150, || run(&small, 50), || run(&large, 800));
+        assert!(g.ratio() < LIMIT, "{g}");
+        // All of them in one block.
+        let one = |n: usize| -> String {
+            let whole = (0..n).map(|i| {
+                let id = ID.replace("00000001", &format!("{i:08}"));
+                format!("<tyr-item id=\"{id}\" type=\"req\">\nText.\n</tyr-item>\n")
+            });
+            format!("```xml\n{}```\n", whole.collect::<String>())
+        };
+        let (small, large) = (one(50), one(800));
+        let g = growth(50, || run(&small, 0), || run(&large, 0));
         assert!(g.ratio() < LIMIT, "{g}");
     }
 }

@@ -256,12 +256,64 @@ pub(super) fn advice(
         let below = outside.get(next).copied().filter(|t| t.closing);
         let shared = below.filter(|_| !(a.ends_another && b.ends_another));
         let shared = shared.map(|t| t.span.start);
-        if let Some(says) = tag::in_tag(&alone, &all[k], p, delete, multiple, &line, shared) {
+        let held: Vec<Opened> = a.items.iter().chain(&b.items).cloned().collect();
+        let items = |of: Option<&str>| {
+            if held.is_empty() {
+                return None;
+            }
+            let of = of.map(crate::scan::canonical_id);
+            let clash = |id: &str| {
+                (held
+                    .iter()
+                    .filter_map(|o| o.id.as_deref())
+                    .chain(of.as_deref()))
+                .any(|other| other != id && short_id(other) == short_id(id))
+            };
+            let ending = [(&a, &p.first), (&b, &p.second)];
+            let closing = (ending.into_iter().filter(|(s, _)| s.ends_another))
+                .find_map(|(_, r)| within(&tags, r).first());
+            let whole = named(&held, |o| match &o.id {
+                Some(id) if clash(id) => format!("{id} (line {})", line(o.at)),
+                Some(id) => format!("{} (line {})", short_id(id), line(o.at)),
+                None => format!("the one at line {}", line(o.at)),
+            });
+            let end = match closing {
+                Some(t) => format!(", above its `</tyr-item>` at line {},", line(t.span.start)),
+                None => String::new(),
+            };
+            Some(format!(
+                "; below the tag keep in that item{end} what each side changed of it, and what both \
+                 have once; after its end keep {whole}, whole, to a closing `</tyr-item>` of its own"
+            ))
+        };
+        let in_tag = tag::in_tag(
+            &alone,
+            &all[k],
+            p,
+            (delete, multiple),
+            &line,
+            shared,
+            &items,
+        );
+        if let Some(says) = in_tag {
             else_say.push((k, says));
             continue;
         }
         if a.items.is_empty() && b.items.is_empty() {
-            let once = tag::once(&alone, p, multiple);
+            let mut once = tag::once(&alone, p, multiple);
+            if let Some(at) = tag::ended_below(&alone, p, all[k].end) {
+                // (The conflict ends in its last marker line, whose line end is not of it.)
+                let (from, to) = (line(all[k].end) + 1, line(at));
+                let lines = match from == to {
+                    true => format!("line {to}, which ends"),
+                    false => format!("lines {from} to {to}, which end"),
+                };
+                once += &format!(
+                    ", with {lines} the last tag of both sides, also at the end of the first side \
+                     (above line {})",
+                    line(p.first.end)
+                );
+            }
             // The item it stands in, when no other conflict makes that unclear.
             let before = tags.partition_point(|t| t.span.start < all[k].start);
             let around = (before.checked_sub(1).map(|i| &tags[i]))

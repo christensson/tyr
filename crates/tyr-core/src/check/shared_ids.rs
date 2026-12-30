@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{Code, Diagnostic, Severity, World, model_diag};
 use crate::users::Listed;
 
+// How many items were looked at, in tests: counted apart from the steps of the check around it,
+// since this alone looks at every item of each project listed.
+#[cfg(test)]
+thread_local! {
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The projects that share ids, by their place in the world: how many of the second's items
 /// have the id of one of the first. An id that several hold is counted for each of them against
 /// the first that holds it, so that many copies of one project cost no comparison of each with
@@ -28,7 +35,7 @@ fn shared(w: &World) -> BTreeMap<(usize, usize), usize> {
         let Some(m) = w.member(k) else { continue };
         for id in m.graph.by_id.keys() {
             #[cfg(test)]
-            crate::growth::step();
+            LOOKED.with(|n| n.set(n.get() + 1));
             let with = match own.contains_key(id) {
                 true => Some(0),
                 false => first.get(id.as_str()).copied(),

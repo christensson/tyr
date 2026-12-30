@@ -406,6 +406,9 @@ fn report_leaves_out_an_external_of_another_repository() {
     }
     assert!(!md.contains("version moved"), "{md}");
     // New at the head: what it brings is introduced, so nothing is unknown.
+    // (Its item is none of those here: another id.)
+    let other = item("The hail.").replace("aaaaaaaa", "bbbbbbbb");
+    write_file(&top, "up/r.md", &other);
     let model = "id: t/home\nvcs: git\nitems:\n  - name: req\n  - name: test\n";
     write_file(&home, "tyr-model.yaml", model);
     assert!(git(&home, &["commit", "-qam", "Alone"]));

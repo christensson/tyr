@@ -745,3 +745,146 @@ fn a_split_beside_a_correction() {
         assert!(ok(&p, &["show", "R-7"]).contains("R-4"));
     }
 }
+
+/// <tyr-item id="71305d9e-6ed1-45c3-bbdc-d2f9c0e00819" type="integrationtest">
+/// Two branches that each wrote another field, or another link, over several lines at one
+/// place: git writes the closing tag that both have once. The message says which lines to
+/// copy to the end of the first side, and followed so the item has both; joined without
+/// them one is text of the other. In git's three conflict styles.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_closing_tag_of_both_sides_is_copied() {
+    let link = |n: usize| {
+        format!(
+            "<tyr-link type=\"refines\" target=\"9aa15014-0a1b-4c2d-8e3f-00000000000{n}\">\nR\n</tyr-link>\n"
+        )
+    };
+    let field = |name: &str, value: &str| {
+        format!("<tyr-field name=\"{name}\">\n{value}\n\nAlike.\n</tyr-field>\n")
+    };
+    let cases = [
+        (
+            field("why", "Ours"),
+            field("owner", "Bo"),
+            ["\"owner\":\"Bo", "\"why\":\"Ours"],
+        ),
+        (link(1), link(2), ["0001\"", "0002\""]),
+    ];
+    let mut copied = 0;
+    for style in ["merge", "diff3", "zdiff3"] {
+        for (ours, theirs, wanted) in &cases {
+            let Some((_d, p)) = repository() else { return };
+            let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+            let more = concat!(
+                "required: true}\n      - {name: owner, type: string}\n",
+                "      - {name: why, type: string}\n"
+            );
+            let model = model.replace("required: true}\n", more);
+            std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+            commit(&p, "Fields");
+            let text = std::fs::read_to_string(p.join("z.md")).unwrap();
+            let key = "<tyr-field name=\"key\">R-3</tyr-field>\n";
+            let of = |more: &str| text.replace(key, &format!("{key}{more}"));
+            assert!(merged(&p, style, "z.md", &of(ours), &of(theirs)));
+            let (_, _, says) = found(&p, "conflict-marker").remove(0);
+            let text = std::fs::read_to_string(p.join("z.md")).unwrap();
+            let mut lines: Vec<String> = text.split_inclusive('\n').map(Into::into).collect();
+            if says.contains(" the last tag of both sides, also at the end of the first side") {
+                copied += 1;
+                let (from, to) = match says.contains("with lines ") {
+                    true => (
+                        number(&says, "with lines "),
+                        number(
+                            &says,
+                            &format!("lines {} to ", number(&says, "with lines ")),
+                        ),
+                    ),
+                    false => (number(&says, "with line "), number(&says, "with line ")),
+                };
+                let copy = lines[from - 1..to].to_vec();
+                let at = number(&says, "(above line ") - 1;
+                lines.splice(at..at, copy);
+            }
+            std::fs::write(p.join("z.md"), unmarked(&lines)).unwrap();
+            ok(&p, &["check", "--strict"]);
+            let item = items_of(&p)["9aa15014-0a1b-4c2d-8e3f-000000000003"].to_string();
+            for v in wanted {
+                assert!(item.contains(v), "{style} {v}: {item}\n{says}\n{text}");
+            }
+            assert!(!item.contains("<tyr-"), "{style}: {item}");
+        }
+    }
+    assert_eq!(copied, 4);
+}
+
+/// <tyr-item id="8ba03337-f8d7-435e-8b61-cf58ebb63a78" type="integrationtest">
+/// Of two branches that changed the tag and the text of one item, one also wrote a new item
+/// below it, in one conflict: the message says to keep the text of both above the closing tag
+/// of the first, by its line, and the new item whole after it, and followed so nothing is
+/// lost. A value over several lines, of which each side changed one in the middle, is named.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_below_a_tag_in_conflict_is_named() {
+    let Some((_d, p)) = repository() else { return };
+    let model = concat!(
+        "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields:\n",
+        "      - {name: owner, type: string}\n      - {name: since, type: string}\n",
+        "      - {name: why, type: string}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let id = |n: usize| format!("9aa15014-0a1b-4c2d-8e3f-00000000000{n}");
+    let of = |attrs: &str, text: &str, more: &str| {
+        format!(
+            "# Z\n\n<tyr-item id=\"{}\" type=\"req\"\n{attrs}>\n{text}\n{more}</tyr-item>\n",
+            id(1)
+        )
+    };
+    std::fs::write(p.join("z.md"), of("  owner=\"A\"", "Text.", "")).unwrap();
+    commit(&p, "One item");
+    let new = format!(
+        "</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\">\nNew.\n",
+        id(5)
+    );
+    let ours = of("  owner=\"A\" since=\"1\"", "Ours.", &new);
+    let theirs = of("  owner=\"B\"", "Theirs.", "");
+    assert!(merged(&p, "merge", "z.md", &ours, &theirs));
+    let (_, _, says) = found(&p, "conflict-marker").remove(0);
+    let text = std::fs::read_to_string(p.join("z.md")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let end = number(&says, "above its `</tyr-item>` at line ");
+    assert_eq!(lines[end - 1], "</tyr-item>", "{says}\n{text}");
+    let new = number(
+        &says,
+        "after its end keep 9aa15014-0a1b-4c2d-8e3f-000000000005 (line ",
+    );
+    assert!(lines[new - 1].contains(&id(5)), "{says}\n{text}");
+    assert!(
+        says.contains("`owner` is on both sides: keep one value"),
+        "{says}"
+    );
+    let [above, a, b, below] = sides(&text);
+    let (mine, rest) = a.split_once(">\n").unwrap();
+    let (old, new) = rest.split_once("</tyr-item>\n").unwrap();
+    let more = b.split_once(">\n").unwrap().1;
+    let now = format!("{above}{mine}>\n{old}{more}</tyr-item>\n{new}{below}");
+    std::fs::write(p.join("z.md"), &now).unwrap();
+    ok(&p, &["check"]);
+    let items = items_of(&p);
+    let one = items[&id(1)].to_string();
+    assert!(one.contains("Ours.") && one.contains("Theirs."), "{now}");
+    assert!(items[&id(5)].to_string().contains("New."), "{now}");
+    assert!(!items[&id(5)].to_string().contains("Theirs."), "{now}");
+
+    let long = |two: &str| of(&format!("  why=\"one\n  {two}\n  three\""), "Text.", "");
+    git_ok(&p, &["merge", "--abort"]);
+    std::fs::write(p.join("z.md"), long("two")).unwrap();
+    commit(&p, "A long value");
+    assert!(merged(&p, "merge", "z.md", &long("deux"), &long("zwei")));
+    let (_, _, says) = found(&p, "conflict-marker").remove(0);
+    assert!(
+        says.contains("`why` is on both sides: keep one value"),
+        "{says}"
+    );
+}

@@ -64,6 +64,17 @@ fn shared(text: &str, c: &Conflict) -> Option<usize> {
     None
 }
 
+/// What the list `text` accepts; `None` when it is none, also with a marker line in it still.
+fn accepted(text: &str, own: Option<&str>) -> Option<BTreeSet<Gap>> {
+    #[cfg(test)]
+    crate::growth::step();
+    // (Not parsed: that would look at the conflicts inside of it, and at those inside of these.)
+    match left_over(text) {
+        Some(_) => None,
+        None => Some(gaps(&parse(text, own).ok()?)),
+    }
+}
+
 fn way(text: &str, all: &[Conflict], ways: &[Way], own: Option<&str>) -> Option<BTreeSet<Gap>> {
     let copied: Option<Vec<&str>> = (all.iter().zip(ways))
         .map(|(c, w)| match w {
@@ -78,7 +89,7 @@ fn way(text: &str, all: &[Conflict], ways: &[Way], own: Option<&str>) -> Option<
         Way::One => Keep::First,
         _ => Keep::Both(copied[k].to_string()),
     })?;
-    Some(gaps(&parse(&text, own).ok()?))
+    accepted(&text, own)
 }
 
 /// The mistakes in `text` for its merge conflicts, each with what to do; `None` when no
@@ -93,9 +104,8 @@ pub(super) fn told(text: &str, own: Option<&str>) -> Option<Vec<Problem>> {
     if all.is_empty() {
         return left_over(text).map(|line| vec![problem(line, LEFT_OVER.into())]);
     }
-    let side = |keep: fn() -> Keep| {
-        resolved(text, &all, |_| keep()).and_then(|t| Some(gaps(&parse(&t, own).ok()?)))
-    };
+    let side =
+        |keep: fn() -> Keep| resolved(text, &all, |_| keep()).and_then(|t| accepted(&t, own));
     let sides = (side(|| Keep::First), side(|| Keep::Second));
     // One side that is right with its reasons cannot be joined with one that is not.
     let same = |a: &BTreeSet<Gap>, b: &BTreeSet<Gap>| {
@@ -201,7 +211,7 @@ fn ways_of(
                 true => Keep::Second,
                 false => Keep::First,
             })
-            .and_then(|t| Some(gaps(&parse(&t, own).ok()?)));
+            .and_then(|t| accepted(&t, own));
             let (Some(a), Some(b)) = (way(text, all, &one, own), wanted) else {
                 return Way::One;
             };
@@ -353,5 +363,18 @@ mod tests {
             let (_, b) = allocations(|| run(&large));
             assert!(b < a * 64, "{a} and {b}");
         }
+    }
+
+    /// <tyr-item id="29b343fe-ccd7-453a-9d95-96770a5ccd61" type="unittest">
+    /// Marker lines nested in each other, as an editor may leave them, take a few readings of
+    /// the list, not twice as many for each level.
+    /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nested_conflicts_take_a_few_readings() {
+        let nested = "<<<<<<< a\n".repeat(30) + &"=======\n>>>>>>> b\n".repeat(30);
+        let (told, steps) = crate::growth::steps(|| told(&nested, None));
+        assert_eq!(told.unwrap().len(), 1);
+        assert!(steps < 200, "{steps} steps");
     }
 }

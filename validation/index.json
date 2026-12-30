@@ -3309,7 +3309,7 @@
         "dangling-in-conflict",
         "no-conflict-marker"
       ],
-      "hash": "abca0e5742e80fe7",
+      "hash": "e341667202a73949",
       "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
       "key": "SW-CHECK-29",
       "title": "Unresolved merge conflicts",
@@ -4285,7 +4285,7 @@
         "unreadable-ignore-line",
         "upper-case-extension"
       ],
-      "hash": "5aac63cc78128877",
+      "hash": "2c4f310b9e399837",
       "id": "91e9c913-8c07-44fb-b99d-dbb07c6777b8",
       "key": "SW-SCAN-5",
       "title": "Every file read or reported",
