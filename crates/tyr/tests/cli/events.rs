@@ -1764,3 +1764,104 @@ fn a_pass_over_a_link_without_a_review() {
         assert!(!out.contains("links counted here"), "{args:?}: {out}");
     }
 }
+
+/// <tyr-item id="b8d2f6a1-7c49-4e05-a3b7-60e1c5f8d927" type="integrationtest">
+/// A product and 23 projects that it lists and that use it, each with a link of its own without a
+/// review and something that only `--strict` finds: `check`, `coverage`, `events`, `report` and
+/// `info` in the product say nothing of either while its own links are reviewed, and once its own is
+/// not, in lines that name no such project; with one project the same lines.
+/// <tyr-link type="verifies" target="46d19a0e-b4e6-4cfb-8013-08f5f32c7894"></tyr-link>
+/// <tyr-link type="verifies" target="fb116587-e9f0-4c8b-823b-8aad24ed4cad"></tyr-link>
+/// <tyr-link type="verifies" target="4116197f-04d5-4822-be54-026f28577949"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_product_says_its_own_doubts_only() {
+    let id = |p: usize, n: usize| format!("aaaaaaaa-0000-4000-{:04x}-{n:012}", 0x8000 + p);
+    let item = |p: usize, n: usize, kind: &str, link: &str| {
+        let id = id(p, n);
+        format!("<tyr-item id=\"{id}\" type=\"{kind}\">\n### {kind} {p}\n{link}</tyr-item>\n\n")
+    };
+    let doubts = |customers: usize| {
+        let top = tempfile::tempdir().unwrap();
+        let top = common::real_path(top.path());
+        let listed = |ids: &[String]| {
+            let of = |i: &String| format!("  - {{id: demo/{i}, path: ../{i}}}\n");
+            ids.iter().map(of).collect::<String>()
+        };
+        let rest = concat!(
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, required_words: [shall]}\n  - name: test\n",
+            "links:\n  - {name: verifies, from: test, to: req, review: true, require_incoming: true}\n",
+            "event_sources:\n  - {name: run}\nevents:\n  - name: result\n    targets: [test]\n",
+            "    fields: [{name: status, type: string}]\n",
+            "    outcome: {field: status, pass: [ok], fail: [no], through: [verifies]}\n",
+        );
+        let names: Vec<String> = (1..=customers).map(|c| format!("c{c}")).collect();
+        for (n, name) in std::iter::once("product".to_string())
+            .chain(names.iter().cloned())
+            .enumerate()
+        {
+            let dir = top.join(&name);
+            std::fs::create_dir(&dir).unwrap();
+            let others = match n {
+                0 => listed(&names),
+                _ => listed(&["product".to_string()]),
+            };
+            write_file(
+                &dir,
+                "tyr-model.yaml",
+                &format!("id: demo/{name}\nexternals:\n{others}{rest}"),
+            );
+            let link = format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(n, 1));
+            write_file(
+                &dir,
+                "a.md",
+                &(item(n, 1, "req", "") + &item(n, 2, "test", &link)),
+            );
+        }
+        let p = &top.join("product");
+        let run = format!(
+            "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" type=\"result\" status=\"ok\"/>\n",
+            id(0, 2)
+        );
+        write_file(p, "run.log", &run);
+        let commands: [&[&str]; 5] = [
+            &["check"],
+            &["coverage"],
+            &["events", "run.log"],
+            &["report", "--events", "run.log"],
+            &["info", "--events", "run.log"],
+        ];
+        let said = || {
+            commands.map(|args| {
+                let r = tyr(p, args);
+                assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+                let doubt = |l: &&str| {
+                    // To review says its zeros, as before.
+                    let l = l.replace(", 0 with no review recorded", "");
+                    l.contains("no review recorded") || l.contains("only with")
+                };
+                let of: Vec<String> = r.stdout.lines().filter(doubt).map(String::from).collect();
+                assert!(!of.iter().any(|l| l.contains("demo/c")), "{args:?} {of:?}");
+                of
+            })
+        };
+        let unreviewed = said();
+        let text = std::fs::read_to_string(p.join("a.md")).unwrap();
+        write_file(
+            p,
+            "a.md",
+            &text.replace("### req 0\n", "### req 0\n\nIt shall stop.\n"),
+        );
+        assert_eq!(tyr(p, &["review", &id(0, 2)]).code, 0);
+        for (args, of) in commands.iter().zip(said()) {
+            assert!(of.is_empty(), "{args:?} {of:?}");
+        }
+        unreviewed
+    };
+    let many = doubts(23);
+    println!("{many:#?}");
+    assert_eq!(many, doubts(1));
+    for of in &many {
+        assert!(!of.is_empty(), "{many:?}");
+    }
+}
