@@ -331,11 +331,7 @@ impl DiffText<'_> {
         let s = self.styles;
         let mut out = crate::render::log_since(start, s);
         if let Some(item) = &start.item {
-            out.push_str(&format!(
-                "{}  {}\n",
-                item.one_line(s),
-                s.dim(&format!("{}:{}", item.file, item.line))
-            ));
+            out.push_str(&crate::render::item_line(item, start, s));
         }
         if !start.scope.is_empty() {
             out.push_str(&format!(
@@ -362,7 +358,8 @@ impl DiffText<'_> {
         let s = self.styles;
         let mut out = format!("\n{}\n", rule(Some(&c.commit), rule_width, s));
         out.push_str(&crate::render::model_lines(&c.model, s));
-        if c.diffs.is_empty() && c.model.is_empty() {
+        out.push_str(&crate::render::not_kept_lines(c, s));
+        if c.diffs.is_empty() && c.model.is_empty() && c.not_kept.is_none() {
             out.push_str(&format!(
                 "  {}\n",
                 s.dim("(nothing in the item's fields, links or text changed)")

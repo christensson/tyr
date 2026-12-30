@@ -138,7 +138,7 @@ fn on(root: &Path, mark: usize) -> Workspace {
 fn asked(ws: &Workspace, rev: &str) -> Option<NotKept> {
     let _once = crate::vcs::once();
     let vcs = ws.vcs().unwrap();
-    not_kept(ws, vcs.as_ref(), Merge::Commit(rev)).unwrap()
+    not_kept(ws, vcs.as_ref(), Merge::Commit(rev), None).unwrap()
 }
 
 struct Dice(u64);
@@ -586,4 +586,114 @@ fn many_projects_of_one_repository_ask_once() {
     assert_eq!(look(&mut spaces).0, Vec::<usize>::new());
     commit("Back");
     assert_eq!(look(&mut spaces), (vec![], 1));
+}
+
+/// <tyr-item id="f6a01185-c75e-4c95-8286-0a0d249210fa" type="unittest">
+/// Of 60 merges made at random, an item's log names each merge that did not keep a change of
+/// the item, with just the parts that the diff of that merge names, and no merge that kept
+/// it as lossy; also for an item that is gone.
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_log_of_an_item_names_what_the_diff_of_a_merge_does() {
+    use crate::api::history::{LogArgs, log};
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let mut import = Import::default();
+    let merges: Vec<([Project; 4], usize)> = (1..=60)
+        .map(|seed| {
+            let of = at_random(seed);
+            let b = import.commit(&[], &files(&of[0]));
+            let (x, y) = (
+                import.commit(&[b], &files(&of[1])),
+                import.commit(&[b], &files(&of[2])),
+            );
+            let m = import.commit(&[x, y], &files(&of[3]));
+            (of, m)
+        })
+        .collect();
+    import.write(d.path());
+    let (mut lossy, mut gone) = (0, 0);
+    for (of, mark) in &merges {
+        let ws = on(d.path(), *mark);
+        let merge = git(d.path(), &["rev-parse", "HEAD"]);
+        let whole = asked(&ws, "HEAD");
+        let ids: BTreeSet<usize> = of.iter().flat_map(|p| p.iter().map(|i| i.n)).collect();
+        for n in ids {
+            let want = (whole.clone()).and_then(|l| l.only(|i| i.id == id(n)));
+            let found = log(
+                &ws,
+                &LogArgs {
+                    item: Some(id(n)),
+                    ..LogArgs::default()
+                },
+            );
+            let found = found.unwrap_or_else(|e| panic!("c{mark} {n}: {e}"));
+            gone += usize::from(found.gone.is_some());
+            assert_eq!(found.gone.is_some(), of[3].iter().all(|i| i.n != n));
+            let mut told = found.commits.iter().filter_map(|c| {
+                let lost = c.not_kept.clone()?;
+                assert_eq!(c.commit.id, merge.trim());
+                assert!(!lost.lines.is_empty());
+                Some(lost)
+            });
+            let parts = |l: NotKept| (format!("{:?}{:?}", l.sides, l.dropped), l.retired.len());
+            assert_eq!(
+                told.next().map(parts),
+                want.clone().map(parts),
+                "c{mark} {n}"
+            );
+            lossy += usize::from(want.is_some());
+        }
+    }
+    assert!(lossy > 40 && gone > 10, "{lossy} lost, {gone} gone");
+}
+
+/// <tyr-item id="40c89b2f-fd90-4760-a8da-c5a055f1d187" type="unittest">
+/// The log of an item asks git at most twice more for each merge that brought the item a
+/// change of one branch, and nothing more for a merge that both branches left it alone in.
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_log_asks_little_of_each_merge() {
+    use crate::api::history::{LogArgs, log};
+    if !has_git() {
+        return;
+    }
+    // Merges, each of a side that changed the item, or another item of its file.
+    let runs = |merges: usize, which: usize| {
+        let d = tempfile::tempdir().unwrap();
+        let mut import = Import::default();
+        let mut now: Project = (0..6).map(new).collect();
+        let mut last = import.commit(&[], &files(&now));
+        for n in 0..merges {
+            let main = import.commit(&[last], &{
+                let mut f = files(&now);
+                f.push(("notes.txt".into(), format!("Note {n}.\n")));
+                f
+            });
+            now[which].parts.insert("limit".into(), n.to_string());
+            let side = import.commit(&[last], &files(&now));
+            last = import.commit(&[main, side], &files(&now));
+        }
+        import.write(d.path());
+        let ws = on(d.path(), last);
+        let _ = crate::vcs::take_runs();
+        let _once = crate::vcs::once();
+        let args = LogArgs {
+            item: Some(id(1)),
+            ..LogArgs::default()
+        };
+        let found = log(&ws, &args).unwrap();
+        assert!(found.commits.iter().all(|c| c.not_kept.is_none()));
+        (found.commits.len(), crate::vcs::take_runs().len())
+    };
+    let ((_, none), (listed, twelve)) = (runs(0, 1), runs(12, 1));
+    assert_eq!(listed, 13);
+    // And one that then reads the versions the branches began at.
+    assert!(twelve <= none + 2 * 12 + 1, "{none} {twelve}");
+    let (listed, other) = runs(12, 4);
+    assert_eq!((listed, other), (1, none));
 }

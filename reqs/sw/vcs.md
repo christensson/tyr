@@ -68,7 +68,7 @@ When items have derived fields that read a field that changed, directly or throu
 
 ### History of an item
 
-`tyr log` shall list every commit that changed an item, newest first, and no other: those after which the item, found by its id, has other lines or is in another file than before. It shall follow the item through a chapter moved, a move to another file, a file split or renamed in one commit, and through merges, for items in documents and in source comments alike. What a branch did shall show in the branch's own commits, and a merge only when the item differs in it from every version it joined (as in SW-VCS-5), so that the log of an item names the commits that the project's log lists with it. It shall say when the item has uncommitted changes, by the same comparison; `--depth` shall limit the commits looked at as for the project's log, of those that changed the item. An item copied in one commit and deleted in another, or deleted and later put back in another file, begins at the later one.
+`tyr log` shall list every commit that changed an item, newest first, and no other: those after which the item, found by its id, has other lines or is in another file than before. It shall follow the item through a chapter moved, a move to another file, a file split or renamed in one commit, and through merges, for items in documents and in source comments alike. What a branch did shall show in the branch's own commits, and a merge only when the item differs in it from every version it joined (as in SW-VCS-5), so that the log of an item names the commits that the project's log lists with it. Beside these it shall list each merge that did not keep a change that a branch had made to the item (SW-VCS-27), though it left the item as another branch had it, and say below it what of the item is gone, by which commit it came and how to see it (`not_kept` in JSON; a mark on the row in the terminal UI); parts or fields asked for shall limit that too. A merge that kept what the branches changed shall cost at most two more questions to git, and one that neither branch changed the item for none. It shall say when the item has uncommitted changes, by the same comparison; `--depth` shall limit the commits looked at as for the project's log, of those that changed the item. An item copied in one commit and deleted in another, or deleted and later put back in another file, begins at the later one.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-3</tyr-field>
@@ -421,6 +421,22 @@ It shall name the commit of the branch, the item and the parts, with the `tyr di
 ```xml tyr
 <tyr-field name="key">SW-VCS-27</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="da8e7620-2c92-4dd3-9417-d5da1cf4cded" type="sw-req">
+```
+
+### History of an item that is gone
+
+When no item here or in a project that this one uses is called what `tyr log` was asked for, and the project has `vcs: git`, the history shall be searched for the item that had this key or id last, found by its id then: under `S-3 is not here any more`, the log shall say whether a commit removed it, which one, a merge did not keep it, or it is removed and not committed yet, show the item as it was last written, and list its commits as those of any item (`gone` in JSON). An item that has another key since shall be named by it. A key that another item has now is that item's.
+
+The search shall take 2 s at most: where time ends it, the answer shall say that the item is not here and how far back the history was searched; no git shall run on, then or when the reader stops. A name that no item can have shall not be searched for, and where nothing is found, the error shall be as without a history. No other command searches.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-28</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```

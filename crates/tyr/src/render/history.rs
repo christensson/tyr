@@ -162,6 +162,7 @@ impl Text for LogResult {
             vcs: self.vcs.clone(),
             since: self.since.clone(),
             item: self.item.clone(),
+            gone: self.gone.clone(),
             uncommitted: self.uncommitted,
             scope: self.scope.clone(),
             working_tree: self.working_tree.clone(),
@@ -263,16 +264,26 @@ pub fn log_since(start: &LogStart, s: &Styles) -> String {
     })
 }
 
+/// The item a log is of, with its place, and how it went when it is not here.
+pub fn item_line(item: &tyr_core::api::ItemSummary, start: &LogStart, s: &Styles) -> String {
+    let place = format!("{}:{}", item.file, item.line);
+    match &start.gone {
+        None => format!("{}  {}\n", item.one_line(s), s.dim(&place)),
+        Some(gone) => format!(
+            "{}\n{}  {}\n",
+            s.warn(gone),
+            item.one_line(s),
+            s.dim(&place)
+        ),
+    }
+}
+
 /// The start of a log: the item with whether it has uncommitted changes, or the scope
 /// and the items with uncommitted changes.
 pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
     let mut out = log_since(start, s);
     if let Some(item) = &start.item {
-        out.push_str(&format!(
-            "{}  {}\n",
-            item.one_line(s),
-            s.dim(&format!("{}:{}", item.file, item.line))
-        ));
+        out.push_str(&item_line(item, start, s));
         if start.uncommitted == Some(true) {
             out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
         }
@@ -298,10 +309,18 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
     out
 }
 
+/// What a merge of an item's log did not keep of the item, a line each.
+pub fn not_kept_lines(c: &CommitLog, s: &Styles) -> String {
+    let lines = c.not_kept.iter().flat_map(|n| &n.lines);
+    lines
+        .map(|l| format!("      {}\n", s.warn(&s.cmd(l))))
+        .collect()
+}
+
 /// One commit of a log: indented under its item, or with the items it changed.
 pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
     if for_item {
-        return format!("  {}", commit_line(&c.commit, s));
+        return format!("  {}{}", commit_line(&c.commit, s), not_kept_lines(c, s));
     }
     let mut out = commit_line(&c.commit, s);
     out.push_str(&model_lines(&c.model, s));

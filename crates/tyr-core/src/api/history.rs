@@ -7,8 +7,11 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs, models_compared};
+use super::diff::{
+    ItemDiff, Part, Selection, check_fields, item_diffs, models_compared, of_these_parts,
+};
 use super::from_text::{Found, Prose};
+use super::merge::NotKept;
 use super::scope::Scope;
 use super::version::{Changes, changes};
 use super::{ItemSummary, Workspace};
@@ -22,6 +25,7 @@ use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
 
 pub(super) mod document;
+mod gone;
 mod item;
 mod model;
 mod next;
@@ -1315,6 +1319,10 @@ pub struct LogResult {
     /// The item, for an item's log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
+    /// For an item that is not here, or not by the name asked for: how it went, or what it is
+    /// called now. `item` is then as it was last written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<String>,
     pub vcs: String,
     /// With `since`: the commit it became, whose own history is left out; its `date` is when
     /// it was committed.
@@ -1359,6 +1367,10 @@ pub struct CommitLog {
     /// For the project's log: the items the commit changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<ChangedItem>,
+    /// For an item's log, of a merge: what it did not keep of the item, which another branch
+    /// had changed. Such a merge is listed though the item is as on one of its sides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_kept: Option<NotKept>,
     /// With diffs: what the commit changed in the item, or in each item it changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diffs: Vec<ItemDiff>,
@@ -1378,6 +1390,7 @@ pub struct LogStart {
     pub vcs: String,
     pub since: Option<Commit>,
     pub item: Option<ItemSummary>,
+    pub gone: Option<String>,
     pub uncommitted: Option<bool>,
     pub scope: Vec<String>,
     pub working_tree: Vec<ChangedItem>,
@@ -1413,6 +1426,7 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
             LogEvent::Start(s) => {
                 result = Some(LogResult {
                     item: s.item,
+                    gone: s.gone,
                     vcs: s.vcs,
                     since: s.since,
                     uncommitted: s.uncommitted,
@@ -1547,7 +1561,17 @@ fn item_log_each(
     args: &LogArgs,
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
-    let i = ws.resolve_own(item, "show the history of")?;
+    let i = match ws.resolve_own(item, "show the history of") {
+        Ok(i) => i,
+        Err(e) if e.kind == crate::ErrorKind::NotFound && ws.project().model.vcs.is_some() => {
+            let Ok(vcs) = ws.vcs() else {
+                return Err(e);
+            };
+            let gone = gone::find(ws, vcs.as_ref(), item, e, gone::AT_MOST)?;
+            return gone_log_each(ws, vcs.as_ref(), gone, args, on);
+        }
+        Err(e) => return Err(e),
+    };
     let it = ws.item(i);
     let vcs = ws.vcs()?;
     if it.raw_id.is_none() || it.id.is_empty() {
@@ -1569,6 +1593,7 @@ fn item_log_each(
             vcs: vcs.name().to_string(),
             since: None,
             item: Some(ws.summary(i)),
+            gone: None,
             uncommitted: None,
             scope: Vec::new(),
             working_tree: Vec::new(),
@@ -1607,6 +1632,7 @@ fn item_log_each(
         vcs: vcs.name().to_string(),
         since: since.clone(),
         item: Some(ws.summary(i)),
+        gone: None,
         uncommitted: Some(uncommitted),
         scope: Vec::new(),
         working_tree: Vec::new(),
@@ -1624,6 +1650,57 @@ fn item_log_each(
         given: 0,
     };
     item_log_commits(ws, vcs.as_ref(), args, &it.id, place, after, of, on)
+}
+
+/// The log of an item that is not here under the name asked for.
+fn gone_log_each(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    gone: gone::Gone,
+    args: &LogArgs,
+    mut on: impl FnMut(LogEvent) -> Result<bool>,
+) -> Result<()> {
+    let of = args.subject(Some(&gone.id));
+    let from = (args.next.as_deref())
+        .map(|n| Next::decode(n, of))
+        .transpose()?;
+    let since = match (&from, args.since.as_deref()) {
+        (None, Some(s)) => Some(since_commit(vcs, s)?),
+        _ => None,
+    };
+    if !on(LogEvent::Start(Box::new(LogStart {
+        vcs: vcs.name().to_string(),
+        since: since.clone(),
+        item: Some(gone.item),
+        gone: Some(gone.words),
+        uncommitted: from.is_none().then_some(gone.uncommitted),
+        scope: Vec::new(),
+        working_tree: Vec::new(),
+        working_tree_diffs: Vec::new(),
+        working_tree_model: Vec::new(),
+        notes: Vec::new(),
+    })))? {
+        return Ok(());
+    }
+    let (place, after) = match from {
+        Some(f) => (
+            Place {
+                at: f.own,
+                paths: f.paths,
+                given: f.given,
+            },
+            f.after,
+        ),
+        None => (
+            Place {
+                at: vcs::Position::default(),
+                paths: gone.paths,
+                given: 0,
+            },
+            since.map(|c| c.id),
+        ),
+    };
+    item_log_commits(ws, vcs, args, &gone.id, place, after, of, on)
 }
 
 /// The commit that `since` names: the last one by that date, or the version. Which one it
@@ -1675,7 +1752,8 @@ fn item_log_commits(
     let limit = args.limit.unwrap_or(20).max(1);
     let depth = args.depth();
     let mut reads = ItemReads::of(id);
-    let mut walk = ItemWalk::from((model, vcs), &mut reads, id, place, after.clone());
+    let mut walk =
+        ItemWalk::from((model, vcs), &mut reads, id, place, after.clone()).with_losses(ws);
     let mut cache = ScanCache::default();
     let mut end = LogEnd::default();
     let mut found = 0;
@@ -1704,6 +1782,9 @@ fn item_log_commits(
         end.looked_at += 1;
         end.read_to = Some(c.commit.date.clone());
         let mut diffs = Vec::new();
+        let not_kept = (c.not_kept.clone())
+            .and_then(|n| of_these_parts(n, &args.selection()))
+            .map(NotKept::for_its_log);
         if args.with_diffs() {
             // Both versions come from the changes' content handles.
             let at = (At::Nowhere, At::Nowhere);
@@ -1713,13 +1794,14 @@ fn item_log_commits(
                 changed_in(ws, vcs, args, &mut cache, at, files, &all, Some(id))
             })?;
             // Commits that changed nothing compared are left out, and not counted as found.
-            if diffs.is_empty() && args.filters() {
+            if diffs.is_empty() && not_kept.is_none() && args.filters() {
                 continue;
             }
         }
         let entry = CommitLog {
             commit: c.commit,
             changed: Vec::new(),
+            not_kept,
             diffs,
             model: Vec::new(),
             project: None,
@@ -1952,6 +2034,7 @@ pub fn project_log_each(
         vcs: vcs.name().to_string(),
         since,
         item: None,
+        gone: None,
         uncommitted: None,
         scope: scope.labels().to_vec(),
         working_tree,
@@ -2058,6 +2141,7 @@ pub fn project_log_each(
             }
         }
         let mut listed = CommitLog {
+            not_kept: None,
             commit: cc.commit,
             changed,
             diffs,
@@ -2347,6 +2431,7 @@ impl ExternalLog<'_> {
                 continue;
             }
             return Ok(Some(CommitLog {
+                not_kept: None,
                 commit: cc.commit,
                 changed,
                 diffs,

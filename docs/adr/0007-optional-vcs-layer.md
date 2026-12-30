@@ -104,6 +104,13 @@ deleted first and put back in another file later) begins anew at the second. `ty
 any move in one commit are followed; `tyr log` of the project shows the rest. To look further
 would cost a search through all files (`git log -S`, 1 to 3 s) for every item's first commit.
 
+**Amended 2026-12: one search for an item that is gone.** `tyr log S-3`, when nothing here is called
+`S-3`, runs `git log -S` for the key, and once more for the id of the item that had it: one question
+for an item that somebody asks for by name, not one for every item. It is stopped after 2 s together
+(`Vcs::wrote`, a thread that ends git), and the answer says so. A walk over the history without
+`-S` would read and parse every version of every file. Only `log` searches: `show` and `trace` stay
+quick, and a typing error in them is told at once.
+
 ## Each question once (amended 2026-12)
 
 `report --base` of a product with five linked projects started git 160 times and asked 60 different

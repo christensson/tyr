@@ -2666,17 +2666,23 @@ fn run_project(
             if let Some(t) = &item
                 && let Err(e) = ws.resolve_own(t, "show the history of")
             {
-                if e.kind == tyr_core::ErrorKind::NotFound {
-                    query_hint(ws, &targets, Asks::Changes)?;
+                match e.kind {
+                    // The history may tell of one that is gone.
+                    tyr_core::ErrorKind::NotFound => query_hint(ws, &targets, Asks::Changes)?,
+                    _ => return Err(e.into()),
                 }
-                return Err(match e.kind {
-                    tyr_core::ErrorKind::NotFound => {
-                        tyr_core::err!(NotFound, "no item, file or directory '{t}'{}", e.near_key())
-                    }
-                    _ => e,
-                }
-                .into());
             }
+            // Here a name may also be a path's.
+            let or_a_path = |mut e: tyr_core::Error| {
+                if e.kind == tyr_core::ErrorKind::NotFound {
+                    e.message = (e.message).replacen(
+                        "no item matches '",
+                        "no item, file or directory '",
+                        1,
+                    );
+                }
+                e
+            };
             let paths = if item.is_some() {
                 Vec::new()
             } else {
@@ -2699,7 +2705,7 @@ fn run_project(
                 ignore_whitespace: opts.ignore_whitespace,
             };
             if !matches!(f, Format::Text) {
-                let r = history::log(ws, &args)?;
+                let r = history::log(ws, &args).map_err(or_a_path)?;
                 emit(f, &r, |s| r.text(s))?;
                 return Ok(ExitCode::SUCCESS);
             }
@@ -2741,7 +2747,8 @@ fn run_project(
                     }
                 };
                 out_more(&piece)
-            })?;
+            })
+            .map_err(or_a_path)?;
             if !any {
                 out(&crate::render::log_empty_text(for_item, since, &end, &s))?;
             }

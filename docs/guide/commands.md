@@ -607,6 +607,9 @@ without `vcs:` through this project's) and marked `[PROJECT]`; a commit of a rep
 share is listed once. Uncommitted changes come first. A merge is listed with the items that
 differ in it from every branch it joined, if any ([more](review-and-history.md#after-a-merge)).
 
+- Of one item it also lists a merge that did not keep a change of it, and says what is gone. For
+  an item that is not here any more, it searches the history for its key or id, for at most 2 s,
+  and says how the item went ([more](review-and-history.md)).
 - `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff`
   (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field`
   leave out commits that changed nothing in those parts.

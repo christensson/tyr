@@ -15,10 +15,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use super::{
     Apart, Commit, CommitChanges, CommitStream, FileChange, FileStatus, Held, HeldAs, Hunk, Named,
-    Position, Reads, Ref, RefKind, Revision, Vcs, WatchPaths, When, once,
+    Position, Reads, Ref, RefKind, Revision, Search, Vcs, WatchPaths, When, once,
 };
 use crate::{Result, bail, err};
 
@@ -79,7 +82,9 @@ impl Drop for CatFile {
 
 /// A running `git log`, read one commit at a time; stopped when dropped.
 struct LogStream {
-    child: Child,
+    child: Arc<Mutex<Child>>,
+    /// While it lives, git runs for a limited time ([`stop_after`]).
+    _until: Option<mpsc::Sender<()>>,
     /// The record read after the last commit given.
     ahead: Option<CommitChanges>,
     out: BufReader<ChildStdout>,
@@ -166,9 +171,32 @@ impl Iterator for LogStream {
 
 impl Drop for LogStream {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child.kill();
+        let _ = child.wait();
     }
+}
+
+/// Stop `child` after `within`, and note that in `stopped`, unless what is returned was dropped
+/// before: its output then ends, and what reads it goes on.
+fn stop_after(
+    child: &Arc<Mutex<Child>>,
+    within: Duration,
+    stopped: &Arc<AtomicBool>,
+) -> mpsc::Sender<()> {
+    let (until, ended) = mpsc::channel();
+    let (child, stopped) = (child.clone(), stopped.clone());
+    std::thread::spawn(move || {
+        if ended.recv_timeout(within) == Err(mpsc::RecvTimeoutError::Timeout) {
+            let mut child = child.lock().unwrap_or_else(|e| e.into_inner());
+            // One that ended by itself has said all.
+            if matches!(child.try_wait(), Ok(None)) {
+                stopped.store(true, Ordering::SeqCst);
+                let _ = child.kill();
+            }
+        }
+    });
+    until
 }
 
 /// Whether a merge in the work tree that `root` is in waits for its commit: `MERGE_HEAD`
@@ -405,6 +433,7 @@ impl Git {
         options: &[&str],
         every_side: bool,
         whole: bool,
+        limit: Option<(Duration, &Arc<AtomicBool>)>,
     ) -> Result<(CommitStream<'static>, String)> {
         let Some(start) = self.start(from)? else {
             return Ok((Box::new(std::iter::empty()), String::new()));
@@ -443,7 +472,9 @@ impl Git {
         let Some(out) = child.stdout.take() else {
             bail!(Internal, "git log has no pipe");
         };
+        let child = Arc::new(Mutex::new(child));
         let stream = LogStream {
+            _until: limit.map(|(within, stopped)| stop_after(&child, within, stopped)),
             child,
             ahead: None,
             out: BufReader::new(out),
@@ -1622,7 +1653,30 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)> {
         // All a commit changed, not only what is under `paths`.
-        self.log(paths, from, after, &["--full-diff"], false, false)
+        self.log(paths, from, after, &["--full-diff"], false, false, None)
+    }
+
+    fn wrote(&self, text: &str, within: Duration) -> Result<Search> {
+        let stopped = Arc::new(AtomicBool::new(false));
+        if !searchable(text) || text.len() > PICKAXE_BYTES {
+            return Ok(Search {
+                commits: Box::new(std::iter::empty()),
+                stopped,
+            });
+        }
+        // A value stands in quotes or between tags. The end counts too: a commit that takes
+        // S-3 away and adds S-30 would else have as many as before. Only the beginning of
+        // an id is known where it has no end.
+        let space = "[[:space:]]*";
+        let end = match text.len() >= 8 && text.bytes().all(|b| b.is_ascii_hexdigit()) {
+            true => String::new(),
+            false => format!("{space}[\"'<]"),
+        };
+        let search = format!("-S[\"'>]{space}{}{end}", escaped(text));
+        let options = ["--full-history", "--no-merges", "--pickaxe-regex", &search];
+        let limit = Some((within, &stopped));
+        let commits = self.log(&[], None, None, &options, false, false, limit)?.0;
+        Ok(Search { commits, stopped })
     }
 
     fn touching(
@@ -1632,7 +1686,7 @@ impl Vcs for Git {
         after: Option<&str>,
     ) -> Result<(CommitStream<'static>, String)> {
         // Each side of a merge is read, also one whose version of a file it did not keep.
-        self.log(paths, from, after, &["--full-history"], true, false)
+        self.log(paths, from, after, &["--full-history"], true, false, None)
     }
 
     fn every(&self, start: &str) -> Result<CommitStream<'static>> {
@@ -1645,7 +1699,9 @@ impl Vcs for Git {
         let prefix = self.run(&["rev-parse", "--show-prefix"])?;
         let prefix = prefix.trim_end_matches(['\r', '\n']).to_string();
         let whole = !prefix.is_empty();
-        let log = self.log(&[], Some(&from), None, &options, true, whole)?.0;
+        let log = self
+            .log(&[], Some(&from), None, &options, true, whole, None)?
+            .0;
         if !whole {
             return Ok(log);
         }
@@ -2867,5 +2923,50 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         let at = |name: &str| refs.iter().position(|r| r.name == name).unwrap();
         assert!(at("v2") < at("main") && at("main") < at("origin/main"));
         assert!(at("origin/main") < at("v1"), "{refs:?}");
+    }
+
+    /// <tyr-item id="1cc3853a-2d0c-4215-9ede-29aba02ad36e" type="unittest">
+    /// A search of the history that time ends leaves no git running, and says that it was
+    /// stopped; one that is dropped before leaves none either, and one that ended by itself
+    /// was not stopped.
+    /// <tyr-link type="verifies" target="da8e7620-2c92-4dd3-9417-d5da1cf4cded"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_search_leaves_no_git_running() {
+        let Some((_d, _p, _, g)) = project(&[]) else {
+            return;
+        };
+        // One that waits for what never comes, as a long search does.
+        let waiting = |within: Duration| {
+            let stopped = Arc::new(AtomicBool::new(false));
+            let mut child = (g.command(&["cat-file", "--batch"]).stdin(Stdio::piped()))
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let (hold, out) = (child.stdin.take(), child.stdout.take().unwrap());
+            let child = Arc::new(Mutex::new(child));
+            let stream = LogStream {
+                _until: Some(stop_after(&child, within, &stopped)),
+                child: child.clone(),
+                ahead: None,
+                out: BufReader::new(out),
+                done: false,
+                every_side: false,
+            };
+            (stream, child, stopped, hold)
+        };
+        let ended = |child: &Arc<Mutex<Child>>| child.lock().unwrap().try_wait().unwrap().is_some();
+        let (mut stream, child, stopped, _hold) = waiting(Duration::from_millis(20));
+        assert!(stream.next().is_none());
+        assert!(stopped.load(Ordering::SeqCst));
+        drop(stream);
+        assert!(ended(&child));
+        let (stream, child, stopped, _hold) = waiting(Duration::from_secs(600));
+        assert!(!ended(&child));
+        drop(stream);
+        assert!(ended(&child) && !stopped.load(Ordering::SeqCst));
+
+        let mut search = g.wrote("nowhere", Duration::from_secs(600)).unwrap();
+        assert!(search.commits.next().is_none() && !search.stopped());
     }
 }

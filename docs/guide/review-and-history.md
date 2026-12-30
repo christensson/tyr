@@ -278,6 +278,21 @@ from after `tyr move`, a renamed file or a document split in two. An item moved 
 copied in one and deleted in the other, begins at the second; `tyr log --depth all` of the
 project shows what came before.
 
+It also names an item that is gone:
+
+```console
+$ tyr log S-3
+S-3 is not here any more: removed by 5c1f20ab Drop the horn
+S-3 6d0e9b1c req  Horn  reqs.md:14
+  5c1f20ab  2026-12-29  Drop the horn  Ann
+  ae703312  2026-12-28  Add the horn  Ann
+```
+
+The first line says which commit removed it, which merge did not keep it, that it is removed and not
+committed yet, or which key it has now. If two items had the key in turn, it is the one that had it
+last; the log of the other one is found by its id. tyr searches the history for the key for at most
+2 s, and says so when it stopped before the beginning.
+
 git starts programs that a repository's own settings name. A clone brings no settings, except
 where a folder among its files is itself laid out as a repository (`HEAD`, `objects` and
 `refs`, without a `.git` folder): with git 2.38 or later, tyr reads no history there, starts
@@ -420,9 +435,20 @@ There is less to resolve when a chapter is moved in a commit of its own that is 
 `tyr log` lists a merge only for what it changed itself: the items that differ in it from
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
 in is listed under the branch's own commits. The log of one item names the same commits, also
-those of a branch whose version of the item the merge did not keep. `tyr diff -c MERGE` compares the merge with the
-first of them only, so it also shows what the others brought in, and below that what
-the merge did not keep.
+those of a branch whose version of the item the merge did not keep, and then that merge too, with
+what is gone:
+
+```console
+$ tyr log S-1
+S-1 11111111 req  Flaps  reqs.md:4
+  3fd898e4  2026-12-29  Merge main into bob  Ann
+      not kept: what c3918166 changed (text; `tyr diff --base c3918166 --head 3fd898e4 S-1`)
+  c3918166  2026-12-29  Close the flaps at 16 m/s  Ann
+```
+
+The log of the project does not look for this; `tyr diff -c MERGE` does, for every item. It
+compares the merge with the first of its branches only, so it also shows what the others brought
+in, and below that what the merge did not keep.
 
 ## Evidence reports
 

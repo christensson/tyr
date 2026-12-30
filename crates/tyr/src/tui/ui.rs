@@ -2118,6 +2118,7 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
                         (false, _) => items,
                     }
                 }
+                Some(c) if r.not_kept => format!("not kept · {}", c.author),
                 Some(c) => c.author.clone(),
                 None => String::new(),
             };

@@ -469,6 +469,12 @@ pub trait Vcs {
         from: Option<&Position>,
         after: Option<&str>,
     ) -> Result<(CommitStream<'a>, String)>;
+    /// The commits, newest first and merges left out, that changed how often `text` stands
+    /// somewhere as a value (between quotes or tags), each with the files in which it did.
+    /// Every line of the history is searched, for at most `within`: what runs for it is
+    /// stopped then, and when the answer is dropped. None for a text this backend cannot
+    /// search for.
+    fn wrote(&self, text: &str, within: std::time::Duration) -> Result<Search>;
     /// The commits, newest first, that changed one of the files `paths` (empty for the whole
     /// project), each with what it changed among them alone: for following something kept
     /// in those files. Every line of the history is read, also a side whose version a
@@ -777,6 +783,19 @@ pub fn merging(model: &Model) -> bool {
 pub fn last_made_on(model: &Model) -> Option<(String, Vec<String>)> {
     match model.vcs? {
         VcsKind::Git => git::last_made_on(&model.root),
+    }
+}
+
+/// The answer of [`Vcs::wrote`], while it is searched for.
+pub struct Search {
+    pub commits: CommitStream<'static>,
+    stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Search {
+    /// Whether time ended the search before it was through.
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 

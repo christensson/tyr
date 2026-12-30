@@ -167,6 +167,53 @@ impl NotKept {
             .chain(self.retired.iter().map(|r| &r.item))
     }
 
+    /// The same in the words of the log of the one item it is about, below its merge.
+    pub(super) fn for_its_log(mut self) -> NotKept {
+        let m = self.merge.as_deref().map_or("", short);
+        let mut lines = Vec::new();
+        for s in &self.sides {
+            for l in &s.items {
+                let show = match l.change {
+                    What::Changed => format!(
+                        " ({}; `tyr diff --base {} --head {m} {}`)",
+                        l.parts.join(", "),
+                        s.name,
+                        command_word(name(&l.item))
+                    ),
+                    _ => String::new(),
+                };
+                lines.push(format!(
+                    "not kept: what {} {}{show}",
+                    s.name,
+                    l.change.word()
+                ));
+            }
+        }
+        for l in &self.dropped {
+            let parts = match l.parts.is_empty() {
+                true => String::new(),
+                false => format!(": {}", l.parts.join(", ")),
+            };
+            lines.push(format!("gone, though no branch removed it{parts}"));
+        }
+        for r in &self.retired {
+            let show = match &r.from {
+                Some(from) => format!(
+                    " (`tyr diff --base {} --head {} {}`)",
+                    short(from),
+                    r.by,
+                    command_word(name(&r.item))
+                ),
+                None => String::new(),
+            };
+            let what = if r.removed { "removed" } else { "obsolete" };
+            let by: Vec<&str> = r.changed_by.iter().map(|c| short(c)).collect();
+            lines.push(format!("{what} here, changed by {}{show}", by.join(", ")));
+        }
+        self.lines = lines;
+        self
+    }
+
     /// What `tyr diff --commit` says of it, a line each.
     fn in_words(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -348,7 +395,7 @@ pub fn of_the_last(ws: &Workspace) -> Option<NotKept> {
         if !project.open_conflicts().is_empty() {
             return None;
         }
-        return told(not_kept(ws, ws.vcs().ok()?.as_ref(), Merge::Waiting));
+        return told(not_kept(ws, ws.vcs().ok()?.as_ref(), Merge::Waiting, None));
     }
     of_commit(ws, &crate::vcs::last_made_on(&project.model)?)
 }
@@ -451,8 +498,13 @@ fn told(found: Result<Option<NotKept>>) -> Option<NotKept> {
 }
 
 /// What `merge` does not keep of the project's items; `None` when it is no merge, and when it
-/// keeps all.
-pub fn not_kept(ws: &Workspace, vcs: &dyn Vcs, merge: Merge) -> Result<Option<NotKept>> {
+/// keeps all. `only`: of the item with this id alone.
+pub fn not_kept(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    merge: Merge,
+    only: Option<&str>,
+) -> Result<Option<NotKept>> {
     let (id, sides) = match merge {
         Merge::Commit(rev) => {
             let (id, on) = vcs.made_on(rev)?;
@@ -463,7 +515,7 @@ pub fn not_kept(ws: &Workspace, vcs: &dyn Vcs, merge: Merge) -> Result<Option<No
     if sides.len() < 2 {
         return Ok(None);
     }
-    Look::of(ws, vcs, id, sides, None).run()
+    Look::of(ws, vcs, id, sides, only).run()
 }
 
 /// One part of an item, for comparing it alone.

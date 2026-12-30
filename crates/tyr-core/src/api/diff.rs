@@ -577,19 +577,20 @@ fn merged(
     let Some(rev) = &args.commit else {
         return Ok(None);
     };
-    let lost = not_kept(ws, vcs, Merge::Commit(rev))?;
+    let lost = not_kept(ws, vcs, Merge::Commit(rev), None)?;
+    Ok(lost.and_then(|l| of_these_parts(l, sel)))
+}
+
+/// Of what a merge did not keep, the parts asked for.
+pub(super) fn of_these_parts(lost: NotKept, sel: &Selection) -> Option<NotKept> {
     if sel.everything() {
-        return Ok(lost);
+        return Some(lost);
     }
-    Ok(lost.and_then(|l| {
-        l.parts(|p| match p {
-            "text" => sel.wants(Part::Text),
-            p if p.starts_with("link ") || p.starts_with("review of ") => sel.wants(Part::Links),
-            p => {
-                sel.wants(Part::Fields) && sel.wants_field(p.split(' ').next().unwrap_or_default())
-            }
-        })
-    }))
+    lost.parts(|p| match p {
+        "text" => sel.wants(Part::Text),
+        p if p.starts_with("link ") || p.starts_with("review of ") => sel.wants(Part::Links),
+        p => sel.wants(Part::Fields) && sel.wants_field(p.split(' ').next().unwrap_or_default()),
+    })
 }
 
 /// Whether `reference` names the item `i`: its key, its id or the beginning of it.

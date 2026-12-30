@@ -62,7 +62,8 @@ pub use document::{
     DocList, LayoutItem, NamedValue, doc_about, doc_about_shown, layout_text, prose_text,
 };
 pub use history::{
-    commit_log_text, log_empty_text, log_end_text, log_since, log_start_text, model_lines,
+    commit_log_text, item_line, log_empty_text, log_end_text, log_since, log_start_text,
+    model_lines, not_kept_lines,
 };
 pub use pins::pin_text;
 pub use release_notes::release_notes;

@@ -383,7 +383,8 @@ The history and what changed, in three panes; only with `vcs:` in the model:
 ```
 
 The log on the left lists the commits that changed the focused item (`z a`: all items, each
-with how many it changed). It reads the history a page at a time: moving past the last row,
+with how many it changed); `not kept` marks a merge that did not keep a change of the item,
+which the diff then names. It reads the history a page at a time: moving past the last row,
 "↓ older history (read back to DATE)", reads the next page, also when the page before found
 no commit. Top right, the selected commit; below it, what that commit changed.
 

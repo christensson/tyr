@@ -999,7 +999,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "log",
             title: "History",
-            description: "The commits that changed items, newest first. Paged: call again with `next`. Needs `vcs: git`.",
+            description: "The commits that changed items, newest first; of one `item`, also gone, how it went. Paged: call again with `next`. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,

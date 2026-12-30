@@ -34,6 +34,8 @@ pub struct Row {
     pub commit: Option<Commit>,
     /// The items the commit changed (project log only).
     pub changed: Vec<ChangedItem>,
+    /// Whether it is a merge that did not keep a change of the item (an item's log only).
+    pub not_kept: bool,
     /// Whether it changed the model (project log only).
     pub model: bool,
     /// The external project whose repository holds the commit, when not this project's.
@@ -118,6 +120,7 @@ impl LogView {
         let rows = r.commits.into_iter().map(|c| Row {
             commit: Some(c.commit),
             changed: c.changed,
+            not_kept: c.not_kept.is_some(),
             model: !c.model.is_empty(),
             project: c.project,
         });
@@ -144,6 +147,7 @@ impl LogView {
         .then_some(Row {
             commit: None,
             changed: r.working_tree,
+            not_kept: false,
             model: !r.working_tree_model.is_empty(),
             project: None,
         });

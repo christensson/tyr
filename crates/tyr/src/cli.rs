@@ -459,6 +459,11 @@ pub enum Command {
     /// commits that changed the model or a definition it takes from another project (what
     /// they changed, a line each) and those of the external projects, read through their own
     /// version control, marked `[PROJECT]`.
+    ///
+    /// With an item, also the merges that did not keep a change of it, and what is gone
+    /// (`tyr diff --commit MERGE` lists that for every item). An item that is not here any
+    /// more is searched for in the history by its key or id, for at most 2 s: the log says
+    /// how it went.
     #[command(after_help = LOG_HELP)]
     Log(LogCli),
 

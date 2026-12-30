@@ -10,6 +10,8 @@ use std::rc::Rc;
 use memchr::memmem;
 
 use super::{At, ScanCache, Scanned, in_project, item_lines, version};
+use crate::api::Workspace;
+use crate::api::merge::{self, Merge, NotKept};
 use crate::model::{FileType, Model};
 use crate::scan::{Item, canonical_id};
 use crate::vcs::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Position, Vcs};
@@ -302,6 +304,8 @@ fn ids_in(tag: &str) -> Vec<u64> {
 /// A commit that changed the item.
 pub(in crate::api) struct ItemCommit {
     pub(in crate::api) commit: Commit,
+    /// Of a merge, what it did not keep of the item ([`ItemWalk::with_losses`]).
+    pub(super) not_kept: Option<NotKept>,
     /// The item after it; `None` when it removed the item.
     pub(super) now: Option<Item>,
     /// All it changed against each version before it, when that was read.
@@ -380,9 +384,27 @@ pub(in crate::api) struct ItemWalk<'a> {
     found_at: Option<Place>,
     /// How many of the first ones found together an earlier walk gave.
     given: usize,
+    /// List also the merges that did not keep a change of the item, with what they lost.
+    lost: Option<Lost<'a>>,
+}
+
+/// The project whose items a loss is told of, and what was found by merge.
+struct Lost<'a> {
+    ws: &'a Workspace,
+    by_merge: HashMap<String, Option<NotKept>>,
 }
 
 impl<'a> ItemWalk<'a> {
+    /// The same walk, that also gives each merge which did not keep a change of the item
+    /// ([`ItemCommit::not_kept`]), though the item is there as on one of its sides.
+    pub(super) fn with_losses(mut self, ws: &'a Workspace) -> ItemWalk<'a> {
+        self.lost = Some(Lost {
+            ws,
+            by_merge: HashMap::new(),
+        });
+        self
+    }
+
     /// The commits that changed item `id`, from commit `start` (else the last one), where it
     /// is in one of `paths`.
     pub(in crate::api) fn new(
@@ -434,6 +456,7 @@ impl<'a> ItemWalk<'a> {
             found: VecDeque::new(),
             found_at: None,
             given,
+            lost: None,
         }
     }
 
@@ -565,11 +588,90 @@ impl<'a> ItemWalk<'a> {
             }
             _ => true,
         });
-        Ok(changed.then(|| ItemCommit {
+        let not_kept = match c.other_sides.is_empty() {
+            true => None,
+            false => self.not_kept(all.as_ref().unwrap_or(c), changed)?,
+        };
+        Ok((changed || not_kept.is_some()).then(|| ItemCommit {
+            not_kept,
             commit: c.commit.clone(),
             now: found.into_iter().find_map(|(_, new)| Some(new?.0)),
             whole: all,
         }))
+    }
+
+    /// What merge `c` did not keep of the item, when that is asked. A merge that has it as a
+    /// branch changed it, the other one having left it alone, is told by the versions the
+    /// branches began at: most are, for one question more.
+    fn not_kept(&mut self, c: &CommitChanges, changed: bool) -> Result<Option<NotKept>> {
+        let Some(lost) = &self.lost else {
+            return Ok(None);
+        };
+        let ws = lost.ws;
+        if let Some(known) = lost.by_merge.get(&c.commit.id) {
+            return Ok(known.clone());
+        }
+        let look = changed || self.a_side_changed_it(c)?;
+        let found = match look {
+            true => {
+                let merge = Merge::Commit(&c.commit.id);
+                let of = merge::not_kept(ws, self.vcs, merge, Some(self.id))?;
+                // Where it is not known, only the list of all it kept says so.
+                of.filter(|n| n.unknown.is_none())
+            }
+            false => None,
+        };
+        if let Some(lost) = &mut self.lost {
+            lost.by_merge.insert(c.commit.id.clone(), found.clone());
+        }
+        Ok(found)
+    }
+
+    /// Whether a branch that merge `c` joined, which has the item other than the merge, had
+    /// changed it; also true where that is not told by the files it is known to be in.
+    fn a_side_changed_it(&mut self, c: &CommitChanges) -> Result<bool> {
+        let mut differ = Vec::new();
+        for (n, files) in std::iter::once(&c.files).chain(&c.other_sides).enumerate() {
+            let (mut old, mut new) = (Vec::new(), Vec::new());
+            for f in files.iter().filter(|f| in_project(self.model, &f.path)) {
+                old.extend(self.lines(f, false)?);
+                new.extend(self.lines(f, true)?);
+            }
+            if old != new {
+                differ.push((n, old));
+            }
+        }
+        if differ.is_empty() {
+            return Ok(false);
+        }
+        let (_, joined) = self.vcs.made_on(&c.commit.id)?;
+        if joined.len() != 1 + c.other_sides.len() {
+            return Ok(true);
+        }
+        for (n, old) in differ {
+            for (_, other) in joined.iter().enumerate().filter(|(k, _)| *k != n) {
+                let bases = self.vcs.common(&joined[n], other)?.unwrap_or_default();
+                if bases.is_empty() || old.is_empty() {
+                    return Ok(true);
+                }
+                for base in bases {
+                    let mut was = Vec::new();
+                    for path in &self.paths {
+                        let Some(ft) = self.model.file_type_for(&self.model.root.join(path)) else {
+                            continue;
+                        };
+                        if let Some(text) = self.vcs.read_at(Some(&base), path)? {
+                            let of = slices_of(ft, &text, Some(self.hashed));
+                            was.extend(of.into_iter().map(|(_, lines)| lines));
+                        }
+                    }
+                    if was != old {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The item before and after the change of `files`, neither when it is the same there.
@@ -867,6 +969,7 @@ mod tests {
                 ],
                 vec![
                     "edit in s",
+                    "Merge",
                     "delete (side)",
                     "edit a again (side)",
                     "edit a (side)",
@@ -892,7 +995,7 @@ mod tests {
                     ("to s", vec![0], rs(&bc, &[('a', "old")])),
                     ("Merge", vec![3, 2], rs(&bc, &[('a', "old")])),
                 ],
-                vec!["to s", "edit in u (side)", "to u (side)", "start"],
+                vec!["Merge", "to s", "edit in u (side)", "to u (side)", "start"],
                 false,
             ),
             (
@@ -947,7 +1050,7 @@ mod tests {
                         r(&[('b', "two"), ('a', "old"), ('c', "x")]),
                     ),
                 ],
-                vec!["edit a (side)", "start"],
+                vec!["Merge", "edit a (side)", "start"],
                 false,
             ),
             (
@@ -1030,8 +1133,8 @@ mod tests {
     }
 
     /// <tyr-item id="5885d275-b80e-4ab1-afbf-ccd52650346c" type="unittest">
-    /// An item's log names the commits that changed the item and no other, the same as the
-    /// project's log names with it, in documents and in source comments: after a chapter
+    /// An item's log names the commits that changed the item, the same as the project's log
+    /// names with it, and the merges that did not keep a change of it, no other: in documents and in source comments: after a chapter
     /// moved, a move to another file, a file split or renamed, on both sides of a merge
     /// (moved on one and edited or deleted on the other, moved on both, left twice, picked
     /// onto the other, not kept, edited in the merge itself), and deleted and put back,
@@ -1047,8 +1150,13 @@ mod tests {
             assert_eq!(r.uncommitted, Some(false), "{name}");
             assert_eq!((r.looked_at, r.next), (want.len(), None), "{name}");
             let project = of_the_project(ws);
+            // The merges that lost something of it changed it in no other way.
+            let mut own = r.commits.iter().filter(|c| c.not_kept.is_none());
             match more {
-                false => assert_eq!(project, want, "{name}"),
+                false => assert!(
+                    project.iter().eq(own.by_ref().map(|c| &c.commit.summary)),
+                    "{name}: {project:?}"
+                ),
                 true => assert!(project.len() > want.len(), "{name}: {project:?}"),
             }
         });
@@ -1125,7 +1233,10 @@ mod tests {
                     .collect()
             };
             let own = item_log(ws, patch());
-            assert!(own.commits.iter().all(|c| c.diffs.len() == 1), "{name}");
+            for c in &own.commits {
+                let lost = c.not_kept.is_some();
+                assert_eq!(c.diffs.len(), usize::from(!lost), "{name}");
+            }
             if !more {
                 assert_eq!(diffs(&own), diffs(&log(ws, &patch()).unwrap()), "{name}");
             }

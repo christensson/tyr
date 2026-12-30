@@ -624,3 +624,156 @@ fn merges_of_every_shape_are_answered() {
     sure(&top, &["init", "-q", "-b", "main"]);
     assert_eq!(said(&p), "");
 }
+
+/// The first line of `tyr log NAME`, and the summaries of the commits it lists.
+fn gone(p: &Path, name: &str) -> (String, Vec<String>) {
+    let text = ok(p, &["log", name]);
+    let v: Value = serde_json::from_str(&ok(p, &["log", name, "--format", "json"])).unwrap();
+    let first = text.lines().next().unwrap().to_string();
+    assert_eq!(v["gone"].as_str().unwrap_or(&first), first, "{text}");
+    let commits = v["commits"].as_array().unwrap().iter();
+    let commits = commits.map(|c| c["summary"].as_str().unwrap().to_string());
+    (first, commits.collect())
+}
+
+/// <tyr-item id="ca57cd3f-1f65-4b77-a641-e10eed337c1b" type="integrationtest">
+/// `tyr log` of an item that is gone says how: removed by a commit, with `tyr delete` or by
+/// hand, not committed yet, not kept by a merge, or going on under another key; also after
+/// it changed its file, by its id, and where another item's key begins alike. A key that
+/// another item has now is that one's; one used by two items in turn is the last one's. A
+/// typing error stays one, with a history and without.
+/// <tyr-link type="verifies" target="da8e7620-2c92-4dd3-9417-d5da1cf4cded"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_log_of_an_item_that_is_gone_says_how_it_went() {
+    let Some((_d, p)) = repository("docs") else {
+        return;
+    };
+    let write = |f: &str, t: String| std::fs::write(p.join(f), t).unwrap();
+    // Moved, then removed by hand, while S-30 comes into the same file.
+    write("gone.md", item(4, "Lamp"));
+    commit(&p, "Add the lamp");
+    std::fs::remove_file(p.join("gone.md")).unwrap();
+    write("other.md", item(4, "Lamp"));
+    commit(&p, "Move the lamp");
+    let like = item(5, "Wire").replace(">S-5<", ">S-40<");
+    write("other.md", like.clone());
+    let unsaid = "S-4 is not here any more: removed from the files, not committed yet";
+    let listed = ["Move the lamp", "Add the lamp"].map(String::from).to_vec();
+    assert_eq!(gone(&p, "S-4"), (unsaid.to_string(), listed.clone()));
+    commit(&p, "Take the lamp out");
+    let by = id(&p, "HEAD");
+    let removed = format!("removed by {by} Take the lamp out");
+    let all = [vec!["Take the lamp out".to_string()], listed].concat();
+    for name in ["S-4", "44444444", "44444444-0000-4000-8000-000000000000"] {
+        let want = format!("{name} is not here any more: {removed}");
+        assert_eq!(gone(&p, name), (want, all.clone()));
+    }
+    let r = tyr(&p, &["log", "S-4", "-p"]);
+    assert!(
+        r.stdout.starts_with("S-4 is not here any more: "),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("removed   S-4"), "{}", r.stdout);
+
+    // With `tyr delete`, after its key changed: under either key it is that item.
+    ok(&p, &["set", "S-40", "-f", "key=S-41"]);
+    commit(&p, "Rename the wire");
+    let (said, commits) = gone(&p, "S-40");
+    assert_eq!(said, "no item is called S-40 any more: it is S-41 now");
+    assert_eq!(commits, ["Rename the wire", "Take the lamp out"]);
+    ok(&p, &["delete", "S-41"]);
+    commit(&p, "Delete the wire");
+    let by = id(&p, "HEAD");
+    for name in ["S-40", "S-41"] {
+        let (said, commits) = gone(&p, name);
+        let want = format!("{name} is not here any more: removed by {by} Delete the wire");
+        assert_eq!((said, commits.len()), (want, 3));
+    }
+
+    // The key again: another item's now, then gone with that one.
+    write("again.md", item(6, "Horn").replace(">S-6<", ">S-4<"));
+    commit(&p, "Add the horn");
+    let (said, commits) = gone(&p, "S-4");
+    assert!(said.starts_with("S-4 66666666 req  Horn"), "{said}");
+    assert_eq!(commits, ["Add the horn"]);
+    std::fs::remove_file(p.join("again.md")).unwrap();
+    commit(&p, "Take the horn out");
+    assert_eq!(gone(&p, "S-4").1, ["Take the horn out", "Add the horn"]);
+
+    // By a merge that took one side whole.
+    sure(&p, &["switch", "-q", "-c", "bell"]);
+    write("bell.md", item(8, "Bell"));
+    commit(&p, "Add the bell");
+    sure(&p, &["switch", "-q", "-"]);
+    commit(&p, "Meanwhile");
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Join", "bell"]);
+    let by = id(&p, "HEAD");
+    commit(&p, "Later");
+    let (said, commits) = gone(&p, "S-8");
+    assert_eq!(
+        said,
+        format!("S-8 is not here any more: not kept by merge {by} Join")
+    );
+    assert_eq!(commits, ["Join", "Add the bell"]);
+
+    // No item had it.
+    let error = |name: &str| {
+        let r = tyr(&p, &["log", name]);
+        assert_eq!((r.code, r.stdout.as_str()), (2, ""));
+        r.stderr
+    };
+    for name in ["S-77", "Meanwhile", "99999999"] {
+        let said = error(name);
+        assert!(
+            said.contains(&format!("no item, file or directory '{name}'")),
+            "{said}"
+        );
+        assert!(!said.contains("searched"), "{said}");
+    }
+    let model = MODEL.replace("vcs: git", "vcs: none");
+    write("tyr-model.yaml", model);
+    assert!(error("S-8").contains("no item, file or directory 'S-8'"));
+}
+
+/// <tyr-item id="2c74ec9b-b595-436b-9923-5cebb9575734" type="integrationtest">
+/// The log of an item lists the merge that did not keep a change of it, with the command that
+/// shows the change, as text and with diffs; not where other fields or parts are asked for.
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_log_of_an_item_lists_the_merge_that_dropped_a_change() {
+    let Some((_d, p)) = repository("docs") else {
+        return;
+    };
+    sure(&p, &["switch", "-q", "-c", "side"]);
+    ok(&p, &["set", "S-1", "-f", "limit=16"]);
+    commit(&p, "Lower");
+    let side = id(&p, "HEAD");
+    sure(&p, &["switch", "-q", "-"]);
+    commit(&p, "Meanwhile");
+    sure(&p, &["merge", "-q", "-s", "ours", "-m", "Join", "side"]);
+    let merge = id(&p, "HEAD");
+    let command = format!("diff --base {side} --head {merge} S-1");
+    let line = format!("not kept: what {side} changed (limit; `tyr {command}`)");
+    let text = ok(&p, &["log", "S-1"]);
+    assert!(text.contains(&line), "{text}");
+    let with = ok(&p, &["log", "S-1", "-p"]);
+    assert!(
+        with.contains(&line) && !with.contains("(nothing in"),
+        "{with}"
+    );
+    // The command shows it.
+    let args: Vec<&str> = command.split(' ').collect();
+    assert!(ok(&p, &args).contains("limit: 16 → 1"));
+    assert!(ok(&p, &["log", "S-1", "--field", "limit"]).contains(&line));
+    for other in [&["--field", "owner"][..], &["--only", "text"]] {
+        let text = ok(&p, &[&["log", "S-1"], other].concat());
+        assert!(
+            !text.contains("Join") && !text.contains("not kept"),
+            "{text}"
+        );
+    }
+    assert!(!ok(&p, &["log", "S-2"]).contains("Join"));
+}

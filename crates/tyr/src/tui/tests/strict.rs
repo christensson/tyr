@@ -319,8 +319,10 @@ fn a_write_cut_off_stands_above_check() {
 /// What the last merge did not keep stands above Check's rows in the words of `tyr check`,
 /// from the start, and in the diff of that commit; the look that finds a merge made
 /// meanwhile brings it, a change brought back in the files or the next commit takes it away.
+/// The item's log marks the row of that merge.
 /// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
 /// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn what_a_merge_did_not_keep_stands_above_check() {
@@ -384,6 +386,14 @@ fn what_a_merge_did_not_keep_stands_above_check() {
             .any(|l| l.starts_with("Not kept by this merge")),
         "{drawn:?}"
     );
+
+    // Its row in the item's log.
+    app.focus_key_for_test("R-3");
+    press(&mut app, KeyCode::Char('7'));
+    let s = screen(&app, 160, 40);
+    let row = s.lines().find(|l| l.contains("Merge")).unwrap_or_default();
+    assert!(row.contains("not kept · "), "{s}");
+    press(&mut app, KeyCode::Char('4'));
 
     edit("It shall open.", "It shall open at once.");
     app.reload().unwrap();

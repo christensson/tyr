@@ -44,6 +44,11 @@ length of the history does not matter, since only these versions are read, and o
 that differ. Both UIs and the server ask only when the state of the history changed, once for all
 projects of a repository.
 
+The log of one item (`tyr log ITEM`) meets each merge that has the item other than one of its
+branches, and lists the lossy ones with what is gone. Nearly all of these merges only bring a
+change; they are told from the lossy ones by the item at the commits where the branches went apart,
+at most two git runs each, and only what is left is compared in full.
+
 ## Consequences
 
 - A squash, a rebase, a cherry-pick and a fast-forward leave nothing that tells what was joined:

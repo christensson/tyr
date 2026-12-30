@@ -345,7 +345,7 @@ version reviewed. Rules:
   prefixes and no colour, pager or external diff, so user configuration and the platform's
   path syntax do not matter. That makes Windows, macOS, Linux and WSL behave the same.
 - An item is followed through history by its id, not by line numbers: in each commit that
-  touched a file it was in, it is compared before and after (`api/history/item.rs`). For change detection, `Item` carries `line` and `end_line`.
+  touched a file it was in, it is compared before and after (`api/history/item.rs`; `history/gone.rs` finds an item that is gone). For change detection, `Item` carries `line` and `end_line`.
 
 ### Add a version control system
 
