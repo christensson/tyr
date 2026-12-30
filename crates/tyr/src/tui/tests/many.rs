@@ -427,6 +427,42 @@ fn link_the_chosen_items() {
     );
 }
 
+/// <tyr-item id="6d1a84fa-9e96-49f7-8aaf-2b1777b714cf" type="unittest">
+/// Links of a reviewed type from the chosen items wait for a review, as is said before they are
+/// written; the link of the focused item alone counts as reviewed.
+/// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_of_the_chosen_items_wait_for_a_review() {
+    let (d, mut app) = two_types();
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let text = text.replace("{name: relates}", "{name: relates, review: true}");
+    std::fs::write(&model, text).unwrap();
+    app.rescan().unwrap();
+    let reviewed = |n: u32| {
+        let text = std::fs::read_to_string(d.path().join(format!("part{n}.md"))).unwrap();
+        assert!(text.contains("<tyr-link type=\"relates\""), "{text}");
+        text.contains("reviewed=")
+    };
+    choose(&mut app, "type == \"b\"");
+    action(&mut app, 'a');
+    answer(&mut app, "S-1");
+    assert!(reviewed(3), "{}", app.status);
+    choose(&mut app, "type != \"s\"");
+    action(&mut app, 'a');
+    answer(&mut app, "S-1");
+    let said = "Each new link needs a review.".to_string();
+    assert_eq!(look(&app).0.last(), Some(&said));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("[unreviewed-link]"), "{}", app.status);
+    assert_eq!(
+        (reviewed(1), reviewed(2), reviewed(3)),
+        (false, false, true)
+    );
+}
+
 /// <tyr-item id="86bb2ed0-f25e-4a02-9c23-649adc4c19db" type="unittest">
 /// Moving the chosen items: the places are those left without them, with none chosen; what
 /// would move, from where and in which order is shown, Backspace goes back to the place,
@@ -630,7 +666,7 @@ fn action(app: &mut App, key: char) {
 /// <tyr-item id="6bc7f070-da8a-4044-b6f3-69db7f75411d" type="unittest">
 /// The link type is one that every chosen item may use: the only one is taken, not the
 /// default of each item's own type, and of several one is asked for. A target changed after
-/// it was shown refuses the write, since the link would count as reviewed; so does a chosen
+/// it was shown refuses the write, since that is what was chosen; so does a chosen
 /// item deleted meanwhile, and the others are linked with the next Enter.
 /// <tyr-link type="verifies" target="0641110e-67e8-445d-8bdd-86e1efeea3d7"></tyr-link>
 /// </tyr-item>

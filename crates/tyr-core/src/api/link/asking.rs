@@ -439,6 +439,17 @@ impl LinkResult {
 }
 
 impl LinkManyResult {
+    /// The command that lists its links to review: those to the one target or, of one item,
+    /// its own, else all there are.
+    pub fn review_list(&self) -> String {
+        let word = crate::api::command_word;
+        match self.changed.as_slice() {
+            [c] if self.more == 0 => format!("`tyr review --list --to {}`", word(&c.to)),
+            [c, ..] if self.items == 1 => format!("`tyr review {} --list`", word(&c.from[0])),
+            _ => "`tyr review --list`".to_string(),
+        }
+    }
+
     /// Its findings less the one [`LinkManyResult::said`] says already.
     pub fn other_findings(&self) -> Vec<CodeCount> {
         let mut out = self.findings.clone();

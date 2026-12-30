@@ -10625,10 +10625,11 @@ fn items_of_a_documents_text() {
     assert!(opts[1].starts_with("  SW-BRK-3  Pedal"), "{opts:?}");
     assert!(opts[2].starts_with("  SW-BRK-4  Lamp"), "{opts:?}");
     press(&mut app, KeyCode::Enter);
-    assert_eq!(
-        app.status,
-        format!("made SW-BRK-3, SW-BRK-4 of the text of {file}")
+    // One link chosen for both: nobody read each pair.
+    let said = format!(
+        "made SW-BRK-3, SW-BRK-4 of the text of {file} · warning[unreviewed-link]: 'refines' link"
     );
+    assert!(app.status.starts_with(&said), "{}", app.status);
     assert_eq!(focus_key(&app), "SW-BRK-3");
     let written = std::fs::read_to_string(d.path().join(file)).unwrap();
     assert!(written.contains("asil=\"A\""), "{written}");

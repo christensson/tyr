@@ -731,6 +731,73 @@ fn a_reference_in_a_merge_conflict_refuses_the_key() {
     }
 }
 
+/// <tyr-item id="b55edc0a-c3ce-4e8d-9f35-a8f49e5fa51e" type="integrationtest">
+/// Links written several at once wait for a review: from what a query finds, be it one item, and
+/// from one item to several. The answer says so, with the command that lists them. One item named
+/// for one target counts as reviewed, also named twice, unless `--unreviewed` asks otherwise.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// <tyr-link type="verifies" target="d8527060-e25a-4d8c-b460-9d4bbff04cd7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn several_links_wait_for_a_review() {
+    let waiting = |p: &Path| {
+        let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+        j["links"].as_array().unwrap().len()
+    };
+    let link = |p: &Path, args: &[&str]| {
+        let r = tyr(p, &[&["link"], args].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    for (args, links, lists) in [
+        (
+            &["-q", "type == \"sw\"", "SYS-1"][..],
+            2,
+            "`tyr review --list --to SYS-1`",
+        ),
+        (
+            &["-q", "key == \"SW-2\"", "SYS-1"],
+            1,
+            "`tyr review --list --to SYS-1`",
+        ),
+        (&["SW-1", "SYS-2", "SYS-3"], 2, "`tyr review SW-1 --list`"),
+        (
+            &["-q", "type == \"sw\"", "SYS-1", "SYS-2"],
+            4,
+            "`tyr review --list`",
+        ),
+    ] {
+        let d = lamps(3);
+        let p = d.path();
+        let out = link(p, args);
+        let word = if links == 1 { "link" } else { "links" };
+        let said = format!("  {links} {word} to review: read both items, then {lists}\n");
+        assert!(out.contains(&said), "{args:?}: {out}");
+        assert!(!out.contains("reviewed: the target"), "{out}");
+        assert_eq!(waiting(p), links, "{args:?}");
+        let cmd: Vec<&str> = lists.trim_matches('`').split(' ').skip(1).collect();
+        let listed = tyr(p, &cmd).stdout;
+        assert!(
+            listed.contains(&format!("{links} {word} to review")),
+            "{listed}"
+        );
+    }
+    let d = lamps(3);
+    let p = d.path();
+    let out = link(p, &["SW-1", "SYS-2"]);
+    assert!(
+        out.contains("(reviewed: records the target as it is now)"),
+        "{out}"
+    );
+    link(p, &["SW-1", "SYS-3", "SYS-3"]);
+    assert_eq!(waiting(p), 0);
+    link(p, &["SW-2", "SYS-1", "--unreviewed"]);
+    assert_eq!(waiting(p), 1);
+    // A second link beside one that is there: that one keeps its review.
+    link(p, &["SW-3", "SYS-3", "SYS-1"]);
+    assert_eq!(waiting(p), 2);
+}
+
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a06" type="integrationtest">
 /// `tyr link` links each item named, or that a query finds, to each target, counting the
 /// links that are there, and `tyr unlink` takes them out again, leaving the files as they
@@ -766,7 +833,7 @@ fn link_many_items() {
             &j["files"],
             &j["unchanged"],
             &j["obsolete"],
-            &j["reviewed"]
+            &j["unreviewed"]
         ),
         (
             &4.into(),
@@ -793,6 +860,7 @@ fn link_many_items() {
             .count(),
         0
     );
+    assert_eq!(j.get("reviewed"), None, "{j}");
     assert_eq!(tyr(p, &["obsolete", "SW-4", "--undo"]).code, 0);
     let r = tyr(p, &["unlink", "SW-1", "SYS-2"]);
     assert!(r.stdout.starts_with("unlinked: SW-1 "), "{}", r.stderr);
@@ -806,7 +874,7 @@ fn link_many_items() {
     assert_eq!(files(p), was);
     // Links needing a review, and links there already.
     let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3", "--unreviewed"]);
-    assert!(r.stdout.contains("  2 links to review\n"), "{}", r.stdout);
+    assert!(r.stdout.contains("  2 links to review: "), "{}", r.stdout);
     let r = tyr(p, &["link", "SW-1", "SYS-2", "SYS-3"]);
     assert_eq!(
         r.stdout, "nothing to change\n  2 links there already\n",

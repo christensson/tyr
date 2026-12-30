@@ -304,6 +304,17 @@ tyr link -q 'type == "test" && !links_to("verifies")' SW-BRK-1                  
 The link is written into the test's item: the requirement's file does not change. `tyr check`
 then no longer reports the requirement's missing link, and `tyr coverage` counts it.
 
+Where the link type is [reviewed](review-and-history.md#reviewed-links), one item linked to one
+target counts as reviewed: you had both before you. **Several links written at once wait for a
+review**: one item to several targets, and whatever `-q` finds, also a single item. Nobody read
+each pair.
+
+```
+added 40 links in 40 items, 3 files
+  verifies → SW-BRK-1  40: T-1, T-2, T-3 and 37 more
+  40 links to review: read both items, then `tyr review --list --to SW-BRK-1`
+```
+
 ### Pointing a link at another item
 
 When a requirement is replaced or [split](#splitting-a-requirement), its tests and other links have to lead to another item:

@@ -1,7 +1,7 @@
 //! The text of `tyr link` and `tyr unlink`.
 
 use super::*;
-use tyr_core::api::{ItemSummary, command_word};
+use tyr_core::api::ItemSummary;
 
 /// An item as a list of links names it: with its project, when it is another one.
 pub(super) fn full_name(it: &ItemSummary) -> String {
@@ -152,13 +152,7 @@ impl LinkText for LinkManyResult {
             out.push_str(&s.dim(&format!("  {what} reviewed: the target as it is now\n")));
         }
         if self.unreviewed > 0 {
-            let how = match (&was, self.changed.first()) {
-                (Some(_), Some(c)) => s.cmd(&format!(
-                    ": read both items, then `tyr review --list --to {}`",
-                    command_word(&c.to)
-                )),
-                _ => String::new(),
-            };
+            let how = s.cmd(&format!(": read both items, then {}", self.review_list()));
             out.push_str(&format!(
                 "  {} to review{how}\n",
                 count_of(self.unreviewed, "link")

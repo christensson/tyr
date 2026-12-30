@@ -307,7 +307,7 @@ written and the form says which and why. An item somebody changes meanwhile stop
 too: the form shows the change anew.
 
 **Links** adds, points or removes. **Add a link** links every chosen item to one target; those that
-have the link already are counted, not refused. **Point at another item** and **Remove** first ask
+have the link already are counted, not refused, and each new link of a reviewed type needs a review. **Point at another item** and **Remove** first ask
 which links, by type and item, each with how many of the items have it (`3 of 5 items  verifies →
 SW-1 …`); what would change is shown before you write, and the items without such a link are
 counted. A link pointed at another item needs a review there. **Move** asks for the place as [for one item](#move-an-item) and keeps
@@ -872,7 +872,8 @@ section, one per paragraph or one per list entry (each with its count), the type
 once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with
 nothing chosen (**Make** waits until every one is), the required links likewise, what the
 nearest item of the type in the document links to first in the list, and a preview with a
-row per item, its title and the values it needs; **Make** runs one `tyr create`, the command
+row per item, its title and the values it needs; a link chosen for several items needs a review
+of each. **Make** runs one `tyr create`, the command
 shown, and selects the first item made.
 
 **Turn back into text** (on the bar after making, while the document still has the items, or

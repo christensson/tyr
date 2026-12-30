@@ -87,6 +87,11 @@ pub struct CreateArgs {
     #[serde(default)]
     #[schemars(skip)]
     pub expected_like: Option<String>,
+    /// Its links wait for a review: a form chose them once for several items (ADR 0052). In no
+    /// schema either: whoever writes the items of a call gives each its own links.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub unreviewed: bool,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
     /// is as before the call.
     #[serde(default)]
@@ -873,7 +878,7 @@ pub(crate) fn prepare<'w>(
         let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
         // None on a link to an obsolete item or into a conflict, as for `link`.
         let world = ws.snapshot().world();
-        let reviewed = (model.reviewed_type(&lt))
+        let reviewed = (model.reviewed_type(&lt) && !args.unreviewed)
             .then(|| crate::review::fingerprint_for_link(&world, target.item))
             .flatten();
         let text = model

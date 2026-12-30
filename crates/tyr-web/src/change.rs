@@ -368,6 +368,9 @@ fn common_links(m: &Value, types: &[String]) -> Vec<String> {
     out
 }
 
+/// Of links from several items to one.
+const TO_REVIEW: &str = " Each new link needs a review.";
+
 /// What a link of type `link` to `to` of the items does, given how many `have` it already,
 /// as HTML.
 fn link_html(link: &str, to: &str, items: usize, have: usize, review: bool) -> String {
@@ -379,7 +382,10 @@ fn link_html(link: &str, to: &str, items: usize, have: usize, review: bool) -> S
     };
     h.push_str(&already(have));
     if review && items > have {
-        h.push_str(" The new links count as reviewed: the target as it is now.");
+        h.push_str(match items {
+            1 => " It counts as reviewed: the target as it is now.",
+            _ => TO_REVIEW,
+        });
     }
     h + "</p>"
 }
@@ -455,6 +461,8 @@ fn linked_html(v: &Value, link: &str, to: &str) -> String {
     if reviewed > 0 {
         let n = counted(reviewed as usize, "link", "links");
         h.push_str(&format!(" {n} reviewed: the target as it is now."));
+    } else if v["unreviewed"].as_u64() > Some(0) {
+        h.push_str(TO_REVIEW);
     }
     h + "</p>" + &check_html(v)
 }
@@ -1700,10 +1708,17 @@ mod tests {
         let h = link_html("refines", "S-1", 32, 4, true);
         assert!(h.contains("28 items get the link</strong> refines → S-1. 4 have it already."));
         assert!(link_html("refines", "S-1", 2, 2, true).contains("Nothing to link"));
-        let v = json!({"links": 28, "items": 28, "unchanged": 4, "changed": [], "reviewed": 28});
+        // Several wait for a review, one counts as reviewed.
+        assert!(h.contains("Each new link needs a review."), "{h}");
+        let h = link_html("refines", "S-1", 1, 0, true);
+        assert!(h.contains("It counts as reviewed") && !h.contains("needs a review"), "{h}");
+        assert!(!link_html("refines", "S-1", 32, 4, false).contains("review"));
+        let v = json!({"links": 28, "items": 28, "unchanged": 4, "changed": [], "unreviewed": 28});
         let h = linked_html(&v, "refines", "S-1");
         assert!(h.contains("Linked 28 items</strong>: refines → S-1. 4 have it already."));
-        assert!(h.contains(" 28 links reviewed: the target as it is now."));
+        assert!(h.contains("Each new link needs a review."), "{h}");
+        let h = linked_html(&json!({"changed": true, "reviewed": true}), "refines", "S-1");
+        assert!(h.contains(" 1 link reviewed: the target as it is now."), "{h}");
         let h = linked_html(&json!({"changed": false}), "refines", "S-1");
         assert!(h.contains("Nothing was linked") && h.contains("1 has it already."));
         let names = types(&["B-1", "B-2"]);

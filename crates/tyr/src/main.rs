@@ -2783,6 +2783,7 @@ fn run_project(
                 prose: text_or_stdin(a.prose, "the document's text")?,
                 expected: a.expected,
                 expected_like: None,
+                unreviewed: false,
             };
             let r = match create::run_any(ws, &args)? {
                 create::CreateOutput::One(r) => r,

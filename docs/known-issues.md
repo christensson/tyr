@@ -64,7 +64,7 @@ Files under hidden paths (a name starting with `.`) and paths ignored by `.gitig
 
 ### A review fingerprint does not record who reviewed
 
-A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and a report with a run's results, name the commit that recorded each review and how many it recorded at once; let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.
+A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` of one item to one other and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and a report with a run's results, name the commit that recorded each review and how many it recorded at once; let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.
 
 ```xml tyr
 <tyr-field name="key">KI-5</tyr-field>

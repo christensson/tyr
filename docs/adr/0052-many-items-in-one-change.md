@@ -33,6 +33,11 @@ past the model's checks. `create`, `delete` and `move` took several items; `set`
 - **Links turn suspect as with one item** (ADR 0006): a renamed value of a field that counts
   is a change of what the reviewer saw. The preview says how many. `suspect: false` is the
   model's way to say a field does not count.
+- **Several links are written without a fingerprint** (added 2026-12): one item to several targets,
+  several items to one, and all that a query finds. Nobody read each pair, which is what ADR 0064
+  says of pointing many. One item named for one target stays reviewed when written, and so do the
+  links of `create`, where each item brings its own. Where a UI's form asks once for the link of
+  several new items, they wait too.
 - **Links that are there already are counted, not refused**, when linking many: "all of
   these shall refine X" is then true whichever had the link.
 - **A link to remove that is not there refuses the call**, naming the pair (it was counted at

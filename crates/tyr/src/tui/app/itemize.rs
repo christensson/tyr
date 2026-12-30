@@ -777,6 +777,7 @@ impl App {
             line: Some(it.line),
             fields: m.fields.iter().chain(&m.per_item[k]).cloned().collect(),
             link: m.links.clone(),
+            unreviewed: m.items.len() > 1,
             title: (!m.title.is_empty()).then(|| m.title.clone()),
             ..Default::default()
         };

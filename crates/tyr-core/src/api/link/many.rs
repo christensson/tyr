@@ -1,6 +1,7 @@
 //! `link` and `unlink` of many items (ADR 0052): every item of `from` with every item of
 //! `to`, all or nothing. A link to write that is there already is counted; one to remove
-//! that is not there refuses the call ([`removing`]).
+//! that is not there refuses the call ([`removing`]). Several links are written to be
+//! reviewed: nobody read each pair.
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,11 +48,12 @@ pub struct LinkManyResult {
     /// How many more there are.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub more: usize,
-    /// How many of the new links record their target as reviewed.
+    /// How many of the new links record their target as reviewed: only where one item was
+    /// named for one target.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub reviewed: usize,
-    /// How many new links of a reviewed type need `tyr review`, as `unreviewed` asked or
-    /// because the target's file holds an unresolved merge conflict.
+    /// How many new links of a reviewed type need `tyr review`: all of several, since nobody
+    /// read each pair.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub unreviewed: usize,
     /// With a query: how many of the items it finds have no such link to remove or point.
@@ -207,6 +209,9 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
             )
         })
         .collect();
+    // One item linked to one target, both named: whoever wrote it read them. Of several links
+    // nobody read each pair, nor of what a query finds, be it one item.
+    let one_pair = args.query.is_none() && total == 1 && to.len() == 1;
     let mut plan = Plan::default();
     let (mut unchanged, mut reviewed, mut unreviewed) = (0, 0, 0);
     for &f in &chosen.items {
@@ -225,8 +230,8 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
                 unchanged += 1;
                 continue;
             }
-            let print =
-                (fingerprint.clone()).filter(|_| model.reviewed_type(&lt) && !args.unreviewed);
+            let print = (fingerprint.clone())
+                .filter(|_| one_pair && model.reviewed_type(&lt) && !args.unreviewed);
             // A link to an obsolete item is not reviewed at all.
             match print {
                 Some(_) => reviewed += 1,

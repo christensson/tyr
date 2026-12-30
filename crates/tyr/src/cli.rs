@@ -495,7 +495,8 @@ pub enum Command {
     /// one link type between the two items' types. With several TO, or with --query for the
     /// sources, every source is linked to every TO, all or nothing: when one link is not
     /// allowed, nothing is written and each item in the way is named. Links that exist are
-    /// counted. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
+    /// counted. One link of a reviewed type records its target as reviewed; several, or those of
+    /// --query, wait for `tyr review`. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     ///
     /// With --instead-of OLD the links that lead to OLD point at TO instead, in one step, each
     /// keeping its place and type: FROM… [LINKTYPE] TO, where every word before LINKTYPE and TO

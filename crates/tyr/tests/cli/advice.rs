@@ -387,7 +387,8 @@ fn a_review_leads_to_what_changed_first() {
     let tests = item(3, "test", "T-1", "Run it.", "") + &item(4, "test", "T-2", "Look.", "");
     write_file(p, "tests.md", &tests);
     for args in [
-        ["link", "T-1", "verifies", "R-1", "R-2"].as_slice(),
+        ["link", "T-1", "verifies", "R-1"].as_slice(),
+        &["link", "T-1", "verifies", "R-2"],
         &["link", "T-2", "verifies", "R-1", "--unreviewed"],
     ] {
         assert_eq!(tyr(p, args).code, 0);

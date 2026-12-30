@@ -787,12 +787,11 @@ impl App {
         }
         lines.extend(already(r.unchanged, "it"));
         if r.reviewed > 0 {
-            let count = match r.reviewed {
-                1 => "It counts",
-                _ => "They count",
-            };
-            let said = format!("{count} as reviewed, against {name} as it is now.");
+            let said = format!("It counts as reviewed, against {name} as it is now.");
             lines.push((Tone::Faint, said));
+        }
+        if r.unreviewed > 0 {
+            lines.push((Tone::Faint, "Each new link needs a review.".into()));
         }
         let go = (r.links > 0).then(|| format!("add {}", counted(r.links, "link")));
         Ok(Prompt::Look(Look {

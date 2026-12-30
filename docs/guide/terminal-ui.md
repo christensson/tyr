@@ -716,7 +716,7 @@ answered is left so, and a list that changed is not removed before you have seen
 ### Change many items
 
 In [Search](#search), choose the items (`*` takes every match) and press `space`: `s` sets a
-field of all of them, `a` adds a link, `p` points links at another item, `x` removes a link, `m` moves them, and `i` opens the actions of the
+field of all of them, `a` adds a link (to be reviewed, where its type is), `p` points links at another item, `x` removes a link, `m` moves them, and `i` opens the actions of the
 focused item alone. The questions are those for one item. Before anything is written you see
 what would change:
 

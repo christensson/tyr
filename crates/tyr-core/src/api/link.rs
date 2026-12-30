@@ -34,7 +34,7 @@ pub struct LinkArgs {
     /// Point their links to this item at `to` instead, to be reviewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instead_of: Option<String>,
-    /// No fingerprint: the link then needs a review.
+    /// No fingerprint: the link then needs a review, as several links always do.
     #[serde(default)]
     pub unreviewed: bool,
     /// Their `hash`es: refused if one changed since.

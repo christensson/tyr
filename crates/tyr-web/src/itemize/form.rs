@@ -632,7 +632,8 @@ fn body() -> AnyView {
                     }
                 }
             });
-            let mut a = json!({"fields": f, "link": link});
+            // Chosen once for all of them: nobody read each pair.
+            let mut a = json!({"fields": f, "link": link, "unreviewed": n > 1});
             if !is_new {
                 a["prose"] = json!(it.prose);
                 a["line"] = json!(it.line);

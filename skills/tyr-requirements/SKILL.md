@@ -170,7 +170,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   report. The same fields for many items: `tyr_set {items: [...]}` or `{query}` with
   `fields`, all or nothing; call it with `check: true` first, tell the user what would
   change and how many links would turn suspect, then without. `tyr_link` likewise takes several
-  `from` (or a `query`) and `to`. To give links another target, such as the tests of a
+  `from` (or a `query`) and `to`; several links wait for a review: read both items of each, then
+  confirm it. To give links another target, such as the tests of a
   requirement that was replaced, use `tyr_link {from, to, instead_of: OLD}`, never `tyr_unlink`
   and `tyr_link`: that would record the new target as reviewed, unread. Then read both items of
   each and review it. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
@@ -319,7 +320,8 @@ The tool descriptions are short; what they leave out is here.
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
-source if needed, then confirm with `tyr_review {items: [source], to: target}`. Give
+source if needed, then confirm with `tyr_review {items: [source], to: target}`. Only links you name are confirmed: a path, `.`,
+a `query`, or several items without `to` is refused. Give
 `expected` too, the target's `hash` from `tyr_show`, so that a text changed since you read it
 is not confirmed. The list puts links with only the same small change (a renamed value, a key,
 line breaks) in `groups`; confirm one with `tyr_review {group: ID}` only when the user agrees
@@ -330,9 +332,9 @@ ask the user when a target is missing. A link
 another project writes to an item here is reviewed in that project: `tyr_review {list:
 true}` counts them in `elsewhere`, by project (`project`), with the command that lists them there
 (`command`). Turning
-`review: true` on for a link type that has links makes each of them `unreviewed`: record
-their targets as they are now once with `tyr_review {items: ["."]}` (`tyr_edit_model`'s
-hint says how many), which confirms them unread: only when the user says these links hold. When
+`review: true` on for a link type that has links makes each of them `unreviewed`
+(`tyr_edit_model`'s hint says how many): tell the user, who may confirm them all unread, once, by
+running `tyr review .` in a terminal; you can't. When
 importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches, also in the projects that use this one, when this
