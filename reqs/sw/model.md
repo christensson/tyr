@@ -483,6 +483,22 @@ A model may ask `tyr check` for links that lead nowhere (SW-CHECK-42) with `brok
 ```
 
 ```xml tyr
+<tyr-item id="99424988-9c5a-4c92-9ffb-b88473168c9b" type="sw-req" status="implemented" uses="U2">
+```
+
+### A merge conflict in the model
+
+A model that cannot be read and holds an unresolved merge conflict (the three marker lines, each at the start of a line) shall be told as that, before anything else that is wrong with it: the file, the lines of the first conflict and how many more there are, to keep one side or what both changed, to delete the marker lines, with the old text where there is one, and to run `tyr check` again. The same shall hold for the `tyr-index.yaml` that names the project, and for the model of a project that definitions are taken from, named by its path. A marker line left of a conflict shall be told by its line. The Model perspective shall lead to the line. It shall be looked for only in a text that was refused, so that a right model costs nothing more to read, and a line that only looks like a marker, such as an indented one in a block of text or a comment, shall change no message.
+
+What the two sides of a model mean together is for the reader: tyr shall not say which to keep.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-35</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

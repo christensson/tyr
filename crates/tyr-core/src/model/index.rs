@@ -197,6 +197,10 @@ pub fn read(index: &Path) -> Result<PathBuf> {
     let text = crate::store::read_string(index)
         .map_err(|e| err!(Io, "cannot read {}: {e}", index.display()))?;
     let raw: RawIndex = serde_saphyr::from_str(&text).map_err(|e| {
+        use crate::scan::yaml_conflict::{AGAIN, told};
+        if let Some(said) = told(&index.display().to_string(), &text) {
+            return err!(Model, "{said}{AGAIN}");
+        }
         err!(
             Model,
             "invalid {} (this tyr reads `projects:`, a list of one path; a newer tyr may \

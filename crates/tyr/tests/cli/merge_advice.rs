@@ -484,6 +484,155 @@ fn a_conflict_in_the_known_gaps_keeps_every_gap() {
     }
 }
 
+/// <tyr-item id="e61b7d2a-05f9-4c38-a7d4-8f20c95e3b76" type="integrationtest">
+/// A merge that stopped in the model: every command says so with the file and the lines of the
+/// conflict, not what YAML makes of it; what both sides added kept, `tyr check` goes on to the
+/// conflict in a document. The same in the index that names the project, and in the model of a
+/// project that definitions are taken from, named by its path.
+/// <tyr-link type="verifies" target="99424988-9c5a-4c92-9ffb-b88473168c9b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_conflict_in_the_model_is_told_as_one() {
+    let Some((_d, p)) = repository() else { return };
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    let with = |f: &str| {
+        let key = "required: true}\n";
+        model.replace(key, &format!("{key}      - {{name: {f}, type: string}}\n"))
+    };
+    for style in ["merge", "diff3"] {
+        assert!(merged(
+            &p,
+            style,
+            "tyr-model.yaml",
+            &with("owner"),
+            &with("since")
+        ));
+        let text = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        let line = |m: &str| 1 + text.lines().position(|l| l.starts_with(m)).unwrap();
+        let old = match style {
+            "diff3" => ", with the old text between `|||||||` and `=======`",
+            _ => "",
+        };
+        let says = format!(
+            "tyr-model.yaml:{}: a merge conflict is not resolved (to line {}): keep one side, or \
+             what both changed, and delete the marker lines{old}; then run `tyr check` again, \
+             which names conflicts in other files",
+            line("<<<<<<<"),
+            line(">>>>>>>")
+        );
+        for args in [&["check"][..], &["list"], &["check", "--fix"], &["info"]] {
+            let r = tyr(&p, args);
+            assert!(
+                r.code != 0 && r.stderr.contains(&says),
+                "{args:?}: {}",
+                r.stderr
+            );
+            assert!(!r.stderr.contains("simple key"), "{}", r.stderr);
+        }
+        let lines: Vec<String> = text.split_inclusive('\n').map(Into::into).collect();
+        std::fs::write(p.join("tyr-model.yaml"), unmarked(&lines)).unwrap();
+        ok(&p, &["set", "R-1", "-f", "owner=Ann", "-f", "since=2"]);
+        ok(&p, &["check"]);
+        git_ok(&p, &["reset", "-q", "--hard", "HEAD~1"]);
+    }
+
+    // In a document too: the model first, then the document.
+    git_ok(&p, &["switch", "-q", "-C", "side"]);
+    std::fs::write(p.join("tyr-model.yaml"), with("owner")).unwrap();
+    let doc = std::fs::read_to_string(p.join("z.md")).unwrap();
+    std::fs::write(p.join("z.md"), doc.replace("of Two.", "of 2.")).unwrap();
+    commit(&p, "Theirs");
+    git_ok(&p, &["switch", "-q", "main"]);
+    std::fs::write(p.join("tyr-model.yaml"), with("since")).unwrap();
+    std::fs::write(p.join("z.md"), doc.replace("of Two.", "of II.")).unwrap();
+    commit(&p, "Ours");
+    assert!(!git(&p, &["merge", "-q", "side"]));
+    assert!(tyr(&p, &["check"]).stderr.contains("tyr-model.yaml:"));
+    std::fs::write(p.join("tyr-model.yaml"), with("owner")).unwrap();
+    assert_eq!(found(&p, "conflict-marker").len(), 1);
+}
+
+/// <tyr-item id="90d3f6ab-7e14-4b2c-8d65-1fa9c0b84e27" type="integrationtest">
+/// A merge conflict in the model of a project that definitions are taken from, and in the
+/// index that names the project, is told as one, at the file it is in by its path and line;
+/// resolved, the project opens. Indented marker lines in a block of text are none, and the
+/// error of such a model stays the one it was.
+/// <tyr-link type="verifies" target="99424988-9c5a-4c92-9ffb-b88473168c9b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_conflict_in_another_model_or_the_index() {
+    let d = tempfile::tempdir().unwrap();
+    let p = common::real_path(d.path());
+    let conflict = |a: &str, b: &str| format!("<<<<<<< HEAD\n{a}=======\n{b}>>>>>>> side\n");
+    let own = concat!(
+        "id: t/a\nexternals:\n  - {id: t/p, path: ../p, uses: {field_types: [verdict]}}\n",
+        "items:\n  - name: req\n    fields:\n      - {name: v, type: verdict}\n",
+    );
+    write_file(&p, "a/tyr-model.yaml", own);
+    let head = "id: t/p\nitems:\n  - name: req\nfield_types:\n";
+    let (one, two) = (
+        "  - {name: verdict, type: enum, values: [passed]}\n",
+        "  - {name: colour, type: enum, values: [red]}\n",
+    );
+    write_file(
+        &p,
+        "p/tyr-model.yaml",
+        &format!("{head}{}", conflict(one, two)),
+    );
+    let at = p.join("p/tyr-model.yaml");
+    let r = tyr(&p.join("a"), &["check"]);
+    let says = format!(
+        "tyr can't read: {}:5: a merge conflict is not resolved (to line 9): keep one side, or \
+         what both changed, and delete the marker lines\n",
+        at.display()
+    );
+    assert!(
+        r.code != 0 && r.stderr.contains(&says),
+        "{says}\n{}",
+        r.stderr
+    );
+    write_file(&p, "p/tyr-model.yaml", &format!("{head}{one}{two}"));
+    ok(&p.join("a"), &["check"]);
+
+    // The index.
+    let index = |rest: &str| write_file(&p, "tyr-index.yaml", &format!("projects:\n{rest}"));
+    index(&conflict("  - a\n", "  - p\n"));
+    let r = tyr(&p, &["check"]);
+    let says = format!(
+        "{}:2: a merge conflict is not resolved (to line 6): keep one side",
+        p.join("tyr-index.yaml").display()
+    );
+    assert!(
+        r.code != 0 && r.stderr.contains(&says),
+        "{says}\n{}",
+        r.stderr
+    );
+    index("  - a\n");
+    ok(&p, &["check"]);
+    // What is left of one resolved in part.
+    index("=======\n  - a\n");
+    let r = tyr(&p, &["check"]);
+    let says = "tyr-index.yaml:2: a marker line of a merge conflict is left: delete it, and see";
+    assert!(r.stderr.contains(says), "{}", r.stderr);
+    index("  - a\n");
+
+    // Text about a conflict, in a model that is right and in one that is not.
+    let about = "description: |\n  <<<<<<< HEAD\n  =======\n  >>>>>>> side\n";
+    write_file(&p, "a/tyr-model.yaml", &format!("{about}{own}"));
+    ok(&p.join("a"), &["check"]);
+    write_file(
+        &p,
+        "a/tyr-model.yaml",
+        &format!("{about}{own}      - {{name: w, type: hue}}\n"),
+    );
+    let r = tyr(&p.join("a"), &["check"]);
+    assert!(
+        r.stderr.contains("invalid model ") && !r.stderr.contains("conflict"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="d2c8175e-3b60-4a9f-95e1-6c47b0fa8d93" type="integrationtest">
 /// A key that stands twice only since a merge has both sides of an item in the file:
 /// `duplicate-unique-value` names the file to resolve and no command, which would be refused;

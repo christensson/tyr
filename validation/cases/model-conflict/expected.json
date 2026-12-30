@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "<case>/tyr-model.yaml:8: a merge conflict is not resolved (to line 14): keep one side, or what both changed, and delete the marker lines; then run `tyr check` again, which names conflicts in other files"
+  }
+}

@@ -110,7 +110,7 @@ pub fn of_message(message: &str, entries: &[Entry]) -> Vec<Vec<usize>> {
     message
         .lines()
         .map(|l| {
-            // The model on disk is named first: `invalid model PATH: …`.
+            // The model on disk is named first: `invalid model PATH: …`, `PATH:LINE: …`.
             let l = (l.strip_prefix("invalid model "))
                 .and_then(|l| l.split_once(": "))
                 .map_or(l, |(_, l)| l);
@@ -129,8 +129,15 @@ pub fn answer(ask: &ModelLinesArgs) -> ModelLines {
     }
 }
 
-/// The line an error of the YAML itself says.
+/// The line an error of the YAML itself says, or that of a merge conflict in it.
 fn said(message: &str) -> Option<usize> {
+    // `PATH:8: a merge conflict is not resolved …`; behind other words it is another file's.
+    let conflict = (crate::scan::yaml_conflict::BEGINS.iter())
+        .find_map(|b| message.split_once(&format!(": {b}")));
+    if let Some((at, _)) = conflict {
+        let (path, line) = at.rsplit_once(':')?;
+        return line.parse().ok().filter(|_| !path.contains(": "));
+    }
     let rest = message.strip_prefix("error: ").unwrap_or(message);
     let (line, rest) = rest.strip_prefix("line ")?.split_once(' ')?;
     rest.starts_with("column ").then_some(())?;
@@ -235,7 +242,7 @@ events:
     /// <tyr-item id="38811986-43b9-4da3-b4e6-a5440c27189e" type="unittest">
     /// An error of a model names the lines it is about: that of the YAML itself, the entry's or
     /// the field's, each problem of several its own, and both of two of one name. What tyr's
-    /// validation says of each fault finds its line.
+    /// validation says of each fault finds its line, as does a merge conflict in the text.
     /// <tyr-link type="verifies" target="c76a0155-1b82-404f-afb6-ec2ebfb01eea"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -291,6 +298,10 @@ events:
                 "items:\n  - name: a\nfiles:\n  - {name: markdown, tags: loud}\n",
                 vec![vec![4]],
             ),
+            (
+                "items:\n  - name: a\n<<<<<<< HEAD\n  - name: b\n=======\n  - name: c\n>>>>>>> x\n",
+                vec![vec![3]],
+            ),
         ] {
             assert_eq!(found(text), lines, "{text}{}", load(text));
         }
@@ -320,6 +331,20 @@ events:
             ),
             (
                 "invalid model m.yaml: invalid model o.yaml: items 'test': no",
+                vec![vec![]],
+            ),
+            (
+                "C:\\p a\\tyr-model.yaml:8: a merge conflict is not resolved (to line 12, and 2 \
+                 more below): keep",
+                vec![vec![8]],
+            ),
+            (
+                "tyr-model.yaml:3: a marker line of a merge conflict is left: delete it",
+                vec![vec![3]],
+            ),
+            (
+                "this project needs the project a/b, which tyr can't read: /p/b/tyr-model.yaml:3: \
+                 a merge conflict is not resolved (to line 5): keep",
                 vec![vec![]],
             ),
         ] {

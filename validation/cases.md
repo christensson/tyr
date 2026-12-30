@@ -2509,6 +2509,26 @@ Malfunction it reveals: a model with a mistake loaded anyway, so that a check pa
 ```
 
 ```xml tyr
+<tyr-item id="f062502b-6a94-4751-a575-589b08654ec4" type="case">
+```
+
+### A merge conflict in the model is told as one
+
+Fault: The model holds an unresolved merge conflict, so that it is no YAML.
+
+Near miss: The marker lines in the block of text above it are indented, and so are part of that text.
+
+Expected: The project does not open, and the error names the file, the first and the last line of the conflict, and to keep one side, or what both changed, and to delete the marker lines; nothing of what YAML makes of it.
+
+Malfunction it reveals: A model that a merge left in pieces reported as a mistake of YAML, whose repair drops what one branch changed.
+
+```xml tyr
+<tyr-field name="case">model-conflict</tyr-field>
+<tyr-link type="verifies" target="99424988-9c5a-4c92-9ffb-b88473168c9b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="af84e8f1-5e2a-4ee1-81c1-4a422f53e62b" type="case">
 ```
 

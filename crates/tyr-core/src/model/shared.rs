@@ -499,8 +499,9 @@ impl Resolver<'_> {
             let opts = serde_saphyr::options! { strict_booleans: true };
             let raw: RawModel =
                 serde_saphyr::from_str_with_options(&s.text, opts).map_err(|e| {
-                    let at = s.dir.join(&s.file);
-                    Why::Broken(format!("{} is not valid: {e}", at.display()))
+                    let at = s.dir.join(&s.file).display().to_string();
+                    let told = crate::scan::yaml_conflict::told(&at, &s.text);
+                    Why::Broken(told.unwrap_or_else(|| format!("{at} is not valid: {e}")))
                 })?;
             match raw.id.as_deref().map(str::trim) {
                 Some(found) if found == decl.id => {}

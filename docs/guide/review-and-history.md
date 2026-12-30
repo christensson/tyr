@@ -428,8 +428,12 @@ late, `text-in-tag-block` shows what stands behind the `>` in a tag block.
 >>>>>>> horn
 ```
 
-**A conflict in the list of [known gaps](model.md#a-rule-that-starts-softly).** `check` says whether
-the lines of both sides give what both accept, or which line is of both and needs a copy.
+**A conflict in the model** stops every command, since a model with both sides in it can't be
+read. The message names the file and the lines of the conflict. Keep one side, or what both
+changed, and run `tyr check` again: it names the conflicts in the other files only then. The
+same goes for `tyr-index.yaml` and for the model of a project that yours takes definitions
+from. For a conflict in the list of [known gaps](model.md#a-rule-that-starts-softly) `check` says whether the
+lines of both sides give what both accept, or which line is of both and needs a copy.
 
 **A requirement split on one branch and corrected on the other.** One branch moved a part of the
 text to a new item, the other corrected a word in that part. Git stops on a conflict in the old

@@ -1,0 +1,14 @@
+description: |
+  Resolve a conflict in this file by hand:
+  <<<<<<< HEAD
+  =======
+  >>>>>>> branch
+items:
+  - name: req
+<<<<<<< HEAD
+    fields:
+      - {name: owner, type: string}
+=======
+    fields:
+      - {name: since, type: string}
+>>>>>>> brake-light

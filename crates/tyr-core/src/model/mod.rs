@@ -1349,6 +1349,11 @@ impl Model {
             texts: texts.clone(),
         };
         let mut model = Model::from_str_with(&text, &root, model_path, &sources).map_err(|e| {
+            // Named by its path, where it can be opened.
+            let path = model_path.display().to_string();
+            if let Some(said) = crate::scan::yaml_conflict::told(&path, &text) {
+                return crate::err!(Model, "{said}{}", crate::scan::yaml_conflict::AGAIN);
+            }
             // Without a project it takes from, the model may well be right.
             match e.missing.is_empty() {
                 true => e.context(format!("invalid model {}", model_path.display())),

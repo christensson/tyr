@@ -557,6 +557,23 @@ impl Model {
         model_path: &Path,
         sources: &dyn super::shared::Sources,
     ) -> Result<Model> {
+        Model::checked(text, root, model_path, sources).map_err(|e| {
+            // Whatever else is wrong of it: what is written between the marker lines is
+            // two versions at once.
+            let file = model_path.file_name().unwrap_or_default().to_string_lossy();
+            match crate::scan::yaml_conflict::told(&file, text) {
+                Some(said) => err!(Model, "{said}{}", crate::scan::yaml_conflict::AGAIN),
+                None => e,
+            }
+        })
+    }
+
+    fn checked(
+        text: &str,
+        root: &Path,
+        model_path: &Path,
+        sources: &dyn super::shared::Sources,
+    ) -> Result<Model> {
         // YAML 1.2 booleans: `yes`, `no`, `y`, `on` stay strings (enum values often use them).
         let opts = serde_saphyr::options! { strict_booleans: true };
         let mut raw: RawModel =
