@@ -57,6 +57,11 @@ fn code(t: &str) -> String {
     format!("`{}`", t.replace('`', "'"))
 }
 
+/// [`code`] in a table's cell, which a `|` would end.
+fn code_cell(t: &str) -> String {
+    code(t).replace('|', "\\|")
+}
+
 /// A folded section: its summary, then its body.
 fn section(out: &mut String, summary: &str, body: &str) {
     out.push_str(&format!(
@@ -903,13 +908,13 @@ impl Text for ReportResult {
             "| options | {} |\n",
             match self.options.is_empty() {
                 true => "none".to_string(),
-                false => code(&self.options.join(" ")),
+                false => code_cell(&self.options.join(" ")),
             }
         ));
         for f in &m.event_files {
             t.push_str(&format!(
                 "| events | {} sha256 {} |\n",
-                code(&f.file),
+                code_cell(&f.file),
                 code(&f.sha256)
             ));
         }

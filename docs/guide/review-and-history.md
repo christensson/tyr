@@ -622,8 +622,9 @@ any:
 ```
 
 Paths given are in the line `scope`. `--head` of a baseline is not named: the commit is, and the
-report is that of a checkout of it. A run's files are named from the project's root, and no
-directory outside it that says where a machine keeps them. Where another project was found
+report is that of a checkout of it. A run's files are named from the project's root; of an
+absolute path elsewhere this line gives the last name only. The lines `events` below it name each
+file as `tyr events` does, so give such files relative (`../results/*.log`). Where another project was found
 (`--project-path`) is not named either, but which commit and model of it were read.
 
 ### A shorter report

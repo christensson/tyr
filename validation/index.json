@@ -3535,7 +3535,7 @@
       "cases": [
         "events-link-unreviewed"
       ],
-      "hash": "a8c67cc3034fa2a9",
+      "hash": "ff1c26e49eef2fa8",
       "id": "fb116587-e9f0-4c8b-823b-8aad24ed4cad",
       "key": "SW-CHECK-53",
       "title": "Links to review among those a coverage counts",
@@ -3942,7 +3942,7 @@
       "cases": [
         "events-link-unreviewed"
       ],
-      "hash": "980ec5b4cace4f9e",
+      "hash": "ca4310182f831e0c",
       "id": "46d19a0e-b4e6-4cfb-8013-08f5f32c7894",
       "key": "SW-EVT-24",
       "title": "A pass over a link with no review recorded",
@@ -4840,7 +4840,7 @@
       "cases": [
         "events-runs-unlinked"
       ],
-      "hash": "3704ba8b4aca0e66",
+      "hash": "b691bc8917718b07",
       "id": "f13b4e0e-d871-40a6-8a66-76b412b7835f",
       "key": "SW-REP-13",
       "title": "How a report was made",

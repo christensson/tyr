@@ -3218,6 +3218,38 @@ fn coverage_in_check() {
     assert!(e.contains("unknown link type 'nope'"), "{e}");
 }
 
+/// <tyr-item id="9e1f4c27-6b83-4d5a-a0c8-35d7f2b94e16" type="unittest">
+/// Coverage in Check says last how many of the links counted are suspect or have no review
+/// recorded, readable in the narrow list too, and nothing without `review: true`.
+/// <tyr-link type="verifies" target="fb116587-e9f0-4c8b-823b-8aad24ed4cad"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_to_review_in_coverage() {
+    let of = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/events-link-unreviewed");
+    let d = tempfile::tempdir().unwrap();
+    let dir = tyr_core::store::canonical(d.path()).unwrap();
+    std::fs::copy(of.join("r.md"), dir.join("r.md")).unwrap();
+    let model = std::fs::read_to_string(of.join("tyr-model.yaml")).unwrap();
+    let shown = |model: &str, width: u16| {
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let ws = Workspace::open(&dir, tyr_core::api::Access::ReadOnly).unwrap();
+        let mut app = App::new(ws, None).unwrap();
+        let options = super::check::Options {
+            coverage: true,
+            ..Default::default()
+        };
+        begin(&mut app, Start::Check(options));
+        screen(&app, width, 30)
+    };
+    let s = shown(&model, 160);
+    assert!(s.contains("to review: 2 of the links counted (5"), "{s}");
+    let s = shown(&model, 100);
+    assert!(s.contains("to review: 2 of the link"), "{s}");
+    let s = shown(&model.replace(", review: true", ""), 160);
+    assert!(!s.contains("to review"), "{s}");
+}
+
 /// <tyr-item id="2dcdcb74-a301-4b1b-9684-9d6b04e34ea8" type="unittest">
 /// Without the customer project, the Check's coverage shows its rule as `not checked`,
 /// with no ✓, and the status line ends with what was not checked, as `tyr coverage` does.

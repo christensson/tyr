@@ -422,7 +422,13 @@ impl Check {
                     out.extend(items.iter().copied().map(Row::Uncovered));
                 }
             }
-            out.extend(coverage::to_review_line(self.to_review).map(Row::Note));
+            // The list is narrow and cuts a line: what it is about stands first.
+            out.extend((self.to_review > 0).then(|| {
+                Row::Note(format!(
+                    "to review: {} of the links counted (5 Review)",
+                    self.to_review
+                ))
+            }));
             return out;
         }
         let mut groups: Vec<((Kind, String), Vec<usize>)> = Vec::new();

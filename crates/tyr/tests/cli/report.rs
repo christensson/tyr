@@ -753,7 +753,7 @@ fn report_says_when_each_link_was_reviewed() {
 
 /// <tyr-item id="d1a7e6c4-52f8-4b0e-9c3d-7f64b8a90e15" type="integrationtest">
 /// A report names in its manifest the options it was made with, `none` without one, and no
-/// directory of the machine: two reports of one state that differ say why. With a run's
+/// directory of the machine in that line: two reports of one state that differ say why. With a run's
 /// events its first line says how many tests have no result, and how many of them link to
 /// nothing; when each has one, nothing.
 /// <tyr-link type="verifies" target="f13b4e0e-d871-40a6-8a66-76b412b7835f"></tyr-link>
@@ -815,6 +815,13 @@ fn report_says_how_it_was_made_and_what_has_no_result() {
         r.contains(" · **Results:** 1 pass, 2 without a result (1 linked to nothing); through "),
         "{r}"
     );
+    // Windows allows no `|` in a name.
+    if cfg!(unix) {
+        write_file(p, "a|b.log", &run(1..=1));
+        let r = said(&["--events", "a|b.log"]);
+        assert!(r.contains(r#"| options | `--events "a\|b.log"` |"#), "{r}");
+        assert!(r.contains(r"| events | `a\|b.log` sha256 "), "{r}");
+    }
     let all = path(&top, "out/all.log");
     let r = said(&["--events", all.to_str().unwrap()]);
     assert!(

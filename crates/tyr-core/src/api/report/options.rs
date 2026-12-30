@@ -1,7 +1,7 @@
 //! The options a report was made with, for its manifest: two reports of one commit that differ
 //! say so themselves.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use super::{DIFF_LIMIT, DiffMarks, ReportArgs};
 use crate::api::events::{as_given, glob_dir, plain, shown, slashed};
@@ -76,8 +76,8 @@ pub(super) fn given(ws: &Workspace, args: &ReportArgs) -> Vec<String> {
 }
 
 /// A file or glob of a run as the manifest may name it: relative to the project's root when
-/// inside it, a relative one elsewhere as given, and an absolute one elsewhere without its
-/// directories: they say where this machine keeps its files.
+/// inside it, a relative one elsewhere as given, and an absolute one elsewhere, or one that climbs
+/// to the top of the disk, without its directories: they say where this machine keeps its files.
 fn file(ws: &Workspace, raw: &str) -> String {
     let raw = &*plain(Path::new(raw));
     let given = as_given(raw);
@@ -98,9 +98,18 @@ fn file(ws: &Workspace, raw: &str) -> String {
         })
     });
     let path = Path::new(raw);
+    let up = |c: &Component| matches!(c, Component::ParentDir);
+    let ups = path.components().filter(up).count();
+    let names = |b: &Path| {
+        let normal = |c: &Component| matches!(c, Component::Normal(_));
+        b.components().filter(normal).count()
+    };
+    let from_top = path.is_absolute()
+        || path.has_root()
+        || ws.bases().iter().any(|b| ups > 0 && ups >= names(b));
     match inside {
         Some(name) => name,
-        None if !path.is_absolute() && !path.has_root() => given,
+        None if !from_top => given,
         None => {
             let whole = shown(path);
             let last = whole.trim_end_matches('/').rsplit('/').next();
@@ -201,7 +210,7 @@ mod tests {
     /// <tyr-item id="c6f2d0b9-1a4e-4c7d-9f35-0e8a7b61d2c3" type="unittest">
     /// The files of a run are named in the options the same from every directory of the project
     /// and by their whole path, relative to its root; elsewhere a relative path is as given,
-    /// and of an absolute one no directory of the machine is shown.
+    /// and of an absolute one, or one that climbs to the top of the disk, no directory is shown.
     /// <tyr-link type="verifies" target="f13b4e0e-d871-40a6-8a66-76b412b7835f"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -243,6 +252,9 @@ mod tests {
             one(&root, &whole("gone/x/*/r.log")),
             "--events \"…/*/r.log\""
         );
+        let climbs = "../".repeat(top.components().count() + 3);
+        let climbs = one(&root, &format!("{climbs}srv/keep/r.log"));
+        assert_eq!(climbs, "--events \"…/r.log\"");
         // A blank one names no file.
         assert_eq!(one(&root, " "), "");
     }

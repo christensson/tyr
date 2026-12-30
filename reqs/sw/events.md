@@ -360,7 +360,7 @@ Of an event whose target no item has the id of (SW-EVT-5), tyr shall say what th
 
 Where the model reviews the link from the tests (`review: true`, of the project that link type is of) and an item passes though the link of one of its passing targets has no review recorded, its status shall stay `pass`, and the verdict and the exit status of `tyr events`, with `--strict` too, as they are. It shall be told where the passes are counted, and at the target:
 
-- `tyr events`, its line of what a query matches and does not show, the results in both UIs, and each count in `tyr report`: `6 pass (2 of them over a link with no review recorded)`; `tyr info` and the first pages of both UIs after the number that passes, there leading to Review where a link of this project is among them;
+- `tyr events`, its line of what a query matches and does not show, the results in both UIs, and each count in `tyr report` but the cells of `--group-by`, beside which the total says it: `6 pass (2 of them over a link with no review recorded)`; `tyr info` and the first pages of both UIs after the number that passes, there leading to Review where a link of this project is among them;
 - at the target, `T-7 pass (no review recorded)`; in a report the column of the reviews says it;
 - in JSON `unreviewed` at the target and `pass_unreviewed` beside the counts, of the whole run and of what a query matches.
 

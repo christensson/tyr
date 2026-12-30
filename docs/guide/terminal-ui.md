@@ -267,6 +267,9 @@ not available in which a missing link may be, what the rule's exceptions excuse,
 reasons, and the items without the link, the known gaps last under their reason and counted beside
 the rule (`38/41, 2 known gaps`).
 
+Last, `to review: 2 of the links counted (5 Review)` tells how many of those links are
+suspect or have no review recorded, as `tyr coverage` does.
+
 Where the model has [events](events.md), `z e` shows Results, what the files of a test run leave open and why, when tyr was started with
 them (`tyr events PATH… --tui`, `tyr tui --events PATH`) or they were named with `z f`: `↑` `↓` go from row to row, `e` opens
 the log at the row's line, `Enter` goes to the item's links, `z e` again shows the problems. What the

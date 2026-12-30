@@ -1859,7 +1859,6 @@ fn a_product_says_its_own_doubts_only() {
         unreviewed
     };
     let many = doubts(23);
-    println!("{many:#?}");
     assert_eq!(many, doubts(1));
     for of in &many {
         assert!(!of.is_empty(), "{many:?}");

@@ -173,7 +173,7 @@ scope](#out-of-scope-of-a-run) aside:
 ```
 
 A test without a result shows at each item it links to (`none`, `partly`), which fails
-`--strict`. One that links to nothing shows only here, and fails nothing (it does where [a
+`--strict`. One that links to nothing, by the links in `through`, shows only here, and fails nothing (it does where [a
 result is expected in each run](#a-result-in-each-run)): to have every test linked, give its
 link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
 and `without_result` of the event type. `ok` in JSON is the exit status, so it is true over a
@@ -293,7 +293,7 @@ links:
 ```
 
 A requirement with only `verifies_part` links reads `no link` and stands as missing in
-`tyr coverage`, whatever those tests gave; `tyr show` and `tyr trace` show them. Once the tests
+`tyr coverage`, whatever those tests gave, and such a test without a result counts as `linked to nothing`; `tyr show` and `tyr trace` show them. Once the tests
 together test all of it, make their links `verifies`. A failure of such a test still fails the
 run, but not the requirement.
 
@@ -819,7 +819,7 @@ tyr report --events 'build/test-results/*.log' > baseline.md
 ```
 
 The report's first line counts per event type also the tests without a result, and those of them
-that link to nothing, which no item's status shows: `1 pass, 6 without a result (1 linked to
+that link to nothing by the links in `through`, which no item's status shows: `1 pass, 6 without a result (1 linked to
 nothing)`.
 
 Quote a pattern: tyr expands it itself, and `--events` takes one value. Of the files that a
