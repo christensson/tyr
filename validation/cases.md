@@ -3937,6 +3937,47 @@ Malfunction it reveals: Items lost silently behind an open fence or string, or a
 ```
 
 ```xml tyr
+<tyr-item id="495c45ff-7ab1-4016-b777-b573e6fc4f77" type="case">
+```
+
+### An item in a code block that is no tag block is told
+
+Fault: In `wrong.md`, the tags of three items stand in code blocks that say `xml`, `tyr` and nothing, so that none of them is read.
+
+Near miss: `R-1` in `xml tyr` blocks; in `guide.md` an item whole in one `xml` block, half an item without an id, and an item in tag blocks that a longer fence shows.
+
+Expected: Three `item-not-read` warnings, at the opening tags of `R-2`, `R-3` and `R-4`; 1 item read.
+
+Malfunction it reveals: A requirement that a reader sees and tyr does not, with no word; or a guide's example told as one.
+
+```xml tyr
+<tyr-field name="case">item-in-other-fence</tyr-field>
+<tyr-link type="verifies" target="9bf6d0f6-cf22-4aa1-9898-f76ef6b8678d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fd1b0458-e435-4b2b-b159-b2c98c0a0fd0" type="case">
+```
+
+### A file with old Mac line ends is an error when it holds a tag
+
+Fault: `mac.md` holds an item and its lines all end in CR.
+
+Near miss: `crlf.md` with CR LF, `lone.md` with a lone CR in a file with LF, and `plain.md` with CR line ends and no tag.
+
+Expected: One `item-not-read` error, at `mac.md` line 1; 2 items read; the coverage says that one place could not be read.
+
+Malfunction it reveals: A file of items skipped without a word because of the program that saved it.
+
+```xml tyr
+<tyr-field name="case">old-mac-line-ends</tyr-field>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+<tyr-link type="verifies" target="689d930b-f8b9-447d-a8f9-222d4b887329"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="8e51223e-0c0a-4aec-9f6b-739f0583729f" type="case">
 ```
 

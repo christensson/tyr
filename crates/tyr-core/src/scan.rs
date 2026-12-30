@@ -16,11 +16,13 @@ use crate::parse::{self, RawItem};
 mod broken_links;
 mod conflict;
 pub(crate) use conflict::yaml as yaml_conflict;
+mod example;
 mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
 use broken_links::{Targets, Tree};
 pub(crate) use conflict::conflicts;
+pub(crate) use example::{OLD_MAC, old_mac};
 pub use unread::Unread;
 pub(crate) use unread::may_be as may_be_selection;
 pub(crate) use unscanned::unscanned_tags;
@@ -744,8 +746,33 @@ impl FileScan {
         }
     }
 
+    /// Of a file that is one line to tyr ([`old_mac`]): nothing of it is read.
+    fn of_old_mac(model: &Model, rel: &str, text: &str) -> FileScan {
+        let d = Diagnostic {
+            item: None,
+            file: rel.to_string(),
+            line: 1,
+            col: 1,
+            severity: Severity::Error,
+            code: Code::ItemNotRead,
+            message: OLD_MAC.to_string(),
+        };
+        FileScan {
+            unread: (unread::in_bytes(model, text.as_bytes(), &d).into_iter()).collect(),
+            diagnostics: vec![d],
+            ..FileScan::nothing()
+        }
+    }
+
     /// Of a file without tags, read for its anchors alone.
     fn of_anchors(prose: std::sync::Arc<Prose>) -> FileScan {
+        FileScan {
+            prose: Some(prose),
+            ..FileScan::nothing()
+        }
+    }
+
+    fn nothing() -> FileScan {
         FileScan {
             items: Vec::new(),
             raw: Vec::new(),
@@ -762,7 +789,7 @@ impl FileScan {
             raw_queries: Vec::new(),
             diagnostics: Vec::new(),
             unread: Vec::new(),
-            prose: Some(prose),
+            prose: None,
         }
     }
 }
@@ -775,6 +802,10 @@ pub const DOC_ATTRIBUTES: [&str; 2] = ["id", "tyr-layout"];
 
 /// Parse one file's text. `rel` is its project-relative path.
 pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
+    if old_mac(text) {
+        model.file_type_for(path)?;
+        return Some(FileScan::of_old_mac(model, rel, text));
+    }
     scan_text_views(model, path, rel, text).map(|(fs, _)| fs)
 }
 
@@ -876,6 +907,9 @@ pub(crate) fn scan_text_views(
         });
     }
 
+    if markdown {
+        diagnostics.extend(example::not_read(rel, text, &views, &parsed.items, &idx));
+    }
     let hidden = views.unclosed.map(|u| u.at);
     let read = (text, views.scan.as_str());
     let unread = unread::in_text(model, rel, read, &parsed, &diagnostics, &open, hidden);

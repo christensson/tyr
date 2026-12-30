@@ -120,6 +120,8 @@ pub(super) struct Masked {
     /// Where a fence opens that is never closed, other than a tag block's (whose tags are
     /// read): it hides the rest of the text.
     pub unclosed: Option<usize>,
+    /// The other fences that hold the tag of an item, which is an example there.
+    pub examples: Vec<super::Example>,
 }
 
 /// Whether a fence's info string marks a tag block: `xml` first, then `tyr` among the
@@ -146,6 +148,7 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
     let mut pos = 0;
     // (char, length, is a tag block, where its content starts, where it opens)
     let mut fence: Option<(u8, usize, bool, usize, usize)> = None;
+    let mut examples = Vec::new();
     let mut delimiters = Vec::new();
     let mut blocks = Vec::new();
     while pos < bytes.len() {
@@ -196,6 +199,11 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                 if open.2 {
                     delimiters.push(at..end);
                     blocks.push(open.3..pos);
+                } else if memchr::memmem::find(&bytes[open.3..pos], b"tyr-item").is_some() {
+                    examples.push(super::Example {
+                        content: open.3..pos,
+                        info: open.4 + open.1..open.3 - 1,
+                    });
                 }
             }
             (Some((_, _, true, _, _)), _) => {}
@@ -216,6 +224,7 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
         delimiters,
         tag_blocks: blocks,
         unclosed,
+        examples,
     }
 }
 

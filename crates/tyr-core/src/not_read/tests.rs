@@ -62,6 +62,21 @@ fn what_hides_an_item_is_a_place() {
             item("b", "type=\"req\"").replace("</tyr-item>", "").into(),
             1,
         ),
+        (
+            "old Mac line ends",
+            item("b", "type=\"req\"").replace('\n', "\r").into(),
+            1,
+        ),
+        // Told by the check, as what may be an example.
+        (
+            "an item in a code block",
+            format!(
+                "```xml\n{}",
+                item("b", "type=\"req\"").replace(">\nText", ">\n```\nText")
+            )
+            .into(),
+            0,
+        ),
         ("a broken quote", item("b", "type=\"req").into_bytes(), 1),
         ("no type", item("b", "").into_bytes(), 1),
         (

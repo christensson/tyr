@@ -675,7 +675,9 @@ project whose model does not load.
 A file or a directory tyr cannot read is an `unreadable` error of `tyr check`, so that no
 item goes missing without a word; an ignore file's line that is not a pattern is a warning.
 A file that is not UTF-8 is skipped with a `not-utf8` warning at its first bad byte, an
-error when it holds `<tyr-` (its items are not read; save it as UTF-8). A code fence or a
+error when it holds `<tyr-` (its items are not read; save it as UTF-8). A file with a tag
+whose lines end as on old Macs (CR alone) is one line to tyr and not read either: an
+`item-not-read` error; save it with LF line ends. A code fence or a
 string literal of several lines that is never closed hides the items after it: an
 `unclosed-code` error at its opener.
 

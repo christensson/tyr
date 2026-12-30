@@ -462,6 +462,14 @@ impl Doc {
             )
         };
         let ft = model.file_type_for(path).ok_or_else(unknown)?;
+        if crate::scan::old_mac(&text) {
+            bail!(
+                Conflict,
+                "{}: {}",
+                model.rel_path(path),
+                crate::scan::OLD_MAC
+            );
+        }
         let layout = ft.layout();
         let tags = ft.tags;
         let (parsed, views) = match made_before(model, path, &text) {
@@ -739,6 +747,7 @@ impl Doc {
             data: String::new(),
             tag_blocks: self.tag_blocks.clone(),
             unclosed: None,
+            examples: Vec::new(),
         }
     }
 

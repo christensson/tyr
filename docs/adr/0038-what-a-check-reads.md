@@ -33,6 +33,9 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   a Latin-1 `°` in a comment of a file without items must not fail every legacy project.
   It is reported at the first byte that is not UTF-8, and a UTF-16 file (byte-order mark)
   is named as such.
+- **A file whose only line ends are CR is an error, `item-not-read`, where it holds a tag.**
+  To tyr it is one line, so a fence, a heading or a comment has no place in it. An error, as
+  for `not-utf8`, since no such file is right; nothing of it is read, or half of it would be.
 - **Tags after a region never closed are an error, `unclosed-code`.** An unclosed code
   fence (in Markdown, or in a comment, where documentation comments hold fences) or a
   string literal of several lines never terminated runs to the end of the file and hides

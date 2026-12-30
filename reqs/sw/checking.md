@@ -541,6 +541,24 @@ The UIs shall ask version control whether the last commit is a merge only when t
 ```
 
 ```xml tyr
+<tyr-item id="9bf6d0f6-cf22-4aa1-9898-f76ef6b8678d" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
+```
+
+### An item that stands where none is read
+
+In a Markdown file, an item that opens in a code block that is no tag block (its info string is not `xml tyr`) and whose closing tag stands outside that block shall be told at its opening tag, as an `item-not-read` warning that says what the block says, what to write at both of its blocks, and that an example is closed in the same block: tyr takes it for an example, and nothing else would say that it is read by none. An example shall not be told: an item whole in one code block, one whose closing tag does not follow, one without an id that is a UUID, a self-closing one, one in a tag block that a longer fence shows, one in the text of an item that is read, and one whose id the file has in an item that is read. A code block in a comment of a source file stays an example.
+
+It is a warning, since a document may show half an item: `tyr check --strict` fails on it, and what counts items (SW-CHECK-44) does not. A known gap of an item that is not found shall not be taken out of the list while there is one.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-50</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2afdc391-9ff5-41ed-8124-4e27388ff5e5" type="sw-req" status="implemented">
 ```
 
@@ -673,7 +691,7 @@ When the text of a list or table of a selection item (SW-LIST-15) is out of date
 
 ### Items that could not be read
 
-A place where an item may stand that is in no count shall be told by whatever counts items: a file or directory that cannot be read, a file that is not UTF-8 and holds a tyr tag, a tag that is malformed, unknown, inside another item or without its end, a code fence or string never closed before a tag, and an item without a type or of one the model lacks; each file and line once, and of the whole project, also when paths limit the counts. `tyr check` reports each as an error already.
+A place where an item may stand that is in no count shall be told by whatever counts items: a file or directory that cannot be read, a file that holds a tyr tag and is not UTF-8 or has only CR line ends, a tag that is malformed, unknown, inside another item or without its end, a code fence or string never closed before a tag, and an item without a type or of one the model lacks; each file and line once, and of the whole project, also when paths limit the counts. `tyr check` reports each as an error already.
 
 With at least one in the project, `tyr coverage` shall say in its last line how many there are, and with `--strict` exit 1; `tyr events` shall give one `items-not-read` warning, so that `--strict` fails, at the first of them; `tyr report` shall say it beside the coverage in its verdict, and `tyr info` and the first pages of both UIs in a line before every number. In JSON it shall be `doubts.not_read`, with `places`. Where the check finds no such place, nothing shall be said and no exit status differ.
 

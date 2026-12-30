@@ -18,6 +18,11 @@ item's tags shown together, apart from its text.
   fence, and every fence in a source comment, stays an example.
 - `xml` comes first so that renderers highlight the tags. `tyr` marks the block as tyr's
   own, so plain `xml` examples in documentation are not read as items.
+- **An opening tag alone in another fence is told** (`item-not-read`). An example shows an
+  item whole; an item in a wrong fence never is, since its text stands outside. A warning, not
+  an error: a document may show half an item. So it turns `tyr check --strict` red, and not
+  `coverage --strict` or `events --strict`, whose counts lack nothing for an example. An item
+  whole in one wrong fence stays unsaid: that is how an example looks.
 - The model's `tags` setting on the markdown file type has two values: `fenced` (the
   default) and `hidden` (plain tags). `visible`, the earlier name, is read as `fenced`.
 - tyr writes one block with the opening tag above the item's text, and one with the fields,

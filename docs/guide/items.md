@@ -72,6 +72,12 @@ Any other fenced code block, and `inline code`, is an example, in Markdown files
 source comments alike, so documentation can show tags without making items. An `xml tyr`
 block only holds tags in Markdown files, not in source comments.
 
+An example stands in one block, whole. In Markdown, a `<tyr-item>` with an id that opens in
+another code block, such as an `xml` one, and closes outside it is most likely an item whose
+blocks were opened wrongly: tyr reads no item there, and `tyr check` says so with an
+`item-not-read` warning (`--strict` fails). Write `xml tyr` at both of its blocks, or, for an
+example, close the item in the same block.
+
 A tag that starts with `tyr-` and is none of tyr's is read as text, so the item, link or field
 in it is not there: `tyr check` gives an `unknown-tag` error, for `<tyr-lnik>` with the tag that
 was probably meant, for `<tyr-comment>` saying that a newer tyr may have written it. Put an

@@ -686,7 +686,8 @@ impl Lost {
             };
             let p = m.project;
             (p.diagnostics.iter()).any(|d| {
-                d.severity == Severity::Error || matches!(d.code, Code::Unreadable | Code::NotUtf8)
+                d.severity == Severity::Error
+                    || matches!(d.code, Code::Unreadable | Code::NotUtf8 | Code::ItemNotRead)
             }) || p.model.vcs.is_some()
                 && crate::vcs::open(&p.model, &p.model.root).is_ok_and(|v| {
                     let reads = crate::vcs::Reads::new(&p.model, &p.known_files);

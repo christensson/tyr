@@ -1603,6 +1603,15 @@
       ]
     },
     {
+      "case": "item-in-other-fence",
+      "hash": "d08e7812b664c0ab",
+      "id": "495c45ff-7ab1-4016-b777-b573e6fc4f77",
+      "title": "An item in a code block that is no tag block is told",
+      "verifies": [
+        "SW-CHECK-50"
+      ]
+    },
+    {
       "case": "item-in-quote",
       "hash": "f0d3e4643528eb22",
       "id": "6c5e66fb-39f7-4e2b-bbf3-c542de5ee919",
@@ -1951,6 +1960,16 @@
         "SW-PARSE-8",
         "SW-CHECK-9",
         "SW-MODEL-8"
+      ]
+    },
+    {
+      "case": "old-mac-line-ends",
+      "hash": "8cdba34b8f370f04",
+      "id": "fd1b0458-e435-4b2b-b159-b2c98c0a0fd0",
+      "title": "A file with old Mac line ends is an error when it holds a tag",
+      "verifies": [
+        "SW-SCAN-5",
+        "SW-CHECK-44"
       ]
     },
     {
@@ -3282,6 +3301,19 @@
     },
     {
       "cases": [
+        "item-in-other-fence"
+      ],
+      "hash": "10b30158b53e20fa",
+      "id": "9bf6d0f6-cf22-4aa1-9898-f76ef6b8678d",
+      "key": "SW-CHECK-50",
+      "title": "An item that stands where none is read",
+      "uses": [
+        "U2",
+        "U3"
+      ]
+    },
+    {
+      "cases": [
         "no-test-function",
         "no-test-function-off"
       ],
@@ -3368,9 +3400,10 @@
       "cases": [
         "coverage-unread",
         "events-unread",
-        "external-unread"
+        "external-unread",
+        "old-mac-line-ends"
       ],
-      "hash": "99f892d0d9ca2340",
+      "hash": "5299ba0b3543fb59",
       "id": "689d930b-f8b9-447d-a8f9-222d4b887329",
       "key": "SW-CHECK-44",
       "title": "Items that could not be read",
@@ -4213,6 +4246,7 @@
     {
       "cases": [
         "not-utf8",
+        "old-mac-line-ends",
         "run-time/scale",
         "run-time/symbolic-links",
         "run-time/unreadable",
@@ -4220,7 +4254,7 @@
         "unreadable-ignore-line",
         "upper-case-extension"
       ],
-      "hash": "644f2e10ed8c970c",
+      "hash": "5aac63cc78128877",
       "id": "91e9c913-8c07-44fb-b99d-dbb07c6777b8",
       "key": "SW-SCAN-5",
       "title": "Every file read or reported",
@@ -4692,6 +4726,7 @@
         "SW-CHECK-26",
         "SW-CHECK-27",
         "SW-CHECK-29",
+        "SW-CHECK-50",
         "SW-CHECK-38",
         "SW-CHECK-39",
         "SW-CHECK-40",
@@ -4744,6 +4779,7 @@
         "SW-CHECK-23",
         "SW-CHECK-26",
         "SW-CHECK-28",
+        "SW-CHECK-50",
         "SW-CHECK-39",
         "SW-CHECK-40",
         "SW-CHECK-44",

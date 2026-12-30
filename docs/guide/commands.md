@@ -338,7 +338,7 @@ without `--strict` (`doubts` in JSON), and so do `tyr info`, `tyr report` and th
 both UIs:
 
 - **Items may be missing**: `1 place could not be read, so items may be missing here`. A file
-  that cannot be read or is not UTF-8, a misspelt or unclosed tag, an item without a type the
+  that cannot be read, is not UTF-8 or has old Mac line ends, a misspelt or unclosed tag, an item without a type the
   model has: no rule counts such an item, so nothing misses it. `tyr check` names each place. They
   are those of the whole project, also with PATHs. Of [another
   project](several-projects.md#a-file-that-is-broken-there) you link into or have a rule about,

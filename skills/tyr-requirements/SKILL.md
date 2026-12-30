@@ -483,6 +483,8 @@ The controller shall command the actuator within 10 ms of a pedal press.
 - `unknown-tag` in `tyr check` is a misspelt tag (`<tyr-lnik>`), or one of a newer tyr: what it
   should say is not read. Correct the name; put a tag that is only an example in backticks
   within a line.
+- `item-not-read` is an item in a code block that is not a tag block (```` ```xml ````): write
+  ```` ```xml tyr ```` at both of its blocks.
 - Where to edit: `tyr show KEY` (`tyr_show`) gives the item's place. An MCP server started
   with `--files` gives it as `file:line-end`, the lines from the opening to the closing
   tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,

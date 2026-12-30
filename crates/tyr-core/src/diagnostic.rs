@@ -65,6 +65,7 @@ codes! {
     Unreadable = "unreadable": "A file or directory could not be read: its items are not checked. A warning for a line of an ignore file that is not a pattern, which is not applied.",
     UnscannedTag = "unscanned-tag": "A file the scan does not read holds `<tyr-item`: the item in it is not read. The scan skips a file whose extension no item type's file type has, a symbolic link (to a file or directory outside the project), and a directory with its own model (here one that does not load). Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`.",
     UnclosedCode = "unclosed-code": "A code fence, or a string literal of several lines, is never closed and runs to the end of the file, hiding the `<tyr-item` after it: those items are not read. Close the fence or the literal.",
+    ItemNotRead = "item-not-read": "An item stands where tyr does not read one. A warning at a `<tyr-item` with an id in a Markdown code block that is not a tag block, whose closing tag stands outside that block: tyr takes it for an example, but an example stands in one block, whole. Write ```xml tyr at its blocks; an example that shows half an item is closed in the same block. An error for a file whose lines all end as on old Macs (CR alone): tyr sees one line, so nothing in it is read. Save it with LF line ends.",
     ConflictMarker = "conflict-marker": "A merge conflict is not resolved: the lines `<<<<<<<`, `=======` and `>>>>>>>` stand in the file, each at the start of a line, and tyr reads both sides. The message says how to resolve it by what the sides hold: one side or both joined; for two new items, each with a copy of the lines they share, such as the closing tag; for an item in both sides, or one that one branch moved, once with what each side changed; for a conflict inside a tag, the attributes of both, each once. Until then a write to the file is refused unless it takes the conflict away. Reported in files that hold tyr tags. An example of a conflict in a code fence, indented or in a string literal is none, so a conflict within a code example is not found.",
     NoItems = "no-items": "The project, or the paths given, hold no item: the check passed over nothing. A warning, so that `tyr check --strict` fails; `tyr info` shows what was scanned.",
     // Tag structure
@@ -195,13 +196,15 @@ pub const ONLY_STRICT: &[Code] = &[
 impl Code {
     /// Whether an error of this code says that an item may stand there that is not read, so that
     /// every count of items may lack it ([`crate::not_read`]). None is `duplicate-id` or
-    /// `conflict-marker`: those items are read.
+    /// `conflict-marker`: those items are read. As a warning, such as `item-not-read` in a code
+    /// block, it may be an example that nothing lacks: `check --strict` alone is red then.
     pub fn hides_items(self) -> bool {
         matches!(
             self,
             Code::NotUtf8
                 | Code::Unreadable
                 | Code::UnclosedCode
+                | Code::ItemNotRead
                 | Code::MalformedTag
                 | Code::UnknownTag
                 | Code::NestedItem

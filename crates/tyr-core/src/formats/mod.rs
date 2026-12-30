@@ -48,6 +48,17 @@ pub struct Views {
     /// (also in a comment), or a string literal of several lines. Tags after its opener
     /// are hidden in it.
     pub unclosed: Option<Unclosed>,
+    /// The other fences of Markdown, closed, that hold the tag of an item: examples. In the
+    /// order of the text and disjoint.
+    pub examples: Vec<Example>,
+}
+
+/// A code fence that is no tag block ([`Views::examples`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Example {
+    pub content: std::ops::Range<usize>,
+    /// What follows the fence's marks: the language.
+    pub info: std::ops::Range<usize>,
 }
 
 /// A region of code that is never closed ([`Views::unclosed`]).
@@ -321,6 +332,7 @@ pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: 
         data: apply_mask(&data, &keep),
         tag_blocks: m.tag_blocks,
         unclosed: m.unclosed.map(|at| Unclosed { at, fence: true }),
+        examples: m.examples,
     }
 }
 
