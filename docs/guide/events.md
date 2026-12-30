@@ -847,7 +847,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, or its item isn't read, told at that place; the rule excuses nothing |
 | `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
-| `not-utf8` | The file is not UTF-8: none of its events is read |
+| `not-utf8` | The file is not UTF-8, or holds a NUL byte as UTF-16 does: none of its events is read |
 | `unknown-key`, `dangling-ref` | A selection a rule reads names a key or a file that no item of its project has or is in (a warning), or refers to an item that is not there (an error): the run is judged by what the selection finds |
 | `no-selection` | A rule reads `selected("TYPE")` and no item of that type is in force, so the rule may leave everything out (a warning) |
 | `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named, also those that no project has any more (a warning; [Product lines](product-lines.md#when-the-product-changes)) |

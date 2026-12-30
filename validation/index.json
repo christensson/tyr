@@ -605,6 +605,15 @@
       ]
     },
     {
+      "case": "event-not-utf8",
+      "hash": "8c90e3b365764bf7",
+      "id": "9332606e-ff30-4932-a57f-f3b781bb00c7",
+      "title": "A result file that is not UTF-8 or holds NUL bytes is an error",
+      "verifies": [
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "event-out-of-scope",
       "hash": "a075bda5a308caaf",
       "id": "e20edf18-647b-4cda-b488-ff50b9dccd74",
@@ -3572,6 +3581,7 @@
       "cases": [
         "event-no-source",
         "event-no-type",
+        "event-not-utf8",
         "event-out-of-scope",
         "event-source-nested",
         "event-source-unclosed",
@@ -3592,7 +3602,7 @@
         "events-fields",
         "events-unread"
       ],
-      "hash": "83abcf60ac22015e",
+      "hash": "374662783b60ac15",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",

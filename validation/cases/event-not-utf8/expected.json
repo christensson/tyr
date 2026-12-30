@@ -1,0 +1,639 @@
+{
+  "args": [
+    "--events",
+    "ok.xml",
+    "--events",
+    "bom.xml",
+    "--events",
+    "damaged.xml",
+    "--events",
+    "latin1.xml",
+    "--events",
+    "utf16.xml",
+    "--events",
+    "utf16-no-bom.xml"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 2,
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [
+    "not-utf8",
+    "not-utf8",
+    "not-utf8",
+    "not-utf8"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "not-utf8",
+        "col": 1,
+        "file": "damaged.xml",
+        "line": 1,
+        "message": "the file holds a NUL byte (byte 166), so it is UTF-16 or damaged: its events are not read; save it as UTF-8",
+        "severity": "error"
+      },
+      {
+        "code": "not-utf8",
+        "col": 1,
+        "file": "latin1.xml",
+        "line": 1,
+        "message": "the file is not valid UTF-8: its events are not read; save it as UTF-8",
+        "severity": "error"
+      },
+      {
+        "code": "not-utf8",
+        "col": 1,
+        "file": "utf16-no-bom.xml",
+        "line": 1,
+        "message": "the file holds a NUL byte (byte 2), so it is UTF-16 or damaged: its events are not read; save it as UTF-8",
+        "severity": "error"
+      },
+      {
+        "code": "not-utf8",
+        "col": 1,
+        "file": "utf16.xml",
+        "line": 1,
+        "message": "the file is UTF-16, not UTF-8: its events are not read; save it as UTF-8",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files": [
+      {
+        "events": 1,
+        "file": "ok.xml",
+        "sha256": "25d590379b405ec948f463a004fe15f604357bd62cf8c6eace94f46ee887de41",
+        "sources": 1
+      },
+      {
+        "events": 1,
+        "file": "bom.xml",
+        "sha256": "3ff3742fc992e24a883c6dd8ce7bba6b4fb2e1f7994bb480234deea3eb139097",
+        "sources": 1
+      },
+      {
+        "events": 0,
+        "file": "damaged.xml",
+        "sha256": "3cf8eda766aa7f358a249bf674a54a3ec86cb533c7eb7e7a0e6660694b5216d7",
+        "sources": 0
+      },
+      {
+        "events": 0,
+        "file": "latin1.xml",
+        "sha256": "2c04e0c04a8ef8534c137e7eb7ab70a6b81afc28e7c2203034fd94d9481e6cf1",
+        "sources": 0
+      },
+      {
+        "events": 0,
+        "file": "utf16.xml",
+        "sha256": "4f2c73d2d054d810676a1aac66a15e447add6ed2b77102018593eb0e3c12cec6",
+        "sources": 0
+      },
+      {
+        "events": 0,
+        "file": "utf16-no-bom.xml",
+        "sha256": "bf6e793f83835ca87d1f11005a98040cfbcfea3eb6133dc895816bd0d6cb2afe",
+        "sources": 0
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "types": [
+      {
+        "counts": {
+          "pass": 2
+        },
+        "events": 2,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "ok.xml",
+            "line": 3,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {},
+            "file": "bom.xml",
+            "line": 3,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "ok.xml",
+                "line": 4,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "note": "20 °C",
+                  "status": "passed"
+                },
+                "file": "bom.xml",
+                "line": 4,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 13,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 10,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "The second test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "The first requirement.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  },
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 1,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 4,
+      "files": [
+        {
+          "file": "ok.xml",
+          "sha256": "25d590379b405ec948f463a004fe15f604357bd62cf8c6eace94f46ee887de41"
+        },
+        {
+          "file": "bom.xml",
+          "sha256": "3ff3742fc992e24a883c6dd8ce7bba6b4fb2e1f7994bb480234deea3eb139097"
+        },
+        {
+          "file": "damaged.xml",
+          "sha256": "3cf8eda766aa7f358a249bf674a54a3ec86cb533c7eb7e7a0e6660694b5216d7"
+        },
+        {
+          "file": "latin1.xml",
+          "sha256": "2c04e0c04a8ef8534c137e7eb7ab70a6b81afc28e7c2203034fd94d9481e6cf1"
+        },
+        {
+          "file": "utf16.xml",
+          "sha256": "4f2c73d2d054d810676a1aac66a15e447add6ed2b77102018593eb0e3c12cec6"
+        },
+        {
+          "file": "utf16-no-bom.xml",
+          "sha256": "bf6e793f83835ca87d1f11005a98040cfbcfea3eb6133dc895816bd0d6cb2afe"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 2,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 2
+          },
+          "targets": 2,
+          "through": {
+            "verifies": {
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "not-utf8",
+          "col": 1,
+          "file": "damaged.xml",
+          "line": 1,
+          "message": "the file holds a NUL byte (byte 166), so it is UTF-16 or damaged: its events are not read; save it as UTF-8",
+          "severity": "error"
+        },
+        {
+          "code": "not-utf8",
+          "col": 1,
+          "file": "latin1.xml",
+          "line": 1,
+          "message": "the file is not valid UTF-8: its events are not read; save it as UTF-8",
+          "severity": "error"
+        },
+        {
+          "code": "not-utf8",
+          "col": 1,
+          "file": "utf16-no-bom.xml",
+          "line": 1,
+          "message": "the file holds a NUL byte (byte 2), so it is UTF-16 or damaged: its events are not read; save it as UTF-8",
+          "severity": "error"
+        },
+        {
+          "code": "not-utf8",
+          "col": 1,
+          "file": "utf16.xml",
+          "line": 1,
+          "message": "the file is UTF-16, not UTF-8: its events are not read; save it as UTF-8",
+          "severity": "error"
+        }
+      ],
+      "errors": 4,
+      "files": [
+        {
+          "events": 1,
+          "file": "ok.xml",
+          "sha256": "25d590379b405ec948f463a004fe15f604357bd62cf8c6eace94f46ee887de41",
+          "sources": 1
+        },
+        {
+          "events": 1,
+          "file": "bom.xml",
+          "sha256": "3ff3742fc992e24a883c6dd8ce7bba6b4fb2e1f7994bb480234deea3eb139097",
+          "sources": 1
+        },
+        {
+          "events": 0,
+          "file": "damaged.xml",
+          "sha256": "3cf8eda766aa7f358a249bf674a54a3ec86cb533c7eb7e7a0e6660694b5216d7",
+          "sources": 0
+        },
+        {
+          "events": 0,
+          "file": "latin1.xml",
+          "sha256": "2c04e0c04a8ef8534c137e7eb7ab70a6b81afc28e7c2203034fd94d9481e6cf1",
+          "sources": 0
+        },
+        {
+          "events": 0,
+          "file": "utf16.xml",
+          "sha256": "4f2c73d2d054d810676a1aac66a15e447add6ed2b77102018593eb0e3c12cec6",
+          "sources": 0
+        },
+        {
+          "events": 0,
+          "file": "utf16-no-bom.xml",
+          "sha256": "bf6e793f83835ca87d1f11005a98040cfbcfea3eb6133dc895816bd0d6cb2afe",
+          "sources": 0
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "types": [
+        {
+          "counts": {
+            "pass": 2
+          },
+          "events": 2,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "ok.xml",
+              "line": 3,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {},
+              "file": "bom.xml",
+              "line": 3,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "ok.xml",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "note": "20 °C",
+                    "status": "passed"
+                  },
+                  "file": "bom.xml",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 13,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 10,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "The second test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The first requirement.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "420d9de221ddf44a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "79c2d7f5c124fae0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 5,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "00b74ddec978ea84",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 10,
+          "title": "The second test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "ok.xml",
+          "sha256": "25d590379b405ec948f463a004fe15f604357bd62cf8c6eace94f46ee887de41"
+        },
+        {
+          "file": "bom.xml",
+          "sha256": "3ff3742fc992e24a883c6dd8ce7bba6b4fb2e1f7994bb480234deea3eb139097"
+        },
+        {
+          "file": "damaged.xml",
+          "sha256": "3cf8eda766aa7f358a249bf674a54a3ec86cb533c7eb7e7a0e6660694b5216d7"
+        },
+        {
+          "file": "latin1.xml",
+          "sha256": "2c04e0c04a8ef8534c137e7eb7ab70a6b81afc28e7c2203034fd94d9481e6cf1"
+        },
+        {
+          "file": "utf16.xml",
+          "sha256": "4f2c73d2d054d810676a1aac66a15e447add6ed2b77102018593eb0e3c12cec6"
+        },
+        {
+          "file": "utf16-no-bom.xml",
+          "sha256": "bf6e793f83835ca87d1f11005a98040cfbcfea3eb6133dc895816bd0d6cb2afe"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "52f26b9c6f2d72ae260cc6a295a9393604b6630f7cc5c98b25744fe77350fc77"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 4,
+        "ok": false,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 2
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

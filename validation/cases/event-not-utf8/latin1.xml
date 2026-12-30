@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<suite>
+<tyr-event-source type="run">
+  <tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="failed" note="20 °C"/>
+</tyr-event-source>
+</suite>

@@ -1032,6 +1032,26 @@ Malfunction it reveals: An event given a type by guess, or an event with its typ
 ```
 
 ```xml tyr
+<tyr-item id="9332606e-ff30-4932-a57f-f3b781bb00c7" type="case">
+```
+
+### A result file that is not UTF-8 or holds NUL bytes is an error
+
+Fault: Four result files, each with a failed result: `utf16.xml` is UTF-16, `utf16-no-bom.xml` is UTF-16 without a byte order mark, `latin1.xml` is Latin-1 and `damaged.xml` ends in NUL bytes.
+
+Near miss: `ok.xml` in UTF-8, and `bom.xml` in UTF-8 with a byte order mark and a letter that is not ASCII; each gives a pass.
+
+Expected: Four `not-utf8` errors, one a file; both tests pass by the other two files, and the run does not.
+
+Malfunction it reveals: A run that failed taken as a run without events, since tyr finds no tag in the file.
+
+```xml tyr
+<tyr-field name="case">event-not-utf8</tyr-field>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c1b3c6e8-4eac-423b-adfd-e320d715185d" type="case">
 ```
 

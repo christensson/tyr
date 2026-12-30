@@ -6,7 +6,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 
 | Code | Meaning |
 |---|---|
-| `not-utf8` | The file is not valid UTF-8 and was skipped: an error when it holds `<tyr-` (also in UTF-16), whose items are then not read, else a warning. Reported at the first byte that is not UTF-8; save the file as UTF-8. |
+| `not-utf8` | The file is not valid UTF-8 and was skipped: an error when it holds `<tyr-` (also in UTF-16), whose items are then not read, else a warning. Reported at the first byte that is not UTF-8; save the file as UTF-8. In a file of events (`tyr events`) always an error, also for one that holds a NUL byte, as UTF-16 does: none of its events is read. |
 | `unreadable` | A file or directory could not be read: its items are not checked. A warning for a line of an ignore file that is not a pattern, which is not applied. |
 | `unscanned-tag` | A file the scan does not read holds `<tyr-item`: the item in it is not read. The scan skips a file whose extension no item type's file type has, a symbolic link (to a file or directory outside the project), and a directory with its own model (here one that does not load). Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`. |
 | `unclosed-code` | A code fence, or a string literal of several lines, is never closed and runs to the end of the file, hiding the `<tyr-item` after it: those items are not read. Close the fence or the literal. |

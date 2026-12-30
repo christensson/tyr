@@ -1145,12 +1145,25 @@ impl<'a> Judged<'a> {
             crate::vcs::forget();
         }
         let sha256 = crate::model::sha256_hex(&bytes);
-        let Ok(text) = std::str::from_utf8(&bytes) else {
+        // UTF-16 without a byte order mark is valid UTF-8 of every other byte NUL, in which no
+        // tag is found: a run that failed would look like one without events.
+        let nul = memchr::memchr(0, &bytes);
+        let text = std::str::from_utf8(&bytes).ok().filter(|_| nul.is_none());
+        let Some(text) = text else {
+            let utf16 = bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff");
+            let what = match (utf16, nul) {
+                (true, _) => "is UTF-16, not UTF-8".to_string(),
+                (false, Some(at)) => format!(
+                    "holds a NUL byte (byte {}), so it is UTF-16 or damaged",
+                    at + 1
+                ),
+                (false, None) => "is not valid UTF-8".to_string(),
+            };
             self.diagnostic(
                 (&label, 1, 1),
                 Severity::Error,
                 Code::NotUtf8,
-                "the file is not valid UTF-8: its events are not read; save it as UTF-8".into(),
+                format!("the file {what}: its events are not read; save it as UTF-8"),
                 None,
             );
             self.files.push(EventFile {
