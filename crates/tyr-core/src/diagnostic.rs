@@ -164,12 +164,14 @@ codes! {
 }
 
 impl Code {
-    /// Whether an item's own type, fields and text and the model decide it, no other item: such
+    /// Whether an item's own type, place, fields and text and the model decide it, no other item: such
     /// a finding can be gone because the model changed.
     pub fn of_item_alone(self) -> bool {
         matches!(
             self,
-            Code::UnknownField
+            Code::FileTypeNotAllowed
+                | Code::PathNotAllowed
+                | Code::UnknownField
                 | Code::InvalidFieldValue
                 | Code::MissingField
                 | Code::RepeatedValue

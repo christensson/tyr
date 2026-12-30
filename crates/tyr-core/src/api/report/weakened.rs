@@ -436,6 +436,18 @@ fn wording_weakened(o: &ItemType, n: &ItemType, out: &mut Vec<String>) {
             quoted(&not_asked)
         ));
     }
+    // What such a paragraph holds is no requirement of its own (`one_requirement`).
+    let not_counted: Vec<&str> = (n.required_paragraphs.iter())
+        .filter(|_| o.one_requirement && n.one_requirement && !n.required_words.is_empty())
+        .filter(|q| !(o.required_paragraphs.iter()).any(|p| crate::check::starts_with(q, p)))
+        .map(String::as_str)
+        .collect();
+    if !not_counted.is_empty() {
+        out.push(format!(
+            "items[{at}].required_paragraphs also has {}: one_requirement does not count a sentence there any more",
+            quoted(&not_counted)
+        ));
+    }
 }
 
 /// Where items of a type may stand now that they might not: a file type or path more, or any.
@@ -453,7 +465,13 @@ fn places_opened(o: &ItemType, n: &ItemType, out: &mut Vec<String>) {
             continue;
         }
         let more: Vec<&str> = (b.iter().filter(|p| !a.contains(p)))
-            .filter(|p| what == "files" || !example_paths(p).iter().all(|e| o.allows_path(e)))
+            .filter(|p| {
+                what == "files" || {
+                    // One that the new globs take: only that shows that more is allowed.
+                    let more = |e: &String| n.allows_path(e) && !o.allows_path(e);
+                    example_paths(p).iter().any(more)
+                }
+            })
             .map(String::as_str)
             .collect();
         if !more.is_empty() {
@@ -465,39 +483,81 @@ fn places_opened(o: &ItemType, n: &ItemType, out: &mut Vec<String>) {
     }
 }
 
-/// Paths the glob `p` matches, with names no model has: a glob that matches them all allows
-/// what `p` does, such as `reqs/**` for `reqs/a/*.md`.
+/// Paths the glob `p` may match, with names no model has: where `p` allows one that the old
+/// globs do not, it allows more. Several names, as a class may take some and not others.
 fn example_paths(p: &str) -> Vec<String> {
-    const NAME: &str = "zqxj";
+    ["zqxj", "ZQ", "7", "-_", "\u{e9}"]
+        .iter()
+        .flat_map(|name| paths_with(p, name))
+        .collect()
+}
+
+/// [`example_paths`] with `name` for each `*`.
+fn paths_with(p: &str, name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut open = vec![p.to_string()];
     while let Some(p) = open.pop() {
-        // Each of `{a,b}`, the innermost first; the first and the last of a class (`[ab]`).
+        // Each of `{a,b}`, the innermost first; characters of a class (`[a-c]`, `[!a]`).
         let within = |a: char, b: char| {
             let at = if a == '{' { p.rfind(a) } else { p.find(a) }?;
-            // A `]` that stands first in a class is one of it.
-            let first = (p[at + 1..].chars().next()).filter(|_| a == '[');
-            let from = at + 1 + first.map_or(0, char::len_utf8);
+            let mut from = at + 1;
+            if a == '[' {
+                // A `]` that stands first in a class is one of it, also after a `!`.
+                let rest = &p[from..];
+                let not = rest.starts_with(['!', '^']) as usize;
+                from += not + rest[not..].chars().next().map_or(0, char::len_utf8);
+            }
             Some((at, from + p[from..].find(b)?))
         };
         if let Some((at, end)) = within('{', '}') {
             let parts = p[at + 1..end].split(',');
             open.extend(parts.map(|part| format!("{}{part}{}", &p[..at], &p[end + 1..])));
         } else if let Some((at, end)) = within('[', ']') {
-            let class = &p[at + 1..end];
-            let ends = [class.chars().next(), class.chars().last()];
             let one = |c| format!("{}{c}{}", &p[..at], &p[end + 1..]);
-            open.extend(ends.into_iter().flatten().map(one));
+            open.extend(of_class(&p[at + 1..end]).into_iter().map(one));
         } else {
+            let first = name.chars().next().map_or(String::new(), String::from);
             // `**/x` and `x/**` match with no directory too.
             for p in [
-                p.replace("**/", "").replace("**", NAME),
-                p.replace("**", &format!("{NAME}/{NAME}/{NAME}")),
+                p.replace("**/", "").replace("**", name),
+                p.replace("**", &format!("{name}/{name}/{name}")),
             ] {
-                out.push(p.replace('*', NAME).replace('?', "z"));
+                out.push(p.replace('*', name).replace('?', &first));
             }
         }
     }
+    out
+}
+
+/// Characters of the class `[class]`: the ends and the middle of each range; of a negated one,
+/// some that it does not name.
+fn of_class(class: &str) -> Vec<char> {
+    let (not, class) = match class.strip_prefix(['!', '^']) {
+        Some(rest) => (true, rest),
+        None => (false, class),
+    };
+    let all: Vec<char> = class.chars().collect();
+    let (mut ranges, mut n) = (Vec::new(), 0);
+    while n < all.len() {
+        let (to, taken) = match all.get(n + 1..n + 3) {
+            Some(&['-', to]) => (to, 3),
+            _ => (all[n], 1),
+        };
+        ranges.push((all[n], to));
+        n += taken;
+    }
+    if not {
+        let some = ['z', 'a', 'm', 'Z', 'A', '7', '0', '-', '_', '\u{e9}'];
+        let named = |c: &char| ranges.iter().any(|(a, b)| a <= c && c <= b);
+        return some.into_iter().filter(|c| !named(c)).collect();
+    }
+    let mut out: Vec<char> = (ranges.iter())
+        .flat_map(|&(a, b)| {
+            let middle = char::from_u32((a as u32 + b as u32) / 2);
+            [Some(a), middle, Some(b)].into_iter().flatten()
+        })
+        .collect();
+    out.dedup();
     out
 }
 
@@ -778,11 +838,12 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn a_weaker_wording_rule_is_named() {
+        const NONE: [String; 0] = [];
         let m = |rules: &str| model(&format!("items:\n  - {{name: req{rules}}}\n"));
         let weaker = |a: &str, b: &str| super::weakened(&m(a), &m(b));
         let one = |a: &str, b: &str, says: &str| {
             assert_eq!(weaker(a, b), [format!("items[req].{says}")]);
-            assert_eq!(weaker(b, a), [String::new(); 0], "{b} to {a}");
+            assert_eq!(weaker(b, a), NONE, "{b} to {a}");
         };
         let words = |w: &str| format!(", required_words: [{w}]");
         one(
@@ -820,13 +881,23 @@ mod tests {
             &starts("'How:'"),
             "required_paragraphs no longer has \"Why:\"",
         );
+        // A paragraph asked for is not counted as a requirement: one more, fewer sentences.
+        let counted = |p: &str| format!("{}{}", single("shall"), starts(p));
+        assert_eq!(
+            weaker(&counted("'Why:'"), &counted("'Why:', 'Note:'")),
+            [
+                "items[req].required_paragraphs also has \"Note:\": one_requirement does not count a sentence there any more"
+            ]
+        );
         for (a, b) in [
+            (counted("'Why:'"), counted("'Why:', 'Why: since'")),
+            (starts("'Why:'"), starts("'Why:', 'Note:'")),
             (words("shall, must"), words("must, Shall")),
             (not("easily, as appropriate"), not("Appropriate, EASILY")),
             (starts("'Why:'"), starts("'**Why:** since'")),
             (String::new(), single("shall")),
         ] {
-            assert_eq!(weaker(&a, &b), [String::new(); 0], "{a} to {b}");
+            assert_eq!(weaker(&a, &b), NONE, "{a} to {b}");
         }
         // All at once, and an item type that is gone.
         let all = [single("shall"), not("easily"), starts("'Why:'")].concat();
@@ -845,7 +916,7 @@ mod tests {
     fn a_place_a_value_and_a_commit_less_restricted() {
         let m = |rules: &str| model(&format!("items:\n  - {{name: req{rules}}}\n"));
         let weaker = |a: &str, b: &str| super::weakened(&m(a), &m(b));
-        let none = [String::new(); 0];
+        const NONE: [String; 0] = [];
         let paths = |p: &str| format!(", paths: [{p}]");
         for (a, b, says) in [
             ("a/**", "a/**, b/**", "also allows b/**"),
@@ -854,6 +925,9 @@ mod tests {
             ("'a/x[12].md'", "'a/x?.md'", "also allows a/x?.md"),
             ("'x[a-c]'", "'x[a-z]'", "also allows x[a-z]"),
             ("'{a,b}/*'", "'{a,c}/*'", "also allows {a,c}/*"),
+            ("'a/[a-z]*.md'", "a/*.md", "also allows a/*.md"),
+            ("'[az].md'", "'[a-z].md'", "also allows [a-z].md"),
+            ("'[!a-z].md'", "'[!a-c].md'", "also allows [!a-c].md"),
         ] {
             let says = format!("items[req].paths {says}");
             assert_eq!(weaker(&paths(a), &paths(b)), [says], "{a} to {b}");
@@ -866,15 +940,18 @@ mod tests {
             ("'**/*.md'", "'*.md', 'a/**/x-[ab].md'"),
             ("'{a,b}/*'", "a/*"),
             ("a/**, b/**", "b/**, a/**"),
+            ("'[!z]*/*.md'", "'[!z]*/a*.md'"),
+            ("a/*.md", "'a/[a-z]*.md', 'a/[!é-].md', 'a/[]-].md'"),
+            ("'[a-z].md'", "'[az].md'"),
             ("a/**", "'a/{}[]é].md'"),
         ] {
-            assert_eq!(weaker(&paths(a), &paths(b)), none, "{a} to {b}");
+            assert_eq!(weaker(&paths(a), &paths(b)), NONE, "{a} to {b}");
         }
         assert_eq!(
             weaker(&paths("a/**"), ""),
             ["items[req].paths was removed: its items may be in any path"]
         );
-        assert_eq!(weaker("", &paths("a/**")), none);
+        assert_eq!(weaker("", &paths("a/**")), NONE);
         let files = |f: &str| {
             model(&format!(
                 "files:\n  - {{name: md, syntax: markdown, extensions: [.md]}}\n  - {{name: cpp, syntax: cpp, extensions: [.cpp]}}\nitems:\n  - {{name: req{f}}}\n"
@@ -889,7 +966,7 @@ mod tests {
             super::weakened(&md, &files("")),
             ["items[req].files was removed: its items may be in any file type"]
         );
-        assert_eq!(super::weakened(&both, &md), none);
+        assert_eq!(super::weakened(&both, &md), NONE);
 
         let field = |k: &str| format!(", fields: [{{name: asil, type: {k}}}]");
         let (list, digits) = (
@@ -905,8 +982,8 @@ mod tests {
             weaker(&digits, &field("string")),
             [format!("{any} a text of its pattern")]
         );
-        assert_eq!(weaker(&field("string"), &list), none);
-        assert_eq!(weaker(&list, &digits), none);
+        assert_eq!(weaker(&field("string"), &list), NONE);
+        assert_eq!(weaker(&list, &digits), NONE);
 
         let runs = |fields: &str| {
             model(&format!(
@@ -921,8 +998,8 @@ mod tests {
                 "event_sources[ci].fields[sha].role: commit was removed: a run of another commit is not told any more"
             ]
         );
-        assert_eq!(super::weakened(&off, &on), none);
-        assert_eq!(super::weakened(&on, &runs(&commit("rev"))), none);
+        assert_eq!(super::weakened(&off, &on), NONE);
+        assert_eq!(super::weakened(&on, &runs(&commit("rev"))), NONE);
     }
 
     /// <tyr-item id="d2f6c1a8-7b04-4e39-8c5d-3a9e0b7f4d15" type="unittest">

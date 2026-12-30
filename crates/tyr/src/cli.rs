@@ -380,8 +380,8 @@ pub enum Command {
     /// --since REV adds what changed since that version. With --base REV, a change (both
     /// need `vcs: git`): the changed items with their text as
     /// a word diff, the items affected, links made suspect, check findings and coverage
-    /// gaps introduced and closed (the base version is checked too, as it wrote its files
-    /// and model), reviews done, model changes for the tool owner, and external projects
+    /// gaps introduced, closed or no longer asked for (the base version is checked too, as it
+    /// wrote its files and model), reviews done, model changes for the tool owner, and external projects
     /// whose version moved. Markdown made to be posted (the first line `<!-- tyr-report
     /// -->`, each section folded with its counts), or JSON. Exits with status 0: `tyr check
     /// --strict` is the gate, the report the record.

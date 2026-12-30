@@ -29,11 +29,48 @@ pub(super) fn key(s: &ItemSummary) -> String {
 
 const TYPE_NOW: &str = "its type is now";
 const REMOVED: &str = "it was removed";
+const FILE_LEFT_OUT: &str = "its file is no longer in the project";
+
+/// Why the head has an item or document of the base no more: the texts of the files looked at,
+/// each read once.
+struct Lost<'a> {
+    head: &'a Workspace,
+    texts: std::cell::RefCell<HashMap<String, String>>,
+}
+
+impl<'a> Lost<'a> {
+    fn new(head: &'a Workspace) -> Self {
+        let texts = Default::default();
+        Lost { head, texts }
+    }
+
+    /// `id` stood in `file`: it was removed, or stands there still and the scan no longer
+    /// reads the file (ignored, or in a project of its own).
+    fn why(&self, file: &str, id: &str) -> &'static str {
+        let p = self.head.project();
+        if p.known_files
+            .binary_search_by(|f| f.as_str().cmp(file))
+            .is_ok()
+        {
+            return REMOVED;
+        }
+        let mut texts = self.texts.borrow_mut();
+        let text = (texts.entry(file.to_string())).or_insert_with(|| {
+            crate::store::read_string(&p.model.root.join(file)).unwrap_or_default()
+        });
+        match !text.is_empty() && text.contains(id) {
+            true => FILE_LEFT_OUT,
+            false => REMOVED,
+        }
+    }
+}
 
 /// Whom a coverage rule is met by, asks and excuses.
 #[derive(Default)]
 struct Judged {
     linked: HashSet<ItemRef>,
+    /// The items at the other end of the links that cover each.
+    by: HashMap<ItemRef, Vec<ItemRef>>,
     missing: HashSet<ItemRef>,
     excepted: HashSet<ItemRef>,
 }
@@ -53,6 +90,7 @@ fn judged(ws: &Workspace, model: &Model) -> Vec<Judged> {
                     .filter(|r| !gone.contains(r))
                     .chain(local(&c.unchecked))
                     .collect(),
+                by: c.covering.into_iter().collect(),
                 missing: (local(&c.missing).into_iter())
                     .chain(c.missing_external.iter().copied())
                     .collect(),
@@ -68,6 +106,8 @@ fn judged(ws: &Workspace, model: &Model) -> Vec<Judged> {
 enum Place {
     At(ItemRef),
     Nowhere,
+    /// The model names its project no more.
+    Unused(String),
     Unavailable(String),
 }
 
@@ -78,7 +118,7 @@ fn place(ws: &Workspace, key: &str) -> Place {
         "" => 0,
         p => match world.index_of(p) {
             Some(k) => k,
-            None => return Place::Nowhere,
+            None => return Place::Unused(p.to_string()),
         },
     };
     match world.member(k) {
@@ -88,6 +128,18 @@ fn place(ws: &Workspace, key: &str) -> Place {
             None => Place::Nowhere,
         },
     }
+}
+
+/// The links of `r` that a rule counts: their types and the items at the other end, the latter
+/// as a [`key`] too.
+fn links_of(ws: &Workspace, r: ItemRef, rule: &RuleCoverage) -> Vec<(ItemRef, (String, String))> {
+    let world = ws.snapshot().world();
+    (world.edges(r).iter())
+        .filter(|e| e.outgoing != (rule.direction == "incoming"))
+        .map(|e| (e.other, &world.link(e).link_type))
+        .filter(|(_, ty)| rule.link == **ty || rule.any_of.contains(ty))
+        .map(|(o, ty)| (o, (ty.clone(), key(&ws.summary_ref(o)))))
+        .collect()
 }
 
 /// The rule of `base` that `h` of `head` is: its words are the same, else its link and
@@ -149,6 +201,7 @@ pub(super) fn fates(
     let of_then = |h: usize| &of_then.get_or_init(|| judged(base_ws, is))[h];
     let world = head_ws.snapshot().world();
     let base_world = base_ws.snapshot().world();
+    let lost = Lost::new(head_ws);
     for (b, keys) in gone.into_iter().enumerate() {
         let h = now_as[b];
         // The other rules at the head about the same link.
@@ -163,8 +216,17 @@ pub(super) fn fates(
             // The rule of the head covers it, and not only because it counts more links.
             let covers = |n: usize, r: ItemRef| {
                 now[n].linked.contains(&r)
-                    && match place(base_ws, &k) {
-                        Place::At(then) => !of_then(n).linked.contains(&then),
+                    && match (place(base_ws, &k), now[n].by.get(&r)) {
+                        // The head's model may not know the type it had: by the links themselves.
+                        (Place::At(then), Some(by))
+                            if base_world.item(then).item_type != world.item(r).item_type =>
+                        {
+                            let had = links_of(base_ws, then, &head[n]);
+                            let new = |l| !had.iter().any(|(_, h)| h == l);
+                            (links_of(head_ws, r, &head[n]).iter())
+                                .any(|(o, l)| by.contains(o) && new(l))
+                        }
+                        (Place::At(then), _) => !of_then(n).linked.contains(&then),
                         _ => true,
                     }
             };
@@ -172,7 +234,14 @@ pub(super) fn fates(
                 // An item without an id is not known again.
                 _ if k.ends_with(':') => Gone::Closed,
                 Place::Unavailable(p) => Gone::Unknown(p),
-                Place::Nowhere => not(REMOVED),
+                Place::Unused(p) => not(&format!("project '{p}' is no longer used")),
+                Place::Nowhere => not(match place(base_ws, &k) {
+                    Place::At(t) if t.is_local() => {
+                        let it = base_world.item(t);
+                        lost.why(&it.file, &it.id)
+                    }
+                    _ => REMOVED,
+                }),
                 Place::At(r) if world.item(r).obsolete => {
                     not(&format!("it is {}", Became::NowObsolete.words()))
                 }
@@ -235,6 +304,7 @@ pub(super) fn not_repaired(
         .map(|d| (d.code, subject(head_ws, d), field(d)))
         .collect();
     let mut out = Vec::new();
+    let lost = Lost::new(head_ws);
     closed.retain(|d| {
         let gone = match d.code {
             Code::MissingIncomingLink | Code::MissingOutgoingLink => {
@@ -244,9 +314,10 @@ pub(super) fn not_repaired(
                 let same = (d.code, subject(base_ws, d), field(d));
                 match still.contains(&same) {
                     true => Gone::Closed,
-                    false => alone_gone(base_ws, head_ws, d),
+                    false => alone_gone(base_ws, head_ws, &lost, d),
                 }
             }
+            Code::LinkNotAllowed => link_let_go(base_ws, head_ws, &lost, d),
             _ => Gone::Closed,
         };
         match gone {
@@ -281,6 +352,8 @@ fn subject(ws: &Workspace, d: &Diagnostic) -> String {
 fn field(d: &Diagnostic) -> String {
     match d.code {
         Code::MissingTitle
+        | Code::FileTypeNotAllowed
+        | Code::PathNotAllowed
         | Code::MissingRequiredWord
         | Code::ForbiddenWord
         | Code::MissingParagraph
@@ -311,9 +384,53 @@ fn link_gone(ws: &Workspace, base: &[RuleCoverage], fates: &Fates, d: &Diagnosti
         .map_or(Gone::Closed, |(_, fate)| fate.clone())
 }
 
-/// A finding of the base on an item's own fields or text, or a document's: closed when the
+/// A link the base's model did not allow: closed when the item has it no more, or its ends are
+/// of types that model allows it between.
+fn link_let_go(base_ws: &Workspace, head_ws: &Workspace, lost: &Lost, d: &Diagnostic) -> Gone {
+    // Its links as (type, target), the target also of one written by key.
+    let links = |ws: &Workspace, i: usize| -> Vec<(usize, String, ItemRef)> {
+        let world = ws.snapshot().world();
+        let edges = world.edges(ItemRef::local(i));
+        let to: HashMap<usize, ItemRef> = (edges.iter().filter(|e| e.outgoing))
+            .map(|e| (e.link, e.other))
+            .collect();
+        (ws.item(i).links.iter().enumerate())
+            .filter_map(|(n, l)| {
+                let r = (to.get(&n).copied()).or_else(|| crate::linktext::by_key(&world, 0, l))?;
+                Some((l.line, l.link_type.clone(), r))
+            })
+            .collect()
+    };
+    let Some(i) = item_of(base_ws, d).filter(|&i| !base_ws.item(i).id.is_empty()) else {
+        return Gone::Closed;
+    };
+    let was = base_ws.item(i);
+    let Some(&now) = head_ws.graph().by_id.get(&was.id) else {
+        return Gone::NotAsked(lost.why(&was.file, &was.id).into());
+    };
+    let named = field(d);
+    let refused: HashSet<String> = (links(base_ws, i).into_iter())
+        .filter(|(line, ty, _)| *line == d.line && *ty == named)
+        .map(|(_, _, r)| key(&base_ws.summary_ref(r)))
+        .collect();
+    let (then, is) = (&base_ws.project().model, &head_ws.project().model);
+    let world = head_ws.snapshot().world();
+    let let_go = links(head_ws, now).into_iter().any(|(_, ty, r)| {
+        let (from, to) = (&head_ws.item(now).item_type, world.type_name(r, 0));
+        ty == named
+            && refused.contains(&key(&head_ws.summary_ref(r)))
+            && then.link_rule(&ty, from, &to).is_none()
+            && is.link_rule(&ty, from, &to).is_some()
+    });
+    match let_go {
+        true => Gone::NotAsked("the model allows the link now".into()),
+        false => Gone::Closed,
+    }
+}
+
+/// A finding of the base on an item's own place, fields or text, or a document's: closed when the
 /// base's model finds it no more.
-fn alone_gone(base_ws: &Workspace, head_ws: &Workspace, d: &Diagnostic) -> Gone {
+fn alone_gone(base_ws: &Workspace, head_ws: &Workspace, lost: &Lost, d: &Diagnostic) -> Gone {
     let model = &base_ws.project().model;
     let head = head_ws.project();
     let not = |why: String| Gone::NotAsked(why);
@@ -323,7 +440,7 @@ fn alone_gone(base_ws: &Workspace, head_ws: &Workspace, d: &Diagnostic) -> Gone 
     let own = |&i: &usize| has(crate::check::alone(model, base_ws.item(i), true));
     let Some(i) = item_of(base_ws, d).filter(own) else {
         return match head.doc(&d.file) {
-            None => not(REMOVED.into()),
+            None => not(lost.why(&d.file, "").into()),
             Some(doc) => match has(crate::check::document_alone(model, doc)) {
                 true => not("the model no longer asks for it".into()),
                 false => Gone::Closed,
@@ -335,7 +452,7 @@ fn alone_gone(base_ws: &Workspace, head_ws: &Workspace, d: &Diagnostic) -> Gone 
         return Gone::Closed;
     }
     let Some(&i) = head_ws.graph().by_id.get(&was.id) else {
-        return not(REMOVED.into());
+        return not(lost.why(&was.file, &was.id).into());
     };
     let is = &head.items[i];
     let found = match is.item_type == was.item_type {
@@ -816,6 +933,120 @@ mod tests {
         let f = r.findings.unwrap();
         let counts = (f.introduced.count, f.closed.count, f.no_longer_asked.count);
         assert_eq!(counts, (1, 1, 0));
+    }
+
+    /// <tyr-item id="c4e80b16-93d7-4a5f-8b2c-6f1d7e0a9354" type="unittest">
+    /// An item that stands where the model allows its type now, and a link it allows now, are
+    /// told as let go, those moved away or taken out as closed; the same of a type of file.
+    /// <tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_place_or_link_allowed_now_is_no_repair() {
+        let test = |n| item(n, "test", "", "It is.", &["verifies 1"]);
+        let m = |paths: &str, to: &str| {
+            let types =
+                types().replacen("{name: req,", &format!("{{name: req, paths: [{paths}],"), 1);
+            let links = format!("  - {{name: verifies, from: test, to: [{to}]}}\n");
+            ("tyr-model.yaml", model(&types, &links))
+        };
+        let base = [
+            m("a/*", "sys"),
+            ("b/r.md", req(1)),
+            ("c/r.md", req(2)),
+            ("t.md", (3..7).map(test).collect()),
+            ("n.md", item(9, "note", "", "It is.", &[])),
+        ];
+        let head = [
+            m("a/*, b/*", "sys, req"),
+            ("a/r.md", req(2)),
+            ("c/r.md", String::new()),
+            (
+                "t.md",
+                [
+                    test(3),
+                    item(4, "test", "", "It is.", &[]),
+                    item(5, "note", "", "It is.", &["verifies 1"]),
+                ]
+                .concat(),
+            ),
+        ];
+        let Some(r) = over(&base, &head, &[]) else {
+            return;
+        };
+        let f = r.findings.unwrap();
+        let mut said: Vec<(String, String)> = (f.closed.rows.iter())
+            .map(|d| (d, "closed"))
+            .chain((f.no_longer_asked.rows.iter()).map(|n| (&n.finding, n.reason.as_str())))
+            .filter(|(d, _)| d.code.as_str().ends_with("-allowed"))
+            .map(|(d, why)| {
+                let of = d.item.clone().unwrap();
+                (format!("{of} {}", d.code.as_str()), why.to_string())
+            })
+            .collect();
+        said.sort();
+        let expected = pairs(&[
+            ("R-1 path-not-allowed", "the model no longer asks for it"),
+            ("R-2 path-not-allowed", "closed"),
+            ("R-3 link-not-allowed", "the model allows the link now"),
+            ("R-4 link-not-allowed", "closed"),
+            // Another type of its own: refused still, in other words.
+            ("R-5 link-not-allowed", "closed"),
+            ("R-6 link-not-allowed", REMOVED),
+        ]);
+        assert_eq!(said, expected);
+    }
+
+    /// <tyr-item id="e1b75d3a-48c2-4f96-a07e-5d9c3b2f8a61" type="unittest">
+    /// An item whose file the project reads no more is not told as removed, nor one of a project
+    /// that the model names no more; one taken out of its file is. Of an item given another type
+    /// while its rule counts another link too, only a link it did not have closes the gap.
+    /// <tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn why_an_item_is_not_there_and_a_link_it_had() {
+        let m = ("tyr-model.yaml", model(&types(), VERIFIES));
+        let base = [
+            m.clone(),
+            ("a.md", req(1)),
+            ("b.md", [req(2), req(3)].concat()),
+        ];
+        let head = [m, (".tyrignore", "a.md\n".into()), ("b.md", req(3))];
+        let Some(r) = over(&base, &head, &[]) else {
+            return;
+        };
+        let expected = [("R-1", FILE_LEFT_OUT), ("R-2", REMOVED)];
+        assert_eq!(told(&r), pairs(&expected));
+
+        let rule = |to: &str, any: &str| {
+            let links = format!(
+                "  - {{name: verifies, from: test, to: {to}, require_incoming: {any}}}\n  - {{name: shows, from: note, to: {to}}}\n"
+            );
+            ("tyr-model.yaml", model(&types(), &links))
+        };
+        let note = |n, to: usize| item(n, "note", "", "It is.", &[&format!("shows {to}")]);
+        let r = over(
+            &[
+                rule("req", "true"),
+                ("r.md", [req(1), req(2), note(5, 1)].concat()),
+            ],
+            &[
+                rule("sys", "{any_of: [shows]}"),
+                (
+                    "r.md",
+                    [
+                        item(1, "sys", "", "It shall hold.", &[]),
+                        item(2, "sys", "", "It shall hold.", &[]),
+                        note(5, 1),
+                        note(6, 2),
+                    ]
+                    .concat(),
+                ),
+            ],
+            &[],
+        )
+        .unwrap();
+        let had = "the rule counts a link now that the item had already";
+        assert_eq!(told(&r), pairs(&[("R-1", had), ("R-2", "closed")]));
     }
 
     /// <tyr-item id="a9b4f7c2-5d1e-4e7a-8c39-1b7d2c6e0f53" type="unittest">

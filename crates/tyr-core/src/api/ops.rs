@@ -985,7 +985,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "report",
             title: "Report",
-            description: "The evidence in one report: of a baseline (verdicts, item hashes, trace matrices, what is open) or, with `base`, of a change (word diffs, impact, suspect links, findings and gaps introduced and closed, reviews). Ask for `summary` first. `base` and `since` need `vcs: git`.",
+            description: "The evidence in one report: of a baseline (verdicts, item hashes, trace matrices, what is open) or, with `base`, of a change (word diffs, impact, suspect links, findings and gaps introduced, closed or no longer asked for, reviews). Ask for `summary` first. `base` and `since` need `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<super::report::ReportArgs>,
             result_schema: schema::<super::report::ReportResult>,

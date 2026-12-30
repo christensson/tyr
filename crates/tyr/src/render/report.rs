@@ -629,7 +629,7 @@ fn not_asked(n: usize) -> String {
 }
 
 /// `rows` by why they are gone, each reason where its first row is.
-fn by_reason<'a, T>(rows: &'a [T], reason: fn(&T) -> &String) -> Vec<(&'a str, Vec<&'a T>)> {
+fn by_reason<T>(rows: &[T], reason: fn(&T) -> &String) -> Vec<(&str, Vec<&T>)> {
     let mut out: Vec<(&str, Vec<&T>)> = Vec::new();
     for r in rows {
         match out.iter_mut().find(|(why, _)| *why == reason(r)) {
@@ -1225,7 +1225,7 @@ impl Text for ReportResult {
                 t.push('\n');
             }
             if !f.no_longer_asked.rows.is_empty() {
-                t.push_str("**No longer asked for, none was repaired:**\n\n");
+                t.push_str("**No longer asked for:**\n\n");
                 for (reason, of) in by_reason(&f.no_longer_asked.rows, |r| &r.reason) {
                     let rows: Vec<Diagnostic> = of.iter().map(|r| r.finding.clone()).collect();
                     let count = rows.len();

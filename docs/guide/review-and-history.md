@@ -587,8 +587,9 @@ the working tree, or with `--head REV`:
   the list of [known gaps](model.md#a-rule-that-starts-softly), is told as accepted and still
   missing, never as closed. Closed means repaired: a link that nobody asks for any longer, since the
   rule is gone or asks for less, or the item is now obsolete, was removed or has another type,
-  is `no longer asked for`, with why, and so is a finding on a field or the wording that only the
-  model let go;
+  is `no longer asked for`, with why, and so is a finding on a field, the
+  wording, a place or a link that only the model let go. A finding still there in other words (one
+  of two forbidden words was taken off the list) stands under both introduced and closed;
 - the reviews done;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer

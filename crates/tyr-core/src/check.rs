@@ -747,36 +747,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             ));
             continue;
         };
-        if !def.allows_file_type(&it.file_type) {
-            out.push(diag(
-                it,
-                it.line,
-                it.col,
-                e,
-                Code::FileTypeNotAllowed,
-                format!(
-                    "{} items may not be in {} files (allowed: {})",
-                    def.name,
-                    it.file_type,
-                    def.files.join(", ")
-                ),
-            ));
-        }
-        if !def.allows_path(&it.file) {
-            out.push(diag(
-                it,
-                it.line,
-                it.col,
-                e,
-                Code::PathNotAllowed,
-                format!(
-                    "{} items may not be in {} (allowed: {})",
-                    def.name,
-                    it.file,
-                    def.paths.join(", ")
-                ),
-            ));
-        }
+        place_diags(def, it, &mut out);
         check_fields(
             def,
             &it.file,
@@ -1622,11 +1593,47 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
     })
 }
 
-/// What `model` says of the fields of one item and, with `wording`, of its text: the findings
+/// The file type and the path that item type `def` does not allow `it` in.
+fn place_diags(def: &crate::model::ItemType, it: &Item, out: &mut Vec<Diagnostic>) {
+    let e = Severity::Error;
+    if !def.allows_file_type(&it.file_type) {
+        out.push(diag(
+            it,
+            it.line,
+            it.col,
+            e,
+            Code::FileTypeNotAllowed,
+            format!(
+                "{} items may not be in {} files (allowed: {})",
+                def.name,
+                it.file_type,
+                def.files.join(", ")
+            ),
+        ));
+    }
+    if !def.allows_path(&it.file) {
+        out.push(diag(
+            it,
+            it.line,
+            it.col,
+            e,
+            Code::PathNotAllowed,
+            format!(
+                "{} items may not be in {} (allowed: {})",
+                def.name,
+                it.file,
+                def.paths.join(", ")
+            ),
+        ));
+    }
+}
+
+/// What `model` says of the place and the fields of one item and, with `wording`, of its text: the findings
 /// that need no other item ([`crate::diagnostic::Code::of_item_alone`]).
 pub(crate) fn alone(model: &Model, it: &Item, wording: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     if let Some(def) = model.item_type(&it.item_type) {
+        place_diags(def, it, &mut out);
         fields_alone(def, &it.file, &it.raw_fields, &it.fields, &mut out);
     }
     if wording {
