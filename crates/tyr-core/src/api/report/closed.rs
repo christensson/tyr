@@ -855,4 +855,77 @@ mod tests {
         assert_eq!(counted[0], 0);
         assert!(counted[1] > 0 && counted[1] == counted[2], "{counted:?}");
     }
+
+    /// <tyr-item id="7e4d9b20-c1f8-4a35-9d6e-3b0c8a5f2e17" type="unittest">
+    /// With 4,000 items made obsolete, each with a gap and a finding, the reports on the change
+    /// take less than 64 times the steps and allocations of 250 (quadratic: 256), and neither
+    /// reads a version of a file more often: what became of an item is told of what was read.
+    /// <tyr-link type="verifies" target="396137ba-c69b-4aed-b86a-7c9e4dab008b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_of_many_items_is_reported_in_linear_time() {
+        use crate::growth::{LIMIT, growth};
+        let open = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            let text = |more: &str| -> String {
+                (1..=n)
+                    .map(|n| item(n, "req", more, "It holds.", &[]))
+                    .collect()
+            };
+            write(
+                d.path(),
+                &[
+                    ("tyr-model.yaml", model(&types(), VERIFIES)),
+                    ("r.md", text("")),
+                ],
+            );
+            git(d.path(), &["init", "-q"]);
+            git(d.path(), &["add", "-A"]);
+            git(d.path(), &["commit", "-qm", "First"]);
+            write(d.path(), &[("r.md", text(" obsolete=\"true\""))]);
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            (d, ws)
+        };
+        if (crate::vcs::command_outside_repository("git").arg("--version"))
+            .output()
+            .is_err()
+        {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let (small, large) = (open(250), open(4000));
+        for since in [false, true] {
+            let parsed = std::cell::RefCell::new(Vec::new());
+            let run = |ws: &Workspace, n: usize| {
+                let _ = crate::api::history::take_parsed();
+                let rev = Some("HEAD".to_string());
+                let args = match since {
+                    true => ReportArgs {
+                        since: rev,
+                        ..Default::default()
+                    },
+                    false => ReportArgs {
+                        base: rev,
+                        ..Default::default()
+                    },
+                };
+                let r = report(ws, &args).unwrap();
+                match r.since {
+                    Some(s) => assert_eq!((s.now_obsolete, s.changed.count), (n, n)),
+                    None => {
+                        let v = r.verdict.unwrap().change.unwrap();
+                        assert_eq!((v.gaps_closed, v.gaps_no_longer_asked), (0, n));
+                    }
+                }
+                let read = crate::api::history::take_parsed().len();
+                parsed.borrow_mut().push(read);
+            };
+            let g = growth(250, || run(&small.1, 250), || run(&large.1, 4000));
+            assert!(g.ratio() < LIMIT, "since: {since}: {g}");
+            let parsed = parsed.into_inner();
+            assert_eq!(parsed[0], parsed[1]);
+            // Two versions of the file, for `diff` and for `impact`.
+            assert!(parsed[0] <= 4, "since: {since}: {parsed:?}");
+        }
+    }
 }

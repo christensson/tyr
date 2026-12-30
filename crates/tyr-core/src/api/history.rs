@@ -352,7 +352,7 @@ thread_local! {
 
 /// The files read on this thread since the last call.
 #[cfg(test)]
-pub(super) fn take_parsed() -> Vec<String> {
+pub(in crate::api) fn take_parsed() -> Vec<String> {
     PARSED.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
 
