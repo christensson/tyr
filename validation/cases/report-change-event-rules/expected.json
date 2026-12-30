@@ -53,7 +53,7 @@
     "model": {
       "changed": true,
       "lines": [
-        "events[testrun].out_of_scope: [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no v… → [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small …",
+        "events[testrun].out_of_scope: + {\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small r…, + 1 more, − {\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no va…",
         "events[testrun].outcome.fail: [\"failed\",\"error\"] → [\"failed\"]",
         "events[testrun].outcome.pass: [\"passed\"] → [\"passed\",\"skipped\"]",
         "events[audit].outcome.pass: [\"good\",\"fair\"] → [\"good\"]"
@@ -173,7 +173,7 @@
       "model": {
         "changed": true,
         "lines": [
-          "events[testrun].out_of_scope: [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no v… → [{\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small …",
+          "events[testrun].out_of_scope: + {\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"No valve on the small r…, + 1 more, − {\"items\":\"key == \\\"T-2\\\"\",\"reason\":\"The small rig has no va…",
           "events[testrun].outcome.fail: [\"failed\",\"error\"] → [\"failed\"]",
           "events[testrun].outcome.pass: [\"passed\"] → [\"passed\",\"skipped\"]",
           "events[audit].outcome.pass: [\"good\",\"fair\"] → [\"good\"]"
