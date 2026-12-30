@@ -52,14 +52,16 @@ pub(super) fn keep(
         made,
         back,
     };
-    add(&mut kept(), split);
+    // Tests split side by side in one process: none may push out what another still asks for.
+    let most = if cfg!(test) { usize::MAX } else { MOST };
+    add(&mut kept(), split, most);
     token
 }
 
-/// `split` is the last one kept; the oldest go where there are more than [`MOST`].
-fn add(all: &mut VecDeque<Kept>, split: Kept) {
+/// `split` is the last one kept; the oldest go where there are more than `most`.
+fn add(all: &mut VecDeque<Kept>, split: Kept, most: usize) {
     all.push_back(split);
-    while all.len() > MOST {
+    while all.len() > most {
         all.pop_front();
     }
 }
@@ -565,7 +567,7 @@ mod tests {
             let mut split = ours.remove(at).unwrap();
             drop(ours);
             split.token = n.to_string();
-            add(&mut all, split);
+            add(&mut all, split, MOST);
         }
         let left: Vec<&str> = all.iter().map(|k| k.token.as_str()).collect();
         assert_eq!(left, ["2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]);

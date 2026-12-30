@@ -2,7 +2,7 @@
 //! that those reviewed with its old text lose their review, since that text is gone (ADR 0064),
 //! for `create --like --prose` too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use super::pieces::Answer;
@@ -34,16 +34,18 @@ pub(super) struct Dealt {
 pub(super) fn dealt(ws: &Workspace, i: usize) -> Vec<Dealt> {
     let (it, w) = (ws.item(i), ws.snapshot().world());
     let targets = like::targets(&w, i);
-    let to_one = |way: Way, to: ItemRef, link: LikeLink| {
-        let same =
-            |(l, t): &(&Link, &Option<ItemRef>)| **t == Some(to) && l.link_type == link.link_type;
-        let written = (it.links.iter().zip(&targets).filter(same)).map(|(l, _)| l.clone());
-        Dealt {
-            written: written.collect(),
-            to,
-            way,
-            link,
+    let mut written: HashMap<(String, ItemRef), Vec<Link>> = HashMap::new();
+    for (l, to) in it.links.iter().zip(&targets) {
+        if let Some(to) = to {
+            let at = written.entry((l.link_type.clone(), *to)).or_default();
+            at.push(l.clone());
         }
+    }
+    let mut to_one = |way: Way, to: ItemRef, link: LikeLink| Dealt {
+        written: (written.remove(&(link.link_type.clone(), to))).unwrap_or_default(),
+        to,
+        way,
+        link,
     };
     let up = like::taken(ws, i).links.into_iter();
     let mut out: Vec<Dealt> = up.map(|l| to_one(Way::Up, l.at, l)).collect();
@@ -51,15 +53,15 @@ pub(super) fn dealt(ws: &Workspace, i: usize) -> Vec<Dealt> {
         out.clear();
     }
     let model = &ws.project().model;
+    let mut seen: HashSet<(&str, ItemRef)> = HashSet::new();
     for (l, to) in it.links.iter().zip(&targets) {
         let Some(to) = to.filter(|to| *to != ItemRef::local(i)) else {
             continue;
         };
         let down = model.has_link(&l.link_type)
             && model.direction(&l.link_type, &it.item_type, &w.type_name(to, 0)) == Direction::Down;
-        let known = |d: &Dealt| d.to == to && d.link.link_type == l.link_type;
         if down
-            && !out.iter().any(known)
+            && seen.insert((&l.link_type, to))
             && let Ok(link) = like::link_too(ws, &w, it, l, to)
         {
             out.push(to_one(Way::Down, to, link));
@@ -84,12 +86,15 @@ pub(super) struct Said {
 pub(super) fn said(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Said> {
     let rows = dealt(ws, i);
     let mut answers = vec![None; rows.len()];
-    for a in args.links.iter().filter(|a| a.own) {
-        let of = |d: &Dealt| {
+    let places: HashMap<_, usize> = (rows.iter().enumerate())
+        .map(|(k, d)| {
             let to = &d.link.to;
-            (&to.id, &to.project, &d.link.link_type) == (&a.from, &a.project, &a.link_type)
-        };
-        let Some(k) = rows.iter().position(of) else {
+            ((&to.id, &to.project, &d.link.link_type), k)
+        })
+        .collect();
+    for a in args.links.iter().filter(|a| a.own) {
+        let of = (&a.from, &a.project, &a.link_type);
+        let Some(&k) = places.get(&of) else {
             bail!(
                 Conflict,
                 "the '{}' links of {name} are others by now; look at the split again",

@@ -560,11 +560,12 @@ items and how many links will need a review; `Enter` there writes every file, or
 counts as reviewed because of a split, and "stays" is not a review either. The links the item has
 itself, such as to what it refines, lose their review too when its text changes.
 
-**Where the item refines two items or more**, these links come first, as `refines → SYS-3 Warn the
-driver`: say which part keeps each. They start on `both`, which loses nothing, since Review asks about
-each later; where links of that type are not reviewed they start on `?`, and you have to say. So do
-links the item has to its tests, in models where requirements link to tests. The form says when a
-part would have no such link at all. With a single one there is nothing to ask: both have it.
+**Where the item has two links upstream or more**, such as two items it refines, these come first,
+as `refines → SYS-3 Warn the driver`: say which part keeps each. They start on `both`, which loses
+nothing, since Review asks about each later; where links of that type are not reviewed they start on
+`?`, and you have to say. So do links the item has downstream, to its tests, in models where
+requirements link to tests. The form says when a part would have no such link at all. With a single
+one there is nothing to ask: both have it.
 
 `o` in the first question makes **one item per piece** instead: each piece on `n` gets an item, for
 a list of conditions that are to be requirements of their own. A piece on both goes into each, and

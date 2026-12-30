@@ -3,7 +3,7 @@
 //! come, and the arguments of the write. Pure, so that the browser has it without asking the
 //! server, and the same words and results stand in both.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ impl ShownLink {
     }
 
     /// One of the item's own as it is written there: `refines → SYS-2`.
-    fn words(&self) -> String {
+    pub fn words(&self) -> String {
         format!("{} → {}", self.link.link_type, self.link.from.full_name())
     }
 
@@ -71,19 +71,17 @@ impl ShownLink {
         self.link.way == Way::Up && self.link.review
     }
 
-    /// Whether it is the same link as `x`, whatever became of the item at its other end.
-    fn is(&self, x: &ShownLink) -> bool {
-        let of = |l: &ShownLink| {
-            let (from, link) = (&l.link.from, &l.link);
-            (
-                from.id.clone(),
-                from.project.clone(),
-                link.link_type.clone(),
-                l.own(),
-            )
-        };
-        of(self) == of(x)
+    /// The same link has the same, whatever became of the item at its other end.
+    fn key(&self) -> (LinkKey<'_>, bool) {
+        (key_of(&self.link.link_type, &self.link.from), self.own())
     }
+}
+
+/// A link's type, and the id and project of the item at its other end.
+type LinkKey<'a> = (&'a str, &'a str, Option<&'a str>);
+
+fn key_of<'a>(link_type: &'a str, to: &'a ItemSummary) -> LinkKey<'a> {
+    (link_type, &to.id, to.project.as_deref())
 }
 
 /// What an item is called in a sentence: by its title where it has no key.
@@ -139,6 +137,7 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
     let own: Vec<(&str, ItemRef)> = (dealt.iter())
         .map(|d| (d.link.link_type.as_str(), d.to))
         .collect();
+    let dealt_out: HashSet<(&str, ItemRef)> = own.iter().copied().collect();
     let (w, me) = (ws.snapshot().world(), ItemRef::local(i));
     let listed = Listed::new(&w);
     let reviewed = |of: &dyn Fn(ItemRef, &str) -> bool| {
@@ -155,11 +154,19 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
         }
         (all, waiting)
     };
+    // The reviews of its own links, by type and target.
     let own_reviews = super::own::reviews(ws, i);
-    let counted = |which: &dyn Fn(&str, ItemRef) -> bool| {
-        let of = || own_reviews.iter().filter(|(t, to, _)| which(t, *to));
-        (of().count(), of().filter(|x| x.2).count())
-    };
+    let mut counts: HashMap<(&str, ItemRef), (usize, usize)> = HashMap::new();
+    let (mut own_reviewed, mut own_waiting) = (0, 0);
+    for (t, to, waits) in &own_reviews {
+        let at = (t.as_str(), *to);
+        let of = counts.entry(at).or_default();
+        *of = (of.0 + 1, of.1 + usize::from(*waits));
+        if !dealt_out.contains(&at) {
+            own_reviewed += 1;
+            own_waiting += usize::from(*waits);
+        }
+    }
     let links = l.links.into_iter().enumerate().map(|(k, link)| {
         // The own ones come first, as they were dealt.
         let from = match own.get(k) {
@@ -176,7 +183,11 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
                 });
                 (reviewed(&|r, t| ours(t, r)), allowed)
             }
-            _ => (counted(&ours), listed.sees(from.project)),
+            _ => {
+                let at = (link.link_type.as_str(), from);
+                let of = counts.get(&at).copied().unwrap_or_default();
+                (of, listed.sees(from.project))
+            }
         };
         // Its code is only shown: a file that cannot be read now is said by the write.
         let member = w.member(from.project).expect("a ref to a loaded project");
@@ -196,11 +207,11 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
     let links = links.collect::<Result<Vec<_>>>()?;
     let (elsewhere_reviewed, elsewhere_waiting) =
         reviewed(&|r, _| !r.is_local() && listed.sees(r.project));
-    let (own_reviewed, own_waiting) = counted(&|t, to| !own.contains(&(t, to)));
     let mut like = crate::api::create::like::look::look(ws, &l.item.id)?;
     // Those asked about are not left out.
-    let asked = |x: &String| (dealt.iter()).any(|d| x.starts_with(&(d.link.words() + " (")));
-    like.left_out.retain(|x| !asked(x));
+    let asked: HashSet<String> = dealt.iter().map(|d| d.link.words()).collect();
+    let name = |x: &str| x.rsplit_once(" (").map_or(x, |(name, _)| name).to_string();
+    like.left_out.retain(|x| !asked.contains(&name(x)));
     Ok(Shown {
         like,
         text: l.text,
@@ -746,9 +757,7 @@ impl Form {
     fn dealt_at(&self, x: &LookLink) -> Option<usize> {
         self.shown.links.iter().position(|l| {
             let l = &l.link;
-            l.way == Way::Up
-                && (&l.link_type, &l.from.id, &l.from.project)
-                    == (&x.link_type, &x.to.id, &x.to.project)
+            l.way == Way::Up && key_of(&l.link_type, &l.from) == key_of(&x.link_type, &x.to)
         })
     }
 
@@ -929,10 +938,28 @@ impl Form {
                 }
             }
         }
+        let mut places = HashMap::new();
+        for (k, l) in was.links.iter().enumerate() {
+            places.entry(l.key()).or_insert(k);
+        }
+        // Those upstream that the new item took of it, asked about or not, and takes now.
+        let taken = |x: &Shown| -> HashSet<(String, String, Option<String>)> {
+            let key = |l: &LookLink| {
+                let to = &l.to;
+                (l.link_type.clone(), to.id.clone(), to.project.clone())
+            };
+            x.like.links.iter().map(key).collect()
+        };
+        let had = |all: &HashSet<_>, (t, id, project): LinkKey| {
+            let at: (String, String, Option<String>) =
+                (t.into(), id.into(), project.map(str::to_string));
+            all.contains(&at)
+        };
+        let (took, takes) = (taken(&was), taken(&self.shown));
         let mut answers = Vec::new();
         let mut about = Vec::new();
         for l in &self.shown.links {
-            let before = was.links.iter().position(|x| x.is(l));
+            let before = places.get(&l.key()).copied();
             let who = l.name();
             let of = before.and_then(|k| self.of.get(k)).cloned();
             about.push(of.unwrap_or_default());
@@ -945,12 +972,14 @@ impl Form {
                     None
                 }
                 None => {
-                    // Read by a tyr that did not ask about them, or a single one before.
+                    // Read by a tyr that did not ask about it, or a single one before.
                     let of = l.words();
-                    let had = was.like.link_words().any(|(w, _)| w == of)
-                        || (was.like.left_out.iter()).any(|x| x.starts_with(&(of.clone() + " (")));
+                    let stayed = || {
+                        let left = format!("{of} (downstream)");
+                        l.link.way == Way::Down && was.like.left_out.contains(&left)
+                    };
                     match l.own() {
-                        true if had => {}
+                        true if had(&took, l.key().0) || stayed() => {}
                         true => said.push(format!("{name} has {of} now too")),
                         false => said.push(format!("{who} links to {name} now too")),
                     }
@@ -958,23 +987,53 @@ impl Form {
                 }
             });
         }
+        let now: HashSet<_> = self.shown.links.iter().map(ShownLink::key).collect();
+        let left_out: HashMap<&str, &String> = (self.shown.like.left_out.iter())
+            .filter_map(|x| Some((x.rsplit_once(" (")?.0, x)))
+            .collect();
+        // What became of a link of the item that is not among them any more.
+        let became = |t: &str, to: &ItemSummary| {
+            let of = format!("{t} → {}", to.full_name());
+            // One that leads to nothing is named by what is written there: its id or its key.
+            let written = [Some(&to.id), to.key.as_ref()];
+            let lost = written.into_iter().flatten().any(|x| {
+                let x = format!("{t} → {} (not found)", crate::scan::short_id(x));
+                self.shown.like.left_out.contains(&x)
+            });
+            match left_out.get(of.as_str()) {
+                Some(left) => format!("{left} stays at {name}"),
+                None if lost => format!("{of} stays at {name}: its item is not found"),
+                None => format!("{name} no longer has {of}"),
+            }
+        };
         for (l, a) in was.links.iter().zip(&self.links) {
-            if a.is_none() || self.shown.links.iter().any(|x| x.is(l)) {
+            if a.is_none() || now.contains(&l.key()) {
                 continue;
             }
-            let (of, now) = (l.words(), &self.shown.like);
-            let left = now
-                .left_out
-                .iter()
-                .find(|x| x.starts_with(&(of.clone() + " (")));
-            said.push(match (l.own(), left) {
-                (false, _) => format!("{} no longer links to {name}", l.name()),
-                (_, Some(left)) => format!("{left} stays at {name}"),
-                _ if now.link_words().any(|(w, _)| w == of) => {
-                    format!("{of} is the only one left: both have it")
+            match l.link.way {
+                Way::To => said.push(format!("{} no longer links to {name}", l.name())),
+                Way::Down => said.push(became(&l.link.link_type, &l.link.from)),
+                Way::Up if had(&takes, l.key().0) => {
+                    said.push(format!("{} is the only one left: both have it", l.words()));
                 }
-                _ => format!("{name} no longer has {of}"),
-            });
+                Way::Up => {}
+            }
+        }
+        // Both were to have these, or one by an answer: said also where nobody was asked.
+        for x in &was.like.links {
+            if !had(&takes, key_of(&x.link_type, &x.to)) {
+                said.push(became(&x.link_type, &x.to));
+            }
+        }
+        for x in &self.shown.like.links {
+            let at = key_of(&x.link_type, &x.to);
+            if !had(&took, at) && !now.contains(&(at, true)) {
+                said.push(format!(
+                    "{name} has {} → {} now too",
+                    x.link_type,
+                    x.to.full_name()
+                ));
+            }
         }
         for (of, _) in about.iter_mut().zip(&answers).filter(|(_, a)| a.is_none()) {
             of.clear();

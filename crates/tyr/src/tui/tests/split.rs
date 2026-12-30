@@ -565,3 +565,40 @@ fn the_own_links_are_dealt_out() {
         assert_eq!(form(&app).at, at);
     }
 }
+
+/// <tyr-item id="56e852ac-5267-427e-81c4-f16945defa51" type="unittest">
+/// In 80 columns the reason of a greyed row is whole, over as many lines as it needs, and an own
+/// link of a split is told by its type and target where its file has a long path.
+/// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
+/// </tyr-item>
+#[test]
+fn long_paths_cut_no_words() {
+    let (_d, mut app) = split();
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char(' '));
+    let path = format!("requirements/{}/fan.md", "of-the-cooling/".repeat(5));
+    let Mode::Actions(m) = &mut app.mode else {
+        panic!()
+    };
+    m.items[0].blocked = Some(format!("{path} was changed since"));
+    let s = screen(&app, 80, 50);
+    let bars = |c: char| c == '│' || c.is_whitespace();
+    let flat: String = s.chars().filter(|c| !bars(*c)).collect();
+    assert!(flat.contains(&format!("({path}waschangedsince)")), "{s}");
+
+    let (_d, mut app) = split();
+    to_links(&mut app);
+    let Mode::Split(s) = &mut app.mode else {
+        panic!()
+    };
+    for (k, l) in s.form.shown.links.iter_mut().enumerate() {
+        l.link.way = tyr_core::api::split::Way::Up;
+        l.link.link_type = "refines".into();
+        l.link.from.file.clone_from(&path);
+        l.link.from.key = Some(format!("SYS-THERMAL-{k}"));
+    }
+    let s = screen(&app, 80, 24);
+    for k in 0..2 {
+        assert!(s.contains(&format!("refines → SYS-THERMAL-{k}")), "{s}");
+    }
+}

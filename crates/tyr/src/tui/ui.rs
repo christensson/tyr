@@ -3132,7 +3132,7 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
         .max()
         .unwrap_or(30)
         .max(m.title.chars().count() + 6) as u16;
-    // What fits in the box: a reason that does not stands on a line of its own.
+    // What fits in the box: a reason that does not stands on lines of its own.
     let inner = popup(area, width, 3).width.saturating_sub(2) as usize;
     let lines: Vec<ListItem> = m
         .items
@@ -3160,10 +3160,15 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
             spans.push(Span::styled(i.label.clone(), label));
             let mut lines = vec![Line::from(spans)];
             if let Some(why) = &i.blocked {
-                let why = Span::styled(format!("  ({why})"), faint);
-                match lines[0].width() + why.width() <= inner {
-                    true => lines[0].push_span(why),
-                    false => lines.push(Line::from(vec![Span::raw("  "), why])),
+                let after = Span::styled(format!("  ({why})"), faint);
+                if lines[0].width() + after.width() <= inner {
+                    lines[0].push_span(after);
+                } else {
+                    let room = inner.saturating_sub(4);
+                    for mut l in super::document::plain_lines(&format!("({why})"), room, faint) {
+                        l.spans.insert(0, Span::raw("    "));
+                        lines.push(l);
+                    }
                 }
             }
             ListItem::new(lines)

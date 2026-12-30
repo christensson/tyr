@@ -63,6 +63,11 @@ fn boxes(s: &Splitting, k: usize) -> String {
 /// written whole, any other on one line.
 fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usize>) {
     let wide = width.saturating_sub(MARK).max(10);
+    // An own link is told by its type and target: its file gives way to them.
+    let needs = |k: usize| match (s.step, s.form.shown.links.get(k)) {
+        (Step::Links, Some(l)) if l.link.way != Way::To => l.words().width().max(20),
+        _ => 20,
+    };
     let ones = s.form.ones();
     let texts: Vec<(String, String)> = match s.step {
         Step::Links => (s.form.shown.links.iter().enumerate())
@@ -121,7 +126,7 @@ fn rows(s: &Splitting, width: usize) -> (Vec<Line<'static>>, std::ops::Range<usi
         let boxes = selected && s.step == Step::Links && s.form.each;
         if !selected || !boxes && one.width() <= room {
             // What does not fit of the note goes before what the row says.
-            let (text, note) = match room < 20 {
+            let (text, note) = match room < needs(k) {
                 true => (cut(&one, wide), String::new()),
                 false => (cut(&one, room), note.clone()),
             };

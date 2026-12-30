@@ -559,6 +559,17 @@ fn ones_html(ones: &[usize]) -> String {
     ones.iter().enumerate().map(row).collect()
 }
 
+/// What the last rows are: the links to the item, and those it has itself downstream.
+fn rows_name(f: &Form) -> String {
+    let has = |way: Way| f.shown.links.iter().any(|l| l.link.way == way);
+    let to = format!("hat links to {}", f.name());
+    match (has(Way::Down), has(Way::To)) {
+        (true, true) => format!("Its links downstream, and w{to}"),
+        (true, false) => "Its links downstream".into(),
+        _ => format!("W{to}"),
+    }
+}
+
 /// The rows of the links that lead `up`, or the others: what the item at the other end says, and
 /// the code below it, unfolded; then what `ask` asks of it.
 fn links_html(
@@ -790,9 +801,9 @@ fn parts(f: &Form, more: bool, said: &str, waits: Option<&str>) -> Vec<(&'static
             escape(&name)
         ),
         false => format!(
-            "<h5>{} · What links to {}: which part is each about?{say}<div class=\"deals\">{to}</div>{elsewhere}",
+            "<h5>{} · {}: which part is each about?{say}<div class=\"deals\">{to}</div>{elsewhere}",
             if own.is_empty() { 3 } else { 4 },
-            escape(&name),
+            escape(&rows_name(f)),
         ),
     };
     let asks = said == AGAIN;
@@ -1560,5 +1571,11 @@ mod tests {
         assert_eq!((f.said(0), f.said(1)), (None, Some(Answer::Both)));
         f.set_each(true);
         assert_eq!(at(html(&f, true)), [true, false, false, false]);
+        assert_eq!(rows_name(&f), "What links to SW-1");
+        f.shown.links[2].link.way = Way::Down;
+        let both = "Its links downstream, and what links to SW-1";
+        assert_eq!(rows_name(&f), both);
+        f.shown.links.truncate(3);
+        assert_eq!(rows_name(&f), "Its links downstream");
     }
 }

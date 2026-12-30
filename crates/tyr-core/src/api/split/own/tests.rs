@@ -596,6 +596,77 @@ fn items_that_share_an_id_are_told_apart() {
     }
 }
 
+/// <tyr-item id="f0c7c4df-c42c-4f65-906c-3e721cc6f9c8" type="unittest">
+/// A link upstream that nobody answered, since both have it, is said too when it comes or goes
+/// under the open form: its item made obsolete, or gone; brought back; also where it is the only
+/// one, that is not asked about. The split waits until that was read. A change elsewhere says
+/// nothing.
+/// <tyr-link type="verifies" target="16b03083-da1f-4141-8bc0-95968953b0a8"></tyr-link>
+/// <tyr-link type="verifies" target="85d868e4-93d2-481c-ad4f-93067fc782da"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_link_joins_or_leaves_unsaid() {
+    let refines = |all: &[usize]| -> String {
+        let of = |n: &usize| own("refines", if *n == 32 { "sup" } else { "" }, *n, "");
+        all.iter().map(of).collect::<Vec<_>>().join("\n")
+    };
+    let old = "key=\"S-3\" obsolete=\"true\"";
+    for (links, project, from, to, went, came) in [
+        (
+            &[2, 3, 32][..],
+            "app",
+            "key=\"S-3\"",
+            old,
+            "refines → S-3 (obsolete) stays at F-1",
+            "F-1 has refines → S-3 now too",
+        ),
+        (
+            &[3],
+            "app",
+            "key=\"S-3\"",
+            old,
+            "refines → S-3 (obsolete) stays at F-1",
+            "F-1 has refines → S-3 now too",
+        ),
+        (
+            &[2, 3, 32],
+            "sup",
+            "",
+            "",
+            "refines → sup:S-32 stays at F-1: its item is not found",
+            "F-1 has refines → sup:S-32 now too",
+        ),
+    ] {
+        let f = Family::new(&item(1, "req", "F-1", TEXT, &refines(links)), 0);
+        let mut ws = f.open();
+        let path = f.top.join(project).join("i.md");
+        let was = std::fs::read_to_string(&path).unwrap();
+        let mut form = asked(&ws);
+        form.links.fill(None);
+        let mut follow = |form: &mut form::Form, text: &str| {
+            std::fs::write(&path, text).unwrap();
+            ws.refresh().unwrap();
+            form.follow(form::shown(&ws, "F-1").unwrap());
+            let said = std::mem::take(&mut form.changed);
+            if !said.is_empty() {
+                form.changed.clone_from(&said);
+                assert_eq!(form.waits(&[]).unwrap(), "Read what changed on disk first");
+                form.go_on();
+            }
+            said
+        };
+        let now = if from.is_empty() {
+            String::new()
+        } else {
+            was.replacen(from, to, 1)
+        };
+        assert_ne!(was, now);
+        assert_eq!(follow(&mut form, &now), [went], "{links:?}");
+        assert_eq!(follow(&mut form, &was), [came], "{links:?}");
+        assert_eq!(follow(&mut form, &(was.clone() + "\nMore.\n")), [""; 0]);
+    }
+}
+
 /// <tyr-item id="f673a3a4-aca3-450b-9aab-12845f8fd984" type="unittest">
 /// The item's own links that are others by now, or lead to an item that changed, went obsolete or
 /// is gone, also one of another project: a split on the old state is refused with nothing
@@ -639,7 +710,7 @@ fn an_answer_stays_with_its_link() {
             "app",
             to(&[3]),
             vec![],
-            "F-1 no longer has refines → S-2\nrefines → S-3 is the only one left: both have it\nF-1 no longer has refines → sup:S-32",
+            "refines → S-3 is the only one left: both have it\nF-1 no longer has refines → S-2\nF-1 no longer has refines → sup:S-32",
         ),
         (
             "app",
@@ -674,7 +745,7 @@ fn an_answer_stays_with_its_link() {
             "sup",
             Box::new(|_| String::new()),
             vec![("refines → S-2", Some(New)), ("refines → S-3", Some(New))],
-            "no longer has refines → sup:S-32",
+            "refines → sup:S-32 stays at F-1: its item is not found",
         ),
     ];
     for (project, change, due, said) in cases {
