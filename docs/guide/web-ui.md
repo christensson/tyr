@@ -170,7 +170,7 @@ Linked      38 of 41 sw_req have a test
 Tested      41 sw_req: 35 pass, 4 fail, 2 not run
             commit 3f9a1c2
             judged 5 min ago; this view is not the evidence
-To review   3 links changed since their review, 2 never reviewed
+To review   3 links changed since their review, 2 with no review recorded
 To repair   2 errors, 3 warnings
 ```
 
@@ -425,7 +425,7 @@ Click one or press its letter; `Esc` closes the menu. A link you point at anothe
 and comes back under that one, to be reviewed there. Leaving it writes nothing: the link stays suspect, and `tyr check`
 goes on saying so.
 
-A linked item with no change since the review is shown as it is now, saying so. When what changed cannot be shown (never reviewed, no
+A linked item with no change since the review is shown as it is now, saying so. When what changed cannot be shown (no review recorded, no
 version control, the version reviewed not found in the history), it is shown as it is now under
 the reason, as in the terminal UI; a linked item of another project that is in no repository
 has no version control (`history` false in `tyr review --list --format json`).

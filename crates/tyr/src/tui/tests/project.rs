@@ -331,7 +331,10 @@ fn each_number_opens_a_list_of_as_many() {
                     let r = app.review().unwrap();
                     assert_eq!(r.links.len(), of_line(Kind::ToReview), "{paths:?} {text}");
                     let suspect = r.links.iter().filter(|l| l.state == "suspect").count();
-                    assert!(text.contains("never") || suspect == count(text), "{text}");
+                    assert!(
+                        text.contains("no review") || suspect == count(text),
+                        "{text}"
+                    );
                     // Narrowed by hand: all are there again the next time.
                     app.narrow_for_test(r#"key == "SW-BRK-1""#);
                 }

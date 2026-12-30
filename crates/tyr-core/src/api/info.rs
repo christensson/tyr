@@ -87,7 +87,7 @@ pub struct DocumentCounts {
 pub struct ReviewCounts {
     /// Their target changed since they were reviewed (`suspect-link`).
     pub suspect: usize,
-    /// Never reviewed (`unreviewed-link`).
+    /// No review recorded (`unreviewed-link`): never reviewed, or the review was taken away.
     pub unreviewed: usize,
 }
 

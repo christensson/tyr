@@ -226,7 +226,7 @@ link was reviewed is [suspect](review-and-history.md#reviewed-links), and a pass
   outdated: judge T-1 against SW-1 again (`tyr review T-1 --to SW-1`), then run it again if it changed
 ```
 
-A link that was never reviewed is no such mark: it says nothing of a change. `tyr check
+A link with no review recorded is no such mark: it says nothing of a change. `tyr check
 --strict` reports both.
 
 **A change since the run.** With `vcs: git` and a source field of `role: commit`, tyr reads the

@@ -715,7 +715,7 @@ $ tyr info
 Project     demo/brake  ~/brake, model tyr-model.yaml, vcs git
 Decided     sw_req: 41, 25 review, 12 approved, 4 without a status
 Linked      38 of 41 sw_req have a test  (`tyr coverage`)
-To review   3 links changed since their review, 2 never reviewed  (`tyr review`)
+To review   3 links changed since their review, 2 with no review recorded  (`tyr review`)
 To repair   2 errors, 3 warnings  (`tyr check`)
 ```
 
@@ -740,7 +740,7 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   It is the whole run, also with paths, and ends with status 0 whatever the run says: the gate is
   `tyr events --strict`.
 - **To review**: with `review: true`, the links whose target changed since their review (suspect),
-  and those never reviewed.
+  and those with no review recorded.
 - **To repair**: what `tyr check` finds for the same paths; there also with nothing to repair.
 
 Below that stands what the project holds: its id, root, model file and version control,

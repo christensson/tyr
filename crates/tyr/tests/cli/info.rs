@@ -39,7 +39,7 @@ fn check_info_and_coverage_on_example() {
             "Linked      3 of 3 tyr/brake-customer-reqs:customer_req have a sys_req  (`tyr coverage`)\n",
             "            2 of 2 sw_req have a refines link to sys_req\n",
             "            4 of 4 sw_req and sys_req have a test\n",
-            "To review   0 links changed since their review, 0 never reviewed\n",
+            "To review   0 links changed since their review, 0 with no review recorded\n",
             "To repair   0 errors, 0 warnings  (`tyr check`)\n",
             "Documents   ",
         )),

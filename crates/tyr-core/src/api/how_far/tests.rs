@@ -397,7 +397,7 @@ fn the_lines_and_their_json() {
         [
             "Decided: req: 2, 1 draft, 0 approved or built, 1 with a value the model doesn't have",
             "Linked: 1 of 2 req has a test",
-            "To review: 0 links changed since their review, 1 never reviewed",
+            "To review: 0 links changed since their review, 1 with no review recorded",
             "To repair: 2 errors, 1 warning",
         ]
     );

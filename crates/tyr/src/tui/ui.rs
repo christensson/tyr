@@ -3943,8 +3943,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  this item refines SYS-1; verifies ← T-1: T-1 verifies it.\n",
             "  The status shown beside an item is its field called status, when it has one.\n",
             "  With review: true on a link type, a link whose target changed since it was\n",
-            "  reviewed is marked (suspect), one never reviewed (unreviewed): review it\n",
-            "  with space, or tyr review.",
+            "  reviewed is marked (suspect), one with no review recorded (unreviewed):\n",
+            "  review it with space, or tyr review.",
         ),
     ),
 ];

@@ -538,7 +538,7 @@ fn to_review(info: &InfoResult) -> Vec<Row> {
             1 => "1 link changed since its review".to_string(),
             n => format!("{n} links changed since their review"),
         };
-        let never = format!("{} never reviewed", r.unreviewed);
+        let never = format!("{} with no review recorded", r.unreviewed);
         Row {
             parts: vec![
                 problem(r.suspect, changed, Tone::Warn, Open::Review),

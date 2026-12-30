@@ -356,7 +356,7 @@ pub struct Verdict {
     /// With a reviewed link type: links whose target changed since their review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suspect: Option<usize>,
-    /// With a reviewed link type: links never reviewed.
+    /// With a reviewed link type: links with no review recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreviewed: Option<usize>,
     /// How many items are decided, as `info` counts them; left out when no field is counted.
