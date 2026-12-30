@@ -82,6 +82,12 @@ original without it. `create` with `like` and `prose` does both in one write.
   where the split leaves the text as it was. One whose target can't be compared now, since its
   project is not available, loses it too: it would count again later. A fingerprint of the source in
   every link was rejected: each edited sentence would ask for a review of links nobody doubts.
+- **Which part keeps which of its own links** the UIs' form asks, with the three answers of the
+  tests, where there are two or more upstream; of a single one there is almost never anything to
+  choose. Nobody has to answer: both keep it, which loses nothing, and Review asks about each later.
+  Where nothing would, the split waits. The answer is where a link goes, not that the shorter text
+  still fits: every one waits for a review all the same. With one item per piece all have them, since
+  a question for each piece and link would be answered by habit.
 - **Checked by reading the result:** the new item holds every word of the piece, the original every
   other word, and each tag and item beside them is as it was; otherwise nothing is written.
 

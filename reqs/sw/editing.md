@@ -279,7 +279,7 @@ The core shall cut an item's text into pieces and deal them out to the item and 
 
 ### Split an item with the links to it
 
-The core shall split an item in one write for the UIs (`api::split`): the texts of the item and of a new one like it (SW-CREATE-16), as they were dealt (SW-CREATE-18) or edited, and each link of the project to the item as it was answered: it stays, points at the new item in its place, or leads to both.
+The core shall split an item in one write for the UIs (`api::split`): the texts of the item and of a new one like it (SW-CREATE-16), as they were dealt (SW-CREATE-18) or edited, and each link of the project to the item as it was answered: it stays, points at the new item in its place, or leads to both. SW-CREATE-24 has the item's own links.
 
 - Every file shall be written, or on any refusal or error, also at the last link, none. Each shall be written once, a new one, with its folders, before the one the text leaves, so that a write cut off (SW-PLAT-10) names them all; a new file that tyr would not read, since it is ignored, shall be refused.
 - Nothing shall count as reviewed by it: a link pointed or added, and each link the new item takes, shall have no fingerprint; a link to the item that stays shall not be touched, whether it was answered or not; the item's own links that were reviewed shall lose that (SW-CREATE-23). No link to the new item shall be written that was not answered for.
@@ -314,12 +314,35 @@ When a split (SW-CREATE-17, SW-CREATE-19) changes the fingerprint of the item sp
 ```
 
 ```xml tyr
+<tyr-item id="16b03083-da1f-4141-8bc0-95968953b0a8" type="sw-req" status="implemented">
+```
+
+### Which part keeps the item's own links
+
+Where the item split (SW-CREATE-19) has two or more links upstream that a new item like it takes (SW-CREATE-17), or links downstream, such as to its tests, the split of the user interfaces shall ask of each which part keeps it: the item, the new one, or both.
+
+- With one link upstream nothing shall be asked: both have it. A link that a new item cannot have, to an obsolete item or to one not found, shall stay and be named as not taken.
+- A link upstream that nobody answered shall be at both, and be shown so; one downstream shall stay. Where links of its type are not reviewed, nothing being there to ask later, the split shall wait for the answer, and be refused without it.
+- Each part shall get exactly the links it was said to keep, whatever the answer without a review: one that stays loses it (SW-CREATE-23), one of the new item never has one.
+- An answer shall hold for one link, by its type and the project and id of the item it leads to, and for that item as it was shown. The split shall be refused when that item changed since, or when the links asked about are others by now. The form shall follow as SW-CREATE-20 has it, keep the answers of the links that are the same, and name each that was answered and is not asked about any more, with where it is.
+- When a part would have none of the item's links of a type, the form shall say so, and not wait for that.
+- With one item for each piece (SW-CREATE-22) all of them shall have the links upstream, each to be reviewed, with no question; one of a type that is not reviewed, and one downstream, shall be asked about for each part.
+- A form kept by a tyr that did not ask shall load, with all that was typed and answered.
+- The answer shall say how many of these links stay, went and are at both.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-24</tyr-field>
+<tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="85d868e4-93d2-481c-ad4f-93067fc782da" type="sw-req" status="implemented">
 ```
 
 ### The form that splits an item
 
-The terminal and the web UI shall split an item in one form of the core, with the same words, order and results in both. It shall show the pieces of the text and the links to the item, each with the text and code of the item that has it, and nothing answered; from each answer the two texts, the words in neither, how many links are still to say, how many will need a review, and what is still missing. The split shall wait for something in each text, a title and the required fields, a text whose parts would read otherwise beside each other, and an answer for each link of a type that is not reviewed. An obsolete item shall be refused. A change of the item or of an item that links to it shall be followed: what nobody answered as it is now, an answer with its piece and its link, one whose piece or link is another by now asked for again and named, and the split shall wait until that was read.
+The terminal and the web UI shall split an item in one form of the core, with the same words, order and results in both. It shall show the pieces of the text, the item's own links that are asked about (SW-CREATE-24) and the links to the item, each with the text and code of the item at its other end, and nothing answered; from each answer the two texts, the words in neither, how many links are still to say, how many will need a review, and what is still missing. The split shall wait for something in each text, a title and the required fields, a text whose parts would read otherwise beside each other, and an answer for each link of a type that is not reviewed. An obsolete item shall be refused. A change of the item or of an item that links to it shall be followed: what nobody answered as it is now, an answer with its piece and its link, one whose piece or link is another by now asked for again and named, and the split shall wait until that was read.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-20</tyr-field>

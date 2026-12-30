@@ -81,7 +81,16 @@ pub struct LikeLink {
     /// Links of this type are reviewed: this one needs a review.
     pub review: bool,
     #[serde(skip)]
+    pub(crate) at: ItemRef,
+    #[serde(skip)]
     pub(crate) link: edit::NewLink,
+}
+
+impl LikeLink {
+    /// `refines → SYS-2`, as [`LeftOut::name`] names a link.
+    pub(crate) fn words(&self) -> String {
+        format!("{} → {}", self.link_type, self.to.full_name())
+    }
 }
 
 /// What a new item like another takes of it, and what not, each with the reason.
@@ -208,13 +217,7 @@ pub fn taken(ws: &Workspace, i: usize) -> Taken {
             None => out.fields.push((f.name.clone(), value.to_string())),
         }
     }
-    let edges = w.edges(ItemRef::local(i));
-    for (n, l) in it.links.iter().enumerate() {
-        let to = (edges
-            .iter()
-            .find(|e| e.outgoing && e.link == n)
-            .map(|e| e.other))
-        .or_else(|| crate::linktext::by_key(&w, 0, l));
+    for (l, to) in it.links.iter().zip(targets(&w, i)) {
         let (name, link) = match to {
             Some(to) => (
                 format!("{} → {}", l.link_type, ws.name_across(to)),
@@ -250,6 +253,19 @@ pub fn taken(ws: &Workspace, i: usize) -> Taken {
     out
 }
 
+/// The item that each link of item `i` leads to, by its id or its key.
+pub(in crate::api) fn targets(w: &World, i: usize) -> Vec<Option<ItemRef>> {
+    let me = ItemRef::local(i);
+    let mut out = vec![None; w.item(me).links.len()];
+    for e in w.edges(me).iter().filter(|e| e.outgoing) {
+        out[e.link] = Some(e.other);
+    }
+    for (l, to) in w.item(me).links.iter().zip(&mut out) {
+        *to = to.or_else(|| crate::linktext::by_key(w, 0, l));
+    }
+    out
+}
+
 /// The link `l` of `it` to `to` for an item like it, or why it gets none.
 fn link_like(
     ws: &Workspace,
@@ -262,10 +278,22 @@ fn link_like(
     if !model.has_link(&l.link_type) {
         return Err(Why::Unknown);
     }
-    let (target, type_name) = (w.item(to), w.type_name(to, 0));
-    if model.direction(&l.link_type, &it.item_type, &type_name) == Direction::Down {
+    if model.direction(&l.link_type, &it.item_type, &w.type_name(to, 0)) == Direction::Down {
         return Err(Why::Downstream);
     }
+    link_too(ws, w, it, l, to)
+}
+
+/// [`link_like`], also of a link to an item downstream.
+pub(in crate::api) fn link_too(
+    ws: &Workspace,
+    w: &World,
+    it: &Item,
+    l: &Link,
+    to: ItemRef,
+) -> std::result::Result<LikeLink, Why> {
+    let model = &ws.project().model;
+    let (target, type_name) = (w.item(to), w.type_name(to, 0));
     if target.obsolete {
         return Err(Why::Obsolete);
     }
@@ -277,6 +305,7 @@ fn link_like(
     Ok(LikeLink {
         link_type: l.link_type.clone(),
         to: ws.summary_ref(to),
+        at: to,
         review: model.reviewed_type(&l.link_type),
         link: edit::NewLink {
             link_type: l.link_type.clone(),

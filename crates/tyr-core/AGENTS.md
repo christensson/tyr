@@ -22,7 +22,7 @@ change needs, common pitfalls.
   before it, `ops/like`, and say after; `like/split.rs` a
   piece of its text split off: `find` what may be cut, `edit/cutting.rs` the cut in the file; `like/pieces.rs` a text cut into pieces and
   dealt out, also run by the browser; `split.rs` that and the links written in one, for the UIs, `split/form.rs` the form both UIs
-  hold: its answers, words and arguments, `split/own.rs` the reviews that the item's own links lose, `split/undo.rs` a split taken back, kept in the process only); `set/keys.rs` what a
+  hold: its answers, words and arguments, `split/own.rs` the item's own links: which part keeps each, and the reviews they lose, `split/undo.rs` a split taken back, kept in the process only); `set/keys.rs` what a
   new key rewrites (ADR 0015);
   `merge.rs` what a merge did not keep of its branches, for `diff --commit`, `check` and both UIs
   (`Watching` asks git once for all projects of a repository; ADR 0068);

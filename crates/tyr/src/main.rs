@@ -2783,6 +2783,7 @@ fn run_project(
                 expected: a.expected,
                 expected_like: None,
                 unreviewed: false,
+                like_links: None,
             };
             let r = match create::run_any(ws, &args)? {
                 create::CreateOutput::One(r) => r,

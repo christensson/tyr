@@ -1,16 +1,171 @@
-//! The own links of an item that is split: those reviewed with its old text lose their review,
-//! since that text is gone (ADR 0064). For the UIs' split and for `create --like --prose`.
+//! The own links of an item that is split: which part keeps each ([`dealt`], for the UIs), and
+//! that those reviewed with its old text lose their review, since that text is gone (ADR 0064),
+//! for `create --like --prose` too.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::Result;
+use super::pieces::Answer;
+use super::{Changes, SplitArgs, Way};
 use crate::api::Workspace;
+use crate::api::create::like::{self, LikeLink};
 use crate::edit::{Change, ItemChanges};
 use crate::graph::ItemRef;
 use crate::model::Direction;
 use crate::review::{self, LinkReview};
+use crate::scan::Link;
 use crate::users::Listed;
+use crate::{Result, bail};
+
+/// A link of the item that somebody is asked about: which part keeps it.
+pub(super) struct Dealt {
+    pub to: ItemRef,
+    /// Up or down.
+    pub way: Way,
+    /// As a new item gets it: without a fingerprint.
+    pub link: LikeLink,
+    /// As it is written, once for each time the item has it.
+    written: Vec<Link>,
+}
+
+/// The links of item `i` that each part may keep: those upstream that a new item like it takes,
+/// where there are two or more, since of a single one there is nothing to choose; and those
+/// downstream, such as its tests. The others stay: to an obsolete item, or to one not found.
+pub(super) fn dealt(ws: &Workspace, i: usize) -> Vec<Dealt> {
+    let (it, w) = (ws.item(i), ws.snapshot().world());
+    let targets = like::targets(&w, i);
+    let to_one = |way: Way, to: ItemRef, link: LikeLink| {
+        let same =
+            |(l, t): &(&Link, &Option<ItemRef>)| **t == Some(to) && l.link_type == link.link_type;
+        let written = (it.links.iter().zip(&targets).filter(same)).map(|(l, _)| l.clone());
+        Dealt {
+            written: written.collect(),
+            to,
+            way,
+            link,
+        }
+    };
+    let up = like::taken(ws, i).links.into_iter();
+    let mut out: Vec<Dealt> = up.map(|l| to_one(Way::Up, l.at, l)).collect();
+    if out.len() < 2 {
+        out.clear();
+    }
+    let model = &ws.project().model;
+    for (l, to) in it.links.iter().zip(&targets) {
+        let Some(to) = to.filter(|to| *to != ItemRef::local(i)) else {
+            continue;
+        };
+        let down = model.has_link(&l.link_type)
+            && model.direction(&l.link_type, &it.item_type, &w.type_name(to, 0)) == Direction::Down;
+        let known = |d: &Dealt| d.to == to && d.link.link_type == l.link_type;
+        if down
+            && !out.iter().any(known)
+            && let Ok(link) = like::link_too(ws, &w, it, l, to)
+        {
+            out.push(to_one(Way::Down, to, link));
+        }
+    }
+    out
+}
+
+/// What was said of the own links of the item: which each new one gets, and which the item loses.
+#[derive(Default)]
+pub(super) struct Said {
+    /// For each new item; `None` where nothing was asked: what an item like it takes.
+    pub new: Option<Vec<Vec<LikeLink>>>,
+    pub gone: Vec<Link>,
+    /// How many stay, went and are at both.
+    pub counts: [usize; 3],
+}
+
+/// What `args` say of the own links of item `i`, called `name`, that `made` new items come of.
+/// Refused where these are not the ones shown, a target changed since, or one that nothing would
+/// ask about later was not answered.
+pub(super) fn said(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Said> {
+    let rows = dealt(ws, i);
+    let mut answers = vec![None; rows.len()];
+    for a in args.links.iter().filter(|a| a.own) {
+        let of = |d: &Dealt| {
+            let to = &d.link.to;
+            (&to.id, &to.project, &d.link.link_type) == (&a.from, &a.project, &a.link_type)
+        };
+        let Some(k) = rows.iter().position(of) else {
+            bail!(
+                Conflict,
+                "the '{}' links of {name} are others by now; look at the split again",
+                a.link_type
+            );
+        };
+        if answers[k].replace(a).is_some() {
+            let words = rows[k].link.words();
+            bail!(InvalidInput, "{words} is answered twice");
+        }
+    }
+    let mut out = Said::default();
+    if rows.is_empty() {
+        return Ok(out);
+    }
+    let made = args.each.len().max(1);
+    // Where there is a single link upstream, all have it.
+    let all = match rows.iter().any(|d| d.way == Way::Up) {
+        true => Vec::new(),
+        false => like::taken(ws, i).links,
+    };
+    let mut new = vec![all; made];
+    let mut open = Vec::new();
+    for (d, a) in rows.into_iter().zip(answers) {
+        let words = d.link.words();
+        let Some(a) = a else {
+            bail!(
+                Conflict,
+                "{name} has {words}, which was not asked about before; look at the split again"
+            );
+        };
+        let (answer, to) = match a.answer {
+            Some(answer) => {
+                ws.check_shown(d.to, &a.expected)?;
+                (answer, super::parts(a, answer, args.each.len(), &words)?)
+            }
+            None if !d.link.review => {
+                open.push(words);
+                continue;
+            }
+            None if d.way == Way::Up => (Answer::Both, (0..made).collect()),
+            None => (Answer::Stays, Vec::new()),
+        };
+        out.counts[answer as usize] += 1;
+        for k in to {
+            new[k].push(d.link.clone());
+        }
+        if !answer.stays() {
+            out.gone.extend(d.written);
+        }
+    }
+    if !open.is_empty() {
+        bail!(
+            InvalidInput,
+            "say which part keeps {}: nothing will ask later, since the model does not review \
+             these links",
+            open.join(", ")
+        );
+    }
+    out.new = Some(new);
+    Ok(out)
+}
+
+/// The changes that take the links `gone` off their item.
+pub(super) fn without(gone: &[Link]) -> Vec<Change> {
+    let mut seen: Vec<(&str, &str, &Option<String>)> = Vec::new();
+    let mut out = Vec::new();
+    for l in gone {
+        let one = (l.link_type.as_str(), l.target.as_str(), &l.project);
+        if !seen.contains(&one) {
+            seen.push(one);
+            out.push(Changes::unlink(l));
+        }
+    }
+    out
+}
 
 /// The reviews that a split takes away, as they were before it.
 pub(in crate::api) struct Own {
@@ -92,11 +247,12 @@ fn links(ws: &Workspace, i: usize) -> Vec<(String, ItemRef, Option<LinkReview>)>
         .collect()
 }
 
-/// How many links of item `i` a review looks at, and how many of them wait for one.
-pub(super) fn counted(ws: &Workspace, i: usize) -> (usize, usize) {
-    let all: Vec<LinkReview> = links(ws, i).into_iter().filter_map(|l| l.2).collect();
-    let waiting = all.iter().filter(|r| r.word().is_some()).count();
-    (all.len(), waiting)
+/// The links of item `i` that a review looks at, by their type and target, and whether each waits
+/// for one.
+pub(super) fn reviews(ws: &Workspace, i: usize) -> Vec<(String, ItemRef, bool)> {
+    (links(ws, i).into_iter())
+        .filter_map(|(t, to, r)| Some((t, to, r?.word().is_some())))
+        .collect()
 }
 
 /// How many links of item `i` need a review, and how to remove the first of them.

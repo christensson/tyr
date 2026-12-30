@@ -24,11 +24,28 @@ use crate::scan::{Item, Link, canonical_id};
 use crate::users::{Listed, Users};
 use crate::{Result, bail, err};
 
-/// A link to the item that is split, which somebody has to say of which part it is about.
+/// Which way a link that is dealt out leads, seen from the item that is split.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// Written in another item, to the one split.
+    #[default]
+    To,
+    /// The item's own, to one upstream.
+    Up,
+    /// The item's own, to one downstream, such as its test.
+    Down,
+}
+
+/// A link of the item that is split, to it or its own, which somebody has to say of which part
+/// it is about.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Incoming {
+pub struct Asked {
+    /// The item at its other end.
     pub from: ItemSummary,
     pub link_type: String,
+    #[serde(default)]
+    pub way: Way,
     /// The hash of `from` as it was read: goes back with the answer.
     pub hash: String,
     /// Links of this type are reviewed: with no answer the review asks later. Else it has to be
@@ -44,8 +61,9 @@ pub struct Look {
     pub hash: String,
     /// Its text, of which [`pieces::pieces`] gives the pieces.
     pub text: String,
-    /// The links to it in this project, those from items downstream (its tests) first.
-    pub links: Vec<Incoming>,
+    /// Its own links that each part may keep, and the links to it in this project, those from
+    /// items downstream (its tests) first.
+    pub links: Vec<Asked>,
     /// The items of other projects that link to it: nothing is written there.
     pub elsewhere: Vec<ItemSummary>,
     /// Projects that are not available, whose items may link to it too.
@@ -85,13 +103,23 @@ pub fn look(ws: &Workspace, item: &str) -> Result<Look> {
         item: ws.summary(i),
         hash: it.hash(),
         text: it.data.clone(),
-        links: (incoming(ws, i).into_iter())
-            .map(|(from, link_type)| Incoming {
-                from: ws.summary(from),
-                review: ws.project().model.reviewed_type(&link_type),
-                hash: ws.item(from).hash(),
-                link_type,
+        links: (own::dealt(ws, i).into_iter())
+            .map(|d| Asked {
+                from: d.link.to,
+                way: d.way,
+                review: d.link.review,
+                hash: w.item(d.to).hash(),
+                link_type: d.link.link_type,
             })
+            .chain(
+                (incoming(ws, i).into_iter()).map(|(from, link_type)| Asked {
+                    from: ws.summary(from),
+                    way: Way::To,
+                    review: ws.project().model.reviewed_type(&link_type),
+                    hash: ws.item(from).hash(),
+                    link_type,
+                }),
+            )
             .collect(),
         elsewhere: elsewhere.into_iter().map(|r| ws.summary_ref(r)).collect(),
         unavailable: (Users::new(&w).unknown.iter())
@@ -138,16 +166,21 @@ fn incoming(ws: &Workspace, i: usize) -> Vec<(usize, String)> {
     out
 }
 
-/// What was said of one link to the item: of which part it is about.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// What was said of one of [`Look::links`]: of which part it is about.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkAnswer {
-    /// The id of the item that has the link.
+    /// The id of the item at its other end, and the project of one of another project.
     pub from: String,
+    #[serde(default)]
+    pub project: Option<String>,
+    /// It is the item's own link, not one to it.
+    #[serde(default)]
+    pub own: bool,
     pub link_type: String,
     /// The `hash` of that item as it was shown.
     pub expected: String,
-    /// `None`: not said. The link stays, to be reviewed.
+    /// `None`: not said. The link stays, to be reviewed; one of its own upstream is at both.
     #[serde(default)]
     pub answer: Option<Answer>,
     /// With [`SplitArgs::each`], which of these it is about, from 0.
@@ -202,11 +235,12 @@ pub struct SplitResult {
     /// Those after the first, where each piece got one.
     pub more: Vec<CreateResult>,
     /// How many of the links to the item stay there, answered or not, went to the new one, and
-    /// lead to both now.
+    /// lead to both now; and the same of its own that were asked about.
     pub stay: usize,
     pub went: usize,
     pub both: usize,
-    /// How many of those that stay nobody answered for.
+    pub own: [usize; 3],
+    /// How many of those to the item that stay nobody answered for.
     pub open: usize,
     /// How many links to the two items, and from them, need a review.
     pub to_review: usize,
@@ -285,6 +319,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         }
     }
     let changes = changes(ws, i, &name, args)?;
+    let mut said = own::said(ws, i, &name, args)?;
     let own = own::Own::before(ws, i);
 
     let heading = |data: &str| (crate::markdown::headings(data).first()).map(|h| h.2.clone());
@@ -294,8 +329,10 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     let (mut done, back) = ws.all_or_nothing_back(|ws| {
         // First, so that a line it is put at means the file as it was read.
         let mut made: Vec<CreateResult> = Vec::new();
+        let mut takes = said.new.take().into_iter().flatten();
         for n in &news {
             let mut new = placed(ws, &n.args)?;
+            new.like_links = takes.next();
             if let Some(last) = made.last() {
                 (new.after, new.file, new.line) = (Some(last.id.clone()), None, None);
                 ws.refresh_written()?;
@@ -328,6 +365,10 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
         ws.refresh_written()?;
         let mut links = changes.of(ws, &ids)?;
         links.extend(own.gone(ws, ws.resolve(&id)?));
+        if !said.gone.is_empty() {
+            let (id, changes) = (id.clone(), own::without(&said.gone));
+            links.push((path.clone(), ItemChanges { id, changes }));
+        }
         if !links.is_empty() {
             crate::edit::change_files(&ws.project().model, links)?;
             ws.refresh_written()?;
@@ -383,17 +424,22 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             .map(|l| l.replacen("]: ", &format!("]: {name}: "), 1))
             .collect();
         first.findings.extend(of_old);
-        let said = |l: &LinkAnswer| l.answer.unwrap_or_default();
-        let count = |a: Answer| args.links.iter().filter(|l| said(l) == a).count();
+        let to_it = || args.links.iter().filter(|l| !l.own);
+        let count = |a: Answer| {
+            to_it()
+                .filter(|l| l.answer.unwrap_or_default() == a)
+                .count()
+        };
         let mut review = to_review(ws, i, &ns);
         let mut done = SplitResult {
             item: ws.summary(i),
             stay: count(Answer::Stays),
             went: count(Answer::New),
             both: count(Answer::Both),
-            open: args.links.iter().filter(|l| l.answer.is_none()).count(),
+            own: said.counts,
+            open: to_it().filter(|l| l.answer.is_none()).count(),
             to_review: review.len(),
-            dropped: changes.dropped(),
+            dropped: changes.dropped(&said.gone),
             new: first,
             more,
             undo: None,
@@ -588,7 +634,7 @@ fn changes(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Cha
     let mut answered: Vec<(usize, &str)> = Vec::new();
     let mut out = Changes(BTreeMap::new());
     let mut open = Vec::new();
-    for a in &args.links {
+    for a in args.links.iter().filter(|a| !a.own) {
         let from = canonical_id(&a.from);
         let at = (now.iter())
             .find(|(f, t)| ws.item(*f).id == from && *t == a.link_type)
@@ -616,33 +662,10 @@ fn changes(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Cha
             }
             continue;
         };
-        if a.expected.is_empty() {
-            bail!(
-                InvalidInput,
-                "give `expected`: the hash of {} as shown",
-                named(f)
-            );
-        }
-        ws.check_expected(f, Some(&a.expected))?;
-        let mut to = a.of.clone();
-        to.sort_unstable();
-        to.dedup();
-        let fits = match (answer.goes(), args.each.len()) {
-            (false, _) | (_, 0) => to.is_empty(),
-            (true, n) => to.last().is_some_and(|k| *k < n),
-        };
-        if !fits {
-            bail!(
-                InvalidInput,
-                "say in `of` which of the new items {} is about",
-                named(f)
-            );
-        }
-        if !answer.goes() {
-            continue;
-        }
+        ws.check_shown(ItemRef::local(f), &a.expected)?;
+        let to = parts(a, answer, args.each.len(), &named(f))?;
         if to.is_empty() {
-            to.push(0);
+            continue;
         }
         let it: &Item = ws.item(f);
         let links = (all.iter().filter(|(g, _)| *g == f))
@@ -670,11 +693,54 @@ fn changes(ws: &Workspace, i: usize, name: &str, args: &SplitArgs) -> Result<Cha
     Ok(out)
 }
 
+/// Which of the new items, `each` of them or, with 0, one, the link `what` leads to by `answer`:
+/// none where it stays.
+fn parts(a: &LinkAnswer, answer: Answer, each: usize, what: &str) -> Result<Vec<usize>> {
+    let mut to = a.of.clone();
+    to.sort_unstable();
+    to.dedup();
+    let fits = match (answer.goes(), each) {
+        (false, _) | (_, 0) => to.is_empty(),
+        (true, n) => to.last().is_some_and(|k| *k < n),
+    };
+    if !fits {
+        bail!(
+            InvalidInput,
+            "say in `of` which of the new items {what} is about"
+        );
+    }
+    if answer.goes() && to.is_empty() {
+        to.push(0);
+    }
+    Ok(to)
+}
+
+impl Workspace {
+    /// Refuse an answer about item `r` where it is not as it was shown, or that was not said.
+    fn check_shown(&self, r: ItemRef, expected: &str) -> Result<()> {
+        if expected.is_empty() {
+            let name = self.name_across(r);
+            bail!(InvalidInput, "give `expected`: the hash of {name} as shown");
+        }
+        self.check_expected_ref(r, expected)
+    }
+}
+
 impl Changes {
-    /// The unknown attributes of the links that go.
-    fn dropped(&self) -> Vec<String> {
+    /// The change that takes off the link `l` as it is written.
+    fn unlink(l: &Link) -> Change {
+        Change::Unlink {
+            link_type: Some(l.link_type.clone()),
+            target: canonical_id(&l.target),
+            project: Some(l.project.clone()),
+        }
+    }
+
+    /// The unknown attributes of the links that go, and of the `own` ones that do.
+    fn dropped(&self, own: &[Link]) -> Vec<String> {
         let went = self.0.values().flatten().filter(|(_, goes, _)| *goes);
-        let all = went.flat_map(|(l, ..)| l.unknown.iter().map(|(a, _)| a.clone()));
+        let went = went.map(|(l, ..)| l).chain(own);
+        let all = went.flat_map(|l| l.unknown.iter().map(|(a, _)| a.clone()));
         all.collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect()
@@ -716,11 +782,7 @@ impl Changes {
                             project: l.project.clone(),
                             to,
                         },
-                        None => Change::Unlink {
-                            link_type: Some(link_type),
-                            target,
-                            project: Some(l.project.clone()),
-                        },
+                        None => Changes::unlink(l),
                     });
                 }
                 changes.extend(to.map(Change::Link));
@@ -812,7 +874,7 @@ pub(crate) mod tests {
                     link_type: l.link_type.clone(),
                     expected: l.hash.clone(),
                     answer: *a,
-                    of: Vec::new(),
+                    ..Default::default()
                 })
                 .collect(),
         }
@@ -1018,9 +1080,7 @@ pub(crate) mod tests {
             a.links.push(LinkAnswer {
                 from: id(15),
                 link_type: "covers".into(),
-                expected: String::new(),
-                answer: None,
-                of: Vec::new(),
+                ..Default::default()
             });
         };
         let (d, _) = project(TEXT);

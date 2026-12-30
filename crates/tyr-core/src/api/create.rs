@@ -92,6 +92,11 @@ pub struct CreateArgs {
     #[serde(default)]
     #[schemars(skip)]
     pub unreviewed: bool,
+    /// The links it takes of the `like` item, in place of those that `like` gives: a split was
+    /// told which part keeps which ([`super::split`]). In no call from outside.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub like_links: Option<Vec<like::LikeLink>>,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
     /// is as before the call.
     #[serde(default)]
@@ -763,6 +768,11 @@ pub(crate) fn prepare<'w>(
         .map(|r| ws.resolve_own(r, "make an item like"))
         .transpose()?;
     let mut copied = original.map(|i| like::taken(ws, i)).unwrap_or_default();
+    if let Some(links) = &args.like_links {
+        copied.links.clone_from(links);
+        let words: Vec<String> = links.iter().map(like::LikeLink::words).collect();
+        copied.left_out.retain(|l| !words.contains(&l.name));
+    }
 
     // Fields
     let mut fields: BTreeMap<String, String> = BTreeMap::new();

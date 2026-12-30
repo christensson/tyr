@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::pieces::{self, Answer, Piece};
-use super::{Incoming, NewOne, SplitResult, look};
+use super::{Asked, NewOne, SplitResult, Way, look};
 use crate::api::create::CreateResult;
-use crate::api::create::like::look::LikeLook;
+use crate::api::create::like::look::{LikeLook, LookLink};
 use crate::api::create::like::split::{as_read, solid};
 use crate::api::review::card::{self, Code};
 use crate::api::{ItemSummary, Workspace};
@@ -28,12 +28,12 @@ pub struct ShownArgs {
     pub item: String,
 }
 
-/// A link to the item, with what the person reads to say which part it is about.
+/// A link that is dealt out, with what the person reads to say which part it is about.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShownLink {
     #[serde(flatten)]
-    pub link: Incoming,
-    /// The text of the item that has it, and the code below its comment.
+    pub link: Asked,
+    /// The text of the item at its other end, and the code below its comment.
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<Code>,
@@ -49,6 +49,40 @@ impl ShownLink {
     /// What its item is called, by its title where it has no key.
     pub fn name(&self) -> String {
         called(&self.link.from)
+    }
+
+    /// One of the item's own as it is written there: `refines → SYS-2`.
+    fn words(&self) -> String {
+        format!("{} → {}", self.link.link_type, self.link.from.full_name())
+    }
+
+    /// The same with the title: `refines → SYS-2 Stop the fan`.
+    pub fn whole(&self) -> String {
+        format!("{} {}", self.words(), self.link.from.title)
+    }
+
+    fn own(&self) -> bool {
+        self.link.way != Way::To
+    }
+
+    /// Nobody has to say anything of it: both keep it, as an item like another has its links,
+    /// and Review asks about each later.
+    pub fn at_both(&self) -> bool {
+        self.link.way == Way::Up && self.link.review
+    }
+
+    /// Whether it is the same link as `x`, whatever became of the item at its other end.
+    fn is(&self, x: &ShownLink) -> bool {
+        let of = |l: &ShownLink| {
+            let (from, link) = (&l.link.from, &l.link);
+            (
+                from.id.clone(),
+                from.project.clone(),
+                link.link_type.clone(),
+                l.own(),
+            )
+        };
+        of(self) == of(x)
     }
 }
 
@@ -67,13 +101,15 @@ pub struct Shown {
     pub like: LikeLook,
     /// Its text with its title, as it is read.
     pub text: String,
+    /// The item's own links upstream, where there are two or more, those downstream, and the
+    /// links to it.
     pub links: Vec<ShownLink>,
     /// The items of other projects that link to it, whose links stay; how many of those links a
     /// review looks at, and how many wait for one.
     pub elsewhere: Vec<ItemSummary>,
     pub elsewhere_reviewed: usize,
     pub elsewhere_waiting: usize,
-    /// The same of the links it has itself.
+    /// The same of the links it has itself that are not among `links`.
     #[serde(default)]
     pub own_reviewed: usize,
     #[serde(default)]
@@ -99,6 +135,10 @@ fn counted_links(all: [(usize, String, String); 3]) -> Option<String> {
 pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
     let l = look(ws, item)?;
     let i = ws.resolve(&l.item.id)?;
+    let dealt = super::own::dealt(ws, i);
+    let own: Vec<(&str, ItemRef)> = (dealt.iter())
+        .map(|d| (d.link.link_type.as_str(), d.to))
+        .collect();
     let (w, me) = (ws.snapshot().world(), ItemRef::local(i));
     let listed = Listed::new(&w);
     let reviewed = |of: &dyn Fn(ItemRef, &str) -> bool| {
@@ -115,18 +155,32 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
         }
         (all, waiting)
     };
-    let model = &ws.project().model;
-    let links = l.links.into_iter().map(|link| {
-        let f = ws.resolve(&link.from.id)?;
-        let it = ws.item(f);
-        let ours = |r: ItemRef, t: &str| r == ItemRef::local(f) && t == link.link_type;
-        let (reviewed, waiting) = reviewed(&ours);
-        let one = it.links.iter().find(|x| x.link_type == link.link_type);
-        let allowed = one.is_none_or(|x| {
-            crate::review::not_reviewable(ws.project(), it, x, ws.item(i)).is_none()
-        });
+    let own_reviews = super::own::reviews(ws, i);
+    let counted = |which: &dyn Fn(&str, ItemRef) -> bool| {
+        let of = || own_reviews.iter().filter(|(t, to, _)| which(t, *to));
+        (of().count(), of().filter(|x| x.2).count())
+    };
+    let links = l.links.into_iter().enumerate().map(|(k, link)| {
+        // The own ones come first, as they were dealt.
+        let from = match own.get(k) {
+            Some((_, to)) => *to,
+            None => ItemRef::local(ws.resolve(&link.from.id)?),
+        };
+        let it = w.item(from);
+        let ours = |t: &str, r: ItemRef| r == from && t == link.link_type;
+        let ((reviewed, waiting), allowed) = match link.way {
+            Way::To => {
+                let one = it.links.iter().find(|x| x.link_type == link.link_type);
+                let allowed = one.is_none_or(|x| {
+                    crate::review::not_reviewable(ws.project(), it, x, ws.item(i)).is_none()
+                });
+                (reviewed(&|r, t| ours(t, r)), allowed)
+            }
+            _ => (counted(&ours), listed.sees(from.project)),
+        };
         // Its code is only shown: a file that cannot be read now is said by the write.
-        let below = crate::edit::text_below(model, &it.path, &it.id);
+        let member = w.member(from.project).expect("a ref to a loaded project");
+        let below = crate::edit::text_below(&member.project.model, &it.path, &it.id);
         Ok(ShownLink {
             text: match crate::api::heading_and_rest(&it.data) {
                 Some((_, rest, _)) => rest.trim().to_string(),
@@ -142,9 +196,13 @@ pub fn shown(ws: &Workspace, item: &str) -> Result<Shown> {
     let links = links.collect::<Result<Vec<_>>>()?;
     let (elsewhere_reviewed, elsewhere_waiting) =
         reviewed(&|r, _| !r.is_local() && listed.sees(r.project));
-    let (own_reviewed, own_waiting) = super::own::counted(ws, i);
+    let (own_reviewed, own_waiting) = counted(&|t, to| !own.contains(&(t, to)));
+    let mut like = crate::api::create::like::look::look(ws, &l.item.id)?;
+    // Those asked about are not left out.
+    let asked = |x: &String| (dealt.iter()).any(|d| x.starts_with(&(d.link.words() + " (")));
+    like.left_out.retain(|x| !asked(x));
     Ok(Shown {
-        like: crate::api::create::like::look::look(ws, &l.item.id)?,
+        like,
         text: l.text,
         links,
         elsewhere: l.elsewhere,
@@ -195,6 +253,17 @@ pub fn short(text: &str, n: usize) -> String {
         Some((at, _)) => format!("{}…", line[..at].trim_end()),
         None => line,
     }
+}
+
+/// How the item's own links are dealt out, after a sentence: empty where none was asked about.
+/// `go`, `goes`: where one, and more of them, went; `all`: who has the others.
+fn own_dealt([stay, went, both]: [usize; 3], go: &str, goes: &str, all: &str) -> String {
+    let said = counted_links([
+        (stay, "stays".into(), "stay".into()),
+        (went, go.into(), goes.into()),
+        (both, format!("is at {all}"), format!("are at {all}")),
+    ]);
+    said.map_or(String::new(), |s| format!(" Its own: {s}."))
 }
 
 /// `1 link` or `2 links`.
@@ -269,8 +338,13 @@ impl Form {
         }
         self.each = each;
         let ones = self.ones();
-        for (answer, of) in self.links.iter_mut().zip(&mut self.of) {
+        let links = self.links.iter_mut().zip(&mut self.of);
+        for ((answer, of), l) in links.zip(&self.shown.links) {
             of.clear();
+            // Not asked about while each piece gets one ([`Form::asks`]): kept for after it.
+            if l.at_both() {
+                continue;
+            }
             if each && answer.is_some_and(Answer::goes) {
                 match ones.as_slice() {
                     [one] => drop(of.insert(*one)),
@@ -278,6 +352,23 @@ impl Form {
                 }
             }
         }
+    }
+
+    /// Whether link `k` is asked about: with one item per piece all have the links upstream, each
+    /// to be reviewed.
+    pub fn asks(&self, k: usize) -> bool {
+        !(self.each && self.shown.links.get(k).is_some_and(ShownLink::at_both))
+    }
+
+    /// What holds for link `k`: what was said, or that both have it where nobody has to say.
+    pub fn said(&self, k: usize) -> Option<Answer> {
+        let both = self.shown.links.get(k)?.at_both().then_some(Answer::Both);
+        self.links[k].filter(|_| self.asks(k)).or(both)
+    }
+
+    /// Every link, by its place, with [`Form::said`] of it.
+    fn sayings(&self) -> impl Iterator<Item = (usize, &ShownLink, Option<Answer>)> {
+        (self.shown.links.iter().enumerate()).map(|(k, l)| (k, l, self.said(k)))
     }
 
     /// Links about items that are none any more are not answered.
@@ -299,12 +390,7 @@ impl Form {
     /// item keeps.
     pub fn is_about(&self, k: usize, one: Option<usize>) -> bool {
         match one {
-            None => self
-                .links
-                .get(k)
-                .copied()
-                .flatten()
-                .is_some_and(Answer::stays),
+            None => self.said(k).is_some_and(Answer::stays),
             Some(one) => self.of.get(k).is_some_and(|of| of.contains(&one)),
         }
     }
@@ -457,9 +543,45 @@ impl Form {
         out
     }
 
-    /// `1 of 4 still to say`, or that all are said; `None` where nothing links to the item.
+    /// The parts that would have none of the item's own links of a type, once all of these are
+    /// said: `SW-1 would have no refines link`.
+    pub fn lacks(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+        for l in self.shown.links.iter().filter(|l| l.own()) {
+            let t = l.link.link_type.as_str();
+            if seen.contains(&t) {
+                continue;
+            }
+            seen.push(t);
+            let of: Vec<_> = self
+                .sayings()
+                .filter(|x| x.1.own() && x.1.link.link_type == t)
+                .collect();
+            let none = |takes: &dyn Fn(usize, Answer) -> bool| {
+                (of.iter()).all(|(k, _, a)| a.is_some_and(|a| !takes(*k, a)))
+            };
+            let mut says = |whose: &str| out.push(format!("{whose} would have no {t} link"));
+            // One that is not asked about stays.
+            let more = |x: &String| x.starts_with(&format!("{t} → "));
+            if none(&|_, a| a.stays()) && !self.shown.like.left_out.iter().any(more) {
+                says(&self.name());
+            }
+            match self.each {
+                false if none(&|_, a| a.goes()) => says("The new one"),
+                false => {}
+                true => (self.ones().into_iter().enumerate())
+                    .filter(|(_, one)| none(&|k, _| !self.asks(k) || self.is_about(k, Some(*one))))
+                    .for_each(|(n, _)| says(&format!("New item {}", n + 1))),
+            }
+        }
+        out
+    }
+
+    /// `1 of 4 still to say`, or that all are said; `None` where nothing has to be said.
     pub fn to_say(&self) -> Option<String> {
-        let (all, open) = (self.links.len(), self.open().count());
+        let all = self.shown.links.iter().filter(|l| !l.at_both()).count();
+        let open = self.open().count();
         match (all, open) {
             (0, _) => None,
             (_, 0) => Some(format!("All {all} said").replace("All 1 said", "Said")),
@@ -469,9 +591,7 @@ impl Form {
 
     /// The links nobody answered for.
     fn open(&self) -> impl Iterator<Item = &ShownLink> {
-        (self.shown.links.iter().zip(&self.links))
-            .filter(|(_, a)| a.is_none())
-            .map(|(l, _)| l)
+        self.sayings().filter(|x| x.2.is_none()).map(|x| x.1)
     }
 
     /// What is still to do about the two texts first.
@@ -566,9 +686,13 @@ impl Form {
     pub fn to_review(&self) -> usize {
         let changed = self.changes_it();
         let old = |all: usize, waiting: usize| if changed { all } else { waiting };
-        let of_link = |(k, (l, a)): (usize, (&ShownLink, &Option<Answer>))| {
+        let made = if self.each { self.ones().len() } else { 1 };
+        let of_link = |(k, l, a): (usize, &ShownLink, Option<Answer>)| {
             let a = a.unwrap_or_default();
-            let to = self.of.get(k).map_or(0, BTreeSet::len).max(1);
+            let to = match self.asks(k) {
+                true => self.of.get(k).map_or(0, BTreeSet::len).max(1),
+                false => made,
+            };
             let stays = if a.stays() {
                 old(l.reviewed, l.waiting)
             } else {
@@ -577,25 +701,66 @@ impl Form {
             stays + if a.goes() && l.asks { to } else { 0 }
         };
         let s = &self.shown;
-        let links = s.links.iter().zip(&self.links).enumerate();
-        let made = if self.each { self.ones().len() } else { 1 };
-        links.map(of_link).sum::<usize>()
+        self.sayings().map(of_link).sum::<usize>()
             + old(s.elsewhere_reviewed, s.elsewhere_waiting)
             + old(s.own_reviewed, s.own_waiting)
-            + made * s.like.links.iter().filter(|l| l.review).count()
+            + match self.asks_up() {
+                true => 0,
+                false => made * s.like.links.iter().filter(|l| l.review).count(),
+            }
+    }
+
+    /// Whether the links upstream are dealt out: with a single one all have it.
+    fn asks_up(&self) -> bool {
+        self.shown.links.iter().any(|l| l.link.way == Way::Up)
+    }
+
+    /// What the new item takes of the item: its links as they are dealt out by now.
+    pub fn takes_like(&self) -> LikeLook {
+        let mut like = self.shown.like.clone();
+        like.links.retain(|x| {
+            let k = self.dealt_at(x);
+            k.is_none_or(|k| self.said(k).is_some_and(Answer::goes))
+        });
+        like
+    }
+
+    /// Its links upstream, where they stand and what becomes of them; `None` without any.
+    pub fn links_taken(&self) -> Option<String> {
+        let mut like = self.shown.like.clone();
+        let all = like.links.len();
+        like.links
+            .retain(|x| !self.dealt_at(x).is_some_and(|k| self.asks(k)));
+        let have = if self.each { "All" } else { "Both" };
+        let mut out = Vec::new();
+        if !like.links.is_empty() {
+            out.push(format!("{have} have {}.", like.taken_links()));
+        }
+        if like.links.len() < all {
+            out.push("Its links: say below which part keeps each.".into());
+        }
+        (!out.is_empty()).then(|| out.join(" "))
+    }
+
+    /// Which of the links that are dealt out the link `x` of the item is.
+    fn dealt_at(&self, x: &LookLink) -> Option<usize> {
+        self.shown.links.iter().position(|l| {
+            let l = &l.link;
+            l.way == Way::Up
+                && (&l.link_type, &l.from.id, &l.from.project)
+                    == (&x.link_type, &x.to.id, &x.to.project)
+        })
     }
 
     /// How the links are dealt out, the new one called `new`: `2 links stay, 1 goes to SW-19,
     /// 1 leads to both.` One not answered stays.
     pub fn deals(&self, new: &str) -> String {
-        let (mut stay, mut go, mut both) = (0, 0, 0);
-        for a in &self.links {
-            match a.unwrap_or_default() {
-                Answer::Stays => stay += 1,
-                Answer::New => go += 1,
-                Answer::Both => both += 1,
-            }
+        let (mut to, mut own) = ([0; 3], [0; 3]);
+        for (_, l, a) in self.sayings() {
+            let of = if l.own() { &mut own } else { &mut to };
+            of[a.unwrap_or_default() as usize] += 1;
         }
+        let [stay, go, both] = to;
         let (new, all) = match self.each {
             true => ("new ones", format!("{} and new ones", self.name())),
             false => (new, "both".into()),
@@ -605,7 +770,13 @@ impl Form {
             (go, format!("goes to {new}"), format!("go to {new}")),
             (both, format!("leads to {all}"), format!("lead to {all}")),
         ]);
-        said.map_or(format!("Nothing links to {}.", self.name()), |s| s + ".")
+        let said = said.map_or(format!("Nothing links to {}.", self.name()), |s| s + ".");
+        said + &own_dealt(
+            own,
+            &format!("goes to {new}"),
+            &format!("go to {new}"),
+            &all,
+        )
     }
 
     /// What comes of it, beside the button: the reviews, and the links not answered.
@@ -673,9 +844,11 @@ impl Form {
                 let of: Vec<usize> = (0..ones.len()).filter(|&n| about(&ones[n])).collect();
                 json!({
                     "from": l.link.from.id,
+                    "project": l.link.from.project,
+                    "own": l.own(),
                     "link_type": l.link.link_type,
                     "expected": l.link.hash,
-                    "answer": a,
+                    "answer": a.filter(|_| self.asks(k)),
                     "of": of,
                 })
             })
@@ -759,10 +932,7 @@ impl Form {
         let mut answers = Vec::new();
         let mut about = Vec::new();
         for l in &self.shown.links {
-            let same = |x: &ShownLink| {
-                x.link.from.id == l.link.from.id && x.link.link_type == l.link.link_type
-            };
-            let before = was.links.iter().position(same);
+            let before = was.links.iter().position(|x| x.is(l));
             let who = l.name();
             let of = before.and_then(|k| self.of.get(k)).cloned();
             about.push(of.unwrap_or_default());
@@ -775,18 +945,36 @@ impl Form {
                     None
                 }
                 None => {
-                    said.push(format!("{who} links to {name} now too"));
+                    // Read by a tyr that did not ask about them, or a single one before.
+                    let of = l.words();
+                    let had = was.like.link_words().any(|(w, _)| w == of)
+                        || (was.like.left_out.iter()).any(|x| x.starts_with(&(of.clone() + " (")));
+                    match l.own() {
+                        true if had => {}
+                        true => said.push(format!("{name} has {of} now too")),
+                        false => said.push(format!("{who} links to {name} now too")),
+                    }
                     None
                 }
             });
         }
         for (l, a) in was.links.iter().zip(&self.links) {
-            let there = |x: &&ShownLink| {
-                x.link.from.id == l.link.from.id && x.link.link_type == l.link.link_type
-            };
-            if a.is_some() && !self.shown.links.iter().any(|x| there(&x)) {
-                said.push(format!("{} no longer links to {name}", l.name()));
+            if a.is_none() || self.shown.links.iter().any(|x| x.is(l)) {
+                continue;
             }
+            let (of, now) = (l.words(), &self.shown.like);
+            let left = now
+                .left_out
+                .iter()
+                .find(|x| x.starts_with(&(of.clone() + " (")));
+            said.push(match (l.own(), left) {
+                (false, _) => format!("{} no longer links to {name}", l.name()),
+                (_, Some(left)) => format!("{left} stays at {name}"),
+                _ if now.link_words().any(|(w, _)| w == of) => {
+                    format!("{of} is the only one left: both have it")
+                }
+                _ => format!("{name} no longer has {of}"),
+            });
         }
         for (of, _) in about.iter_mut().zip(&answers).filter(|(_, a)| a.is_none()) {
             of.clear();
@@ -868,7 +1056,9 @@ impl SplitResult {
 
     /// What was done, in a sentence or two for the person who did it.
     pub(super) fn say(&self, old: &str, title: &str) -> String {
-        let dealt = self.dealt().map_or(String::new(), |d| format!(" {d}."));
+        let mut dealt = self.dealt().map_or(String::new(), |d| format!(" {d}."));
+        let (went, all) = self.where_to();
+        dealt.push_str(&own_dealt(self.own, &went, &went, &all));
         if !self.more.is_empty() {
             let names = all_of(&self.new_names());
             return format!("{old} is split: {names} are new.{dealt}");
@@ -881,16 +1071,20 @@ impl SplitResult {
         format!("{old} is split: {}{title} is new.{dealt}", self.new_name())
     }
 
-    /// `2 links stay, 1 went to SW-19, 1 leads to both`; `None` where nothing linked to it.
-    pub fn dealt(&self) -> Option<String> {
-        let (to, all) = match self.more.is_empty() {
-            true => (self.new_name(), "both".to_string()),
+    /// `went to SW-19`, and what has a link that did not go alone: `both`.
+    fn where_to(&self) -> (String, String) {
+        match self.more.is_empty() {
+            true => (format!("went to {}", self.new_name()), "both".to_string()),
             false => {
                 let old = self.item.name();
-                ("new ones".into(), format!("{old} and new ones"))
+                ("went to new ones".into(), format!("{old} and new ones"))
             }
-        };
-        let went = format!("went to {to}");
+        }
+    }
+
+    /// `2 links stay, 1 went to SW-19, 1 leads to both`; `None` where nothing linked to it.
+    pub fn dealt(&self) -> Option<String> {
+        let (went, all) = self.where_to();
         counted_links([
             (self.stay, "stays".into(), "stay".into()),
             (self.went, went.clone(), went),
