@@ -202,6 +202,29 @@ fn a_run_is_compared_with_the_version_named() {
     assert!(words.contains("not the last commit"), "{words}");
 }
 
+/// <tyr-item id="2e9d4b70-c3a8-4f15-b6e2-81f7a05c3d49" type="unittest">
+/// Of another project whose last commit a run names, the note about its uncommitted changes
+/// names the items there that read otherwise, with the project; of a change of code alone none.
+/// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_items_reworded_in_another_project() {
+    if !has_git() {
+        return;
+    }
+    let t = Two::new(2);
+    t.write("app/tyr-model.yaml", &APP.replace(", version: v1.0", ""));
+    t.write("lib/f.c", "int limit = 7;\n");
+    let said = notes(&t.judged(&t.one));
+    let plain = "project x/lib has uncommitted changes; whether";
+    assert!(said.contains(plain), "{said}");
+    let some = items(2, "Within 5 s.").replacen("Within 5 s.", "Within 4 s.", 1);
+    t.write("lib/r.md", &some);
+    let said = notes(&t.judged(&t.one));
+    let named = "project x/lib has uncommitted changes, x/lib:a0000000 among them; whether";
+    assert!(said.contains(named), "{said}");
+}
+
 /// <tyr-item id="7d0b61f4-3f0e-4b43-9a5e-0c1f6b7a2e02" type="unittest">
 /// Where the copy is not the version named, or this is not known, `events` warns as `check`
 /// does and `--strict` fails, whichever commit the run names: other items, committed or not; a

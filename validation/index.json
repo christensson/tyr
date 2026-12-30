@@ -2894,11 +2894,11 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "d9f5eaf98e9dfc80",
+      "hash": "b43c54f618d0387b",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
       "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
@@ -3854,7 +3854,7 @@
         "events-outdated-strict",
         "run-time/hidden-changes"
       ],
-      "hash": "fcb51642804538f4",
+      "hash": "9550bd0c0aa2d9b5",
       "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
       "key": "SW-EVT-15",
       "title": "A pass older than its item",

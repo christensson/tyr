@@ -19,7 +19,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{Ev, Judged, Verdict};
+use super::words::first_names;
+use super::{Ev, Judged, TypeSection, Verdict};
 use crate::api::version::AtVersion;
 use crate::api::version::named::CopyIs;
 use crate::diagnostic::{Code, Severity};
@@ -136,7 +137,7 @@ fn resolve(vcs: &dyn Vcs, written: &str) -> Result<String, String> {
 
 /// Whether `then` reads as `now` to a reviewer: the same fingerprint by today's model, or
 /// the same as written, where only the model reads it otherwise (a field's type changed).
-fn reads_the_same(model: &Model, then: &Item, now: &Item) -> bool {
+pub(super) fn reads_the_same(model: &Model, then: &Item, now: &Item) -> bool {
     if review::fingerprint(model, then) == review::fingerprint(model, now) {
         return true;
     }
@@ -645,7 +646,7 @@ impl Judged<'_> {
 
     /// What cannot be known of a pass, each reason once: why no version is compared, items
     /// that none can be compared for, and changes no commit holds. After the statuses.
-    pub(super) fn unknowns(&self) -> Vec<String> {
+    pub(super) fn unknowns(&self, types: &[TypeSection]) -> Vec<String> {
         let mut out = Vec::new();
         let passed: BTreeSet<usize> = (self.events.iter())
             .filter(|e| e.outcome == Some(Verdict::Pass))
@@ -731,21 +732,31 @@ impl Judged<'_> {
         dirty.sort_unstable();
         for k in dirty {
             let Ok(h) = &self.heads[&k] else { continue };
-            // The files of the run itself are no change of the project.
-            let changed = h.outside
-                || self.world.member(k).is_none_or(|m| {
+            // Asked once, and only here: of files that differ from the commit.
+            let changes = match self.world.member(k).filter(|_| !h.outside) {
+                Some(m) => {
                     let reads = Reads::new(&m.project.model, &m.project.known_files);
-                    h.vcs.changed(&h.commit, None, &reads).is_ok_and(|c| {
-                        (c.iter().filter(|c| c.status != FileStatus::LeftOut))
-                            .any(|c| k != 0 || !self.inside.contains(&c.path))
-                    })
-                });
-            if changed {
-                out.push(format!(
-                    "{} has uncommitted changes; whether the runs saw them is not known",
-                    project(k)
-                ));
-            }
+                    let mut c = (h.vcs.changed(&h.commit, None, &reads)).unwrap_or_default();
+                    // The files of the run itself are no change of the project.
+                    c.retain(|c| {
+                        c.status != FileStatus::LeftOut
+                            && (k != 0 || !self.inside.contains(&c.path))
+                    });
+                    if c.is_empty() {
+                        continue;
+                    }
+                    c
+                }
+                None => Vec::new(),
+            };
+            let among = match self.reworded(k, h, &changes, types) {
+                names if names.is_empty() => String::new(),
+                names => format!(", {} among them", first_names(&names)),
+            };
+            out.push(format!(
+                "{} has uncommitted changes{among}; whether the runs saw them is not known",
+                project(k)
+            ));
         }
         out
     }

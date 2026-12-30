@@ -93,7 +93,7 @@ pub(super) fn check_group_by(ws: &Workspace, types: &[String], fields: &[String]
 }
 
 /// The item `item` of a result names.
-fn place(world: &World, item: &ItemSummary) -> Option<ItemRef> {
+pub(super) fn place(world: &World, item: &ItemSummary) -> Option<ItemRef> {
     let project = match &item.project {
         None => 0,
         Some(id) => world.index_of(id)?,

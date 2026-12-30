@@ -50,7 +50,9 @@ commit the run names.
 - **Making the test `not concluded`.** It hides that the test ran and passed, and the way out
   (judge the test, run it again) is another than for a result that is missing.
 - **A warning for uncommitted changes.** Most teams test before they commit, so the run saw
-  the changes; tyr cannot tell. It is said in a line and fails nothing.
+  the changes; tyr cannot tell. It is said in a line, which names the items of the run's passes
+  that differ (added 2026-12-30: with every edit of code it was the same line, and nobody read
+  it), and fails nothing.
 - **Comparing texts.** A new line ending or a moved tag would mark passes, and a mark that is
   often wrong is soon ignored.
 - **Asking git for each item.** The cost would grow with the results. One scan per commit does

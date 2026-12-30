@@ -297,13 +297,12 @@ fn what_is_not_known_marks_nothing() {
     all_pass("a.log", 0);
     items("Within 5 s.", TWO, TEST);
     let out = all_pass("a.log", 1);
-    let dirty =
-        "note: the project has uncommitted changes; whether the runs saw them is not known\n";
+    let dirty = "note: the project has uncommitted changes, R-1 among them; whether the runs saw them is not known\n";
     assert!(out.contains(dirty), "{out}");
     assert_eq!(tyr(p, &["events", "a.log", "--strict"]).code, 0);
     let report = tyr(p, &["report", "--events", "a.log"]).stdout;
     assert!(
-        report.contains("- the project has uncommitted changes; "),
+        report.contains("- the project has uncommitted changes, R-1 among them; "),
         "{report}"
     );
     std::fs::remove_file(p.join("a.log")).unwrap();

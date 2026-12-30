@@ -32,6 +32,7 @@ mod external;
 mod open;
 pub(crate) mod outdated;
 pub mod results;
+mod reworded;
 mod runs;
 pub(crate) mod scope;
 pub(crate) mod stale;
@@ -1562,7 +1563,7 @@ impl<'a> Judged<'a> {
         let mut notes = std::mem::take(&mut self.versions_told);
         notes.extend(self.named().iter().flat_map(|a| a.not_here(&judged)));
         notes.extend(self.of_no_run());
-        notes.extend(self.unknowns());
+        notes.extend(self.unknowns(&types));
         let whose_run = self.whose_run();
         EventsResult {
             head: self.named().map(|a| a.info(&judged)),
