@@ -600,18 +600,20 @@ impl App {
     }
 
     /// Take back the last split of the focused item, or the one that made it.
-    pub(super) fn undo_split(&mut self) {
+    pub(in crate::tui) fn undo_split(&mut self) {
         let Some(f) = self.focus else { return };
         let of = tyr_core::api::split::undo::of(&self.ws, &self.ws.item_ref(f).id);
-        let Some((args, _)) = of else {
-            self.status =
-                "no split to undo here: none was made, or one of its files was changed since"
-                    .into();
+        let Some(split) = of else {
+            self.status = "no split to undo here: none was made since tyr was started".into();
             return;
         };
+        if let Some(why) = split.why {
+            self.status = format!("can't be undone any more: {why}");
+            return;
+        }
         let seen = Seen::NotAsked("written only where each file is as the split left it");
         let done = self.locked(&seen, |app, _| {
-            let r = tyr_core::api::split::undo::run(&mut app.ws, &args)?;
+            let r = tyr_core::api::split::undo::run(&mut app.ws, &split.args)?;
             app.reload_written()?;
             app.focus_id(&r.item, true);
             Ok(r.said)

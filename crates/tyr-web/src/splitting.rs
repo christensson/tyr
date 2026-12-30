@@ -11,7 +11,7 @@ use tyr_core::api::ItemSummary;
 use tyr_core::api::split::Way;
 use tyr_core::api::split::form::{Done, Form, Shown, ShownLink, short};
 use tyr_core::api::split::pieces::Answer;
-use tyr_core::api::split::undo::Undone;
+use tyr_core::api::split::undo::{May, Undone};
 
 use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 use crate::drafts::{self, Of};
@@ -49,7 +49,7 @@ struct State {
     /// What a split of this project did, said until it is closed.
     done: ArcRwSignal<Option<(String, Done)>>,
     /// Whether that can still be undone, as the server said last.
-    may: ArcRwSignal<bool>,
+    may: ArcRwSignal<Option<May>>,
     /// The item part of whose text is selected in Document: its id and name.
     part: ArcRwSignal<Option<(String, String)>>,
 }
@@ -71,7 +71,7 @@ fn st() -> State {
             more: ArcRwSignal::new(false),
             refused: ArcRwSignal::new(Refused::default()),
             done: ArcRwSignal::new(done_here()),
-            may: ArcRwSignal::new(false),
+            may: ArcRwSignal::new(None),
             part: ArcRwSignal::new(None),
         })
         .clone()
@@ -99,8 +99,8 @@ fn say_done(done: Option<(String, Done)>) {
         };
     }
     let s = st();
-    s.may
-        .set(done.as_ref().is_some_and(|(_, d)| d.undo.is_some()));
+    let may = done.as_ref().is_some_and(|(_, d)| d.undo.is_some());
+    s.may.set(may.then_some(May { may, why: None }));
     s.done.set(done);
 }
 
@@ -109,23 +109,27 @@ fn undoes() -> Option<(String, serde_json::Value)> {
     let done = st().done;
     done.with_untracked(|d| {
         let (project, d) = d.as_ref()?;
-        Some((project.clone(), json!({"undo": d.undo.as_ref()?})))
+        Some((
+            project.clone(),
+            json!({"undo": d.undo.as_ref()?, "new": d.new}),
+        ))
     })
 }
 
-/// Ask whether the split can still be undone: it is offered only then.
+/// Ask whether the split can still be undone: it is offered only then, and else the line says why
+/// not, or is not shown where nothing is left of the split.
 fn may_undo() {
     let Some((project, args)) = undoes() else {
         return;
     };
     let look = Question::new(async move {
-        let r = crate::api::op_as::<bool>(&project, "may_undo_split", args).await;
+        let r = crate::api::op_as::<May>(&project, "may_undo_split", args).await;
         r.map(|(may, _)| may)
     });
     OFFERS.with(Clone::clone).ask(0, look, |r| {
         let may = st().may;
-        let now = matches!(r, Ok(true));
-        if may.get_untracked() != now {
+        let now = r.ok();
+        if may.with_untracked(|m| *m != now) {
             may.set(now);
         }
     });
@@ -144,9 +148,10 @@ fn free() {
 /// Take the split back; the server refuses where a file is another by now.
 fn undo() {
     let (s, state) = (store(), st());
-    let Some((project, args)) = undoes().filter(|_| !state.busy.get_untracked()) else {
+    let Some((project, mut args)) = undoes().filter(|_| !state.busy.get_untracked()) else {
         return;
     };
+    args.as_object_mut().map(|a| a.remove("new"));
     state.busy.set(true);
     leptos::task::spawn_local(async move {
         let r = crate::api::op_as::<Undone>(&project, "undo_split", args).await;
@@ -1278,9 +1283,21 @@ fn words(d: &Done) -> String {
     crate::edit::with_findings(words, &d.findings).0
 }
 
+/// What stands in the place of the button that undoes the split.
+fn why_not(may: Option<&May>) -> String {
+    let why = may.and_then(|m| m.why.as_ref());
+    why.map_or_else(String::new, |w| format!("Can't be undone any more: {w}."))
+}
+
+/// Whether nothing is left of the split: put back by another program, as by `git checkout`.
+fn is_gone(may: Option<&May>) -> bool {
+    may.is_some_and(|m| !m.may && m.why.is_none())
+}
+
 /// The line over Browse and Document after a split.
 pub fn bar() -> AnyView {
     let done = RwSignal::from(st().done);
+    let may = RwSignal::from(st().may);
     let html = move || {
         let project = store().route.with(|r| r.project.clone());
         done.with(|d| match d {
@@ -1293,8 +1310,11 @@ pub fn bar() -> AnyView {
                     ),
                 };
                 let undo = match d.undo {
-                    Some(_) => "<button type=\"button\" class=\"sm\" data-undo title=\"Every file as it was, reviews included; possible until one of them is changed\">Undo the split</button>",
-                    None => "",
+                    Some(_) => format!(
+                        "<button type=\"button\" class=\"sm\" data-undo title=\"Every file as it was, reviews included; possible until one of them is changed\">Undo the split</button><span class=\"muted\" data-why>{}</span>",
+                        escape(&may.with_untracked(|m| why_not(m.as_ref())))
+                    ),
+                    None => String::new(),
                 };
                 format!(
                     "<p class=\"notice left-form split-done\"><span>{}</span>{review}{undo}<button type=\"button\" class=\"sm ghost\" data-close>Close</button></p>",
@@ -1311,9 +1331,17 @@ pub fn bar() -> AnyView {
         done.track();
         may_undo();
     });
-    let may = RwSignal::from(st().may);
+    // Set in the line that stands: drawn again, a button of it would lose the keyboard.
+    crate::effects::effect(move || {
+        let why = may.with(|m| why_not(m.as_ref()));
+        let slot = document().query_selector(".split-done [data-why]");
+        if let Some(e) = slot.ok().flatten() {
+            e.set_text_content(Some(&why));
+        }
+    });
+    let no_undo = move || !may.with(|m| m.as_ref().is_some_and(|m| m.may));
     view! {
-        <div role="status" class:no-undo=move || !may.get() inner_html=html on:click=move |ev| {
+        <div role="status" hidden=move || may.with(|m| is_gone(m.as_ref())) class:no-undo=no_undo inner_html=html on:click=move |ev| {
             let s = store();
             if target_with(&ev, "data-close").is_some() {
                 say_done(None);
@@ -1467,6 +1495,25 @@ mod tests {
             all.starts_with(said) && all.contains("needs a test"),
             "{all}"
         );
+        // In the place of the button: why not. Not answered, neither; where nothing is left of
+        // the split the line is not shown.
+        let may = |may: bool, why: Option<&str>| {
+            let why = why.map(str::to_string);
+            Some(May { may, why })
+        };
+        let changed = may(false, Some("docs/req.md was changed since"));
+        let said = "Can't be undone any more: docs/req.md was changed since.";
+        for (m, why, gone) in [
+            (None, "", false),
+            (may(true, None), "", false),
+            (changed, said, false),
+            (may(false, None), "", true),
+        ] {
+            assert_eq!(
+                (why_not(m.as_ref()).as_str(), is_gone(m.as_ref())),
+                (why, gone)
+            );
+        }
     }
 
     /// <tyr-item id="78121ddd-fcd7-4820-a4c9-b5ceae2e6ac1" type="unittest">

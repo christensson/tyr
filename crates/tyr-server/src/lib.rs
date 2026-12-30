@@ -668,21 +668,21 @@ async fn split_look(
 }
 
 /// `POST …/ops/may_undo_split`: whether a split made here can be taken back now, for the web UI,
-/// which offers it only then. The undo itself is `ops/undo_split`, a write as every other.
+/// which offers it only then, or says why not. The undo itself is `ops/undo_split`, a write as every other.
 async fn may_undo_split(
     State(app): State<App>,
     UrlPath(project): UrlPath<String>,
     body: axum::body::Bytes,
 ) -> Response {
-    use tyr_core::api::split::undo::{UndoArgs, may};
+    use tyr_core::api::split::undo::{MayArgs, may};
     let args = match body_of(&body) {
         Ok(v) => v,
         Err(refused) => return *refused,
     };
     let read = |ws: &tyr_core::api::Workspace| {
-        let args: UndoArgs = serde_json::from_value(args)
+        let args: MayArgs = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "may_undo_split: {e}"))?;
-        Ok(serde_json::Value::Bool(may(ws, &args.undo)))
+        serde_json::to_value(may(ws, &args)).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;
     answer(out, revision)

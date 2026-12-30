@@ -575,8 +575,9 @@ does, and `a` ticks all. What the item refines goes to all of them, each to be r
 question.
 
 `space` `U` on either item undoes the split: every file is as it was, the reviews of the links
-included. The menu has it until one of those files changes, also by a review of such a link, something
-new leads to the new item, or tyr is closed.
+included. The menu has it until one of those files changes, also by a review of such a link, or
+something new leads to the new item; then the row is greyed and says which file, or what leads
+there. Closing tyr ends it, and so does putting the files back yourself, as with `git checkout`.
 
 `Shift+Tab` goes back a question and keeps every answer. `Esc` asks once before it drops them, and
 names the file a text you wrote is kept in. When the item or one of the tests changes on disk

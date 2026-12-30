@@ -3120,6 +3120,20 @@ fn place_row(row: &super::app::place::PlaceRow, room: usize, selected: bool) -> 
 /// says why.
 fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
     let faint = Style::new().fg(Color::DarkGray);
+    let width = m
+        .items
+        .iter()
+        .map(|i| {
+            i.label.chars().count()
+                + i.blocked.as_ref().map_or(0, |w| w.chars().count() + 4)
+                + if i.on.is_some() { 4 } else { 0 }
+                + 8
+        })
+        .max()
+        .unwrap_or(30)
+        .max(m.title.chars().count() + 6) as u16;
+    // What fits in the box: a reason that does not stands on a line of its own.
+    let inner = popup(area, width, 3).width.saturating_sub(2) as usize;
     let lines: Vec<ListItem> = m
         .items
         .iter()
@@ -3144,25 +3158,22 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
                 ));
             }
             spans.push(Span::styled(i.label.clone(), label));
+            let mut lines = vec![Line::from(spans)];
             if let Some(why) = &i.blocked {
-                spans.push(Span::styled(format!("  ({why})"), faint));
+                let why = Span::styled(format!("  ({why})"), faint);
+                match lines[0].width() + why.width() <= inner {
+                    true => lines[0].push_span(why),
+                    false => lines.push(Line::from(vec![Span::raw("  "), why])),
+                }
             }
-            ListItem::new(Line::from(spans))
+            ListItem::new(lines)
         })
         .collect();
-    let width = m
-        .items
-        .iter()
-        .map(|i| {
-            i.label.chars().count()
-                + i.blocked.as_ref().map_or(0, |w| w.chars().count() + 4)
-                + if i.on.is_some() { 4 } else { 0 }
-                + 8
-        })
-        .max()
-        .unwrap_or(30)
-        .max(m.title.chars().count() + 6) as u16;
-    let r = popup(area, width, m.items.len() as u16 + 2);
+    let r = popup(
+        area,
+        width,
+        lines.iter().map(ListItem::height).sum::<usize>() as u16 + 2,
+    );
     f.render_widget(Clear, r);
     let b = block(format!(" {} ", m.title), true)
         .title_bottom(Line::styled(" key, or ↑↓ enter   esc close ", faint).right_aligned());

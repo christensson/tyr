@@ -138,8 +138,9 @@ fn an_item_is_dealt_out() {
 
 /// <tyr-item id="59e65c27-b665-49e2-998a-28334241e10c" type="unittest">
 /// After a split `space` `U` on either item takes it back: each file as it was, the item split in
-/// focus. The status line names it, the menu has it only while it can be done, and one done or
-/// overtaken by a change on disk is refused with the files as they are.
+/// focus. The status line names it. Overtaken by a change on disk it stays in the menu, greyed with
+/// the file that was changed, at 80 columns too, and is refused with the files as they are; once
+/// done, or put back by another program, the menu has it no more.
 /// <tyr-link type="verifies" target="91d4e71c-a62d-468f-b613-86aa58052630"></tyr-link>
 /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
 /// </tyr-item>
@@ -164,10 +165,21 @@ fn a_split_is_undone() {
     let undo = |app: &mut App, on: &str| {
         app.focus_key_for_test(on);
         press(app, KeyCode::Char(' '));
-        let offered = screen(app, 100, 50).contains("undo the split of SW-BRK-1");
+        let s = [screen(app, 80, 50), screen(app, 160, 50)];
+        let offered = s
+            .each_ref()
+            .map(|s| s.contains("undo the split of SW-BRK-1"));
+        assert_eq!(offered[0], offered[1], "{}", s[0]);
+        let why = format!("{SW} was changed since");
+        let whole = s[0].split_whitespace().collect::<Vec<_>>().join(" ");
+        let greyed = s[1].contains(&why);
+        assert_eq!(whole.contains("was changed since"), greyed, "{}", s[0]);
         press(app, KeyCode::Char('U'));
+        if greyed {
+            assert_eq!(app.status, why);
+        }
         app.mode = Mode::Browse;
-        offered
+        (offered[0], greyed)
     };
     let new = focused_key(&app);
     let other = format!("{}\n", split[0]);
@@ -176,16 +188,25 @@ fn a_split_is_undone() {
     undo(&mut app, "SW-BRK-1");
     assert_eq!(read(&d, SW), other);
     app.reload().unwrap();
-    assert!(!undo(&mut app, "SW-BRK-1"));
+    assert_eq!(undo(&mut app, "SW-BRK-1"), (true, true));
+    assert_eq!(undo(&mut app, &new), (true, true));
+    app.undo_split();
+    let said = format!("can't be undone any more: {SW} was changed since");
+    assert_eq!(app.status, said);
     assert_eq!(read(&d, SW), other);
+    // Another program put the file back as it was before the split.
+    std::fs::write(d.path().join(SW), &was[0]).unwrap();
+    app.reload().unwrap();
+    assert_eq!(undo(&mut app, "SW-BRK-1"), (false, false));
+    assert_eq!(read(&d, SW), was[0]);
     std::fs::write(d.path().join(SW), &split[0]).unwrap();
     app.reload().unwrap();
-    assert!(undo(&mut app, &new));
+    assert_eq!(undo(&mut app, &new), (true, false));
     assert_eq!(files(&d), was, "{}", app.status);
     let said = format!("The split is undone: SW-BRK-1 is as it was, {new} is gone.");
     assert!(app.status.starts_with(&said), "{}", app.status);
     assert_eq!(focused_key(&app), "SW-BRK-1");
-    assert!(!undo(&mut app, "SW-BRK-1"));
+    assert_eq!(undo(&mut app, "SW-BRK-1"), (false, false));
 }
 
 /// <tyr-item id="045e5e31-cec5-462f-b103-ff1bfc302514" type="unittest">

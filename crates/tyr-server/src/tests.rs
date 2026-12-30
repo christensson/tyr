@@ -976,19 +976,31 @@ async fn an_item_is_split_over_http() {
     assert_eq!(read(), written);
     // Taken back, once, and only while no file is another.
     let undo = serde_json::json!({"undo": done["undo"]});
-    let may = |r: String| get(&r).as_bool().unwrap();
-    assert!(may(post("may_undo_split", undo.clone()).await.body));
+    let ask = serde_json::json!({"undo": done["undo"], "new": done["new"]});
+    let may = |may: bool, why: Option<&str>| serde_json::json!({"may": may, "why": why});
+    let r = post("may_undo_split", ask.clone()).await;
+    assert_eq!(get(&r.body), may(true, None));
     std::fs::write(&file, format!("{written}\n")).unwrap();
     let r = post("undo_split", undo.clone()).await;
     assert_eq!(r.status, 409, "{}", r.body);
     assert!(r.body.contains("not undone: "), "{}", r.body);
     assert_eq!(read(), format!("{written}\n"));
-    assert!(!may(post("may_undo_split", undo.clone()).await.body));
+    let r = post("may_undo_split", ask.clone()).await;
+    let why = "requirements/software/brake-sw.md was changed since";
+    assert_eq!(get(&r.body), may(false, Some(why)));
+    // One that this server never heard of, as after a restart.
+    let r = post(
+        "may_undo_split",
+        serde_json::json!({"undo": "x", "new": done["new"]}),
+    );
+    let why = "tyr was started again since, or many others were split";
+    assert_eq!(get(&r.await.body), may(false, Some(why)));
     std::fs::write(&file, &written).unwrap();
     let r = post("undo_split", undo.clone()).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(read(), before);
-    assert!(!may(post("may_undo_split", undo).await.body));
+    let r = post("may_undo_split", ask).await;
+    assert_eq!(get(&r.body), may(false, None));
     for op in ["split", "split_look", "undo_split", "may_undo_split"] {
         assert!(tyr_core::api::ops::find(op).is_err());
     }

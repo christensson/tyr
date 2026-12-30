@@ -119,7 +119,9 @@ requirement and sees that it says two things can answer that at once.
 - **A split can be taken back** (`split::undo`), by hand five steps and the reviews gone. What each
   file held stays in the memory of the process; it is written back only where every file still is,
   byte for byte, what the split left, and nothing else leads to the new item. So no older state goes
-  over what somebody wrote since, and a restart ends the offer. It is no undo of other writes.
+  over what somebody wrote since, and a restart ends the offer. In its place stands why, since who
+  comes back to it cannot tell a file saved by another program from a fault of tyr; where the new
+  items are gone too, as after `git checkout`, nothing does. It is no undo of other writes.
 - **These are the first writes outside the registry** (ADR 0003), for the UIs only. An agent and the
   command line do the same with `create --like --prose` and `link --instead-of`, in three writes; a
   tool or arguments of their own would be read by every session and have no room in `tools/list`.

@@ -994,7 +994,7 @@ The tree in Browse shall start with a row for this project in every layout but c
 - Shift+Tab shall go back a question with every answer kept, and so shall Backspace where nothing is typed. Escape shall say that the next one drops what was answered; any other key goes on. A text written in the editor shall stay in its file, which is named.
 - Nothing shall be written before the last page was shown. A refused write, and a change on disk that is read while the form is open, shall leave the answers and texts, name what changed and have it read first.
 - The status line shall say after it, in the core's words, what became of the text and the links and how many wait in Review; the new item shall be in focus.
-- `space` `U`, on either of the items and in the menu only while SW-CREATE-21 allows it, shall undo the split; the status line shall name it after a split. The item that was split shall then be in focus.
+- `space` `U`, on either of the items, shall undo the split; the status line shall name it after a split. While SW-CREATE-21 refuses it and an item the split made is there, its row in the menu shall be greyed with the reason, whole at 80 columns, as every row that cannot be used; else the menu shall not have it. The item that was split shall then be in focus.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-68</tyr-field>

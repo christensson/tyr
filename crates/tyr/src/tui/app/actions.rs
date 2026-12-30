@@ -177,14 +177,14 @@ impl App {
                 blocked: w(None),
             },
         ];
-        // Only while it can be done: nobody looks for it else.
-        if let Some((_, old)) = undo {
+        // Only while something is left of it: nobody looks for it else.
+        if let Some(split) = undo {
             let at = items.iter().position(|m| m.key == 'S').map_or(0, |i| i + 1);
             let item = MenuItem {
                 on: None,
                 key: 'U',
-                label: format!("undo the split of {old}"),
-                blocked: w(None),
+                label: format!("undo the split of {}", split.old),
+                blocked: w(split.why),
             };
             items.insert(at, item);
         }

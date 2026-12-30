@@ -64,12 +64,40 @@ fn add(all: &mut VecDeque<Kept>, split: Kept) {
     }
 }
 
-/// What `ops/undo_split`, a write of the UIs alone, and the read `ops/may_undo_split` take.
+/// What `ops/undo_split`, a write of the UIs alone, takes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UndoArgs {
     /// [`super::form::Done::undo`] of the split.
     pub undo: String,
+}
+
+/// What the read `ops/may_undo_split` takes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MayArgs {
+    pub undo: String,
+    /// [`super::form::Done::new`]: whether anything is left of a split not known here any more.
+    #[serde(default)]
+    pub new: String,
+}
+
+/// Whether a split may be taken back now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct May {
+    pub may: bool,
+    /// Why not. Neither where its new items are gone, as after `git checkout`: there is no split
+    /// to speak of.
+    pub why: Option<String>,
+}
+
+/// The last split of an item: how to ask for it to be taken back.
+pub struct Offer {
+    pub args: UndoArgs,
+    /// What the item split is called.
+    pub old: String,
+    /// Why it cannot be taken back now.
+    pub why: Option<String>,
 }
 
 /// What a split taken back leaves.
@@ -125,26 +153,52 @@ fn why_not(ws: &Workspace, k: &Kept) -> Option<String> {
 
 const UNKNOWN: &str = "tyr was started again since, or many others were split";
 
-/// Whether the split may be taken back now: while tyr runs that made it, none of its files is
-/// another and nothing else leads to the new item.
-pub fn may(ws: &Workspace, undo: &str) -> bool {
-    let root = &ws.project().model.root;
-    (kept().iter())
-        .find(|k| k.token == undo && k.root == *root)
-        .is_some_and(|k| why_not(ws, k).is_none())
+/// Whether an item that `k` made is there.
+fn stands(ws: &Workspace, k: &Kept) -> bool {
+    let made = |id: &str| k.made.iter().any(|(m, _)| m == id);
+    ws.project().items.iter().any(|it| made(&it.id))
 }
 
-/// The last split that made item `id` or took from it and may be taken back now: how to ask for
-/// it, and what the item split is called.
-pub fn of(ws: &Workspace, id: &str) -> Option<(UndoArgs, String)> {
+/// Whether the split may be taken back now: while tyr runs that made it, none of its files is
+/// another and nothing else leads to the new item.
+pub fn may(ws: &Workspace, args: &MayArgs) -> May {
     let root = &ws.project().model.root;
     let all = kept();
-    let k = (all.iter().rev()).find(|k| {
-        let ours = k.item == id || k.made.iter().any(|(m, _)| m == id);
-        ours && k.root == *root && why_not(ws, k).is_none()
-    })?;
-    let undo = k.token.clone();
-    Some((UndoArgs { undo }, k.old.clone()))
+    let k = (all.iter()).find(|k| k.token == args.undo && k.root == *root);
+    let (why, stands) = match k {
+        Some(k) => (why_not(ws, k), stands(ws, k)),
+        None => (Some(UNKNOWN.to_string()), ws.resolve(&args.new).is_ok()),
+    };
+    May {
+        may: why.is_none(),
+        why: why.filter(|_| stands),
+    }
+}
+
+/// The last split that made item `id` or took from it and may be taken back now; else the last
+/// one of which something is left, and why it can't be.
+pub fn of(ws: &Workspace, id: &str) -> Option<Offer> {
+    let root = &ws.project().model.root;
+    let all = kept();
+    let mut left = None;
+    for k in all.iter().rev().filter(|k| k.root == *root) {
+        if k.item != id && !k.made.iter().any(|(m, _)| m == id) {
+            continue;
+        }
+        let offer = |why| Offer {
+            args: UndoArgs {
+                undo: k.token.clone(),
+            },
+            old: k.old.clone(),
+            why,
+        };
+        match why_not(ws, k) {
+            None => return Some(offer(None)),
+            why if left.is_none() && stands(ws, k) => left = Some(offer(why)),
+            _ => {}
+        }
+    }
+    left
 }
 
 /// Take the split back: every file it wrote as it was before, or, refused or failing, none.
@@ -194,6 +248,26 @@ mod tests {
     use crate::ErrorKind;
     use std::path::Path;
 
+    const YES: May = May {
+        may: true,
+        why: None,
+    };
+    const GONE: May = May {
+        may: false,
+        why: None,
+    };
+
+    fn no(why: &str) -> May {
+        let why = Some(why.to_string());
+        May { may: false, why }
+    }
+
+    fn asked(ws: &Workspace, undo: &str) -> May {
+        let new = "R-3".into();
+        let undo = undo.to_string();
+        may(ws, &MayArgs { undo, new })
+    }
+
     /// R-1 split, its links dealt out in every way: what stood before, and how to undo it.
     fn done(
         d: &Path,
@@ -207,10 +281,12 @@ mod tests {
         let args = serde_json::from_value(f.args()).unwrap();
         let undo = split(ws, &args).unwrap().done().undo.unwrap();
         assert_ne!(files(d), was);
-        assert!(may(ws, &undo));
+        assert_eq!(asked(ws, &undo), YES);
         for item in ["R-1", "R-3"] {
             let id = &ws.item(ws.resolve(item).unwrap()).id;
-            assert_eq!(of(ws, id).unwrap().0.undo, undo);
+            let offer = of(ws, id).unwrap();
+            assert_eq!((offer.args.undo, offer.why), (undo.clone(), None));
+            assert_eq!(offer.old, "R-1");
         }
         (was, UndoArgs { undo })
     }
@@ -231,7 +307,7 @@ mod tests {
         ws.refresh().unwrap();
         let (was, args) = done(d.path(), &mut ws);
         let (_other, mut there) = project(TEXT);
-        assert!(!may(&there, &args.undo));
+        assert_eq!(asked(&there, &args.undo), GONE);
         assert_eq!(
             run(&mut there, &args).unwrap_err().kind,
             ErrorKind::Conflict
@@ -243,7 +319,13 @@ mod tests {
         );
         assert_eq!(files(d.path()), was);
         assert!(ws.resolve("R-3").is_err());
-        assert!(!may(&ws, &args.undo));
+        assert_eq!(asked(&ws, &args.undo), GONE);
+        assert!(
+            ws.project()
+                .items
+                .iter()
+                .all(|it| of(&ws, &it.id).is_none())
+        );
         let e = run(&mut ws, &args).unwrap_err();
         assert!(e.message.ends_with("; nothing written"), "{}", e.message);
         assert_eq!(files(d.path()), was);
@@ -265,8 +347,19 @@ mod tests {
         let refused = |ws: &mut Workspace, why: &str| {
             let now = files(d.path());
             ws.refresh().unwrap();
-            assert!(!may(ws, &args.undo), "{why}");
-            assert!(ws.project().items.iter().all(|it| of(ws, &it.id).is_none()));
+            // One of them removed, with the new item: there is nothing to speak of.
+            let left = ws.resolve("R-3").is_ok();
+            let want = if left { no(why) } else { GONE };
+            assert_eq!(asked(ws, &args.undo), want);
+            for it in &ws.project().items {
+                let offer = of(ws, &it.id).map(|o| (o.args.undo, o.why));
+                let ours = it
+                    .fields
+                    .get("key")
+                    .is_some_and(|k| k == "R-1" || k == "R-3");
+                let want = (args.undo.clone(), Some(why.to_string()));
+                assert_eq!(offer, (ours && left).then_some(want));
+            }
             let e = run(ws, &args).unwrap_err();
             assert_eq!(e.kind, ErrorKind::Conflict);
             assert_eq!(e.message, format!("not undone: {why}; nothing written"));
@@ -376,7 +469,8 @@ mod tests {
         ] {
             std::fs::write(file, &text).unwrap();
             ws.refresh().unwrap();
-            assert!(!may(&ws, &args.undo), "{text}");
+            let reason = format!("{why} leads to R-3 by now");
+            assert_eq!(asked(&ws, &args.undo), no(&reason), "{text}");
             let e = run(&mut ws, &args).unwrap_err();
             let want = format!("not undone: {why} leads to R-3 by now; nothing written");
             assert_eq!(e.message, want, "{text}");
@@ -392,6 +486,66 @@ mod tests {
         ws.refresh().unwrap();
         run(&mut ws, &args).unwrap();
         assert_eq!(files(d.path()), was);
+    }
+
+    /// <tyr-item id="c355893a-ee7c-42bd-96a7-a8284da59d84" type="unittest">
+    /// The files as they were before the split, put back by another program: the split is neither
+    /// offered nor is there a reason to give, and it is offered again once they are as it left
+    /// them. A split this process does not know, as after a restart, is refused for that while its
+    /// new item stands, and passed over once that is gone. A file in a folder is named with `/`.
+    /// Of two splits of one item the last is the one told of, and the other once that is gone.
+    /// <tyr-link type="verifies" target="c23a9898-2d24-4eab-aff8-12c08f303faf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_split_that_is_gone_is_not_spoken_of() {
+        let (d, _) = project(TEXT);
+        std::fs::create_dir_all(d.path().join("docs/in")).unwrap();
+        std::fs::rename(d.path().join("reqs.md"), d.path().join("docs/in/reqs.md")).unwrap();
+        let mut ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+        let reqs = d.path().join("docs/in/reqs.md");
+        let read = || std::fs::read_to_string(&reqs).unwrap();
+        let before = read();
+        let (_, first) = done(d.path(), &mut ws);
+        let split = read();
+        let id = ws.item(ws.resolve("R-1").unwrap()).id.clone();
+        let mut write = |text: &str| {
+            std::fs::write(&reqs, text).unwrap();
+            ws.refresh().unwrap();
+            let offer = of(&ws, &id).map(|o| o.why);
+            (asked(&ws, &first.undo), offer)
+        };
+        let changed = "docs/in/reqs.md was changed since";
+        assert_eq!(write(&before), (GONE, None));
+        assert_eq!(
+            write(&format!("{split}\n")),
+            (no(changed), Some(Some(changed.into())))
+        );
+        assert_eq!(write(&split), (YES, Some(None)));
+        assert_eq!(asked(&ws, "of a tyr that ended"), no(UNKNOWN));
+
+        // R-1 split again: its first split is under that one.
+        let mut f = form::Form::new(form::shown(&ws, "R-1").unwrap());
+        f.given.fill(Some(Both));
+        f.links.fill(Some(Stays));
+        f.edit(true, "It counts.".into());
+        f.title = "Count it".into();
+        let args = serde_json::from_value(f.args()).unwrap();
+        let second = super::super::run(&mut ws, &args).unwrap().done();
+        let undo = second.undo.unwrap();
+        assert_eq!(asked(&ws, &first.undo), no(changed));
+        let last = read();
+        assert_eq!(of(&ws, &id).unwrap().args.undo, undo);
+        std::fs::write(&reqs, format!("{last}\n")).unwrap();
+        ws.refresh().unwrap();
+        let offer = of(&ws, &id).unwrap();
+        assert_eq!((offer.args.undo, offer.why), (undo, Some(changed.into())));
+        std::fs::write(&reqs, &split).unwrap();
+        ws.refresh().unwrap();
+        let offer = of(&ws, &id).unwrap();
+        assert_eq!((offer.args.undo, offer.why), (first.undo.clone(), None));
+        std::fs::write(&reqs, &before).unwrap();
+        ws.refresh().unwrap();
+        assert_eq!(asked(&ws, "of a tyr that ended"), GONE);
     }
 
     /// <tyr-item id="62e243c5-920f-4c90-b4ba-ab4aadbc206d" type="unittest">
