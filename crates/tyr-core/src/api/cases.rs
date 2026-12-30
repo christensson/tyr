@@ -265,10 +265,9 @@ fn assert_same_run(v: &Value, args: &[String]) {
         assert_eq!(tested[name], said[name], "{name}");
         assert!(events.is_none_or(|e| e[name] == tested[name]), "{name}");
     }
-    let mut types = tested["types"].clone();
-    for (k, t) in types.as_array_mut().unwrap().iter_mut().enumerate() {
-        // Beside the report's counts; as `events` gives it.
-        let without = t.as_object_mut().unwrap().remove("without_result");
+    let types = tested["types"].clone();
+    for (k, t) in types.as_array().unwrap().iter().enumerate() {
+        let without = t.get("without_result").cloned();
         let of = |e: &Value| e["types"][k]["without_result"].get("count").cloned();
         assert!(events.is_none_or(|e| of(e) == without), "{t}");
     }

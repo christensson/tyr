@@ -7,6 +7,7 @@ use super::*;
 use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
+use tyr_core::api::events::words::without_result_short;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
@@ -788,6 +789,9 @@ impl Text for ReportResult {
                         true => count(t.targets, "target"),
                         false => outcomes.join(", "),
                     }];
+                    if let Some(none) = without_result_short(t) {
+                        parts[0].push_str(&format!(", {none}"));
+                    }
                     for (link, per) in &t.through {
                         let st: Vec<String> = (tyr_core::api::events::Status::ALL.iter())
                             .filter_map(|s| per.get(s).map(|n| format!("{n} {}", s.word())))
@@ -890,6 +894,13 @@ impl Text for ReportResult {
         if let Some(p) = &m.problem {
             t.push_str(&format!("| version control | {} |\n", cell(p)));
         }
+        t.push_str(&format!(
+            "| options | {} |\n",
+            match self.options.is_empty() {
+                true => "none".to_string(),
+                false => code(&self.options.join(" ")),
+            }
+        ));
         for f in &m.event_files {
             t.push_str(&format!(
                 "| events | {} sha256 {} |\n",

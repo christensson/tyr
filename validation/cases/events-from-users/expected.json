@@ -577,6 +577,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events run.log"
+    ],
     "trace": [
       {
         "covered": 2,

@@ -288,6 +288,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events results/run.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

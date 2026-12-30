@@ -309,6 +309,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events run.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

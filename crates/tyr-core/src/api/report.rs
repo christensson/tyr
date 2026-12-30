@@ -35,6 +35,7 @@ use crate::{Result, bail};
 
 mod change;
 mod closed;
+mod options;
 mod weakened;
 
 pub use change::without_places;
@@ -421,6 +422,12 @@ pub struct EventTypeVerdict {
     pub targets: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outcomes: BTreeMap<super::events::Verdict, usize>,
+    /// The targets without an event, but for obsolete ones and those out of scope.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub without_result: usize,
+    /// How many of them link to nothing, so that no status shows them, for text output.
+    #[serde(skip)]
+    pub unlinked: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub through: BTreeMap<String, BTreeMap<super::events::Status, usize>>,
 }
@@ -837,6 +844,10 @@ pub struct ReportResult {
     pub mode: Mode,
     /// Which tyr, model and commit made the report (the stamp of `--stamp`).
     pub manifest: Stamp,
+    /// The options it was made with that change what it says, as on the command line: all but
+    /// the `paths` (`scope`) and a baseline's `head`, whose commit the manifest names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
     /// The version compared with: `base`, or `since`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<VersionInfo>,
@@ -981,6 +992,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             Some(a) => a.stamp(&BTreeSet::new())?,
             None => super::stamp::stamp(ws)?,
         },
+        options: options::given(ws, args),
         base: None,
         head: None,
         scope: scope.labels().to_vec(),
@@ -1240,6 +1252,8 @@ pub(crate) fn event_type_verdicts(e: &super::events::EventsResult) -> Vec<EventT
             events: t.events,
             targets: t.targets.len(),
             outcomes: t.counts.clone(),
+            without_result: t.without_result.as_ref().map_or(0, |w| w.count),
+            unlinked: t.without_result.as_ref().map_or(0, |w| w.unlinked.len()),
             through: (t.through.iter())
                 .map(|x| (x.link.clone(), x.counts.clone()))
                 .collect(),

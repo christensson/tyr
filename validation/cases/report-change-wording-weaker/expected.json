@@ -133,6 +133,10 @@
         "items[req].fields[class] takes any text, no longer only one of its values"
       ]
     },
+    "options": [
+      "--base HEAD",
+      "--strict"
+    ],
     "reviews": {
       "count": 0
     },
@@ -214,6 +218,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD",
+      "--strict"
+    ],
     "since": {
       "affected": {
         "count": 0

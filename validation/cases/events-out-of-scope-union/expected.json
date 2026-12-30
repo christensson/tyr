@@ -811,6 +811,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events \"*.log\""
+    ],
     "trace": [],
     "verdict": {
       "check": {
@@ -845,7 +849,8 @@
                 "pass": 2
               }
             },
-            "type": "result"
+            "type": "result",
+            "without_result": 1
           }
         ],
         "warnings": 1

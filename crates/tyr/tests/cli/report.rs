@@ -750,3 +750,77 @@ fn report_says_when_each_link_was_reviewed() {
         r.stdout
     );
 }
+
+/// <tyr-item id="d1a7e6c4-52f8-4b0e-9c3d-7f64b8a90e15" type="integrationtest">
+/// A report names in its manifest the options it was made with, `none` without one, and no
+/// directory of the machine: two reports of one state that differ say why. With a run's
+/// events its first line says how many tests have no result, and how many of them link to
+/// nothing; when each has one, nothing.
+/// <tyr-link type="verifies" target="f13b4e0e-d871-40a6-8a66-76b412b7835f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_says_how_it_was_made_and_what_has_no_result() {
+    let top = tempfile::tempdir().unwrap();
+    let top = common::real_path(top.path());
+    let p = &top.join("p");
+    std::fs::create_dir_all(p).unwrap();
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\n",
+        "items:\n  - name: req\n  - name: test\n",
+        "links:\n  - {name: verifies, from: test, to: req}\n",
+        "event_sources:\n  - {name: run}\n",
+        "events:\n  - name: result\n    label: Results\n    targets: test\n",
+        "    fields: [{name: verdict, type: string}]\n",
+        "    outcome: {field: verdict, pass: [pass], fail: [fail], through: [verifies]}\n",
+    );
+    write_file(p, "tyr-model.yaml", model);
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    let item = |n: usize, t: &str, link: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"{t}\">\n### I{n}\n{link}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let link = format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(9));
+    let mut items = item(9, "req", "");
+    for n in 1..=3 {
+        items.push_str(&item(n, "test", if n == 3 { "" } else { &link }));
+    }
+    write_file(p, "a.md", &items);
+    let run = |of: std::ops::RangeInclusive<usize>| -> String {
+        let events = of.map(|n| {
+            format!(
+                "<tyr-event target=\"{}\" type=\"result\" verdict=\"pass\"/>\n",
+                id(n)
+            )
+        });
+        std::iter::once("<tyr-event-source type=\"run\"/>\n".to_string())
+            .chain(events)
+            .collect()
+    };
+    write_file(p, "run.log", &run(1..=1));
+    write_file(&top, "out/all.log", &run(1..=3));
+    let said = |args: &[&str]| {
+        let r = tyr(p, &[&["report"], args].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    assert!(said(&[]).contains("| options | none |\n"));
+    let r = said(&["--strict", "--events", "run.log", "--limit", "7"]);
+    assert!(
+        r.contains("| options | `--strict --limit 7 --events run.log` |\n"),
+        "{r}"
+    );
+    assert!(
+        r.contains(" · **Results:** 1 pass, 2 without a result (1 linked to nothing); through "),
+        "{r}"
+    );
+    let all = path(&top, "out/all.log");
+    let r = said(&["--events", all.to_str().unwrap()]);
+    assert!(
+        r.contains("| options | `--events \"…/all.log\"` |\n"),
+        "{r}"
+    );
+    assert!(r.contains(" · **Results:** 3 pass; through "), "{r}");
+    assert!(!r.contains("without a result"), "{r}");
+}

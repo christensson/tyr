@@ -620,7 +620,7 @@ As a safety engineer who qualifies tyr for a project under a functional-safety s
 
 ### The evidence of a baseline and of a change in one report
 
-As a safety engineer archiving a baseline, and as the reviewer of a change, I need one report that names its source and says what the baseline holds, how its items trace, what is open and what changed since the last baseline, or what a branch changes, affects, opens and closes, and which gaps were accepted rather than closed, readable on the code host and archivable as data, so that the evidence of a baseline or a review is one artifact and not five outputs put together by hand.
+As a safety engineer archiving a baseline, and as the reviewer of a change, I need one report that names its source and how it was made and says what the baseline holds, how its items trace, what is open and what changed since the last baseline, or what a branch changes, affects, opens and closes, and which gaps were accepted rather than closed, readable on the code host and archivable as data, so that the evidence of a baseline or a review is one artifact and not five outputs put together by hand.
 
 ```xml tyr
 <tyr-field name="key">STK-48</tyr-field>

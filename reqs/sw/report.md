@@ -183,3 +183,19 @@ The rules of one version shall be judged on the items of the other only when a g
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f13b4e0e-d871-40a6-8a66-76b412b7835f" type="sw-req" status="implemented" uses="U5">
+```
+
+### How a report was made
+
+The manifest of a report (SW-REP-1) shall name, in a line `options` and as `options` in JSON, every option it was made with that changes what it says, as on the command line and always in the same order: `--strict`, `--summary`, `--limit`, `--section`, `--field`, `--since`, `--base`, `--diff-marks`, `--diff-limit`, `--events`, `--group-by`, `--no-externals` and, in a change report, `--head`; `none` without one (no field in JSON), and an option given its default like one not given. The paths shall be the manifest's `scope`, and the version of a baseline its commit, so that `--head REV` still gives what a checkout of REV gives. A file or pattern of a run shall be named relative to the project's root when inside it; no directory of the machine shall stand there.
+
+With a run's events, the first line of the report shall say with each event type's outcomes how many targets have no result, and how many of them link to nothing (`1 pass, 6 without a result (1 linked to nothing)`), `without_result` in JSON, as `tyr events` counts them; without such a target nothing.
+
+```xml tyr
+<tyr-field name="key">SW-REP-13</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

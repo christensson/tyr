@@ -4739,7 +4739,7 @@ Fault: With `--strict`, `T-2` links to nothing and has no result of any machine,
 
 Near miss: `T-3` links to nothing and has no result either, and a rule puts it out of scope of every run; `T-1` passed on both machines.
 
-Expected: `events` is not ok: `T-2` is the one target `without_result`, and `none` in each run; every status is `pass`.
+Expected: `events` is not ok: `T-2` is the one target `without_result`, and `none` in each run; every status is `pass`. The report counts it in its verdict (`without_result`), and names the options it was made with, `--strict` and `--events run.log`.
 
 Malfunction it reveals: A test expected on every machine that ran on none, and a gate that passes.
 
@@ -4748,6 +4748,7 @@ Malfunction it reveals: A test expected on every machine that ran on none, and a
 <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"/>
 <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
 <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
+<tyr-link type="verifies" target="f13b4e0e-d871-40a6-8a66-76b412b7835f"/>
 </tyr-item>
 ```
 

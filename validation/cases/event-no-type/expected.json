@@ -255,6 +255,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events bench.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

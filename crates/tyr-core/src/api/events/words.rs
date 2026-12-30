@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::{EventsResult, Linking, Overall, Status, TargetRow, TypeSection, Verdict, letter};
 use crate::api::ItemSummary;
-use crate::api::report::VersionInfo;
+use crate::api::report::{EventTypeVerdict, VersionInfo};
 
 /// How many there are of each outcome or status.
 pub type Counts<K> = BTreeMap<K, usize>;
@@ -124,6 +124,17 @@ pub fn without_result(t: &TypeSection) -> Option<String> {
             first_names(&names)
         ),
     })
+}
+
+/// [`without_result`] of an event type in short: "6 without a result (1 linked to nothing)".
+pub fn without_result_short(t: &EventTypeVerdict) -> Option<String> {
+    let said = format!("{} without a result", t.without_result);
+    match (t.without_result, t.unlinked) {
+        (0, _) => None,
+        (_, 0) => Some(said),
+        (all, n) if n == all => Some(format!("{said} (linked to nothing)")),
+        (_, n) => Some(format!("{said} ({n} linked to nothing)")),
+    }
 }
 
 /// The counts of a section in one line: its targets per outcome (or in all) and those

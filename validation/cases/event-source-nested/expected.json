@@ -467,6 +467,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events run.xml"
+    ],
     "trace": [],
     "verdict": {
       "check": {

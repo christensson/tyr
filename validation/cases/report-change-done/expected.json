@@ -94,6 +94,9 @@
         "field_types[status] (from up).done: `implemented` counts as done now"
       ]
     },
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -244,6 +247,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0

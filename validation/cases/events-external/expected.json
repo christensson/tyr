@@ -474,6 +474,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events run.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

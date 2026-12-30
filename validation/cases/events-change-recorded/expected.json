@@ -710,6 +710,9 @@
         ]
       }
     },
+    "options": [
+      "--events run.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

@@ -616,6 +616,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events windows.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {
@@ -648,7 +651,8 @@
                 "pass": 1
               }
             },
-            "type": "result"
+            "type": "result",
+            "without_result": 2
           }
         ],
         "warnings": 0

@@ -216,6 +216,9 @@
         "known gaps of 'incoming verifies from test': 2 more: R-2, R-3: The bench is not built."
       ]
     },
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -374,6 +377,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0

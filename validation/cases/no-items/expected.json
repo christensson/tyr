@@ -88,6 +88,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict"
+    ],
     "scope": [
       "notes/"
     ],

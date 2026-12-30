@@ -614,6 +614,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events windows.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

@@ -918,7 +918,7 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
 
 /// `path` as text, on Windows without the `\\?\` that `canonicalize` puts before it, where it
 /// means the same without.
-fn plain(path: &Path) -> String {
+pub(super) fn plain(path: &Path) -> String {
     match cfg!(windows) {
         true => crate::store::shown_dir(path),
         false => path.to_string_lossy().into_owned(),
@@ -927,7 +927,7 @@ fn plain(path: &Path) -> String {
 
 /// [`plain`], with `/` between its parts; not where `\\?\` stays, after which `/` separates
 /// nothing.
-fn shown(path: &Path) -> String {
+pub(super) fn shown(path: &Path) -> String {
     let path = plain(path);
     match cfg!(windows) && !path.starts_with(r"\\?\") {
         true => path.replace('\\', "/"),
@@ -938,7 +938,7 @@ fn shown(path: &Path) -> String {
 /// The directory a glob names before its first wildcard, as written: `build/logs/`. `None`
 /// for a path that is no glob; the `?` of a `\\?\` that stays on Windows, as before a network
 /// path, makes none.
-fn glob_dir(raw: &str) -> Option<&str> {
+pub(super) fn glob_dir(raw: &str) -> Option<&str> {
     let from = match cfg!(windows) && raw.starts_with(r"\\?\") {
         true => 4,
         false => 0,
@@ -948,7 +948,7 @@ fn glob_dir(raw: &str) -> Option<&str> {
 }
 
 /// A path as it was given, with `/` between its parts and no `./` before it.
-fn as_given(raw: &str) -> String {
+pub(super) fn as_given(raw: &str) -> String {
     let path = shown(Path::new(raw));
     let mut rest = path.as_str();
     while let Some(r) = rest.strip_prefix("./") {
@@ -986,7 +986,7 @@ fn labels(ws: &Workspace, paths: &[(PathBuf, String)]) -> Vec<(String, bool)> {
 }
 
 /// `p` with `/` between its parts and `.` and `..` resolved lexically.
-fn slashed(p: &Path) -> String {
+pub(super) fn slashed(p: &Path) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut root = String::new();
     for c in p.components() {

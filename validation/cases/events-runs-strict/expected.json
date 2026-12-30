@@ -765,6 +765,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events \"*.log\""
+    ],
     "trace": [],
     "verdict": {
       "check": {

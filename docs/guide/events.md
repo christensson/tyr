@@ -761,6 +761,10 @@ manifest, so the archived baseline names the files it judged; the event type's
 tyr report --events 'build/test-results/*.log' > baseline.md
 ```
 
+The report's first line counts per event type also the tests without a result, and those of them
+that link to nothing, which no item's status shows: `1 pass, 6 without a result (1 linked to
+nothing)`.
+
 Quote a pattern: tyr expands it itself, and `--events` takes one value. Of the files that a
 shell makes of an unquoted one, the others would be paths to limit the report to; as they hold
 no item, the report is refused (exit status 2) with the command that reads them all.

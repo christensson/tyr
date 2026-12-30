@@ -793,6 +793,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events \"*.log\""
+    ],
     "trace": [
       {
         "covered": 2,

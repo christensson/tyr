@@ -527,7 +527,7 @@ The first line is `<!-- tyr-report -->`; then come the verdict (where the model 
 which values mean [done](model.md#which-values-mean-done), with how many items are decided; of a report limited to paths,
 `Only` and the paths first), the manifest (tyr's
 version and build, the model's SHA-256, the commit: the
-[stamp](#reports-that-name-their-source), always there) and each section folded
+[stamp](#reports-that-name-their-source), always there, and the options the report was made with) and each section folded
 (`<details>`) with its counts. `--format json` gives the same as JSON. Without `vcs: git`
 there is only the baseline, without `--since`.
 
@@ -611,6 +611,21 @@ A finding is the same at both versions when its code, item and message without p
 leaving out what a missing incoming link's message says of other projects. A note names each
 project not available whose links at the base are not known.
 
+### How it was made
+
+Two reports of one commit can differ because one was made with `--strict` or with a run. The
+manifest's line **options** (`options` in JSON) names what the report was made with, `none` without
+any:
+
+```text
+| options | `--since v0.9 --strict --field status --events "results/*.log"` |
+```
+
+Paths given are in the line `scope`. `--head` of a baseline is not named: the commit is, and the
+report is that of a checkout of it. A run's files are named from the project's root, and no
+directory outside it that says where a machine keeps them. Where another project was found
+(`--project-path`) is not named either, but which commit and model of it were read.
+
 ### A shorter report
 
 `--summary` gives the counts only (and the table of `--group-by`), `--limit N` at most N
@@ -639,4 +654,4 @@ checkout leaves out, `(clean, 3 files left out)` in text, absent when there are 
 `problem` that kept git from being read (the report is made all the same), and `externals`
 (each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there is no commit,
 and nothing says so. A stamp holds no date: the same binary, files and commit give the same
-report. `tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.
+report, with the same options and the same copies of the other projects. `tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.

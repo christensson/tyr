@@ -183,6 +183,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict"
+    ],
     "trace": [
       {
         "covered": 2,

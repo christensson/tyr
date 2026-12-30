@@ -192,6 +192,9 @@
         "links[satisfies].require_outgoing no longer asks for the link where `how == \"legal\"`: Asked by law."
       ]
     },
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -374,6 +377,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0

@@ -55,9 +55,6 @@ pub struct TestedSources {
 pub struct TestedType {
     #[serde(flatten)]
     pub counts: EventTypeVerdict,
-    /// The targets without an event, but for obsolete ones and those out of scope.
-    #[serde(skip_serializing_if = "crate::api::set::is_zero")]
-    pub without_result: usize,
     /// The model says which of its events pass; else they are only listed.
     #[serde(skip)]
     judged: bool,
@@ -158,7 +155,6 @@ impl Tested {
             types: (r.types.iter().zip(event_type_verdicts(r)))
                 .map(|(t, counts)| TestedType {
                     counts,
-                    without_result: t.without_result.as_ref().map_or(0, |w| w.count),
                     judged: t.outcome.is_some(),
                     all_pass: t.all_pass(),
                     alone: alone(ws, t),
@@ -335,14 +331,14 @@ fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
     }
     if x.counts.through.is_empty() {
         let c = |v: Verdict| x.counts.outcomes.get(&v).copied().unwrap_or(0);
-        let all = x.counts.targets + x.without_result;
+        let all = x.counts.targets + x.counts.without_result;
         let what = called(all, &x.target_type, "item");
         out.push(counts_row(&format!("{label}{what}"), &|s| match s {
             Status::Pass => c(Verdict::Pass),
             Status::Fail => c(Verdict::Fail),
             Status::NotConcluded => c(Verdict::NotConcluded),
             Status::Partly => c(Verdict::Partly),
-            Status::None => c(Verdict::None) + x.without_result,
+            Status::None => c(Verdict::None) + x.counts.without_result,
             _ => 0,
         }));
     }

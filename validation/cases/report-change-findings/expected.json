@@ -256,6 +256,9 @@
     "model": {
       "changed": false
     },
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 2,
       "rows": [
@@ -426,6 +429,9 @@
         ]
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 1,

@@ -700,6 +700,11 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict",
+      "--events run.log",
+      "--events again.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {

@@ -567,6 +567,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events run.log"
+    ],
     "trace": [],
     "verdict": {
       "check": {
@@ -599,7 +602,8 @@
                 "pass": 1
               }
             },
-            "type": "result"
+            "type": "result",
+            "without_result": 4
           }
         ],
         "warnings": 0

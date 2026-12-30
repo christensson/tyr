@@ -191,6 +191,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--strict"
+    ],
     "trace": [],
     "verdict": {
       "check": {

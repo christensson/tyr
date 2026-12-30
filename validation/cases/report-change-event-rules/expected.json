@@ -64,6 +64,9 @@
         "events[testrun] no longer expects a result of `type == \"test\" && key != \"\"` in every run: Everything."
       ]
     },
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -163,6 +166,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0

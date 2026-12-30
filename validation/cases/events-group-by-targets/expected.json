@@ -415,6 +415,10 @@
         "count": 0
       }
     },
+    "options": [
+      "--events run.log",
+      "--group-by area"
+    ],
     "trace": [],
     "verdict": {
       "check": {
@@ -442,7 +446,8 @@
               "pass": 2
             },
             "targets": 4,
-            "type": "finding"
+            "type": "finding",
+            "without_result": 1
           }
         ],
         "warnings": 0

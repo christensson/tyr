@@ -135,6 +135,9 @@
     "notes": [
       "findings, gaps, suspect links and reviews are not compared: the model at HEAD does not load (error: line 3 column 13: unclosed bracket '['\n --> <input>:3:13\n  |\n1 | items:\n2 |   - name: req\n3 |     fields: [oops\n  |             ^ unclosed bracket '[')"
     ],
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -212,6 +215,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0

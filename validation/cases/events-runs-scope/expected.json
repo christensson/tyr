@@ -846,6 +846,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events \"*.log\""
+    ],
     "trace": [],
     "verdict": {
       "check": {

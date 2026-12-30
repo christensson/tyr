@@ -599,6 +599,14 @@
         "count": 0
       }
     },
+    "options": [
+      "--events ok.xml",
+      "--events bom.xml",
+      "--events damaged.xml",
+      "--events latin1.xml",
+      "--events utf16.xml",
+      "--events utf16-no-bom.xml"
+    ],
     "trace": [],
     "verdict": {
       "check": {

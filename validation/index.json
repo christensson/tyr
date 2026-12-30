@@ -1187,13 +1187,14 @@
     },
     {
       "case": "events-runs-unlinked",
-      "hash": "a318105d6639dc0a",
+      "hash": "2be3328a027de5b5",
       "id": "9474ed61-f417-435e-8fcb-6646fd912b28",
       "title": "A test without any result that verifies nothing",
       "verifies": [
         "SW-EVT-16",
         "SW-EVT-6",
-        "SW-CHECK-36"
+        "SW-CHECK-36",
+        "SW-REP-13"
       ]
     },
     {
@@ -4802,6 +4803,18 @@
     },
     {
       "cases": [
+        "events-runs-unlinked"
+      ],
+      "hash": "3704ba8b4aca0e66",
+      "id": "f13b4e0e-d871-40a6-8a66-76b412b7835f",
+      "key": "SW-REP-13",
+      "title": "How a report was made",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -4969,6 +4982,7 @@
         "SW-REP-10",
         "SW-REP-11",
         "SW-REP-12",
+        "SW-REP-13",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

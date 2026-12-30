@@ -825,6 +825,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--events \"*.log\""
+    ],
     "trace": [],
     "verdict": {
       "check": {
@@ -862,7 +865,8 @@
                 "pass": 1
               }
             },
-            "type": "result"
+            "type": "result",
+            "without_result": 1
           }
         ],
         "warnings": 0

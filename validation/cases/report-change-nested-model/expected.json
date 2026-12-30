@@ -87,6 +87,9 @@
     "notes": [
       "the models of its directories differ at HEAD: it was read whole from version control"
     ],
+    "options": [
+      "--base HEAD"
+    ],
     "reviews": {
       "count": 0
     },
@@ -166,6 +169,9 @@
         "count": 0
       }
     },
+    "options": [
+      "--since HEAD"
+    ],
     "since": {
       "affected": {
         "count": 0
