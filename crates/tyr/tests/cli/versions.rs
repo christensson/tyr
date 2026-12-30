@@ -253,6 +253,53 @@ fn a_change_is_judged_against_the_versions_named() {
     assert!(md.contains(&line), "{line}\n{md}");
 }
 
+/// <tyr-item id="5f0c2d8e-9b17-4a63-8de4-71c3a6b0f925" type="integrationtest">
+/// While the model names another version of a project than the last commit does, not committed,
+/// `impact` and `diff` without versions, and `diff` limited by a query, compare the project
+/// between the two as `--base HEAD` does, also back to the older one or to none. Once that is
+/// committed, or where only something else of the model changed, nothing of it is listed.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_version_named_and_not_committed_is_compared() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    let query = ["diff", "-q", "key.startsWith(\"N-\")"];
+    let ops = [&["impact"][..], &["diff"], &query];
+    let looks = |when: &str, moved: bool| {
+        for op in ops {
+            let plain = tyr(&app, op);
+            let based = tyr(&app, &[op, &["--base", "HEAD"]].concat());
+            assert_eq!(plain.stdout, based.stdout, "{when} {op:?}");
+            for key in ["N-1", "N-2"] {
+                let has = plain.stdout.contains(key);
+                assert_eq!(has, moved, "{when} {op:?}: {}", plain.stdout);
+            }
+        }
+    };
+    // Another change of the model, with the version named out.
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    let same = app_model(", version: v1.0").replace("review: true", "review: true, label: ok");
+    write_file(&app, "tyr-model.yaml", &same);
+    looks("another change", false);
+    assert!(git(&lib, &["checkout", "-q", "v2.0"]));
+    for to in [", version: v2.0", ""] {
+        write_file(&app, "tyr-model.yaml", &app_model(to));
+        looks(to, true);
+    }
+    write_file(&app, "tyr-model.yaml", &app_model(", version: v2.0"));
+    let nothing = tyr(&app, &["impact"]).stdout;
+    assert!(!nothing.contains("No item changed"), "{nothing}");
+    assert!(git(&app, &["commit", "-qam", "bump"]));
+    looks("committed", false);
+    // And back.
+    write_file(&app, "tyr-model.yaml", &app_model(", version: v1.0"));
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    looks("back", true);
+}
+
 /// <tyr-item id="aa2f3a5e-6d0f-4b53-9f3f-2f6f0d7a1c06" type="integrationtest">
 /// Where the base names no version, or one the copy does not have, the library stays "not
 /// known" with the reason, in the report, `diff` and `impact`.

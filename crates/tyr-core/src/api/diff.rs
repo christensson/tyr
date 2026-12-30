@@ -517,7 +517,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let mut notes = model_notes;
     notes.extend(changes.note());
     if args.item.is_none() && scope.is_all() {
-        let home = Home::new(vcs.as_ref(), model);
+        let home = Home::new(vcs.as_ref(), model).with_uncommitted(model, &changes.all);
         let w = ws.snapshot().world();
         let listed = crate::users::Listed::new(&w);
         for k in 1..w.members.len() {
@@ -861,6 +861,8 @@ pub(super) struct Home<'v> {
     model: String,
     /// By revision: the externals its model lists, with the versions it names.
     listed: std::cell::RefCell<HashMap<String, Vec<crate::model::ExternalDecl>>>,
+    /// Where the model file has changes not committed: the versions it names now.
+    uncommitted: Option<HashMap<String, Option<String>>>,
 }
 
 impl<'v> Home<'v> {
@@ -870,7 +872,31 @@ impl<'v> Home<'v> {
             vcs,
             model: model.rel_path(&model.model_path),
             listed: Default::default(),
+            uncommitted: None,
         }
+    }
+
+    /// With the versions the working tree's `model` names, when the model file is among
+    /// `changes` from the last commit to it: only then is one looked up in the last commit.
+    pub(super) fn with_uncommitted(
+        mut self,
+        model: &crate::model::Model,
+        changes: &[crate::vcs::FileChange],
+    ) -> Self {
+        if changes.iter().any(|c| c.path == self.model) {
+            let named = (model.externals.iter()).map(|d| (d.id.clone(), d.version.clone()));
+            self.uncommitted = Some(named.collect());
+        }
+        self
+    }
+
+    /// Whether the working tree names another version of `pid` than the last commit does.
+    fn moved(&self, pid: &str) -> Result<bool> {
+        let Some(now) = self.uncommitted.as_ref().and_then(|n| n.get(pid)) else {
+            return Ok(false);
+        };
+        let then = self.named_at(self.vcs.head(), pid)?;
+        Ok(then.is_some() && then != *now)
     }
 
     /// The version of external project `pid` that this project's model names at `rev`.
@@ -923,7 +949,8 @@ impl<'v> Home<'v> {
     }
 
     /// [`Home::there`] of `base` and `head`, those that are given. With a `head` alone, the
-    /// base is this project's last commit, where that stands for another one there.
+    /// base is this project's last commit, where that stands for another one there; and so it
+    /// is with neither, where the model names another version than that commit did.
     pub(super) fn both(
         &self,
         ext: &dyn Vcs,
@@ -935,6 +962,9 @@ impl<'v> Home<'v> {
         let now = there(head)?;
         let base = match base {
             None if now.as_deref() != head => Some(self.vcs.head()),
+            None if head.is_none() && !self.across.same(ext) && self.moved(of.1)? => {
+                Some(self.vcs.head())
+            }
             b => b,
         };
         Ok((there(base)?, now))
@@ -1504,6 +1534,81 @@ mod tests {
         assert_eq!(change(Some("red"), None), said("", "red"));
         assert_eq!(change(Some("red, a, b"), Some("b, a,red")), None);
         assert_eq!(change(Some("a, b"), Some("a, c")), said("c", "b"));
+    }
+
+    /// <tyr-item id="c0e8a4d7-2b95-4f31-a6c7-8d1f3e5b9a42" type="unittest">
+    /// Which version of the other projects the last commit names is read once for all 24 of
+    /// them, and only while the model file has changes not committed; `impact` and `diff` then
+    /// list what moved in the one that has another version.
+    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn versions_named_are_read_once_for_all_projects() {
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().canonicalize().unwrap();
+        let write = |rel: &str, text: String| {
+            let p = top.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        if (crate::vcs::command_outside_repository("git").arg("--version"))
+            .output()
+            .is_err()
+        {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        // The others in one repository, this one in another.
+        let of = |n: usize, version: &str| {
+            let version = if n == 1 { version } else { "v1" };
+            format!("  - {{id: x/l{n}, path: ../libs/l{n}, version: {version}}}\n")
+        };
+        let own = |version: &str| {
+            let all: String = (1..=24).map(|n| of(n, version)).collect();
+            format!("id: x/app\nvcs: git\nexternals:\n{all}items:\n  - name: test\n")
+        };
+        let item = |text: &str| {
+            format!(
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"need\">\n{text}\n</tyr-item>\n"
+            )
+        };
+        for n in 1..=24 {
+            let model = format!("id: x/l{n}\nvcs: git\nitems:\n  - name: need\n");
+            write(&format!("libs/l{n}/tyr-model.yaml"), model);
+            write(&format!("libs/l{n}/n.md"), item("Stop."));
+        }
+        let commit = |dir: &str, tag: &str| {
+            git(&top.join(dir), &["add", "-A"]);
+            git(&top.join(dir), &["commit", "-qm", tag]);
+            git(&top.join(dir), &["tag", tag]);
+        };
+        git(&top.join("libs"), &["init", "-q"]);
+        commit("libs", "v1");
+        write("libs/l1/n.md", item("Stop at once."));
+        commit("libs", "v2");
+        write("app/tyr-model.yaml", own("v1"));
+        git(&top.join("app"), &["init", "-q"]);
+        commit("app", "first");
+
+        // The items `impact` and `diff` list, and how often the last commit's model is read to
+        // ask it of each project.
+        let looks = || {
+            let ws = Workspace::open(&top.join("app"), Access::ReadOnly).unwrap();
+            let changed = crate::api::history::impact(&ws, &Default::default()).unwrap();
+            let items = diff(&ws, &DiffArgs::default()).unwrap().items;
+            let vcs = ws.vcs().unwrap();
+            let all = changes(ws.project(), vcs.as_ref(), vcs.head(), None).unwrap();
+            let model = &ws.project().model;
+            let home = Home::new(vcs.as_ref(), model).with_uncommitted(model, &all.all);
+            let moved = (1..=24).filter(|n| home.moved(&format!("x/l{n}")).unwrap());
+            let moved = moved.count();
+            let read = home.listed.borrow().len();
+            (changed.changed.len(), items.len(), moved, read)
+        };
+        write("app/t.md", "Text.\n".to_string());
+        assert_eq!(looks(), (0, 0, 0, 0));
+        write("app/tyr-model.yaml", own("v2"));
+        assert_eq!(looks(), (1, 1, 1, 1));
     }
 
     /// <tyr-item id="c955210e-e689-40ea-b6b8-78a042f5fccc" type="unittest">

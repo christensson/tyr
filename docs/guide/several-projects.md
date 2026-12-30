@@ -475,6 +475,8 @@ Reaches acme/controller (1 item), acme/display (1 item)
   reaches, also through other items of the pump. It names nothing of the display's project,
   which only the pump lists. A command run for the pump, also from the controller's project
   (`--project acme/pump`), or the pump chosen in the web UI's selector, answers as the pump.
+- While your model names another `version` of a project than your last commit does, `tyr impact` and
+  `tyr diff` list what changed there from the old version to the copy you have, before you commit.
 - `tyr report --since` and `tyr report --base` list the same items. A report of the pump
   given to one customer therefore names the others' items: use one made in that customer's
   project.

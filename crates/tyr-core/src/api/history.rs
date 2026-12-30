@@ -498,7 +498,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     if scope.is_all() {
-        let home = super::diff::Home::new(vcs.as_ref(), model);
+        let home =
+            super::diff::Home::new(vcs.as_ref(), model).with_uncommitted(model, &changes.all);
         for k in 1..w.members.len() {
             // One that only a listed project lists is no business of this one: another
             // customer's, say.
