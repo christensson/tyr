@@ -278,3 +278,108 @@ pub fn merge_that_drops(p: &Path, git: &dyn Fn(&[&str]) -> bool) {
     sure(&["commit", "-q", "--allow-empty", "-m", "Main"]);
     sure(&["merge", "-q", "-s", "ours", "-m", "Merge", "side"]);
 }
+
+/// A project `home` and its external `acme/lib` below `top`, each with two requirements and
+/// two tests of its own whose links wait for a review, both tests linked to the first
+/// requirement and one to the second.
+pub fn waiting_links(top: &Path) -> PathBuf {
+    let item = |n: usize, ty: &str, key: &str, to: &[usize]| {
+        let link = |t: &usize| {
+            format!(
+                "<tyr-link type=\"verifies\" target=\"{t:08x}-1111-4111-8111-111111111111\"/>\n"
+            )
+        };
+        let links: String = to.iter().map(link).collect();
+        format!(
+            "<tyr-item id=\"{n:08x}-1111-4111-8111-111111111111\" type=\"{ty}\" key=\"{key}\">\n\nThe text of {key}.\n\n{links}\n</tyr-item>\n\n"
+        )
+    };
+    for (dir, id, externals, first) in [
+        (
+            "home",
+            "home",
+            "externals:\n  - {id: acme/lib, path: ../lib}\n",
+            1,
+        ),
+        ("lib", "acme/lib", "", 11),
+    ] {
+        let p = top.join(dir);
+        std::fs::create_dir_all(p.join("tests")).unwrap();
+        let model = format!(
+            "id: {id}\n{externals}files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n    fields: [{{name: key, type: string, unique: true}}]\n  - name: test\n    fields: [{{name: key, type: string, unique: true}}]\nlinks:\n  - {{name: verifies, from: test, to: req, review: true}}\n"
+        );
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        let reqs = item(first, "req", "R-1", &[]) + &item(first + 1, "req", "R-2", &[]);
+        std::fs::write(p.join("reqs.md"), reqs).unwrap();
+        let tests = item(first + 2, "test", "T-1", &[first, first + 1])
+            + &item(first + 3, "test", "T-2", &[first]);
+        std::fs::write(p.join("tests/t.md"), tests).unwrap();
+    }
+    top.join("home")
+}
+
+/// Over MCP (`call`: a tool with its arguments) links are reviewed only where the call names
+/// them, in [`waiting_links`] and, by `project`, in its external; what is refused writes nothing.
+pub fn reviews_only_named_links(
+    top: &Path,
+    mut call: impl FnMut(&str, serde_json::Value) -> serde_json::Value,
+) {
+    use serde_json::json;
+    let text = |dir: &str| std::fs::read_to_string(top.join(dir).join("tests/t.md")).unwrap();
+    for (dir, project) in [("home", None), ("lib", Some("acme/lib"))] {
+        let was = text(dir);
+        let mut ask = |mut args: serde_json::Value| {
+            if let Some(p) = project {
+                args["project"] = json!(p);
+            }
+            call("tyr_review", args)
+        };
+        for args in [
+            json!({"items": ["."]}),
+            json!({"items": "."}),
+            json!({"items": ["tests"]}),
+            json!({"items": ["tests/t.md"]}),
+            json!({"items": ["./tests/../tests/t.md"]}),
+            json!({"items": ["tests/*.md"]}),
+            json!({"items": ["{tests,reqs.md}"]}),
+            json!({"items": ["T-1", "tests"]}),
+            json!({"items": ["."], "to": "R-1"}),
+            json!({"items": ["."], "link": "verifies"}),
+            json!({"items": ["."], "by_assistant": false}),
+            json!({"items": ["T-1"], "query": "true"}),
+            json!({"items": ["."], "query": "type == \"test\""}),
+            json!({"items": ["T-1", "T-2"]}),
+            json!({"items": ["R-1", "R-2", "T-1", "T-2"]}),
+        ] {
+            let r = ask(args.clone());
+            let e = &r["structuredContent"]["error"];
+            assert_eq!(e["kind"], "not-allowed", "{args}: {r}");
+            let m = e["message"].as_str().unwrap();
+            for part in [
+                "`tyr_review (list: true)`",
+                "`tyr_review (ITEM, to: TARGET)`",
+                "`group`",
+                "in a terminal (`tyr review .`)",
+            ] {
+                assert!(m.contains(part), "{args}: {m}");
+            }
+            assert_eq!(text(dir), was, "{args}");
+        }
+        // A list of the same is only read.
+        let r = ask(json!({"items": ["."], "list": true}));
+        let links = r["structuredContent"]["links"].as_array().unwrap();
+        assert_eq!(links.len(), 3, "{r}");
+        for (args, reviewed) in [
+            (json!({"items": ["T-1"], "to": "R-2"}), 1),
+            (json!({"items": ["T-1", "T-2"], "to": "R-1"}), 3),
+        ] {
+            let r = ask(args.clone());
+            assert_ne!(r["isError"], true, "{args}: {r}");
+            assert_eq!(text(dir).matches("reviewed=").count(), reviewed, "{args}");
+        }
+        std::fs::write(top.join(dir).join("tests/t.md"), &was).unwrap();
+        let r = ask(json!({"items": ["T-1", "T-1"]}));
+        assert_ne!(r["isError"], true, "{r}");
+        assert_eq!(text(dir).matches("reviewed=").count(), 2);
+    }
+}

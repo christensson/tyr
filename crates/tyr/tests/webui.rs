@@ -1733,3 +1733,21 @@ fn what_a_merge_did_not_keep_is_said_over_http() {
     let (_, shown) = http(port, "POST", path, &headers, "{}");
     assert_eq!(body(&shown)["result"]["beside"][0], note, "{shown}");
 }
+
+/// <tyr-item id="4f34d12a-862a-45c7-a4a3-ac553edf413d" type="integrationtest">
+/// Over MCP on a server's endpoint, `tyr_review` refuses to mark links it does not name, writing nothing: for `.`, a
+/// directory, a document's path, a glob, a query, several items without `to`, all of them named,
+/// and whatever the call says of who asks, here and in an external project; the refusal gives the
+/// calls that work. It lists the same, and marks the links of one item and those of several to one
+/// target.
+/// <tyr-link type="verifies" target="ecd4e88d-d75b-4c9f-9c8d-1d9113e653cc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_assistant_reviews_only_links_it_names_over_http() {
+    let d = tempfile::tempdir().unwrap();
+    let home = common::waiting_links(d.path());
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, _) = webui_with_mcp(&home, runtime.path(), &["--write-externals"]);
+    let mcp = Mcp::open(port, &token);
+    common::reviews_only_named_links(d.path(), |name, args| mcp.call(name, args));
+}

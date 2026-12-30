@@ -167,7 +167,9 @@ request reference).
 **A13. A suspect link is confirmed only after reading both items.**
 One target at a time (`tyr review ITEM --to TARGET`), in a change review. Never to make the
 pipeline green. `tyr review .` only when adopting `review: true`, in a change that says so.
-AI assistants connect with `tyr mcp --readonly`.
+AI assistants connect with `tyr mcp --readonly`. Without it, `tyr_review` refuses a path, a query
+and several items without `to`; that is a guard rail, not a lock: an assistant with a shell can run
+`tyr review .` itself.
 - Why: a fingerprint says that a link was confirmed, not who confirmed it or how (KI-5).
   The change review carries the who; its report lists the reviews done.
 - If not met: the fingerprint is a keystroke, not a review.

@@ -212,8 +212,8 @@ pub fn run(at: At, locations: &Locations, args: &EditModelArgs) -> Result<EditMo
                     };
                     format!(
                         "{n} {links} of {types} {are} not reviewed yet (`tyr review --list`); \
-                         `tyr review .` confirms {them} unread, which fits once, when you turn \
-                         review on; {check}"
+                         a person may confirm {them} unread once, when review is turned on \
+                         (`tyr review .`); {check}"
                     )
                 }
                 None => check,

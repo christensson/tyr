@@ -77,6 +77,10 @@ fn as_tool(cmd: &str) -> Option<String> {
     {
         return None;
     }
+    // Nor does one confirm a whole project: the user does.
+    if cmd == "review ." {
+        return None;
+    }
     let mut words: Vec<&str> = words_of(cmd);
     // The global `--project ID` before the command is the tool's `project` argument.
     let project = match words.as_slice() {

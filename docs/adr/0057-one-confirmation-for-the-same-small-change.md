@@ -39,6 +39,11 @@ at the change confirms the group (`tyr review --group ID`).
 - **A group holds links written in one project.** Their targets can be in several, each judged by
   its own models. Links that other projects write are grouped, listed and confirmed there, where
   the review is recorded.
+- **Over MCP nothing confirms a path.** `tyr_review` marks the links of one item, those of several
+  to one target, or a group. A path, a query, or several items without a target is refused, with
+  the way that works: one call would confirm every suspect link of a project, and tyr's own skill
+  told assistants to make it. It is a guard rail, not a lock: an assistant with a shell can run
+  `tyr review .`, which stays, for a person (added 2026-12).
 - **Groups are listed whole** whatever `--limit` says: a person confirms what is listed.
 
 ## Alternatives

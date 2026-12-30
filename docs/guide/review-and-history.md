@@ -181,7 +181,8 @@ It is opt-in per link type:
 1. add `review: true` to the link types to review (and `suspect: false` to fields that
    should not count); `tyr check` now lists every such link as unreviewed;
 2. run `tyr review .` once, which confirms them all unread, and commit. This fits only here,
-   when review is turned on; later, read before you confirm.
+   when review is turned on; later, read before you confirm. An assistant can't do this for you:
+   over MCP a whole path is [refused](mcp-server.md).
 
 ## Version control
 

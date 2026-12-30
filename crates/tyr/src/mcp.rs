@@ -330,6 +330,7 @@ impl TyrServer {
         }
         let op = find(name)?;
         only_its_own(&op, &args, self.access)?;
+        as_assistant(&op, &mut args);
         let asked = Asked::of(&op, &args, self.files);
         let at = opened.as_ref().map_or(At::From(&self.dir), Opened::at);
         let said = |e| match &opened {
@@ -466,6 +467,8 @@ impl TyrServer {
         let op = find(name)?;
         project_is_text(&args)?;
         only_its_own(&op, &args, self.access)?;
+        let mut args = args;
+        as_assistant(&op, &mut args);
         let writes = op.writes(&args);
         // Until it is answered, and until its work is done if its client goes away: the
         // terminal UI beside it waits for both before it quits.
@@ -513,7 +516,6 @@ impl TyrServer {
             }
             return out;
         };
-        let mut args = args;
         let asked = Asked::of(&op, &args, self.files);
         let id = project.id.clone();
         self.route(&op, &mut args, &mut |_| {
@@ -565,6 +567,16 @@ fn find(name: &str) -> tyr_core::Result<ops::Operation> {
         ));
     }
     Ok(op)
+}
+
+/// Say to the core that an assistant calls: `review` then marks only links that the call names,
+/// in every project it reaches. Whatever the call itself says of that is overwritten.
+fn as_assistant(op: &ops::Operation, args: &mut Value) {
+    if op.name == "review"
+        && let Some(m) = args.as_object_mut()
+    {
+        m.insert("by_assistant".into(), true.into());
+    }
 }
 
 /// Whether the operation is offered as a tool: all but the writes of the user's own
@@ -908,9 +920,9 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Document text into items: tyr_create {file, items: [{prose, fields}]}.
 - Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` previews either; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete (then tyr_link {instead_of}); tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
-- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for what changed; tyr_show for one item. Avoid `full` on many items.
-- Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- tyr_guide holds a longer guide by section (types and fields, phrasing requirements, coverage queries): read the one you need first.";
+- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for changes; tyr_show for one item. Avoid `full` on many.
+- Links whose type has `review: true` become suspect when the target changes; several new ones wait. Read both items, then confirm with tyr_review {items, to}.
+- tyr_guide holds a longer guide by section (types and fields, phrasing requirements, coverage queries): read what you need.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
 /// these tools".
@@ -1337,7 +1349,7 @@ mod tests {
             ),
             (
                 "not reviewed yet (`tyr review --list`); `tyr review .` confirms them all",
-                "not reviewed yet (`tyr_review (list: true)`); `tyr_review (.)` confirms them all",
+                "not reviewed yet (`tyr_review (list: true)`); `tyr review .` confirms them all",
             ),
             (
                 "mend it with `tyr doc a.md --line 3 --replace '(b.md#x) ' --with '(b.md#y) '`",

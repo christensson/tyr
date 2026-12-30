@@ -86,7 +86,10 @@ carries `end_line`, in every mode.
 for the text the assistant read: changed since, nothing is marked
 ([Reviewing](review-and-history.md#reviewing)). With `group`, an ID from `list`, it confirms links with
 the same small change together, only as they were listed
-([Many links at once](review-and-history.md#many-links-at-once)).
+([Many links at once](review-and-history.md#many-links-at-once)). It marks only links that the call
+names: the links of one item, those of several to one `to`, or a group. A path, `.`, a `query`, or
+several items without `to` is refused, in an external project too, since it would confirm links
+nobody read. You can still run `tyr review .` yourself.
 
 Every call rescans the project; write tools refuse paths outside the project root. A failed
 call is a tool error whose structured content is

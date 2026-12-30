@@ -169,3 +169,17 @@ The MCP server shall offer the guide of `tyr guide` as the read-only tool `tyr_g
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ecd4e88d-d75b-4c9f-9c8d-1d9113e653cc" type="sw-req" status="implemented">
+```
+
+### Reviews only the links it names
+
+The MCP server shall not mark links reviewed that a call does not name, so that an assistant cannot confirm the links of a project unread: a `tyr_review` that would mark links for a path (`.`, a directory, a file, a glob), for what a `query` finds, or for several items without `to` shall be refused as not allowed and write nothing, whatever else it gives, also in an external project and over HTTP. The refusal shall name the calls that work (the list, one item with `to`, a `group`) and say that the user can confirm a whole path in a terminal. The links of one item, those of several items to one `to`, and a `group` shall be marked, and a list shall take every form. The server's instructions, the hint of `edit_model` and the guide (`tyr guide`) shall not tell an assistant to review a path; what they say of `tyr review .` shall stay the user's command, not be written as a tool. On the command line `tyr review` shall take paths as before (SW-CLI-14).
+
+```xml tyr
+<tyr-field name="key">SW-MCP-13</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

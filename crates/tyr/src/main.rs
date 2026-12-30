@@ -2521,6 +2521,7 @@ fn run_project(
                 limit,
                 reviewed_version: !no_reviewed_version,
                 stamp,
+                by_assistant: false,
             };
             let r = review::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;

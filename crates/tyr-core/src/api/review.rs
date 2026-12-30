@@ -27,7 +27,7 @@ pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewArgs {
-    /// Items and paths whose links to mark (`.`: all).
+    /// Items whose links to mark; to list, paths too (`.`: all).
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
@@ -61,6 +61,11 @@ pub struct ReviewArgs {
     /// With a list: the versions of tyr, model and commit.
     #[serde(default)]
     pub stamp: bool,
+    /// Set by the MCP server, so in no schema: only links that the call names are marked, not
+    /// those of a path or a query ([`only_named`]).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub by_assistant: bool,
 }
 
 fn yes() -> bool {
@@ -81,6 +86,7 @@ impl Default for ReviewArgs {
             limit: None,
             reviewed_version: true,
             stamp: false,
+            by_assistant: false,
         }
     }
 }
@@ -673,6 +679,9 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     let list = args.group.is_none() && (args.list || args.items.is_empty());
     if !list {
         ws.require_write("mark links reviewed")?;
+        if args.by_assistant && args.group.is_none() {
+            only_named(ws, args, &named)?;
+        }
     }
     let to = match &args.to {
         Some(t) => Some(ws.resolve_any(t)?),
@@ -1067,6 +1076,32 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
         .collect()
 }
 
+/// Refuse to mark for an assistant what it did not name: the links below a path, those of what
+/// a query finds, or all links of several items. One call would confirm them all unread, the
+/// suspect ones too (ADR 0057). `named`: the items named themselves.
+fn only_named(ws: &Workspace, args: &ReviewArgs, named: &[usize]) -> Result<()> {
+    let path = args.items.iter().find(|a| is_path(ws, a));
+    let what = match (path, &args.query) {
+        (Some(p), _) => format!("`{p}` would confirm every link below it unread"),
+        (None, Some(_)) => "a query would confirm the links of all it finds unread".to_string(),
+        (None, None) if args.to.is_none() && named.iter().any(|i| *i != named[0]) => {
+            "several items without `to` would confirm all their links unread".to_string()
+        }
+        _ => return Ok(()),
+    };
+    bail!(
+        NotAllowed,
+        "{what}: list them (`tyr review --list`), read both items of each, then confirm one item's \
+         link (`tyr review ITEM --to TARGET`), or one `group` of the list. Only the user confirms \
+         them all at once, in a terminal (`tyr review .`)"
+    )
+}
+
+/// Whether `arg` of a review is a path or a glob and names no item.
+fn is_path(ws: &Workspace, arg: &str) -> bool {
+    arg.contains(['*', '?', '[', '{']) || crate::store::exists(&ws.locate(arg))
+}
+
 /// The local items the arguments name, each once, in project order; every item without
 /// arguments. Second, those named themselves, not by a file or a directory. An item of another project is refused: it is reviewed in its own project,
 /// as the hint's `tyr --project ID review …` does.
@@ -1093,8 +1128,7 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)
     let mut keep = vec![false; n];
     let mut named = Vec::new();
     for a in args {
-        let is_path = a.contains(['*', '?', '[', '{']) || crate::store::exists(&ws.locate(a));
-        if is_path {
+        if is_path(ws, a) {
             let scope = Scope::resolve(ws, std::slice::from_ref(a))?;
             for (i, it) in ws.project().items.iter().enumerate() {
                 keep[i] |= scope.contains(&it.file);

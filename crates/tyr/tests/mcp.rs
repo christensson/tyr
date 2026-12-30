@@ -1383,7 +1383,7 @@ fn change_the_model_over_mcp() {
     assert!(
         hint.starts_with(
             "1 link of 'verifies' is not reviewed yet (`tyr_review (list: true)`); \
-             `tyr_review (.)` confirms it unread, which fits once, when you turn review on; "
+             a person may confirm it unread once, when review is turned on (`tyr review .`); "
         ),
         "{r}"
     );
@@ -3434,8 +3434,9 @@ fn a_group_of_links_over_mcp() {
         .map(|n| format!("<tyr-item id=\"{n:08x}-2222-4111-8111-111111111111\" type=\"test\">\n\nTest {n}.\n\n<tyr-link type=\"verifies\" target=\"{n:08x}-1111-4111-8111-111111111111\"/>\n\n</tyr-item>\n\n"))
         .collect();
     std::fs::write(p.join("t.md"), tests).unwrap();
+    // Only a person reviews a whole path.
+    assert_eq!(tyr(p, &["review", "."]).code, 0);
     let mut c = Client::start(p, false);
-    assert!(c.call("tyr_review", json!({"items": ["."]}))["isError"] != true);
     assert!(git(&["add", "-A"]) && git(&["commit", "-qm", "First"]));
     write("essential");
     let list = json!({"list": true, "limit": 0});
@@ -4126,4 +4127,20 @@ fn a_project_is_known_by_its_items() {
     assert_eq!(r["isError"], false, "{r}");
     let r = c.call("tyr_set", write);
     assert_eq!(r["isError"], false, "{r}");
+}
+
+/// <tyr-item id="1f360f2a-dd19-4e0c-a8c8-98885c28dd47" type="integrationtest">
+/// Over MCP, `tyr_review` refuses to mark links it does not name, writing nothing: for `.`, a
+/// directory, a document's path, a glob, a query, several items without `to`, all of them named,
+/// and whatever the call says of who asks, here and in an external project; the refusal gives the
+/// calls that work. It lists the same, and marks the links of one item and those of several to one
+/// target.
+/// <tyr-link type="verifies" target="ecd4e88d-d75b-4c9f-9c8d-1d9113e653cc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_assistant_reviews_only_links_it_names() {
+    let d = tempfile::tempdir().unwrap();
+    let home = common::waiting_links(d.path());
+    let mut c = Client::start_with(&home, &["--write-externals"]);
+    common::reviews_only_named_links(d.path(), |name, args| c.call(name, args));
 }
