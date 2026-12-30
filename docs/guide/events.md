@@ -239,9 +239,6 @@ and `pass_unreviewed` beside the counts in JSON). `tyr events --strict` accepts 
 `tyr check --strict` reports both kinds of link. Of a link type without `review: true` nothing is
 said, as nobody is asked for a review.
 
-**What a pass never says** is whether the tests test all of the requirement: a pass means that
-every test linked to it passed. A report says so above its items.
-
 **A change since the run.** With `vcs: git` and a source field of `role: commit`, tyr reads the
 items as the run's commit holds them. Where the requirement or the test read otherwise then,
 the pass is outdated, also without `review: true`:
@@ -279,6 +276,50 @@ and `changed` (the names) mark it at the item.
 - Code is no item: a change of the code under test, or of a test's code below its item, marks
   nothing. The `events-other-commit` warning says that the run was on another commit, and what
   differs: `its items and model are the same, 1 other file differs (src/pump.c)`.
+
+### What a pass doesn't say
+
+A pass means that every test linked to the requirement passed. A report says so above its items.
+Two more things the model can tell, when you write them down:
+
+**Tested in part.** Whether the tests test all that a requirement says, tyr can't know. Give a test
+of only a part a link type of its own, without `require_incoming` and not in the `outcome`'s
+`through`:
+
+```yaml
+links:
+  - {name: verifies, from: test, to: sw_req, require_incoming: true}
+  - {name: verifies_part, from: test, to: sw_req}    # tests some of what it says
+```
+
+A requirement with only `verifies_part` links reads `no link` and stands as missing in
+`tyr coverage`, whatever those tests gave; `tyr show` and `tyr trace` show them. Once the tests
+together test all of it, make their links `verifies`. A failure of such a test still fails the
+run, but not the requirement.
+
+**Tested on each variant.** One pass is enough by default, on whichever variant it was. With
+[`expect_each`](#a-result-in-each-run) naming the field that says the variant, a requirement
+passes only with a result from each, and one that a single variant has is
+[out of scope](#out-of-scope-of-a-run) of the runs of the others:
+
+```yaml
+event_sources:
+  - name: ci-run
+    expect_each: [unit]                      # an enum: [mini, storm]
+    …
+events:
+  - name: testrun
+    …
+    out_of_scope:
+      - items: 'type == "sw_req" && only_on == "storm"'
+        sources: 'unit != "storm"'
+        reason: Only the storm unit has it.
+```
+
+```text
+    partly  R-1 5e6f7a8b sw_req  Stop in time  ← T-1 partly (missing in mini)
+    pass    R-2 6f7a8b9c sw_req  Warn of a storm  ← T-2 pass
+```
 
 ### A test deleted since the run
 
