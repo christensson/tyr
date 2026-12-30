@@ -163,6 +163,27 @@ codes! {
     Placeholder = "placeholder": "The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`, or what the type's own template writes when no text is given). A warning; an error with --strict.",
 }
 
+impl Code {
+    /// Whether an item's own type, fields and text and the model decide it, no other item: such
+    /// a finding can be gone because the model changed.
+    pub fn of_item_alone(self) -> bool {
+        matches!(
+            self,
+            Code::UnknownField
+                | Code::InvalidFieldValue
+                | Code::MissingField
+                | Code::RepeatedValue
+                | Code::WrittenDerivedField
+                | Code::HeadingInField
+                | Code::MissingTitle
+                | Code::MissingRequiredWord
+                | Code::ForbiddenWord
+                | Code::MissingParagraph
+                | Code::SeveralRequirements
+        )
+    }
+}
+
 /// The codes `tyr check --fix` takes away: the cases (`validation/cases`) and
 /// `tyr self-test` check that it does, and nothing else.
 pub const FIXED_BY_CHECK: &[Code] = &[

@@ -6,7 +6,7 @@ use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, Member, World, value_text};
 use crate::known_gaps::{Accepted, Known, Missing};
 use crate::markdown::Words;
-use crate::model::TagStyle;
+use crate::model::{Model, TagStyle};
 use crate::scan::{Item, Project};
 
 mod broken_links;
@@ -1212,9 +1212,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 (
                     Code::MissingIncomingLink,
                     format!(
-                        "needs at least one incoming {} link{}{}{}",
-                        c.links_quoted(),
-                        from_text(&c.other_types),
+                        "{}{}{}",
+                        needs(true, &c.link, &c.any_of, &c.other_types),
                         refused_text(w, c, i),
                         may_be_in_text(&c.may_be_in)
                     ),
@@ -1272,9 +1271,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 (
                     Code::MissingOutgoingLink,
                     format!(
-                        "needs at least one outgoing {} link{}{why}{lost}{command}",
-                        c.links_quoted(),
-                        to_text(&c.other_types),
+                        "{}{why}{lost}{command}",
+                        needs(false, &c.link, &c.any_of, &c.other_types),
                     ),
                 )
             };
@@ -1298,9 +1296,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 severity: c.severity,
                 code: Code::MissingIncomingLink,
                 message: format!(
-                    "{key} of project '{pid}' needs at least one incoming {} link{} of this project",
-                    c.links_quoted(),
-                    from_text(&c.other_types)
+                    "{key} of project '{pid}' {} of this project",
+                    needs(true, &c.link, &c.any_of, &c.other_types)
                 ),
             });
         }
@@ -1561,6 +1558,21 @@ fn drop_after_nested(items: &[Item], out: &mut Vec<Diagnostic>) {
     });
 }
 
+/// What a finding of a missing link says of its rule: `needs at least one incoming 'verifies'
+/// link from test`.
+pub(crate) fn needs(incoming: bool, link: &str, any_of: &[String], others: &[String]) -> String {
+    let links = std::iter::once(link).chain(any_of.iter().map(String::as_str));
+    let links: Vec<String> = links.map(|n| format!("'{n}'")).collect();
+    let (way, others) = match incoming {
+        true => ("incoming", from_text(others)),
+        false => ("outgoing", to_text(others)),
+    };
+    format!(
+        "needs at least one {way} {} link{others}",
+        links.join(" or ")
+    )
+}
+
 fn from_text(types: &[String]) -> String {
     if types.is_empty() {
         String::new()
@@ -1587,7 +1599,7 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
     let of = |items: &[Item]| {
         let mut out = Vec::new();
         for it in items {
-            strict_of(project, it, &mut out);
+            strict_of(&project.model, it, &mut out);
         }
         out
     };
@@ -1610,8 +1622,55 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
     })
 }
 
+/// What `model` says of the fields of one item and, with `wording`, of its text: the findings
+/// that need no other item ([`crate::diagnostic::Code::of_item_alone`]).
+pub(crate) fn alone(model: &Model, it: &Item, wording: bool) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if let Some(def) = model.item_type(&it.item_type) {
+        fields_alone(def, &it.file, &it.raw_fields, &it.fields, &mut out);
+    }
+    if wording {
+        strict_of(model, it, &mut out);
+    }
+    out
+}
+
+/// [`alone`] of a document.
+pub(crate) fn document_alone(model: &Model, d: &crate::scan::Document) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    fields_alone(&model.documents, &d.key, &d.raw_fields, &d.fields, &mut out);
+    if !model.documents.allows_path(&d.key) {
+        out.retain(|d| d.code != Code::MissingField);
+    }
+    out
+}
+
+fn fields_alone(
+    def: &crate::model::ItemType,
+    file: &str,
+    raw: &[crate::scan::RawFieldValue],
+    fields: &std::collections::BTreeMap<String, serde_json::Value>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let subject = (String::new(), "", None, false);
+    let mut seen = HashMap::new();
+    check_fields(
+        def,
+        file,
+        (1, 1),
+        raw,
+        fields,
+        subject,
+        &|_| true,
+        &Conflicts::none(),
+        &mut seen,
+        out,
+    );
+    out.retain(|d| d.code.of_item_alone());
+}
+
 /// [`strict`] of one item.
-fn strict_of(project: &Project, it: &Item, out: &mut Vec<Diagnostic>) {
+fn strict_of(model: &Model, it: &Item, out: &mut Vec<Diagnostic>) {
     if it.title.trim().is_empty() {
         out.push(diag(
             it,
@@ -1622,7 +1681,7 @@ fn strict_of(project: &Project, it: &Item, out: &mut Vec<Diagnostic>) {
             "item has no title".into(),
         ));
     }
-    let Some(def) = project.model.item_type(&it.item_type) else {
+    let Some(def) = model.item_type(&it.item_type) else {
         return;
     };
     // The UIs ask this at each start: the text is read only where a rule is on it.
@@ -2200,8 +2259,19 @@ pub fn coverage_with(
     externals: bool,
     covering: bool,
 ) -> Vec<Coverage> {
+    coverage_by(&w.own().project.model, w, keep, externals, covering)
+}
+
+/// [`coverage_with`] by the rules of `model`, which may be those of another version than the
+/// items: whether a gap was closed or is only not asked for any longer.
+pub(crate) fn coverage_by(
+    model: &Model,
+    w: &World,
+    keep: &dyn Fn(usize) -> bool,
+    externals: bool,
+    covering: bool,
+) -> Vec<Coverage> {
     let Member { project, graph } = w.own();
-    let model = &project.model;
     let items = &project.items;
     let users = crate::users::Users::new(w);
     let accepted = Accepted::new(w);

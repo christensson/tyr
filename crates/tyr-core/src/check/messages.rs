@@ -76,6 +76,11 @@ impl<'a> Conflicts<'a> {
         )
     }
 
+    /// For findings that need no other item: no file is looked at.
+    pub(super) fn none() -> Conflicts<'a> {
+        Conflicts(Vec::new())
+    }
+
     /// What to do of two that stand in `files` of the opened project, when a conflict is open
     /// in one of them: which of the two is left is not known before.
     pub(super) fn resolve_first(&self, files: [&str; 2]) -> Option<String> {

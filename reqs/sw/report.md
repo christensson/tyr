@@ -65,7 +65,7 @@ With `--base REV` (the version compared with, as in `impact`) and the working tr
 
 ### Findings and gaps a change opens and closes
 
-With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file or another model in a directory the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after, the items that needed the link at the base and are excepted at the head listed as such and not as closed; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are, that of a missing incoming link without what it says of other projects (SW-PROJ-12). The base shall be read with the external projects its own model lists, also those the head's does not; where one is not available and may hold a link an item lacks at the base, a note shall name it and say that a missing link given as unchanged may be new. When the base's model does not load, the report shall say that findings and gaps were not compared.
+With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file or another model in a directory the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after, the items that needed the link at the base and are excepted at the head listed as such and not as closed, as is what nobody asks for any longer (SW-REP-12); a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are, that of a missing incoming link without what it says of other projects (SW-PROJ-12). The base shall be read with the external projects its own model lists, also those the head's does not; where one is not available and may hold a link an item lacks at the base, a note shall name it and say that a missing link given as unchanged may be new. When the base's model does not load, the report shall say that findings and gaps were not compared.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-5</tyr-field>
@@ -162,6 +162,24 @@ Both reports shall list the items now obsolete first, then those removed, in for
 
 ```xml tyr
 <tyr-field name="key">SW-REP-11</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="aac77f9e-ab36-4691-a7f9-71126b94211d" type="sw-req" status="implemented" uses="U5">
+```
+
+### Closed means repaired
+
+With `--base`, a missing link of the base shall be given as closed only when the item has the link at the head, and a finding on an item's or document's own fields or text only when the item no longer has it by the base's model. What is gone for another reason shall be listed and counted apart as no longer asked for (`no_longer_asked`, `gaps_no_longer_asked` and `findings_no_longer_asked` in JSON), each with why: the item is now obsolete, removed, of another type or outside the paths given; the rule is gone, asks for the link no longer, counts a link that the item had already, or excepts the item; another rule asks for the link now; or the model no longer asks for it. An item that got its link in the change that took the rule away is closed.
+
+The same shall hold for the items of another project that need a link from here. Where that project is not available at the head, their gaps shall be neither, and a note shall say that it is not known.
+
+The rules of one version shall be judged on the items of the other only when a gap is gone, once for all of them, and no version shall be read again for it.
+
+```xml tyr
+<tyr-field name="key">SW-REP-12</tyr-field>
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```

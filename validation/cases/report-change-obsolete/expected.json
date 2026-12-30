@@ -179,7 +179,24 @@
     },
     "findings": {
       "closed": {
-        "count": 3,
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 0
+      },
+      "no_longer_asked": {
+        "count": 2,
         "rows": [
           {
             "code": "missing-incoming-link",
@@ -188,15 +205,7 @@
             "item": "R-1",
             "line": 1,
             "message": "needs at least one incoming 'verifies' link from test",
-            "severity": "error"
-          },
-          {
-            "code": "missing-incoming-link",
-            "col": 1,
-            "file": "r.md",
-            "item": "R-2",
-            "line": 5,
-            "message": "needs at least one incoming 'verifies' link from test",
+            "reason": "it is now obsolete",
             "severity": "error"
           },
           {
@@ -206,12 +215,10 @@
             "item": "R-3",
             "line": 9,
             "message": "needs at least one incoming 'verifies' link from test",
+            "reason": "it is now obsolete",
             "severity": "error"
           }
         ]
-      },
-      "introduced": {
-        "count": 0
       },
       "unchanged": 1
     },
@@ -226,27 +233,34 @@
           4
         ],
         "closed": {
-          "count": 3,
+          "count": 1,
           "rows": [
-            {
-              "id": "aaaaaaaa-0000-4000-8000-000000000001",
-              "name": "R-1",
-              "title": "It holds."
-            },
             {
               "id": "aaaaaaaa-0000-4000-8000-000000000002",
               "name": "R-2",
-              "title": "It holds."
-            },
-            {
-              "id": "aaaaaaaa-0000-4000-8000-000000000003",
-              "name": "R-3",
               "title": "It holds."
             }
           ]
         },
         "introduced": {
           "count": 0
+        },
+        "no_longer_asked": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "reason": "it is now obsolete",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "reason": "it is now obsolete",
+              "title": "It holds."
+            }
+          ]
         },
         "rule": "req ← verifies from test",
         "sentence": "Every req needs a verifies link from test"
@@ -289,10 +303,12 @@
     "verdict": {
       "change": {
         "compared": true,
-        "findings_closed": 3,
+        "findings_closed": 1,
         "findings_introduced": 0,
-        "gaps_closed": 3,
+        "findings_no_longer_asked": 2,
+        "gaps_closed": 1,
         "gaps_introduced": 0,
+        "gaps_no_longer_asked": 2,
         "inputs_changed": false,
         "made_suspect": 0,
         "model_changed": false,

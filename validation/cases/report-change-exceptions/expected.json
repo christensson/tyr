@@ -14,18 +14,7 @@
     },
     "findings": {
       "closed": {
-        "count": 1,
-        "rows": [
-          {
-            "code": "missing-outgoing-link",
-            "col": 1,
-            "file": "r.md",
-            "item": "R-3",
-            "line": 40,
-            "message": "needs at least one outgoing 'satisfies' link to need (`tyr link R-3 satisfies TARGET`)",
-            "severity": "error"
-          }
-        ]
+        "count": 0
       },
       "introduced": {
         "count": 3,
@@ -55,6 +44,21 @@
             "item": "R-3",
             "line": 40,
             "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "no_longer_asked": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 40,
+            "message": "needs at least one outgoing 'satisfies' link to need (`tyr link R-3 satisfies TARGET`)",
+            "reason": "the rule excepts it now",
             "severity": "error"
           }
         ]
@@ -194,8 +198,9 @@
     "verdict": {
       "change": {
         "compared": true,
-        "findings_closed": 1,
+        "findings_closed": 0,
         "findings_introduced": 3,
+        "findings_no_longer_asked": 1,
         "gaps_closed": 0,
         "gaps_introduced": 3,
         "inputs_changed": false,

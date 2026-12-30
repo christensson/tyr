@@ -34,6 +34,7 @@ use crate::review::LinkReview;
 use crate::{Result, bail};
 
 mod change;
+mod closed;
 mod weakened;
 
 pub use change::without_places;
@@ -327,11 +328,17 @@ pub struct ChangeVerdict {
     /// Findings that are gone because the gap is accepted now: not closed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub findings_accepted: usize,
+    /// Findings that are gone because nothing asks for a repair any longer: not closed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub findings_no_longer_asked: usize,
     pub gaps_introduced: usize,
     pub gaps_closed: usize,
     /// Missing links that the change puts on the list of known gaps: still missing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub gaps_accepted: usize,
+    /// Missing links that no rule asks for any longer: not closed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gaps_no_longer_asked: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
     /// Links that lost the review they had at the base.
@@ -723,8 +730,30 @@ pub struct Findings {
     /// (ADR 0065): the link or field is still missing.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub accepted: Rows<Diagnostic>,
+    /// Findings of the base that the head does not have though nothing was repaired: the
+    /// model asks no longer, or the item is obsolete or removed. Not among `closed`.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub no_longer_asked: Rows<FindingNotAsked>,
     /// Findings both have.
     pub unchanged: usize,
+}
+
+/// A finding that is gone without a repair, and why.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct FindingNotAsked {
+    #[serde(flatten)]
+    pub finding: Diagnostic,
+    /// `it is now obsolete`, `the rule is gone`.
+    pub reason: String,
+}
+
+/// An item whose gap is gone without the link, and why.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct NotAsked {
+    #[serde(flatten)]
+    pub item: Named,
+    /// `it is now obsolete`, `the rule is gone`.
+    pub reason: String,
 }
 
 /// A rule's coverage before and after.
@@ -744,8 +773,12 @@ pub struct GapChange {
     /// here may be written, so that no change here need have taken it away (ADR 0048).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub may_be_in: Vec<String>,
-    /// Items uncovered at the base and not at the head.
+    /// Items uncovered at the base that have the link at the head.
     pub closed: Rows<Named>,
+    /// Items uncovered at the base that need the link no longer: the rule is gone or asks for
+    /// less, or the item is obsolete, removed or of another type. Not among `closed`.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub no_longer_asked: Rows<NotAsked>,
     /// Items that needed the link at the base, covered or not, and are excepted at the head
     /// (ADR 0049); not among `closed`.
     #[serde(skip_serializing_if = "Rows::is_empty")]

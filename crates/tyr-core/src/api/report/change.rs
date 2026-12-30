@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use super::closed::{Fates, Gone, fates, key, not_repaired, same_rule};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
 use crate::api::version;
@@ -447,6 +448,33 @@ pub(super) fn change(
         Some(bw) => accepted_now(&head_ws, bw, &mut closed),
         None => Vec::new(),
     };
+    // Closed means repaired: what nobody asks for any longer is told apart.
+    let fates = match (&base, &base_ws) {
+        (Some(b), Some(bw)) => fates((bw, &b.rules), (&head_ws, &head.rules), scope),
+        _ => Vec::new(),
+    };
+    let not_asked = match (&base, &base_ws) {
+        (Some(b), Some(bw)) => not_repaired(
+            (bw, &b.rules),
+            (&head_ws, &head.findings),
+            &fates,
+            &mut closed,
+        ),
+        _ => Vec::new(),
+    };
+    let mut away: BTreeMap<&str, BTreeSet<&String>> = BTreeMap::new();
+    for (k, f) in fates.iter().flatten() {
+        if let Gone::Unknown(p) = f {
+            away.entry(p).or_default().insert(k);
+        }
+    }
+    for (p, items) in &away {
+        r.notes.push(format!(
+            "whether items of project '{p}' that lacked a link at {base_rev} ({}) have it now is \
+             not known (it is not available): none is given as closed",
+            items.len()
+        ));
+    }
     let excepts = head.rules.iter().any(|r| !r.not_needed.is_empty());
     let (gaps, needed) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => {
@@ -454,7 +482,7 @@ pub(super) fn change(
                 true => (asked(bw, &args.paths)?, asked(&head_ws, &args.paths)?),
                 false => (Vec::new(), Vec::new()),
             };
-            gap_changes(&b.rules, &head.rules, (&then, &now), size)
+            gap_changes(&b.rules, &head.rules, (&then, &now), &fates, size)
         }
         _ => (Vec::new(), HashMap::new()),
     };
@@ -500,9 +528,11 @@ pub(super) fn change(
             findings_introduced: introduced.len(),
             findings_closed: closed.len(),
             findings_accepted: accepted.len(),
+            findings_no_longer_asked: not_asked.len(),
             gaps_introduced: gaps_count(|g| g.introduced.count),
             gaps_closed: gaps_count(|g| g.closed.count),
             gaps_accepted: gaps_count(|g| g.now_known.iter().map(|k| k.items.count).sum()),
+            gaps_no_longer_asked: gaps_count(|g| g.no_longer_asked.count),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
             reviews_removed,
@@ -530,6 +560,7 @@ pub(super) fn change(
             introduced: Rows::new(introduced, size),
             closed: Rows::new(closed, size),
             accepted: Rows::new(accepted, size),
+            no_longer_asked: Rows::new(not_asked, size),
             unchanged,
         });
     }
@@ -586,43 +617,44 @@ fn asked(ws: &Workspace, paths: &[String]) -> Result<Vec<Asked>> {
 
 /// Per rule (matched by its words), the items uncovered at the head and not at the base,
 /// and the reverse, and those the head excepts from it (`asked`: at the base and at the
-/// head, empty when the head has no exceptions), and those that are known gaps since; only rules
+/// head, empty when the head has no exceptions), and those that are known gaps since, and
+/// those nothing asks the link of any longer (`fates`, per rule of the base); only rules
 /// whose numbers or items changed. Also, by item id, the
 /// sentences of the rules each item introduced is uncovered by.
 fn gap_changes(
     base: &[RuleCoverage],
     head: &[RuleCoverage],
     asked: (&[Asked], &[Asked]),
+    fates: &Fates,
     size: Size,
 ) -> (Vec<GapChange>, HashMap<String, Vec<String>>) {
     let ids = |c: &RuleCoverage| -> BTreeMap<String, Named> {
         (c.uncovered.iter())
-            .map(|s| {
-                (
-                    format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id),
-                    named_summary(s),
-                )
-            })
+            .map(|s| (key(s), named_summary(s)))
             .collect()
     };
     let mut out = Vec::new();
     let mut needed: HashMap<String, Vec<String>> = HashMap::new();
-    // A rule is the same when its words are, else when its link and direction are and
-    // no other rule has them (its types changed).
-    let same = |a: &RuleCoverage, b: &RuleCoverage| {
-        a.rule == b.rule
-            || (a.link == b.link
-                && a.direction == b.direction
-                && [base, head].iter().all(|side| {
-                    side.iter()
-                        .filter(|r| r.link == a.link && r.direction == a.direction)
-                        .count()
-                        == 1
-                }))
+    // Of the gaps `gone` from the base's rule `b`, those closed and those not asked for.
+    let told = |b: usize, gone: &[(&String, &Named)]| -> (Vec<Named>, Vec<NotAsked>) {
+        let (mut closed, mut not_asked) = (Vec::new(), Vec::new());
+        for (k, n) in gone {
+            match fates[b].get(*k) {
+                Some(Gone::Closed) | None => closed.push((*n).clone()),
+                Some(Gone::NotAsked(reason)) => not_asked.push(NotAsked {
+                    item: (*n).clone(),
+                    reason: reason.clone(),
+                }),
+                Some(Gone::Unknown(_)) => {}
+            }
+        }
+        not_asked.sort_by(|a, b| a.item.cmp(&b.item));
+        (sorted(closed), not_asked)
     };
     let mut seen = BTreeSet::new();
     for h in head {
-        let b = base.iter().find(|b| same(b, h));
+        let nth = same_rule(base, head, h);
+        let b = nth.map(|n| &base[n]);
         if let Some(b) = b {
             seen.insert(b.rule.clone());
         }
@@ -643,13 +675,12 @@ fn gap_changes(
             _ => BTreeMap::new(),
         };
         // A link from a test that isn't there closes none.
-        let key = |s: &ItemSummary| format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id);
         let gone: BTreeSet<String> = h.test_gone_items.iter().map(key).collect();
         let still = |k: &String| hi.contains_key(k) || gone.contains(k);
-        let closed: Vec<Named> = (bi.iter())
+        let gone: Vec<(&String, &Named)> = (bi.iter())
             .filter(|(k, _)| !still(k) && !now_excepted.contains_key(*k))
-            .map(|(_, n)| n.clone())
             .collect();
+        let (closed, not_asked) = nth.map_or_else(Default::default, |n| told(n, &gone));
         // Accepted since: still without the link.
         let known_then: BTreeSet<String> = (b.into_iter().flat_map(|b| &b.known_gaps))
             .flat_map(|g| g.items.iter().map(key))
@@ -669,6 +700,7 @@ fn gap_changes(
         let after = Some([h.covered, h.total]);
         if introduced.is_empty()
             && closed.is_empty()
+            && not_asked.is_empty()
             && now_excepted.is_empty()
             && now_known.is_empty()
             && known[0] == known[1]
@@ -692,14 +724,16 @@ fn gap_changes(
                 false => h.may_be_in.clone(),
             },
             introduced: Rows::new(sorted(introduced), size),
-            closed: Rows::new(sorted(closed), size),
+            closed: Rows::new(closed, size),
+            no_longer_asked: Rows::new(not_asked, size),
             now_excepted: Rows::new(sorted(now_excepted.into_values().cloned().collect()), size),
             now_known,
             known_gaps: (known != [0, 0]).then_some(known),
         });
     }
-    for b in base.iter().filter(|b| !seen.contains(&b.rule)) {
-        let closed: Vec<Named> = b.uncovered.iter().map(named_summary).collect();
+    for (n, b) in (base.iter().enumerate()).filter(|(_, b)| !seen.contains(&b.rule)) {
+        let gone = ids(b);
+        let (closed, not_asked) = told(n, &gone.iter().collect::<Vec<_>>());
         out.push(GapChange {
             rule: b.rule.clone(),
             sentence: b.sentence.clone(),
@@ -707,7 +741,8 @@ fn gap_changes(
             after: None,
             introduced: Rows::new(Vec::new(), size),
             may_be_in: Vec::new(),
-            closed: Rows::new(sorted(closed), size),
+            closed: Rows::new(closed, size),
+            no_longer_asked: Rows::new(not_asked, size),
             now_excepted: Rows::new(Vec::new(), size),
             now_known: Vec::new(),
             known_gaps: (b.known() > 0).then(|| [b.known(), 0]),
@@ -947,14 +982,14 @@ fn sorted(mut v: Vec<Named>) -> Vec<Named> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use super::super::{ReportArgs, report};
     use crate::api::{Access, Workspace};
     use crate::disk::tests::brake;
 
-    fn git(dir: &Path, args: &[&str]) {
+    pub(in crate::api::report) fn git(dir: &Path, args: &[&str]) {
         let ok = crate::vcs::command_outside_repository("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(["-c", "commit.gpgsign=false"])

@@ -3465,6 +3465,27 @@ Malfunction it reveals: a requirement that binds again told as an ordinary chang
 ```
 
 ```xml tyr
+<tyr-item id="bd0f8a52-6789-430d-b908-2d82efb3fd83" type="case">
+```
+
+### A rule that is gone closes no gap
+
+Fault: Between the base and the head the rule that every req needs an `explains` link is taken out of the model, `R-1` is made obsolete and `R-2` is deleted. None of the five had a test or a note.
+
+Near miss: `R-3` gets a test and `R-4` a note: both are closed, `R-4` though its rule went in the same change. `R-5` still has no test.
+
+Expected: `report --base HEAD` gives 2 gaps closed and 6 no longer asked for, each with why (`it is now obsolete`, `it was removed`, `the rule is gone`), and the same of the findings; `R-5` without its test is unchanged; the rule is under those weakened.
+
+Malfunction it reveals: a missing link told as closed because its rule or its item went, or one really closed told as no longer asked for.
+
+```xml tyr
+<tyr-field name="case">report-change-rule-gone</tyr-field>
+<tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"/>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2e1a154f-b5df-48e7-b52a-2db80299ee5e" type="case">
 ```
 

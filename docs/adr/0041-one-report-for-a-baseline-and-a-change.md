@@ -49,6 +49,10 @@ while a branch usually changes a few files.
   are; equal ones are counted, so two of one kind and one closed reads as one closed. What
   the message of a missing incoming link says of other projects is left out too (ADR 0048).
   Coverage gaps are matched per rule, by its sentence, else by its link and direction.
+- **Closed means repaired.** What nobody asks for any longer (the rule is gone or asks for
+  less, the item is obsolete, removed or of another type, the model has no such rule on a
+  field or the text) is told apart, with why. The base's rules are judged on the head's items
+  for it, once, and only when a gap is gone.
 - **Markdown to be posted, and JSON.** The first line `<!-- tyr-report -->` lets a
   pipeline find and replace its own comment; each section is folded (`<details>`) with
   its counts in the summary line; word diffs are marked `<del>`/`<ins>` or, for a host

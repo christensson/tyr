@@ -620,6 +620,26 @@ fn accepted(n: usize) -> String {
     }
 }
 
+/// `, 1 no longer asked for`: what is gone and nobody repaired, beside what a change closed.
+fn not_asked(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {n} no longer asked for"),
+    }
+}
+
+/// `rows` by why they are gone, each reason where its first row is.
+fn by_reason<'a, T>(rows: &'a [T], reason: fn(&T) -> &String) -> Vec<(&'a str, Vec<&'a T>)> {
+    let mut out: Vec<(&str, Vec<&T>)> = Vec::new();
+    for r in rows {
+        match out.iter_mut().find(|(why, _)| *why == reason(r)) {
+            Some((_, of)) => of.push(r),
+            None => out.push((reason(r), vec![r])),
+        }
+    }
+    out
+}
+
 /// How many items are decided, in the report's first line: at most three of the fields counted.
 fn decided_said(all: &[String]) -> String {
     const SHOWN: usize = 3;
@@ -789,15 +809,17 @@ impl Text for ReportResult {
                 let mut parts = Vec::new();
                 if ch.compared {
                     parts.push(format!(
-                        "findings {} introduced, {} closed{}",
+                        "findings {} introduced, {} closed{}{}",
                         ch.findings_introduced,
                         ch.findings_closed,
+                        not_asked(ch.findings_no_longer_asked),
                         accepted(ch.findings_accepted)
                     ));
                     parts.push(format!(
-                        "gaps {} introduced, {} closed{}",
+                        "gaps {} introduced, {} closed{}{}",
                         ch.gaps_introduced,
                         ch.gaps_closed,
+                        not_asked(ch.gaps_no_longer_asked),
                         accepted(ch.gaps_accepted)
                     ));
                 } else {
@@ -1202,13 +1224,25 @@ impl Text for ReportResult {
                 t.push_str(&diagnostics(&f.accepted));
                 t.push('\n');
             }
+            if !f.no_longer_asked.rows.is_empty() {
+                t.push_str("**No longer asked for, none was repaired:**\n\n");
+                for (reason, of) in by_reason(&f.no_longer_asked.rows, |r| &r.reason) {
+                    let rows: Vec<Diagnostic> = of.iter().map(|r| r.finding.clone()).collect();
+                    let count = rows.len();
+                    t.push_str(&format!("{}:\n\n", cell(reason)));
+                    t.push_str(&diagnostics(&Rows { count, rows }));
+                    t.push('\n');
+                }
+                t.push_str(&more(&f.no_longer_asked));
+            }
             t.push_str(&format!("{} unchanged\n", count(f.unchanged, "finding")));
             section(
                 &mut out,
                 &format!(
-                    "Findings ({} introduced, {} closed{})",
+                    "Findings ({} introduced, {} closed{}{})",
                     f.introduced.count,
                     f.closed.count,
+                    not_asked(f.no_longer_asked.count),
                     accepted(f.accepted.count)
                 ),
                 &t,
@@ -1216,7 +1250,7 @@ impl Text for ReportResult {
         }
         if let Some(g) = &self.gaps {
             let mut t = String::new();
-            let (mut i, mut c, mut a) = (0, 0, 0);
+            let (mut i, mut c, mut n_asked, mut a) = (0, 0, 0, 0);
             for r in g {
                 i += r.introduced.count;
                 c += r.closed.count;
@@ -1243,6 +1277,22 @@ impl Text for ReportResult {
                 if r.closed.count > 0 {
                     t.push_str(&format!("; covered now: {}", listed(&r.closed)));
                 }
+                if r.no_longer_asked.count > 0 {
+                    let rows = &r.no_longer_asked;
+                    n_asked += rows.count;
+                    if rows.rows.is_empty() {
+                        t.push_str(&format!("; no longer asked for: {}", rows.count));
+                    }
+                    for (reason, of) in by_reason(&rows.rows, |r| &r.reason) {
+                        let of: Vec<Named> = of.iter().map(|r| r.item.clone()).collect();
+                        t.push_str(&format!(
+                            "; no longer asked for ({}): {}",
+                            cell(reason),
+                            names(&of)
+                        ));
+                    }
+                    t.push_str(&more_inline(rows));
+                }
                 if r.now_excepted.count > 0 {
                     t.push_str(&format!(
                         "; excepted now (the link is no longer needed): {}",
@@ -1268,7 +1318,11 @@ impl Text for ReportResult {
             }
             section(
                 &mut out,
-                &format!("Coverage gaps ({i} introduced, {c} closed{})", accepted(a)),
+                &format!(
+                    "Coverage gaps ({i} introduced, {c} closed{}{})",
+                    not_asked(n_asked),
+                    accepted(a)
+                ),
                 &t,
             );
         }

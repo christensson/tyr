@@ -1,0 +1,680 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6dbcb120f34e5fa0309a5fc9a80feec3e657714f398cc7d70473812dbabfce05"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 4,
+      "rows": [
+        {
+          "became": "now_obsolete",
+          "change": "retired",
+          "fields": [
+            {
+              "name": "obsolete",
+              "new": "true"
+            }
+          ],
+          "item": {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "It holds.",
+            "type": "req"
+          }
+        },
+        {
+          "change": "removed",
+          "fields": [
+            {
+              "name": "key",
+              "old": "R-2"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa",
+            "title": "It holds.",
+            "type": "req"
+          },
+          "text": {
+            "added": 0,
+            "removed": 2,
+            "words": [
+              {
+                "op": "delete",
+                "text": "It holds."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "T-3"
+            }
+          ],
+          "item": {
+            "end_line": 4,
+            "file": "t.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000013",
+            "key": "T-3",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+            "title": "Shows it.",
+            "type": "test"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 7,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "key": "R-3",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "title": "It holds.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000003",
+              "type": "verifies"
+            }
+          ],
+          "text": {
+            "added": 2,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "Shows it."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "N-4"
+            }
+          ],
+          "item": {
+            "end_line": 9,
+            "file": "t.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000024",
+            "key": "N-4",
+            "line": 6,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000002",
+            "title": "Says why.",
+            "type": "note"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 11,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "key": "R-4",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "title": "It holds.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000004",
+              "type": "explains"
+            }
+          ],
+          "text": {
+            "added": 2,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "Says why."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 13,
+            "message": "needs at least one incoming 'explains' link from note",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 0
+      },
+      "no_longer_asked": {
+        "count": 6,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "reason": "it is now obsolete",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'explains' link from note",
+            "reason": "it is now obsolete",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "reason": "it was removed",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'explains' link from note",
+            "reason": "it was removed",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'explains' link from note",
+            "reason": "the rule is gone",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 17,
+            "message": "needs at least one incoming 'explains' link from note",
+            "reason": "the rule is gone",
+            "severity": "error"
+          }
+        ]
+      },
+      "unchanged": 2
+    },
+    "gaps": [
+      {
+        "after": [
+          1,
+          3
+        ],
+        "before": [
+          0,
+          5
+        ],
+        "closed": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "It holds."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 0
+        },
+        "no_longer_asked": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "reason": "it is now obsolete",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "reason": "it was removed",
+              "title": "It holds."
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test"
+      },
+      {
+        "before": [
+          0,
+          5
+        ],
+        "closed": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "It holds."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 0
+        },
+        "no_longer_asked": {
+          "count": 4,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "reason": "it is now obsolete",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "reason": "it was removed",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "reason": "the rule is gone",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-5",
+              "reason": "the rule is gone",
+              "title": "It holds."
+            }
+          ]
+        },
+        "rule": "req ← explains from note",
+        "sentence": "Every req needs an explains link from note"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d2986fad1bfe3ffee49a2292abfd100b2d337f9a67476e0b32f8784123e642de"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d2986fad1bfe3ffee49a2292abfd100b2d337f9a67476e0b32f8784123e642de"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "links[explains].require_incoming: true → (none)"
+      ],
+      "weakened": [
+        "links[explains].require_incoming was turned off"
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 2,
+        "findings_introduced": 0,
+        "findings_no_longer_asked": 6,
+        "gaps_closed": 2,
+        "gaps_introduced": 0,
+        "gaps_no_longer_asked": 6,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6dbcb120f34e5fa0309a5fc9a80feec3e657714f398cc7d70473812dbabfce05"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "ccc3e3941b0c5a10",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "obsolete": true,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8f1593afb2390b71",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 5,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "bcb5883ca7919ee8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 9,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "95fa3d0ac2476dab",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 13,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "827dbb8ea25de522",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 1,
+          "title": "Shows it.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "fba4a3935410e507",
+          "id": "aaaaaaaa-0000-4000-8000-000000000024",
+          "key": "N-4",
+          "line": 6,
+          "title": "Says why.",
+          "type": "note"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d2986fad1bfe3ffee49a2292abfd100b2d337f9a67476e0b32f8784123e642de"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 13,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 4,
+        "rows": [
+          {
+            "became": "now_obsolete",
+            "change": "retired",
+            "item": {
+              "end_line": 3,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "key": "R-1",
+              "line": 1,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "title": "It holds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "removed",
+            "item": {
+              "end_line": 7,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "key": "R-2",
+              "line": 5,
+              "short_id": "aaaaaaaa",
+              "title": "It holds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 4,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Shows it.",
+              "type": "test"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 9,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000024",
+              "key": "N-4",
+              "line": 6,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000002",
+              "title": "Says why.",
+              "type": "note"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "links[explains].require_incoming: true → (none)"
+        ],
+        "weakened": [
+          "links[explains].require_incoming was turned off"
+        ]
+      },
+      "now_obsolete": 1
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-5",
+              "title": "It holds."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "name": "T-3",
+                "title": "Shows it."
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "It holds."
+              },
+              "linked": [
+                "T-3"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

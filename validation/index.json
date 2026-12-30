@@ -2212,6 +2212,16 @@
       ]
     },
     {
+      "case": "report-change-rule-gone",
+      "hash": "69316f752780a127",
+      "id": "bd0f8a52-6789-430d-b908-2d82efb3fd83",
+      "title": "A rule that is gone closes no gap",
+      "verifies": [
+        "SW-REP-12",
+        "SW-REP-5"
+      ]
+    },
+    {
       "case": "review-renamed-value",
       "hash": "0f183defd0d992e9",
       "id": "b43a53b2-ddff-4420-aab1-89dd9e141e96",
@@ -4666,9 +4676,10 @@
         "report-change-input",
         "report-change-model",
         "report-change-nested-model",
+        "report-change-rule-gone",
         "run-time/hidden-changes"
       ],
-      "hash": "8b18ca8c1869b0c5",
+      "hash": "dd0e184821446d16",
       "id": "c109c155-f76f-40c4-abea-c8192dbf0b78",
       "key": "SW-REP-5",
       "title": "Findings and gaps a change opens and closes",
@@ -4739,6 +4750,18 @@
       "id": "bc8707c7-512d-4ea0-82f8-b40a69f61bde",
       "key": "SW-REP-11",
       "title": "What became of an item",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-rule-gone"
+      ],
+      "hash": "16bdf4b01966cc9b",
+      "id": "aac77f9e-ab36-4691-a7f9-71126b94211d",
+      "key": "SW-REP-12",
+      "title": "Closed means repaired",
       "uses": [
         "U5"
       ]
@@ -4909,6 +4932,7 @@
         "SW-REP-9",
         "SW-REP-10",
         "SW-REP-11",
+        "SW-REP-12",
         "SW-VCS-22",
         "SW-VCS-23"
       ],
