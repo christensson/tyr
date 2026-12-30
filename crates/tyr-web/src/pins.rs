@@ -64,20 +64,6 @@ pub struct PinRow {
 }
 
 impl PinRow {
-    /// What names it to `unpin`: the whole id (one no longer there too), a document's
-    /// path (`PROJECT:path` another project's).
-    pub fn unpin_ref(&self) -> String {
-        if self.ty == tyr_core::model::DOC_TYPE {
-            return self.reference.clone();
-        }
-        match self.at {
-            At::Doc => self.file.clone(),
-            // A document no longer there: by its path, as kept.
-            At::Gone if self.reference == self.file && !self.file.is_empty() => self.file.clone(),
-            _ => self.id.clone(),
-        }
-    }
-
     /// Its tooltip: the title, then the type, status and place.
     pub fn tooltip(&self) -> String {
         let place = match self.line {
@@ -680,7 +666,7 @@ pub fn PinnedSection() -> impl IntoView {
     let row_view = move |k: usize, r: PinRow, n: usize, tab: bool, focused: bool| {
         let r2 = r.clone();
         let r3 = r.clone();
-        let unpin_ref = r.unpin_ref();
+        let unpin_ref = r.reference.clone();
         let reference = r.reference.clone();
         let reference2 = r.reference.clone();
         let has_href = route(&r).is_some();
@@ -755,7 +741,7 @@ pub fn PinnedSection() -> impl IntoView {
                                 // The next row (else the one before) keeps the keys.
                                 let next = untrack(move || rows.with(|rs| rs.get(k + 1).or_else(|| k.checked_sub(1).and_then(|p| rs.get(p))).map(|x| x.reference.clone())));
                                 cursor.set(next);
-                                write("unpin", json!({"items": [r3.unpin_ref()]}), false);
+                                write("unpin", json!({"items": [r3.reference.clone()]}), false);
                             }
                             // A row with no address: Enter says why it goes nowhere.
                             "Enter" if !has_href => go(&r3),
@@ -942,16 +928,18 @@ mod tests {
         assert!(by_id(&r[0], c) && by_id(&r[0], &format!("tyr/cus:{c}")));
         assert!(!by_id(&r[0], &format!("tyr/other:{c}")));
         assert!(!by_id(&r[0], ""));
+        // Never by its bare id, which an item here may have too.
+        assert_eq!(r[0].reference, format!("tyr/cus:{c}"));
         let name = "tyr/cus:requirements/customer.md";
         assert_eq!(
-            (r[1].name.as_str(), r[1].unpin_ref()),
+            (r[1].name.as_str(), r[1].reference.clone()),
             (name, name.to_string())
         );
         assert_eq!(r[1].at, At::OtherDoc("tyr/cus".into()));
         assert!(!by_id(&r[1], "requirements/customer.md"));
         let mut gone = r[1].clone();
         gone.at = At::Gone;
-        assert_eq!(gone.unpin_ref(), name);
+        assert_eq!(gone.reference, name);
     }
 
     /// <tyr-item id="0f4d8e2a-7c19-4b63-a5e1-2d9c6b8f3a70" type="unittest">

@@ -599,9 +599,16 @@ fn find(o: &Owner, entries: &[Entry], reference: &str) -> Result<Option<usize>> 
             })
     };
     let matching: Vec<usize> = (0..seen.len()).filter(|&i| kept(&seen[i])).collect();
+    // An id that several projects have names this one's; another's is `PROJECT:ID`.
+    let own = || {
+        let one =
+            (matching.iter()).all(|&i| seen[i].doc.is_none() && seen[i].id == seen[matching[0]].id);
+        (matching.iter().copied()).find(|&i| one && seen[i].project.is_none())
+    };
     match matching.as_slice() {
         [i] => return Ok(Some(*i)),
         [] => {}
+        _ if own().is_some() => return Ok(own()),
         _ => bail!(
             Ambiguous,
             "'{r}' names several pinned items; give the whole id or PROJECT:KEY"
@@ -869,6 +876,66 @@ mod tests {
         let u = unpin_(&home, &[&format!("{HOME}:SYS-BRK-2")]);
         assert_eq!(u.unpinned, ["SYS-BRK-2"]);
         assert_eq!(pins(&home, &PinsArgs {}).unwrap().pins, []);
+    }
+
+    /// <tyr-item id="b6e329b6-b66f-45e3-b98a-d31baa3f559d" type="unittest">
+    /// Of an item here and one of another project with the same id, both pinned, the id, its
+    /// first characters and `OWN:ID` unpin the one here and `PROJECT:ID` the other, in either
+    /// order of the list, seen from the opened project and from the other one.
+    /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_id_of_two_projects_unpins_the_one_here() {
+        let (d, home) = brake();
+        let item = |ws: &Workspace, key: &str| {
+            let p = ws.project();
+            (p.items.iter())
+                .find(|i| crate::graph::key_or_short(p, i) == key)
+                .unwrap()
+                .clone()
+        };
+        let id = item(&home, "SYS-BRK-1").id;
+        let there = external(&d);
+        let other = item(&there, "CUS-BRK-2");
+        let file = there.project().model.root.join(&other.file);
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace(&other.id, &id)).unwrap();
+        let home = Workspace::open(&d.path().join("brake"), Access::ReadOnly).unwrap();
+        let ext = external(&d);
+        let (own, others) = (format!("{HOME}:{id}"), format!("{EXT}:{id}"));
+        let (sys, cus) = ("SYS-BRK-1", format!("{EXT}:CUS-BRK-2"));
+        for order in [[&id, &others], [&others, &id]] {
+            for (name, want) in [
+                (&id, sys),
+                (&id[..8].to_string(), sys),
+                (&own, sys),
+                (&others, &cus),
+            ] {
+                pin_(&home, &order.map(String::as_str), None).unwrap();
+                let u = unpin_(&home, &[name]);
+                assert_eq!(u.unpinned, [want], "{name}");
+                unpin(
+                    &home,
+                    &UnpinArgs {
+                        items: vec![],
+                        all: true,
+                    },
+                )
+                .unwrap();
+            }
+            for (name, want) in [(&id, "CUS-BRK-2"), (&own, &format!("{HOME}:SYS-BRK-1"))] {
+                pin_(&home, &order.map(String::as_str), None).unwrap();
+                assert_eq!(unpin_(&ext, &[name]).unpinned, [want], "{name}");
+                unpin(
+                    &home,
+                    &UnpinArgs {
+                        items: vec![],
+                        all: true,
+                    },
+                )
+                .unwrap();
+            }
+        }
     }
 
     /// <tyr-item id="3fe2c218-1492-4218-a7b1-afbe23c5e583" type="unittest">

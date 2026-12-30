@@ -166,16 +166,16 @@ pub(super) fn browse() -> AnyView {
             request_animation_frame(crate::itemize::settle);
             let (up, down) = s.index.with(|idx| {
                 let up: Vec<(Row, String)> = row.links.iter().filter(|l| !idx.down_types.contains(&l.ty))
-                    .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))
-                    .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
+                    .filter_map(|l| idx.to(l).map(|i| (idx.rows[i].clone(), l.ty.clone())))
+                    .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| idx.leads_to(l, &row) && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
                     .collect();
-                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none() && !idx.down_types.contains(&l.ty)).map(|l| {
+                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.to(l).is_none() && !idx.down_types.contains(&l.ty)).map(|l| {
                     // Named by project and short id until the item pane gives its key.
                     let short = &l.target[..8.min(l.target.len())];
                     (l.project.as_ref().map_or_else(|| short.to_string(), |p| format!("{p}:{short}")), l.ty.clone())
                 }).collect();
-                let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
-                    .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone()))))
+                let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| idx.leads_to(l, &row) && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
+                    .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.to(l).map(|i| (idx.rows[i].clone(), l.ty.clone()))))
                     .collect();
                 ((up, ext), down)
             });

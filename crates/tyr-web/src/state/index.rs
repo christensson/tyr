@@ -624,18 +624,32 @@ impl Index {
             .links
             .iter()
             .filter(|l| !self.down_types.contains(&l.ty))
-            .filter_map(|l| self.by_id.get(&l.target).copied())
+            .filter_map(|l| self.to(l))
             .collect();
         for (i, r) in self.rows.iter().enumerate() {
             if r.links
                 .iter()
-                .any(|l| l.target == row.id && self.down_types.contains(&l.ty))
+                .any(|l| self.leads_to(l, row) && self.down_types.contains(&l.ty))
             {
                 v.push(i);
             }
         }
         v.dedup();
         v
+    }
+
+    /// The item of this project that `l` leads to: none for a link into another project, one of
+    /// whose items may have the id of one here.
+    pub fn to(&self, l: &RowLink) -> Option<usize> {
+        self.by_id
+            .get(&l.target)
+            .copied()
+            .filter(|_| l.project.is_none())
+    }
+
+    /// Whether `l` leads to the item `row` of this project.
+    pub fn leads_to(&self, l: &RowLink, row: &Row) -> bool {
+        l.target == row.id && l.project.is_none()
     }
 
     /// Each item's downstream items, by index.
@@ -654,7 +668,7 @@ impl Index {
         let mut ch: Vec<Vec<(&str, usize)>> = vec![Vec::new(); self.rows.len()];
         for (i, r) in self.rows.iter().enumerate() {
             for l in &r.links {
-                let Some(&t) = self.by_id.get(&l.target) else {
+                let Some(t) = self.to(l) else {
                     continue;
                 };
                 if self.down_types.contains(&l.ty) {

@@ -849,14 +849,14 @@ fn references_list(v: &Value) -> AnyView {
     view! {
             <ul class="links">
                 {refs.iter().map(|r| {
-                    let n = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).unwrap_or("?").to_string();
+                    let n = views::whole_name(&r["item"]);
                     let t = r["item"]["title"].as_str().unwrap_or("").to_string();
                     let n2 = n.clone();
                     view! { <li class="link" on:click=move |_| if selecting() { s.focus(&n2) }><span class="ltype">"refers to"</span>{item_chip(n, t.clone())}<span class="ltitle" title=t.clone()>{t.clone()}</span></li> }
                 }).collect_view()}
                 {by.iter().map(|r| {
                     let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
-                    let item = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).map(str::to_string);
+                    let item = r["item"].is_object().then(|| views::whole_name(&r["item"]));
                     let t = r["item"]["title"].as_str().unwrap_or("").to_string();
                     let n2 = item.clone();
                     view! { <li class="link" class:inert=n2.is_none() on:click=move |_| if let Some(n) = &n2 && selecting() { s.focus(n) }><span class="ltype">"referred by"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted" title=at.clone()>{at.clone()}</span></li> }

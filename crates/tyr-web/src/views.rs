@@ -801,6 +801,9 @@ mod tests {
         let check = include_str!("views/check.rs");
         assert!(check.contains(".or_else(|| x.of_another())"));
         assert!(check.contains("missing.iter().map(|m| item_chip(whole_name(m),"));
+        // Nor in the item pane's References.
+        let pane = include_str!("shell/inspector.rs");
+        assert_eq!(pane.matches("views::whole_name(&r[\"item\"])").count(), 2);
     }
 
     /// <tyr-item id="83779edb-2159-4742-adf9-95a027e1a404" type="unittest">

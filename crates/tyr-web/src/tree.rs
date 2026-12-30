@@ -840,6 +840,30 @@ mod tests {
         assert_eq!(names, ["STK-24", "STK-23", "SW-1"]);
     }
 
+    /// <tyr-item id="f871dbcf-9b04-489c-b12f-3f2b31f3d06c" type="unittest">
+    /// An item here with the id of another project's item keeps its place in the trace tree
+    /// when it or another item links to that one: nothing is above or below it for that link.
+    /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_projects_item_with_an_id_of_one_here_is_not_it() {
+        let rows = |project: Option<&str>| {
+            let mut one = Row::test("ID-1", "REQ-1", "a.md", 1, &[("refines", "ID-2")]);
+            let mut two = Row::test("ID-2", "REQ-2", "a.md", 2, &[("refines", "ID-1")]);
+            for l in one.links.iter_mut().chain(&mut two.links) {
+                l.project = project.map(str::to_string);
+            }
+            Index::new(vec![one, two], Default::default(), 1)
+        };
+        let of = |idx: &Index| -> Vec<Vec<usize>> { idx.children().to_vec() };
+        let there = rows(Some("demo/lamp"));
+        assert_eq!(roots(&there, true), [0, 1]);
+        assert_eq!(of(&there), [vec![], Vec::<usize>::new()]);
+        assert!(there.is_root(0) && there.is_root(1));
+        assert_eq!(there.up(&there.rows[0]), Vec::<usize>::new());
+        assert_eq!(of(&rows(None)), [[1], [0]]);
+    }
+
     /// <tyr-item id="66644fbf-a066-41aa-960d-63fd811d1fb2" type="unittest">
     /// Items that link in a circle are in the trace tree, with obsolete items shown and
     /// hidden: the first of the circle is a root, its tooltip saying why, and the path to
