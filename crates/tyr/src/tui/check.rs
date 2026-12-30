@@ -133,6 +133,8 @@ pub struct Check {
     pub coverage: Vec<RuleCoverage>,
     /// Why its numbers may promise too much.
     doubts: coverage::Doubts,
+    /// How many of the links counted are to be reviewed.
+    to_review: usize,
     /// Why the coverage could not be computed (an unknown rule or item type).
     pub coverage_error: Option<String>,
     /// The items each rule of [`Check::coverage`] finds without its link and nobody accepted,
@@ -272,7 +274,9 @@ impl Check {
                 stamp: false,
             },
         ) {
-            Ok(r) => (check.coverage, check.doubts) = (r.rules, r.doubts),
+            Ok(r) => {
+                (check.coverage, check.doubts, check.to_review) = (r.rules, r.doubts, r.to_review)
+            }
             Err(e) => check.coverage_error = Some(e.message),
         }
         let w = snap.world();
@@ -418,6 +422,7 @@ impl Check {
                     out.extend(items.iter().copied().map(Row::Uncovered));
                 }
             }
+            out.extend(coverage::to_review_line(self.to_review).map(Row::Note));
             return out;
         }
         let mut groups: Vec<((Kind, String), Vec<usize>)> = Vec::new();

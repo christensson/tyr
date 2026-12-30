@@ -239,7 +239,8 @@
                   {
                     "id": "aaaaaaaa-0000-4000-8000-000000000015",
                     "name": "T-5",
-                    "outcome": "pass"
+                    "outcome": "pass",
+                    "unreviewed": true
                   }
                 ]
               },
@@ -264,7 +265,8 @@
                 ]
               }
             ],
-            "link": "verifies"
+            "link": "verifies",
+            "pass_unreviewed": 1
           }
         ],
         "type": "result"
@@ -524,7 +526,8 @@
                       "id": "aaaaaaaa-0000-4000-8000-000000000015",
                       "name": "T-5",
                       "outcome": "pass",
-                      "review": "unreviewed"
+                      "review": "unreviewed",
+                      "unreviewed": true
                     }
                   ]
                 },
@@ -555,7 +558,8 @@
                   ]
                 }
               ],
-              "link": "verifies"
+              "link": "verifies",
+              "pass_unreviewed": 1
             }
           ],
           "type": "result"
@@ -736,6 +740,9 @@
             "label": "Test results",
             "outcomes": {
               "pass": 5
+            },
+            "pass_unreviewed": {
+              "verifies": 1
             },
             "targets": 5,
             "through": {

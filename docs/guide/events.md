@@ -226,8 +226,21 @@ link was reviewed is [suspect](review-and-history.md#reviewed-links), and a pass
   outdated: judge T-1 against SW-1 again (`tyr review T-1 --to SW-1`), then run it again if it changed
 ```
 
-A link with no review recorded is no such mark: it says nothing of a change. `tyr check
---strict` reports both.
+A link with no review recorded is no such mark: it says nothing of a change. The requirement
+passes, and the count and the test say that nobody has recorded whether this test tests it:
+
+```text
+    pass  SW-2 9c1d2e3f sw_req  Stop in time  ← T-2 pass (no review recorded)
+  2 targets: 2 pass; 2 items through verifies: 2 pass (1 of them over a link with no review recorded)
+```
+
+So do `tyr report`, `tyr info` and both UIs, there with a way to Review (`unreviewed` at the test
+and `pass_unreviewed` beside the counts in JSON). `tyr events --strict` accepts such a pass;
+`tyr check --strict` reports both kinds of link. Of a link type without `review: true` nothing is
+said, as nobody is asked for a review.
+
+**What a pass never says** is whether the tests test all of the requirement: a pass means that
+every test linked to it passed. A report says so above its items.
 
 **A change since the run.** With `vcs: git` and a source field of `role: commit`, tyr reads the
 items as the run's commit holds them. Where the requirement or the test read otherwise then,

@@ -34,6 +34,32 @@ impl Status {
     }
 }
 
+/// What stands at a pass over a link that has none.
+pub const NO_REVIEW: &str = "no review recorded";
+
+/// How many of `pass` items that pass do so over a link with no review recorded, beside that
+/// count: "2 of them over a link with no review recorded"; `None` for none. The only place that says it.
+pub fn over_unreviewed(unreviewed: usize, pass: usize) -> Option<String> {
+    let link = "over a link with no review recorded";
+    (unreviewed > 0).then(|| match (unreviewed == pass, pass) {
+        (true, 1) => link.to_string(),
+        (true, _) => format!("all {link}"),
+        (false, _) => format!("{unreviewed} of them {link}"),
+    })
+}
+
+/// The items per status, in order: "1 fail, 6 pass (2 of them over a link with no review recorded)".
+pub fn status_counts(counts: &Counts<Status>, unreviewed: usize) -> Vec<(Status, String)> {
+    (Status::ALL.iter())
+        .filter_map(|s| counts.get(s).map(|n| (*s, *n)))
+        .map(|(s, n)| {
+            let said = format!("{n} {}", s.word());
+            let beside = over_unreviewed(unreviewed, n).filter(|_| s == Status::Pass);
+            (s, beside.map_or(said.clone(), |b| format!("{said} ({b})")))
+        })
+        .collect()
+}
+
 /// A target linking to an item, with its outcome, the expected runs it has no result in, and
 /// why its pass is outdated: "T-1 pass (link suspect)"; `name` as the output writes it.
 pub fn linking_words(l: &Linking, name: &str) -> String {
@@ -52,6 +78,10 @@ pub fn linking_words(l: &Linking, name: &str) -> String {
 pub(super) fn linking_reasons(l: &Linking) -> Vec<String> {
     let mut why = Vec::new();
     why.extend(missing_words(&l.missing_in));
+    // A report has a column for it.
+    if l.unreviewed && l.review.is_none() {
+        why.push(NO_REVIEW.to_string());
+    }
     if l.suspect {
         why.push("link suspect".to_string());
     }
@@ -141,7 +171,14 @@ pub fn without_result_short(t: &EventTypeVerdict) -> Option<String> {
 /// without a result, then its items per status through each link.
 pub fn section_counts(t: &TypeSection) -> String {
     let items: Vec<_> = (t.through.iter())
-        .map(|x| (x.link.as_str(), x.item_count(), &x.counts))
+        .map(|x| {
+            (
+                x.link.as_str(),
+                x.item_count(),
+                &x.counts,
+                x.pass_unreviewed,
+            )
+        })
         .collect();
     counts_text(
         (t.target_count(), &t.counts),
@@ -152,11 +189,11 @@ pub fn section_counts(t: &TypeSection) -> String {
 }
 
 /// Targets, then the items through each link, each with how many per outcome or status;
-/// `view`: of a filtered output, where the items out of scope are not listed.
+/// and how many pass over a link with no review recorded; `view`: of a filtered output, where the items out of scope are not listed.
 pub fn counts_text(
     (targets, outcomes): (usize, &Counts<Verdict>),
     without: Option<String>,
-    items: &[(&str, usize, &Counts<Status>)],
+    items: &[(&str, usize, &Counts<Status>, usize)],
     view: bool,
 ) -> String {
     let per: Vec<String> = (outcomes.iter())
@@ -167,12 +204,11 @@ pub fn counts_text(
         false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
     }];
     parts.extend(without);
-    for (link, count, counts) in items {
-        let per: Vec<String> = (Status::ALL.iter())
-            .filter_map(|st| counts.get(st).map(|n| (st, n)))
-            .map(|(st, n)| match view && *st == Status::OutOfScope {
-                true => format!("{n} {} (not listed)", st.word()),
-                false => format!("{n} {}", st.word()),
+    for (link, count, counts, unreviewed) in items {
+        let per: Vec<String> = (status_counts(counts, *unreviewed).into_iter())
+            .map(|(st, said)| match view && st == Status::OutOfScope {
+                true => format!("{said} (not listed)"),
+                false => said,
             })
             .collect();
         parts.push(format!(
@@ -270,4 +306,77 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::cases::{case_names, cases_dir, event_paths};
+    use crate::api::events::{EventsArgs, judge_with};
+    use crate::api::{Access, Workspace};
+    use crate::review::LinkReview;
+
+    /// <tyr-item id="a4e0b7d2-96c3-4f18-8b5d-c1f2703e6a59" type="unittest">
+    /// Of every validation case with a run, an item is counted as passing over a link with no
+    /// review recorded where it passes and one of its targets that passes links so, and nowhere
+    /// else: never where the model reviews no link, nor of an item with another status, nor
+    /// beside an outdated pass. The status, and with it the verdict, is a pass all the same. Such
+    /// a pass is said in the counts and at the target, any other with nothing beside it.
+    /// <tyr-link type="verifies" target="46d19a0e-b4e6-4cfb-8013-08f5f32c7894"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_pass_over_a_link_without_review_is_told() {
+        let (mut told, mut others) = (0, 0);
+        for case in case_names() {
+            let dir = cases_dir().join(&case);
+            let expected = std::fs::read_to_string(dir.join("expected.json")).unwrap();
+            let expected: serde_json::Value = serde_json::from_str(&expected).unwrap();
+            let args: Vec<String> = serde_json::from_value(expected["args"].clone()).unwrap();
+            let args = EventsArgs {
+                paths: event_paths(&args),
+                ..Default::default()
+            };
+            // Some cases hold a model or a run that cannot be read.
+            let Ok(ws) = Workspace::open(&dir, Access::ReadOnly) else {
+                continue;
+            };
+            if args.paths.is_empty() {
+                continue;
+            }
+            let Ok(r) = judge_with(&ws, &args, &mut Default::default()) else {
+                continue;
+            };
+            let reviews = !ws.project().model.reviewed_types().is_empty();
+            for t in &r.types {
+                let mut n = 0;
+                for x in &t.through {
+                    let mut of_x = 0;
+                    for i in &x.items {
+                        let mut some = false;
+                        for l in &i.targets {
+                            let open = l.link.is_some_and(|(_, r)| r == LinkReview::Unreviewed);
+                            let passes = l.outcome == Verdict::Pass && l.out_of_scope.is_none();
+                            assert_eq!(l.unreviewed, open && passes && !l.outdated(), "{case}");
+                            assert_eq!(linking_words(l, "T").contains(NO_REVIEW), l.unreviewed);
+                            some |= l.unreviewed;
+                        }
+                        of_x += usize::from(some && i.status == Status::Pass);
+                        others += usize::from(some && i.status != Status::Pass);
+                    }
+                    assert_eq!(x.pass_unreviewed, of_x, "{case}");
+                    n += of_x;
+                }
+                assert!(reviews || n == 0, "{case}");
+                assert_eq!(section_counts(t).contains("no review recorded"), n > 0);
+                told += n;
+            }
+        }
+        assert!(told > 0 && others == 0, "{told} {others}");
+        let of = |unreviewed, pass| over_unreviewed(unreviewed, pass);
+        assert_eq!(of(0, 3), None);
+        let link = "over a link with no review recorded";
+        assert_eq!(of(1, 1).unwrap(), link);
+        assert_eq!(of(3, 3).unwrap(), format!("all {link}"));
+        assert_eq!(of(2, 3).unwrap(), format!("2 of them {link}"));
+    }
 }

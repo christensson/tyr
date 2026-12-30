@@ -982,6 +982,16 @@
       ]
     },
     {
+      "case": "events-link-unreviewed",
+      "hash": "54f6b5a229e29f7e",
+      "id": "46c1bdca-3ee3-4e17-9f0b-7d2fe04a81b5",
+      "title": "A pass over a link with no review recorded",
+      "verifies": [
+        "SW-EVT-24",
+        "SW-CHECK-53"
+      ]
+    },
+    {
       "case": "events-out-of-scope",
       "hash": "9566459aea338f38",
       "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
@@ -2884,11 +2894,11 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "4c19bb20329d451c",
+      "hash": "d9f5eaf98e9dfc80",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so. Whether a run saw uncommitted changes is not known (a `note:`), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
       "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
@@ -3523,6 +3533,18 @@
     },
     {
       "cases": [
+        "events-link-unreviewed"
+      ],
+      "hash": "a8c67cc3034fa2a9",
+      "id": "fb116587-e9f0-4c8b-823b-8aad24ed4cad",
+      "key": "SW-CHECK-53",
+      "title": "Links to review among those a coverage counts",
+      "uses": [
+        "U3"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "653abe608aead110",
@@ -3832,7 +3854,7 @@
         "events-outdated-strict",
         "run-time/hidden-changes"
       ],
-      "hash": "6570b621d7d1f462",
+      "hash": "fcb51642804538f4",
       "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
       "key": "SW-EVT-15",
       "title": "A pass older than its item",
@@ -3911,6 +3933,19 @@
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-link-unreviewed"
+      ],
+      "hash": "980ec5b4cace4f9e",
+      "id": "46d19a0e-b4e6-4cfb-8013-08f5f32c7894",
+      "key": "SW-EVT-24",
+      "title": "A pass over a link with no review recorded",
       "uses": [
         "U5",
         "U7"
@@ -4922,6 +4957,7 @@
         "SW-CHECK-40",
         "SW-CHECK-44",
         "SW-CHECK-45",
+        "SW-CHECK-53",
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",
@@ -4967,6 +5003,7 @@
         "SW-EVT-14",
         "SW-EVT-19",
         "SW-EVT-7",
+        "SW-EVT-24",
         "SW-SCAN-4",
         "SW-PLAT-2",
         "SW-PROJ-14",
@@ -5013,6 +5050,7 @@
         "SW-EVT-19",
         "SW-EVT-22",
         "SW-EVT-7",
+        "SW-EVT-24",
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",

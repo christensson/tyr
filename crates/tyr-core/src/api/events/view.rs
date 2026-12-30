@@ -169,7 +169,10 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             if !x.items.iter().any(without) {
                 x.may_be_in.clear();
             }
-            x.matching = Some(Matching::of(x.items.iter().map(|i| Some(i.status))));
+            x.matching = Some(Matching {
+                pass_unreviewed: x.items.iter().filter(|i| i.passes_unreviewed()).count(),
+                ..Matching::of(x.items.iter().map(|i| Some(i.status)))
+            });
             x.left_out += all - x.items.len();
         }
         let all = t.targets.len();

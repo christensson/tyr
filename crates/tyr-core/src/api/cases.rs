@@ -270,6 +270,20 @@ fn assert_same_run(v: &Value, args: &[String]) {
         let without = t.get("without_result").cloned();
         let of = |e: &Value| e["types"][k]["without_result"].get("count").cloned();
         assert!(events.is_none_or(|e| of(e) == without), "{t}");
+        // So the passes over a link with no review recorded, by link.
+        let of = |e: &Value| -> serde_json::Map<String, Value> {
+            (e["types"][k]["through"].as_array().into_iter().flatten())
+                .filter_map(|x| {
+                    Some((
+                        x["link"].as_str()?.into(),
+                        x.get("pass_unreviewed")?.clone(),
+                    ))
+                })
+                .collect()
+        };
+        let unreviewed = (t.get("pass_unreviewed"))
+            .map_or(Default::default(), |u| u.as_object().unwrap().clone());
+        assert!(events.is_none_or(|e| of(e) == unreviewed), "{t}");
     }
     assert_eq!(types, said["types"]);
 }

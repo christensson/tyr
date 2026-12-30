@@ -4,8 +4,10 @@ use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 mod doubts;
+mod to_review;
 
 pub use doubts::{Doubts, OtherVersion, other_version_line, read_other_version, test_gone_line};
+pub use to_review::to_review_line;
 
 use super::known_gaps::{self, RuleKnownGaps};
 use super::scope::Scope;
@@ -344,6 +346,10 @@ pub struct CoverageResult {
     /// Why the numbers may promise too much although no link is missing: `--strict` fails on it.
     #[serde(skip_serializing_if = "Doubts::is_empty")]
     pub doubts: Doubts,
+    /// How many of the links counted are suspect or have no review recorded. They count all the
+    /// same, and `--strict` accepts them here: `check --strict` does not.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub to_review: usize,
     /// Present when paths limited the counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<super::info::ScopeInfo>,
@@ -398,11 +404,14 @@ pub fn run(ws: &Workspace, args: &CoverageArgs) -> Result<CoverageResult> {
         }
     }
     let scope = Scope::resolve(ws, &args.paths)?;
-    let rules = rules(ws, &scope, &args.types, &args.rules, !args.summary);
+    let found = found(ws, &scope, &args.types, &args.rules);
+    let to_review = to_review::count(ws, &scope, &args.types, &found);
+    let rules = told(ws, found, !args.summary);
     let in_scope = |it: &crate::scan::Item| !it.obsolete && scope.contains(&it.file);
     Ok(CoverageResult {
         doubts: Doubts::of(ws, &rules),
         rules,
+        to_review,
         narrowed: !args.rules.is_empty() || !args.types.is_empty(),
         strict: false,
         scope: (!scope.is_all()).then(|| super::info::ScopeInfo {
@@ -424,6 +433,16 @@ pub(crate) fn rules(
     names: &[String],
     uncovered: bool,
 ) -> Vec<RuleCoverage> {
+    told(ws, found(ws, scope, types, names), uncovered)
+}
+
+/// What [`rules`] tells, as the check finds it.
+fn found(
+    ws: &Workspace,
+    scope: &Scope,
+    types: &[String],
+    names: &[String],
+) -> Vec<crate::check::Coverage> {
     let p = ws.project();
     let keep = |i: usize| {
         scope.contains(&p.items[i].file)
@@ -443,6 +462,13 @@ pub(crate) fn rules(
                 || c.item_types == ["any"]
                 || c.item_types.iter().any(|t| types.contains(t))
         })
+        .collect()
+}
+
+fn told(ws: &Workspace, found: Vec<crate::check::Coverage>, uncovered: bool) -> Vec<RuleCoverage> {
+    let p = ws.project();
+    let world = ws.snapshot().world();
+    (found.into_iter())
         .map(|c| {
             let covered = c.total - c.missing.len() - c.missing_external.len();
             let others = if c.other_types.is_empty() {

@@ -1679,3 +1679,88 @@ fn events_open_in_the_terminal_ui() {
     }
     assert!(said(&["events", hil, "--readonly"]).contains("--tui"));
 }
+
+/// <tyr-item id="e5a2c8f0-41b7-4d3e-96a0-7b9d1c5e2f84" type="integrationtest">
+/// A requirement that passes over a link with no review recorded is a pass in `events`, with
+/// `--strict` too, `report`, `info` and `coverage`, and each says so beside its count in one
+/// number; the target names it, a report's column of reviews takes its place, and what a pass
+/// says stands above its items. Once the link is reviewed, no output says anything of it.
+/// <tyr-link type="verifies" target="46d19a0e-b4e6-4cfb-8013-08f5f32c7894"></tyr-link>
+/// <tyr-link type="verifies" target="fb116587-e9f0-4c8b-823b-8aad24ed4cad"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_pass_over_a_link_without_a_review() {
+    let d = tempfile::tempdir().unwrap();
+    let d = common::real_path(d.path());
+    let model = concat!(
+        "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n  - name: test\n",
+        "links:\n  - {name: verifies, from: test, to: req, review: true, require_incoming: true}\n",
+        "event_sources:\n  - {name: run}\nevents:\n  - name: result\n    targets: [test]\n",
+        "    fields: [{name: status, type: string}]\n",
+        "    outcome: {field: status, pass: [ok], fail: [no], through: [verifies]}\n",
+    );
+    write_file(&d, "tyr-model.yaml", model);
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    let items = format!(
+        concat!(
+            "<tyr-item id=\"{}\" type=\"req\">\n### R\n</tyr-item>\n\n",
+            "<tyr-item id=\"{}\" type=\"test\">\n### T\n",
+            "<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n",
+        ),
+        id(1),
+        id(2),
+        id(1)
+    );
+    write_file(&d, "a.md", &items);
+    let run = format!(
+        "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" type=\"result\" status=\"ok\"/>\n",
+        id(2)
+    );
+    write_file(&d, "run.log", &run);
+    let said = |args: &[&str]| {
+        let r = tyr(&d, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    let commands: [&[&str]; 5] = [
+        &["events", "run.log"],
+        &["events", "run.log", "--strict"],
+        &["report", "--events", "run.log"],
+        &["info", "--events", "run.log"],
+        &["coverage", "--strict"],
+    ];
+    let count = "1 pass (over a link with no review recorded)";
+    let wants: [&[&str]; 5] = [
+        &[" pass (no review recorded)", count, "\nok: "],
+        &[count, "\nok: "],
+        &[
+            count,
+            "pass: every test linked to it passed. Whether they test all it says, tyr doesn't know.",
+            " pass | unreviewed |",
+        ],
+        &["1 pass, over a link with no review recorded  (`tyr events run.log --strict`)"],
+        &[
+            "1 of the links counted here is suspect or has no review recorded (`tyr review --list`)\ncovered: ",
+        ],
+    ];
+    for (args, wants) in commands.iter().zip(wants) {
+        let out = said(args);
+        for want in wants {
+            assert!(out.contains(want), "{args:?}: {want}\n{out}");
+        }
+    }
+    let r = said(&["events", "run.log", "--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+    let x = &v["types"][0]["through"][0];
+    assert_eq!(x["pass_unreviewed"], 1);
+    assert_eq!(x["items"][0]["status"], "pass");
+    assert_eq!(x["items"][0]["targets"][0]["unreviewed"], true);
+
+    said(&["review", &id(2)]);
+    for args in commands {
+        let out = said(args);
+        assert!(!out.contains("a link with no review"), "{args:?}: {out}");
+        assert!(!out.contains("(no review recorded)"), "{args:?}: {out}");
+        assert!(!out.contains("links counted here"), "{args:?}: {out}");
+    }
+}

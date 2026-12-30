@@ -7,7 +7,7 @@ use super::*;
 use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
-use tyr_core::api::events::words::without_result_short;
+use tyr_core::api::events::words::{status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
@@ -18,6 +18,10 @@ use tyr_core::api::stamp::ExternalStamp;
 use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
 use tyr_core::vcs::Revision;
+
+/// What an item's status in a run's section stands for, above the tables of the items.
+const WHAT_A_PASS_SAYS: &str = "pass: every test linked to it passed. Whether they test all it \
+                                says, tyr doesn't know.\n\n";
 
 /// The first line of every report.
 pub const MARKER: &str = "<!-- tyr-report -->";
@@ -793,8 +797,9 @@ impl Text for ReportResult {
                         parts[0].push_str(&format!(", {none}"));
                     }
                     for (link, per) in &t.through {
-                        let st: Vec<String> = (tyr_core::api::events::Status::ALL.iter())
-                            .filter_map(|s| per.get(s).map(|n| format!("{n} {}", s.word())))
+                        let unreviewed = t.pass_unreviewed.get(link).copied().unwrap_or(0);
+                        let st: Vec<String> = (status_counts(per, unreviewed).into_iter())
+                            .map(|(_, said)| said)
                             .collect();
                         parts.push(format!("through {link}: {}", st.join(", ")));
                     }
@@ -1604,6 +1609,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 ));
             }
             b.push('\n');
+        }
+        if !t.through.is_empty() {
+            b.push_str(WHAT_A_PASS_SAYS);
         }
         for x in &t.through {
             b.push_str(&format!("Through {}:\n\n", code(&x.link)));

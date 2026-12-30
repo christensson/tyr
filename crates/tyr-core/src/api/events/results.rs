@@ -12,7 +12,8 @@ use serde_json::{Map, Value, json};
 
 use super::outdated::Versions;
 use super::words::{
-    count_of, judged_line, made_elsewhere, outdated_lines, qualified, section_counts, verdict_words,
+    NO_REVIEW, count_of, judged_line, made_elsewhere, outdated_lines, qualified, section_counts,
+    verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
@@ -738,6 +739,7 @@ fn rows(ws: &Workspace, r: &EventsResult) -> (Vec<OpenRow>, usize) {
                         let of = ws.summary_ref(l.at);
                         let (word, text) = match l.out_of_scope {
                             Some(k) => (Status::OutOfScope.word(), format!("rule {}", letter(k))),
+                            None if l.unreviewed => (l.outcome.word(), NO_REVIEW.to_string()),
                             None => (l.outcome.word(), String::new()),
                         };
                         OpenRow {

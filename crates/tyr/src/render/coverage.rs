@@ -1,7 +1,7 @@
 //! The text of `tyr coverage`.
 
 use super::*;
-use tyr_core::api::coverage::Doubts;
+use tyr_core::api::coverage::{Doubts, to_review_line};
 use tyr_core::api::known_gaps;
 
 /// The last line of `tyr coverage` (also the TUI's status line in coverage mode): like
@@ -288,6 +288,9 @@ impl Text for CoverageResult {
         }
         if !self.rules.is_empty() {
             out.push_str(&coverage_lines(s, &self.rules, true, self.scope.is_some()));
+        }
+        if let Some(line) = to_review_line(self.to_review) {
+            out.push_str(&format!("  {}\n", s.warn(&s.cmd(&line))));
         }
         match strict_failure(s, self) {
             Some(line) => out.push_str(&line),

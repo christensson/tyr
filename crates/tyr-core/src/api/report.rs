@@ -430,6 +430,10 @@ pub struct EventTypeVerdict {
     pub unlinked: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub through: BTreeMap<String, BTreeMap<super::events::Status, usize>>,
+    /// Per link of `through`: how many of the items that pass do so over a link with no review
+    /// recorded.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pass_unreviewed: BTreeMap<String, usize>,
 }
 
 /// An item of the inventory.
@@ -1256,6 +1260,10 @@ pub(crate) fn event_type_verdicts(e: &super::events::EventsResult) -> Vec<EventT
             unlinked: t.without_result.as_ref().map_or(0, |w| w.unlinked.len()),
             through: (t.through.iter())
                 .map(|x| (x.link.clone(), x.counts.clone()))
+                .collect(),
+            pass_unreviewed: (t.through.iter())
+                .filter(|x| x.pass_unreviewed > 0)
+                .map(|x| (x.link.clone(), x.pass_unreviewed))
                 .collect(),
         })
         .collect()

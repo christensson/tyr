@@ -740,7 +740,7 @@ fn report_says_when_each_link_was_reviewed() {
     assert!(row(&head.stdout).contains(&first));
 
     let r = tyr(p, &[&args[..], &["--summary"]].concat());
-    assert!(!r.stdout.contains("recorded"), "{}", r.stdout);
+    assert!(!r.stdout.contains("Review recorded in"), "{}", r.stdout);
     replace(p, "tyr-model.yaml", ", review: true", "");
     let r = tyr(p, &args);
     assert!(!r.stdout.contains("recorded"), "{}", r.stdout);

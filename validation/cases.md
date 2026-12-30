@@ -1789,6 +1789,27 @@ Malfunction it reveals: a requirement that counts as passed though it was reword
 ```
 
 ```xml tyr
+<tyr-item id="46c1bdca-3ee3-4e17-9f0b-7d2fe04a81b5" type="case">
+```
+
+### A pass over a link with no review recorded
+
+Fault: The model reviews `verifies`. Both tests of `R-1` passed, and the link of `T-2` has no review recorded.
+
+Near miss: `R-2` passes over a reviewed link through `verifies`, and through `exercises`, which is not reviewed; `R-3` fails over a link with no review recorded; the obsolete `R-4` has such a link from a test that passed.
+
+Expected: `R-1` stays `pass`, with `unreviewed` at `T-2` and nowhere else, and the counts of `verifies` have `pass_unreviewed` 1, the same in `events`, `info` and `report`; those of `exercises` have none. `coverage` counts as before, and beside its rules 2 links `to_review`, those to `R-1` and `R-3`.
+
+Malfunction it reveals: A requirement shown as passed by a test of which nobody has said that it tests it, with nothing that says so, or such a doubt where the model asks for no review.
+
+```xml tyr
+<tyr-field name="case">events-link-unreviewed</tyr-field>
+<tyr-link type="verifies" target="46d19a0e-b4e6-4cfb-8013-08f5f32c7894"/>
+<tyr-link type="verifies" target="fb116587-e9f0-4c8b-823b-8aad24ed4cad"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="dd7c4c97-f76f-470a-bdae-5c90a0f4f80a" type="case">
 ```
 

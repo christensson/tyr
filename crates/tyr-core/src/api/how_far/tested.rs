@@ -2,7 +2,7 @@
 //! makes of the files somebody named, and the lines a front end shows of them. Nothing here
 //! looks at an event: what a status or an outcome is stands in the judgement.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -11,7 +11,7 @@ use super::{Open, Part, Row};
 use crate::api::ItemSummary;
 use crate::api::Workspace;
 use crate::api::events::results::{NOT_THE_EVIDENCE, Shown, Tone, WHOLE_RUN, judged_ago};
-use crate::api::events::words::{count_of, made_elsewhere};
+use crate::api::events::words::{count_of, made_elsewhere, over_unreviewed};
 use crate::api::events::{EventsResult, Status, TypeSection, Verdict};
 use crate::api::report::{EventTypeVerdict, event_type_verdicts};
 use crate::api::stamp::FileStamp;
@@ -70,6 +70,10 @@ pub struct TestedType {
     target_type: Option<String>,
     #[serde(skip)]
     item_types: BTreeMap<String, Option<String>>,
+    /// The links of `through` over which a target of this project passes with no review
+    /// recorded: Review lists them.
+    #[serde(skip)]
+    to_review: BTreeSet<String>,
 }
 
 /// The one type of `items`, with its project's id where that is another; `None`: several.
@@ -164,6 +168,14 @@ impl Tested {
                         .map(|[one]| one),
                     item_types: (t.through.iter())
                         .map(|x| (x.link.clone(), one_type(x.items.iter().map(|i| &i.item))))
+                        .collect(),
+                    to_review: (t.through.iter())
+                        .filter(|x| {
+                            (x.items.iter().filter(|i| i.passes_unreviewed()))
+                                .flat_map(|i| &i.targets)
+                                .any(|l| l.unreviewed && l.is_local())
+                        })
+                        .map(|x| x.link.clone())
                         .collect(),
                 })
                 .collect(),
@@ -364,6 +376,18 @@ fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
     {
         last.parts
             .push(part(Tone::Warn, "not all of the run passes"));
+    }
+    // A pass all the same, so said after what the others are looked at for.
+    for (row, (link, counts)) in out.iter_mut().zip(&x.counts.through) {
+        let pass = counts.get(&Status::Pass).copied().unwrap_or(0);
+        let n = x.counts.pass_unreviewed.get(link).copied().unwrap_or(0);
+        if let Some(said) = over_unreviewed(n, pass) {
+            let mut said = part(Tone::Warn, said);
+            if x.to_review.contains(link) {
+                said.open = Some(Open::Review);
+            }
+            row.parts.insert(1, said);
+        }
     }
     out
 }

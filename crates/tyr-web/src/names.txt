@@ -84,6 +84,7 @@ CountGroup2.counts.none
 CountGroup2.values
 CoverageResult.doubts
 CoverageResult.rules
+CoverageResult.to_review
 CoveredFrom.items
 CoveredFrom.project
 CreateManyResult.created
@@ -417,6 +418,7 @@ Linking.id
 Linking.name
 Linking.review
 Linking.suspect
+Linking.unreviewed
 ListItem.data
 ListItem.end_line
 ListItem.fields
@@ -730,6 +732,7 @@ SourceRow.type
 Split.lacks
 Split.text
 Split.title
+Split.to_review
 Stamp.externals
 Stamp.known_gaps
 Stamp.model

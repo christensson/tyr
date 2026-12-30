@@ -300,6 +300,10 @@ pub struct Linking {
     /// another wording.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suspect: bool,
+    /// It passed, over a link that the model has reviewed and that has no review recorded:
+    /// whether it tests the item, nobody has said. No mark beside an outdated pass.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreviewed: bool,
     /// When it passed, but it or the item reads otherwise now than in every run it passed
     /// in: the commits of those runs, and in `changed` which of the two changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -322,6 +326,15 @@ impl Linking {
     /// Whether it passed, but not the present wording.
     pub fn outdated(&self) -> bool {
         self.outcome == Verdict::Pass && (self.suspect || !self.changed_since.is_empty())
+    }
+
+    /// Whether its pass counts over a link with no review recorded.
+    fn passes_unreviewed(&self) -> bool {
+        let review = self.link.map(|(_, review)| review);
+        self.outcome == Verdict::Pass
+            && self.out_of_scope.is_none()
+            && !self.outdated()
+            && review == Some(LinkReview::Unreviewed)
     }
 
     /// Whether the target is the opened project's own, where its links are reviewed.
@@ -347,6 +360,11 @@ pub struct StatusRow {
 }
 
 impl StatusRow {
+    /// Whether it passes, and one of its tests over a link with no review recorded.
+    pub fn passes_unreviewed(&self) -> bool {
+        self.status == Status::Pass && self.targets.iter().any(|t| t.unreviewed)
+    }
+
     /// The model rule that excuses the item itself: an index into the section's
     /// `out_of_scope`, or into the link's `exceptions`, as its status says.
     pub fn excused_by(&self) -> Option<usize> {
@@ -369,6 +387,9 @@ pub struct LinkException {
 pub struct Matching<K: Ord> {
     pub count: usize,
     pub counts: BTreeMap<K, usize>,
+    /// Of items: how many of those that pass do so over a link with no review recorded.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_unreviewed: usize,
 }
 
 impl<K: Ord> Matching<K> {
@@ -377,6 +398,7 @@ impl<K: Ord> Matching<K> {
         let mut m = Matching {
             count: 0,
             counts: BTreeMap::new(),
+            pass_unreviewed: 0,
         };
         for k in rows {
             m.count += 1;
@@ -414,6 +436,9 @@ pub struct Through {
     pub items: Vec<StatusRow>,
     /// Items per status, of the whole run.
     pub counts: BTreeMap<Status, usize>,
+    /// How many of those that pass do so over a link with no review recorded, of the whole run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_unreviewed: usize,
     /// With `query`: the items it matches, those out of scope too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching<Status>>,

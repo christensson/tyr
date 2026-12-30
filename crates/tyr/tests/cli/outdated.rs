@@ -28,7 +28,7 @@ fn a_pass_over_a_suspect_link() {
     for want in [
         "    outdated pass  R-1 ",
         said,
-        "5 targets: 5 pass; 1 without a result; 5 items through verifies: 1 outdated pass, 1 out of scope, 3 pass\n",
+        "5 targets: 5 pass; 1 without a result; 5 items through verifies: 1 outdated pass, 1 out of scope, 3 pass (1 of them over a link with no review recorded)\n",
         "  outdated: judge T-2 against R-1 again (`tyr review T-2 --to R-1`), then run it again if it changed\n",
         "not all pass: 5 events in 1 file; 0 errors, 0 warnings; --strict fails on it\n",
     ] {

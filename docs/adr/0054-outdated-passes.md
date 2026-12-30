@@ -22,6 +22,10 @@ commit the run names.
   of the item. The mark stands at the item, beside the target's name.
 - **A suspect link marks a pass**, found by the rule `tyr check` has. A link never reviewed
   does not: it says nothing of a change.
+- **A pass over a link with no review recorded stays a pass and is told as one** (added
+  2026-12-30): beside the number that passes and at the test, only where the model reviews the
+  link type. No gate of a run fails on it; `tyr check --strict` fails on the link. One doubt stands
+  beside a count, no more: a line of six is read by nobody.
 - **A change since the run marks a pass**, where the run's source names a commit (`role:
   commit`) other than the last one: tyr reads the items as that commit holds them and compares
   the item and the test with the present ones by what a review counts (the fingerprint), so
@@ -41,7 +45,7 @@ commit the run names.
 
 ## Alternatives turned down
 
-- **A flag beside `pass`.** A script that counts `pass` would count too many. With a status it
+- **A flag beside `pass`** for an outdated one. A script that counts `pass` would count too many. With a status it
   counts too few, which somebody notices.
 - **Making the test `not concluded`.** It hides that the test ran and passed, and the way out
   (judge the test, run it again) is another than for a result that is missing.

@@ -335,6 +335,10 @@ be.
   no items (`none written yet`, `none in scope`) or none that needs the link, an item without
   its link (of a `warn` rule too) that is no known gap, a rule `not checked` in whole or in part, and
   each reason to doubt the numbers, below. Without `--strict`, `tyr check` is what fails on missing links.
+- With `review: true`, a line below the rules counts those of the links they count that somebody
+  should look at: `2 of the links counted here are suspect or have no review recorded`
+  (`to_review` in JSON). They cover all the same, and `--strict` accepts them here: `tyr check
+  --strict` fails on each.
 - `--stamp` names the report's source, as `check` does.
 - `--tui` opens the terminal UI's Check perspective showing the same coverage (`z c` there
   switches to the problems).
@@ -753,7 +757,8 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   that somebody wrote one. Of more than four rules, those every item meets share a line.
 - **Tested**: only with `--events PATH`, a run's files or globs, in quotes. How many requirements
   pass and how many don't, counted as [`tyr events`](events.md) judges them, an outdated pass and
-  one without a result apart, with the run's commit. A failing test that links to no requirement
+  one without a result apart, with the run's commit, and how many of those that pass do so over a
+  [link with no review recorded](events.md#outdated-passes). A failing test that links to no requirement
   reads `1 fail outside these items`:
 
   ```text

@@ -27,10 +27,12 @@ fn case(
 }
 
 /// The rows of the Tested line, each part in the tones that are not plain marked: `!` failed,
-/// `?` a warning, `-` muted.
+/// `?` a warning, `-` muted, and those that lead to Review and not to the results.
 fn said(h: &HowFar) -> Vec<String> {
     let part = |p: &Part| {
-        assert_eq!(p.open, Some(Open::Results));
+        let review = p.open == Some(Open::Review);
+        assert!(review || p.open == Some(Open::Results), "{p:?}");
+        let to = if review { " → Review" } else { "" };
         let mark = match p.tone {
             Tone::Plain => "",
             Tone::Muted => "-",
@@ -38,7 +40,7 @@ fn said(h: &HowFar) -> Vec<String> {
             Tone::Failed => "!",
             Tone::Strong => panic!("no part says that all is well: {p:?}"),
         };
-        format!("{mark}{}", p.text)
+        format!("{mark}{}{to}", p.text)
     };
     (h.lines
         .iter()
@@ -68,7 +70,9 @@ fn the_words_of_what_a_run_says() {
         (
             "events-outdated",
             "run.log",
-            &["5 req: 2 pass, !1 fail, ?1 outdated pass, 1 out of scope"],
+            &[
+                "5 req: 2 pass, ?1 of them over a link with no review recorded → Review, !1 fail, ?1 outdated pass, 1 out of scope",
+            ],
         ),
         (
             "events-except-strict",
@@ -327,4 +331,81 @@ fn a_run_shown_for_a_while() {
     // Where nobody named files.
     let none = lines(&ws, &r, Run::None);
     assert_eq!(none.clone().later(0, 1180, Some("x")), none);
+}
+
+/// <tyr-item id="b7c9e1d3-0f52-4a68-9d14-3e8f6a2b5c70" type="unittest">
+/// The number of items that pass over a link with no review recorded stands right after the
+/// number that passes, marked, and leads to Review; where only links written in another project
+/// are among them, which Review does not list, to the results. Of links that are not reviewed
+/// nothing is said, and a run whose items pass while another result does not says that too.
+/// <tyr-link type="verifies" target="46d19a0e-b4e6-4cfb-8013-08f5f32c7894"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_pass_over_a_link_without_review_leads_there() {
+    let (_, r) = case("events-link-unreviewed", &[], &["run.log"]);
+    assert_eq!(
+        said(&r.unwrap().how_far)[..2],
+        [
+            "through exercises: 3 req: 1 pass, ?2 no link",
+            "through verifies: 3 req: 2 pass, ?1 of them over a link with no review recorded → Review, !1 fail",
+        ]
+    );
+
+    // A part whose test verifies its requirement, and a product that judges the part's run.
+    let d = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let p = d.path().join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write(
+        "part/tyr-model.yaml",
+        concat!(
+            "id: demo/part\n",
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n  - name: test\n",
+            "links:\n  - {name: verifies, from: test, to: req, review: true}\n",
+        ),
+    );
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    write(
+        "part/a.md",
+        &format!(
+            concat!(
+                "<tyr-item id=\"{}\" type=\"req\">\n### R\n</tyr-item>\n\n",
+                "<tyr-item id=\"{}\" type=\"test\">\n### T\n",
+                "<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n",
+            ),
+            id(1),
+            id(2),
+            id(1)
+        ),
+    );
+    write(
+        "product/tyr-model.yaml",
+        concat!(
+            "id: demo/product\nexternals:\n  - {id: demo/part, path: ../part}\n",
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: note\n",
+            "event_sources:\n  - {name: run}\nevents:\n  - name: result\n",
+            "    targets: [\"demo/part:test\"]\n",
+            "    fields: [{name: status, type: string}]\n",
+            "    outcome: {field: status, pass: [ok], fail: [no], through: [\"demo/part:verifies\"]}\n",
+        ),
+    );
+    write(
+        "product/run.log",
+        &format!(
+            "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" type=\"result\" status=\"ok\"/>\n",
+            id(2)
+        ),
+    );
+    let ws = Workspace::open(&d.path().join("product"), Access::ReadOnly).unwrap();
+    let args = info::InfoArgs {
+        events: vec!["run.log".into()],
+        ..Default::default()
+    };
+    let r = info::run(&ws, &args).unwrap();
+    assert_eq!(
+        said(&r.how_far)[0],
+        "1 demo/part:req: 1 pass, ?over a link with no review recorded"
+    );
 }

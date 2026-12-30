@@ -126,7 +126,7 @@ impl Judged<'_> {
                             }
                             _ => Default::default(),
                         };
-                        Linking {
+                        let mut l = Linking {
                             name: self.name(t),
                             id: w.item(t).id.clone(),
                             at: t,
@@ -144,10 +144,13 @@ impl Judged<'_> {
                             suspect: suspect.contains(&(t, x)),
                             changed_since: since.commits,
                             changed: since.changed,
+                            unreviewed: false,
                             link: link_of(t, x),
                             review: None,
                             reviewed_in: None,
-                        }
+                        };
+                        l.unreviewed = l.passes_unreviewed();
+                        l
                     })
                     .collect();
                 targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
@@ -196,6 +199,7 @@ impl Judged<'_> {
                             out_of_scope: None,
                             missing_in: Vec::new(),
                             suspect: false,
+                            unreviewed: false,
                             changed_since: Vec::new(),
                             changed: Vec::new(),
                             link: link_of(t, x),
@@ -242,6 +246,7 @@ impl Judged<'_> {
             link: link.to_string(),
             exceptions,
             may_be_in,
+            pass_unreviewed: items.iter().filter(|i| i.passes_unreviewed()).count(),
             items,
             counts,
             matching: None,

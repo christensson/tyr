@@ -365,13 +365,17 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
         .filter_map(|x| Some((x, x.matching.as_ref()?)))
         .collect();
     let matching: Vec<_> = (through.iter())
-        .map(|(x, m)| (x.link.as_str(), m.count, &m.counts))
+        .map(|(x, m)| (x.link.as_str(), m.count, &m.counts, m.pass_unreviewed))
         .collect();
     let others: Vec<_> = (through.iter())
-        .map(|(x, m)| (x, x.item_count() - m.count, rest(&x.counts, &m.counts)))
+        .map(|(x, m)| {
+            let unreviewed = x.pass_unreviewed - m.pass_unreviewed;
+            let counts = rest(&x.counts, &m.counts);
+            (x, x.item_count() - m.count, counts, unreviewed)
+        })
         .collect();
     let others: Vec<_> = (others.iter())
-        .map(|(x, n, c)| (x.link.as_str(), *n, c))
+        .map(|(x, n, c, u)| (x.link.as_str(), *n, c, *u))
         .collect();
     let targets = (t.target_count() - m.count, &rest(&t.counts, &m.counts));
     Some([
