@@ -732,3 +732,22 @@ An item that one other item covers whose test is there, or an item of another pr
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4116197f-04d5-4822-be54-026f28577949" type="sw-req"
+  status="implemented"
+  uses="U2, U5">
+```
+
+### What only the strict check finds, counted
+
+`tyr check` without `--strict` shall say in its last line, after its errors, warnings and known gaps, how many findings `tyr check --strict` reports beyond it over the same paths (`2 only with --strict`), so that an `ok` never hides that the gate fails; `tyr report` shall say the same number with the check's verdict in its first and last line, and `tyr info` and the first pages of both UIs in the line **To repair**, there leading to Check. In JSON it shall be `only_strict`, beside the errors and warnings. The number shall be that of the group **Only with --strict** (SW-CHECK-34), made by one check of the project.
+
+A finding shall be counted once: a placeholder (SW-CHECK-14) as the warning it is, and with `--strict` every one as the error it is, `only_strict` then left out. It shall be no problem: `ok`, the exit status and the other counts shall stay as they are. Without such a finding nothing shall be said and no field written. In the row of a project that uses this one (SW-CHECK-37) it shall not be said.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-52</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```

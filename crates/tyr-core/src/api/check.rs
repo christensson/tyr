@@ -177,6 +177,9 @@ pub struct CheckResult {
     /// with its reason (ADR 0065). Left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_gaps: Vec<super::known_gaps::KnownGapCount>,
+    /// Without `strict`: how many findings it would add, on which the check does not fail.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub only_strict: usize,
     /// Every diagnostic; left out with `summary`, which takes its place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<Vec<Diagnostic>>,
@@ -1253,6 +1256,11 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         warnings,
         warnings_hidden: hidden,
         known_gaps: super::known_gaps::counts(ws, &scope),
+        // With `strict` they are among the errors.
+        only_strict: match args.strict {
+            true => 0,
+            false => shown::count_only_strict(ws, &scope),
+        },
         diagnostics,
         summary,
         fixed,

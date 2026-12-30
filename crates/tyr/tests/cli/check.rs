@@ -319,6 +319,68 @@ fn check_strict_wording() {
     );
 }
 
+/// <tyr-item id="6f0b2a37-94c5-4e1d-8a86-2d7c51e9b034" type="integrationtest">
+/// A check that says ok says beside its counts how many findings only `--strict` has, and so do
+/// the first and the last line of a report and the line To repair of `info`, in one number that
+/// is the number of errors with `--strict`; the exit status is as before. Limited to a file
+/// without one, with `--strict` and in a project without one, nothing is said of it.
+/// <tyr-link type="verifies" target="4116197f-04d5-4822-be54-026f28577949"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_ok_says_what_only_strict_finds() {
+    let d = example();
+    let p = d.path();
+    let said = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    for args in [&["check"][..], &["report"], &["info"]] {
+        assert!(!said(args).contains("only with"), "{args:?}");
+    }
+    std::fs::write(
+        path(p, "requirements/note.md"),
+        concat!(
+            "```xml tyr\n<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"note\">\n",
+            "</tyr-item>\n```\n"
+        ),
+    )
+    .unwrap();
+    let last = |s: &str| s.lines().last().unwrap().to_string();
+    let check = last(&said(&["check"]));
+    assert!(check.starts_with("ok: 9 items"), "{check}");
+    assert!(
+        check.ends_with("; 0 errors, 0 warnings, 1 only with --strict"),
+        "{check}"
+    );
+    let report = said(&["report"]);
+    assert_eq!(
+        last(&report),
+        "ok: 0 errors, 0 warnings, 1 only with --strict"
+    );
+    assert!(
+        report.contains("**Check:** ok (0 errors, 0 warnings, 1 only with --strict) · "),
+        "{report}"
+    );
+    assert!(
+        said(&["info"])
+            .contains("\nTo repair   0 errors, 0 warnings, 1 only with --strict  (`tyr check`)\n")
+    );
+    let json: Value = serde_json::from_str(&said(&["check", "--format", "json"])).unwrap();
+    assert_eq!(json["only_strict"], 1);
+
+    // As errors, and not once more beside them.
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 1);
+    assert!(last(&r.stdout).ends_with("; 1 error, 0 warnings"));
+    let strict = last(&said(&["report", "--strict"]));
+    assert_eq!(strict, "failed: 1 error, 0 warnings");
+    for args in [["check"], ["info"], ["report"]] {
+        let other = [&args[..], &["tests"]].concat();
+        assert!(!said(&other).contains("only with"), "{other:?}");
+    }
+}
+
 /// <tyr-item id="210b325a-a0b6-4469-bc78-627dfda20936" type="integrationtest">
 /// `check --strict` applies an item type's wording rules: a forbidden phrase, a missing
 /// `Acceptance:` paragraph and two sentences with a required word are errors naming what

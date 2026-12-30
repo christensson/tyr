@@ -604,11 +604,21 @@ fn problems(errors: usize, warnings: usize) -> String {
 /// The check's verdict, in the words of the report's first and last line.
 fn check_said(c: &CheckVerdict) -> String {
     let word = if c.ok { Overall::Ok } else { Overall::Failed }.word();
-    let said = format!("{word} {}", problems(c.errors, c.warnings));
-    match (c.known_gaps, said.strip_suffix(')')) {
-        (0, _) | (_, None) => said,
-        (n, Some(said)) => format!("{said}, {})", known_gaps::counted(n)),
-    }
+    format!(
+        "{word} ({}, {}{})",
+        count(c.errors, "error"),
+        count(c.warnings, "warning"),
+        beside_problems(c)
+    )
+}
+
+/// What stands beside the check's errors and warnings and is neither.
+fn beside_problems(c: &CheckVerdict) -> String {
+    let known = match c.known_gaps {
+        0 => String::new(),
+        n => format!(", {}", known_gaps::counted(n)),
+    };
+    known + &super::check::only_strict(c.only_strict)
 }
 
 /// `, 2 accepted`: what a change put on the list of known gaps, beside what it closed; nothing
@@ -693,10 +703,7 @@ fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
             check.word(),
             count(c.errors, "error"),
             count(c.warnings, "warning"),
-            match c.known_gaps {
-                0 => String::new(),
-                n => format!(", {}", known_gaps::counted(n)),
-            }
+            beside_problems(c)
         );
     };
     let strict = if c.strict { " --strict" } else { "" };

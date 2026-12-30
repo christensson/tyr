@@ -66,11 +66,17 @@ pub fn shown(ws: &Workspace, beside: Vec<String>) -> crate::Result<Shown> {
 /// not the warnings both give, on which `--strict` fails too. From the snapshot's check,
 /// computed once ([`super::Checked`]).
 pub fn only_strict(ws: &Workspace, scope: &Scope) -> Vec<Diagnostic> {
+    in_scope(ws, scope).cloned().collect()
+}
+
+/// How many [`only_strict`] gives: the number each front end says.
+pub fn count_only_strict(ws: &Workspace, scope: &Scope) -> usize {
+    in_scope(ws, scope).count()
+}
+
+fn in_scope<'a>(ws: &'a Workspace, scope: &'a Scope) -> impl Iterator<Item = &'a Diagnostic> {
     let snap = ws.snapshot();
-    (snap.checked().only_strict(snap).iter())
-        .filter(|d| scope.contains(&d.file))
-        .cloned()
-        .collect()
+    (snap.checked().only_strict(snap).iter()).filter(|d| scope.contains(&d.file))
 }
 
 /// `n` findings of the strict check, said beside the counts of the problems.
@@ -199,6 +205,87 @@ mod tests {
         }
         assert_eq!(seen, ONLY_STRICT.iter().copied().collect());
         assert!(placeholders > 0);
+    }
+
+    /// <tyr-item id="0d9f6a5e-3c1b-4a86-9a57-6b1de0c4f7a2" type="unittest">
+    /// `check`, `info` and `report` give one number of findings that only `--strict` adds, over
+    /// the whole project and over one file, in every validation case: that of the group the UIs
+    /// list, which is what `check --strict` counts more. With `--strict` none gives it, without
+    /// such a finding no result has the field, and neither changes `ok`. The texts are read for
+    /// it once, not once for each command.
+    /// <tyr-link type="verifies" target="4116197f-04d5-4822-be54-026f28577949"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_strict_is_one_number() {
+        use crate::api::{check, info, report};
+        let (mut with, mut without) = (0, 0);
+        for case in case_names() {
+            // Some cases hold a model that cannot be read.
+            let Ok(mut ws) = Workspace::open(&cases_dir().join(&case), Access::ReadOnly) else {
+                continue;
+            };
+            let file = ws.project().items.first().map(|it| it.file.clone());
+            for paths in [None, file].into_iter().map(Vec::from_iter) {
+                let scope = Scope::resolve(&ws, &paths).unwrap();
+                let listed = only_strict(&ws, &scope).len();
+                let mut run = |strict| {
+                    let args = check::CheckArgs {
+                        paths: paths.clone(),
+                        strict,
+                        ..Default::default()
+                    };
+                    check::run(&mut ws, &args).unwrap()
+                };
+                let (plain, strict) = (run(false), run(true));
+                let sum = |r: &check::CheckResult| r.errors + r.warnings;
+                assert_eq!(plain.only_strict, listed, "{case}");
+                assert_eq!(sum(&strict) - sum(&plain), listed, "{case}");
+                assert_eq!(strict.only_strict, 0, "{case}");
+                assert_eq!(plain.ok, plain.errors == 0, "{case}");
+                let args = info::InfoArgs {
+                    paths: paths.clone(),
+                    ..Default::default()
+                };
+                let info = info::run(&ws, &args).unwrap();
+                assert_eq!(info.check.only_strict, listed, "{case}");
+                for strict in [false, true] {
+                    let args = report::ReportArgs {
+                        paths: paths.clone(),
+                        summary: true,
+                        strict,
+                        ..Default::default()
+                    };
+                    let said = report::report(&ws, &args).unwrap().verdict.unwrap().check;
+                    assert_eq!(said.only_strict, if strict { 0 } else { listed }, "{case}");
+                }
+                for v in [
+                    serde_json::to_value(&plain).unwrap(),
+                    serde_json::to_value(&info.check).unwrap(),
+                ] {
+                    assert_eq!(v.get("only_strict").is_some(), listed > 0, "{case}");
+                }
+                with += usize::from(listed > 0);
+                without += usize::from(listed == 0);
+            }
+        }
+        assert!(with > 0 && without > 0);
+
+        let all = |ws: &mut Workspace| {
+            let checked = check::run(ws, &Default::default()).unwrap().only_strict;
+            let info = info::run(ws, &Default::default()).unwrap();
+            let r = report::report(ws, &Default::default()).unwrap();
+            assert_eq!((checked, info.check.only_strict), (300, 300));
+            assert_eq!(r.verdict.unwrap().check.only_strict, 300);
+        };
+        let (_d, mut ws) = project(100, true);
+        let (_, first) = crate::growth::steps(|| all(&mut ws));
+        // The same with the texts read before.
+        let (_d, mut ws) = project(100, true);
+        let scope = Scope::resolve(&ws, &[]).unwrap();
+        let (_, once) = crate::growth::steps(|| only_strict(&ws, &scope));
+        let (_, rest) = crate::growth::steps(|| all(&mut ws));
+        assert!(once > 0);
+        assert_eq!(first - rest, once, "the texts are read once");
     }
 
     /// <tyr-item id="f38e075a-ba0d-452e-8161-9684602ee799" type="unittest">

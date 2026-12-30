@@ -27,6 +27,7 @@ ChapterSays.says
 ChapterSays.unchanged
 CheckCounts.errors
 CheckCounts.known_gaps
+CheckCounts.only_strict
 CheckCounts.warnings
 CheckResult.diagnostics
 CheckResult.errors
@@ -38,6 +39,7 @@ CheckResult.links
 CheckResult.notes
 CheckResult.obsolete
 CheckResult.ok
+CheckResult.only_strict
 CheckResult.refs
 CheckResult.summary
 CheckResult.warnings

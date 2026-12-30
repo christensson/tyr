@@ -82,6 +82,7 @@
   "info": {
     "check": {
       "errors": 0,
+      "only_strict": 6,
       "warnings": 0
     },
     "documents": {

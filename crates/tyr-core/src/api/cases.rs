@@ -219,6 +219,9 @@ fn assert_same_numbers(ws: &mut Workspace, paths: &[String], r: &super::info::In
     if known > 0 {
         counts["known_gaps"] = json!(known);
     }
+    if checked.only_strict > 0 {
+        counts["only_strict"] = json!(checked.only_strict);
+    }
     assert_eq!(info["check"], counts, "info and check in {paths:?}");
     if ws.project().model.reviewed_types().is_empty() {
         assert!(info.get("review").is_none(), "{info}");

@@ -17,6 +17,7 @@
     "items": 2,
     "links": 2,
     "ok": false,
+    "only_strict": 1,
     "warnings": 0
   },
   "coverage": {
@@ -25,6 +26,7 @@
   "info": {
     "check": {
       "errors": 1,
+      "only_strict": 1,
       "warnings": 0
     },
     "documents": {
@@ -102,6 +104,7 @@
       "check": {
         "errors": 1,
         "ok": false,
+        "only_strict": 1,
         "warnings": 0
       },
       "coverage": {

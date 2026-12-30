@@ -4349,6 +4349,26 @@ Malfunction it reveals: A wording rule not applied, applied to a type that does 
 ```
 
 ```xml tyr
+<tyr-item id="5b362744-6bc9-4ef5-b654-506f8586d156" type="case">
+```
+
+### What only the strict check finds is counted in the check without it
+
+Fault: The text of `R-1` has no `shall`, and `R-2` has no title.
+
+Near miss: `R-3` has both; `R-4` has the template's title, a warning of `check` without `--strict` too.
+
+Expected: Without `--strict`, `check` gives the one `placeholder` warning on `R-4`, is `ok`, and counts apart from it what `--strict` finds (`only_strict`); `info` and `report` count the same.
+
+Malfunction it reveals: A check that reads as ok while the gate with `--strict` would fail on a finding that nothing names, or a warning counted twice.
+
+```xml tyr
+<tyr-field name="case">only-strict</tyr-field>
+<tyr-link type="verifies" target="4116197f-04d5-4822-be54-026f28577949"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="4bebfa81-a207-4180-984e-1b0a43600c87" type="case">
 ```
 

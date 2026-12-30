@@ -279,7 +279,13 @@ tags with code between them anew is left out, with such a note ([in source files
   count: a `shall` that stands only there is reported as missing.
 
 Check in the [terminal UI](terminal-ui.md#check) and the [web UI](web-ui.md#check) lists what
-`--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**.
+`--strict` reports beyond `tyr check` in a group of its own, **Only with --strict**. Without
+`--strict` the last line of `tyr check` counts those findings, so that an `ok` hides no gate that
+fails (`only_strict` in JSON; nothing at 0). So do `tyr report` and `tyr info`:
+
+```text
+ok: 16 items, 7 links in 3 files; 0 errors, 0 warnings, 1 only with --strict
+```
 
 The other options:
 
@@ -760,7 +766,8 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   `tyr events --strict`.
 - **To review**: with `review: true`, the links whose target changed since their review (suspect),
   and those with no review recorded.
-- **To repair**: what `tyr check` finds for the same paths; there also with nothing to repair.
+- **To repair**: what `tyr check` finds for the same paths; there also with nothing to repair. What
+  fails only `tyr check --strict` stands apart (`1 only with --strict`).
 
 Below that stands what the project holds: its id, root, model file and version control,
 documents per file type (with items, and with only

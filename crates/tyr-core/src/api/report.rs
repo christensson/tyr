@@ -284,6 +284,9 @@ pub struct CheckVerdict {
     /// Gaps the project knows and accepts for now, which are neither (ADR 0065).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub known_gaps: usize,
+    /// Without `strict`: how many findings it would add.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub only_strict: usize,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
 }
@@ -1179,6 +1182,7 @@ fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
             errors: checked.errors,
             warnings: checked.warnings,
             known_gaps: checked.known_gaps.iter().map(|g| g.count).sum(),
+            only_strict: checked.only_strict,
             strict: args.strict,
         },
         findings: checked.diagnostics.unwrap_or_default(),

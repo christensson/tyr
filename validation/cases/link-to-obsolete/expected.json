@@ -18,6 +18,7 @@
     "links": 3,
     "obsolete": 2,
     "ok": true,
+    "only_strict": 1,
     "warnings": 1
   },
   "coverage": {
@@ -42,6 +43,7 @@
   "info": {
     "check": {
       "errors": 0,
+      "only_strict": 1,
       "warnings": 1
     },
     "documents": {
@@ -177,6 +179,7 @@
       "check": {
         "errors": 0,
         "ok": true,
+        "only_strict": 1,
         "warnings": 1
       },
       "coverage": {

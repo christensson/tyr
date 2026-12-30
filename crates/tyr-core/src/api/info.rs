@@ -65,7 +65,11 @@ pub struct CheckCounts {
     /// warnings (ADR 0065); left out when there are none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub known_gaps: usize,
-    /// How many of those are fields, which no coverage rule shows.
+    /// Findings of `check` with `strict` alone, none of them a problem; left out when there
+    /// are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub only_strict: usize,
+    /// How many of `known_gaps` are fields, which no coverage rule shows.
     #[serde(skip)]
     pub known_fields: usize,
 }
@@ -347,6 +351,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
             errors,
             warnings: diagnostics.len() - errors,
             known_gaps: known.iter().map(|(_, n)| n).sum(),
+            only_strict: super::check::shown::count_only_strict(ws, &scope),
             known_fields: (known.iter())
                 .filter(|(field, _)| *field)
                 .map(|(_, n)| n)

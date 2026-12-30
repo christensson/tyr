@@ -5,6 +5,14 @@ use super::*;
 /// Up to how many absent projects each have a line of their own.
 const MANY_ABSENT: usize = 4;
 
+/// `, 2 only with --strict`: what `--strict` would add, beside the counts; nothing for none.
+pub(super) fn only_strict(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {}", tyr_core::api::check::shown::counted(n)),
+    }
+}
+
 impl Text for CheckResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -259,7 +267,7 @@ impl Text for CheckResult {
             n => format!(" ({n} obsolete)"),
         };
         out.push_str(&format!(
-            "{status}: {} item{}{obsolete}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}{}\n",
+            "{status}: {} item{}{obsolete}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}{}{}\n",
             self.items,
             plural(self.items),
             self.links,
@@ -276,6 +284,7 @@ impl Text for CheckResult {
                 0 => String::new(),
                 n => format!(", {}", count_of(n, "known gap")),
             },
+            only_strict(self.only_strict),
         ));
         out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out

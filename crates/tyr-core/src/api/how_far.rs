@@ -575,6 +575,11 @@ fn to_repair(info: &InfoResult) -> Vec<Row> {
         ]
         .into_iter()
         .chain(fields)
+        // No problem, but a gate with `--strict` fails on it.
+        .chain((c.only_strict > 0).then(|| Part {
+            tone: Tone::Muted,
+            ..part(super::check::shown::counted(c.only_strict), Open::Problems)
+        }))
         .collect(),
     }]
 }

@@ -56,6 +56,7 @@ fn a_project_in_one_row() {
         ]
     );
     info.check = CheckCounts {
+        only_strict: 0,
         errors: 0,
         warnings: 0,
         known_gaps: 0,
