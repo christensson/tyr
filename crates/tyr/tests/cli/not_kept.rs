@@ -246,7 +246,7 @@ fn an_item_retired_here_and_changed_there_is_named() {
         );
         let diff = ok(&p, &["diff", "--commit", &m]);
         let head =
-            format!("Retired here, changed by {by}:\n  S-1 11111111 req  Flaps (obsolete)  ");
+            format!("Now obsolete here, changed by {by}:\n  S-1 11111111 req  Flaps (obsolete)  ");
         assert!(diff.contains(&head), "{diff}");
         let command = diff.rsplit('`').nth(1).unwrap();
         let args: Vec<&str> = command.split(' ').skip(1).collect();

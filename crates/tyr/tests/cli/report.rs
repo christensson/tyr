@@ -545,7 +545,7 @@ fn report_lists_exceptions_changed_apart() {
 /// An item whose only change is a review is counted alike by both reports of one change,
 /// apart from the items changed: `Changed items (1, and 1 with only a review)`, and `Since
 /// REV (1 item changed and 1 with only a review`, whose list and count in JSON have both.
-/// Before the review neither names one.
+/// Before the review neither names one, nor when the item's text changed as well.
 /// <tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"></tyr-link>
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
@@ -597,6 +597,13 @@ fn reports_count_an_item_with_only_a_review_apart() {
     let v = tyr(p, &["report", "--since", "HEAD", "--format", "json"]).json();
     assert_eq!(v["since"]["changed"]["count"], 2, "{v}");
     assert_eq!(v["since"]["only_reviewed"], 1, "{v}");
+    // With another text too it is a changed one.
+    replace(p, "r.md", "Text 3.", "More.");
+    let [base, since] = heads();
+    let want = "<summary>Changed items (2)</summary>";
+    assert!(base.contains(want), "{base}");
+    let want = "<summary>Since HEAD (2 items changed, ";
+    assert!(since.contains(want), "{since}");
 }
 
 /// <tyr-item id="fc0cda79-bf78-404f-a1d8-d4c4487a5c84" type="integrationtest">

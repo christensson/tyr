@@ -307,6 +307,7 @@ pub(super) fn change(
                 .map(|t| text_change(&t.old, &t.new, &i.item, base_rev, args, limit));
             Some(ChangedItem {
                 change,
+                became: i.became,
                 item: i.item.clone(),
                 moved: i.moved.clone(),
                 formatting_only: i.formatting_only,
@@ -350,6 +351,7 @@ pub(super) fn change(
                     .then(|| text_change(old, new, &item, base_rev, args, limit));
                 changed.push(ChangedItem {
                     change,
+                    became: None,
                     item,
                     moved: None,
                     formatting_only: false,
@@ -392,6 +394,7 @@ pub(super) fn change(
                 };
                 changed.push(ChangedItem {
                     change,
+                    became: None,
                     item: crate::api::list::summary_of(d, None),
                     moved: None,
                     formatting_only: false,
@@ -404,6 +407,7 @@ pub(super) fn change(
             }
         }
     }
+    changed.sort_by_key(|c| order(c.change, c.became));
     let impact = crate::api::history::impact(
         ws,
         &ImpactArgs {
@@ -849,11 +853,13 @@ fn inputs(
         };
         for (iid, &i) in &hi {
             let it = &hm.project.items[i];
-            let change = match bi.get(iid) {
-                None => Change::Added,
-                Some(&j) if bm.project.items[j].hash() == it.hash() => continue,
-                Some(&j) if it.obsolete && !bm.project.items[j].obsolete => Change::Retired,
-                Some(_) => Change::Modified,
+            let (change, became) = match bi.get(iid).map(|&j| &bm.project.items[j]) {
+                None => (Change::Added, None),
+                Some(was) if was.hash() == it.hash() => continue,
+                Some(was) => {
+                    let became = Became::of(was, it);
+                    (modified(became), became)
+                }
             };
             let n = named(
                 head,
@@ -864,6 +870,7 @@ fn inputs(
             );
             changed.push(InputItem {
                 change,
+                became,
                 answer: answer_for(&n),
                 item: n,
             });
@@ -881,6 +888,7 @@ fn inputs(
             );
             changed.push(InputItem {
                 change: Change::Removed,
+                became: None,
                 answer: Vec::new(),
                 item: n,
             });

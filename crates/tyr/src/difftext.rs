@@ -383,8 +383,12 @@ impl DiffText<'_> {
             ItemChange::Unchanged => s.dim("the same"),
         };
         out.push_str(&format!(
-            "{what}  {}  {}\n",
+            "{what}  {}{}  {}\n",
             d.item.one_line(s),
+            match d.became {
+                Some(b) => format!("  {}", s.warn(b.words())),
+                None => String::new(),
+            },
             s.dim(&format!("{}:{}", d.item.file, d.item.line))
         ));
         if let Some(m) = &d.moved {
@@ -1003,6 +1007,7 @@ mod tests {
                 project: None,
             },
             change: ItemChange::Modified,
+            became: None,
             moved: None,
             formatting_only: false,
             derived: None,
@@ -1102,6 +1107,7 @@ mod tests {
                 project: None,
             },
             change: ItemChange::Modified,
+            became: None,
             moved: None,
             formatting_only: false,
             derived: None,

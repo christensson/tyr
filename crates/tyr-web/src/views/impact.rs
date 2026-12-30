@@ -1,27 +1,25 @@
 //! Impact: what changed since a version and which items that reaches, the diff beside it.
 
 use super::*;
+use tyr_core::api::became::Became;
 use tyr_core::api::history;
 
-/// Impact's changed items in groups, as the TUI shows them: modified, added, removed, then
-/// those whose links' review fingerprints alone changed; each with its heading and count.
+/// Impact's changed items in groups, as the TUI shows them (`Change::GROUPS`): now obsolete, in
+/// force again, modified, added, removed, then those whose links' review fingerprints alone
+/// changed; each with its heading and count.
 pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
-    [
-        ("modified", "Modified"),
-        ("added", "Added"),
-        ("removed", "Removed"),
-        ("reviewed", "Reviewed"),
-    ]
-    .into_iter()
-    .map(|(g, title)| {
-        let list: Vec<Value> = changed
-            .iter()
-            .filter(|c| c["change"] == g)
-            .cloned()
-            .collect();
-        (format!("{title} ({})", list.len()), list)
-    })
-    .collect()
+    (history::Change::GROUPS.into_iter())
+        .map(|(g, became, title)| {
+            let of = |c: &&Value| c["change"] == g.word() && became_of(c) == became;
+            let list: Vec<Value> = changed.iter().filter(of).cloned().collect();
+            (format!("{title} ({})", list.len()), list)
+        })
+        .collect()
+}
+
+/// What became of the changed item `c`: made obsolete, or put in force again.
+pub(super) fn became_of(c: &Value) -> Option<Became> {
+    Became::parse(c["became"].as_str())
 }
 
 /// What Impact chooses the row of `item` by, and asks its diff with: its id; a document's
@@ -141,7 +139,14 @@ pub fn what_changed(c: &Value) -> Option<String> {
     let parts: Vec<String> = (c["parts"].as_array().into_iter().flatten())
         .filter_map(|p| p.as_str().map(str::to_string))
         .collect();
-    let words = history::modified_words(&parts, c["affects"] != false);
+    let words = history::modified_words(
+        &parts,
+        c["affects"] != false,
+        became_of(c),
+        c["other_fields"] == true,
+    );
+    // The heading says what became of it.
+    let words = history::below_heading(&words, became_of(c));
     (c["change"] == "modified" && !words.is_empty()).then(|| format!("({words})"))
 }
 

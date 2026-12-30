@@ -463,7 +463,7 @@ its row in Review, in the project it is written in.
 
 ### Impact
 
-The items changed since a version, a modified one with what changed in it (`(text)`), how many items the change reaches in each project that
+The items changed since a version, those **Now obsolete** and **In force again** first, a modified one with what changed in it (`(text)`), how many items the change reaches in each project that
 uses this one, then the items affected downstream, theirs included (`PROJECT:KEY`), each
 marked **suspect**, **unreviewed** or **reviewed since** where its link is reviewed, with how
 many more changed themselves, and upstream items with a link of their own to a change in another project, and what refers to a

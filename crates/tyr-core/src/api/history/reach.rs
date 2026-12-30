@@ -19,13 +19,24 @@ pub fn review_mark(review: Option<&str>, reviewed: bool) -> Option<&str> {
 }
 
 /// What changed in a modified item, in every front end: `text, fields`; of one that affects
-/// nothing downstream, why: `only fields that need no review`.
-pub fn modified_words(parts: &[String], affects: bool) -> String {
+/// nothing downstream, why: `only fields that need no review`. One made obsolete or put in
+/// force again says that first, and `fields` only where others changed too (`other_fields`).
+pub fn modified_words(
+    parts: &[String],
+    affects: bool,
+    became: Option<Became>,
+    other_fields: bool,
+) -> String {
+    let parts = parts.iter().map(String::as_str);
+    let parts: Vec<&str> = parts
+        .filter(|p| became.is_none() || other_fields || *p != "fields")
+        .collect();
     if affects {
-        return parts.join(", ");
+        let all: Vec<&str> = became.map(Became::words).into_iter().chain(parts).collect();
+        return all.join(", ");
     }
     let words: Vec<&str> = (parts.iter())
-        .filter_map(|p| match p.as_str() {
+        .filter_map(|p| match *p {
             "fields" => Some("fields that need no review"),
             "links" => Some("its links"),
             crate::api::diff::REVIEW_REMOVED => Some("a review removed"),
@@ -34,10 +45,19 @@ pub fn modified_words(parts: &[String], affects: bool) -> String {
             _ => None,
         })
         .collect();
-    match words.is_empty() {
-        true => "only the way it is written".to_string(),
-        false => format!("only {}", words.join(" and ")),
+    match (became.map(Became::words), words.is_empty()) {
+        (Some(b), true) => b.to_string(),
+        (Some(b), false) => format!("{b}, {}", words.join(" and ")),
+        (None, true) => "only the way it is written".to_string(),
+        (None, false) => format!("only {}", words.join(" and ")),
     }
+}
+
+/// [`modified_words`] below the heading of what became of the item (`Change::GROUPS`), which
+/// says that already: the rest.
+pub fn below_heading(words: &str, became: Option<Became>) -> &str {
+    let rest = became.and_then(|b| words.strip_prefix(b.words()));
+    rest.map_or(words, |r| r.trim_start_matches(", "))
 }
 
 /// How many items downstream are not listed as affected because they changed themselves

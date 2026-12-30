@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
+use super::became::Became;
 use super::diff::{
     ItemDiff, Part, Selection, check_fields, item_diffs, models_compared, of_these_parts,
 };
@@ -40,7 +41,7 @@ pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{PastModels, TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
 use reach::{Reach, affected, refers};
-pub use reach::{also_changed, also_changed_line, modified_words, review_mark};
+pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
 pub use recorded::ReviewedIn;
 pub(super) use recorded::{Mark, recorded};
 
@@ -74,9 +75,34 @@ pub enum Change {
     Reviewed,
 }
 
+impl Change {
+    /// As JSON has it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Change::Added => "added",
+            Change::Modified => "modified",
+            Change::Removed => "removed",
+            Change::Reviewed => "reviewed",
+        }
+    }
+
+    /// The groups both UIs show `impact`'s changed items in, each with its heading.
+    pub const GROUPS: [(Change, Option<Became>, &str); 6] = [
+        (Change::Modified, Some(Became::NowObsolete), "Now obsolete"),
+        (Change::Modified, Some(Became::InForce), "In force again"),
+        (Change::Modified, None, "Modified"),
+        (Change::Added, None, "Added"),
+        (Change::Removed, None, "Removed"),
+        (Change::Reviewed, None, "Reviewed"),
+    ];
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ChangedItem {
     pub change: Change,
+    /// Of a modified item: whether it was made obsolete, or put in force again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
     /// The item, or a document whose own fields changed (type `tyr-doc`, its path as key);
     /// `item.project` names an external project's.
     pub item: ItemSummary,
@@ -90,6 +116,10 @@ pub struct ChangedItem {
     /// `file`; none of them when only the way it is written did. In `log` only `review removed`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
+    /// In `impact`, with `became`: that `parts` has `fields` for others too, not for `obsolete`
+    /// alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_fields: bool,
     /// Added: its text stood as prose in the same file before (made from the text).
     /// Removed: its text stays there as prose (turned back into text).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,14 +152,26 @@ impl ChangedItem {
 
     /// Its place among what `impact` lists: what a reader must look at first.
     fn order(&self) -> usize {
+        match (self.became, self.change) {
+            (Some(Became::NowObsolete), _) => 0,
+            (Some(Became::InForce), _) => 1,
+            (_, Change::Modified) if self.is_document() => 3,
+            (_, Change::Modified) if !self.affects => 6,
+            (_, Change::Modified) if self.parts.iter().any(|p| p == "text") => 2,
+            (_, Change::Modified) => 3,
+            (_, Change::Added) => 4,
+            (_, Change::Removed) => 5,
+            (_, Change::Reviewed) => 7,
+        }
+    }
+
+    /// What changed in a modified item, in every front end ([`modified_words`]).
+    pub fn words(&self) -> String {
         match self.change {
-            Change::Modified if self.is_document() => 1,
-            Change::Modified if !self.affects => 4,
-            Change::Modified if self.parts.iter().any(|p| p == "text") => 0,
-            Change::Modified => 1,
-            Change::Added => 2,
-            Change::Removed => 3,
-            Change::Reviewed => 5,
+            Change::Modified if !self.is_document() => {
+                modified_words(&self.parts, self.affects, self.became, self.other_fields)
+            }
+            _ => String::new(),
         }
     }
 }
@@ -165,7 +207,7 @@ pub struct ImpactResult {
     /// The paths the changes were limited to, project-relative; empty for the whole project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
-    /// Changed items: modified ones first, those with another text before the others, then
+    /// Changed items: those now obsolete or in force again first, then modified ones, those with another text before the others, then
     /// added, removed, modified ones that affect nothing, and reviewed ones. Of each kind
     /// this project's, then those of the projects its model lists (each compared in its own
     /// repository, with the same revisions).
@@ -401,23 +443,24 @@ fn reviewed_only(before: &Scanned, b: &Item, now: &Scanned, it: &Item) -> bool {
 }
 
 /// What became of an item of both versions of a changed file, of a project with `model`:
-/// whether it affects what is downstream, and its [`ChangedItem::parts`] so far; `None` where
-/// it is as it was.
+/// whether it affects what is downstream, its [`ChangedItem::parts`] so far, and whether it was
+/// made obsolete or put in force again; `None` where it is as it was.
 fn changed_between(
     model: &Model,
     (b, bv): (&Item, &Scanned),
     (it, v): (&Item, &Scanned),
-) -> Option<(Change, bool, Vec<String>)> {
+) -> Option<(Change, bool, Vec<String>, Option<Became>)> {
     if b.file == it.file && item_lines(bv, b).eq(item_lines(v, it)) {
         return None;
     }
     let removed = !super::diff::reviews_removed(b, it).is_empty();
     if !removed && b.file == it.file && reviewed_only(bv, b, v, it) {
-        return Some((Change::Reviewed, false, Vec::new()));
+        return Some((Change::Reviewed, false, Vec::new(), None));
     }
     let affects = crate::review::fingerprint(model, b) != crate::review::fingerprint(model, it);
     let parts = removed.then(|| super::diff::REVIEW_REMOVED.to_string());
-    Some((Change::Modified, affects, parts.into_iter().collect()))
+    let parts = parts.into_iter().collect();
+    Some((Change::Modified, affects, parts, Became::of(b, it)))
 }
 
 /// What `impact` says when nothing changed: who plans a change asks another command.
@@ -617,7 +660,8 @@ fn with_parts(
 ) {
     let items = (changed.iter_mut()).filter(|c| c.change == Change::Modified && !c.is_document());
     for c in items {
-        c.parts = super::diff::parts_changed(ws, project, pid, v, &c.item.id);
+        let (parts, other) = super::diff::parts_changed(ws, project, pid, v, &c.item.id);
+        (c.parts, c.other_fields) = (parts, c.became.is_some() && other);
     }
 }
 
@@ -651,8 +695,8 @@ fn classify_external(
     };
     let mut out = Vec::new();
     for (id, (it, v)) in now {
-        let (change, affects, parts) = match before.get(id) {
-            None => (Change::Added, true, Vec::new()),
+        let (change, affects, parts, became) = match before.get(id) {
+            None => (Change::Added, true, Vec::new(), None),
             Some((b, bv)) => match changed_between(model, (b, bv), (it, v)) {
                 Some(changed) => changed,
                 None => continue,
@@ -660,6 +704,7 @@ fn classify_external(
         };
         out.push(ChangedItem {
             change,
+            became,
             item: summary(it),
             affects,
             prose: (change == Change::Added)
@@ -667,6 +712,7 @@ fn classify_external(
                 .flatten()
                 .map(|f| f.prose.clone()),
             review: None,
+            other_fields: false,
             parts,
             document: DocumentChange::default(),
         });
@@ -676,6 +722,7 @@ fn classify_external(
         if !still_there {
             out.push(ChangedItem {
                 change: Change::Removed,
+                became: None,
                 item: ItemSummary {
                     project: pid.clone(),
                     ..ItemSummary::new(project, b)
@@ -683,6 +730,7 @@ fn classify_external(
                 affects: true,
                 prose: vs.prose(model, b, false).map(|f| f.prose.clone()),
                 review: None,
+                other_fields: false,
                 parts: Vec::new(),
                 document: DocumentChange::default(),
             });
@@ -1133,8 +1181,8 @@ fn classify(
     };
     let mut changed = Vec::new();
     for (id, (it, v)) in now.iter().filter(|(id, _)| wanted(id)) {
-        let (change, affects, parts) = match before.get(id) {
-            None => (Change::Added, true, Vec::new()),
+        let (change, affects, parts, became) = match before.get(id) {
+            None => (Change::Added, true, Vec::new(), None),
             Some((b, bv)) => match changed_between(&project.model, (b, bv), (it, v)) {
                 Some(changed) => changed,
                 None => continue,
@@ -1144,6 +1192,7 @@ fn classify(
             let made = change == Change::Added;
             changed.push(ChangedItem {
                 change,
+                became,
                 item: summary(it),
                 affects,
                 prose: made
@@ -1151,6 +1200,7 @@ fn classify(
                     .flatten()
                     .map(|f| f.prose.clone()),
                 review: None,
+                other_fields: false,
                 parts,
                 document: DocumentChange::default(),
             });
@@ -1162,10 +1212,12 @@ fn classify(
         if !still_there && scope.contains(&b.file) {
             changed.push(ChangedItem {
                 change: Change::Removed,
+                became: None,
                 item: ItemSummary::new(project, b),
                 affects: true,
                 prose: vs.prose(&project.model, b, false).map(|f| f.prose.clone()),
                 review: None,
+                other_fields: false,
                 parts: Vec::new(),
                 document: DocumentChange::default(),
             });

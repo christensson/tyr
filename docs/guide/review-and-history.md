@@ -215,7 +215,8 @@ lines differ only in the review fingerprints `tyr review` wrote is listed as `re
 affects nothing. Where a link no longer has the review it had, the item is `modified`, with
 `review removed`, and `tyr diff` shows the link as `~ verifies → SW-1 (review removed)`: that
 link waits for a review again. [Splitting](items.md#splitting-a-requirement) an item does that to its
-own links. Items with another text come first, each modified one with what
+own links. An item made obsolete is `now obsolete`, one that no longer is `in force again`: these come
+first, and `tyr log`, `diff`, the reports and both UIs say the same. Then items with another text, each modified one with what
 changed in it (`text`, `fields`, `links`, `review removed`, `file`); one of which `only fields that need no review` or `only the
 way it is written` changed affects nothing either. Affected items are everything downstream of
 the changed ones (the direction `tyr trace` shows), plus items that link to a removed one. Where
@@ -541,8 +542,9 @@ Without `--base`, the report holds:
 - every open finding and suspect or unreviewed link with why (`none open` when there is
   none).
 
-`--since REV` adds the items added, changed, retired and removed since then (a document whose own
-fields changed among them), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in
+`--since REV` adds the items now obsolete, removed, in force again, added and changed since then, in
+this order (a document whose own fields changed among them), a short value of a field with the old
+and the new one (`safety_class: 2 → 1`, `key: R-5 → R-20`), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in
 a change report (`67 items changed and 3 with only a review`).
 
 `--events PATH` (repeatable; quote a glob) adds what a run's events say, as

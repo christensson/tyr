@@ -506,6 +506,7 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         <span class=format!("change c-{change}")>{change.clone()}</span>
                         {changed_chip(&d["item"])}
                         <span class="ltitle">{d["item"]["title"].as_str().unwrap_or("").to_string()}</span>
+                        {impact::became_of(&d).map(|b| view! { <span class="change c-modified">{b.words()}</span> })}
                         {moved.map(|m| view! { <span class="muted">{m}</span> })}
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
                         {prose_words(&d, true).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}

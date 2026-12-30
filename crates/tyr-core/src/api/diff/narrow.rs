@@ -1171,6 +1171,7 @@ impl<'a> Compare<'a> {
     /// query reads, also where they are not asked for, else why it did. `whole` is all that
     /// changed in it.
     fn explain(&self, d: &mut ItemDiff, whole: &ItemDiff, documents: &HashMap<&str, &ItemDiff>) {
+        d.became = whole.became;
         let q = self.asking.q;
         let reads = q.reads_of();
         let read: HashSet<&str> = reads.fields().map(String::as_str).collect();

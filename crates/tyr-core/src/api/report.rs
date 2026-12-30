@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::became::Became;
 use super::check::CheckArgs;
 use super::coverage::{Doubts, OtherVersion, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
@@ -540,6 +541,21 @@ pub struct OpenGaps {
     pub items: Rows<Named>,
 }
 
+impl SinceItem {
+    /// What changed in it, in words: each field, a short value with the old and the new one, then
+    /// the other parts.
+    pub fn words(&self) -> String {
+        let modified = !matches!(self.change, Change::Added | Change::Removed);
+        if self.item.item_type == crate::model::DOC_TYPE {
+            return self.document.words(modified);
+        }
+        let fields = self.document.fields.iter();
+        let fields = fields.map(|f| super::history::document::field_words(f, modified));
+        let parts = self.parts.iter().filter(|p| *p != "fields").cloned();
+        fields.chain(parts).collect::<Vec<_>>().join(", ")
+    }
+}
+
 /// How an item changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -594,6 +610,9 @@ pub struct Words {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ChangedItem {
     pub change: Change,
+    /// Whether it was made obsolete (`change` is `retired`), or put in force again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
     pub item: ItemSummary,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<Moved>,
@@ -640,7 +659,13 @@ pub struct ModelChanges {
 /// Changes since the last baseline.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Since {
+    /// Those now obsolete first, then removed, in force again, added and modified ones.
     pub changed: Rows<SinceItem>,
+    /// How many of `changed` were made obsolete, and how many put in force again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub now_obsolete: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub in_force: usize,
     /// How many of `changed` have a review as their only change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
@@ -658,11 +683,16 @@ pub struct Since {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SinceItem {
     pub change: Change,
+    /// Whether it was made obsolete (`change` is `retired`), or put in force again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
     pub item: ItemSummary,
     /// What changed in it: `fields`, `links`, `text`, `file`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
-    /// Of a document, whose own fields changed: which, as `impact` gives it.
+    /// `fields`: those that changed in an item both versions have, but for `obsolete`, with the
+    /// old and the new value where these are short. Of a document, whose own fields changed: as
+    /// `impact` gives it.
     #[serde(flatten)]
     pub document: super::history::DocumentChange,
 }
@@ -757,6 +787,9 @@ pub struct Input {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct InputItem {
     pub change: Change,
+    /// Whether it was made obsolete (`change` is `retired`), or put in force again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
     pub item: Named,
     /// What here must answer it: a link it now needs, links made suspect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1358,7 +1391,7 @@ fn baseline(
                 base: Some(since.clone()),
                 head: head.clone(),
                 paths: args.paths.clone(),
-                summary: true,
+                context: Some(0),
                 ..Default::default()
             },
         )?;
@@ -1371,10 +1404,9 @@ fn baseline(
             },
         )?;
         let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
-        // `diff` leaves the values out: a document's are few, and what is looked for.
         let documents = (impact.changed.iter()).filter(|c| c.is_document());
         let documents: Vec<_> = documents.collect();
-        let changed: Vec<SinceItem> = (d.items.iter())
+        let mut changed: Vec<SinceItem> = (d.items.iter())
             .filter_map(|i| {
                 let change = change_of(i)?;
                 let parts = super::diff::parts(i);
@@ -1385,15 +1417,24 @@ fn baseline(
                 (change != Change::Modified || !parts.is_empty() || i.formatting_only).then(|| {
                     SinceItem {
                         change,
+                        became: i.became,
                         item: i.item.clone(),
                         parts,
-                        document: (documents.iter().copied().find(same))
-                            .map(|c| c.document.clone())
-                            .unwrap_or_default(),
+                        document: match (documents.iter().copied().find(same), i.change) {
+                            (Some(c), _) => c.document.clone(),
+                            (None, ItemChange::Modified) => super::history::DocumentChange {
+                                fields: super::became::changes(i),
+                                ..Default::default()
+                            },
+                            _ => Default::default(),
+                        },
                     }
                 })
             })
             .collect();
+        changed.sort_by_key(|c| order(c.change, c.became));
+        let became = |b| changed.iter().filter(|c| c.became == Some(b)).count();
+        let (now_obsolete, in_force) = (became(Became::NowObsolete), became(Became::InForce));
         let model = &now.project().model;
         let base_model = model_at(&*vcs, model, since)?;
         r.notes.extend(d.notes.iter().cloned());
@@ -1409,6 +1450,8 @@ fn baseline(
         });
         r.since = Some(Since {
             changed: Rows::new(changed, size),
+            now_obsolete,
+            in_force,
             only_reviewed,
             affected: Rows::new(affected(&impact.affected), size),
             also_changed: impact.also_changed,
@@ -1519,21 +1562,31 @@ fn model_changes(
 
 /// How an item or a document changed, as the report names it; `None` for one unchanged.
 fn change_of(d: &ItemDiff) -> Option<Change> {
-    // A document is never obsolete, whatever its tag writes.
-    let item = d.item.item_type != crate::model::DOC_TYPE;
     Some(match d.change {
         ItemChange::Added => Change::Added,
         ItemChange::Removed => Change::Removed,
         ItemChange::Unchanged => return None,
-        ItemChange::Modified
-            if item
-                && (d.fields.iter())
-                    .any(|f| f.name == "obsolete" && f.new.as_deref() == Some("true")) =>
-        {
-            Change::Retired
-        }
-        ItemChange::Modified => Change::Modified,
+        ItemChange::Modified => modified(d.became),
     })
+}
+
+/// How an item of both versions changed, by what became of it.
+fn modified(became: Option<Became>) -> Change {
+    match became {
+        Some(Became::NowObsolete) => Change::Retired,
+        _ => Change::Modified,
+    }
+}
+
+/// The place of a changed item among the others: what no longer counts first.
+fn order(change: Change, became: Option<Became>) -> usize {
+    match (change, became) {
+        (Change::Retired, _) => 0,
+        (Change::Removed, _) => 1,
+        (_, Some(_)) => 2,
+        (Change::Added, _) => 3,
+        (Change::Modified, _) => 4,
+    }
 }
 
 /// `impact`'s upstream items, when it has any.

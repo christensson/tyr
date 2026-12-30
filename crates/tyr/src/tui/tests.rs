@@ -5,6 +5,7 @@ use super::app::{Mode, Pane, Side, Split};
 use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+mod became;
 mod chapter;
 mod document_fields;
 mod gone;

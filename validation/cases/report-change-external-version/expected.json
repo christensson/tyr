@@ -23,6 +23,36 @@
       "count": 2,
       "rows": [
         {
+          "change": "removed",
+          "fields": [
+            {
+              "name": "key",
+              "old": "N-3"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "N-3",
+            "line": 5,
+            "project": "lib",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall warn the driver.",
+            "type": "need"
+          },
+          "text": {
+            "added": 0,
+            "removed": 6,
+            "words": [
+              {
+                "op": "delete",
+                "text": "The car shall warn the driver."
+              }
+            ]
+          }
+        },
+        {
           "change": "modified",
           "item": {
             "end_line": 3,
@@ -50,36 +80,6 @@
               {
                 "op": "insert",
                 "text": "stop within 40 m."
-              }
-            ]
-          }
-        },
-        {
-          "change": "removed",
-          "fields": [
-            {
-              "name": "key",
-              "old": "N-3"
-            }
-          ],
-          "item": {
-            "end_line": 7,
-            "file": "n.md",
-            "id": "aaaaaaaa-0000-4000-8000-000000000005",
-            "key": "N-3",
-            "line": 5,
-            "project": "lib",
-            "short_id": "aaaaaaaa",
-            "title": "The car shall warn the driver.",
-            "type": "need"
-          },
-          "text": {
-            "added": 0,
-            "removed": 6,
-            "words": [
-              {
-                "op": "delete",
-                "text": "The car shall warn the driver."
               }
             ]
           }
@@ -461,23 +461,6 @@
         "count": 2,
         "rows": [
           {
-            "change": "modified",
-            "item": {
-              "end_line": 3,
-              "file": "n.md",
-              "id": "aaaaaaaa-0000-4000-8000-000000000003",
-              "key": "N-1",
-              "line": 1,
-              "project": "lib",
-              "short_id": "aaaaaaaa",
-              "title": "The car shall stop within 40 m.",
-              "type": "need"
-            },
-            "parts": [
-              "text"
-            ]
-          },
-          {
             "change": "removed",
             "item": {
               "end_line": 7,
@@ -492,6 +475,23 @@
             },
             "parts": [
               "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "N-1",
+              "line": 1,
+              "project": "lib",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall stop within 40 m.",
+              "type": "need"
+            },
+            "parts": [
               "text"
             ]
           }

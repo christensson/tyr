@@ -1,0 +1,13 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: class, type: {type: enum, values: ["1", "2", "3"]}}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req, require_incoming: true}

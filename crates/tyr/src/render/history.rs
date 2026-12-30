@@ -1,6 +1,7 @@
 //! The text of `tyr log` and `tyr impact`.
 
 use super::*;
+use tyr_core::api::became::Became;
 use tyr_core::api::from_text::Prose;
 use tyr_core::api::history;
 
@@ -36,13 +37,7 @@ impl Text for ImpactResult {
             s.bold(&format!("Changed from {base} to {head}"))
         ));
         for c in &self.changed {
-            let words = match c.change {
-                Change::Modified if !c.is_document() => {
-                    history::modified_words(&c.parts, c.affects)
-                }
-                _ => String::new(),
-            };
-            out.push_str(&changed_line(c, &words, s));
+            out.push_str(&changed_line(c, &c.words(), s));
         }
         out.push_str(&format!("{}\n", s.bold("Affected downstream (links away)")));
         let also = (self.also_changed > 0)
@@ -94,13 +89,18 @@ impl Text for ImpactResult {
 }
 
 /// What the log says of a modified item that needs no look downstream: it does not say what
-/// changed, but for a review that was removed.
-fn quiet_words(c: &ChangedItem) -> &'static str {
+/// changed, but for one made obsolete or put in force again, and a review that was removed.
+fn quiet_words(c: &ChangedItem) -> String {
     use tyr_core::api::diff::REVIEW_REMOVED;
-    match c.change {
-        Change::Modified if c.parts.iter().any(|p| p == REVIEW_REMOVED) => REVIEW_REMOVED,
-        Change::Modified if !c.affects && !c.is_document() => "affects nothing downstream",
-        _ => "",
+    let removed = c.parts.iter().any(|p| p == REVIEW_REMOVED);
+    match (c.change, c.became.map(Became::words)) {
+        (Change::Modified, Some(b)) if removed => format!("{b}, {REVIEW_REMOVED}"),
+        (Change::Modified, Some(b)) => b.to_string(),
+        (Change::Modified, _) if removed => REVIEW_REMOVED.to_string(),
+        (Change::Modified, _) if !c.affects && !c.is_document() => {
+            "affects nothing downstream".to_string()
+        }
+        _ => String::new(),
     }
 }
 
@@ -303,7 +303,7 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
         out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
         out.push_str(&model_lines(&start.working_tree_model, s));
         for c in &start.working_tree {
-            out.push_str(&changed_line(c, quiet_words(c), s));
+            out.push_str(&changed_line(c, &quiet_words(c), s));
         }
     }
     out
@@ -325,7 +325,7 @@ pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
     let mut out = commit_line(&c.commit, s);
     out.push_str(&model_lines(&c.model, s));
     for ch in &c.changed {
-        out.push_str(&changed_line(ch, quiet_words(ch), s));
+        out.push_str(&changed_line(ch, &quiet_words(ch), s));
     }
     out
 }

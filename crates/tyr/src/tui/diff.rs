@@ -373,6 +373,12 @@ pub fn typed_title(item: &tyr_core::api::ItemSummary) -> Line<'static> {
     Line::from(spans)
 }
 
+/// What became of an item compared, after its title: `now obsolete`, `in force again`.
+pub fn became(d: &ItemDiff) -> Span<'static> {
+    let words = d.became.map(|b| format!("  {}", b.words()));
+    Span::styled(words.unwrap_or_default(), Style::new().fg(Color::Yellow))
+}
+
 /// The lines of one item compared: a heading, then its text, long fields, short
 /// fields and links.
 fn item_lines(
@@ -403,6 +409,7 @@ fn item_lines(
                 Style::new().fg(Color::Magenta),
             ),
             Span::raw(d.item.title.clone()),
+            became(d),
         ]));
     }
     if let Some(m) = &d.moved {
@@ -836,6 +843,7 @@ mod tests {
                     project: None,
                 },
                 change: ItemChange::Modified,
+                became: None,
                 moved: None,
                 formatting_only: false,
                 derived: None,

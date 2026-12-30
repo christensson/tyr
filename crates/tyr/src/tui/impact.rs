@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::Workspace;
 use tyr_core::api::from_text::Prose;
-use tyr_core::api::history::{self, AffectedItem, Change, ImpactArgs};
+use tyr_core::api::history::{self, AffectedItem, Change, ImpactArgs, below_heading};
 use tyr_core::graph::ItemRef;
 use tyr_core::model::DOC_TYPE;
 
@@ -111,13 +111,9 @@ impl Impact {
             let item = *w.member(project)?.graph.by_id.get(&i.id)?;
             Some(ItemRef { project, item })
         };
-        for (change, label) in [
-            (Change::Modified, "Modified"),
-            (Change::Added, "Added"),
-            (Change::Removed, "Removed"),
-            (Change::Reviewed, "Reviewed"),
-        ] {
-            let items: Vec<_> = res.changed.iter().filter(|c| c.change == change).collect();
+        for (change, became, label) in Change::GROUPS {
+            let of = |c: &&history::ChangedItem| c.change == change && c.became == became;
+            let items: Vec<_> = res.changed.iter().filter(of).collect();
             if items.is_empty() {
                 continue;
             }
@@ -138,13 +134,11 @@ impl Impact {
                     note: match (&c.prose, change) {
                         _ if c.is_document() => c.document.words(change == Change::Modified),
                         (Some(_), _) => Prose::row(change == Change::Added),
-                        (None, Change::Modified) => {
-                            match history::modified_words(&c.parts, c.affects) {
-                                w if w.is_empty() => w,
-                                w => format!("({w})"),
-                            }
-                        }
-                        _ => String::new(),
+                        // The heading says what became of it.
+                        _ => match below_heading(&c.words(), c.became) {
+                            "" => String::new(),
+                            w => format!("({w})"),
+                        },
                     },
                     mark: c.review.clone(),
                 });

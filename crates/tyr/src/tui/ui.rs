@@ -1965,7 +1965,7 @@ fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
 }
 
 /// `modified  SW-VCS-2  sw-req  Title`, for an item compared.
-fn compared_row(d: &ItemDiff) -> Line<'static> {
+pub(super) fn compared_row(d: &ItemDiff) -> Line<'static> {
     let (what, color) = match d.change {
         ItemChange::Added => ("added    ", Color::Green),
         ItemChange::Modified => ("modified ", Color::Yellow),
@@ -1984,6 +1984,7 @@ fn compared_row(d: &ItemDiff) -> Line<'static> {
             Style::new().fg(Color::Magenta),
         ),
         Span::raw(it.title.clone()),
+        super::diff::became(d),
     ];
     // Made from the text, or turned back into it, after the title as in `tyr log`: cut
     // first on a narrow pane, where the diff below says it.
@@ -3601,8 +3602,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  5             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",
-            "  6             Impact (with vcs: in the model): the items modified, added or\n",
-            "                removed since a version, and those only reviewed (b picks it\n",
+            "  6             Impact (with vcs: in the model): the items now obsolete, in\n",
+            "                force again, modified, added or removed since a version, and\n",
+            "                those only reviewed (b picks it\n",
             "                from a list of commits, or lets you type one; default: the last\n",
             "                commit), then the items affected downstream of them, each with\n",
             "                whether its link needs a review: (suspect), (unreviewed), or\n",

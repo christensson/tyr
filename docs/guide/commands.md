@@ -664,8 +664,8 @@ fields
 ```
 
 - **A merge** (`-c MERGE`): below what changed, `Not kept by this merge` lists by branch what it
-  dropped of the branches it joined, and `Retired here` the items one branch retired and another
-  changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
+  dropped of the branches it joined, and `Now obsolete here` the items one branch made
+  obsolete and another changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
   cannot see.
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that
@@ -713,7 +713,8 @@ The versions are the last commit and the working tree unless `--base` and `--hea
 otherwise. An affected item whose link is reviewed says `(suspect)` or `(unreviewed)` while it
 waits for a review, and `(reviewed since)` once it had one ([Version
 control](review-and-history.md#version-control)). A document whose own fields changed is listed
-with the new values and affects nothing. In a project that others use, the items affected in those it lists under
+with the new values and affects nothing. An item made obsolete is `now obsolete`, one that no longer
+is `in force again`; these come first. In a project that others use, the items affected in those it lists under
 `externals` are named too, and the last line says how many in each ([Several
 projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
 Changes in external projects count, with the items here that link to them (for versions

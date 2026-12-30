@@ -39,7 +39,7 @@ pub struct DocumentChange {
     /// Of a document (type `tyr-doc`) only: the file it was in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<Moved>,
-    /// Of a document only: its fields that changed.
+    /// Its fields that changed: of a document, and in a report's `--since` of an item too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldDiff>,
     /// Of a document only: the derived fields of its items that read a field that changed.
@@ -90,7 +90,12 @@ pub(in crate::api) fn field_words(f: &FieldDiff, modified: bool) -> String {
         None | Some("") => "(none)".to_string(),
         Some(v) => v.to_string(),
     };
-    if f.is_long() || (both && f.old.as_deref().map(str::trim) == f.new.as_deref().map(str::trim)) {
+    let read = |v: &Option<String>| -> Vec<String> {
+        let words = v.iter().flat_map(|v| v.split_whitespace());
+        words.map(str::to_string).collect()
+    };
+    // Two values that read alike, as an empty one and none, are not told apart by writing them.
+    if f.is_long() || (modified && read(&f.old) == read(&f.new)) {
         return match modified {
             true => format!("{name} changed"),
             false => name.clone(),
@@ -365,6 +370,8 @@ pub(super) fn changed(model: &Model, pid: Option<&str>, vs: &Versions) -> Vec<Ch
             affects: false,
             prose: None,
             review: None,
+            became: None,
+            other_fields: false,
         })
         .collect()
 }

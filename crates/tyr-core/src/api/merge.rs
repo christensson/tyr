@@ -285,7 +285,7 @@ impl NotKept {
                 if by != Some(&r.changed_by) {
                     by = Some(&r.changed_by);
                     let commits: Vec<&str> = r.changed_by.iter().map(|c| short(c)).collect();
-                    let what = if removed { "Removed" } else { "Retired" };
+                    let what = if removed { "Removed" } else { "Now obsolete" };
                     out.push(format!("{what} here, changed by {}:", commits.join(", ")));
                 }
                 let how = match &r.from {

@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::became::Became;
 use super::from_text::Prose;
 use super::history::{
     self, At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, versions,
@@ -239,6 +240,9 @@ pub struct ItemDiff {
     /// The item in the new version; for a removed item, in the old one.
     pub item: ItemSummary,
     pub change: ItemChange,
+    /// In both versions: whether it was made obsolete, or put in force again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<Moved>,
     /// The item's lines differ but its fields, links and text do not: only the way it is
@@ -1131,17 +1135,18 @@ pub(super) fn parts(d: &ItemDiff) -> Vec<String> {
 }
 
 /// [`parts`] of the item `id` of `project` (an external one: `pid`), which is in both
-/// versions of `v`; empty when only the way it is written changed.
+/// versions of `v`; empty when only the way it is written changed. And whether another field
+/// than `obsolete` changed.
 pub(super) fn parts_changed(
     ws: &Workspace,
     project: &crate::scan::Project,
     pid: Option<&str>,
     v: &Versions,
     id: &str,
-) -> Vec<String> {
+) -> (Vec<String>, bool) {
     let (old, new) = (v.before.get(id), v.now.get(id));
     let (Some((a, _)), Some((b, _))) = (old, new) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     // The text by itself: only whether it differs, without the lines.
     let sel = Selection {
@@ -1151,7 +1156,8 @@ pub(super) fn parts_changed(
     let opts = Options::default();
     let mut d = compare(ws, project, pid, v, (old, new), &sel, &opts);
     d.text_changed = diff::differ(&a.data, &b.data, &opts);
-    parts(&d)
+    let other = d.fields.iter().any(|f| f.name != "obsolete");
+    (parts(&d), other)
 }
 
 /// The id of the item `reference` names among the items of the two versions: by id, by a
@@ -1191,6 +1197,7 @@ pub(super) fn unchanged(item: ItemSummary) -> ItemDiff {
     ItemDiff {
         item,
         change: ItemChange::Unchanged,
+        became: None,
         moved: None,
         formatting_only: false,
         fields: Vec::new(),
@@ -1410,6 +1417,10 @@ fn compare(
     {
         d.change = ItemChange::Modified;
         d.formatting_only = true;
+    }
+    // Also where the fields were not asked for: it is listed for something else then.
+    if d.change == ItemChange::Modified {
+        d.became = Became::of(a, b);
     }
     d
 }

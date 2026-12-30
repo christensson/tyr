@@ -8,6 +8,7 @@
 //! that expose all of them (MCP, a REST server, `tyr schema`).
 
 pub mod activity;
+pub mod became;
 pub mod chapter;
 pub mod check;
 pub mod chosen;

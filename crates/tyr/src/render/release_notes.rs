@@ -105,8 +105,8 @@ fn item(d: &ItemDiff, k: Kind) -> String {
         why.push_str(&format!("- {}\n", p.describe(k == Kind::New)));
     }
     for f in &d.fields {
-        match (f.name.as_str(), k) {
-            ("obsolete", Kind::Gone) => why.push_str("- obsolete now\n"),
+        match (f.name.as_str(), d.became) {
+            ("obsolete", Some(b)) => why.push_str(&format!("- {}\n", b.words())),
             // It is gone with all its values.
             _ if d.change == ItemChange::Removed => {}
             _ => why.push_str(&field_line(f, DiffMarks::Html)),

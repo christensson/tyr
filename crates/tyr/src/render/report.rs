@@ -4,6 +4,7 @@
 
 use super::events::qualified;
 use super::*;
+use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::{EventRow, Overall, Verdict};
@@ -179,11 +180,32 @@ fn trace_rows(head: (&str, &str), rows: &Rows<TraceRow>) -> String {
     t + &more(rows)
 }
 
-fn change_word(c: Change) -> &'static str {
+/// What stands beside the number of items changed: how many are now obsolete and in force
+/// again, and how many have only a review.
+fn became(s: &tyr_core::api::report::Since) -> String {
+    let of = [
+        (s.now_obsolete, Became::NowObsolete),
+        (s.in_force, Became::InForce),
+    ];
+    let of: Vec<String> = (of.into_iter().filter(|(n, _)| *n > 0))
+        .map(|(n, b)| format!("{n} {}", b.words()))
+        .collect();
+    let of = match of.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", of.join(", ")),
+    };
+    match s.only_reviewed {
+        0 => of,
+        n => format!("{of} and {n} with only a review"),
+    }
+}
+
+fn change_word(c: Change, became: Option<Became>) -> &'static str {
     match c {
+        _ if became.is_some() => became.map_or("", Became::words),
         Change::Added => "added",
         Change::Modified => "modified",
-        Change::Retired => "retired",
+        Change::Retired => Became::NowObsolete.words(),
         Change::Removed => "removed",
     }
 }
@@ -489,14 +511,14 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
             "#### {} {} (document, {})\n\n",
             cell(&name),
             title(&it.title),
-            change_word(c.change)
+            change_word(c.change, c.became)
         )
     } else {
         format!(
             "#### {} {} ({}, {}{}:{})\n\n",
             cell(&name),
             title(&it.title),
-            change_word(c.change),
+            change_word(c.change, c.became),
             it.project
                 .as_ref()
                 .map_or(String::new(), |p| format!("[{}] ", cell(p))),
@@ -1097,11 +1119,8 @@ impl Text for ReportResult {
                         "| {} {} | {} | {} | {}{}:{} |\n",
                         cell(&qualified(&c.item)),
                         title(&c.item.title),
-                        change_word(c.change),
-                        match c.document.words(c.change == Change::Modified) {
-                            w if w.is_empty() => c.parts.join(", "),
-                            w => cell(&w),
-                        },
+                        change_word(c.change, c.became),
+                        cell(&c.words()),
                         c.item
                             .project
                             .as_ref()
@@ -1120,10 +1139,7 @@ impl Text for ReportResult {
                     "Since {} ({} changed{}, {} affected{}{})",
                     self.base.as_ref().map_or("", |b| b.rev.as_str()),
                     count(s.changed.count - s.only_reviewed, "item"),
-                    match s.only_reviewed {
-                        0 => String::new(),
-                        n => format!(" and {n} with only a review"),
-                    },
+                    became(s),
                     s.affected.count,
                     also_changed(s.also_changed),
                     if s.model.changed {
@@ -1316,7 +1332,7 @@ impl Text for ReportResult {
                     t.push_str(&format!(
                         "- {} ({})",
                         named_line(&c.item),
-                        change_word(c.change)
+                        change_word(c.change, c.became)
                     ));
                     if !c.answer.is_empty() {
                         t.push_str(&format!(": {}", cell(&c.answer.join("; "))));

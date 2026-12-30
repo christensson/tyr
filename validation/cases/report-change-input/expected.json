@@ -19,6 +19,36 @@
       "count": 2,
       "rows": [
         {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "N-2"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "N-2",
+            "line": 5,
+            "project": "up",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall hold on a slope.",
+            "type": "need"
+          },
+          "text": {
+            "added": 7,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "The car shall hold on a slope."
+              }
+            ]
+          }
+        },
+        {
           "change": "modified",
           "item": {
             "end_line": 3,
@@ -46,36 +76,6 @@
               {
                 "op": "insert",
                 "text": "stop within 40 m."
-              }
-            ]
-          }
-        },
-        {
-          "change": "added",
-          "fields": [
-            {
-              "name": "key",
-              "new": "N-2"
-            }
-          ],
-          "item": {
-            "end_line": 7,
-            "file": "n.md",
-            "id": "aaaaaaaa-0000-4000-8000-000000000004",
-            "key": "N-2",
-            "line": 5,
-            "project": "up",
-            "short_id": "aaaaaaaa",
-            "title": "The car shall hold on a slope.",
-            "type": "need"
-          },
-          "text": {
-            "added": 7,
-            "removed": 0,
-            "words": [
-              {
-                "op": "insert",
-                "text": "The car shall hold on a slope."
               }
             ]
           }
@@ -378,23 +378,6 @@
         "count": 2,
         "rows": [
           {
-            "change": "modified",
-            "item": {
-              "end_line": 3,
-              "file": "n.md",
-              "id": "aaaaaaaa-0000-4000-8000-000000000003",
-              "key": "N-1",
-              "line": 1,
-              "project": "up",
-              "short_id": "aaaaaaaa",
-              "title": "The car shall stop within 40 m.",
-              "type": "need"
-            },
-            "parts": [
-              "text"
-            ]
-          },
-          {
             "change": "added",
             "item": {
               "end_line": 7,
@@ -409,6 +392,23 @@
             },
             "parts": [
               "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "N-1",
+              "line": 1,
+              "project": "up",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall stop within 40 m.",
+              "type": "need"
+            },
+            "parts": [
               "text"
             ]
           }

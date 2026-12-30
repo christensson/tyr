@@ -3423,6 +3423,48 @@ Malfunction it reveals: A review that was taken away shown as a change of layout
 ```
 
 ```xml tyr
+<tyr-item id="0463f516-a918-4e41-8c59-a1ef88e6d0ea" type="case">
+```
+
+### A requirement made obsolete
+
+Fault: Between the base and the head `R-1` is made obsolete and nothing else of it changes. `R-3` is made obsolete too, its class goes from 3 to 1 and its text changes.
+
+Near miss: `R-4`, obsolete in both, has another text and `R-5` another key: both are modified. `R-2` only gets its test.
+
+Expected: `report --base HEAD` and `report --since HEAD` give `R-1` and `R-3` as `retired`, with `became: now_obsolete`, before all others, and `R-4` and `R-5` as modified; `--since` has the old and the new class of `R-3` and key of `R-5`.
+
+Malfunction it reveals: a requirement that is no longer in force, or a class that was lowered, told as an ordinary change, or differently by the two reports.
+
+```xml tyr
+<tyr-field name="case">report-change-obsolete</tyr-field>
+<tyr-link type="verifies" target="bc8707c7-512d-4ea0-82f8-b40a69f61bde"/>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="55f23e37-2af7-4ddf-b8fc-0b5ca246de1c" type="case">
+```
+
+### A requirement put in force again
+
+Fault: Between the base and the head `obsolete` is taken off `R-1`, and nothing else of it changes.
+
+Near miss: `R-3` stays obsolete and unchanged. `R-2` only gets a lower class, from 2 to 1; `R-4` is deleted, and `R-5` is new and obsolete from the start.
+
+Expected: `report --base HEAD` and `report --since HEAD` give `R-1` as `modified` with `became: in_force`, below the removed `R-4` and above the added `R-5` and the modified `R-2`, which have no `became`; `--since` has the old and the new class of `R-2`. `R-3` is not listed.
+
+Malfunction it reveals: a requirement that binds again told as an ordinary change, or an item added or removed told as if its state had changed.
+
+```xml tyr
+<tyr-field name="case">report-change-in-force</tyr-field>
+<tyr-link type="verifies" target="bc8707c7-512d-4ea0-82f8-b40a69f61bde"/>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="2e1a154f-b5df-48e7-b52a-2db80299ee5e" type="case">
 ```
 

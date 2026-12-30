@@ -2131,6 +2131,16 @@
       ]
     },
     {
+      "case": "report-change-in-force",
+      "hash": "0289e4852c79845c",
+      "id": "55f23e37-2af7-4ddf-b8fc-0b5ca246de1c",
+      "title": "A requirement put in force again",
+      "verifies": [
+        "SW-REP-11",
+        "SW-REP-3"
+      ]
+    },
+    {
       "case": "report-change-input",
       "hash": "e18f99d358632f9d",
       "id": "b5714be9-00a0-47a3-8b29-565ae6c60ed7",
@@ -2168,6 +2178,16 @@
       "verifies": [
         "SW-VCS-22",
         "SW-REP-5"
+      ]
+    },
+    {
+      "case": "report-change-obsolete",
+      "hash": "15a538ff032fd1db",
+      "id": "0463f516-a918-4e41-8c59-a1ef88e6d0ea",
+      "title": "A requirement made obsolete",
+      "verifies": [
+        "SW-REP-11",
+        "SW-REP-3"
       ]
     },
     {
@@ -4612,10 +4632,12 @@
       "cases": [
         "report-change-document",
         "report-change-findings",
+        "report-change-in-force",
+        "report-change-obsolete",
         "report-change-review-lost",
         "report-change-reviewed"
       ],
-      "hash": "ca86d7d807eeb000",
+      "hash": "363f845f7853a10b",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
       "key": "SW-REP-3",
       "title": "Changes since a baseline",
@@ -4663,7 +4685,7 @@
         "report-change-input",
         "report-change-model"
       ],
-      "hash": "05fda043d1bf6e0a",
+      "hash": "a2558c8840c2bc6d",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -4704,6 +4726,19 @@
       "id": "c192f7f2-3a0d-4e84-9462-4c1214cd55c7",
       "key": "SW-REP-10",
       "title": "Accepted is not closed",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-in-force",
+        "report-change-obsolete"
+      ],
+      "hash": "dcf5c5a1e5d3b8bf",
+      "id": "bc8707c7-512d-4ea0-82f8-b40a69f61bde",
+      "key": "SW-REP-11",
+      "title": "What became of an item",
       "uses": [
         "U5"
       ]
@@ -4873,6 +4908,7 @@
         "SW-REP-7",
         "SW-REP-9",
         "SW-REP-10",
+        "SW-REP-11",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

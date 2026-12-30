@@ -1769,9 +1769,10 @@ mod tests {
     }
 
     /// <tyr-item id="d8264947-1ce9-46ad-8feb-113bd800a508" type="unittest">
-    /// Impact groups its changed items as the TUI does: modified, added, removed, then
-    /// reviewed, each heading with its count.
+    /// Impact groups its changed items as the TUI does: now obsolete, in force again, modified,
+    /// added, removed, then reviewed, each heading with its count.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// <tyr-link type="verifies" target="bc8707c7-512d-4ea0-82f8-b40a69f61bde"></tyr-link>
     /// </tyr-item>
     #[test]
     fn impact_groups_follow_the_tui() {
@@ -1779,20 +1780,24 @@ mod tests {
             json!({"change": "reviewed", "item": {"id": "a"}}),
             json!({"change": "modified", "item": {"id": "b"}}),
             json!({"change": "reviewed", "item": {"id": "c"}}),
+            json!({"change": "modified", "became": "in_force", "item": {"id": "d"}}),
+            json!({"change": "modified", "became": "now_obsolete", "item": {"id": "e"}}),
         ];
         let groups: Vec<(String, usize)> = impact_groups(&changed)
             .into_iter()
             .map(|(t, l)| (t, l.len()))
             .collect();
-        assert_eq!(
-            groups,
-            [
-                ("Modified (1)".to_string(), 1),
-                ("Added (0)".to_string(), 0),
-                ("Removed (0)".to_string(), 0),
-                ("Reviewed (2)".to_string(), 2),
-            ]
-        );
+        let expected = [
+            ("Now obsolete (1)", 1),
+            ("In force again (1)", 1),
+            ("Modified (1)", 1),
+            ("Added (0)", 0),
+            ("Removed (0)", 0),
+            ("Reviewed (2)", 2),
+        ];
+        assert_eq!(groups, expected.map(|(t, n)| (t.to_string(), n)));
+        let order: Vec<String> = impact_order(&changed).into_iter().map(|(i, _)| i).collect();
+        assert_eq!(order, ["e", "d", "b", "a", "c"]);
     }
 
     /// <tyr-item id="59c02d94-be3f-4b70-98ca-9ff064eb2d77" type="unittest">
@@ -1876,8 +1881,9 @@ mod tests {
 
     /// <tyr-item id="af13d3a9-67d2-4df2-a267-bcdcd7f142f4" type="unittest">
     /// Impact says of a modified item what changed in it, and why one that affects nothing
-    /// does so; of an added one nothing.
+    /// does so; of an added one nothing; of one made obsolete or put in force again what else.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// <tyr-link type="verifies" target="bc8707c7-512d-4ea0-82f8-b40a69f61bde"></tyr-link>
     /// </tyr-item>
     #[test]
     fn impact_says_what_changed() {
@@ -1895,6 +1901,19 @@ mod tests {
             Some("(only the way it is written)")
         );
         assert_eq!(says(json!({"change": "added"})), None);
+        // Made obsolete, or in force again: its heading says so. Fields only where others changed.
+        let mut c = json!({"change": "modified", "became": "now_obsolete", "affects": false,
+            "parts": ["fields"]});
+        assert_eq!(says(c.clone()), None);
+        c["parts"] = json!(["fields", "file"]);
+        c["other_fields"] = json!(true);
+        assert_eq!(
+            says(c.clone()).as_deref(),
+            Some("(fields that need no review and its file)")
+        );
+        c["became"] = json!("in_force");
+        c["affects"] = json!(true);
+        assert_eq!(says(c).as_deref(), Some("(fields, file)"));
     }
 
     /// <tyr-item id="edc6ddb9-3815-4829-a0f0-b429a03b412b" type="unittest">

@@ -1,0 +1,593 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ea1ee0a7aaee176636634107c047adc9183ea287d74d3a9e81634fe682bdcb8"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 5,
+      "rows": [
+        {
+          "became": "now_obsolete",
+          "change": "retired",
+          "fields": [
+            {
+              "name": "obsolete",
+              "new": "true"
+            }
+          ],
+          "item": {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "It holds.",
+            "type": "req"
+          }
+        },
+        {
+          "became": "now_obsolete",
+          "change": "retired",
+          "fields": [
+            {
+              "name": "obsolete",
+              "new": "true"
+            },
+            {
+              "name": "class",
+              "new": "1",
+              "old": "3"
+            }
+          ],
+          "item": {
+            "end_line": 11,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 9,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "It holds longer.",
+            "type": "req"
+          },
+          "text": {
+            "added": 2,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "It "
+              },
+              {
+                "op": "delete",
+                "text": "holds."
+              },
+              {
+                "op": "insert",
+                "text": "holds longer."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "T-2"
+            }
+          ],
+          "item": {
+            "end_line": 4,
+            "file": "t.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000012",
+            "key": "T-2",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+            "title": "Shows it.",
+            "type": "test"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 7,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "R-2",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "It holds.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000002",
+              "type": "verifies"
+            }
+          ],
+          "text": {
+            "added": 2,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "Shows it."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 13,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "It held.",
+            "type": "req"
+          },
+          "text": {
+            "added": 1,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "It "
+              },
+              {
+                "op": "delete",
+                "text": "holds."
+              },
+              {
+                "op": "insert",
+                "text": "held."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "key",
+              "new": "R-50",
+              "old": "R-5"
+            }
+          ],
+          "item": {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "R-50",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "It holds.",
+            "type": "req"
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 1
+    },
+    "gaps": [
+      {
+        "after": [
+          1,
+          2
+        ],
+        "before": [
+          0,
+          4
+        ],
+        "closed": {
+          "count": 3,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "It holds."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "It holds."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 0
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ea1ee0a7aaee176636634107c047adc9183ea287d74d3a9e81634fe682bdcb8"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ea1ee0a7aaee176636634107c047adc9183ea287d74d3a9e81634fe682bdcb8"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 3,
+        "findings_introduced": 0,
+        "gaps_closed": 3,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ea1ee0a7aaee176636634107c047adc9183ea287d74d3a9e81634fe682bdcb8"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "ccc3e3941b0c5a10",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "obsolete": true,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "a4eab2a2014fc311",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "48047bfa345ae8cf",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "obsolete": true,
+          "title": "It holds longer.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "da0bfe56ce1d3538",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "obsolete": true,
+          "title": "It held.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ff16656aff4692e6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-50",
+          "line": 17,
+          "title": "It holds.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "cedcb58839e69c1e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 1,
+          "title": "Shows it.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "5ea1ee0a7aaee176636634107c047adc9183ea287d74d3a9e81634fe682bdcb8"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-50",
+            "line": 17,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 5,
+        "rows": [
+          {
+            "became": "now_obsolete",
+            "change": "retired",
+            "item": {
+              "end_line": 3,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "key": "R-1",
+              "line": 1,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "title": "It holds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "became": "now_obsolete",
+            "change": "retired",
+            "fields": [
+              {
+                "name": "class",
+                "new": "1",
+                "old": "3"
+              }
+            ],
+            "item": {
+              "end_line": 11,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "R-3",
+              "line": 9,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "title": "It holds longer.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 4,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Shows it.",
+              "type": "test"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 15,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "key": "R-4",
+              "line": 13,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "title": "It held.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "key",
+                "new": "R-50",
+                "old": "R-5"
+              }
+            ],
+            "item": {
+              "end_line": 19,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "key": "R-50",
+              "line": 17,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "title": "It holds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      },
+      "now_obsolete": 2
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-50",
+              "title": "It holds."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "name": "T-2",
+                "title": "Shows it."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "It holds."
+              },
+              "linked": [
+                "T-2"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}
