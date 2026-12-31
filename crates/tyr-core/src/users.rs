@@ -61,6 +61,24 @@ impl<'a> Listed<'a> {
         out
     }
 
+    /// The projects that a link between items of the projects `ks` may take its type from, for a
+    /// rule or query of project `home`: these, and those that their models list; and the ids of
+    /// those listed that are not available.
+    pub fn around(w: &World<'a>, home: usize, ks: &[usize]) -> (BTreeSet<usize>, Vec<&'a str>) {
+        let (mut loaded, mut missing) = (BTreeSet::new(), Vec::new());
+        for k in std::iter::once(home).chain(ks.iter().copied()) {
+            let of = Listed::of(w, k);
+            loaded.insert(k);
+            loaded.extend(of.loaded);
+            for id in of.unavailable {
+                if !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+        }
+        (loaded, missing)
+    }
+
     /// Whether project `k` of the world is the one that lists them or a listed one.
     pub fn sees(&self, k: usize) -> bool {
         k == self.home || self.loaded.contains(&k)

@@ -588,6 +588,77 @@ fn many_projects_of_one_repository_ask_once() {
     assert_eq!(look(&mut spaces), (vec![], 1));
 }
 
+/// <tyr-item id="0d668890-5862-454e-9d08-86a3c341ecad" type="unittest">
+/// A user interface names the conflict in code that the last merge committed as long as it is in
+/// the file, and asks git nothing more about it at each look, whatever is edited.
+/// <tyr-link type="verifies" target="48f7b1d0-a075-4faf-b5dd-9597f56a869d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_conflict_in_code_is_watched_without_git() {
+    if !has_git() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let write = |code: &str| {
+        let item = "<tyr-item id=\"00000000-0000-4000-8000-000000000001\" type=\"req\">\nText.\n</tyr-item>\n";
+        let example = "```\n<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n```\n";
+        std::fs::write(
+            root.join("r.md"),
+            format!("{item}\n{example}\n```\n{code}```\n"),
+        )
+        .unwrap();
+    };
+    let commit = |m: &str| {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", m]);
+    };
+    git(root, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        root.join("tyr-model.yaml"),
+        "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+    )
+    .unwrap();
+    write("1\n");
+    commit("First");
+    git(root, &["switch", "-q", "-c", "side"]);
+    write("2\n");
+    commit("Side");
+    git(root, &["switch", "-q", "main"]);
+    write("3\n");
+    commit("Main");
+    git(root, &["merge", "-q", "-s", "ours", "--no-commit", "side"]);
+    let left = "<<<<<<< HEAD\n3\n=======\n2\n>>>>>>> side\n";
+    write(left);
+    commit("Merge");
+
+    let mut ws = Workspace::open(root, Access::ReadOnly).unwrap();
+    let mut watched = crate::vcs::Watched::default();
+    let mut watching = Watching::default();
+    let mut look = |ws: &Workspace| {
+        let state = watched.look([&ws.project().model], false);
+        let _ = crate::vcs::take_runs();
+        let told = watching.warnings(ws, &state);
+        (told, crate::vcs::take_runs().len())
+    };
+    let (told, _) = look(&ws);
+    assert!(
+        told.len() == 1 && told[0].contains("no branch had: r.md:14;"),
+        "{told:?}"
+    );
+    assert_eq!(look(&ws), (told.clone(), 0));
+    write("4\n");
+    ws.refresh().unwrap();
+    assert_eq!(look(&ws), (vec![], 0));
+    write(&format!("5\n{left}"));
+    ws.refresh().unwrap();
+    let (again, runs) = look(&ws);
+    assert!(
+        again[0].contains("r.md:15;") && runs == 0,
+        "{again:?} {runs}"
+    );
+}
+
 /// <tyr-item id="f6a01185-c75e-4c95-8286-0a0d249210fa" type="unittest">
 /// Of 60 merges made at random, an item's log names each merge that did not keep a change of
 /// the item, with just the parts that the diff of that merge names, and no merge that kept

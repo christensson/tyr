@@ -331,7 +331,7 @@ A conflict that git left in a code block, or in a string of a source file, looks
 example. With `vcs: git` in the model `tyr check` tells the two apart by what the branches have: one
 that neither has is an error while the file is unmerged (in a rebase until `git add`) or the merge
 waits for its commit. Afterwards, as long as the merge is the last commit, a line beside the report
-names it and the exit status stays. An example of your own that you add to a file during a merge is
+names it and the exit status stays; not in a file that one branch renamed. An example of your own that you add to a file during a merge is
 taken for one until you commit. Without `vcs: git` a conflict in code is not found.
 
 While a conflict is open, `check` reports the links it may break and names the file to resolve

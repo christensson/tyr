@@ -685,7 +685,7 @@ impl Query {
             let message = match self.never(w, ks, 0, &types, &documents, held)? {
                 Never::Value(m) => m,
                 // It may be one of theirs.
-                Never::Link(_) if !Listed::new(w).unavailable.is_empty() => return None,
+                Never::Link(_) if !Listed::around(w, 0, ks).1.is_empty() => return None,
                 Never::Link(m) => m,
             };
             return Some(Refusal {
@@ -712,7 +712,7 @@ impl Query {
 
     /// What it compares or follows that can never be, over the items of `types` in the projects
     /// `ks`, with the documents `docs`: a value of a kind the field does not have, and a link
-    /// type that neither these projects nor those that project `home` lists define or use.
+    /// type that neither these projects and `home` nor one that they list define or use.
     pub fn never(
         &self,
         w: &World,
@@ -755,12 +755,16 @@ impl Query {
             .filter(|j| ks.contains(j) || listed.sees(*j))
             .filter_map(|j| Some(&**w.member(j)?.project))
             .collect();
+        // Another project's own list is no business of `home`: known, but not named.
+        let all: Vec<&Project> = (Listed::around(w, home, ks).0.into_iter())
+            .filter_map(|j| Some(&**w.member(j)?.project))
+            .collect();
         let used = |p: &Project, l: &str| {
             let mut links = p.items.iter().flat_map(|it| &it.links);
             links.any(|x| x.link_type == l)
         };
         let unknown = asked.into_iter().find(|l| {
-            !projects.iter().any(|p| p.model.has_link(l)) && !projects.iter().any(|p| used(p, l))
+            !all.iter().any(|p| p.model.has_link(l)) && !all.iter().any(|p| used(p, l))
         })?;
         let mut names: Vec<&str> = Vec::new();
         for n in projects.iter().flat_map(|p| p.model.link_names()) {

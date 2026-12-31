@@ -1504,7 +1504,13 @@ impl Vcs for Git {
 
     fn joined_files(&self, paths: &[String]) -> Result<Vec<(String, Vec<String>)>> {
         // `MODE OID STAGE\tPATH`: 2 is the version of this branch, 3 of the other.
-        let listed = self.run(&["ls-files", "--unmerged", "-z"])?;
+        // What was in conflict and is added since is kept with them until the merge is committed.
+        let joining = self.joining()?;
+        let undo = joining.as_ref().map(|_| "--resolve-undo");
+        let args: Vec<&str> = (["ls-files", "-z", "--unmerged"].into_iter())
+            .chain(undo)
+            .collect();
+        let listed = self.run(&args)?;
         let mut unmerged: HashMap<&str, Vec<&str>> = HashMap::new();
         for entry in listed.split('\0') {
             let Some((meta, path)) = entry.split_once('\t') else {
@@ -1516,7 +1522,7 @@ impl Vcs for Git {
                 of.push(id);
             }
         }
-        let joining = self.joining()?.unwrap_or_default();
+        let joining = joining.unwrap_or_default();
         let mut out = Vec::new();
         for path in paths {
             let mut sides = Vec::new();
@@ -1529,6 +1535,10 @@ impl Vcs for Git {
                 None => {
                     for side in &joining {
                         sides.extend(self.read_at(Some(side), path)?);
+                    }
+                    // One branch may have it by another name.
+                    if sides.len() < joining.len() {
+                        sides.clear();
                     }
                 }
             }

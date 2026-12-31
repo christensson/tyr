@@ -17,6 +17,7 @@ use std::rc::Rc;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::check::in_code::{Committed, committed, marked, still};
 use super::diff::{is_marked, short};
 use super::history::{At, ScanCache, Scanned, in_project, item_lines, version};
 use super::scope::Scope;
@@ -445,8 +446,19 @@ fn of_commit(ws: &Workspace, made: &(String, Vec<String>)) -> Option<NotKept> {
     let mut look = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
     look.beside = true;
     let kept = told(look.run());
-    let in_code =
-        super::check::in_code::committed(ws, vcs.as_ref(), &made.0, &made.1).unwrap_or_default();
+    let in_code = committed(ws, vcs.as_ref(), &made.0, &made.1).unwrap_or_default();
+    with_code(ws, made, kept, &in_code)
+}
+
+/// `kept`, and the conflicts in code of the commit `made`, in the files `in_code`, that are
+/// still there.
+fn with_code(
+    ws: &Workspace,
+    made: &(String, Vec<String>),
+    kept: Option<NotKept>,
+    in_code: &[Committed],
+) -> Option<NotKept> {
+    let in_code = still(ws, in_code);
     if in_code.is_empty() {
         return kept;
     }
@@ -485,6 +497,9 @@ struct Seen {
     /// The projects, by their roots, of which the last commit keeps everything: whatever
     /// their files are by now.
     kept: BTreeSet<std::path::PathBuf>,
+    /// By project: the files with what looks like a conflict in code, and those of them in
+    /// which the last commit has one.
+    in_code: HashMap<std::path::PathBuf, (Vec<String>, Vec<Committed>)>,
 }
 
 /// How many states of histories are remembered: the repositories of one server.
@@ -514,6 +529,7 @@ impl Watching {
                 state: state.clone(),
                 made: crate::vcs::last_made_on(model),
                 kept: BTreeSet::new(),
+                in_code: HashMap::new(),
             });
             self.seen.len() - 1
         });
@@ -521,24 +537,37 @@ impl Watching {
         let Some(made) = seen.made.as_ref().filter(|m| m.1.len() > 1) else {
             return Vec::new();
         };
-        if seen.kept.contains(&model.root) {
-            return Vec::new();
+        let root = &model.root;
+        let looked = marked(ws);
+        let known = (seen.in_code.get(root)).is_some_and(|(files, _)| files == looked);
+        if seen.kept.contains(root) && (known || looked.is_empty()) {
+            let in_code = seen.in_code.get(root).map_or(&[][..], |(_, c)| c);
+            return with_code(ws, made, None, in_code).map_or(Vec::new(), |n| n.warnings());
         }
         let Ok(vcs) = ws.vcs() else {
             return Vec::new();
         };
-        let found = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
-        match told(found.run()) {
-            // What a file holds in code may change without a commit.
-            None if !ws.project().marked.is_empty() => {
-                of_commit(ws, made).map_or(Vec::new(), |n| n.warnings())
-            }
-            None => {
-                seen.kept.insert(model.root.clone());
-                Vec::new()
-            }
-            Some(_) => of_commit(ws, made).map_or(Vec::new(), |n| n.warnings()),
+        if !known {
+            let found = committed(ws, vcs.as_ref(), &made.0, &made.1).unwrap_or_default();
+            (seen.in_code).insert(root.clone(), (looked.to_vec(), found));
         }
+        let in_code = &seen.in_code[root].1;
+        let kept = match seen.kept.contains(root) {
+            true => None,
+            false => {
+                let found = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
+                match told(found.run()) {
+                    None => {
+                        seen.kept.insert(root.clone());
+                        None
+                    }
+                    Some(_) => {
+                        return of_commit(ws, made).map_or(Vec::new(), |n| n.warnings());
+                    }
+                }
+            }
+        };
+        with_code(ws, made, kept, in_code).map_or(Vec::new(), |n| n.warnings())
     }
 }
 

@@ -374,7 +374,7 @@ fn told(wrong: String, missing: &[&str]) -> (Severity, String) {
 
 /// What the query `q` of a rule of project `home`, over the projects `ks`, asks for that can
 /// never be ([`Query::never`]), as [`told`]: a value while a project of the rule's types is
-/// `missing`, a link type while any is that the model of `home` lists.
+/// `missing`, a link type while any is that `home` or one of `ks` lists.
 pub(crate) fn never(
     world: &World,
     q: &Query,
@@ -387,7 +387,7 @@ pub(crate) fn never(
     Some(
         match q.never(world, ks, home, types, docs, &|_, _| false)? {
             Never::Value(m) => told(m, missing),
-            Never::Link(m) => told(m, &Listed::of(world, home).unavailable),
+            Never::Link(m) => told(m, &Listed::around(world, home, ks).1),
         },
     )
 }
@@ -949,6 +949,62 @@ mod tests {
                 && gone[0].contains("project 'demo/ext' is not available"),
             "{gone:?}"
         );
+    }
+
+    /// <tyr-item id="67fc6748-4bf8-4c4a-83fb-3f7122804233" type="unittest">
+    /// A rule taken with its event type may ask for a link type of a project that only the
+    /// other project lists: it is known here too, and a warning while that project is missing; a
+    /// misspelt one is an error in both.
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_type_two_projects_away_is_known() {
+        let base = concat!(
+            "id: demo/base\nexternals:\n  - {id: demo/far, path: ../far, readonly: true}\n",
+            "items:\n  - name: req\n  - name: test\n",
+            "links:\n  - {name: verifies, from: test, to: req}\n",
+            "event_sources:\n  - {name: run, default_event: result}\n",
+            "events:\n  - name: result\n    targets: test\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed]}}]\n",
+            "    outcome: {field: status, pass: [passed], through: verifies}\n",
+            "    out_of_scope: [{items: '!linked_from(\"LINK\")', reason: Theirs.}]\n",
+        );
+        let far = "id: demo/far\nitems:\n  - name: need\nlinks:\n  - {name: allocates, from: need, to: need}\n";
+        let app = concat!(
+            "id: demo/app\nexternals:\n  - {id: demo/base, path: ../base, readonly: true}\n",
+            "items:\n  - name: note\nevents:\n  - {name: result, from: demo/base}\n",
+        );
+        for (link, there, want) in [
+            ("allocates", true, None),
+            ("allocates", false, Some("Warning")),
+            ("allocatez", true, Some("Error")),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let base = base.replace("LINK", link);
+            for (name, model) in [("base", base.as_str()), ("far", far), ("app", app)] {
+                if name == "far" && !there {
+                    continue;
+                }
+                std::fs::create_dir(d.path().join(name)).unwrap();
+                std::fs::write(d.path().join(name).join("tyr-model.yaml"), model).unwrap();
+            }
+            for name in ["base", "app"] {
+                let ws = Workspace::open(&d.path().join(name), Access::ReadOnly).unwrap();
+                let told: Vec<String> = (crate::check::check(&ws.snapshot().world()).iter())
+                    .filter(|d| d.code == crate::diagnostic::Code::InvalidQuery)
+                    .map(|d| format!("{:?}: {}", d.severity, d.message))
+                    .collect();
+                assert_eq!(
+                    told.len(),
+                    usize::from(want.is_some()),
+                    "{name} {link}: {told:?}"
+                );
+                assert!(
+                    want.is_none_or(|w| told[0].starts_with(w)),
+                    "{name}: {told:?}"
+                );
+            }
+        }
     }
 
     /// <tyr-item id="c7c1becf-1be8-4dbf-b604-671c4f80bc80" type="unittest">

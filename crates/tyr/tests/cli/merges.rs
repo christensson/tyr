@@ -1225,6 +1225,37 @@ fn a_conflict_in_a_code_block() {
     commit(&p, "One later");
     assert_eq!(fails(&[], "one commit later"), "");
 
+    // Of a version, whatever the files have by now.
+    git_ok(&p, &["reset", "-q", "--hard", &main]);
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    fails(&both, "again");
+    let r = tyr(&p, &["report", "--head", "HEAD", "--format", "json"]);
+    assert!(!r.stdout.contains("conflict-marker"), "{}", r.stdout);
+    git_ok(&p, &["merge", "--abort"]);
+
+    // An example in a file that the other branch renamed.
+    git_ok(&p, &["switch", "-q", "side"]);
+    std::fs::create_dir(p.join("docs")).unwrap();
+    git_ok(&p, &["mv", "example.md", "docs/example.md"]);
+    commit(&p, "Rename");
+    git_ok(&p, &["switch", "-q", "main"]);
+    let more = "\n```\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> new\n```\n";
+    write("example.md", &(example(7) + more));
+    commit(&p, "One more");
+    let main = git_out(&p, &["rev-parse", "HEAD"]);
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    let moved = std::fs::read_to_string(p.join("docs").join("example.md")).unwrap();
+    assert!(moved.contains(">>>>>>> new"), "{moved}");
+    fails(&both, "renamed");
+    git_ok(&p, &["add", "-A"]);
+    fails(&both, "renamed, added");
+    for (name, text) in [("guide.md", guide("4")), ("a.py", source("4"))] {
+        write(name, &text);
+    }
+    commit(&p, "Merge again");
+    let said = fails(&[], "renamed, committed");
+    assert!(!said.contains("conflict in code"), "{said}");
+
     // In a rebase while git has the file unmerged.
     git_ok(&p, &["reset", "-q", "--hard", &main]);
     assert!(!git(&p, &["rebase", "-q", "side"]), "no conflict");

@@ -77,64 +77,80 @@ pub(crate) fn in_code(text: &str, found: &[Range<usize>]) -> bool {
 
 /// The conflicts in `text`, a file that a merge wrote, that no branch had in its version of the
 /// file (`sides`), by their first and last line: what the merge could not join, in code too. One
-/// that a side has word for word is that side's example. So is one that both changed, which no
-/// side has so: there are no more with its first and last line in `text` than in a side.
+/// that a side has word for word is that side's example. So is one that every branch had and more
+/// than one changed: each side then has one with its first and last line that is not in `text`.
 pub(crate) fn in_neither(text: &str, sides: &[String]) -> Vec<(usize, usize)> {
     // A checkout may write other line ends than the repository holds.
     let lf = |t: &str| t.replace("\r\n", "\n");
     let text = lf(text);
     let sides: Vec<String> = sides.iter().map(|t| lf(t)).collect();
     let blocks = nested(&text);
-    let ends = |t: &str| -> (String, String) {
-        let line = |l: Option<&str>| l.unwrap_or_default().to_string();
-        (line(t.lines().next()), line(t.lines().next_back()))
-    };
+    let here: HashSet<&str> = blocks.iter().map(|r| &text[r.clone()]).collect();
     let mut known: HashSet<&str> = HashSet::new();
-    let mut most: HashMap<(String, String), usize> = HashMap::new();
+    // For each side, how many of its own it has by their first and last line.
+    let mut changed: Vec<HashMap<(&str, &str), usize>> = Vec::new();
     for side in &sides {
-        let mut here: HashMap<(String, String), usize> = HashMap::new();
+        let mut own: HashMap<(&str, &str), usize> = HashMap::new();
         for r in nested(side) {
-            known.insert(&side[r.clone()]);
-            *here.entry(ends(&side[r])).or_default() += 1;
+            let block = &side[r];
+            known.insert(block);
+            if !here.contains(block) {
+                *own.entry(ends(block)).or_default() += 1;
+            }
         }
-        for (k, n) in here {
-            let m = most.entry(k).or_default();
-            *m = n.max(*m);
-        }
+        changed.push(own);
     }
-    let mut count: HashMap<(String, String), usize> = HashMap::new();
-    for r in &blocks {
+    let new = |r: &&Range<usize>| !known.contains(&text[(*r).clone()]);
+    let mut count: HashMap<(&str, &str), usize> = HashMap::new();
+    for r in blocks.iter().filter(new) {
         *count.entry(ends(&text[r.clone()])).or_default() += 1;
     }
     let starts: Vec<usize> = std::iter::once(0)
         .chain(memchr::memchr_iter(b'\n', text.as_bytes()).map(|n| n + 1))
         .collect();
     let line = |at: usize| starts.partition_point(|&s| s <= at);
-    (blocks.iter())
+    (blocks.iter().filter(new))
         .filter(|r| {
-            let t = &text[(*r).clone()];
-            let k = ends(t);
-            !known.contains(t) && count[&k] > most.get(&k).copied().unwrap_or(0)
+            let k = ends(&text[(*r).clone()]);
+            let of_all = (changed.iter()).map(|own| own.get(&k).copied().unwrap_or(0));
+            count[&k] > of_all.min().unwrap_or(0)
         })
         .map(|r| (line(r.start), line(r.end)))
         .collect()
 }
 
-/// [`triples`], also those around others: an example that both branches changed stands whole on
-/// each side of the conflict. In the order of their last lines.
+/// The first and the last line of the conflict `block`.
+fn ends(block: &str) -> (&str, &str) {
+    let first = block.split('\n').next().unwrap_or_default();
+    (first, block.rsplit('\n').next().unwrap_or_default())
+}
+
+/// How deep conflicts within conflicts are read: an example that both branches changed stands
+/// whole on each side of one, and each is compared whole.
+const DEPTH: usize = 8;
+
+/// [`triples`], also those around others, to [`DEPTH`] levels. In the order of their last lines.
 fn nested(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut open: Vec<(usize, bool)> = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        #[cfg(test)]
-        crate::growth::step();
         let t = line.trim_end_matches(['\n', '\r']);
         match (marker(t), open.last_mut()) {
-            (Some('<'), _) => open.push((at, false)),
+            (Some('<'), _) => {
+                if open.len() == DEPTH {
+                    open.remove(0);
+                }
+                open.push((at, false));
+            }
             (Some('='), Some((_, parted))) => *parted = true,
             (Some('>'), Some((start, true))) => {
-                out.push(*start..at + t.len());
+                let block = *start..at + t.len();
+                #[cfg(test)]
+                for _ in text[block.clone()].lines() {
+                    crate::growth::step();
+                }
+                out.push(block);
                 open.pop();
             }
             _ => {}
@@ -277,6 +293,11 @@ mod tests {
         let both = fence(&c("A", "B"));
         assert_eq!(of(&both, &[&fence(&c("A", "b")), &fence(&c("a", "B"))]), []);
         // One that the merge left.
+        // Beside an example with the same markers that one side deleted.
+        let had = fence(&one) + "\nport 1\n";
+        let real = "# T\n\n```\n```\n".to_string() + &two;
+        assert_eq!(of(&real, &[&had, "# T\n\n```\n```\nport 2\n"]), [(5, 9)]);
+        assert_eq!(of(&real, &["# T\n\n```\n```\nport 2\n", &had]), [(5, 9)]);
         assert_eq!(of(&guide, &[&fence("a\n"), &fence("b\n")]), [(4, 8)]);
         let windows = guide.replace('\n', "\r\n");
         assert_eq!(of(&windows, &[&fence("a\n"), &fence("b\n")]), [(4, 8)]);
