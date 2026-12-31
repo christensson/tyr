@@ -3,7 +3,8 @@
 Status: accepted (2026-12). Keeps ADR 0001 (crates by layer) and ADR 0003 (one operation,
 every front end). Since then `tui/tests.rs` and `tui/ui.rs` have parts too (`tui/tests/`,
 `tui/ui/`), a new concern in a file of its own. Amended 2026-12: the map this
-speaks of is split by crate, `crates/NAME/AGENTS.md`, the root's holding what every change needs.
+speaks of is split by crate, `crates/NAME/AGENTS.md`, the root's holding what every change needs;
+and unit tests past about 300 lines get a file of their own.
 
 ## Context
 
@@ -31,9 +32,14 @@ first step.
   drawing) and `tui/app/x.rs` (its keys); the web UI's `views/x.rs`. Closely related
   operations may share a name (`history.rs` holds `log` and `impact`). The layers of ADR
   0001 stay: the split is inside each crate, never across them.
-- **Tests beside their concern**, at the end of the file (`#[cfg(test)]`), or in one
-  `tests.rs` beside the module when they share many helpers (`tui/tests.rs`,
-  `tyr-server/src/tests.rs`). An integration test binary keeps one binary and splits into
+- **Tests beside their concern**: the unit tests of `x.rs` stand at its end up to about 300
+  lines; past that, in `x/tests.rs`, declared last in `x.rs` as `#[cfg(test)] mod tests;`
+  (of `x/mod.rs`, `x/tests.rs` too). rustc does not read that file for the library, so a
+  change to a test of the core builds 1 unit, not 9 with all that use the core (about 22 s of
+  CPU, not 88). A short module is read with its tests in one call, so it keeps them. Which
+  subject gets a file of its own under `x/tests/` is decided as for code. An old file past the
+  limit is moved through the queue, not by a branch that changes it; a new file follows the
+  rule at once. An integration test binary keeps one binary and splits into
   files by command (`tests/cli/main.rs` holds the helpers and declares the rest).
 - **A soft limit of about 1,500 lines of code per file**, tests not counted. Past it, look
   for the next seam by command, view or step; a file just over it with one concern stays.
@@ -53,7 +59,8 @@ first step.
   re-indenting. The only other edits are the `mod`, `use` and `pub use` lines, `impl`
   wrappers, and visibility, the narrowest that compiles (`pub(super)` before
   `pub(in crate::tui)` before `pub(crate)`). Where rustfmt would reflow a moved line, the
-  reflow is its own commit before the move. Each split commit is shown to be a move by
+  reflow is its own commit before the move; tests moved to a file of their own are reflowed
+  in the commit after it, since only then their indent is gone. Each split commit is shown to be a move by
   the moved-lines diff (`git show --color-moved=zebra
   --color-moved-ws=allow-indentation-change`), by `git blame -w -C` (only the header
   lines blamed on the move), by the file's sorted lines against main's, and by the test

@@ -60,8 +60,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   server is reached), `point.rs` (point requests, ADR 0023), `tests.rs` (its tests;
   `tests/family.rs` a product and the projects using it, `tests/entries.rs` its model changed); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.
   Read the pitfalls of `crates/tyr-core/AGENTS.md` too: documents, reads by name, `vcs::once()`.
-- Tests: `#[cfg(test)]` at the end of each file (the server's are in
-  `crates/tyr-server/src/tests.rs`, most of the TUI's in `tui/tests.rs`);
+- Tests: `#[cfg(test)]` at the end of each file up to about 300 lines, past that in
+  `x/tests.rs` (ADR 0033; the server's are in `crates/tyr-server/src/tests.rs`, most of the
+  TUI's in `tui/tests.rs`);
   `crates/tyr/tests/cli/<topic>.rs` (one binary `cli`; a module per command or theme, shared
   helpers and the `mod` lines in `cli/main.rs`), `crates/tyr/tests/{mcp,webui}.rs` (webui:
   servers started as the user starts them), with `tests/common` (`example()`, `tyr()`).
