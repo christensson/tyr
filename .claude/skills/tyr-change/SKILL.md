@@ -73,7 +73,7 @@ clippy flags what a newer one may not), as CI's clippy step runs it: without the
 --toolchain 1.93.1 x86_64-pc-windows-gnu x86_64-apple-darwin`), and with `--web` the app's
 clippy on that Rust, native and wasm32 (`rustup target add --toolchain 1.93.1
 wasm32-unknown-unknown`), and its release build and its budgets (6 MB, 2.4 MB gzipped)
-instead of the quick build (sizes raw and gzip shown; the budgets need the release build on
+instead of the quick build (sizes raw and gzip shown, and the growth since `main`; the budgets need the release build on
 that Rust and wasm-opt of binaryen as CI pins it, `crates/tyr-web/AGENTS.md`). A failing
 step shows the end of its output; all of it is in `target/verify/`. Its last step, "test
 events", writes the tests' results as events per test item in `target/tyr-events/` and

@@ -99,4 +99,9 @@ says how it looks and behaves.
   of kB, so `verify --web --full` builds on CI's Rust (`crates/tyr-web/target/pinned`) and
   refuses to measure without both (a newer Rust passed here what failed in CI). Install it as
   ci.yml's "binaryen (wasm-opt), pinned" step does (download, check its sha256, `bin/` on
-  PATH; for another platform, that release's file and `.sha256`).
+  PATH; for another platform, that release's file and `.sha256`). Its "wasm size" also tells by how
+  much the app grew since `main`, by the sizes earlier such runs left in `tyr-web-size.tsv` of git's
+  common folder: from 20 kB gzip on, say in the commit message what for. A release build that holds
+  a library only the program needs (`NOT_IN_THE_APP` in `xtask/src/main.rs`) is refused. Under 60 kB
+  free, the known next steps are Leptos's erased views, 0.24 MB, if they can be made as fast (they
+  took 1.2 to 2 times as long per step), or a higher budget.

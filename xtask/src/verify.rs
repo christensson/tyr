@@ -61,6 +61,7 @@ use std::time::{Duration, Instant};
 use crate::{WebProfile, binaryen_pin, gzip_size, wasm_opt_hint, wasm_opt_version};
 
 mod changed;
+mod growth;
 mod slim;
 
 use changed::Needs;
@@ -219,7 +220,7 @@ pub fn usage() -> &'static str {
      target/cross, when rustup has their targets); with --web the app's\n            \
      clippy on that Rust too, its release build on it and its size budgets,\n            \
      6 MB and 2.4 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
-     the quick build\n  \
+     the quick build, telling how much it grew since main\n  \
      --all     leave nothing out, as --full does\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes, with --web\n            \
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
@@ -722,7 +723,8 @@ impl Env {
                 }
                 let line = format!(
                     "{sizes}, budgets {WASM_BUDGET} and {WASM_GZIP_BUDGET} (Rust {rust}, \
-                     wasm-opt {have})"
+                     wasm-opt {have}); {}",
+                    growth::since_main(&root, growth::Size { raw: size, gzip }, WASM_GZIP_BUDGET)
                 );
                 if size < WASM_BUDGET && gzip < WASM_GZIP_BUDGET {
                     Ok(line)

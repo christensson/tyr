@@ -343,6 +343,9 @@ fn web(profile: WebProfile) -> Result<(), String> {
     // be most of its time.
     if profile == WebProfile::Release {
         if optimise {
+            // While the functions still have their names.
+            let named = std::fs::read(&bg).map_err(|e| format!("{}: {e}", bg.display()))?;
+            no_banned_library(&named)?;
             run(Command::new("wasm-opt")
                 .args([
                     "-Oz",
@@ -371,6 +374,38 @@ fn web(profile: WebProfile) -> Result<(), String> {
         wasm.len() / 1024,
         gzip_size(&wasm) / 1024
     );
+    Ok(())
+}
+
+/// Libraries that only the program needs, by the start of their functions' names: the other
+/// engines of `regex` (the browser has one, `tyr-regex`), the interpreter of queries, their
+/// other parser and the template engine. Each is up to hundreds of kB of the wasm, and came
+/// in unseen, with one call of the core from the app.
+const NOT_IN_THE_APP: [&str; 5] = [
+    "regex_automata::meta",
+    "aho_corasick",
+    "antlr4rust",
+    "minijinja",
+    "cel::interpreter",
+];
+
+/// Refuses the wasm `named`, whose functions have their names, if it holds a library of
+/// [`NOT_IN_THE_APP`]. A search for the names in its bytes, no reading of the format.
+fn no_banned_library(named: &[u8]) -> Result<(), String> {
+    for library in NOT_IN_THE_APP {
+        let mut places = named.windows(library.len());
+        if let Some(at) = places.position(|w| w == library.as_bytes()) {
+            let name = named[at..].iter().take(120);
+            let name: String = (name.take_while(|b| b.is_ascii_graphic() || **b == b' '))
+                .map(|b| char::from(*b))
+                .collect();
+            return Err(format!(
+                "the browser app must not hold `{library}`, which only the program needs: \
+                 `{name}` is in it. Something the app calls now uses it: give the app a way \
+                 without it (ADR 0020, \"One regex engine\")"
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -481,6 +516,37 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
+
+    /// <tyr-item id="33a0e87a-7d5e-4d71-ac13-31fd0111b094" type="unittest">
+    /// The release build of the browser app is refused, naming the function, when it holds a
+    /// library that only the program needs; the engine it has and a file's path in a message
+    /// are none.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_app_holds_no_second_engine() {
+        // As in a name section: a function's number, its name's length, its name.
+        let wasm = |names: &[&str]| {
+            let mut out = b"\0asm\x01\0\0\0regex-automata-0.4.19/src/meta/regex.rs".to_vec();
+            for (i, name) in names.iter().enumerate() {
+                out.extend([i as u8, name.len() as u8]);
+                out.extend(name.bytes());
+            }
+            out.push(0);
+            out
+        };
+        let fine = [
+            "regex_automata::nfa::thompson::pikevm::PikeVM::search::h01",
+            "cel::parser::Parser::parse::h02",
+        ];
+        assert_eq!(no_banned_library(&wasm(&fine)), Ok(()));
+        for library in NOT_IN_THE_APP {
+            let name = format!("{library}::Some<T>::search::h03");
+            let said = no_banned_library(&wasm(&[fine[0], &name, fine[1]])).unwrap_err();
+            assert!(said.contains(&format!("`{library}`")), "{said}");
+            assert!(said.contains(&format!("`{name}`")), "{said}");
+        }
+    }
 
     /// <tyr-item id="e5c920a7-067b-43ae-ba5e-7b321eaacc6b" type="unittest">
     /// `xtask web` writes only the assets that changed, so that tyr-server is not rebuilt

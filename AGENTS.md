@@ -79,7 +79,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   stays; no number is used twice). `tyr self-test` runs them through the binary, after
   `validation/control` (wrong in one line on purpose); `run-time/NAME` items are the cases
   it builds when it runs.
-- `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
+- `xtask` (own workspace too): `web`, `verify` (`verify/growth.rs`: by how much the app grew since
+  main), `bench locks` (`bench.rs`),
   `bench linked N` (`bench/linked.rs`: a product and N projects using it in one server),
   `release-check` (`release.rs`; its tests are items, run by CI and `verify`),
   `test-events` (`events.rs`: a lane's `cargo test` kept, then events per test item, the

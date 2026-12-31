@@ -152,7 +152,7 @@ fn changes(root: &Path) -> Result<Changes, String> {
     Ok((base.chars().take(8).collect(), out))
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .args(args)
         .current_dir(root)
