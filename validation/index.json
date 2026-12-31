@@ -1790,6 +1790,15 @@
       ]
     },
     {
+      "case": "item-in-string",
+      "hash": "7c08ee4a7155272e",
+      "id": "bdb324ad-87ed-4bfb-af20-b41bc36c974e",
+      "title": "An item taken for text of a string",
+      "verifies": [
+        "SW-SCAN-6"
+      ]
+    },
+    {
       "case": "items-after-quotes",
       "hash": "1e90d0ea71fcbd22",
       "id": "bcf5fef6-3891-4c07-b35b-f58f61a31b05",
@@ -4727,6 +4736,18 @@
     },
     {
       "cases": [
+        "item-in-string"
+      ],
+      "hash": "0b87e1f9f3ceb53f",
+      "id": "8e721373-ecee-409d-b970-4d04673ed49a",
+      "key": "SW-SCAN-6",
+      "title": "Tell an item in a string",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "tag-style",
         "text-in-tag-block"
       ],
@@ -5351,6 +5372,7 @@
         "SW-SYN-3",
         "SW-SCAN-1",
         "SW-SCAN-5",
+        "SW-SCAN-6",
         "SW-PARSE-4",
         "SW-PARSE-6",
         "SW-PARSE-7",

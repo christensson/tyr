@@ -930,6 +930,8 @@ pub(crate) fn scan_text_views(
 
     if markdown {
         diagnostics.extend(example::not_read(rel, text, &views, &parsed.items, &idx));
+    } else {
+        diagnostics.extend(example::in_strings(rel, text, &views, &*ft.format, &idx));
     }
     let hidden = views.unclosed.map(|u| u.at);
     let read = (text, views.scan.as_str());

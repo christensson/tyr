@@ -279,7 +279,7 @@ the more general ones. The Markdown renderer in `tui/markdown.rs` is the referen
 |---|---|
 | A comment-based language, for one project | Declare it in `tyr-model.yaml`: `files: - {name: vhdl, extensions: [.vhd], comments: {line: ["--"], block: [["/*", "*/"]], strings: ['"']}}`. No code change. |
 | A comment-based language, built in | Add one `CommentSpec` entry to `formats::comment::builtin_specs()` and a row to the formats table in `docs/guide/items.md`. The conformance tests cover it automatically. |
-| A language whose strings need special lexing | Add a `StringRule` variant and its lexer function in `formats/comment.rs`. |
+| A language whose strings need special lexing | Add a `StringRule` variant and its lexer function in `formats/comment.rs`; for one that holds code, a table in `formats/comment/strings.rs`. |
 | Anything else (a structured format) | Implement `formats::Format` (`name`, `default_extensions`, `views` and `layout`; the rest have defaults) and add it to `Registry::builtin()`. It must pass the conformance tests. |
 
 ## Error kinds

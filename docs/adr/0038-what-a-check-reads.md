@@ -33,6 +33,12 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   a Latin-1 `°` in a comment of a file without items must not fail every legacy project.
   It is reported at the first byte that is not UTF-8, and a UTF-16 file (byte-order mark)
   is named as such.
+- **An item in a string of a language read roughly is a warning, `item-not-read`.** One reader
+  follows what the strings of shell, JavaScript, C#, Lua and SQL may hold (`comment/strings.rs`),
+  but no regular expression, no text of a page, no quote escaped as one database alone has it: that
+  takes a parser per language. Where such a string holds a whole item in comment lines, tyr cannot
+  tell whether it is one, and says so. The strings of the other languages are read exactly, and
+  hold such text on purpose (tyr's own tests).
 - **A file whose only line ends are CR is an error, `item-not-read`, where it holds a tag.**
   To tyr it is one line, so a fence, a heading or a comment has no place in it. An error, as
   for `not-utf8`, since no such file is right; nothing of it is read, or half of it would be.

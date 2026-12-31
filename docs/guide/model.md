@@ -687,6 +687,15 @@ whose lines end as on old Macs (CR alone) is one line to tyr and not read either
 string literal of several lines that is never closed hides the items after it: an
 `unclosed-code` error at its opener.
 
+The strings of most languages are read exactly. In shell, Kotlin, JavaScript, TypeScript, C#,
+Swift, Lua and SQL some quotes can be taken for the start of a string that is none: in a
+regular expression (``/`/``), in the text of a JSX page, before MySQL's `\'`, in a pattern of a
+`case` within `"$(…)"`. An item in comment lines within such a string is an `item-not-read`
+warning at its tag: move it above that quote, or write the quote in another way. A real string
+that holds a whole item, such as a file that a script writes, is told too: leave its id out, or
+put it in by a variable. tyr does not know the text of a JSX page either: with `--line` on a line
+of it, an item would become text of the page, so give the line of the function.
+
 ### A project below the top of the repository
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the

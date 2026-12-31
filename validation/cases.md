@@ -4623,6 +4623,26 @@ Malfunction it reveals: A requirement or test lost without a word since a string
 ```
 
 ```xml tyr
+<tyr-item id="bdb324ad-87ed-4bfb-af20-b41bc36c974e" type="case">
+```
+
+### An item taken for text of a string
+
+Fault: In `wrong.ts` a regular expression holds a backquote, which tyr takes for the start of a template up to the next one: the item in the comment lines between them is not read.
+
+Near miss: In `right.ts` the backquote stands in a string and the item after it is read; a template there holds an item without comment marks, and `right.py` a string with one in comment lines, in a language whose strings are read exactly: text, and not reported.
+
+Expected: One `item-not-read` warning, at `wrong.ts` line 2, naming line 1 as where the string opens; 2 items are read.
+
+Malfunction it reveals: A requirement or test lost without a word since tyr misreads a language's quote.
+
+```xml tyr
+<tyr-field name="case">item-in-string</tyr-field>
+<tyr-link type="verifies" target="8e721373-ecee-409d-b970-4d04673ed49a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="495c45ff-7ab1-4016-b777-b573e6fc4f77" type="case">
 ```
 

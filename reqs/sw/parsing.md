@@ -158,6 +158,20 @@ Every file below the root whose extension, in any letter case, a scanned file ty
 ```
 
 ```xml tyr
+<tyr-item id="8e721373-ecee-409d-b970-4d04673ed49a" type="sw-req" status="implemented" uses="U2">
+```
+
+### Tell an item in a string
+
+In a language whose strings tyr reads only roughly (shell, kotlin, js, ts, csharp, swift, lua, sql) a string literal over several lines that holds a whole item with an id, each of its lines starting with a comment's mark, shall give the warning `item-not-read` at the item, naming the line on which the string opens: the string may be none, opened by a quote in a regular expression, in the text of a JSX page or escaped as one database alone has it. A string that nothing closes is told as `unclosed-code` alone, and strings of the other languages, which are read exactly, give no warning.
+
+```xml tyr
+<tyr-field name="key">SW-SCAN-6</tyr-field>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented" uses="U2">
 ```
 
