@@ -135,7 +135,7 @@ arguments (`args`, written by hand), the diagnostic codes its check must give (`
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
 (`--events PATH`, also given to `report` and `info`; `--query QUERY`, to `events` alone;
-`--group-by FIELD` and `--head REV`, to both). The reports are compared whole (but for the
+`--group-by FIELD` and `--head REV`, to both; `--field FIELD`, to `report` alone). The reports are compared whole (but for the
 time and place of the run, tyr's own version and build, and `info`'s coverage, which
 `coverage` gives in full): a diagnostic added, lost, moved or reworded, a count changed, a
 field of the JSON renamed, each fails the case. A changed expected report is a changed
@@ -239,7 +239,7 @@ hand:
 - `--unscanned` and `--require-externals`, for `check`;
 - `--type T` and `--rule R`, for `coverage`;
 - `--events PATH`, for `events`, `info` and `report`; `--query QUERY`, for `events`;
-  `--group-by FIELD` and `--head REV`, for `events` and `report`;
+  `--group-by FIELD` and `--head REV`, for `events` and `report`; `--field FIELD`, for `report`;
 - paths.
 
 An `args` entry no command of the case takes fails the case. It may name `codes`, the

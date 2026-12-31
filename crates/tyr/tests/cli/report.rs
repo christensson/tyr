@@ -1080,3 +1080,72 @@ fn report_reads_the_history_of_reviews_once() {
     assert_eq!(one, sixty);
     assert!(one.1 < one.0, "{one:?}");
 }
+
+/// <tyr-item id="58152696-3a17-4dda-94d4-1e8afb5dabf2" type="integrationtest">
+/// `report --field` gives the fields named as columns beside the items missing a link, the known
+/// gaps and the items of a run, in the order asked, and an empty cell where there is no value; a
+/// value with `|`, HTML or a line break stays in its cell. `type` is a field too, a name that is
+/// none is refused with those there are, `--limit` cuts the table and says so, and without
+/// `--field` no list is a table.
+/// <tyr-link type="verifies" target="5bd670ae-401e-4c56-a4f0-e562c56bd61c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_gives_chosen_fields_beside_each_gap() {
+    let d = tempfile::tempdir().unwrap();
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/report-fields");
+    copy_dir(&case, d.path());
+    let p = d.path();
+    replace(
+        p,
+        "r.md",
+        " safety=\"B | C\">",
+        ">\n<tyr-field name=\"safety\">B | <b>C</b>\nD</tyr-field>",
+    );
+    let run = |more: &[&str]| {
+        let r = tyr(p, &[&["report", "--events", "run.log"], more].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    let md = run(&["--field", "safety", "--field", "type"]);
+    for part in [
+        concat!(
+            "**Missing (3):**\n\n| Item | safety | type |\n|---|---|---|\n",
+            "| **R-2** Not verified. | B \\| &lt;b&gt;C&lt;/b&gt; D | req |\n",
+            "| **R-3** Not verified, without a class. |  | req |\n",
+            "| **R-4** Not verified, and listed. | D | req |\n\n",
+            "**1 known gap:** The tests follow.\n\n| Item | safety | type |\n",
+        ),
+        "| **product:R-2** Not, and with the key of an item here. | F | prd |\n",
+        "| **PL-1** Of a type without the field. |  | plan |\n",
+        concat!(
+            "without `incoming verifies from test`:** The tests follow.\n\n",
+            "| Item | safety | type |\n|---|---|---|\n| **R-4** Not verified, and listed. | D | req |\n",
+        ),
+        "| Item | safety | type | Status | Targets |\n|---|---|---|---|---|\n| **R-2** Not verified. | B \\| &lt;b&gt;C&lt;/b&gt; D | req | no link |  |\n",
+        "| **product:P-1** Verified here. | E | prd | pass | T-1 pass |\n",
+    ] {
+        assert!(md.contains(part), "{part}\n{md}");
+    }
+    let cut = run(&["--field", "safety", "--limit", "1"]);
+    let rest = " | B \\| &lt;b&gt;C&lt;/b&gt; D |\n\n… and 2 more: the full report has them all.\n\n**1 known";
+    assert!(cut.contains(rest), "{cut}");
+    let plain = run(&[]);
+    assert!(
+        plain.contains(
+            "**Missing (3):** R-2, R-3, R-4\n\n**1 known gap:** The tests follow.\\\nR-4\n"
+        )
+    );
+    assert!(plain.contains(
+        "| Item | Status | Targets |\n|---|---|---|\n| **R-2** Not verified. | no link |  |\n"
+    ));
+    assert!(!plain.contains("safety"), "{plain}");
+    let r = tyr(p, &["report", "--field", "safty"]);
+    assert_eq!((r.code, r.stdout.as_str()), (2, ""));
+    assert!(
+        r.stderr
+            .contains("no field 'safty'; fields: key, obsolete, safety, type"),
+        "{}",
+        r.stderr
+    );
+}

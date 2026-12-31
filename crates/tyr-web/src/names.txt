@@ -757,6 +757,7 @@ Stamp.known_gaps
 Stamp.model
 Stamp.tyr
 Stamp.vcs
+StatusRow.fields
 StatusRow.item
 StatusRow.status
 StatusRow.targets

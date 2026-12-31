@@ -32,7 +32,8 @@ change needs, common pitfalls.
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
-  (`report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed), `find.rs` the items a
+  (`report/columns.rs` the fields of `--field` beside gaps and results,
+  `report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a

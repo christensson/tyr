@@ -2282,6 +2282,15 @@
       ]
     },
     {
+      "case": "report-fields",
+      "hash": "1fa8dabd1e46a312",
+      "id": "01d6aca5-0e2d-4d0b-8e1a-3f1e8e388c23",
+      "title": "A chosen field beside each gap",
+      "verifies": [
+        "SW-REP-17"
+      ]
+    },
+    {
       "case": "review-renamed-value",
       "hash": "0f183defd0d992e9",
       "id": "b43a53b2-ddff-4420-aab1-89dd9e141e96",
@@ -4919,6 +4928,18 @@
     },
     {
       "cases": [
+        "report-fields"
+      ],
+      "hash": "2b5dab638511a4b2",
+      "id": "5bd670ae-401e-4c56-a4f0-e562c56bd61c",
+      "key": "SW-REP-17",
+      "title": "Chosen fields beside each gap",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -5092,6 +5113,7 @@
         "SW-REP-14",
         "SW-REP-15",
         "SW-REP-16",
+        "SW-REP-17",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

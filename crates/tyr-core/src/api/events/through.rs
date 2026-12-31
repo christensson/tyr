@@ -220,6 +220,7 @@ impl Judged<'_> {
                     out_of_scope: own.filter(|_| status == Status::OutOfScope),
                     exception,
                     targets,
+                    fields: BTreeMap::new(),
                 }
             })
             .collect();

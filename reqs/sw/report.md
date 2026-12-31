@@ -248,3 +248,19 @@ The history of a project shall be read once for the whole list, for the rows sho
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5bd670ae-401e-4c56-a4f0-e562c56bd61c" type="sw-req" status="implemented" uses="U5">
+```
+
+### Chosen fields beside each gap
+
+Where `--field` names fields, the baseline report shall give them as columns beside each item of three more lists than that of all items: the items missing a link that a rule requires, the known gaps, and the items that a run's results are said of (`fields` of the row in JSON). The value shall be that of the item itself, also of another project's, as it is written, several joined by `, `; no `|`, line break or HTML of a value shall change the table. Where the item has no value, or its type no such field, the cell shall be empty, and the column be there all the same.
+
+Without `--field` these lists shall be as they were, byte for byte. A name that is no field of the model shall be refused, with the fields it has.
+
+```xml tyr
+<tyr-field name="key">SW-REP-17</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

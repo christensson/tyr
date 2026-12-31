@@ -555,6 +555,17 @@ Without `--base`, the report holds:
 - where the model reviews links, every link whose review stands, with the commit that recorded it
   ([below](#every-reviewed-link)).
 
+`--field NAME` (repeatable) also puts its column beside every missing link, every known gap and
+every item of a run, so that `--field safety_class` tells how critical each gap is. The cell is
+empty where the item has no such value:
+
+```
+| Item | safety_class |
+|---|---|
+| **R-12** Hold the brake on a slope | ASIL C |
+| **R-15** Show the brake temperature |  |
+```
+
 `--since REV` adds the items now obsolete, removed, in force again, added and changed since then, in
 this order (a document whose own fields changed among them), a short value of a field with the old
 and the new one (`safety_class: 2 → 1`, `key: R-5 → R-20`), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in

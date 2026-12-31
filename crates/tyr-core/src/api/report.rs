@@ -35,12 +35,14 @@ use crate::{Result, bail};
 
 mod change;
 mod closed;
+mod columns;
 mod options;
 mod weakened;
 mod why;
 
 pub use change::without_places;
 use change::{change, only_reviewed};
+use columns::Columns;
 use weakened::{exceptions_changed, weakened};
 use why::LinkId;
 pub use why::{ReviewAfter, ReviewDone};
@@ -278,6 +280,10 @@ pub struct Named {
     pub name: String,
     pub title: String,
     pub id: String,
+    /// The fields asked for that it has, as written: of an item without a link that a rule
+    /// requires.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -920,6 +926,9 @@ pub struct ReportResult {
     /// What could not be read as asked, and how the report took it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The fields asked for, for the text output's columns.
+    #[serde(skip)]
+    pub columns: Vec<String>,
     /// How the text output marks word diffs.
     #[serde(skip)]
     pub marks: DiffMarks,
@@ -1037,6 +1046,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         only_reviewed: 0,
         inputs_unknown: Vec::new(),
         notes: (at.as_ref()).map_or(Vec::new(), |a| a.notes(&BTreeSet::new())),
+        columns: args.fields.clone(),
         marks: args.diff_marks,
         summary: args.summary,
     };
@@ -1313,6 +1323,7 @@ fn named(ws: &Workspace, r: ItemRef) -> Named {
         name,
         title: s.title,
         id: s.id,
+        fields: BTreeMap::new(),
     }
 }
 
@@ -1324,6 +1335,7 @@ fn named_summary(s: &ItemSummary) -> Named {
         },
         title: s.title.clone(),
         id: s.id.clone(),
+        fields: BTreeMap::new(),
     }
 }
 
@@ -1401,6 +1413,10 @@ fn baseline(
     r: &mut ReportResult,
 ) -> Result<()> {
     let s = state(ws, args)?;
+    let columns = Columns {
+        ws,
+        fields: &args.fields,
+    };
     let events = (!args.events.is_empty())
         .then(|| {
             super::events::judge_at(
@@ -1448,7 +1464,10 @@ fn baseline(
     if wants(Section::Events) {
         r.events = match size.summary {
             false => events
-                .map(|mut e| reviews_recorded(ws, at, &mut e).map(|()| e))
+                .map(|mut e| {
+                    columns.of_run(&mut e);
+                    reviews_recorded(ws, at, &mut e).map(|()| e)
+                })
                 .transpose()?,
             // The table is counts: kept, without the lists.
             true => (events.filter(|_| !args.group_by.is_empty())).map(|mut e| {
@@ -1465,7 +1484,7 @@ fn baseline(
             .collect();
     }
     if wants(Section::Trace) {
-        r.trace = Some(trace(ws, scope, size));
+        r.trace = Some(trace(columns, scope, size));
     }
     if wants(Section::Open) {
         r.open = Some(Open {
@@ -1476,7 +1495,7 @@ fn baseline(
             ),
             known_gaps: (super::known_gaps::by_entry(ws, scope).into_iter())
                 .map(|g| {
-                    let mut items: Vec<Named> = g.items.iter().map(named_summary).collect();
+                    let mut items: Vec<Named> = g.items.iter().map(|s| columns.named(s)).collect();
                     items.sort();
                     OpenGaps {
                         missing: g.missing,
@@ -1782,10 +1801,10 @@ pub(super) fn value_text(v: &serde_json::Value) -> String {
 }
 
 /// The known gaps of a rule by reason, named.
-fn known_items(c: &RuleCoverage, size: Size) -> Vec<KnownItems> {
+fn known_items(columns: Columns, c: &RuleCoverage, size: Size) -> Vec<KnownItems> {
     (c.known_gaps.iter())
         .map(|g| {
-            let mut items: Vec<Named> = g.items.iter().map(named_summary).collect();
+            let mut items: Vec<Named> = g.items.iter().map(|s| columns.named(s)).collect();
             items.sort();
             KnownItems {
                 reason: g.reason.clone(),
@@ -1796,7 +1815,8 @@ fn known_items(c: &RuleCoverage, size: Size) -> Vec<KnownItems> {
 }
 
 /// A matrix per coverage rule, in the model's order, both ways, the gaps first.
-fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
+fn trace(columns: Columns, scope: &Scope, size: Size) -> Vec<RuleTrace> {
+    let ws = columns.ws;
     let shown = super::coverage::rules(ws, scope, &[], &[], true);
     let p = ws.project();
     let keep = |i: usize| scope.contains(&p.items[i].file);
@@ -1839,10 +1859,10 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                 covered: c.covered,
                 total: c.total,
                 gaps: Rows::new(
-                    sorted(c.uncovered.iter().map(named_summary).collect()),
+                    sorted(c.uncovered.iter().map(|s| columns.named(s)).collect()),
                     size,
                 ),
-                known_gaps: known_items(&c, size),
+                known_gaps: known_items(columns, &c, size),
                 may_be_in: c.may_be_in.clone(),
                 test_gone: Rows::new(
                     sorted(raw.test_gone.iter().map(|&r| named(ws, r)).collect()),

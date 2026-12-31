@@ -4,6 +4,7 @@
 
 use super::events::qualified;
 use super::*;
+use std::collections::BTreeMap;
 use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
@@ -169,6 +170,39 @@ fn links(list: &Rows<OpenLink>) -> String {
         ));
     }
     t + &more(list)
+}
+
+/// The head of a table with the columns `heads`.
+fn table_head(heads: &[String]) -> String {
+    format!(
+        "| {} |\n|{}\n",
+        heads.join(" | "),
+        "---|".repeat(heads.len())
+    )
+}
+
+/// The cells of the columns that `--field` names, each with its ` |`; empty for a field that the
+/// item, or its type, does not have.
+fn field_cells(columns: &[String], fields: &BTreeMap<String, String>) -> String {
+    (columns.iter())
+        .map(|c| {
+            let value = fields.get(c).map(|v| cell(v)).unwrap_or_default();
+            format!(" {value} |")
+        })
+        .collect()
+}
+
+/// Items with the fields asked for, and how many more there are.
+fn field_table(columns: &[String], items: &Rows<Named>) -> String {
+    let heads: Vec<String> = (std::iter::once("Item".to_string()))
+        .chain(columns.iter().map(|c| cell(c)))
+        .collect();
+    let mut t = table_head(&heads);
+    for n in &items.rows {
+        let cells = field_cells(columns, &n.fields);
+        t.push_str(&format!("| {} |{cells}\n", named_line(n)));
+    }
+    t + &more(items)
 }
 
 fn trace_rows(head: (&str, &str), rows: &Rows<TraceRow>) -> String {
@@ -1036,12 +1070,11 @@ impl Text for ReportResult {
                     }
                 ));
                 if !r.gaps.rows.is_empty() {
-                    t.push_str(&format!(
-                        "**Missing ({}):** {}",
-                        r.gaps.count,
-                        names(&r.gaps.rows)
-                    ));
-                    t.push_str(&format!("{}\n\n", more(&r.gaps).trim_end()));
+                    t.push_str(&format!("**Missing ({}):**", r.gaps.count));
+                    t.push_str(&match self.columns.is_empty() {
+                        true => format!(" {}{}\n\n", names(&r.gaps.rows), more(&r.gaps).trim_end()),
+                        false => format!("\n\n{}\n", field_table(&self.columns, &r.gaps)),
+                    });
                 }
                 for k in &r.known_gaps {
                     t.push_str(&format!(
@@ -1050,8 +1083,13 @@ impl Text for ReportResult {
                         cell(&k.reason)
                     ));
                     if !k.items.rows.is_empty() {
-                        let more = more_inline(&k.items);
-                        t.push_str(&format!("\\\n{}{more}", names(&k.items.rows)));
+                        t.push_str(&match self.columns.is_empty() {
+                            true => {
+                                let more = more_inline(&k.items);
+                                format!("\\\n{}{more}", names(&k.items.rows))
+                            }
+                            false => format!("\n\n{}", field_table(&self.columns, &k.items)),
+                        });
                     }
                     t.push_str("\n\n");
                 }
@@ -1149,8 +1187,13 @@ impl Text for ReportResult {
                     cell(&g.reason)
                 ));
                 if !g.items.rows.is_empty() {
-                    let more = more_inline(&g.items);
-                    t.push_str(&format!("\n{}{more}\n", names(&g.items.rows)));
+                    t.push_str(&match self.columns.is_empty() {
+                        true => {
+                            let more = more_inline(&g.items);
+                            format!("\n{}{more}\n", names(&g.items.rows))
+                        }
+                        false => format!("\n{}", field_table(&self.columns, &g.items)),
+                    });
                 }
             }
             section(
@@ -1175,7 +1218,7 @@ impl Text for ReportResult {
             );
         }
         if let Some(e) = &self.events {
-            events_sections(&mut out, e);
+            events_sections(&mut out, e, &self.columns);
         }
         if let Some(s) = &self.since {
             let mut t = String::new();
@@ -1552,7 +1595,7 @@ fn source_numbers(of: &[usize]) -> String {
 }
 
 /// A folded section per event type, under its label, then the problems of the events.
-fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
+fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, columns: &[String]) {
     for t in &e.types {
         let mut b = String::new();
         if let Some(o) = &t.outcome {
@@ -1667,10 +1710,11 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             if reviews {
                 b.push_str(REVIEW_RECORDED);
             }
-            b.push_str(match reviews {
-                true => "| Item | Status | Targets | Review recorded in |\n|---|---|---|---|\n",
-                false => "| Item | Status | Targets |\n|---|---|---|\n",
-            });
+            let heads = (std::iter::once("Item".to_string()))
+                .chain(columns.iter().map(|c| cell(c)))
+                .chain(["Status", "Targets"].map(str::to_string))
+                .chain(reviews.then(|| "Review recorded in".to_string()));
+            b.push_str(&table_head(&heads.collect::<Vec<_>>()));
             for i in &x.items {
                 let letter = tyr_core::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
@@ -1685,9 +1729,10 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     false => String::new(),
                 };
                 b.push_str(&format!(
-                    "| **{}** {} | {} | {} |{recorded}\n",
+                    "| **{}** {} |{} {} | {} |{recorded}\n",
                     cell(&qualified(&i.item)),
                     title(&i.item.title),
+                    field_cells(columns, &i.fields),
                     status,
                     from.join(", ")
                 ));
@@ -1778,7 +1823,7 @@ fn review_cell(targets: &[tyr_core::api::events::Linking]) -> String {
 }
 
 /// `name=value` for each field.
-fn fields_line(fields: &std::collections::BTreeMap<String, serde_json::Value>) -> String {
+fn fields_line(fields: &BTreeMap<String, serde_json::Value>) -> String {
     (fields.iter())
         .map(|(k, v)| format!("{k}={}", value_text(v)))
         .collect::<Vec<_>>()

@@ -1,0 +1,1033 @@
+{
+  "args": [
+    "--field",
+    "safety",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "[product] p.md",
+        "item": "product:R-2",
+        "line": 5,
+        "message": "R-2 of project 'product' needs at least one incoming 'checks' link from test of this project",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-3",
+        "line": 9,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "PL-1",
+        "line": 17,
+        "message": "needs at least one incoming 'covers' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 4,
+    "items": 6,
+    "known_gaps": [
+      {
+        "count": 1,
+        "missing": "incoming verifies from test",
+        "reason": "The tests follow."
+      }
+    ],
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "known_gaps": [
+          {
+            "count": 1,
+            "items": [
+              {
+                "end_line": 15,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "key": "R-4",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "title": "Not verified, and listed.",
+                "type": "req"
+              }
+            ],
+            "reason": "The tests follow."
+          }
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 25.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 4,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Not verified.",
+            "type": "req"
+          },
+          {
+            "end_line": 11,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 9,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Not verified, without a class.",
+            "type": "req"
+          },
+          {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Not verified, and listed.",
+            "type": "req"
+          }
+        ]
+      },
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "product:prd"
+        ],
+        "link": "checks",
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "product:prd ← checks from test",
+        "sentence": "Every product:prd needs a checks link from test",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "p.md",
+            "id": "bbbbbbbb-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "project": "product",
+            "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+            "title": "Not, and with the key of an item here.",
+            "type": "prd"
+          }
+        ]
+      },
+      {
+        "covered": 0,
+        "direction": "incoming",
+        "item_types": [
+          "plan"
+        ],
+        "link": "covers",
+        "other_types": [
+          "test"
+        ],
+        "percent": 0.0,
+        "rule": "plan ← covers from test",
+        "sentence": "Every plan needs a covers link from test",
+        "total": 1,
+        "uncovered": [
+          {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "PL-1",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "Of a type without the field.",
+            "type": "plan"
+          }
+        ]
+      }
+    ]
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "ad7c1bc088034de95c6259b9b4f26e070f4700ef03af367f2cdfb91a7d85bc8e",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Results",
+        "outcome": {
+          "fail": [
+            "fail"
+          ],
+          "field": "status",
+          "pass": [
+            "pass"
+          ],
+          "through": [
+            "verifies",
+            "checks"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "tool"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "pass"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 5,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "A test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "no_link": 3,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Not verified.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Not verified, without a class.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 15,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "Not verified, and listed.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Verified.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          },
+          {
+            "counts": {
+              "no_link": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "p.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "project": "product",
+                  "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+                  "title": "Not, and with the key of an item here.",
+                  "type": "prd"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "key": "P-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "title": "Verified here.",
+                  "type": "prd"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "checks"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "known_gaps": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 2
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 2,
+        "links": 1,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 4,
+    "items": 6,
+    "items_by_type": {
+      "plan": 1,
+      "req": 4,
+      "test": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "checks": 1,
+      "verifies": 1
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "ad7c1bc088034de95c6259b9b4f26e070f4700ef03af367f2cdfb91a7d85bc8e"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "tool"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "checks": {
+              "no_link": 1,
+              "pass": 1
+            },
+            "verifies": {
+              "no_link": 3,
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "ad7c1bc088034de95c6259b9b4f26e070f4700ef03af367f2cdfb91a7d85bc8e",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Results",
+          "outcome": {
+            "fail": [
+              "fail"
+            ],
+            "field": "status",
+            "pass": [
+              "pass"
+            ],
+            "through": [
+              "verifies",
+              "checks"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "tool"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "pass"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 5,
+                "file": "t.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 1,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "A test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "no_link": 3,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "fields": {
+                    "safety": "B | C"
+                  },
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Not verified.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Not verified, without a class.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "fields": {
+                    "safety": "D"
+                  },
+                  "item": {
+                    "end_line": 15,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "Not verified, and listed.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "fields": {
+                    "safety": "A"
+                  },
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Verified.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            },
+            {
+              "counts": {
+                "no_link": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "fields": {
+                    "safety": "F"
+                  },
+                  "item": {
+                    "end_line": 7,
+                    "file": "p.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "project": "product",
+                    "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+                    "title": "Not, and with the key of an item here.",
+                    "type": "prd"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "fields": {
+                    "safety": "E"
+                  },
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "key": "P-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "title": "Verified here.",
+                    "type": "prd"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "checks"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "fields": {
+            "safety": "A"
+          },
+          "file": "r.md",
+          "hash": "3f95fd0a04f2f9a1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "safety": "B | C"
+          },
+          "file": "r.md",
+          "hash": "176ca346af4ba3b5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Not verified.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "755a9ebf62449cba",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Not verified, without a class.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "safety": "D"
+          },
+          "file": "r.md",
+          "hash": "4a2d62f6623fe9d5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Not verified, and listed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ee16c91dc603a785",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "PL-1",
+          "line": 17,
+          "title": "Of a type without the field.",
+          "type": "plan"
+        },
+        {
+          "file": "t.md",
+          "hash": "c577225df615f4cb",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 1,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "ad7c1bc088034de95c6259b9b4f26e070f4700ef03af367f2cdfb91a7d85bc8e"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "6a75612104562f4cfe9b592eae884b9f159e4f38b0ae316062b418068d4ae353"
+          }
+        }
+      ],
+      "known_gaps": {
+        "file": "tyr-known-gaps.yaml",
+        "sha256": "270627155269d4d6ae4c9641acdefb1bce589ea55f30320e86f9c834ee6d0170"
+      },
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d23a5ef4f951f1d3fc8f0a53e0e8fbd3dec9350d32519ba9d3985a1b8fdf763e"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 4,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[product] p.md",
+            "item": "product:R-2",
+            "line": 5,
+            "message": "R-2 of project 'product' needs at least one incoming 'checks' link from test of this project",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "PL-1",
+            "line": 17,
+            "message": "needs at least one incoming 'covers' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "known_gaps": [
+        {
+          "items": {
+            "count": 1,
+            "rows": [
+              {
+                "fields": {
+                  "safety": "D"
+                },
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "R-4",
+                "title": "Not verified, and listed."
+              }
+            ]
+          },
+          "missing": "incoming verifies from test",
+          "reason": "The tests follow."
+        }
+      ],
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--field safety",
+      "--events run.log"
+    ],
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 3,
+          "rows": [
+            {
+              "fields": {
+                "safety": "B | C"
+              },
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Not verified."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "Not verified, without a class."
+            },
+            {
+              "fields": {
+                "safety": "D"
+              },
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "Not verified, and listed."
+            }
+          ]
+        },
+        "known_gaps": [
+          {
+            "items": {
+              "count": 1,
+              "rows": [
+                {
+                  "fields": {
+                    "safety": "D"
+                  },
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Not verified, and listed."
+                }
+              ]
+            },
+            "reason": "The tests follow."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 4
+      },
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "fields": {
+                "safety": "F"
+              },
+              "id": "bbbbbbbb-0000-4000-8000-000000000002",
+              "name": "product:R-2",
+              "title": "Not, and with the key of an item here."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "product:P-1"
+              ]
+            }
+          ]
+        },
+        "rule": "product:prd ← checks from test",
+        "sentence": "Every product:prd needs a checks link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "product:P-1",
+                "title": "Verified here."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      },
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "PL-1",
+              "title": "Of a type without the field."
+            }
+          ]
+        },
+        "others": {
+          "count": 0
+        },
+        "rule": "plan ← covers from test",
+        "sentence": "Every plan needs a covers link from test",
+        "subjects": {
+          "count": 0
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "known_gaps": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 5,
+        "known_gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 3
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "checks": {
+                "no_link": 1,
+                "pass": 1
+              },
+              "verifies": {
+                "no_link": 3,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

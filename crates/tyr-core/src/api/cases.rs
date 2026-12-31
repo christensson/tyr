@@ -5,7 +5,7 @@
 //! A case is a directory holding its own `tyr-model.yaml` (so tyr's own scan skips it as a
 //! nested project) and `expected.json`: `args` (written by hand: `--strict`,
 //! `--unscanned`, `--require-externals`, `--type T`, `--rule R`, `--events PATH`,
-//! `--query Q`, `--group-by F`, `--head REV` and paths, each operation taking those it
+//! `--query Q`, `--group-by F`, `--head REV`, `--field F` and paths, each operation taking those it
 //! knows) and the four reports, compared whole,
 //! with `review`, the list of links to review, where the case's model reviews a link
 //! type, and `events`, what `events` gives on the files of `--events` (ADR 0044). `TYR_BLESS=1 cargo test
@@ -60,9 +60,13 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
             "--query" => {
                 it.next().expect("--query Q");
             }
-            // Of `events` and `report` (`group_by`).
+            // Of `events` and `report` (`fields_of`).
             "--group-by" => {
                 it.next().expect("--group-by F");
+            }
+            // Of `report` alone.
+            "--field" => {
+                it.next().expect("--field F");
             }
             // Of `events` and `report` (`judged_at`).
             "--head" => {
@@ -99,10 +103,11 @@ fn event_query(args: &[String]) -> Option<String> {
     args.get(k + 1).cloned()
 }
 
-/// The fields a case's `args` give `events` and `report` (`--group-by F`).
-fn group_by(args: &[String]) -> Vec<String> {
+/// The fields a case's `args` give `flag`: `--group-by F` for `events` and `report`, `--field F`
+/// for `report`.
+fn fields_of(args: &[String], flag: &str) -> Vec<String> {
     (args.windows(2))
-        .filter(|w| w[0] == "--group-by")
+        .filter(|w| w[0] == flag)
         .map(|w| w[1].clone())
         .collect()
 }
@@ -183,7 +188,7 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
             paths: events,
             strict: check.strict,
             query: event_query(args),
-            group_by: group_by(args),
+            group_by: fields_of(args, "--group-by"),
             head: judged_at(args),
             ..Default::default()
         };
@@ -333,7 +338,8 @@ pub(crate) fn report_args(args: &[String]) -> super::report::ReportArgs {
         strict: check.strict,
         paths: check.paths,
         events: event_paths(args),
-        group_by: group_by(args),
+        group_by: fields_of(args, "--group-by"),
+        fields: fields_of(args, "--field"),
         head: judged_at(args),
         ..Default::default()
     }

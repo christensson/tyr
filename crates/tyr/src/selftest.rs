@@ -393,6 +393,11 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
                     .with_context(|| format!("args: {a} needs a value"))?;
                 events.extend([a.clone(), value.clone()]);
             }
+            // Of `report` alone (`report_command`).
+            "--field" => {
+                it.next()
+                    .with_context(|| format!("args: {a} needs a value"))?;
+            }
             "--unscanned" | "--require-externals" => check.push(a.clone()),
             "--type" | "--rule" => {
                 let value = it
@@ -402,7 +407,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
             }
             flag if flag.starts_with('-') => bail!(
                 "args: a case's args do not take {flag} (only --strict, --unscanned, \
-                 --require-externals, --type T, --rule R, --events PATH, --query Q, --group-by F, --head REV and paths)"
+                 --require-externals, --type T, --rule R, --events PATH, --query Q, --group-by F, --head REV, --field F and paths)"
             ),
             path => {
                 for c in [&mut check, &mut coverage, &mut info] {
@@ -422,7 +427,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
 }
 
 /// `report` with the arguments of a case's `args` it takes: `--strict`, `--events`,
-/// `--group-by`, `--head` and the paths.
+/// `--group-by`, `--head`, `--field` and the paths.
 fn report_command(args: &[String]) -> Vec<String> {
     let mut report = vec!["report".to_string()];
     let mut it = args.iter();
@@ -432,7 +437,7 @@ fn report_command(args: &[String]) -> Vec<String> {
             "--type" | "--rule" | "--query" => {
                 it.next();
             }
-            "--events" | "--group-by" | "--head" => {
+            "--events" | "--group-by" | "--head" | "--field" => {
                 report.push(a.clone());
                 report.extend(it.next().cloned());
             }

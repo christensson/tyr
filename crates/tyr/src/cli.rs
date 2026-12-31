@@ -999,7 +999,8 @@ pub struct ReportCli {
     /// (change).
     #[arg(long, value_name = "SECTION", value_delimiter = ',')]
     pub section: Vec<String>,
-    /// A field shown for each item (repeatable) [default: status, when the model has it].
+    /// A field shown for each item, and beside each gap and each item of a run (repeatable)
+    /// [default: status in the list of all items, when the model has it].
     #[arg(long, value_name = "FIELD")]
     pub field: Vec<String>,
     /// How word diffs are marked: html (<del>, <ins>) or markdown (~~old~~ **new**).

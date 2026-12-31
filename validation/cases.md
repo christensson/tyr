@@ -5761,3 +5761,23 @@ Malfunction it reveals: a requirement that a merge set back or retired against a
 <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="01d6aca5-0e2d-4d0b-8e1a-3f1e8e388c23" type="case">
+```
+
+### A chosen field beside each gap
+
+Fault: `R-2` (`safety` written with a `|`), `R-3` (no value), `R-4` (a known gap), `PL-1` (a type without the field) and `R-2` of another project, with a value of its own, have no test.
+
+Near miss: `R-1` and `P-1` have a test that passes; their values stand in the lists of the run, not among the gaps.
+
+Expected: `report --field safety` gives each of them its own value in `gaps`, `known_gaps` and `through`, that of the other project's item from there, and none to `R-3` and `PL-1`.
+
+Malfunction it reveals: A gap shown with the safety class of another item, or one left out since it has none.
+
+```xml tyr
+<tyr-field name="case">report-fields</tyr-field>
+<tyr-link type="verifies" target="5bd670ae-401e-4c56-a4f0-e562c56bd61c"/>
+</tyr-item>
+```

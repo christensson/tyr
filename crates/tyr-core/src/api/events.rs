@@ -358,6 +358,9 @@ pub struct StatusRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exception: Option<usize>,
     pub targets: Vec<Linking>,
+    /// In a `report` with `fields`: those it has, as written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
 }
 
 impl StatusRow {
