@@ -2029,11 +2029,14 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
     // Followed: the items that link to it may come after it.
     let back = crate::itemize::turn_back_blocked(v).get();
-    let id3 = id.clone();
-    let turn = Callback::new(move |()| {
+    let id3 = StoredValue::new(id.clone());
+    // Not a callback of this drawing: the answer may come once the actions are drawn anew.
+    let turn_now = move |id: String| {
         let hash = look.with_untracked(|l| l["hash"].clone());
-        crate::itemize::back::turn_back(vec![id3.clone()], vec![hash]);
-    });
+        crate::itemize::back::turn_back(vec![id], vec![hash]);
+    };
+    let id4 = id.clone();
+    let turn = Callback::new(move |()| turn_now(id4.clone()));
     let new_from = StoredValue::new((id.clone(), name.clone()));
     let new = move |how| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, how));
     let is_moving =
@@ -2067,11 +2070,12 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                 title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
                 on:click=move |ev| {
                     let around = crate::shell::around(&ev, ".actions");
+                    let id = id3.get_value();
+                    confirm.set(false);
                     ask_delete.with_value(|ask| ask(true, Box::new(move || {
                         if look.with_untracked(|l| crate::itemize::back::says(l).is_empty()) {
-                            return turn.run(());
+                            return turn_now(id);
                         }
-                        confirm.set(false);
                         turning.set(true);
                         crate::keyboard::within(around, "[data-keep]");
                         crate::keyboard::if_nowhere(&["[data-keep]"]);
@@ -2083,8 +2087,8 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             } else {
                 view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| {
                     let around = crate::shell::around(&ev, ".actions");
+                    turning.set(false);
                     ask_delete.with_value(|ask| ask(false, Box::new(move || {
-                        turning.set(false);
                         confirm.set(true);
                         crate::keyboard::within(around, "[data-keep]");
                         // The actions may be drawn anew since the click.

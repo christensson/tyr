@@ -286,9 +286,9 @@ pub fn target_box_with(
                 let k = f.items.iter().position(|i| value(i) == c.value)?;
                 Some((f.items[k].clone(), f.hashes.get(k)?.clone()))
             });
-            // As it was offered first: before what is found now.
-            let first = first.get_untracked().filter(|f| value(&f.item) == c.value);
-            if let Some(i) = first.map(|f| (f.item, f.hash)).or(i) {
+            // Offered first and not found by the same question: as it was when it was looked up.
+            let first = || first.get_untracked().filter(|f| value(&f.item) == c.value);
+            if let Some(i) = i.or_else(|| first().map(|f| (f.item, f.hash))) {
                 on_pick.run(i);
             }
         }),

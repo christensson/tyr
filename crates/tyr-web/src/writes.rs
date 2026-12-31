@@ -13,12 +13,18 @@ const READS: &str = "affected chapter deleting downstream files find groups how_
 enum Says {
     /// This stands in the file, for the arguments made there.
     There(&'static str, &'static str),
+    /// Each of these stands there, for the ways the arguments are made; the rest compares
+    /// nothing, since…
+    Each(&'static [(&'static str, &'static str)], &'static str),
     /// Nothing is compared, since…
     Not(&'static str),
     /// It writes nothing: it asks what would change, or reads.
     Reads(&'static str),
 }
-use Says::{Not, Reads, There};
+use Says::{Each, Not, Reads, There};
+
+/// Where the core makes the call that points links at another item.
+const ASKING: &str = "../../tyr-core/src/api/link/asking.rs";
 
 /// The calls that don't name a hash themselves, by file and operation (or what stands in its
 /// place), each once per call.
@@ -26,13 +32,26 @@ const CALLS: &[(&str, &str, Says)] = &[
     (
         "build.rs",
         "ref",
-        There("build.rs", r#"a["expected"] = json!(e);"#),
+        Each(
+            &[("build.rs", r#"a["expected"] = json!(e);"#)],
+            "a document has no hash, and a reference put into one takes nothing away",
+        ),
     ),
     ("change.rs", "set", Reads("a.args(true)")),
     (
         "change.rs",
         "op",
-        There("change.rs", r#""unreviewed": true,"#),
+        Each(
+            &[
+                ("change.rs", r#""unreviewed": true,"#),
+                (
+                    "change.rs",
+                    r#""link_type": c.link.get_untracked(), "expected": hashes}"#,
+                ),
+                (ASKING, "expected_to: hash(to),"),
+            ],
+            "nothing: one of these for each kind of change",
+        ),
     ),
     ("change_key.rs", "set", Reads("\"check\": true")),
     ("change_key.rs", "set", Reads("\"check\": true")),
@@ -109,10 +128,7 @@ const CALLS: &[(&str, &str, Says)] = &[
     (
         "pointing.rs",
         "op(&look)",
-        There(
-            "../../tyr-core/src/api/link/asking.rs",
-            "expected_to: hash(to),",
-        ),
+        There(ASKING, "expected_to: hash(to),"),
     ),
     (
         "shell/top_bar.rs",
@@ -132,7 +148,11 @@ const CALLS: &[(&str, &str, Says)] = &[
             r#""expected": l.link.hash"#,
         ),
     ),
-    ("state.rs", "review", Reads(r#""review""#)),
+    (
+        "state.rs",
+        "review",
+        Reads(r#"{"list": true, "reviewed_version": false}"#),
+    ),
     (
         "views/check.rs",
         "assign_ids",
@@ -152,14 +172,21 @@ const CALLS: &[(&str, &str, Says)] = &[
     (
         "views/review/no.rs",
         "op",
-        Not("the one link is named: it goes, or is gone"),
+        Each(
+            &[(ASKING, "expected_to: hash(to),")],
+            "a link removed is named: it goes, or is gone",
+        ),
     ),
     (
         "chapters/form.rs",
         "edit_doc",
-        There(
-            "chapters/form.rs",
-            r#"args["expected"] = json!(look.expected);"#,
+        Each(
+            &[(
+                "chapters/form.rs",
+                r#"args["expected"] = json!(look.expected);"#,
+            )],
+            "a new chapter or text goes beside a heading or item that is named, and takes \
+             nothing away",
         ),
     ),
 ];
@@ -190,10 +217,16 @@ fn calls(code: &str) -> Vec<(String, String)> {
     };
     for name in starts {
         for (at, _) in code.match_indices(name) {
-            // Not the end of a longer name, its definition, nor a text's `write_in`.
-            let before = code[..at].trim_end_matches("crate::edit::");
-            let own = before.len() < at
-                || !before.ends_with(|c: char| c.is_alphanumeric() || "_.:".contains(c));
+            // By any path but the standard library's; not the end of a longer name, a method,
+            // its definition, nor a text's `write_in`.
+            let before =
+                code[..at].trim_end_matches(|c: char| c.is_alphanumeric() || "_:".contains(c));
+            let path = &code[before.len()..at];
+            let own = !before.ends_with('.')
+                && (path.is_empty() || path.ends_with("::"))
+                && !["Write::", "io::", "fs::"]
+                    .iter()
+                    .any(|std| path.ends_with(std));
             if own && !before.ends_with("fn ") && !code[at..].starts_with("write_in(at") {
                 // Pins' own `write_in` is told the project too.
                 each(at, name == "write_in(");
@@ -205,11 +238,13 @@ fn calls(code: &str) -> Vec<(String, String)> {
             each(at, true);
         }
     }
-    // Through `Latest`: `x.read(WAIT, "op", …)`.
+    // Through `Latest`: `x.read(WAIT, OP, …)`, the wait a number or a constant.
     for (at, _) in code.match_indices(".read(") {
         let args = &code[at + 6..];
-        let second = args.split(',').nth(1).unwrap_or_default().trim_start();
-        if second.starts_with('"') {
+        let wait = args.split(',').next().unwrap_or_default().trim();
+        let is_wait = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
+        let op = args.split(',').nth(1).unwrap_or_default().trim_start();
+        if op.starts_with('"') || !wait.is_empty() && wait.chars().all(is_wait) {
             each(at, true);
         }
     }
@@ -235,7 +270,7 @@ fn unsaid<'a>(
     let mut out = Vec::new();
     for (op, args) in calls(code) {
         // `edit::write` and its like pass on what their callers name.
-        if op == "name" || !may_write(&op) {
+        if (file, op.as_str()) == ("edit.rs", "name") || !may_write(&op) {
             continue;
         }
         let of_link = match op.as_str() {
@@ -309,20 +344,26 @@ fn every_write_says_what_was_seen() {
         std::fs::read_to_string(src.join(file)).unwrap()
     };
     for (file, op, says) in CALLS {
-        let (at, words) = match says {
-            There(at, words) => (*at, *words),
-            Reads(words) => (*file, *words),
+        let proofs = match says {
+            There(at, words) => vec![(*at, *words)],
+            Each(all, why) => {
+                assert!(!why.is_empty());
+                all.to_vec()
+            }
+            Reads(words) => vec![(*file, *words)],
             Not(why) => {
                 assert!(!why.is_empty());
                 continue;
             }
         };
-        let code = match all.iter().find(|(f, _)| f == at) {
-            Some((_, code)) => code.clone(),
-            None => core(at),
-        };
-        if !code.contains(words) {
-            wrong.push(format!("{file}: `{op}`: {at} has no `{words}`"));
+        for (at, words) in proofs {
+            let code = match all.iter().find(|(f, _)| f == at) {
+                Some((_, code)) => code.clone(),
+                None => core(at),
+            };
+            if !code.contains(words) {
+                wrong.push(format!("{file}: `{op}`: {at} has no `{words}`"));
+            }
         }
     }
     assert!(
@@ -351,6 +392,10 @@ fn a_write_without_a_hash_is_found() {
         r#"api::op_as::<Done>(&p, "something_new", args).await"#,
         "write(op, args, done, then)",
         r#"asks.read(0, "set", Some(a), then)"#,
+        "asks.read(TEXT_MS, op, Some(a), then)",
+        r#"edit::write("delete", json!({"items": ids}), "Deleted", then)"#,
+        r#"super::edit::write_text("set", args, "Saved", fix, then)"#,
+        "write(name, args, done, then)",
     ] {
         assert_eq!(found(code), 1, "{code}");
     }
@@ -362,6 +407,9 @@ fn a_write_without_a_hash_is_found() {
         r#"write("pin", json!({"items": [i]}), true)"#,
         "pub fn write(name: &str, args: Value) {}",
         "std::io::Write::write(out, x)",
+        "std::fs::write(path, x)",
+        "out.write(x, y)",
+        "lock.read(project)",
     ] {
         assert_eq!(found(code), 0, "{code}");
     }

@@ -327,12 +327,13 @@ fn goes(ws: &Workspace, it: &crate::scan::Item) -> Option<String> {
         false => format!("{} and {last}", names.join(", ")),
     });
     let go = |many: bool| if many { "go" } else { "goes" };
-    match (fields, links) {
+    let said = match (fields, links) {
         (None, None) => None,
         (None, Some(l)) => Some(format!("{l} {}.", go(it.links.len() > 1))),
         (Some(f), None) => Some(format!("{f} {}.", go(several))),
         (Some(f), Some(l)) => Some(format!("{f} {}, and {l}.", go(several))),
-    }
+    };
+    said.map(|s| super::link::asking::capital(&s))
 }
 
 /// Why the released items `items` had better stay.

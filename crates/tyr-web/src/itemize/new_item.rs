@@ -1798,13 +1798,20 @@ mod tests {
             values: vec![("key".into(), "R-9".into())],
             per_item: vec![vec![("note".into(), "n".into())]],
             links: vec![("refines".into(), "demo/lib:1".into())],
-            seen: Default::default(),
+            seen: {
+                let mut seen = crate::finder::Seen::default();
+                seen.chosen("demo/lib:1", "h1");
+                seen
+            },
             file_typed: false,
             far: Vec::new(),
         };
         let json = serde_json::to_string(&kept).unwrap();
         assert!(!json.contains("id-R-1"), "{json}");
         assert_eq!(serde_json::from_str::<Kept>(&json).unwrap(), kept);
+        // Kept and put back with the versions chosen.
+        let code = include_str!("new_item.rs");
+        assert!(code.contains("seen: s.seen.get(),") && code.contains("s.seen.set(self.seen);"));
         // Moved down meanwhile; gone meanwhile.
         let moved = outline(&[
             (1, "Water", 1, &["t", "R-1"]),
