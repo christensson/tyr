@@ -660,11 +660,11 @@ pub struct EventsResult {
     /// ask instead, for text output.
     #[serde(skip)]
     pub whose_run: Option<String>,
-    /// The commits of the opened project that the run was made on, other than the one it is
-    /// judged at, where it can be judged at them: what a UI offers. No part of the report.
+    /// The commit of the opened project that every source was made on, where that is another than
+    /// the one judged at and the run can be judged there: what a UI offers. No part of the report.
     #[serde(skip)]
     #[schemars(skip)]
-    pub made_on: Vec<String>,
+    pub made_on: Option<String>,
 }
 
 /// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
@@ -1104,7 +1104,7 @@ struct Judged<'a> {
     /// What is worth saying of the versions, in words.
     versions_told: Vec<String>,
     /// [`EventsResult::made_on`].
-    made_on: Vec<String>,
+    made_on: Option<String>,
     sources: Vec<Src>,
     events: Vec<Ev>,
     /// Events read per type, with a target or not.
@@ -1138,7 +1138,7 @@ impl<'a> Judged<'a> {
             results: BTreeSet::new(),
             result_texts: BTreeSet::new(),
             versions_told: Vec::new(),
-            made_on: Vec::new(),
+            made_on: None,
             sources: Vec::new(),
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],

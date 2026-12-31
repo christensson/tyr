@@ -394,7 +394,7 @@ are refused, such as a name that no file has, are told so beside the line, and t
 and model it had, as [`tyr events --head`](events.md#judging-a-version-that-was-released) does (only for a
 project with version control). Empty, they are judged by the project as it is now. The version stands
 beside the verdicts wherever they show: at the top of Results, in the item pane, also at its folded
-heading (`pass at v0.9`), and in Tested on the first page. Where the run was made on one other commit of
+heading (`pass at v0.9`), and in Tested on the first page. Where all of the run was made on one other commit of
 the project, **Judge at 3f9a1c2e0b7d** does it with a click; **Change** and an empty version lead back. A
 version there is not is refused beside the line. The items you read are those of now.
 

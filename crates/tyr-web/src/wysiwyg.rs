@@ -713,7 +713,7 @@ pub fn text_box(
     label: Signal<String>,
     changed: Callback<String>,
     save: Callback<()>,
-    refs_in: Option<String>,
+    refs_in: Option<(String, String)>,
     headings: Headings,
     (cr, rows): (Signal<bool>, usize),
 ) -> AnyView {
@@ -803,7 +803,7 @@ pub fn rich_editor(
     label_text: Signal<String>,
     changed: Callback<String>,
     save: Callback<()>,
-    refs_in: Option<String>,
+    refs_in: Option<(String, String)>,
     headings: Headings,
 ) -> AnyView {
     let s = store();
@@ -2148,7 +2148,7 @@ mod tests {
         let build = include_str!("build.rs");
         let prose = &build[build.find("pub fn prose_editor(").unwrap()..];
         assert!(prose.contains(
-            "changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, ("
+            "changed, saving, file.try_get_value().map(|f| (f.clone(), f)), crate::wysiwyg::Headings::Levels, ("
         ));
         assert!(prose.contains("write_text("));
         assert!(prose.contains(r#"saved("tyr-editor")"#));

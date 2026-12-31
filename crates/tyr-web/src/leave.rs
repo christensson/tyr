@@ -127,7 +127,7 @@ mod tests {
             (edit, "pub fn fields_editor(", "out()"),
             (edit, "pub fn text_editor(", "out()"),
             (build, "pub fn prose_editor(", "out()"),
-            (build, "fn refer_form_built(\n    from", "out()"),
+            (build, "fn refer_form_built(\n    (from", "out()"),
             (include_str!("model.rs"), "pub fn model() ", "out()"),
             (
                 include_str!("change.rs"),
@@ -211,7 +211,7 @@ mod tests {
             ),
             (
                 build,
-                "fn refer_form_built(\n    from",
+                "fn refer_form_built(\n    (from",
                 "leave::saves(&ev)",
                 "Ctrl+Enter",
             ),

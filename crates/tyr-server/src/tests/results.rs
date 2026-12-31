@@ -792,7 +792,7 @@ fn changed_since_v1(dir: &Path, root: &Path) -> String {
 /// The same files are judged at the version a window named and, in another window, by the project
 /// as it is now: each gets its own verdict, of the whole run, of one item and on the first page,
 /// each saying the version where there is one. The answer of now names the commit the run was made
-/// on, that at this commit none. Files and version are judged once for the windows that name both.
+/// on, that at this commit none, and nor does one of files made on several. Files and version are judged once for the windows that name both.
 /// Those of the start are shown at its version, and with an empty one by the project as it is now.
 /// When the tag moves, the windows are told, and get what holds at it now.
 /// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
@@ -841,6 +841,14 @@ async fn results_are_of_the_version_named() {
     );
     assert_eq!((&new.results.version, &old.results.made_on), (&None, &None));
     assert_eq!(new.results.made_on.as_deref(), Some(&commit[..12]));
+    // Beside a file of the last commit it is not the whole run that was made there.
+    let head = git(d.path(), &["rev-parse", "HEAD"]);
+    let text = std::fs::read_to_string(root.join(RUN)).unwrap();
+    write_settled(&root.join("now.log"), &text.replace(&commit, &head));
+    let both = serde_json::json!({"files": format!("{RUN} now.log")});
+    let both = s.get("_", both).await.results;
+    assert!(both.alert.unwrap().contains("1 of 2 sources"));
+    assert_eq!(both.made_on, None);
     // As the core judges it there.
     let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
     let mut args = ResultsArgs {

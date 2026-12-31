@@ -892,7 +892,7 @@ fn editor(new: bool, text: RwSignal<String>) -> AnyView {
         label.into(),
         typed,
         Callback::new(|()| go()),
-        file,
+        file.map(|f| (f.clone(), f)),
         crate::wysiwyg::Headings::Levels,
         (Signal::stored(false), 4),
     )

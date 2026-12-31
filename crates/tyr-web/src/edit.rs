@@ -2282,7 +2282,7 @@ pub fn text_editor(
     // Where the draft started, for the three-way compare (unknown for a restored draft).
     let started = RwSignal::new((!restored).then(|| start_text.clone()));
     let file = row.file.clone();
-    let refs_in = StoredValue::new(field.is_none().then(|| file.clone()));
+    let refs_in = StoredValue::new(field.is_none().then(|| (file.clone(), item_id.clone())));
     // The text as it was on disk: a restored draft differs from it, and is not replaced
     // when the item changes (the banner asks instead).
     let orig = RwSignal::new(start_text.clone());

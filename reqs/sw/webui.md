@@ -1014,7 +1014,7 @@ Beside the files of a run the web UI shall take the version to judge them at: `t
 - Which version the verdicts shown hold for shall be readable beside them: in Results, in the item pane, also while its part is folded, and in Tested on the first page.
 - A revision that does not exist, that git could take for an option, or that a project without version control cannot have shall be refused beside the field, and leave what is shown as it is. Once a version named is gone, that shall be said and no verdict shown.
 - Files at one version shall be judged once for all windows that name both, and count as one of the lists a server keeps.
-- When the run was made on one other commit of the project, and the model there defines event types, Results shall offer to judge it at that commit.
+- When every source of the run was made on one other commit of the project, and the model there defines event types, Results shall offer to judge it at that commit, with the refusals of the field.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-94</tyr-field>

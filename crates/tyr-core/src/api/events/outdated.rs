@@ -376,8 +376,9 @@ impl Judged<'_> {
                 ),
                 _ => String::new(),
             };
-            if let (Ok(c), 0, false) = (&o.commit, o.project, way.is_empty()) {
-                self.made_on.push(c[..c.len().min(12)].to_string());
+            let whole = o.sources == self.sources.len() && !way.is_empty();
+            if let (Ok(c), 0, true) = (&o.commit, o.project, whole) {
+                self.made_on = Some(c[..c.len().min(12)].to_string());
             }
             let (file, line, col) = &o.at;
             self.diagnostics.push(crate::diagnostic::Diagnostic {

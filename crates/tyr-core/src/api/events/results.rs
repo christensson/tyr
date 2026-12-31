@@ -68,7 +68,7 @@ pub struct Results {
     pub tested: Option<Tested>,
     /// The version it is judged at, as it was named; `None`: by the project as it is now.
     pub version: Option<String>,
-    /// The one other commit the run was made on, where it can be judged there (`--head`).
+    /// The one other commit the whole run was made on, where it can be judged there (`--head`).
     pub made_on: Option<String>,
     /// Where each file named in the rows is.
     files: Vec<(String, PathBuf)>,
@@ -607,10 +607,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
         command: String::new(),
         tested: Some(Tested::of(judged, &r, String::new())),
         version: r.head.as_ref().map(|h| h.rev.clone()),
-        made_on: match r.made_on.as_slice() {
-            [one] => Some(one.clone()),
-            _ => None,
-        },
+        made_on: r.made_on.clone(),
         rows,
         open,
         files,

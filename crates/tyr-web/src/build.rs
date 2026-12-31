@@ -365,14 +365,22 @@ pub fn refer_form(
     // One form for every caller: a closure type of its own would copy it. Run with
     // `try_run`: a write's answer may come after the form is gone.
     let close = Callback::new(move |()| close());
-    refer_form_built(from, place, expected, start, headings, None, close)
+    refer_form_built(
+        (from.clone(), from),
+        place,
+        expected,
+        start,
+        headings,
+        None,
+        close,
+    )
 }
 
 /// The builder opened from the text editor: a list or table of items whose tags `insert`
-/// gets (the editor puts them at its caret), written into `file` when the text is saved.
-/// Escape or Cancel inserts nothing.
+/// gets (the editor puts them at its caret), written into `file`, in the text of `item`, when
+/// that is saved. Escape or Cancel inserts nothing.
 pub fn insert_form(
-    file: String,
+    (file, item): (String, String),
     start: Kind,
     insert: Callback<String>,
     close: Callback<()>,
@@ -382,7 +390,7 @@ pub fn insert_form(
         _ => "List of items at the caret",
     };
     refer_form_built(
-        file,
+        (file, item),
         place.into(),
         Signal::stored(None),
         start,
@@ -401,8 +409,9 @@ fn typed_in(sp: &Spec) -> bool {
     own(&sp.query) || own(&sp.mention) || own(&sp.limit) || sp.columns != COLUMNS
 }
 
+/// `within`: whose queries tell the project a new one most likely asks.
 fn refer_form_built(
-    from: String,
+    (from, within): (String, String),
     place: String,
     expected: Signal<Option<String>>,
     start: Kind,
@@ -422,7 +431,9 @@ fn refer_form_built(
     let others = s.model.with_untracked(external_ids);
     let spec = RwSignal::new(Spec {
         columns: COLUMNS.into(),
-        project: s.likely_project(&from),
+        project: Some(s.likely_project(&within))
+            .filter(|p| others.contains(p))
+            .unwrap_or_default(),
         ..Spec::default()
     });
     let from_c = from.clone();
@@ -471,6 +482,11 @@ fn refer_form_built(
             }));
         });
     });
+    // Nothing is inserted while its query fails, or before it was asked of the project chosen.
+    let unsure = move || match preview.get() {
+        Some(r) => r.is_err(),
+        None => query.with(Option::is_some),
+    };
     let busy = RwSignal::new(false);
     let leave = Leave::new();
     // Escape and Cancel.
@@ -529,7 +545,7 @@ fn refer_form_built(
             if busy.get_untracked() { return; }
             if let Some(ins) = insert {
                 // Refused while the query fails: what it inserts would not fill.
-                if let (Ok(src), false) = (source.get_untracked(), matches!(preview.get_untracked(), Some(Err(_)))) {
+                if let (Ok(src), false) = (source.get_untracked(), untrack(unsure)) {
                     ins.run(src);
                 }
                 return;
@@ -606,7 +622,7 @@ fn refer_form_built(
             }}
             <div class="form-actions">
                 <button type="submit" class="primary" data-save aria-keyshortcuts="Control+Enter" title=format!("{action} it (Ctrl+Enter)")
-                    prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
+                    prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || unsure() } else { args.with(Result::is_err) }
                     aria-busy=move || busy.get().to_string()>{part(move || busy.get().then(crate::icons::spinner))}{action}</button>
                 <button type="button" data-leave on:click=move |_| out()>"Cancel"</button>
                 {leave.note("")}
@@ -868,7 +884,7 @@ pub fn prose_editor(
                 }.into_any(),
             }))}
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
-            {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
+            {crate::wysiwyg::text_box(rich, draft, "Text between items".into(), changed, saving, file.try_get_value().map(|f| (f.clone(), f)), crate::wysiwyg::Headings::Levels, (Signal::stored(false), rows))}
             <div class="form-actions">
                 <button class="primary" data-save prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{part(move || busy.get().then(crate::icons::spinner))}"Save (Ctrl+Enter)"</button>
                 <button on:click=move |_| out()>"Cancel"</button>
@@ -1157,6 +1173,8 @@ mod tests {
         let form = &form[form.find("fn refer_form_built(").unwrap()..];
         assert!(form.contains("previewed.with_value(|was| *was != project)"));
         assert!(form.contains("preview_args(&q, &p)"));
+        assert!(form.contains("None => query.with(Option::is_some)"));
+        assert!(form.contains(".filter(|p| others.contains(p))"));
     }
 
     /// <tyr-item id="21006716-af67-4fe5-a892-0655b35a709b" type="unittest">

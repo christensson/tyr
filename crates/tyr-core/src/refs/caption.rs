@@ -2,7 +2,8 @@
 //! condition ([`Caption`]), in the same words in every front end. A query without an answer finds
 //! "not known", never nothing (ADR 0047), and a table asked several things says how many more.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{
     Child, QueryError, QuerySpec, children, query_project, refusal, rows_of, table_current,
@@ -166,7 +167,10 @@ fn asks(spec: &QuerySpec) -> String {
             false => format!("of {p}"),
         });
     }
-    words.push(format!("where {}", spec.q.replace(['\n', '\r', '\t'], " ")));
+    // Where a line ends counts after a comment.
+    let end = if spec.q.contains("//") { " ⏎ " } else { " " };
+    let q = spec.q.replace("\r\n", "\n").replace(['\n', '\r'], end);
+    words.push(format!("where {}", q.replace('\t', " ")));
     words.join(" ")
 }
 
@@ -238,6 +242,8 @@ fn unread(w: &World, k: usize, li: usize) -> bool {
     })
 }
 
+const AS_WRITTEN: &str = "the rows below are as last written";
+
 /// What a front end that shows a text's rows as they are written says above a table of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Written {
@@ -266,7 +272,7 @@ pub fn written(w: &World) -> Vec<Written> {
             }
         }
         let refs = own.refs.iter().filter(|r| r.list == Some(li)).count();
-        let Some(mut caption) = Caption::new(&asked, named(w, 0, li), unread(w, 0, li)) else {
+        let Some(caption) = Caption::new(&asked, named(w, 0, li), unread(w, 0, li)) else {
             continue;
         };
         let rows = match writes_rows(w, l.item, &l.file, l.line) {
@@ -276,21 +282,51 @@ pub fn written(w: &World) -> Vec<Written> {
             true if l.content.is_empty() => (asked.iter())
                 .all(|a| a.found.is_ok())
                 .then_some("its rows are not written yet"),
-            true => Some("the rows below are as last written"),
+            true => Some(AS_WRITTEN),
         };
-        if let Some(rows) = rows {
-            if !caption.more.is_empty() {
-                caption.more.push_str(" · ");
-            }
-            caption.more.push_str(rows);
-        }
-        out.push(Written {
-            item: own.items[item].id.clone(),
-            key: table_key(asked.iter().map(|a| a.spec.as_ref()), refs),
-            caption,
-        });
+        out.push((
+            rows,
+            Written {
+                item: own.items[item].id.clone(),
+                key: table_key(asked.iter().map(|a| a.spec.as_ref()), refs),
+                caption,
+            },
+        ));
     }
-    out
+    each_true(out)
+}
+
+/// `all` with what is said of the rows in the line. Tables of one item that hold the same are not
+/// told apart in its text, so what stands above one is true of each: rows as last written where
+/// they are not in the same state, and no line where the queries themselves are said other things of.
+fn each_true(all: Vec<(Option<&str>, Written)>) -> Vec<Written> {
+    let mut out: Vec<(Option<&str>, Written, bool)> = Vec::new();
+    let mut at: HashMap<(String, String), usize> = HashMap::new();
+    for (rows, w) in all {
+        match at.entry((w.item.clone(), w.key.clone())) {
+            Entry::Vacant(e) => {
+                e.insert(out.len());
+                out.push((rows, w, true));
+            }
+            Entry::Occupied(e) => {
+                let first = &mut out[*e.get()];
+                first.2 &= first.1.caption == w.caption;
+                if first.0 != rows {
+                    first.0 = Some(AS_WRITTEN);
+                }
+            }
+        }
+    }
+    let said = out.into_iter().filter(|o| o.2).map(|(rows, mut w, _)| {
+        if let Some(rows) = rows {
+            if !w.caption.more.is_empty() {
+                w.caption.more.push_str(" · ");
+            }
+            w.caption.more.push_str(rows);
+        }
+        w
+    });
+    said.collect()
 }
 
 /// By what a table is known in a text: what its queries ask, in order (`None`: attributes not
@@ -475,7 +511,9 @@ mod tests {
     /// when those are not the rows of now, not written yet or kept out of the file, and why a
     /// project's items are not known when it is not there; a table without a query, or outside
     /// every item, has none. Two tables with the same queries are told apart by their
-    /// references.
+    /// references; where these are as many, the line of both says what is true of each, whichever
+    /// comes first, and there is none where they find other things. A comment in a query over
+    /// several lines hides nothing after it.
     /// <tyr-link type="verifies" target="4a51276f-6e2a-405c-a5e0-409b21322b83"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -532,6 +570,21 @@ mod tests {
         let two = project(&[q, &format!("{named}\n{q}")], "", true);
         assert_ne!(two[0].key, two[1].key);
         assert!(two[1].caption.more.contains("and 1 row by reference"));
+        // One with the rows of now, one with older ones, one without.
+        let [new, older] = ["r", "s"].map(|v| format!("{q}\n\n| Type |\n| ---- |\n| {v}    |\n"));
+        for tables in [[&new, &older], [&older, &new], [&new, &q.to_string()]] {
+            let same = project(&tables.map(String::as_str), "", true);
+            assert_eq!(same.len(), 1, "{same:?}");
+            assert_eq!(same[0].caption.whole(), line.to_string() + old);
+        }
+        let same = project(&[&new, &new], "", true);
+        assert_eq!((same.len(), same[0].caption.whole()), (1, line.to_string()));
+        let gone = "<tyr-ref/>";
+        let pair = [named, gone].map(|r| format!("{r}\n{q}"));
+        let none = project(&pair.each_ref().map(String::as_str), "", true);
+        assert!(none.is_empty(), "{none:?}");
+        let lines = "<tyr-query q='type == \"r\" // all\n && true'/>";
+        assert!(one(lines, "", true).contains("where type == \"r\" // all ⏎  && true"));
     }
 
     /// <tyr-item id="48b2e500-9198-494e-a185-15f261aac7bd" type="unittest">

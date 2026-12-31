@@ -583,7 +583,7 @@ pub fn form() -> AnyView {
         takes_keys(rich, wrap);
         view! {
             <div class="prose-edit" data-part="text" node_ref=wrap>
-                {text_box(rich, text, "Text".into(), typed, save, Some(file), Headings::Levels, (Signal::stored(false), 5))}
+                {text_box(rich, text, "Text".into(), typed, save, Some((file.clone(), file)), Headings::Levels, (Signal::stored(false), 5))}
             </div>
         }
     });

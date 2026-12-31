@@ -20,6 +20,8 @@ pub struct Files {
     pub line: RwSignal<(u64, Option<Named>)>,
     /// What is typed, while the form is open; kept while another view is shown.
     draft: RwSignal<Option<Named>>,
+    /// The draft is to be shown at once, without the user's Show.
+    submit: RwSignal<bool>,
     /// The project they are of: the one the server was started in.
     home: StoredValue<String>,
 }
@@ -48,6 +50,7 @@ impl Default for Files {
         Files {
             line: RwSignal::new((0, None)),
             draft: RwSignal::new(None),
+            submit: RwSignal::new(false),
             home: StoredValue::new(String::new()),
         }
     }
@@ -99,6 +102,14 @@ fn of_the_start() -> Named {
     (store().hello)
         .with(|h| Some((h.as_ref()?.events.clone(), h.as_ref()?.events_head.clone())))
         .unwrap_or_default()
+}
+
+/// What the tab names by the line and version `typed`; `None` where they are those of the `start`,
+/// which it then follows and no second time has judged.
+fn to_name(typed: Named, start: &Named) -> Option<Named> {
+    let (line, at) = (typed.0.trim(), typed.1.trim());
+    let line = if line == start.0 { "" } else { line };
+    (!line.is_empty() || at != start.1).then(|| (line.to_string(), at.to_string()))
 }
 
 /// What is shown: the files `named` in this tab, else those of the `start`.
@@ -167,13 +178,13 @@ pub(super) fn form() -> AnyView {
     })
 }
 
-/// Judges the files shown at the commit `at` their run was made on, which the server found that
-/// they can be judged at.
+/// Judges the files shown at the commit `at` they were made on, as if the user typed it: refused,
+/// they stay as they are and the form says why.
 pub(super) fn judge_at(at: String) {
     let files = store().run_files;
-    let own = files.line.with_untracked(|l| l.1.clone());
-    files.name(Some((own.map_or(String::new(), |o| o.0), at)));
-    keyboard::after(&[LIST]);
+    let shown = shown_of(files.line.with_untracked(|l| l.1.clone()), of_the_start());
+    files.draft.set(Some((shown.0, at)));
+    files.submit.set(true);
 }
 
 fn line_form(files: Files) -> AnyView {
@@ -201,15 +212,14 @@ fn line_form(files: Files) -> AnyView {
     };
     let shows = move || {
         let draft = files.draft.get_untracked().unwrap_or_default();
-        let (line, at) = (draft.0.trim().to_string(), draft.1.trim().to_string());
-        if line.is_empty() && at == of_the_start().1 {
+        let named = to_name(draft, &of_the_start());
+        let Some(named) = named else {
             files.name(None);
             keyboard::after(&[LIST]);
             return;
-        }
+        };
         busy.set(true);
         refused.set(String::new());
-        let named = (line, at);
         let ask = tried(&named);
         let p = store().project();
         let question = Question::new(async move { api::read(&p, "results", ask).await });
@@ -229,6 +239,13 @@ fn line_form(files: Files) -> AnyView {
             }
         });
     };
+    let shows = StoredValue::new(shows);
+    crate::effects::effect(move || {
+        if files.submit.get() {
+            files.submit.set(false);
+            untrack(|| shows.with_value(|s| s()));
+        }
+    });
     let closes = move || {
         stops();
         refused.set(String::new());
@@ -259,7 +276,7 @@ fn line_form(files: Files) -> AnyView {
         .into_any()
     };
     view! {
-        <form class="edit-form run-files" data-form=FORM on:submit=move |ev| { ev.prevent_default(); shows(); }
+        <form class="edit-form run-files" data-form=FORM on:submit=move |ev| { ev.prevent_default(); shows.with_value(|s| s()); }
             on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" && !ev.is_composing() {
                 ev.prevent_default();
                 ev.stop_propagation();
@@ -344,6 +361,15 @@ mod tests {
         ] {
             assert_eq!(shown_of(named, start.clone()), shown);
         }
+        // Back at what the server was started with, the tab names nothing of its own.
+        for typed in [of("s.log", "v1"), of(" ", " v1 ")] {
+            assert_eq!(to_name(typed, &start), None);
+        }
+        assert_eq!(to_name(of("s.log", ""), &start), Some(of("", "")));
+        assert_eq!(
+            to_name(of(" a.log ", "v1"), &start),
+            Some(of("a.log", "v1"))
+        );
         let code = include_str!("files.rs");
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
         for part in [
