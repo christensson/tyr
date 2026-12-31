@@ -319,12 +319,12 @@ impl Asking<'_> {
             history::model_diff(model, &Repositories::new(vcs), between, &changes.all)?
                 .with_notes();
         let v = versions(model, vcs, &mut ScanCache::default(), at, &changes.files)?;
-        let working_tree = matches!(at.1, At::WorkingTree);
+        let head = (vcs, at.1);
         let diffs = |sel: &Selection, opts: &Options| match pid {
-            Some(pid) => external_item_diffs(self.ws, project, pid, &v, sel, opts),
+            Some(pid) => external_item_diffs(self.ws, project, pid, &v, sel, opts, head),
             None => {
                 let ids = ids_in(&v.before, &v.now, &Scope::default());
-                let mut out = item_diffs(self.ws, &v, &ids, sel, opts, working_tree, false);
+                let mut out = item_diffs(self.ws, &v, &ids, sel, opts, head, false);
                 out.extend(document::diffs(model, None, &v, sel));
                 out
             }
@@ -704,7 +704,7 @@ fn external(
                 return Err(format!("no commit before {rev} could name its version"));
             }
             let files = vcs.show(rev).map_err(said)?.files;
-            (commit_changes(project, files), (At::Nowhere, At::Nowhere))
+            (commit_changes(project, files), (At::Nowhere, At::Made(rev)))
         }
         (There::Nothing, None) => return Err("its version is not known".into()),
     };

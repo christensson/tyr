@@ -86,6 +86,18 @@ fn commits_of_another_project() {
         assert_eq!(row.contains("] Their"), w == 160, "{w}: {row}");
     }
     assert!(!screen(&app, 160, 30).contains("[tyr/brake-customer-reqs]"));
+    // One that fits is not cut.
+    let call_it = |app: &mut App, name: &str| {
+        for r in &mut app.hist.as_mut().unwrap().log.rows {
+            r.whose = r.whose.take().map(|_| name.to_string());
+        }
+    };
+    call_it(&mut app, "tyr/fan");
+    for w in [220, 100] {
+        let s = screen(&app, w, 30);
+        assert!(s.contains("[tyr/fan] ") || s.contains("[fan]"), "{w}: {s}");
+    }
+    call_it(&mut app, "tyr/brake-customer-reqs");
     for _ in 0..2 {
         press(&mut app, KeyCode::Down);
     }

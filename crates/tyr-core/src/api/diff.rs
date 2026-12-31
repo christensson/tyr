@@ -522,7 +522,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     });
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
-    let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
+    let mut items = item_diffs(ws, &v, &ids, &sel, &opts, (vcs.as_ref(), at.1), single);
     items.extend(documents);
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     // The changes of the projects the model lists, each read through its own version control,
@@ -714,7 +714,7 @@ fn versions_named<'a>(
                 commit: None,
             };
             // Both versions come from the changes' content handles.
-            let at = (At::Nowhere, At::Nowhere);
+            let at = (At::Nowhere, At::Made(rev));
             (
                 base,
                 Version::of(cc.commit),
@@ -1073,7 +1073,7 @@ fn external_diffs(
             if there == *rev {
                 (
                     commit_changes(project, vcs.show(rev)?.files),
-                    (At::Nowhere, At::Nowhere),
+                    (At::Nowhere, At::Made(rev)),
                 )
             } else {
                 // A commit here is none there: what it changed is the version named.
@@ -1113,12 +1113,12 @@ fn external_diffs(
         at,
         &changes.files,
     )?;
-    let items = external_item_diffs(ws, project, pid, &v, sel, opts);
+    let items = external_item_diffs(ws, project, pid, &v, sel, opts, (vcs.as_ref(), at.1));
     Ok((items, changes.left_out))
 }
 
 /// The diffs of an external project's items between two versions of its changed files,
-/// changed ones only, by file and line.
+/// changed ones only, by file and line; `head`: where the newer version is read.
 pub(super) fn external_item_diffs(
     ws: &Workspace,
     project: &crate::scan::Project,
@@ -1126,6 +1126,7 @@ pub(super) fn external_item_diffs(
     v: &Versions,
     sel: &Selection,
     opts: &Options,
+    head: (&dyn Vcs, At),
 ) -> Vec<ItemDiff> {
     let ids: BTreeSet<&String> = v.before.keys().chain(v.now.keys()).collect();
     let mut out: Vec<ItemDiff> = ids
@@ -1137,7 +1138,7 @@ pub(super) fn external_item_diffs(
         .filter(|d| d.change != ItemChange::Unchanged)
         .collect();
     if sel.wants(Part::Text) {
-        stood::mark(project, Some(pid), v, &mut out);
+        stood::mark(project, Some(pid), v, head, &mut out);
     }
     let model = &project.model;
     out.extend(super::history::document::diffs(model, Some(pid), v, sel));
@@ -1170,9 +1171,10 @@ pub(super) fn item_diffs(
     ids: &[String],
     sel: &Selection,
     opts: &Options,
-    working_tree: bool,
+    head: (&dyn Vcs, At),
     keep_unchanged: bool,
 ) -> Vec<ItemDiff> {
+    let working_tree = matches!(head.1, At::WorkingTree);
     let mut items = Vec::new();
     for id in ids {
         let d = match (v.before.get(id), v.now.get(id)) {
@@ -1197,7 +1199,7 @@ pub(super) fn item_diffs(
         }
     }
     if sel.wants(Part::Text) {
-        stood::mark(ws.project(), None, v, &mut items);
+        stood::mark(ws.project(), None, v, head, &mut items);
     }
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     items

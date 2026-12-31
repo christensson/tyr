@@ -466,6 +466,15 @@ fn cut(text: &str, width: usize) -> String {
     format!("{}…", &text[..fits.last().unwrap_or(0)])
 }
 
+/// `text`, cut where it does not fit in `width` columns.
+fn fitted(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        text.to_string()
+    } else {
+        cut(text, width)
+    }
+}
+
 /// A row of `width` columns: `left`, cut with `…` when it is too long, and `right` at the
 /// right edge. On a row too narrow for both, `right` is left out.
 pub(super) fn row(
@@ -2138,11 +2147,11 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
                 let room = width.saturating_sub(used + right.width() + 4);
                 let most = (room.saturating_sub(subject.width())).max(room / 2);
                 if most < 6 {
-                    let name = format!("[{}]", cut(last_part(p), 10));
+                    let name = format!("[{}]", fitted(last_part(p), 10));
                     return ListItem::new(row(left, vec![Span::styled(name, dim)], width));
                 }
                 let name = if p.width() > most { last_part(p) } else { p };
-                left.push(Span::styled(format!("[{}] ", cut(name, most)), dim));
+                left.push(Span::styled(format!("[{}] ", fitted(name, most)), dim));
                 left.push(subject);
             }
             ListItem::new(row(left, vec![Span::styled(right, dim)], width))

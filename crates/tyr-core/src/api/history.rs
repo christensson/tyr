@@ -304,6 +304,8 @@ pub(super) enum At<'a> {
     WorkingTree,
     /// Only through handles: no handle means no such version.
     Nowhere,
+    /// Only through handles too: the version that this commit made.
+    Made(&'a str),
 }
 
 /// A version of a file: its text, where each line of it starts, the items with an id in it,
@@ -415,7 +417,7 @@ pub(super) fn version(
     let text = match at {
         At::Rev(rev) => vcs.read_at(Some(rev), rel)?,
         At::WorkingTree => vcs.read_at(None, rel)?,
-        At::Nowhere => None,
+        At::Nowhere | At::Made(_) => None,
     };
     Ok(text.map(|t| Rc::new(scan_version(model, rel, t))))
 }
@@ -1072,6 +1074,11 @@ struct FileVersions {
 }
 
 impl Versions {
+    /// Whether `path` is one of the files read.
+    pub(super) fn has_file(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
     /// The prose the added item `it` was made from (`made`), or the removed item `it` was
     /// turned into, in the other version of its file (see [`super::from_text`]).
     pub(super) fn prose(&self, model: &Model, it: &Item, made: bool) -> Option<&Found> {
@@ -1568,7 +1575,7 @@ fn item_diff(
         &[id.to_string()],
         &args.selection(),
         &args.options(),
-        matches!(at.1, At::WorkingTree),
+        (vcs, at.1),
         false,
     ))
 }
@@ -1602,7 +1609,7 @@ fn changed_in(
         &ids,
         &args.selection(),
         &args.options(),
-        working_tree,
+        (vcs, at.1),
         false,
     );
     if changed.iter().any(ChangedItem::is_document) {
@@ -1855,7 +1862,7 @@ fn item_log_commits(
             .map(NotKept::for_its_log);
         if args.with_diffs() {
             // Both versions come from the changes' content handles.
-            let at = (At::Nowhere, At::Nowhere);
+            let at = (At::Nowhere, At::Made(&c.commit.id));
             let all = Scope::default();
             cache.next_generation();
             (_, diffs) = of_the_commit(&c.sides(model, vcs)?, |files| {
@@ -2170,7 +2177,7 @@ pub fn project_log_each(
         read_to = Some(cc.commit.date.clone());
         own_key = Some(date_key(&cc.commit.committed));
         // Both versions come from the changes' content handles.
-        let at = (At::Nowhere, At::Nowhere);
+        let at = (At::Nowhere, At::Made(&cc.commit.id));
         let of_model = if with_model && model_file_in(model, &cc.files).is_some() {
             of_every_side(1 + cc.other_sides.len(), |side| {
                 let files = side
@@ -2501,7 +2508,7 @@ impl ExternalLog<'_> {
                     args,
                     (self.k, self.project, self.vcs),
                     &mut self.cache,
-                    (At::Nowhere, At::Nowhere),
+                    (At::Nowhere, At::Made(&cc.commit.id)),
                     files,
                 )
             })?;
@@ -2718,8 +2725,15 @@ fn external_changed_in(
         return Ok((changed, Vec::new()));
     }
     let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
-    let found =
-        super::diff::external_item_diffs(ws, project, &pid, &v, &args.selection(), &args.options());
+    let found = super::diff::external_item_diffs(
+        ws,
+        project,
+        &pid,
+        &v,
+        &args.selection(),
+        &args.options(),
+        (vcs, at.1),
+    );
     changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
     Ok((changed, found))
 }

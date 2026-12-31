@@ -183,7 +183,7 @@ pub struct ReportArgs {
     /// Only these sections.
     #[serde(default, deserialize_with = "one_or_more")]
     pub sections: Vec<Section>,
-    /// The items' field columns (`status`).
+    /// A field shown for each item, and beside each gap and each item of a run (`status`).
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub fields: Vec<String>,

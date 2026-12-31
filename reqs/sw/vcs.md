@@ -482,9 +482,9 @@ In the log of the project, both UIs shall name before its subject whose a commit
 `diff`, with its release notes, and `log` with diffs shall say of an added item, in every front end and in the same words, in which items its text stood in the old version and stands no longer, as after a split: `its text stood in R-2`, or `part of its text stood in R-2 and R-5` where it holds more than that, or a block of code, which is not compared (`stood_in` in JSON).
 
 - It shall go by whole sentences of a paragraph or a list entry, of 30 characters or more, the same word for word but for line breaks. Headings, tables and code shall not count.
-- A guess shall not be said: a sentence shall have stood in one item only, of the same project, changed or gone since, and stand in no item but the new one. So nothing is said of a copy, of words that several items share, of text moved within an item or taken over by an item that was there before.
+- A guess shall not be said: a sentence shall have stood in one item only, of the same project, changed or gone since, and stand in no item but the new one, as the newer of the two versions has the items, also where that is an older one (`--head`, `-c`, `log`). It shall count as standing wherever its words do: within a longer sentence, a heading, a table, code or a comment, and whatever the emphasis. So nothing is said of a copy, of words that several items share, of text moved within an item or taken over by an item that was there before.
 - An item made from the text of its document says so instead (SW-VCS-15). A diff by a query shall name only items that the query finds in one of the versions, since who reads it may not know the others.
-- Only the text of new and changed items shall be read for it, however many items the project has; the other items, once each, where such a sentence was found.
+- Only the text of new and changed items shall be read for it, however many items the project has; the other items, once each, where such a sentence was found, and for an older version the files that changed after it.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-31</tyr-field>

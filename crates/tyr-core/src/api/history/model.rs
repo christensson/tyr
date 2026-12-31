@@ -427,7 +427,7 @@ fn taken_diff(
         (Some(t), _) => Ok(Some(t.to_string())),
         (None, At::Rev(rev)) => vcs.read_at(Some(rev), &rel),
         (None, At::WorkingTree) => vcs.read_at(None, &rel),
-        (None, At::Nowhere) => Ok(None),
+        (None, At::Nowhere | At::Made(_)) => Ok(None),
     };
     let texts = (read(at.0)?, read(at.1)?);
     // `None`: a version that does not parse, which cannot be told.
@@ -506,7 +506,7 @@ fn model_file_diff(
         match at {
             At::Rev(rev) => vcs.read_at(Some(rev), &rel),
             At::WorkingTree => vcs.read_at(None, &rel),
-            At::Nowhere => Ok(None),
+            At::Nowhere | At::Made(_) => Ok(None),
         }
     };
     let old = match c.status {

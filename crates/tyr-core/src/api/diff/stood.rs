@@ -3,6 +3,7 @@
 //! whole sentences that stood in one item, stand there no longer, and stand in no item but the
 //! new one: a copy, and words that several items share, tell nothing.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use schemars::JsonSchema;
@@ -10,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{ItemChange, ItemDiff};
 use crate::api::ItemSummary;
-use crate::api::history::Versions;
+use crate::api::history::{At, ScanCache, Versions, in_project, version};
 use crate::check::Passage;
 use crate::scan::{Item, Project};
+use crate::vcs::{FileStatus, Reads, Vcs};
 
 /// A sentence shorter than this (in characters) says nothing of where it is from.
 const LONG: usize = 30;
@@ -68,17 +70,121 @@ fn long(it: &Item) -> impl Iterator<Item = String> {
     })
 }
 
-/// Whether `text` has every word of the sentence `s`, wherever its lines break.
-fn has_words(text: &str, s: &str) -> bool {
+/// The words of a text, without the marks around and between them: a sentence in bold, in a
+/// table, in a block of code or broken over lines has the same.
+fn words(text: &str) -> Vec<&str> {
     #[cfg(test)]
     crate::growth::step_by(text.len());
-    s.split(' ').all(|w| text.contains(w))
+    (text.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// By so many of its first words a sentence is looked up.
+const FIRST: usize = 8;
+
+/// A sentence that an old item had and a new one has.
+struct Moved<'a> {
+    text: String,
+    new: &'a str,
+    stood: &'a str,
+}
+
+/// Take out of `moved` the sentences whose words stand in one of `texts`, each with its item's
+/// id, but for the item that `own` gives.
+fn without_those_in<'m, 't>(
+    moved: &mut Vec<Moved<'m>>,
+    texts: impl Iterator<Item = (&'t str, &'t str)>,
+    own: impl Fn(&Moved<'m>) -> &'m str,
+) {
+    let mut there: HashSet<usize> = HashSet::new();
+    {
+        let said: Vec<Vec<&str>> = moved.iter().map(|m| words(&m.text)).collect();
+        let mut by_first: HashMap<&[&str], Vec<usize>> = HashMap::new();
+        for (k, s) in said.iter().enumerate() {
+            by_first
+                .entry(&s[..s.len().min(FIRST)])
+                .or_default()
+                .push(k);
+        }
+        let lengths: BTreeSet<usize> = by_first.keys().map(|f| f.len()).collect();
+        for (id, text) in texts {
+            // Few sentences: a text that lacks a word of each is not taken apart.
+            if said.len() <= FEW {
+                #[cfg(test)]
+                crate::growth::step_by(text.len());
+                if !said.iter().any(|s| s.iter().all(|w| text.contains(w))) {
+                    continue;
+                }
+            }
+            let text = words(text);
+            for &n in &lengths {
+                for (at, first) in text.windows(n).enumerate() {
+                    for &k in by_first.get(first).into_iter().flatten() {
+                        if own(&moved[k]) != id && text[at..].starts_with(&said[k]) {
+                            there.insert(k);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut k = 0;
+    moved.retain(|_| {
+        k += 1;
+        !there.contains(&(k - 1))
+    });
+}
+
+/// The items of the files that did not change between the two versions, by id with their texts,
+/// as the newer one (`head`) has them: `None` where that cannot be read.
+fn others<'p>(
+    project: &'p Project,
+    v: &Versions,
+    head: (&dyn Vcs, At),
+) -> Option<Vec<(Cow<'p, str>, Cow<'p, str>)>> {
+    let known = |it: &Item| v.now.contains_key(&it.id) || v.before.contains_key(&it.id);
+    let (vcs, at) = head;
+    let rev = match at {
+        At::WorkingTree => None,
+        At::Rev(rev) | At::Made(rev) => Some(rev),
+        At::Nowhere => return None,
+    };
+    let model = &project.model;
+    // What changed since then is read as it was.
+    let since = match rev {
+        Some(rev) => (vcs.changed(rev, None, &Reads::new(model, &project.known_files))).ok()?,
+        None => Vec::new(),
+    };
+    let later: HashSet<&str> = since.iter().map(|c| c.path.as_str()).collect();
+    let mut out: Vec<(Cow<str>, Cow<str>)> = (project.items.iter())
+        .filter(|it| !known(it) && !later.contains(it.file.as_str()))
+        .map(|it| (it.id.as_str().into(), it.data.as_str().into()))
+        .collect();
+    let mut cache = ScanCache::default();
+    for c in &since {
+        if c.status == FileStatus::Added || v.has_file(&c.path) || !in_project(model, &c.path) {
+            continue;
+        }
+        let at = rev.map_or(At::WorkingTree, At::Rev);
+        let then = version(model, vcs, &mut cache, c.old.as_deref(), at, &c.path).ok()?;
+        for it in then.iter().flat_map(|s| &s.items).filter(|it| !known(it)) {
+            out.push((it.id.clone().into(), it.data.clone().into()));
+        }
+    }
+    Some(out)
 }
 
 /// Say of each added item in `items`, of `project` (an external one: `pid`), where its text
-/// stood. What the versions hold are the items of the changed files; those of the others are
-/// looked at, as the project has them now, only where a sentence was found.
-pub(super) fn mark(project: &Project, pid: Option<&str>, v: &Versions, items: &mut [ItemDiff]) {
+/// stood; `head` is where the newer version is read. What the versions hold are the items of the
+/// changed files; those of the others are looked at only where a sentence was found.
+pub(super) fn mark(
+    project: &Project,
+    pid: Option<&str>,
+    v: &Versions,
+    head: (&dyn Vcs, At),
+    items: &mut [ItemDiff],
+) {
     // Made from the text of its document: that is said already.
     let is_new = |d: &ItemDiff| d.change == ItemChange::Added && d.prose.is_none();
     // Each long sentence with the new item that has it, and the old one it stood in.
@@ -93,40 +199,43 @@ pub(super) fn mark(project: &Project, pid: Option<&str>, v: &Versions, items: &m
     if found.is_empty() {
         return;
     }
-    let mut several: Vec<String> = Vec::new();
-    for (id, (old, _)) in &v.before {
-        if v.now.get(id).is_some_and(|(now, _)| now.data == old.data) {
-            continue;
-        }
+    let changed = || {
+        (v.before.iter())
+            .filter(|(id, (old, _))| v.now.get(*id).is_none_or(|(now, _)| now.data != old.data))
+    };
+    for (id, (old, _)) in changed() {
         for s in long(old) {
-            match found.get_mut(&s) {
-                Some((_, stood @ None)) => *stood = Some(id),
-                Some(_) => several.push(s),
-                None => {}
+            if let Some((_, stood @ None)) = found.get_mut(&s) {
+                *stood = Some(id);
             }
         }
     }
-    for s in &several {
-        found.remove(s);
+    let mut moved: Vec<Moved> = (found.into_iter())
+        .filter_map(|(text, (new, stood))| {
+            let stood = stood?;
+            Some(Moved { text, new, stood })
+        })
+        .collect();
+    // It stood in no other item, and none but the new one has it now: not the one it stood in,
+    // nor any other, however it is written there.
+    if !moved.is_empty() {
+        let old = changed().map(|(id, (it, _))| (id.as_str(), it.data.as_str()));
+        without_those_in(&mut moved, old, |m| m.stood);
     }
-    found.retain(|_, (_, stood)| stood.is_some());
-    // No other item may have it: not the one it stood in, nor any other.
-    let others = (project.items.iter())
-        .filter(|it| !v.now.contains_key(&it.id) && !v.before.contains_key(&it.id));
-    for it in v.now.values().map(|(it, _)| it).chain(others) {
-        if found.is_empty() {
+    if !moved.is_empty() {
+        let now = (v.now.iter()).map(|(id, (it, _))| (id.as_str(), it.data.as_str()));
+        without_those_in(&mut moved, now, |m| m.new);
+    }
+    if !moved.is_empty() {
+        let Some(others) = others(project, v, head) else {
             return;
-        }
-        // Few sentences: an item that lacks a word of each is not split into its own.
-        if found.len() <= FEW && !found.keys().any(|s| has_words(&it.data, s)) {
-            continue;
-        }
-        for s in long(it) {
-            if found.get(&s).is_some_and(|(new, _)| *new != it.id) {
-                found.remove(&s);
-            }
-        }
+        };
+        let others = others.iter().map(|(id, text)| (id.as_ref(), text.as_ref()));
+        without_those_in(&mut moved, others, |m| m.new);
     }
+    let found: HashMap<&str, (&str, &str)> = (moved.iter())
+        .map(|m| (m.text.as_str(), (m.new, m.stood)))
+        .collect();
 
     for d in items.iter_mut().filter(|d| is_new(d)) {
         let Some((it, _)) = v.now.get(&d.item.id) else {
@@ -134,7 +243,7 @@ pub(super) fn mark(project: &Project, pid: Option<&str>, v: &Versions, items: &m
         };
         let mut from: Vec<&str> = Vec::new();
         for s in long(it) {
-            if let Some((new, Some(stood))) = found.get(&s)
+            if let Some((new, stood)) = found.get(s.as_str())
                 && *new == it.id
                 && !from.contains(stood)
             {
@@ -319,7 +428,7 @@ mod tests {
     /// any other item, of a file that changed or not; that stood in two items; that two new
     /// items have; that is short, changed by a word, a heading, a table's row or code; nor of
     /// text moved within an item, taken over by an item that was there, or that stood in another
-    /// project.
+    /// project; nor where another item or the old one still has the words, however written.
     /// <tyr-link type="verifies" target="f39cc46e-bcc4-4c8a-99b4-a5cb12b21b5b"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -368,6 +477,22 @@ mod tests {
             &[("a.md", vec![r2(LAMP)])],
             &[("a.md", vec![hold(), lamp(), (8, both(LAMP, "It is red."))])],
         );
+        let written = [
+            LAMP.replace("shall", "**shall**"),
+            LAMP.trim_end_matches('.').to_string(),
+            LAMP.replace('.', ", and stay on."),
+            format!("## {LAMP}"),
+            format!("| what |\n|---|\n| {LAMP} |"),
+            format!("```c\n// {LAMP}\n```"),
+            format!("<!-- {LAMP} -->"),
+        ];
+        for still in &written {
+            let base = [("a.md", vec![r2(LAMP)]), ("b.md", vec![(3, still.clone())])];
+            let there = [("a.md", vec![hold(), lamp()]), base[1].clone()];
+            none(still, &base, &there);
+            let old = (2, format!("{HOLD}\n\n{still}"));
+            none(still, &base[..1], &[("a.md", vec![old, lamp()])]);
+        }
         let gone = |text: &str, new: &str| {
             none(
                 text,
@@ -404,6 +529,69 @@ mod tests {
             &[("a.md", vec![]), ("farm/c.md", vec![r2(LAMP)])],
             &[("a.md", vec![lamp()]), ("farm/c.md", vec![hold()])],
         );
+    }
+
+    /// <tyr-item id="49c00465-33a3-4bf9-9d02-05bba055054c" type="unittest">
+    /// Between two commits it goes by the items as the newer one had them, whatever was changed
+    /// later: a sentence that another item had then is not said to have moved, and one that
+    /// another got since is; for `--head`, `-c` and the log alike.
+    /// <tyr-link type="verifies" target="f39cc46e-bcc4-4c8a-99b4-a5cb12b21b5b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_older_version_is_read_as_it_was() {
+        let split = |other: &str| {
+            let other = ("b.md", vec![(3, other.to_string())]);
+            let base = [("a.md", vec![(2, both(HOLD, LAMP))]), other.clone()];
+            let head = [("a.md", vec![(2, HOLD.into()), (9, LAMP.into())]), other];
+            (base, head)
+        };
+        let named = vec!["R-9: its text stood in R-2".to_string()];
+        for (then, since, said) in [(LAMP, LOG, vec![]), (LOG, LAMP, named)] {
+            let (base, head) = split(then);
+            let Some((d, _)) = project(&base, &head) else {
+                return;
+            };
+            let root = d.path().canonicalize().unwrap();
+            assert!(git(&root, &["commit", "-qam", "split"]));
+            let (_, later) = split(since);
+            write(&root, &later);
+            for committed in [false, true] {
+                if committed {
+                    assert!(git(&root, &["commit", "-qam", "later"]));
+                }
+                let (at, before) = match committed {
+                    false => ("HEAD", "HEAD~1"),
+                    true => ("HEAD~1", "HEAD~2"),
+                };
+                let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+                let between = DiffArgs {
+                    base: Some(before.into()),
+                    head: Some(at.into()),
+                    ..Default::default()
+                };
+                let commit = DiffArgs {
+                    commit: Some(at.into()),
+                    ..Default::default()
+                };
+                for args in [between, commit] {
+                    assert_eq!(said_of(&diff(&ws, &args).unwrap()), said, "{since}");
+                }
+                let args = crate::api::history::LogArgs {
+                    patch: true,
+                    ..Default::default()
+                };
+                let log = crate::api::history::log(&ws, &args).unwrap();
+                let split = (log.commits.iter()).find(|c| c.commit.summary == "split");
+                let words = (split.unwrap().diffs.iter()).filter_map(|d| {
+                    Some(format!(
+                        "{}: {}",
+                        d.item.name(),
+                        d.stood_in.as_ref()?.words(&d.item)
+                    ))
+                });
+                assert_eq!(words.collect::<Vec<_>>(), said, "{since}");
+            }
+        }
     }
 
     /// <tyr-item id="8107433e-36e7-4082-afb4-8de55e32a20a" type="unittest">
@@ -487,7 +675,18 @@ mod tests {
                         ..d
                     })
                     .collect();
-            Some(crate::growth::steps(|| mark(project, None, &v, &mut items)).1)
+            Some(
+                crate::growth::steps(|| {
+                    mark(
+                        project,
+                        None,
+                        &v,
+                        (&*at, crate::api::history::At::WorkingTree),
+                        &mut items,
+                    )
+                })
+                .1,
+            )
         };
         let of = |head: Vec<(usize, String)>| Some((work(10, head.clone())?, work(160, head)?));
         let changed = |new: &str| vec![(2, HOLD.to_string()), (9, new.to_string())];

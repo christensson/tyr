@@ -120,11 +120,18 @@ impl Results {
     /// Where the rows stand that `c` counted, the first of them, and what to say where there are
     /// not as many now: the run was judged again, or it is another one.
     pub fn counted(&self, c: &Counted) -> (Option<usize>, Option<String>) {
-        let found = Groups::of(&self.rows).find(&c.group, &c.of, &c.title);
+        let groups = Groups::of(&self.rows);
+        let found = groups.find(&c.group, &c.of, &c.title);
         let n = found.map_or(0, |(_, n)| n);
-        let word = if c.of.is_empty() { &c.group } else { &c.of };
-        let said =
-            (n != c.n).then(|| format!("the run shown has {n} {word}, not the {} counted", c.n));
+        let named = |g: &&Group| g.word == c.group && g.title == c.title;
+        let said = match groups.0.iter().filter(named).count() {
+            2.. => Some(format!(
+                "the run shown has several groups that the {} counted may be in",
+                c.n
+            )),
+            _ => (n != c.n)
+                .then(|| format!("the run shown has {n} of these, not the {} counted", c.n)),
+        };
         (found.map(|(k, _)| k), said)
     }
 }
@@ -244,7 +251,8 @@ mod tests {
 
     /// <tyr-item id="754f3c2a-cc7a-4ad9-a004-b0473dc6ee54" type="unittest">
     /// Where the run shown has another number of the rows than was counted, or none, it says both
-    /// numbers, and is opened at those there are; two groups of one name open none.
+    /// numbers, and is opened at those there are; two groups of one name open none, and it says
+    /// that there are several.
     /// <tyr-link type="verifies" target="cf4f121b-5a57-48ab-ba0a-a46ad6781227"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -269,15 +277,12 @@ mod tests {
             row(1, ""),
         ];
         assert_eq!(of(rows.clone()).counted(&counted), (Some(3), None));
-        let said = |n| {
-            Some(format!(
-                "the run shown has {n} not concluded, not the 2 counted"
-            ))
-        };
+        let said = |n| Some(format!("the run shown has {n} of these, not the 2 counted"));
         assert_eq!(of(rows[..5].to_vec()).counted(&counted), (Some(3), said(1)));
         assert_eq!(of(rows[..2].to_vec()).counted(&counted), (None, said(0)));
         let twice = [&rows[..], &rows[2..]].concat();
-        assert_eq!(of(twice).counted(&counted), (None, said(0)));
+        let several = "the run shown has several groups that the 2 counted may be in";
+        assert_eq!(of(twice).counted(&counted), (None, Some(several.into())));
         for line in ["", "x|fail||", "2|fail"] {
             assert_eq!(Counted::read(line), None, "{line}");
         }

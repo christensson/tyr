@@ -678,8 +678,9 @@ fields
 ```
 
 - **After a split**: a new item says `its text stood in R-2`, or `part of its text stood in R-2`, when a
-  whole sentence of it (30 characters or more) stood word for word in R-2 and stands in no other item
-  now (`stood_in` in JSON). A copy, a reworded sentence and one that several items had say nothing.
+  whole sentence of it (30 characters or more) stood word for word in R-2 and its words stand in no
+  other item of the newer version, not in a table or code either (`stood_in` in JSON). A copy, a
+  reworded sentence and one that several items had say nothing.
 - **A merge** (`-c MERGE`): below what changed, `Not kept by this merge` lists by branch what it
   dropped of the branches it joined, and `Now obsolete here` the items one branch made
   obsolete and another changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it

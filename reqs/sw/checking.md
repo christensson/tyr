@@ -240,7 +240,7 @@ The core shall put how far a project is into lines, one source for every front e
 In both UIs a number of Tested (SW-CHECK-37) that counts a status, an outcome, or the errors or warnings of the run shall open Results at the first of the rows it counts, with their heading in sight: those of the same event type and link, as many as the number says. A number whose rows Results does not list one by one shall open Results alone, never a group with another count.
 
 - In the browser the address of the number shall name the rows; they shall be chosen once, when a judged run is there, and be gone from the address then. Another view, perspective or project shall drop them.
-- Where the run shown has another number of these rows, since it was judged again or is another one, the UI shall say both numbers, and open at the rows there are.
+- Where the run shown has another number of these rows, since it was judged again or is another one, the UI shall say both numbers, and open at the rows there are; where several groups there have the name, it shall say that instead.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-54</tyr-field>
