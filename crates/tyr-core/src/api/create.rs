@@ -197,6 +197,22 @@ impl<'w> Prepared<'w> {
             .cloned()
     }
 
+    /// Its links are written unreviewed: it has no text yet that was read with the targets'.
+    fn leave_unreviewed(&mut self, ws: &Workspace) {
+        let why = crate::review::Unread::NoText.words().unwrap_or_default();
+        let world = ws.snapshot().world();
+        for l in &mut self.links {
+            if l.reviewed.take().is_none() {
+                continue;
+            }
+            let to = match crate::refs::target_in(&world, 0, &l.target, l.project.as_deref()) {
+                crate::refs::Target::Found { item, .. } => ws.name_across(item),
+                _ => l.target.clone(),
+            };
+            self.to_review.push(format!("{} {to}, {why}", l.link_type));
+        }
+    }
+
     /// The fields set once the item is written (several lines, ADR 0027), and the item
     /// with `body` and the others.
     pub fn split(self, id: &str, body: String) -> (Vec<(String, String)>, NewItem<'w>) {
@@ -322,6 +338,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             level,
         },
     )?;
+    if template::is_placeholder(def, ft.is_markdown(), &title, &p.fields, &body) {
+        p.leave_unreviewed(ws);
+    }
     let key = p.key();
     // Prose that goes with the item: checked before anything is written.
     let new_doc = args.doc_title.is_some() || args.intro.is_some();

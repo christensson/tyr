@@ -59,10 +59,10 @@ fn answered(app: &mut App, from_focus: bool, change: impl Fn()) {
 
 /// <tyr-item id="aa09a80e-3a45-4fd4-a1f5-0a6d0c2f1b01" type="unittest">
 /// A link added, a new item downstream, after another, under a heading, like another and made of
-/// a document's text: each link is born reviewed when its target, or only another item of the
-/// target's file, is as it was chosen, without a word of it; when the target's text changed on
-/// disk since, the link is written all the same, waits for a review, and the status line says
-/// why.
+/// a document's text: the link of an item with a text is born reviewed when its target, or only
+/// another item of the target's file, is as it was chosen, without a word of it; when the target's
+/// text changed on disk since, the link is written all the same, waits for a review, and the
+/// status line says why. An item just created has the template's text: its link waits for that.
 /// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
 /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
 /// </tyr-item>
@@ -129,9 +129,12 @@ fn a_new_link_is_reviewed_only_against_the_text_chosen() {
             new.retain(|l| !before.contains(l));
             let said = format!("{name}, {part:?}: {} {new:?}", app.status);
             assert_eq!(new.len(), 1, "{said}");
-            assert_eq!(new[0].2.is_some(), reviewed, "{said}");
+            let has_text = ["add a link", "of a text"].contains(&name);
+            assert_eq!(new[0].2.is_some(), reviewed && has_text, "{said}");
             let why = "refines SYS-BRK-1, to be reviewed: it changed since you chose it";
             assert_eq!(app.status.contains(why), !reviewed, "{said}");
+            let why = "refines SYS-BRK-1, to be reviewed: the new item has no text of its own yet";
+            assert_eq!(app.status.contains(why), reviewed && !has_text, "{said}");
             assert!(!app.status.contains("[unreviewed-link]"), "{said}");
         }
     }

@@ -880,6 +880,7 @@ fn a_link_into_a_conflict_waits_for_its_review() {
         (&json!(2), &Value::Null)
     );
     let mut args = vec!["create", "req", "c.md", "--title", "Five", "-f", "key=R-5"];
+    args.extend(["--text", "It is five."]);
     args.extend(["--link", "refines=R-1", "--link", "refines=R-2"]);
     ok(&p, &args);
     for (file, reviewed) in [("a.md", 0), ("b.md", 0), ("c.md", 1)] {

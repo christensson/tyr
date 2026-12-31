@@ -2,6 +2,37 @@
 
 use super::*;
 
+/// <tyr-item id="a8e3fb1d-98c3-43b3-b635-2eedfb088c07" type="integrationtest">
+/// The link of a new item without a text waits for a review, by the built-in template and by one
+/// of the type's own, and the answer says why; with a text it is reviewed.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_of_an_item_without_text_waits() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml");
+    let builtin = model.replace("    template: templates/sw_req.md.j2\n", "");
+    assert_ne!(model, builtin);
+    let why = "to be reviewed: the new item has no text of its own yet";
+    for (k, model) in [model, builtin].iter().enumerate() {
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        for text in [
+            None,
+            Some("When it is dark, the brake software shall light the lamp."),
+        ] {
+            let file = format!("requirements/software/new{k}{}.md", text.is_some());
+            let mut args = vec!["create", "sw_req", &file, "--title", "Lamp", "-f", "asil=B"];
+            args.extend(["-l", "SYS-BRK-1", "-f", "key=SW-BRK-#"]);
+            args.extend(text.iter().flat_map(|t| ["--text", t]));
+            let r = tyr(p, &args);
+            assert_eq!(r.code, 0, "{}", r.stderr);
+            assert_eq!(r.stdout.contains(why), text.is_none(), "{}", r.stdout);
+            assert_eq!(read(p, &file).contains("reviewed="), text.is_some());
+        }
+    }
+}
+
 /// <tyr-item id="c8540660-ea02-4b1b-8be4-6ac409e797d6" type="integrationtest">
 /// `create` puts a new file under the first base where its folder exists inside the
 /// project: from an index's directory a path relative to the project and one relative

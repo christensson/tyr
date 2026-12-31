@@ -319,7 +319,8 @@ The link is written into the test's item: the requirement's file does not change
 then no longer reports the requirement's missing link, and `tyr coverage` counts it.
 
 Where the link type is [reviewed](review-and-history.md#reviewed-links), one item linked to one
-target counts as reviewed: you had both before you. **Several links written at once wait for a
+target counts as reviewed: you had both before you. A new item created without a text (`--text`)
+is not that yet: its links wait for a review, once the text is written. **Several links written at once wait for a
 review**: one item to several targets, and whatever `-q` finds, also a single item. Nobody read
 each pair.
 

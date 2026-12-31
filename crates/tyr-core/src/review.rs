@@ -145,6 +145,8 @@ pub enum Unread {
     /// The target is not what was read any more.
     Changed,
     NotSaid,
+    /// The new item that links has its template's text still: nobody read the pair.
+    NoText,
 }
 
 impl Unread {
@@ -157,6 +159,7 @@ impl Unread {
             Unread::NotSaid => {
                 Some("to be reviewed: the form did not say which text of it you saw")
             }
+            Unread::NoText => Some("to be reviewed: the new item has no text of its own yet"),
         }
     }
 }

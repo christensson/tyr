@@ -256,7 +256,11 @@ fn what_is_typed_wins_over_the_item_it_is_like() {
     ];
     let v = made(
         p,
-        &[&["--like", "R-1", "--title", "A"], &typed[..]].concat(),
+        &[
+            &["--like", "R-1", "--title", "A", "--text", "B."],
+            &typed[..],
+        ]
+        .concat(),
     );
     assert!(
         v["like"]["fields"].is_null() && v["like"]["links"].is_null(),

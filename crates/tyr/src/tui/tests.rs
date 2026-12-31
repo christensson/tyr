@@ -6249,11 +6249,12 @@ fn add_link_and_create_child() {
             .iter()
             .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
     );
-    // The new item lacks a test, and its text is still the template's.
+    // The new item lacks a test, and its text is still the template's, so its link waits.
     let diags = tyr_core::check::check(&app.ws.snapshot().world());
     assert!(
         diags.iter().all(|d| [
             tyr_core::diagnostic::Code::MissingIncomingLink,
+            tyr_core::diagnostic::Code::UnreviewedLink,
             tyr_core::diagnostic::Code::Placeholder
         ]
         .contains(&d.code)),
