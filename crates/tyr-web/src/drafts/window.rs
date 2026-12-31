@@ -104,7 +104,7 @@ impl Window {
             let mut all = self.shared.keys();
             all.retain(|k| k.starts_with(super::PREFIX));
             all.extend(self.here.keys().cloned());
-            all.sort();
+            crate::sort::plain(&mut all);
             all.dedup();
             all
         });

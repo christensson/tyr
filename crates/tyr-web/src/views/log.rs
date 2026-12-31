@@ -68,7 +68,7 @@ impl LogPages {
             .flatten()
             .filter_map(|c| c["item"]["id"].as_str())
             .collect();
-        items.sort_unstable();
+        crate::sort::plain(&mut items);
         items.dedup();
         let n = items.len();
         let date = self

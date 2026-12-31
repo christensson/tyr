@@ -301,7 +301,7 @@ pub fn all(project: &str, kind: &str) -> Vec<Left> {
             })
             .collect()
     });
-    out.sort_by_key(|l| !l.mine);
+    crate::sort::by_key(&mut out, |l| !l.mine);
     out
 }
 

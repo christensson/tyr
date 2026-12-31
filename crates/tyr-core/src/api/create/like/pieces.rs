@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use super::split::{Lines, listed, solid, spans, touches};
+use crate::diff::strs;
 use crate::markdown::{self, BlockKind};
 
 /// Where something of an item goes when it is split: a piece of its text, or a link to it.
@@ -315,12 +316,12 @@ pub fn gone(data: &str, kept: &str, new: &str) -> Vec<String> {
         // First to what is found nowhere yet: a word written twice is there twice.
         let open: Vec<usize> = (0..old.len()).filter(|&k| !there[k]).collect();
         let rest: Vec<String> = open.iter().map(|&k| old[k].clone()).collect();
-        for op in capture_diff_slices(Algorithm::Myers, &rest, &now) {
+        for op in capture_diff_slices(Algorithm::Myers, &strs(&rest), &strs(&now)) {
             if let DiffOp::Equal { old_index, len, .. } = op {
                 (open[old_index..old_index + len].iter()).for_each(|&k| there[k] = true);
             }
         }
-        for op in capture_diff_slices(Algorithm::Myers, &old, &now) {
+        for op in capture_diff_slices(Algorithm::Myers, &strs(&old), &strs(&now)) {
             if let DiffOp::Equal {
                 old_index,
                 new_index,

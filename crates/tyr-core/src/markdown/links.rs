@@ -745,7 +745,7 @@ pub(super) fn of_pieces(text: &str, pieces: &[Piece]) -> Vec<Written> {
             w
         })
         .collect();
-    links.sort_by_key(|w| w.start);
+    crate::sort::by_key(&mut links, |w| w.start);
     // Lines and columns in one pass over the text.
     let mut line = 1;
     let mut start = text.len() - text.trim_start_matches('\u{feff}').len();

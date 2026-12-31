@@ -189,7 +189,7 @@ impl New {
             let is = |w: &Way| w.item_type == *t && w.link == *l && !w.down;
             self.ways.iter().position(is).unwrap_or(usize::MAX)
         };
-        may.sort_by_key(place);
+        crate::sort::by_key(&mut may, place);
         may
     }
 

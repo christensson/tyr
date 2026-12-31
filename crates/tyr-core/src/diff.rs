@@ -105,7 +105,7 @@ pub fn hunks(old: &str, new: &str, opts: &Options) -> Vec<Hunk> {
     let ops = if opts.ignore_whitespace {
         let ka: Vec<String> = a.iter().map(|l| squash(l)).collect();
         let kb: Vec<String> = b.iter().map(|l| squash(l)).collect();
-        capture_diff_slices(Algorithm::Myers, &ka, &kb)
+        capture_diff_slices(Algorithm::Myers, &strs(&ka), &strs(&kb))
     } else {
         capture_diff_slices(Algorithm::Myers, &a, &b)
     };
@@ -115,6 +115,11 @@ pub fn hunks(old: &str, new: &str, opts: &Options) -> Vec<Hunk> {
         .filter(|g| g.iter().any(|op| op.tag() != DiffTag::Equal))
         .map(|group| hunk(&a, &b, &group))
         .collect()
+}
+
+/// The words as `&str`: one copy of the diff in the wasm, not one per type.
+pub(crate) fn strs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
 }
 
 /// The lines two texts share, as pairs of their places in each, in order.
@@ -414,7 +419,7 @@ fn put_together(
     let mut all: Vec<(bool, Change)> = (mine.into_iter().map(|c| (false, c)))
         .chain(theirs.into_iter().map(|c| (true, c)))
         .collect();
-    all.sort_by_key(|(theirs, c)| (c.from, c.to, *theirs));
+    crate::sort::by_key(&mut all, |(theirs, c)| (c.from, c.to, *theirs));
     let mut out = String::new();
     let mut at = 0;
     let mut theirs_lines = 0;

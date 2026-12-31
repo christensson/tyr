@@ -334,7 +334,7 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
             (span, part)
         })
         .collect();
-    items.sort_by_key(|(r, _)| r.start);
+    crate::sort::by_key(&mut items, |(r, _)| r.start);
     // Text between `from` and `to`, front matter and the document's own tag left out.
     let front = (doc.text.split_inclusive('\n'))
         .take(crate::markdown::front_matter_lines(&doc.text))
@@ -546,7 +546,7 @@ impl Outline {
                 (d <= (want.chars().count() / 3).clamp(1, 4)).then_some((d, h))
             })
             .collect();
-        close.sort_by_key(|(d, _)| *d);
+        crate::sort::by_key(&mut close, |(d, _)| *d);
         if close.is_empty() {
             return match self.headings().next() {
                 Some(_) => format!("; `tyr doc {} --outline` shows them", self.file),
@@ -715,7 +715,7 @@ impl Outline {
     /// the places among its items.
     pub fn places_down(&self) -> Vec<(At, Place)> {
         let mut all = self.places_at();
-        all.sort_by_key(|(index, ..)| *index);
+        crate::sort::by_key(&mut all, |(index, ..)| *index);
         (all.into_iter())
             .map(|(_, at, place)| (at, place))
             .collect()

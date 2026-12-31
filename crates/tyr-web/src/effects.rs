@@ -471,8 +471,24 @@ mod tests {
             3
         );
 
+        let mut found = Vec::new();
+        for (name, code) in app_code() {
+            if !["effects.rs", "prelude.rs"].contains(&&*name)
+                && (own(&code) > 0 || code.contains("leptos::prelude"))
+            {
+                found.push(name);
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "`{{part(move || …)}}` in place of `{{move || …}}`, and `use crate::prelude::*`: {found:?}"
+        );
+    }
+
+    /// The app's source files, by name (with `/`), each with its code above its tests.
+    fn app_code() -> Vec<(String, String)> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let (mut left, mut found, mut files) = (vec![src.clone()], Vec::new(), 0);
+        let (mut left, mut out) = (vec![src.clone()], Vec::new());
         while let Some(dir) = left.pop() {
             for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
                 if path.is_dir() {
@@ -481,22 +497,56 @@ mod tests {
                 }
                 let name = path.strip_prefix(&src).unwrap().to_string_lossy();
                 let name = name.replace('\\', "/");
-                if !name.ends_with(".rs") || ["effects.rs", "prelude.rs"].contains(&&*name) {
+                if !name.ends_with(".rs") {
                     continue;
                 }
-                files += 1;
                 let text = std::fs::read_to_string(&path).unwrap();
                 let code = text.replace("\r\n", "\n");
                 let code = code.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-                if own(code) > 0 || code.contains("leptos::prelude") {
-                    found.push(name);
-                }
+                out.push((name, code.to_string()));
             }
         }
-        assert!(files > 40, "{files}");
-        assert!(
-            found.is_empty(),
-            "`{{part(move || …)}}` in place of `{{move || …}}`, and `use crate::prelude::*`: {found:?}"
-        );
+        assert!(out.len() > 40, "{}", out.len());
+        out
+    }
+
+    /// <tyr-item id="5c4e2827-2da5-4f63-ac46-86410a75ca3d" type="unittest">
+    /// The browser app sorts through the one copy of the sort (`tyr_core::sort`): none of its
+    /// code calls a slice's own, which the standard library copies for every type.
+    /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn sorts_go_through_one_copy() {
+        let own = |line: &&str| {
+            let called = |rest: &str| {
+                let name = rest.split(['(', ':']).next().unwrap_or_default();
+                let kinds = ["", "_by", "_by_key", "_by_cached_key"];
+                kinds.contains(&name.strip_prefix("_unstable").unwrap_or(name))
+                    && rest.len() > name.len()
+            };
+            !line.trim_start().starts_with("//") && line.split(".sort").skip(1).any(called)
+        };
+        for line in [
+            "v.sort();",
+            "a.b.sort_by_key(|x| x.0);",
+            "v.sort_unstable_by(f)",
+        ] {
+            assert!(own(&line), "{line}");
+        }
+        for line in [
+            "// v.sort()",
+            "sort::plain(&mut v)",
+            "r.sort = x(1);",
+            "v.sorted()",
+        ] {
+            assert!(!own(&line), "{line}");
+        }
+        let mut found = Vec::new();
+        // `names.rs` is tests only.
+        for (name, code) in app_code().into_iter().filter(|f| f.0 != "names.rs") {
+            let lines = code.lines().filter(own);
+            found.extend(lines.map(|l| format!("{name}: {}", l.trim())));
+        }
+        assert!(found.is_empty(), "`crate::sort` in place of: {found:#?}");
     }
 }

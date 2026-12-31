@@ -442,7 +442,7 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
         }
     }
     let mut targets: Vec<Vec<usize>> = of.into_values().collect();
-    targets.sort_by_key(|these| (links[these[0]].place, these[0]));
+    crate::sort::by_key(&mut targets, |these| (links[these[0]].place, these[0]));
     let mut out: Vec<(String, Vec<usize>)> = (targets.into_iter())
         .map(|these| {
             // Links reviewed against different versions: all that changed since any of them.

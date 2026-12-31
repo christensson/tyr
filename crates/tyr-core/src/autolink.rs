@@ -244,7 +244,9 @@ impl Autolinks {
                 at = m.end().max(next);
             }
         }
-        candidates.sort_by_key(|(start, precedence, _)| (*start, *precedence));
+        crate::sort::by_key(&mut candidates, |(start, precedence, _)| {
+            (*start, *precedence)
+        });
         let mut out: Vec<Found> = Vec::new();
         for (_, _, f) in candidates {
             if out.last().is_none_or(|l| f.range.start >= l.range.end) {

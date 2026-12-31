@@ -91,7 +91,9 @@ pub fn parts(target: &Target, judged: &str) -> Vec<Part> {
         .filter(|&i| !shown(target.fields[i].name))
         .collect();
     // What a review counts first, and of that what is read as a text.
-    fields.sort_by_key(|&i| (!target.fields[i].counts, !target.fields[i].long));
+    crate::sort::by_key(&mut fields, |&i| {
+        (!target.fields[i].counts, !target.fields[i].long)
+    });
     let text = target.text && !target.changed.is_some_and(|c| c.text);
     // Beside a comparison the derived ones stand apart: they may have changed unseen.
     let (derived, fields): (Vec<usize>, Vec<usize>) =
@@ -129,7 +131,7 @@ pub fn parts(target: &Target, judged: &str) -> Vec<Part> {
 /// and how many are not.
 fn named(others: &[&str], judged: &str) -> (Vec<usize>, usize) {
     let mut links: Vec<usize> = (0..others.len()).collect();
-    links.sort_by_key(|&i| others[i] != judged);
+    crate::sort::by_key(&mut links, |&i| others[i] != judged);
     links.truncate(OTHERS_SHOWN);
     let more = others.len() - links.len();
     (links, more)
@@ -336,7 +338,7 @@ pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Besi
         .filter(|e| !e.outgoing && listed.sees(e.other.project))
         .filter(|e| !(Some(e.other) == from && w.link(e).link_type == link_type))
         .collect();
-    links.sort_by_key(|e| {
+    crate::sort::by_key(&mut links, |e| {
         let it = w.item(e.other);
         let ty = w.link(e).link_type.as_str();
         (ty, e.other.project, it.file.as_str(), it.line)

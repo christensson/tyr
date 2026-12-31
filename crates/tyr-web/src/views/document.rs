@@ -1341,7 +1341,7 @@ fn doc_body(
                                         let here = Prose { line, hash: hash.clone(), text: t.clone() };
                                         let left = move || unsaved.with(|u| {
                                             let mut here: Vec<_> = u.iter().filter(|(_, at)| *at == Some(line)).map(|(d, _)| d).collect();
-                                            here.sort_by_key(|d| chosen.with_value(|c| c.as_ref() != Some(&d.1)));
+                                            crate::sort::by_key(&mut here, |d| chosen.with_value(|c| c.as_ref() != Some(&d.1)));
                                             here.first().map(|d| (*d).clone())
                                         });
                                         view! {

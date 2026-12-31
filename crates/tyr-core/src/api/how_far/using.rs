@@ -168,7 +168,7 @@ pub fn in_order(rows: &mut [UsingRow]) {
         Ok(row) if row.parts.iter().any(|p| p.tone == Tone::Failed) => 1,
         Ok(_) => 2,
     };
-    rows.sort_by(|a, b| (place(a), &a.id).cmp(&(place(b), &b.id)));
+    crate::sort::by(rows, |a, b| (place(a), &a.id).cmp(&(place(b), &b.id)));
 }
 
 #[cfg(test)]
