@@ -65,7 +65,7 @@ impl md::Resolve for Names<'_> {
 }
 
 /// Names no item, and says of none that it is missing: for a text whose items are not read.
-struct Elsewhere;
+pub(crate) struct Elsewhere;
 
 impl md::Resolve for Elsewhere {
     fn item(&self, _: &str) -> Option<(String, String)> {
@@ -182,6 +182,18 @@ pub enum Read<'a> {
     Elsewhere,
 }
 
+impl<'a> Read<'a> {
+    /// The text of the item with this id, of the project shown; without one, of another's.
+    pub fn item(id: Option<&'a str>) -> Read<'a> {
+        id.map_or(Read::Elsewhere, Read::Item)
+    }
+
+    /// Its field `name`.
+    pub fn field(id: Option<&'a str>, name: &'a str) -> Read<'a> {
+        id.map_or(Read::Elsewhere, |id| Read::Field(id, name))
+    }
+}
+
 /// A text's leaves for reading, as [`markdown_read`] renders it (a rich diff's blocks).
 pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
     let s = store();
@@ -194,7 +206,10 @@ pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
             links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
             &|k| s.names_an_item(i, k),
         );
-        md::leaves(&text, &Names::of(i))
+        match what {
+            Read::Elsewhere => md::leaves(&text, &Elsewhere),
+            _ => md::leaves(&text, &Names::of(i)),
+        }
     })
 }
 
@@ -269,6 +284,7 @@ pub fn plain_read(text: &str, what: Read) -> String {
 
 /// The value `v` of the field `name` of item `id` for reading, as HTML read again when the
 /// items it names are: [`markdown_read`], or [`plain_read`] for plain text. `from`: as there.
+/// Without an id it is another project's.
 pub fn value_read(
     v: &Value,
     markdown: bool,
@@ -279,7 +295,7 @@ pub fn value_read(
     let (text, id) = (crate::edit::value_text(v), id.map(str::to_string));
     let name = name.to_string();
     move || {
-        let what = Read::Field(id.as_deref().unwrap_or_default(), &name);
+        let what = Read::field(id.as_deref(), &name);
         match markdown {
             true => markdown_read(&text, false, what, from.as_ref()),
             false => plain_read(&text, what),

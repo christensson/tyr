@@ -249,6 +249,7 @@ enum Reads {
     Item(String),
     Field(String, String),
     Other,
+    Elsewhere,
 }
 
 impl Reads {
@@ -256,7 +257,8 @@ impl Reads {
         match what {
             Read::Item(id) => Reads::Item(id.into()),
             Read::Field(id, name) => Reads::Field(id.into(), name.into()),
-            Read::Prose | Read::Other | Read::Elsewhere => Reads::Other,
+            Read::Prose | Read::Other => Reads::Other,
+            Read::Elsewhere => Reads::Elsewhere,
         }
     }
 
@@ -265,6 +267,7 @@ impl Reads {
             Reads::Item(id) => Read::Item(id),
             Reads::Field(id, name) => Read::Field(id, name),
             Reads::Other => Read::Other,
+            Reads::Elsewhere => Read::Elsewhere,
         }
     }
 }
@@ -520,10 +523,8 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         {prose_words(&d, true).or_else(|| stood_words(&d)).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
                     {(!hunks.is_empty()).then(|| if rich {
-                        let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
-                            (None, Some(id)) => Read::Item(id),
-                            _ => Read::Other,
-                        };
+                        let own = OwnId::of_item(&d["item"]);
+                        let what = Read::item(own.as_ref().map(OwnId::as_str));
                         let text = |k: &str| d["text"][k].as_str().unwrap_or("");
                         rich_text(text("old"), text("new"), what, CONTEXT, side)
                     } else {
@@ -770,4 +771,54 @@ pub(super) fn diff_panel_with(
         </div>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="e28a33d4-b620-4f69-956c-5440e8b7cd3d" type="unittest">
+    /// A reference in another project's text reads as its text in a comparison and in Review's
+    /// card, neither missing nor a link, whatever the project shown has by its id; one of the
+    /// project shown that finds nothing is missing.
+    /// <tyr-link type="verifies" target="d51555a6-6a1f-4b35-a20d-04cd2c6d5622"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn anothers_references_read_as_their_text() {
+        let id = "4be1dd16-0000-4000-8000-000000000000";
+        let mut item = json!({"id": id});
+        let own = |v: &Value| OwnId::of_item(v);
+        let kept = |own: Option<&OwnId>| {
+            let id = own.map(OwnId::as_str);
+            (Reads::of(Read::item(id)), Reads::of(Read::field(id, "why")))
+        };
+        let (text, field) = kept(own(&item).as_ref());
+        assert!(matches!(text.read(), Read::Item(i) if i == id));
+        assert!(matches!(field.read(), Read::Field(i, "why") if i == id));
+        item["project"] = "t/platform".into();
+        let (text, field) = kept(own(&item).as_ref());
+        assert!(matches!(text.read(), Read::Elsewhere));
+        assert!(matches!(field.read(), Read::Elsewhere));
+
+        let reference = format!("See <tyr-ref target=\"{id}\">the wiper</tyr-ref>.");
+        let html = |r: &dyn crate::md::Resolve| crate::md::leaves(&reference, r)[0].html.clone();
+        let theirs = html(&crate::shell::Elsewhere);
+        assert!(theirs.contains("the wiper"), "{theirs}");
+        assert!(!theirs.contains("missing") && !theirs.contains("data-item"));
+        assert!(html(&()).contains("missing"));
+        let shell = include_str!("../shell.rs");
+        for reads in [
+            "Read::Elsewhere => md::leaves(&text, &Elsewhere),",
+            "(Read::Elsewhere, _) => &Elsewhere,",
+        ] {
+            assert!(shell.contains(reads), "{reads}");
+        }
+        // Review's card takes nothing but such an id.
+        let card = include_str!("review/card.rs");
+        for f in ["fn text_now(", "fn field_now("] {
+            let head = &card[card.find(f).unwrap()..];
+            let head = &head[..head.find('{').unwrap()];
+            assert!(head.contains("own: Option<&OwnId>"), "{head}");
+        }
+    }
 }

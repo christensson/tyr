@@ -109,7 +109,8 @@ pub fn parts_of(
 pub(super) fn target_whole(l: &Value, j: &Judged, d: &Value) -> AnyView {
     let changed = changed_in(d);
     let of = |v: &Value| v.as_str().unwrap_or("").to_string();
-    let id = of(&l["target"]["id"]);
+    // None: another project's target.
+    let own = OwnId::of_item(&l["target"]);
     let parts = parts_of(j, &name_of(&l["target"]), &of(&l["type"]), changed.as_ref());
     let head = changed.is_none().then(|| {
         view! {
@@ -129,9 +130,9 @@ pub(super) fn target_whole(l: &Value, j: &Judged, d: &Value) -> AnyView {
                 view! {
                     <section class="now">
                         <h4>{heading}</h4>
-                        {text.then(|| text_now(&j.text, &id))}
+                        {text.then(|| text_now(&j.text, own.as_ref()))}
                         <div class="now-fields">
-                            {fields.iter().map(|&k| field_now(&j.fields[k], changed.is_none(), &id)).collect_view()}
+                            {fields.iter().map(|&k| field_now(&j.fields[k], changed.is_none(), own.as_ref())).collect_view()}
                         </div>
                     </section>
                 }
@@ -160,14 +161,16 @@ fn written_or_read(text: &str, read: impl Fn(&str) -> String + Send + 'static) -
     })
 }
 
-fn text_now(text: &str, id: &str) -> AnyView {
-    let id = id.to_string();
-    written_or_read(text, move |t| markdown_read(t, true, Read::Item(&id), None))
+fn text_now(text: &str, own: Option<&OwnId>) -> AnyView {
+    let own = own.cloned();
+    written_or_read(text, move |t| {
+        markdown_read(t, true, Read::item(own.as_ref().map(OwnId::as_str)), None)
+    })
 }
 
 /// A field as it is now, a long one below its name; `plain`: in the model's plain words, as
 /// written beside a diff, which has it so.
-fn field_now(f: &FieldNow, plain: bool, id: &str) -> AnyView {
+fn field_now(f: &FieldNow, plain: bool, own: Option<&OwnId>) -> AnyView {
     let (name, text) = match plain {
         true => (&f.label, &f.shown),
         false => (&f.name, &f.text),
@@ -185,9 +188,10 @@ fn field_now(f: &FieldNow, plain: bool, id: &str) -> AnyView {
         return view! { <span class="field">{name}{value}{not}</span> }.into_any();
     }
     let body = if f.markdown {
-        let (id, field) = (id.to_string(), f.name.clone());
+        let (own, field) = (own.cloned(), f.name.clone());
         written_or_read(text, move |t| {
-            markdown_read(t, false, Read::Field(&id, &field), None)
+            let what = Read::field(own.as_ref().map(OwnId::as_str), &field);
+            markdown_read(t, false, what, None)
         })
     } else {
         view! { <div class="plain">{text.clone()}</div> }.into_any()

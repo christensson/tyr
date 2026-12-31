@@ -1387,7 +1387,7 @@ fn doc_body(
                         let from2 = from.clone();
                         let read = {
                             let (id, from) = (id.clone(), from.clone());
-                            move |t: &str| markdown_read(t, false, if id.is_empty() { Read::Elsewhere } else { Read::Item(&id) }, from.as_ref())
+                            move |t: &str| markdown_read(t, false, Read::item(Some(id.as_str()).filter(|id| !id.is_empty())), from.as_ref())
                         };
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
