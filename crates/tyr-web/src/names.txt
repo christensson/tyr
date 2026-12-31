@@ -106,6 +106,7 @@ CreateResult.note
 CreateResult.number
 CreateResult.place
 CreateResult.text
+CreateResult.to_review
 DeleteLook.force
 DeleteLook.hash
 DeleteLook.named
@@ -405,6 +406,7 @@ LinkManyResult.more
 LinkManyResult.note
 LinkManyResult.obsolete
 LinkManyResult.reviewed
+LinkManyResult.to_review
 LinkManyResult.unchanged
 LinkManyResult.unreviewed
 LinkRef.key
@@ -420,6 +422,7 @@ LinkResult.kept
 LinkResult.link_types
 LinkResult.reviewed
 LinkResult.to
+LinkResult.to_review
 LinkResult.unreviewed
 LinkView.direction
 LinkView.item

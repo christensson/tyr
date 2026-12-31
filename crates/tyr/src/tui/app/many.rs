@@ -788,10 +788,6 @@ impl App {
             ));
         }
         lines.extend(already(r.unchanged, "it"));
-        if r.reviewed > 0 {
-            let said = format!("It counts as reviewed, against {name} as it is now.");
-            lines.push((Tone::Faint, said));
-        }
         if r.unreviewed > 0 {
             lines.push((Tone::Faint, "Each new link needs a review.".into()));
         }
@@ -818,6 +814,8 @@ impl App {
             query: None,
             link_type: Some(link_type.to_string()),
             to: vec![to.clone()],
+            // Nobody reads each pair, nor the one that is left of several.
+            unreviewed: true,
             ..Default::default()
         })
     }

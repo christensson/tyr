@@ -268,6 +268,10 @@ pub struct FindArgs {
 pub struct FindResult {
     /// Best first; `project` is set for an item of another project.
     pub items: Vec<super::ItemSummary>,
+    /// The `hash` of each of `items`, in their order: a form sends that of the one chosen as
+    /// `to_read` of `link`, or in `links_read` of `create`.
+    #[serde(default)]
+    pub hashes: Vec<String>,
     /// How many more match.
     #[serde(default)]
     pub more: usize,

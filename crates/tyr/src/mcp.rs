@@ -565,6 +565,7 @@ impl TyrServer {
             source: Source::Mcp,
             who,
             look: true,
+            form: false,
             access: None,
         };
         let working = under_way.clone();

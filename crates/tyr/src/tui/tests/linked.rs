@@ -1,0 +1,170 @@
+//! A new link counts as reviewed only against the text the user chose, in every dialog that
+//! writes one.
+
+use super::app::{Prompt, WizardKind};
+use super::*;
+
+const SW: &str = "requirements/software/brake-sw.md";
+const SYS: &str = "requirements/system/brake.md";
+const PLAIN: &str = "requirements/software/plain.md";
+/// The target of every new link here, a sentence of it and one of another item of its file.
+const TARGET: &str = "SYS-BRK-1";
+const OF_IT: &str = "when the driver presses";
+const OF_ANOTHER: &str = "### Brake light";
+
+fn act(app: &mut App, c: char) {
+    press(app, KeyCode::Char(' '));
+    press(app, KeyCode::Char(c));
+}
+
+/// Another program's change of `part` in the file of the target.
+fn change(d: &Example, part: &str) {
+    let path = d.path().join(SYS);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(part), "{part}");
+    write_later(&path, &text.replacen(part, &format!("{part}, changed"), 1));
+}
+
+/// Answer every question open, the target when one asks for a link: `change` is made with it
+/// chosen, before Enter, or before the first answer where the link is to the item in focus.
+fn answered(app: &mut App, from_focus: bool, change: impl Fn()) {
+    if from_focus {
+        change();
+    }
+    for _ in 0..12 {
+        let Mode::Wizard(w) = &app.mode else { return };
+        let link = w.kind == WizardKind::Link;
+        assert_eq!(w.error, None);
+        match &w.prompt {
+            Prompt::Pick(p) if p.title.contains(" link") || (link && w.answers.is_empty()) => {
+                typed(app, TARGET);
+                if !from_focus {
+                    change();
+                }
+            }
+            Prompt::Pick(p) if p.title.starts_with("Make") && p.title != "Make" => {}
+            Prompt::Pick(p) if p.title == "Make" => typed(app, "One item"),
+            Prompt::Pick(p) if p.options.iter().any(|o| o.label.starts_with("sw_req")) => {
+                typed(app, "sw_req")
+            }
+            Prompt::Pick(p) if p.unchosen => press(app, KeyCode::Down),
+            Prompt::Pick(_) | Prompt::Look(_) => {}
+            Prompt::Input(i) if i.value.is_empty() => typed(app, "Hill hold"),
+            Prompt::Input(_) => {}
+        }
+        press(app, KeyCode::Enter);
+    }
+    panic!("the questions do not end: {}", screen(app, 120, 40));
+}
+
+/// <tyr-item id="aa09a80e-3a45-4fd4-a1f5-0a6d0c2f1b01" type="unittest">
+/// A link added, a new item downstream, after another, under a heading, like another and made of
+/// a document's text: each link is born reviewed when its target, or only another item of the
+/// target's file, is as it was chosen, without a word of it; when the target's text changed on
+/// disk since, the link is written all the same, waits for a review, and the status line says
+/// why.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_link_is_reviewed_only_against_the_text_chosen() {
+    type Open = fn(&mut App);
+    let dialogs: [(&str, bool, Open); 6] = [
+        ("add a link", false, |app| {
+            app.focus_key_for_test("SW-BRK-2");
+            act(app, 'a');
+        }),
+        ("downstream", true, |app| {
+            app.focus_key_for_test(TARGET);
+            press(app, KeyCode::Char('c'));
+        }),
+        ("after an item", false, |app| {
+            app.focus_key_for_test("SW-BRK-1");
+            press(app, KeyCode::Char('n'));
+        }),
+        ("like an item", false, |app| {
+            app.focus_key_for_test("SW-BRK-9");
+            act(app, 'N');
+        }),
+        ("under a heading", false, |app| {
+            app.open_document(SW);
+            screen(app, 120, 40);
+            select_heading(app, "More", 0);
+            press(app, KeyCode::Char('n'));
+        }),
+        ("of a text", false, |app| {
+            app.open_document(PLAIN);
+            screen(app, 120, 40);
+            for c in ['V', 'j', 'c'] {
+                press(app, KeyCode::Char(c));
+            }
+        }),
+    ];
+    for (name, from_focus, open) in dialogs {
+        for (part, reviewed) in [(None, true), (Some(OF_ANOTHER), true), (Some(OF_IT), false)] {
+            let (d, mut app) = example();
+            write_later(&d.path().join(PLAIN), "# Plain\n\nThe horn shall sound.\n");
+            // One without the link its type must have, which one like it is then asked for.
+            let bare = "\n```xml tyr\n<tyr-item id=\"aa09a80e-3a45-4fd4-a1f5-0a6d0c2f1b99\" type=\"sw_req\" asil=\"D\" key=\"SW-BRK-9\">\n```\n\n### Bare\n\nB.\n\n```xml tyr\n</tyr-item>\n```\n\n## More\n\nM.\n";
+            let sw = std::fs::read_to_string(d.path().join(SW)).unwrap();
+            write_later(&d.path().join(SW), &(sw + bare));
+            app.reload().unwrap();
+            let ids = |app: &App| -> Vec<(String, String, Option<String>)> {
+                (app.ws.project().items.iter())
+                    .flat_map(|i| {
+                        i.links
+                            .iter()
+                            .map(|l| (i.id.clone(), l.target.clone(), l.reviewed.clone()))
+                    })
+                    .collect()
+            };
+            let before = ids(&app);
+            open(&mut app);
+            answered(&mut app, from_focus, || {
+                if let Some(part) = part {
+                    change(&d, part);
+                }
+            });
+            let mut new = ids(&app);
+            new.retain(|l| !before.contains(l));
+            let said = format!("{name}, {part:?}: {} {new:?}", app.status);
+            assert_eq!(new.len(), 1, "{said}");
+            assert_eq!(new[0].2.is_some(), reviewed, "{said}");
+            let why = "refines SYS-BRK-1, to be reviewed: it changed since you chose it";
+            assert_eq!(app.status.contains(why), !reviewed, "{said}");
+            assert!(!app.status.contains("[unreviewed-link]"), "{said}");
+        }
+    }
+}
+
+/// <tyr-item id="e94fa6c0-167c-429d-bdd8-bbb68d51836d" type="unittest">
+/// A link to an item of another project is held to the same: born reviewed when that item is as
+/// it was chosen, else written to be reviewed, and said so.
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_to_another_project_too() {
+    for changes in [false, true] {
+        let (d, mut app) = example();
+        app.focus_key_for_test("SYS-BRK-2");
+        let links = |app: &App| app.ws.item_ref(app.focus.unwrap()).links.clone();
+        let before = links(&app).len();
+        act(&mut app, 'a');
+        typed(&mut app, "CUS-BRK-1");
+        if changes {
+            let top = d.path().parent().unwrap().join("brake-customer-reqs");
+            let path = top.join("requirements").join("customer.md");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let at = text.find("```\n\n### ").unwrap() + "```\n\n### ".len();
+            write_later(&path, &format!("{}Now {}", &text[..at], &text[at..]));
+        }
+        press(&mut app, KeyCode::Enter);
+        let now = links(&app);
+        assert_eq!(now.len(), before + 1, "{}", app.status);
+        let new = now.iter().find(|l| l.reviewed.is_none());
+        assert_eq!(new.is_some(), changes, "{}", app.status);
+        let why = "linked satisfies CUS-BRK-1, to be reviewed: it changed since you chose it";
+        assert_eq!(app.status.starts_with(why), changes, "{}", app.status);
+    }
+}

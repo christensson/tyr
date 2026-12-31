@@ -107,6 +107,7 @@ fn write_one(ws: &Workspace, made: Pointed) -> Result<LinkResult> {
         changed: true,
         reviewed: false,
         unreviewed: made.done.unreviewed > 0,
+        to_review: None,
         instead_of: Some(made.old.now(now)),
         kept: made.done.kept,
         dropped: made.done.dropped,

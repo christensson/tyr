@@ -252,6 +252,7 @@ async fn no_entry_gives_more_than_the_server() {
         source: Source::Web,
         who: &who,
         look: false,
+        form: false,
         access: Some(Arc::new(|_| Access::ReadOnly)),
     };
     let args = json!({"item": ITEM, "title": "Refused"});

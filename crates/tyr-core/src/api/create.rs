@@ -92,6 +92,12 @@ pub struct CreateArgs {
     #[serde(default)]
     #[schemars(skip)]
     pub unreviewed: bool,
+    /// The `hash` of each item in `link` as it was chosen, in their order: a link to another text
+    /// of it waits for a review. From a form, in no schema either ([`super::link::LinkArgs`]'s
+    /// `to_read`).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub links_read: Vec<String>,
     /// The links it takes of the `like` item, in place of those that `like` gives: a split was
     /// told which part keeps which ([`super::split`]). In no call from outside.
     #[serde(skip)]
@@ -152,6 +158,10 @@ pub struct CreateResult {
     /// that adds one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_key: Option<Box<str>>,
+    /// Which of its new links wait for a review that nobody asked for, and why: `refines SYS-2,
+    /// to be reviewed: it changed since you chose it`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_review: Vec<String>,
     /// With `like`: what was taken of that item, what not and why, and who links to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<Box<like::Like>>,
@@ -167,6 +177,8 @@ pub(crate) struct Prepared<'w> {
     pub fields: BTreeMap<String, String>,
     pub assigned: BTreeMap<String, String>,
     pub links: Vec<edit::NewLink>,
+    /// See [`CreateResult::to_review`].
+    pub to_review: Vec<String>,
     /// The level of its title where the place gives it: one below the heading it goes
     /// under, or that of the item it goes next to (Markdown).
     pub level: Option<u8>,
@@ -338,6 +350,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
     }
     let placement = p.placement.clone();
     let assigned = p.assigned.clone();
+    let to_review = std::mem::take(&mut p.to_review);
     // Fields of several lines are set once the item is written, in their place (ADR 0027);
     // an item only printed holds them as nodes.
     let (long_fields, item) = p.split(&id, body);
@@ -360,6 +373,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 text: Some(text),
                 assigned,
                 no_key: None,
+                to_review,
                 like,
             })
         }
@@ -439,6 +453,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
                 text: None,
                 assigned,
                 no_key: None,
+                to_review,
                 like,
             })
         }
@@ -889,7 +904,8 @@ pub(crate) fn prepare<'w>(
     let mut links = Vec::new();
     // The types typed, `LINKTYPE=` among them: their links are not taken.
     let mut typed_links: Vec<String> = Vec::new();
-    for l in &args.link {
+    let mut to_review = Vec::new();
+    for (n, l) in args.link.iter().enumerate() {
         let (lt, r) = match split_field(l) {
             Ok((t, r)) if model.has_link(&t) => (Some(t), r),
             _ => (None, l.clone()),
@@ -905,9 +921,12 @@ pub(crate) fn prepare<'w>(
         let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
         // None on a link to an obsolete item or into a conflict, as for `link`.
         let world = ws.snapshot().world();
-        let reviewed = (model.reviewed_type(&lt) && !args.unreviewed)
-            .then(|| crate::review::fingerprint_for_link(&world, target.item))
-            .flatten();
+        let read = ws.read_of(args.links_read.get(n).map(String::as_str));
+        let print = (model.reviewed_type(&lt) && !args.unreviewed)
+            .then(|| crate::review::fingerprint_for_link(&world, target.item, read));
+        if let Some(why) = print.as_ref().and_then(|p| p.as_ref().err()?.words()) {
+            to_review.push(format!("{lt} {}, {why}", ws.name_across(target.item)));
+        }
         let text = model
             .link_text
             .then(|| crate::linktext::text_for(&ws.snapshot().world(), target.item));
@@ -916,7 +935,7 @@ pub(crate) fn prepare<'w>(
             link_type: lt,
             target: target.id,
             project: target.project,
-            reviewed,
+            reviewed: print.and_then(std::result::Result::ok),
             text,
             unknown: Vec::new(),
         });
@@ -940,6 +959,7 @@ pub(crate) fn prepare<'w>(
         fields,
         assigned,
         links,
+        to_review,
         level,
         like: original.map(|i| Box::new(like::Like::new(ws, i, copied))),
     })

@@ -93,6 +93,10 @@ review, which then shows as unreviewed). A link pointed at another item with
 `tyr link … --instead-of OLD` never gets one, whatever the old link had: nobody has compared the
 item with its new target yet, so it waits here as unreviewed.
 
+In the terminal UI and the browser time passes while you choose. If the target changes on disk
+between your choice and the write, the link is written, but to be reviewed: `linked refines
+SYS-BRK-1, to be reviewed: it changed since you chose it`. Review then shows the text it has now.
+
 `check --fix` never writes one: a fingerprint says that someone looked.
 
 ### Many links at once

@@ -2806,6 +2806,7 @@ fn run_project(
                 expected: a.expected,
                 expected_like: None,
                 unreviewed: false,
+                links_read: Vec::new(),
                 like_links: None,
                 check: a.check,
             };
@@ -2853,6 +2854,7 @@ fn run_project(
                 expected,
                 count_without: false,
                 expected_to: None,
+                to_read: None,
             };
             let r = link::run_link(ws, &args)?;
             emit(f, &r, |s| r.text(s, false))?;

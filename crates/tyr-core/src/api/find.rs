@@ -96,6 +96,9 @@ pub fn find(ws: &Workspace, args: &FindArgs) -> FindResult {
         items: (found.iter().take(limit))
             .map(|(.., r)| ws.summary_ref(*r))
             .collect(),
+        hashes: (found.iter().take(limit))
+            .map(|(.., r)| ws.item_ref(*r).hash())
+            .collect(),
         unavailable: (listed.unavailable.iter()).map(|p| p.to_string()).collect(),
     }
 }

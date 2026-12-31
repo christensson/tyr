@@ -50,7 +50,9 @@ write runs in, now takes a `Seen`: `Hash`, what was read, given to the operation
 `Value`, one value that was shown, compared under the lock; or `NotAsked` with the reason. A
 write that says none of them does not compile. A field, a title and the obsolete mark are
 compared as a value, not by the item's hash: another's change of another field of the item is no
-reason to refuse the user's.
+reason to refuse the user's. `Linked` (2026-12-31) is a dialog that adds links: the hash of each
+target is kept with the answer that chose it, and a target changed since refuses nothing but gets
+its link unreviewed (ADR 0006).
 
 ## Saves by programs without the lock
 

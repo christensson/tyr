@@ -56,6 +56,9 @@ pub struct LinkManyResult {
     /// read each pair.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub unreviewed: usize,
+    /// Why, where a form linked a text of the one target that nobody saw in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_review: Option<String>,
     /// With a query: how many of the items it finds have no such link to remove or point.
     #[serde(default, skip_serializing_if = "crate::api::set::is_zero")]
     pub without: usize,
@@ -91,6 +94,8 @@ pub(super) struct Many<'a> {
     pub to: &'a [String],
     pub unreviewed: bool,
     pub expected: &'a [String],
+    /// The hash of the one item in `to` as it was read ([`super::LinkArgs::to_read`]).
+    pub read: Option<&'a str>,
     /// Sources without a link to remove are counted, as with a query.
     pub count_without: bool,
 }
@@ -153,6 +158,7 @@ impl Plan {
             more: self.more,
             reviewed: 0,
             unreviewed: 0,
+            to_review: None,
             without: 0,
             instead_of: None,
             kept: 0,
@@ -200,10 +206,12 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
     let w = ws.snapshot().world();
     let model = &ws.project().model;
     // Each target's fingerprint, text and name, once.
-    let targets: Vec<(Option<String>, Option<String>, String)> = (to.iter())
+    type Print = std::result::Result<String, crate::review::Unread>;
+    let read = ws.read_of(args.read);
+    let targets: Vec<(Print, Option<String>, String)> = (to.iter())
         .map(|t| {
             (
-                crate::review::fingerprint_for_link(&w, t.item),
+                crate::review::fingerprint_for_link(&w, t.item, read),
                 (model.link_text).then(|| crate::linktext::text_for(&w, t.item)),
                 ws.name_across(t.item),
             )
@@ -214,6 +222,7 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
     let one_pair = args.query.is_none() && total == 1 && to.len() == 1;
     let mut plan = Plan::default();
     let (mut unchanged, mut reviewed, mut unreviewed) = (0, 0, 0);
+    let mut to_review = None;
     for &f in &chosen.items {
         let from = ws.item(f);
         let name = chosen::name(ws, f);
@@ -230,8 +239,12 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
                 unchanged += 1;
                 continue;
             }
-            let print = (fingerprint.clone())
-                .filter(|_| one_pair && model.reviewed_type(&lt) && !args.unreviewed);
+            let print = (one_pair && model.reviewed_type(&lt) && !args.unreviewed)
+                .then(|| fingerprint.clone());
+            if let Some(Err(why)) = &print {
+                to_review = why.words().map(str::to_string);
+            }
+            let print = print.and_then(std::result::Result::ok);
             // A link to an obsolete item is not reviewed at all.
             match print {
                 Some(_) => reviewed += 1,
@@ -259,6 +272,7 @@ pub(super) fn linked(ws: &Workspace, args: &Many) -> Result<(LinkManyResult, Fil
     let done = LinkManyResult {
         reviewed,
         unreviewed,
+        to_review,
         ..done
     };
     Ok((done, files))

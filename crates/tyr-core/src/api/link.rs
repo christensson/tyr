@@ -55,6 +55,19 @@ pub struct LinkArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub expected_to: Option<String>,
+    /// The `hash` that item had when it was chosen: a link to another text of it waits for a
+    /// review, and nothing is refused. From a form, in no schema either; one that leaves it out
+    /// gets a link to review ([`Workspace::from_a_form`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub to_read: Option<String>,
+}
+
+impl LinkArgs {
+    /// The hash of what was read of the one item in `to`.
+    fn read(&self) -> Option<&str> {
+        self.to_read.as_deref().or(self.expected_to.as_deref())
+    }
 }
 
 /// What `unlink` takes: the links' ends, and their type when only links of that type go.
@@ -97,6 +110,8 @@ pub struct LinkOne {
     pub to: String,
     pub unreviewed: bool,
     pub expected: Option<String>,
+    /// The hash of `to` as it was read ([`LinkArgs::to_read`]).
+    pub read: Option<String>,
     /// Leave out `findings` (the check after the write): for a front end that loads the
     /// project again anyway (the TUI).
     pub quiet: bool,
@@ -209,6 +224,9 @@ pub struct LinkResult {
     /// it needs `tyr review`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreviewed: bool,
+    /// Why, where a form linked a text of the target that nobody saw in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_review: Option<String>,
     /// The item that the link pointed at, as `instead_of` named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instead_of: Option<ItemSummary>,
@@ -405,6 +423,7 @@ pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
         to: &args.to,
         unreviewed: args.unreviewed,
         expected: &args.expected,
+        read: args.read(),
         count_without: false,
     };
     Ok(many::linked(ws, &many)?.0)
@@ -423,6 +442,7 @@ fn many_to_remove(args: &UnlinkArgs) -> many::Many<'_> {
         to: &args.to,
         unreviewed: false,
         expected: &args.expected,
+        read: None,
         count_without: args.count_without,
     }
 }
@@ -439,6 +459,7 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
             let one = LinkOne {
                 link_type: args.link_type.clone(),
                 unreviewed: args.unreviewed,
+                read: args.read().map(str::to_string),
                 ..one
             };
             Ok(LinkOutput::One(Box::new(link(ws, &one)?)))
@@ -452,6 +473,7 @@ pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
                 to: &args.to,
                 unreviewed: args.unreviewed,
                 expected: &args.expected,
+                read: args.read(),
                 count_without: false,
             },
         )?))),
@@ -492,9 +514,11 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     // file holds a conflict waits for its review.
     let w = ws.snapshot().world();
     let reviewed_type = model.reviewed_type(&lt) && !w.item(to.item).obsolete;
-    let reviewed = (!exists && reviewed_type && !args.unreviewed)
-        .then(|| crate::review::fingerprint_for_link(&w, to.item))
-        .flatten();
+    let read = ws.read_of(args.read.as_deref());
+    let print = (!exists && reviewed_type && !args.unreviewed)
+        .then(|| crate::review::fingerprint_for_link(&w, to.item, read));
+    let to_review = print.as_ref().and_then(|p| p.as_ref().err()?.words());
+    let reviewed = print.and_then(std::result::Result::ok);
     let born_reviewed = reviewed.is_some();
     let born_unreviewed = !exists && reviewed_type && !born_reviewed;
     let mut ids = vec![from.id.as_str()];
@@ -543,6 +567,7 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         changed: !exists,
         reviewed: born_reviewed,
         unreviewed: born_unreviewed,
+        to_review: to_review.map(str::to_string),
         instead_of: None,
         kept: 0,
         dropped: Vec::new(),
@@ -616,6 +641,7 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         to: to_summary,
         reviewed: false,
         unreviewed: false,
+        to_review: None,
         instead_of: None,
         kept: 0,
         dropped: Vec::new(),

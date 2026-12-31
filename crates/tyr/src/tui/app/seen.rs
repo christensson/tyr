@@ -48,11 +48,42 @@ pub(in crate::tui) enum Seen {
     Group(String),
     /// One value, compared under the lock.
     Value(Value),
+    /// The targets of new links, by the hashes the wizard keeps with its answers
+    /// ([`App::note_read`]): the operation compares them, and a link to another text waits for a
+    /// review; nothing is refused.
+    Linked,
     /// Nothing is compared, and why nothing unseen is written over.
     NotAsked(&'static str),
 }
 
+/// The item that the answer `a` names, `ITEM` or `LINKTYPE=ITEM`.
+fn item_of(a: &str) -> &str {
+    a.split_once('=').map_or(a, |(_, item)| item)
+}
+
+impl Wizard {
+    /// The hash of the item that the answer `a` names, as it was when it was given; empty when
+    /// it was not noted: the link then waits for a review.
+    pub(super) fn read_of(&self, a: &str) -> String {
+        self.read.get(item_of(a)).cloned().unwrap_or_default()
+    }
+
+    /// [`Wizard::read_of`] each of `links`, for `create`'s `links_read`.
+    pub(super) fn links_read(&self, links: &[String]) -> Vec<String> {
+        links.iter().map(|l| self.read_of(l)).collect()
+    }
+}
+
 impl App {
+    /// Keep with `w` which text the item named by `answer` has now: no rescan runs while a
+    /// question is open, so it is the one the user chose.
+    pub(super) fn note_read(&self, w: &mut Wizard, answer: &str) {
+        let item = item_of(answer);
+        if let Ok(r) = self.ws.resolve_any(item) {
+            w.read.insert(item.into(), self.ws.item_ref(r).hash());
+        }
+    }
+
     /// Open question `p` of `w`, and keep what it shows of what the answer writes over.
     pub(super) fn ask(&self, w: &mut Wizard, p: Prompt) {
         w.prompt = p;
@@ -100,10 +131,11 @@ impl App {
                 }
                 _ => self.chosen_hash().map(|h| Seen::Hash(vec![h])),
             },
-            WizardKind::Link => Some(Seen::NotAsked("it adds a link and takes nothing away")),
+            WizardKind::Link => Some(Seen::Linked),
             WizardKind::Unlink => Some(Seen::NotAsked("it names the one link it takes away")),
             WizardKind::Child | WizardKind::Sibling | WizardKind::Under => {
-                Some(Seen::NotAsked("it adds an item, at a place found again"))
+                // At a place found again.
+                Some(Seen::Linked)
             }
             WizardKind::RefMention => Some(Seen::NotAsked("the key it links stays in the text")),
             WizardKind::RefList | WizardKind::RefQuery | WizardKind::RefTable => {

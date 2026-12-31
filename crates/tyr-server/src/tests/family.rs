@@ -812,6 +812,7 @@ async fn a_project_that_comes_back_is_joined() {
         source: Source::Mcp,
         who: &Principal::local(),
         look: true,
+        form: false,
         access: None,
     };
     let args = json!({"project": "x/v1", "full": true});

@@ -292,6 +292,7 @@ impl App {
         let links = a.iter().skip(base + 1 + asked.len());
         let links = links.filter(|l| *l != WRITE && !l.ends_with('='));
         args.link.extend(links.cloned());
+        args.links_read = w.links_read(&args.link);
         match w.placed() {
             Some(spot) => self.put_at(&mut args, spot)?,
             // In a source file with the one place there is: its comment.
@@ -306,6 +307,8 @@ impl App {
         if let Some(note) = r.place.as_ref().and_then(|p| p.note.as_ref()) {
             said.push_str(&format!(" · {note}"));
         }
+        // Its other links, taken of the other item, are said to wait too.
+        said.push_str(&super::wizard::to_review(&r, &mut Vec::new()));
         if ask.text.is_none() {
             said.push_str(" · e writes its text");
         }

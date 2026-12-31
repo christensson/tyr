@@ -16,6 +16,7 @@ mod heading;
 mod itemize;
 mod known_gaps;
 mod like;
+mod linked;
 mod links;
 mod listed;
 mod many;

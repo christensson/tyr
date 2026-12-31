@@ -441,9 +441,15 @@ async fn guard(State(app): State<App>, mut req: Request<Body>, next: Next) -> Re
             );
         }
         req.extensions_mut().insert(principal);
+        req.extensions_mut().insert(Browser(browser));
     }
     next.run(req).await
 }
+
+/// Whether an API request was let in by a session's cookie, so that a person at a form sent it,
+/// and not by a token.
+#[derive(Clone, Copy)]
+struct Browser(bool);
 
 /// The request comes from a page of this server.
 fn same_origin(headers: &HeaderMap, host: &str) -> bool {
@@ -548,6 +554,7 @@ pub fn status_of(kind: tyr_core::ErrorKind) -> StatusCode {
 async fn run_op(
     State(app): State<App>,
     Extension(who): Extension<Principal>,
+    Extension(Browser(form)): Extension<Browser>,
     UrlPath((project, name)): UrlPath<(String, String)>,
     body: axum::body::Bytes,
 ) -> Response {
@@ -574,6 +581,7 @@ async fn run_op(
         source: Source::Web,
         who: &who,
         look: false,
+        form,
         access: Some(access),
     };
     let (out, revision) = app

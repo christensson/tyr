@@ -748,6 +748,9 @@ pub struct Wizard {
     pub like: Option<Box<like::LikeAsk>>,
     /// What the question open shows of what the answer writes over.
     pub(in crate::tui) seen: Option<Seen>,
+    /// The hash of each item answered, and of the one it started from, as they were then: a new
+    /// link counts as reviewed only against that text ([`App::note_read`]).
+    read: std::collections::BTreeMap<String, String>,
 }
 
 impl Wizard {
@@ -767,6 +770,7 @@ impl Wizard {
             beside: None,
             like: None,
             seen: None,
+            read: Default::default(),
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),
@@ -1308,7 +1312,8 @@ fn none_or_swallow(key: KeyEvent) -> Option<Action> {
 impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         // Watched: each rescan reuses the parses of the files that did not change.
-        let ws = super::pins::with_opened(ws.watched());
+        let mut ws = super::pins::with_opened(ws.watched());
+        ws.from_a_form(true);
         let opener = opener::Follow::new(ws.opener());
         let pins_root = tyr_core::api::pins::list_root(&ws);
         let held = tyr_core::api::kept::Held::new(&ws.project().model.root);
@@ -2194,6 +2199,9 @@ impl App {
                                     }
                                     _ => None,
                                 };
+                                if matches!(w.prompt, Prompt::Pick(_)) {
+                                    self.note_read(&mut w, &a);
+                                }
                                 w.answers.push(a);
                                 // A field of several lines is written in your editor.
                                 if let Some(e) = self.long_field_edit(&w) {
@@ -3162,6 +3170,7 @@ impl App {
             Seen::Hash(read) => op(self, read.clone()),
             Seen::Group(id) => op(self, vec![id.clone()]),
             Seen::Value(v) => (self.still_as_seen(v)).and_then(|()| op(self, Vec::new())),
+            Seen::Linked => op(self, Vec::new()),
             Seen::NotAsked(why) => {
                 debug_assert!(!why.is_empty(), "say why nothing is compared");
                 op(self, Vec::new())

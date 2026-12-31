@@ -378,7 +378,7 @@ fn items_are_made_only_of_the_text_listed() {
 
 /// <tyr-item id="7cb5147c-029a-4f44-b6ad-1306eef15d14" type="unittest">
 /// The dialogs of one item say what the user saw once their last question is open: a value,
-/// the hash of what was read, or why nothing is compared; and nothing before it is shown.
+/// the hash of what was read, that the targets of new links are compared, or why nothing is compared; and nothing before it is shown.
 /// (That no kind of dialog is left out is checked by the compiler.)
 /// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
 /// </tyr-item>
@@ -404,7 +404,12 @@ fn every_dialog_says_what_was_seen() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(seen(&app), Some(Seen::Value(_))));
     press(&mut app, KeyCode::Esc);
-    for key in ['a', 'x', 'c', 'n', 'l', 'w', 't', 'm'] {
+    for key in ['a', 'c', 'n'] {
+        act(&mut app, key);
+        assert_eq!(seen(&app), Some(Seen::Linked), "{key}");
+        press(&mut app, KeyCode::Esc);
+    }
+    for key in ['x', 'l', 'w', 't', 'm'] {
         act(&mut app, key);
         assert!(matches!(seen(&app), Some(Seen::NotAsked(_))), "{key}");
         press(&mut app, KeyCode::Esc);

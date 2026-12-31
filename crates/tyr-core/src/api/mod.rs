@@ -466,6 +466,8 @@ pub struct Workspace {
     /// The project was not in its folder when last looked for ([`Workspace::load_again`]):
     /// it is not waited for once more. Shared by its clones.
     missed: Arc<std::sync::atomic::AtomicBool>,
+    /// Its writes come from a form ([`Workspace::from_a_form`]).
+    form: bool,
 }
 
 /// The project that opened another as its external (`--project`): its directory and its
@@ -601,6 +603,7 @@ impl Workspace {
             leak: false,
             wrote,
             missed: Arc::default(),
+            form: false,
         })
     }
 
@@ -743,6 +746,24 @@ impl Workspace {
         self.shell = None;
         self.opened = None;
         self
+    }
+
+    /// Whether the calls from here on come from a form, in which time passes between what the
+    /// user reads and the write: a new link of theirs counts as reviewed only against the text
+    /// that the call says was read ([`Workspace::read_of`]). The terminal UI and a browser's
+    /// session are forms; a command, an assistant and a program with the API's token are not.
+    pub fn from_a_form(&mut self, form: bool) {
+        self.form = form;
+    }
+
+    /// What was read of an item whose `hash` a call gives, or gives not.
+    pub(crate) fn read_of<'a>(&self, hash: Option<&'a str>) -> crate::review::Read<'a> {
+        use crate::review::Read;
+        match hash.filter(|h| !h.is_empty()) {
+            Some(h) => Read::Hash(h),
+            None if self.form => Read::NotSaid,
+            None => Read::AsItIs,
+        }
     }
 
     /// Look up a relative path not found under [`Workspace::cwd`] in `dir` too: the

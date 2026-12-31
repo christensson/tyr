@@ -8,6 +8,7 @@ use tyr_core::api::wire::Event;
 
 mod entries;
 mod family;
+mod forms;
 mod gone;
 mod results;
 
@@ -1005,6 +1006,7 @@ async fn an_item_is_split_over_http() {
         source: Source::Web,
         who: &who,
         look: false,
+        form: true,
         access: Some(Arc::new(|_| Access::ReadOnly)),
     };
     let (out, _) = (hub.run_then("_", "split", form.args(), &by, |o| o.to_json())).await;
@@ -1433,6 +1435,7 @@ async fn a_model_that_cannot_be_read_is_told() {
         source: Source::Mcp,
         who: &agent,
         look: true,
+        form: false,
         access: None,
     };
     let args = || serde_json::json!({});
@@ -1601,6 +1604,7 @@ async fn access_comes_from_the_authenticator() {
         source: Source::Web,
         who: &reader,
         look: false,
+        form: true,
         access: Some(Arc::new(|_| Access::ReadOnly)),
     };
     let set = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
@@ -3635,6 +3639,7 @@ async fn a_read_that_looks_first_sees_a_named_file() {
         source: Source::Mcp,
         who: &agent,
         look,
+        form: false,
         access: None,
     };
     // Not looked at: the snapshot as published.
@@ -3830,6 +3835,7 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
             source: Source::Mcp,
             who: &Principal::agent(),
             look: true,
+            form: false,
             access: None,
         };
         let args = serde_json::json!({ "item": "SW-BRK-1" });

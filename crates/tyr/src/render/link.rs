@@ -52,6 +52,8 @@ impl LinkText for LinkResult {
         // The finding `unreviewed-link` below names the `tyr review` that confirms it.
         let reviewed = if self.reviewed {
             format!(" {}", s.dim("(reviewed: records the target as it is now)"))
+        } else if let Some(why) = &self.to_review {
+            format!(" {}", s.dim(&format!("({why})")))
         } else if self.unreviewed {
             format!(" {}", s.dim("(unreviewed)"))
         } else {

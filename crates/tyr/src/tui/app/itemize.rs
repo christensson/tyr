@@ -847,6 +847,7 @@ impl App {
             line: Some(it.line),
             fields: m.fields.iter().chain(&m.per_item[k]).cloned().collect(),
             link: m.links.clone(),
+            links_read: w.links_read(&m.links),
             unreviewed: m.items.len() > 1,
             title: (!m.title.is_empty()).then(|| m.title.clone()),
             ..Default::default()
@@ -900,7 +901,11 @@ impl App {
         if let Some(first) = made.first() {
             self.focus_id(&first.id, true);
         }
-        let done = format!("made {} of the text of {}", names.join(", "), m.file);
+        // One item's: several wait for a review without a word of it.
+        let waits = (made.first()).map_or(String::new(), |r| {
+            super::wizard::to_review(r, &mut findings)
+        });
+        let done = format!("made {} of the text of {}{waits}", names.join(", "), m.file);
         Ok(match read {
             Ok(_) => with_findings(done, &findings),
             Err(e) => format!("{done} · error: {e:#}"),

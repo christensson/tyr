@@ -303,12 +303,14 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     }
     let mut keys = Vec::new();
     let mut assigned = Vec::new();
+    let mut to_review = Vec::new();
     let mut long = Vec::new();
     let mut items = Vec::new();
     for (k, m) in made.into_iter().enumerate() {
         let (id, p, heading) = m.expect("prepared");
         keys.push(p.key());
         assigned.push(p.assigned.clone());
+        to_review.push(p.to_review.clone());
         let (long_fields, item) = p.split(&id, String::new());
         long.push(long_fields);
         items.push(ProseItem {
@@ -350,6 +352,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 text: None,
                 assigned: assigned[k].clone(),
                 no_key: None,
+                to_review: to_review[k].clone(),
                 like: None,
             })
             .collect();

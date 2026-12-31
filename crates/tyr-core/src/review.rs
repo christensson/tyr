@@ -122,12 +122,64 @@ pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> Stri
     fingerprint(&m.project.model, w.item(r))
 }
 
+/// What whoever links an item read of it ([`Workspace::read_of`](crate::api::Workspace)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read<'a> {
+    /// The item as it is: a command or an assistant's call reads and links in one go.
+    AsItIs,
+    /// The version with this hash ([`Item::hash`]): time passes in a form between the choice
+    /// and the write.
+    Hash(&'a str),
+    /// A form that did not say.
+    NotSaid,
+}
+
+/// Why a new link of a reviewed type gets no fingerprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unread {
+    /// The target is obsolete, which is not reviewed (`check` warns `link-to-obsolete`).
+    Obsolete,
+    /// The target's file holds an unresolved merge conflict ([`in_conflict`]): it would be of a
+    /// text with both sides in it.
+    Conflict,
+    /// The target is not what was read any more.
+    Changed,
+    NotSaid,
+}
+
+impl Unread {
+    /// Why the link waits for a review, where nothing else says it, for every front end:
+    /// `linked refines SYS-2, to be reviewed: it changed since you chose it`.
+    pub fn words(self) -> Option<&'static str> {
+        match self {
+            Unread::Obsolete | Unread::Conflict => None,
+            Unread::Changed => Some("to be reviewed: it changed since you chose it"),
+            Unread::NotSaid => {
+                Some("to be reviewed: the form did not say which text of it you saw")
+            }
+        }
+    }
+}
+
 /// The fingerprint a new link of a reviewed type to `r` is written with, as whoever links an
-/// item has reviewed it. None for an obsolete target, which is not reviewed (`check` warns
-/// `link-to-obsolete`), nor for one whose file holds an unresolved merge conflict
-/// ([`in_conflict`]): it would be of a text with both sides in it.
-pub fn fingerprint_for_link(w: &crate::graph::World, r: crate::graph::ItemRef) -> Option<String> {
-    (!w.item(r).obsolete && !in_conflict(w, r)).then(|| fingerprint_in(w, r))
+/// item has reviewed it: of the text they `read`, or none.
+pub fn fingerprint_for_link(
+    w: &crate::graph::World,
+    r: crate::graph::ItemRef,
+    read: Read,
+) -> Result<String, Unread> {
+    if w.item(r).obsolete {
+        return Err(Unread::Obsolete);
+    }
+    if in_conflict(w, r) {
+        return Err(Unread::Conflict);
+    }
+    match read {
+        Read::NotSaid => Err(Unread::NotSaid),
+        Read::Hash(h) if h != w.item(r).hash() => Err(Unread::Changed),
+        // The one of the project as it is read here, which the hash is compared with too.
+        Read::Hash(_) | Read::AsItIs => Ok(fingerprint_in(w, r)),
+    }
 }
 
 /// Whether the file of item `r` holds an unresolved merge conflict.

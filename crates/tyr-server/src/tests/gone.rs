@@ -106,6 +106,7 @@ async fn a_folder_that_goes_is_not_the_project_above() {
             source: Source::Mcp,
             who: &agent,
             look: true,
+            form: false,
             access: None,
         };
         for item in [A, B] {

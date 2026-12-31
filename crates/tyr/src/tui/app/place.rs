@@ -777,6 +777,7 @@ impl App {
         };
         let mut args = *args;
         self.put_at(&mut args, spot)?;
+        args.links_read = w.links_read(&args.link);
         let r = create::run(&self.ws, &args)?;
         self.choice = None;
         // The item is written: an error from here on is said beside it, not asked about.

@@ -223,6 +223,9 @@ pub struct By<'a> {
     /// A read looks at the files first ([`Hub::run_then`]), and is refused while they can't
     /// be read.
     pub look: bool,
+    /// The call comes from a browser's session, a form
+    /// ([`tyr_core::api::Workspace::from_a_form`]): known by its cookie, not by what it sends.
+    pub form: bool,
     /// What `who` may do in the project, as its authenticator says
     /// ([`crate::Authenticator::access`]): a write is refused when it is read-only though
     /// the project is served for writing. `None`: as the project is served.
@@ -544,6 +547,7 @@ impl Hub {
             source,
             who,
             look: false,
+            form: false,
             access: None,
         };
         self.run_then(project, name, args, &by, |o| o.to_json())
@@ -584,7 +588,7 @@ impl Hub {
         }
         let hub = self.clone();
         let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
-        let access = by.access.clone();
+        let (access, form) = (by.access.clone(), by.form);
         let stoppable = op.stoppable(&args);
         let work = move |gate: Option<Gate>| {
             let _as = tyr_core::lock::trace_as(tag);
@@ -597,6 +601,7 @@ impl Hub {
                 Err(e) => return (Err(e), p.revision()),
             };
             let mut ws = hub.seen_from_home(&p, ws);
+            ws.from_a_form(form);
             // The files' times as last published (the gate keeps them so until this write
             // is published): the write walks and reads what changed since, and a file it
             // did not write keeps its time, so that another program's write landing

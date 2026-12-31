@@ -155,6 +155,9 @@ impl Text for CreateResult {
                 if let Some(note) = &self.note {
                     findings.push_str(&format!("  {}\n", s.cmd(note)));
                 }
+                for link in &self.to_review {
+                    findings.push_str(&format!("  {link}\n"));
+                }
                 findings.push_str(&number_text(s, self));
                 findings.push_str(&findings_text(s, &self.findings));
                 if let Some(how) = &self.no_key {

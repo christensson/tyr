@@ -91,6 +91,8 @@ impl App {
         let mut w = Wizard::new(kind, origin);
         if let Some(i) = self.origin(&w) {
             w.name = self.name_of(i);
+            let from = w.origin.clone();
+            self.note_read(&mut w, &from);
             if w.kind == WizardKind::Point {
                 self.of_one(&mut w);
             }
@@ -1167,6 +1169,7 @@ impl App {
                         quiet: false,
                         unreviewed: false,
                         expected: None,
+                        read: None,
                     },
                 )?;
                 self.reload_written()?;
@@ -1317,12 +1320,15 @@ impl App {
                     quiet: false,
                     unreviewed: false,
                     expected: None,
+                    read: Some(w.read_of(&a[0])),
                 };
                 let r = link::link(&self.ws, &args)?;
                 self.reload_written()?;
+                let mut findings = r.findings;
+                let waits = said_first(r.to_review.as_deref(), &mut findings);
                 Ok(with_findings(
                     format!(
-                        "{} {} {}",
+                        "{} {} {}{waits}",
                         if r.changed {
                             "linked"
                         } else {
@@ -1331,7 +1337,7 @@ impl App {
                         r.link_types.join(","),
                         r.to.key.unwrap_or(r.to.short_id)
                     ),
-                    &r.findings,
+                    &findings,
                 ))
             }
             WizardKind::SetField
@@ -1422,6 +1428,7 @@ impl App {
                 if let Some(spot) = w.placed() {
                     self.put_at(&mut args, spot)?;
                 }
+                args.links_read = w.links_read(&args.link);
                 let r = create::run(&self.ws, &args)?;
                 // The item is written: an error from here on is said beside it, not asked
                 // about, since answering again would write it twice.
@@ -1444,6 +1451,8 @@ impl App {
         let mut linked = Ok(());
         if let Some(lt) = down {
             self.ws.refresh_written()?;
+            // The item just made of the answers.
+            let made = (self.ws.resolve(&r.id).ok()).map(|i| self.ws.item(i).hash());
             let l = link::link(
                 &self.ws,
                 &LinkOne {
@@ -1453,6 +1462,7 @@ impl App {
                     quiet: false,
                     unreviewed: false,
                     expected: None,
+                    read: made,
                 },
             );
             match l {
@@ -1605,9 +1615,38 @@ pub(super) fn created(r: &create::CreateResult, read: Result<Vec<String>>) -> St
         None => said,
     };
     match read {
-        Ok(findings) => with_findings(format!("{said} · e writes its text"), &findings),
+        Ok(mut findings) => {
+            let waits = to_review(r, &mut findings);
+            with_findings(format!("{said}{waits} · e writes its text"), &findings)
+        }
         Err(e) => format!("{said} · error: {e:#}"),
     }
+}
+
+/// `, to be reviewed: …` after the link it is about, where `why` says so; the finding that says
+/// the same is then left out of `findings`.
+fn said_first(why: Option<&str>, findings: &mut Vec<String>) -> String {
+    let Some(why) = why else {
+        return String::new();
+    };
+    let said = format!("[{}]", link::asking::SAID);
+    findings.retain(|f| !f.contains(&said));
+    format!(", {why}")
+}
+
+/// Which links of the new item `r` wait for a review that nobody asked for, and why; before the
+/// rest, since a narrow status line ends early.
+pub(super) fn to_review(r: &create::CreateResult, findings: &mut Vec<String>) -> String {
+    let Some(first) = r.to_review.first() else {
+        return String::new();
+    };
+    let said = format!("[{}]", link::asking::SAID);
+    findings.retain(|f| !f.contains(&said));
+    let more = match r.to_review.len() - 1 {
+        0 => String::new(),
+        n => format!(" (and {n} more)"),
+    };
+    format!(" · {first}{more}")
 }
 
 /// A place and the file and line there; what the title's level differs from comes before
