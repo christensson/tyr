@@ -152,7 +152,7 @@ too, each with the commit that recorded its review as it stands:
 ```
 $ tyr review SW-7 --list --all
 SW-7 70124397 sw_req  Closes the valve
-  refines → SYS-12 1c2d3e4f sys_req  Valve (reviewed) recorded in commit 9aef1fec of 2026-12-20 (author Ana), one of 30 links
+  refines → SYS-12 1c2d3e4f sys_req  Valve (reviewed) recorded in commit 9aef1fec of 2026-12-20, one of 30 links
 nothing to review; 1 reviewed
 ```
 
@@ -160,7 +160,8 @@ That is the commit in which the item first has this review: not one that later r
 moved the item, wrote the line otherwise or merged it, and the newest one where a review was
 removed and recorded again. Read it for what it is:
 
-- The author is the commit's. Who judged the link, and when before that commit, isn't recorded.
+- Who judged the link, and when before that commit, isn't recorded, so nobody is named. `tyr log`
+  names the author of each commit.
 - `one of 30 links` says how many reviews the commit recorded at once.
 - `with the item` means that the commit also added the item: its review may have been copied with
   it, or imported.
@@ -582,7 +583,7 @@ what the model excuses. It is there with `--summary` too. In the sections, a tes
 only pass are counted (`7 pass: sources 1, 3 to 8`, by the numbers of the table of sources).
 Where the links from tests are reviewed, the table of the items they verify says of each link
 [which commit recorded its review](#when-a-link-was-reviewed), or that it is `suspect` or
-`unreviewed`; the commit's author is left out.
+`unreviewed`.
 
 **`--head REV`** reports on a version of the project instead of the working tree: the report is,
 byte for byte, what `tyr report` gives in a clean checkout of REV. Another project is read at the

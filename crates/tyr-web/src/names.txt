@@ -653,7 +653,6 @@ ReviewSkip.type
 Reviewed.heading
 Reviewed.links
 Reviewed.more
-ReviewedIn.author
 ReviewedIn.date
 ReviewedIn.project
 Revision.left_out

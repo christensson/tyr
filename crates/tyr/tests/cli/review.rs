@@ -1269,8 +1269,9 @@ fn groups_are_confirmed_where_the_links_are() {
 
 /// <tyr-item id="d6d4e31b-f740-4139-bebc-aa4c73203fc7" type="integrationtest">
 /// `review --list --all` lists the reviewed links after those to review, each with the commit
-/// that recorded it, its date and its author, or that it is not committed yet, and counts them;
-/// `reviewed_in` in JSON, in `current`. The links to review, their count and `--strict` stay as
+/// that recorded it and its date, or that it is not committed yet, and counts them;
+/// `reviewed_in` in JSON, in `current`. Neither names the commit's author, whom `tyr log` still
+/// names, and `tyr schema` has no such field of a review. The links to review, their count and `--strict` stay as
 /// they are; `--limit` shortens them, `--no-reviewed-version` leaves the commits out, and
 /// `--all` is refused where links are marked.
 /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
@@ -1302,16 +1303,16 @@ fn review_list_all_names_the_commit() {
         return;
     }
     let commit = |name: &str| {
-        assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", name]));
-        git_out(p, &["log", "-1", "--format=%H %as %an"])
+        let by_zoe = ["-c", "user.name=Zoe Zebra", "commit", "-qm", name];
+        assert!(git(p, &["add", "-A"]) && git(p, &by_zoe));
+        git_out(p, &["log", "-1", "--format=%H %as"])
             .trim()
             .to_string()
     };
     commit("made");
     assert_eq!(tyr(p, &["review", "T-1"]).code, 0);
     let first = commit("judged");
-    let (hash, rest) = first.split_once(' ').unwrap();
-    let (day, author) = rest.split_once(' ').unwrap();
+    let (hash, day) = first.split_once(' ').unwrap();
     assert_eq!(tyr(p, &["review", "T-2"]).code, 0);
 
     let r = tyr(p, &["review", "--list", "--all"]);
@@ -1321,7 +1322,7 @@ fn review_list_all_names_the_commit() {
     assert_eq!(
         reviewed,
         format!(
-            "T-1 00000011 test  Try 1.\n{to} recorded in commit {} of {day} (author {author})\n\
+            "T-1 00000011 test  Try 1.\n{to} recorded in commit {} of {day}\n\
              T-2 00000012 test  Try 2.\n{to} when is not known: it is not in the last commit yet\n\
              1 link to review (1 unreviewed); 2 reviewed\n",
             &hash[..8]
@@ -1332,10 +1333,23 @@ fn review_list_all_names_the_commit() {
     let (links, _) = plain.rsplit_once("1 link to review").unwrap();
     assert!(r.stdout.starts_with(links), "{plain}\n{}", r.stdout);
 
-    let j = tyr(p, &["review", "--list", "--all", "--format", "json"]).json();
+    let json = tyr(p, &["review", "--list", "--all", "--format", "json"]);
+    let schema = tyr(p, &["schema", "review"]).json();
+    let schema = &schema["operations"][0]["result"]["$defs"]["ReviewedIn"];
+    assert!(schema["properties"]["commit"].is_object(), "{schema}");
+    for out in [&r.stdout, &json.stdout, &schema.to_string()] {
+        assert!(!out.contains("author") && !out.contains("Zebra"), "{out}");
+    }
+    let log = tyr(p, &["log"]).stdout;
+    assert!(log.contains("  judged  Zoe Zebra\n"), "{log}");
+    let log = tyr(p, &["log", "--format", "json"]).stdout;
+    assert!(log.contains("\"author\": \"Zoe Zebra\""), "{log}");
+
+    let j = json.json();
     assert_eq!(j["links"].as_array().unwrap().len(), 1, "{j}");
     let at = &j["current"][0]["reviewed_in"];
     assert_eq!((&at["commit"], &at["together"]), (&hash.into(), &1.into()));
+    assert!(at["date"].as_str().unwrap().starts_with(day), "{at}");
     let j = tyr(
         p,
         &[

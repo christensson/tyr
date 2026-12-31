@@ -561,7 +561,7 @@ pub struct Reviewed {
     #[serde(rename = "type")]
     pub link_type: String,
     pub target: String,
-    /// The commit that recorded the review, without its author: not who judged, or when.
+    /// The commit that recorded the review: not who judged, or when.
     pub reviewed_in: ReviewedIn,
 }
 
@@ -1340,7 +1340,7 @@ fn named_summary(s: &ItemSummary) -> Named {
 }
 
 /// Say of each target of `e` where the review of its link to the item stands, and of a current
-/// one which commit recorded it: what an audit asks. Without the commits' authors.
+/// one which commit recorded it: what an audit asks.
 fn reviews_recorded(
     ws: &Workspace,
     at: Option<&AtVersion>,
@@ -1362,8 +1362,7 @@ fn reviews_recorded(
             current.push(l);
         }
     }
-    for (l, mut found) in current.into_iter().zip(recorded(ws, at, &marks)?) {
-        found.author = None;
+    for (l, found) in current.into_iter().zip(recorded(ws, at, &marks)?) {
         l.reviewed_in = Some(found);
     }
     Ok(())
@@ -1390,14 +1389,11 @@ fn reviewed(
     let Rows { count, rows } = Rows::new(links, size);
     let marks: Vec<_> = rows.iter().map(|(_, m)| *m).collect();
     let rows = (rows.into_iter().zip(recorded(ws, at, &marks)?))
-        .map(|(((item, link_type, target), _), found)| Reviewed {
+        .map(|(((item, link_type, target), _), reviewed_in)| Reviewed {
             item,
             link_type,
             target,
-            reviewed_in: ReviewedIn {
-                author: None,
-                ..found
-            },
+            reviewed_in,
         })
         .collect();
     Ok(Rows { count, rows })

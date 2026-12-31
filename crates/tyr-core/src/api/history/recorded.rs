@@ -26,22 +26,19 @@ use crate::scan::{Item, Link, canonical_id};
 use crate::vcs::{Commit, CommitChanges, FileChange, FileStatus, Vcs};
 
 /// The commit that recorded a link's review as it stands, or why it is not known. It holds the
-/// mark first; who judged is not recorded.
+/// mark first; who judged is not recorded, so nobody is named.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct ReviewedIn {
     /// The commit's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
-    /// ISO 8601: when the commit was written (its author date, as `log` gives it).
+    /// ISO 8601: when the commit was written (the date `log` gives).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
     /// ISO 8601: when it was committed, if that was on another day: it was rebased or amended
     /// since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub committed: Option<String>,
-    /// The commit's author, who need not be who judged; not in a report.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub author: Option<String>,
     /// How many links' reviews the commit recorded in that project, this one among them; left
     /// out when it also wrote fingerprints of an earlier tyr anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,8 +67,8 @@ impl ReviewedIn {
         }
     }
 
-    /// In the words every front end uses: `recorded in commit 9aef1fec of 2026-12-20
-    /// (author Ana), one of 30 links`, or why that is not known.
+    /// In the words every front end uses: `recorded in commit 9aef1fec of 2026-12-20,
+    /// one of 30 links`, or why that is not known.
     pub fn words(&self) -> String {
         match &self.not_known {
             Some(why) => format!("when is not known: {why}"),
@@ -100,7 +97,7 @@ impl ReviewedIn {
     }
 
     /// The line of a UI that was asked when: `recorded 2026-12-20 in 9aef1fec, one of 30 links`,
-    /// or why it is not known. Without the author, whoever asks.
+    /// or why it is not known.
     pub fn when(&self) -> String {
         let (Some(id), Some(date)) = (&self.commit, &self.date) else {
             return self.words();
@@ -128,9 +125,6 @@ impl ReviewedIn {
         }
         if let Some(d) = &self.date {
             out += &format!(" of {}", day(d));
-        }
-        if let Some(a) = &self.author {
-            out += &format!(" (author {a})");
         }
         out + &self.beside()
     }
@@ -915,7 +909,6 @@ fn named(c: &Commit, together: Option<usize>, with_item: bool) -> ReviewedIn {
         commit: Some(c.id.clone()),
         date: Some(c.date.clone()),
         committed: (day(&c.date) != day(&c.committed)).then(|| c.committed.clone()),
-        author: Some(c.author.clone()),
         together,
         with_item,
         project: None,
@@ -1039,7 +1032,7 @@ links:
     }
 
     /// Of each reviewed link its item, and the name of the commit found with what is said of it
-    /// after its date and author, or why it is not known.
+    /// after its date, or why it is not known.
     fn found(dir: &Path) -> Vec<String> {
         (list(dir).into_iter())
             .map(|(item, r)| {
@@ -1048,7 +1041,12 @@ links:
                 };
                 let name = git(dir, &["log", "-1", "--format=%s", c]);
                 let words = r.words();
-                let rest = words.split_once("(author Ana)").expect(&words).1;
+                let at = format!(
+                    "recorded in commit {} of {}",
+                    &c[..8],
+                    day(r.date.as_ref().unwrap())
+                );
+                let rest = words.strip_prefix(&at).expect(&words);
                 format!("{item} {}{rest}", name.trim())
             })
             .collect()
@@ -1128,7 +1126,7 @@ links:
         let short = &id[..8];
         assert_eq!(
             r.words(),
-            format!("recorded in commit {short} of 2026-01-02 (author Ana), one of 2 links")
+            format!("recorded in commit {short} of 2026-01-02, one of 2 links")
         );
         assert_eq!(r.short(), format!("recorded 2026-01-02 in {short}"));
         // Moved on in the working tree alone, and a review recorded there alone.
@@ -1231,10 +1229,7 @@ links:
             let all = list(dir);
             assert_eq!(all.len(), 1, "{all:?}");
             let r = all.into_iter().next().unwrap().1;
-            assert_eq!(
-                (&r.commit, &r.date, &r.author, r.together),
-                (&None, &None, &None, None)
-            );
+            assert_eq!((&r.commit, &r.date, r.together), (&None, &None, None));
             assert_eq!(
                 r.words(),
                 format!("when is not known: {}", r.not_known.clone().unwrap())
