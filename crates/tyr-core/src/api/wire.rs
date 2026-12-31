@@ -324,11 +324,9 @@ pub struct Kept {
     pub items: usize,
     /// When the folder was found gone, in seconds since 1970.
     pub since: u64,
-    /// Of a project that is back: how many items it lacks, how many it has otherwise, and the
-    /// first of them by name.
-    pub missing: usize,
-    pub changed: usize,
-    pub names: Vec<String>,
+    /// Of a project that is back, what it lacks: "without 1 item and with 2 changed: S-9, S-22,
+    /// S-23"; empty while it is gone.
+    pub lacks: String,
 }
 
 /// The body of `POST …/ops/let_go`: the [`Kept`] the user saw, by its time and its number of items.

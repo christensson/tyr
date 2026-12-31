@@ -1207,8 +1207,8 @@ mod tests {
     /// <tyr-item id="1d11bded-a6ad-475c-9977-3fd84e778d2d" type="unittest">
     /// The items kept of a folder that went are saved from an address of the project shown that ends
     /// in the file's name, with the project and the day, whatever is in the project's id; they are
-    /// offered while the bar says that the project can't be read, and once it is back with the count
-    /// and names of those that are missing and **Let them go**, which sends what the user saw.
+    /// offered while the bar says that the project can't be read, and once it is back with those
+    /// that are missing and **Let them go**, which sends what the user saw.
     /// <tyr-link type="verifies" target="c28edb65-aa9c-4dfa-bd23-976024bab083"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1223,15 +1223,8 @@ mod tests {
         );
         let k = tyr_core::api::wire::Kept {
             items: 9,
-            missing: 1,
-            changed: 7,
-            names: ["S-1", "S-2", "S-3", "S-4", "S-5"].map(String::from).into(),
             ..Default::default()
         };
-        assert_eq!(
-            k.lacks(),
-            "without 1 item and with 7 changed: S-1, S-2, S-3, S-4, S-5 and 3 more"
-        );
         assert!(
             k.text("15:29")
                 .starts_with("tyr still has them as they were before 15:29")
@@ -1242,8 +1235,9 @@ mod tests {
         );
         let top = crate::shell::SOURCE;
         let bar = &top[top.find("fn kept_bar").unwrap()..];
-        assert!(bar.contains(".filter(|k| gone.get() || !k.names.is_empty())"));
+        assert!(bar.contains(".filter(|k| gone.get() || !k.lacks.is_empty())"));
         assert!(bar.contains("json!({\"since\": k.since, \"items\": k.items})"));
+        assert!(bar.contains("The project is back {}. ") && bar.contains("hidden=!back"));
         assert!(bar.contains("Save them as a file…") && bar.contains("Save the items as a file…"));
     }
 

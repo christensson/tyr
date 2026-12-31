@@ -255,8 +255,8 @@ are back or the user lets them go, and hands them out as a file (`api/kept.rs`).
 - **What is held.** While the folder is gone, the project as last read, which is served anyway. Once
   it is back, the items that differ, and nothing else of the project, so that many such events cost
   no more than the items lost. Never a snapshot, which keeps every other project and the answers.
-- **The richest state.** A slow delete is seen halfway, so items removed on disk are remembered for
-  30 s and count as held when the folder goes. A folder that goes again half back adds to what is
+- **The richest state.** A slow delete is seen halfway, so items removed on disk are remembered
+  until 30 s after the last removal and count as held when the folder goes. A folder that goes again half back adds to what is
   held; an item with two versions is held twice.
 - **Gone, not edited.** The folder is gone, another project stands there, the model and every file
   that held an item are missing, or the folder was made anew between two looks (its time of
@@ -270,7 +270,7 @@ are back or the user lets them go, and hands them out as a file (`api/kept.rs`).
   port's page asks. The browser saves it; the server writes nothing.
 
 What can't be known: an item written and deleted between two looks, one deleted more than 30 s before
-the folder was seen gone, and whether git or somebody else has the items too. A restart forgets all.
+anything else was, or before the folder was seen gone, and whether git or somebody else has the items too. A restart forgets all.
 
 ## Alternatives considered
 

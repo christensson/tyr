@@ -1728,7 +1728,7 @@ impl App {
             _ => false,
         };
         // Said again as more of it comes back; the last of it needs no word.
-        let lacks = self.held.so_far().filter(|_| news).map(|k| k.lacks());
+        let lacks = self.held.so_far().filter(|_| news).map(|k| k.lacks.clone());
         r.map(|said| match lacks {
             Some(lacks) => Some(format!("{BACK} {lacks}")),
             None => said,
@@ -3205,10 +3205,12 @@ impl App {
         }
         let gone = self.project_gone;
         self.held.let_go_later(std::time::Instant::now());
+        let folder = tyr_core::api::kept::Held::folder(&self.ws.project().model.root);
         let now = self.disk_now(walk);
         // Back as it was when it was last read: that is no change of a file.
         let now = now.or_else(|| self.project_unread.then(|| self.disk.clone()));
         let Some(now) = now else {
+            self.held.stands(folder);
             // What the server reported was read already (a write's rescan, `r`): its
             // items are not to be put down to the agent later.
             self.activity.expected_read();

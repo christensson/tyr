@@ -67,8 +67,8 @@ pub struct Project {
     pins: Mutex<Option<tyr_core::pins::Watch>>,
     /// What the last write left when it was cut off, as last looked at with the files.
     cut_off: Mutex<Option<String>>,
-    /// The items of its folder that went ([`tyr_core::api::kept`]). Taken after `state`, never
-    /// before it.
+    /// The items of its folder that went ([`tyr_core::api::kept`]). Never taken while `state` is
+    /// held: comparing many items takes a while.
     held: Mutex<Held>,
     /// How far it is, for the first page of a project it uses.
     pub(crate) counted: crate::using::Counted,
@@ -158,6 +158,7 @@ impl Project {
     }
 
     pub fn served(&self) -> ServedProject {
+        let kept = self.held().says().cloned();
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let (vcs, review, events) = served_flags(s.ws.as_ref().map(|w| &w.project().model));
         ServedProject {
@@ -172,7 +173,7 @@ impl Project {
             events,
             unavailable: s.unavailable.clone(),
             broken: s.broken.clone(),
-            kept: self.held().says().cloned(),
+            kept,
         }
     }
 
@@ -927,10 +928,16 @@ impl Hub {
             delta.is_empty() && files.is_empty() && !model && as_was(old) && same
         });
         let outside = source == Source::Disk;
-        let kept_changed = old.as_ref().is_some_and(|old| {
-            let (old, new) = (&old.snapshot().project, &ws.snapshot().project);
-            p.held().read(old, new, outside, moment())
-        });
+        let new = &ws.snapshot().project;
+        let kept_changed = match &old {
+            Some(old) => p
+                .held()
+                .read(&old.snapshot().project, new, outside, moment()),
+            None => {
+                *p.held() = Held::new(&new.model.root);
+                false
+            }
+        };
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {
             hook();
@@ -1217,6 +1224,8 @@ impl Hub {
                 s.broken.is_some(),
             )
         };
+        // Before any file is looked at.
+        let folder = Held::folder(&p.dir);
         let Some(mut ws) = ws else {
             // An external that was unavailable at start: try again on every tick.
             if !unavailable || p.dir.as_os_str().is_empty() {
@@ -1274,7 +1283,7 @@ impl Hub {
                     round.walk(ws.snapshot())
                 } else {
                     match round.look(&disk, &|f| named.contains(f)) {
-                        None if !back => return,
+                        None if !back => return p.held().stands(folder),
                         None => (*disk).clone(),
                         Some(now) => {
                             let c = disk.changes(&now);
@@ -1288,7 +1297,7 @@ impl Hub {
             }
         };
         if now.same(&disk) && !broken && !back {
-            return;
+            return p.held().stands(folder);
         }
         // Only the files that changed are read, the others' parses reused (ADR 0030). Of a
         // project that could not be read, its model too: files put back as they were are no

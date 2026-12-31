@@ -152,6 +152,14 @@ pub fn kept_url(project: &str, day: &str) -> String {
     format!("/api/v1/projects/{project}/kept/tyr-kept-{name}-{day}.md")
 }
 
+/// Let the items go of `project` that the user has `seen`.
+async fn let_go(project: String, seen: Value) {
+    match api::op(&project, "let_go", seen).await {
+        Ok(_) => crate::keyboard::after(&[]),
+        Err(e) => store().toast(e.message, true),
+    }
+}
+
 /// Under it, while the server has items of the project shown that went with its folder: all of
 /// them to save as a file, or, once the project is back, those that it lacks, until the user lets
 /// them go. `gone` says so first where the project can't be read.
@@ -159,37 +167,30 @@ fn kept_bar(gone: Memo<bool>) -> AnyView {
     let s = store();
     let kept = crate::effects::memo(move || {
         let served = s.served().filter(|_| !s.signed_out.get())?;
-        let kept = (served.kept).filter(|k| gone.get() || !k.names.is_empty())?;
+        let kept = (served.kept).filter(|k| gone.get() || !k.lacks.is_empty())?;
         // With its project: two can have the same to say.
         Some((served.id, kept))
     });
     let bar = move || {
         let (project, k) = kept.get()?;
-        let back = !k.names.is_empty();
+        let back = !k.lacks.is_empty();
         let url = kept_url(&project, &local(js_sys::Date::now()).0);
-        let (said, items) = match back {
-            true => (k.text(&clock(k.since)), "Save them as a file…"),
-            false => (k.held(), "Save the items as a file…"),
+        let (first, said, items) = match back {
+            true => (
+                format!("The project is back {}. ", k.lacks),
+                k.text(&clock(k.since)),
+                "Save them as a file…",
+            ),
+            false => (String::new(), k.held(), "Save the items as a file…"),
         };
-        let let_go = move |_| {
-            let (project, args) = (project.clone(), json!({"since": k.since, "items": k.items}));
-            leptos::task::spawn_local(async move {
-                match api::op(&project, "let_go", args).await {
-                    Ok(_) => crate::keyboard::after(&[]),
-                    Err(e) => s.toast(e.message, true),
-                }
-            });
-        };
-        let lacks = back
-            .then(|| view! { <strong>{format!("The project is back {}. ", k.lacks())}</strong> });
+        let seen = json!({"since": k.since, "items": k.items});
+        let let_go = move |_| leptos::task::spawn_local(let_go(project.clone(), seen.clone()));
         Some(view! {
             <div class="old-bar kept-bar on">
                 {icon(Icon::Archive)}
-                <p class="old-text">{lacks}{said}</p>
+                <p class="old-text"><strong>{first}</strong>{said}</p>
                 <a href=url download="">{items}</a>
-                {back.then(|| view! {
-                    <button class="sm" on:click=let_go title="tyr forgets them, in every window">"Let them go"</button>
-                })}
+                <button class="sm" hidden=!back on:click=let_go title="tyr forgets them, in every window">"Let them go"</button>
             </div>
         })
     };

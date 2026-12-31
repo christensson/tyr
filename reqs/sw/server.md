@@ -145,7 +145,7 @@ The server shall hand out the project's images, for the web UI (SW-WEB-72), and 
 
 When the folder of a served project goes (SW-ARCH-13), the server shall hold the project's items as last read, in memory only, and once the project is back those that its folder lacks or has otherwise, until they are back as they were, the user lets them go, or the server ends.
 
-- Items removed on disk in the 30 s before the folder was found gone shall be held too, as they were last: a slow delete is seen halfway. A folder that went again before all were back adds to what is held and replaces nothing; of an item with several versions, each is held.
+- A slow delete is seen halfway: items removed on disk before the folder was found gone shall be held too, as they were last, when no more than 30 s lie between one removal seen and the next, and before the folder's. A folder that went again before all were back adds to what is held and replaces nothing; of an item with several versions, each is held.
 - The project shall count as gone when its folder is, when another project stands there, when the model file is gone with every file that held an item, and when the folder was made anew between two looks, where the file system tells. In a folder that stays, a change is an edit, also a checkout of another branch: nothing shall be held for it.
 - Items are compared by their id and what they hold (text, fields, links, review marks), not by their file. An item that was there when the project came back and differs later was edited.
 - What is not back shall be told to every window once nothing has come back for 4 s, since a clone writes its files one after another.

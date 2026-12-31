@@ -495,6 +495,11 @@ pub fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// When `path` was made, links followed; `None` where the file system does not tell.
+pub fn created(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.created()).ok()
+}
+
 /// The stamp of `path` now, not following a link (as the walk does not).
 pub fn stamp(path: &Path) -> Stamp {
     let m = std::fs::symlink_metadata(path).ok()?;

@@ -272,7 +272,13 @@ async fn items_of_a_folder_that_went_are_held() {
     let all = [(1, "It turns."), (2, "It stops."), (3, "Ü.")];
     with_items(&sub, "sub", &all);
     let hub = hub(&outer).await;
-    let sub_kept = || kept(&hub, "demo/sub").map(|k| (k.items, k.missing, k.changed));
+    let sub_kept = || kept(&hub, "demo/sub").map(|k| (k.items, k.lacks));
+    let of = |n, lacks: &str| Some((n, lacks.to_string()));
+    let (all_of, both, one) = (
+        || of(3, ""),
+        || of(2, "without 1 item and with 1 changed: 00000003, 00000002"),
+        || of(1, "with 1 item changed: 00000002"),
+    );
     let gone_with = async |items: &[(u32, &str)]| {
         std::fs::remove_dir_all(&sub).unwrap();
         look(&hub).await;
@@ -289,17 +295,17 @@ async fn items_of_a_folder_that_went_are_held() {
         let (ws, _) = hub.project("demo/sub").unwrap().workspace().unwrap();
         Arc::downgrade(&ws.snapshot().project)
     };
-    assert_eq!(gone_with(&all).await, (Some((3, 0, 0)), None));
+    assert_eq!(gone_with(&all).await, (all_of(), None));
     later(&hub);
     assert_eq!(sub_kept(), None);
 
     let less = [(1, "It turns."), (2, "It stands.")];
     let mut rx = hub.subscribe(&Principal::local());
-    assert_eq!(gone_with(&less).await.0, Some((3, 0, 0)));
+    assert_eq!(gone_with(&less).await.0, all_of());
     assert_eq!(sub_kept(), None, "more may come");
     while rx.try_recv().is_ok() {}
     later(&hub);
-    assert_eq!(sub_kept(), Some((2, 1, 1)));
+    assert_eq!(sub_kept(), both());
     let told = rx.try_recv().unwrap();
     let Event::Projects { projects } = &told else {
         panic!("{told:?}")
@@ -308,17 +314,17 @@ async fn items_of_a_folder_that_went_are_held() {
     assert_eq!(project.strong_count(), 0);
     let set = json!({"item": "00000001", "title": "Written"});
     write(&hub, "demo/sub", "set", set).await.unwrap();
-    assert_eq!(sub_kept(), Some((2, 1, 1)));
+    assert_eq!(sub_kept(), both());
 
     // The third comes back.
     with_items(&sub, "sub", &[(1, "It turns."), (2, "It stands."), all[2]]);
     look(&hub).await;
-    assert_eq!(sub_kept(), Some((1, 0, 1)));
+    assert_eq!(sub_kept(), one());
     let p = hub.project("demo/sub").unwrap();
     let since = kept(&hub, "demo/sub").unwrap().since;
     let seen = |items| tyr_core::api::wire::LetGo { since, items };
     assert!(hub.let_go(&p, &seen(2)).is_err());
-    assert_eq!(sub_kept(), Some((1, 0, 1)));
+    assert_eq!(sub_kept(), one());
     hub.let_go(&p, &seen(1)).unwrap();
     assert_eq!(sub_kept(), None);
     assert!(p.kept_file().is_err());

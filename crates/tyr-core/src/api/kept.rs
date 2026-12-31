@@ -2,6 +2,8 @@
 //! they are back or the user lets them go, what the folder lacks of them once it is back, and
 //! all of them as one Markdown file (ADR 0020). Nothing is written here.
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use crate::diagnostic::Code;
 use crate::edit::{NewField, NewItem, NewLink, code_span, render_item};
 use crate::model::{FileType, Model, TagStyle};
 use crate::scan::{Item, Project, scan_text};
+use crate::store::{created, exists};
 use crate::{Gone, Result, bail, graph};
 
 /// How long items removed on disk are remembered: a slow delete of the folder is seen halfway,
@@ -37,7 +40,7 @@ pub struct Held {
     /// The items removed on disk a moment ago, each as it was last, and when the last one went.
     leaving: Vec<Item>,
     left: Option<Instant>,
-    /// Where tags are that tyr could not read when it went: their file and line.
+    /// The places tyr could not read when it went: their file and line.
     unread: Vec<(String, usize)>,
     /// When the folder it was read in was made: another one stands there when that differs.
     folder: Option<SystemTime>,
@@ -50,32 +53,40 @@ pub struct Held {
     shown: Option<Kept>,
 }
 
-/// When the folder was made, where the file system tells.
-fn made(dir: &Path) -> Option<SystemTime> {
-    std::fs::metadata(dir).ok()?.created().ok()
+/// The items of a project by id, and what they hold.
+struct There<'a> {
+    project: &'a Project,
+    by_id: HashMap<&'a str, Vec<&'a Item>>,
+    /// The hash of every item, for one without an id.
+    hashes: OnceCell<HashSet<String>>,
 }
 
-/// The items of a project by id.
-struct There<'a>(HashMap<&'a str, Vec<&'a Item>>);
-
 impl<'a> There<'a> {
-    fn of(p: &'a Project) -> There<'a> {
+    fn of(project: &'a Project) -> There<'a> {
         let mut by_id: HashMap<&str, Vec<&Item>> = HashMap::new();
-        for it in &p.items {
+        for it in project.items.iter().filter(|it| !it.id.is_empty()) {
             by_id.entry(&it.id).or_default().push(it);
         }
-        There(by_id)
+        There {
+            project,
+            by_id,
+            hashes: OnceCell::new(),
+        }
     }
 
-    /// Whether `it` is there as it is, in whichever file.
+    /// Whether `it` is there as it is, in whichever file; one without an id may have got one.
     fn same(&self, it: &Item) -> bool {
-        (self.0.get(it.id.as_str()))
+        if it.id.is_empty() {
+            let all = || self.project.items.iter().map(Item::hash).collect();
+            return self.hashes.get_or_init(all).contains(&it.hash());
+        }
+        (self.by_id.get(it.id.as_str()))
             .is_some_and(|there| there.iter().any(|t| t.hash() == it.hash()))
     }
 
     /// Whether an item with its id is there; one without an id is only there as it is.
     fn id(&self, it: &Item) -> bool {
-        !it.id.is_empty() && self.0.contains_key(it.id.as_str())
+        self.by_id.contains_key(it.id.as_str())
     }
 }
 
@@ -89,7 +100,7 @@ impl Held {
     /// For a project just opened in `root`.
     pub fn new(root: &Path) -> Held {
         Held {
-            folder: made(root),
+            folder: created(root),
             ..Default::default()
         }
     }
@@ -113,7 +124,7 @@ impl Held {
         if self.gone.is_some() {
             return self.back(now, at);
         }
-        let folder = made(&now.model.root);
+        let folder = created(&now.model.root);
         if folder.is_some() && self.folder.is_some() && folder != self.folder {
             self.went(was, None, (at, secs));
             return self.back(now, at);
@@ -125,9 +136,12 @@ impl Held {
             let there = There::of(now);
             self.leaving.retain(|it| !there.id(it));
         }
-        if outside {
+        // A write reads what others changed too: what it removed itself leaves its file.
+        if outside || now.items.len() < was.items.len() {
             let there = There::of(now);
-            let gone = (was.items.iter()).filter(|it| !there.id(it) && !there.same(it));
+            let gone = (was.items.iter())
+                .filter(|it| !there.id(it) && !there.same(it))
+                .filter(|it| outside || !exists(&it.path));
             let had = self.leaving.len();
             self.leaving.extend(gone.cloned());
             if self.leaving.len() > had {
@@ -135,6 +149,18 @@ impl Held {
             }
         }
         self.shrink(now, at)
+    }
+
+    /// The folder of the project as it is before a look, for [`Held::stands`].
+    pub fn folder(root: &Path) -> Option<SystemTime> {
+        created(root)
+    }
+
+    /// A look found every file as it was, in `folder`: another one there has the same items.
+    pub fn stands(&mut self, folder: Option<SystemTime>) {
+        if self.gone.is_none() {
+            self.folder = folder.or(self.folder);
+        }
     }
 
     /// The project can't be read, since it is gone: `last` is what was read last. A folder that
@@ -151,7 +177,7 @@ impl Held {
         }
         let mut files: Vec<&Path> = last.items.iter().map(|it| it.path.as_path()).collect();
         files.dedup();
-        if gone == Some(Gone::Model) && files.iter().any(|f| f.exists()) {
+        if gone == Some(Gone::Model) && files.iter().any(|f| exists(f)) {
             return false;
         }
         self.forget_left(at);
@@ -164,7 +190,7 @@ impl Held {
         self.items = items;
         self.left = None;
         self.unread = (last.diagnostics.iter())
-            .filter(|d| d.code == Code::MalformedTag)
+            .filter(|d| d.code == Code::MalformedTag || d.code.hides_items())
             .map(|d| (d.file.clone(), d.line))
             .collect();
         self.since = secs;
@@ -183,7 +209,7 @@ impl Held {
         let Some(last) = self.gone.take() else {
             return false;
         };
-        self.folder = made(&now.model.root).or(self.folder);
+        self.folder = created(&now.model.root).or(self.folder);
         let there = There::of(now);
         let mut items: Vec<Item> = (last.items.iter())
             .filter(|it| !there.same(it))
@@ -215,9 +241,11 @@ impl Held {
     /// Say what `now` lacks or has otherwise of the items held.
     fn compare(&mut self, now: &Project, there: &There) -> bool {
         let mut seen = HashSet::new();
-        let ones: Vec<&Item> = (self.items.iter())
+        let mut ones: Vec<&Item> = (self.items.iter())
             .filter(|it| it.id.is_empty() || seen.insert(it.id.as_str()))
             .collect();
+        // The missing ones are named first, as they are counted first.
+        ones.sort_by_key(|it| there.id(it));
         let changed = ones.iter().filter(|it| there.id(it)).count();
         let name = |it: &&Item| {
             graph::key_in(&now.model, it).unwrap_or_else(|| match it.short_id() {
@@ -228,9 +256,11 @@ impl Held {
         let kept = (!ones.is_empty()).then(|| Kept {
             items: self.items.len(),
             since: self.since,
-            missing: ones.len() - changed,
-            changed,
-            names: ones.iter().take(NAMED).map(name).collect(),
+            lacks: lacks(
+                ones.len() - changed,
+                changed,
+                &ones.iter().take(NAMED).map(name).collect::<Vec<_>>(),
+            ),
         });
         self.show(kept)
     }
@@ -292,7 +322,7 @@ impl Held {
     /// What is not back is forgotten once nothing has come for [`LEAVING`].
     pub fn let_go_later(&mut self, at: Instant) {
         self.forget_left(at);
-        if self.came.is_some_and(|t| at.duration_since(t) > LEAVING) {
+        if self.gone.is_none() && self.came.is_some_and(|t| at.duration_since(t) > LEAVING) {
             self.forget();
         }
     }
@@ -304,7 +334,11 @@ impl Held {
         let last = self.gone.as_ref().map_or(&[][..], |p| &p.items);
         Some(write(
             last.iter().chain(&self.items),
-            &self.unread,
+            // Once it is back, of the files whose items are missing.
+            &(self.unread.iter())
+                .filter(|(f, _)| self.gone.is_some() || self.items.iter().any(|it| it.file == *f))
+                .cloned()
+                .collect::<Vec<_>>(),
             model,
             project,
         ))
@@ -333,24 +367,34 @@ fn write<'a>(
         .map(|it| (it, it.id.is_empty() || ids.insert(it.id.as_str())))
         .collect();
     all.sort_by(|(a, _), (b, _)| a.file.cmp(&b.file));
+    let reads = model.file_type_for(Path::new(FILE)).is_some();
+    let model = &*with_markdown(model);
+    let how = match reads {
+        true => {
+            "Put this file into the project, and tyr reads them there again; `tyr check` names \
+                 those that are there already."
+        }
+        false => {
+            "The project's model has no file type for `.md`: give this file the ending of its \
+                  Markdown files, or copy the items out of it."
+        }
+    };
     // A name is no tag, whatever it holds.
     let name = |s: &str| code_span(&s.replace(['<', '\n', '\r'], "_"));
     let mut out = format!(
         "Items only: the text between them, the fields of documents, the model, code and \
          pictures are not in here.\n\n\
          {} of {} as tyr last read them before the folder went, each under the file it stood \
-         in. Put this file into the project, and tyr reads them there again; `tyr check` names \
-         those that are there already.\n",
+         in. {how}\n",
         counted(all.len(), "item"),
         name(project),
     );
     let lost: Vec<String> = (unread.iter())
-        .filter(|(f, _)| all.iter().any(|(it, _)| it.file == *f))
         .map(|(f, line)| name(&format!("{f}:{line}")))
         .collect();
     if !lost.is_empty() {
         out += &format!(
-            "\nTags that tyr could not read are not in here either: {}.\n",
+            "\nWhat tyr could not read is not in here either: {}.\n",
             lost.join(", ")
         );
     }
@@ -390,11 +434,33 @@ fn longest(text: &str) -> usize {
     (text.split(|c| c != '`').map(str::len).max()).unwrap_or(0)
 }
 
+/// `model`, with Markdown for `.md` files where it has nothing for them.
+fn with_markdown(model: &Model) -> Cow<'_, Model> {
+    if model.file_type_for(Path::new(FILE)).is_some() {
+        return Cow::Borrowed(model);
+    }
+    let mut model = model.clone();
+    if let Some(format) = crate::formats::Registry::builtin().get("markdown") {
+        model.files.push(FileType {
+            name: "markdown".into(),
+            format,
+            extensions: vec![".md".into()],
+            tags: TagStyle::Fenced,
+            comment: None,
+            title: None,
+            line_width: None,
+            write_results: None,
+            anchors: Default::default(),
+        });
+    }
+    Cow::Owned(model)
+}
+
 /// The item `it` as text of a Markdown file from which tyr reads the same item again; else, as
 /// an error, the text all the same.
 fn as_read(model: &Model, it: &Item) -> Result<String, String> {
     let Some(ft) = model.file_type_for(Path::new(FILE)) else {
-        return Err(it.data.clone() + "\n");
+        unreachable!("`with_markdown` gives one");
     };
     let new = as_new(it);
     let mut plain = String::new();
@@ -454,24 +520,23 @@ fn as_new(it: &Item) -> NewItem<'_> {
     }
 }
 
-impl Kept {
-    /// What the project that is back lacks: "without 1 item and with 2 changed: S-9, S-22".
-    pub fn lacks(&self) -> String {
-        let without =
-            (self.missing > 0).then(|| format!("without {}", counted(self.missing, "item")));
-        let with = (self.changed > 0).then(|| match self.missing {
-            0 => format!("with {} changed", counted(self.changed, "item")),
-            _ => format!("with {} changed", self.changed),
-        });
-        let parts: Vec<String> = without.into_iter().chain(with).collect();
-        let more = (self.missing + self.changed).saturating_sub(self.names.len());
-        let more = match more {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        };
-        format!("{}: {}{more}", parts.join(" and "), self.names.join(", "))
-    }
+/// What a project that is back lacks, `missing` items and `changed` ones, the first of them by
+/// name: "without 1 item and with 2 changed: S-9, S-22, S-23".
+fn lacks(missing: usize, changed: usize, names: &[String]) -> String {
+    let without = (missing > 0).then(|| format!("without {}", counted(missing, "item")));
+    let with = (changed > 0).then(|| match missing {
+        0 => format!("with {} changed", counted(changed, "item")),
+        _ => format!("with {changed} changed"),
+    });
+    let parts: Vec<String> = without.into_iter().chain(with).collect();
+    let more = match (missing + changed).saturating_sub(names.len()) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("{}: {}{more}", parts.join(" and "), names.join(", "))
+}
 
+impl Kept {
     /// What follows it: that tyr has them as they were `before` a time.
     pub fn text(&self, before: &str) -> String {
         format!(
@@ -535,8 +600,8 @@ mod tests {
     }
 
     /// What is not back, in words, whether or not it is said yet.
-    fn lacks(h: &Held) -> String {
-        h.so_far().map_or(String::new(), Kept::lacks)
+    fn said_of(h: &Held) -> String {
+        h.so_far().map_or(String::new(), |k| k.lacks.clone())
     }
 
     /// Of each item held to save: its id and what it holds.
@@ -546,6 +611,19 @@ mod tests {
             .collect();
         all.sort();
         all
+    }
+
+    /// <tyr-item id="1b4a0818-f4b3-41ae-b32f-c6ddc48ec0d0" type="unittest">
+    /// Of many items that are not back the first are named and the others counted.
+    /// <tyr-link type="verifies" target="c28edb65-aa9c-4dfa-bd23-976024bab083"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_items_are_counted() {
+        let names = ["S-1", "S-2", "S-3", "S-4", "S-5"].map(String::from);
+        assert_eq!(
+            super::lacks(1, 7, &names),
+            "without 1 item and with 7 changed: S-1, S-2, S-3, S-4, S-5 and 3 more"
+        );
     }
 
     /// <tyr-item id="ecca3ef5-a369-42e6-ac55-5b8c3244cb19" type="unittest">
@@ -644,6 +722,35 @@ mod tests {
             "{file}"
         );
         assert!(file.contains("9 items of `demo/x`"), "{file}");
+        // What was not read is named, and a model without `.md` gets whole items all the same.
+        std::fs::write(
+            root.join("latin.md"),
+            b"<tyr-item id=\"x\" type=\"req\">\xe9</tyr-item>",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("bad.md"),
+            "<tyr-item type=\"req\">\n\nA.\n\n<tyr-link type=\"refines\"/>\n</tyr-item>\n",
+        )
+        .unwrap();
+        let mut held = Held::default();
+        held.went(&read(&root), Some(Gone::Folder), now);
+        let unread = held.file(&project.model, "x").unwrap();
+        assert!(
+            unread.contains("not in here either: `bad.md:5`, `latin.md:1`, `lib.rs:10`."),
+            "{unread}"
+        );
+        let own = MODEL.to_string() + "files:\n  - {name: markdown, extensions: [.markdown]}\n";
+        std::fs::write(root.join("tyr-model.yaml"), own).unwrap();
+        let other = read(&root);
+        assert!(!other.items.is_empty());
+        let mut held = Held::default();
+        held.went(&other, Some(Gone::Folder), now);
+        let whole = held.file(&other.model, "x").unwrap();
+        assert!(
+            whole.contains("no file type for `.md`") && whole.contains(&id(6)),
+            "{whole}"
+        );
         for f in ["a.md", "lib.rs", "z.md"] {
             assert!(file.contains(&format!("\n## `{f}`\n")), "{file}");
         }
@@ -682,10 +789,11 @@ mod tests {
         // Long ago, and by the user.
         rm("e.md");
         step(&mut held, &mut last, true, 1);
-        rm("d.md");
+        std::fs::write(root.join("d.md"), "").unwrap();
         step(&mut held, &mut last, false, 100);
+        // Found by a write of the user's.
         rm("a.md");
-        step(&mut held, &mut last, true, 110);
+        step(&mut held, &mut last, false, 110);
         rm("b.md");
         step(&mut held, &mut last, true, 130);
         assert!(held.says().is_none());
@@ -704,8 +812,8 @@ mod tests {
         write(&root, &[("c.md", item(3, "It stands."))]);
         step(&mut held, &mut last, true, 160);
         assert_eq!(
-            lacks(&held),
-            "without 2 items and with 1 changed: R-3, R-1, R-2"
+            said_of(&held),
+            "without 2 items and with 1 changed: R-1, R-2, R-3"
         );
         assert!(!held.look(at(163).0) && held.says().is_none());
         std::fs::remove_dir_all(&root).unwrap();
@@ -718,12 +826,15 @@ mod tests {
         );
         assert_eq!(named(&held, &last), [true, true, true, false, false]);
 
+        // A front end that holds nothing on for long does so while it is gone.
+        held.let_go_later(at(400).0);
+        assert_eq!(held.says().unwrap().items, 4);
         write(&root, &[("a.md", file(1))]);
         step(&mut held, &mut last, true, 180);
-        assert_eq!(lacks(&held), "without 2 items: R-3, R-2");
+        assert_eq!(said_of(&held), "without 2 items: R-3, R-2");
         write(&root, &[("b.md", file(2))]);
         step(&mut held, &mut last, true, 183);
-        assert_eq!(lacks(&held), "without 1 item: R-3");
+        assert_eq!(said_of(&held), "without 1 item: R-3");
         // Each time something comes, it is waited for more.
         assert!(!held.look(at(186).0));
         assert!(held.look(at(187).0) && !held.look(at(189).0));
@@ -731,10 +842,10 @@ mod tests {
         // Edited since: no loss.
         write(&root, &[("a.md", item(1, "Edited."))]);
         step(&mut held, &mut last, true, 200);
-        assert_eq!(lacks(&held), "without 1 item: R-3");
+        assert_eq!(said_of(&held), "without 1 item: R-3");
         write(&root, &[("c.md", file(3))]);
         step(&mut held, &mut last, true, 210);
-        assert_eq!(lacks(&held), "with 1 item changed: R-3");
+        assert_eq!(said_of(&held), "with 1 item changed: R-3");
         write(&root, &[("c.md", item(3, "It stands."))]);
         step(&mut held, &mut last, true, 220);
         // Neither version can be told from the other: both were lost, one is there again.
@@ -784,6 +895,10 @@ mod tests {
                 vec![("a.md", a.clone() + &item(2, "It turns."))],
                 "with 1 item changed: R-2",
             ),
+            (
+                vec![("a.md", a.clone() + &b.replace(&id(2), &id(8)))],
+                "without 1 item: R-2",
+            ),
             (vec![("a.md", a.clone())], "without 1 item: R-2"),
             (
                 vec![("a.md", b.replace("It turns.", ""))],
@@ -800,7 +915,7 @@ mod tests {
             write(&root, &files);
             let is = read(&root);
             held.read(&was, &is, true, now);
-            assert_eq!(lacks(&held), said);
+            assert_eq!(said_of(&held), said);
             assert_eq!(held.held() == 0, said.is_empty());
             // What goes or changes later on is edited: it adds nothing.
             let told = |held: &Held| held.so_far().map_or(0, |k| k.items);
@@ -814,7 +929,8 @@ mod tests {
     /// <tyr-item id="9ce9c414-2df2-460c-92b4-4d71ed23fed0" type="unittest">
     /// In a folder that stays nothing is held, whatever another branch has there, nor while only the
     /// model file is missing; with every file of items missing too it is held. A folder made
-    /// anew between two looks is told as one that went, where the file system says when it was made.
+    /// anew between two looks is told as one that went, where the file system says when it was made,
+    /// but not one with the same files.
     /// <tyr-link type="verifies" target="676f0548-8910-41a6-a576-40d8eddfee89"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -843,7 +959,7 @@ mod tests {
         write(&root, &[]);
         let empty = read(&root);
         assert!(held.read(&is, &empty, true, now));
-        assert_eq!(lacks(&held), "without 1 item: R-1");
+        assert_eq!(said_of(&held), "without 1 item: R-1");
         let seen = |items| LetGo { since: 7, items };
         assert!(held.let_go(&seen(2)).is_err());
         assert!(held.let_go(&seen(1)).is_ok() && held.let_go(&seen(1)).is_ok());
@@ -854,11 +970,26 @@ mod tests {
         held.read(&empty, &was, true, now);
         let other = root.with_file_name("other");
         write(&other, &[("a.md", item(4, "It turns."))]);
-        let told = made(&other) != made(&root);
+        let told = created(&other) != created(&root);
         std::fs::remove_dir_all(&root).unwrap();
         std::fs::rename(&other, &root).unwrap();
         held.read(&was, &read(&root), true, now);
-        assert_eq!(lacks(&held), if told { "without 1 item: R-3" } else { "" });
+        assert_eq!(
+            said_of(&held),
+            if told { "without 1 item: R-3" } else { "" }
+        );
+
+        // One with the same files, whose times are the same too: a look finds nothing to read.
+        let is = read(&root);
+        let mut held = Held::new(&root);
+        let copy = root.with_file_name("copy");
+        write(&copy, &[("a.md", item(4, "It turns."))]);
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::rename(&copy, &root).unwrap();
+        held.stands(Held::folder(&root));
+        write(&root, &[("a.md", item(4, "It stands."))]);
+        held.read(&is, &read(&root), true, now);
+        assert!(held.so_far().is_none());
     }
 
     /// <tyr-item id="2702c2d0-980a-454c-a4be-7afd851f1508" type="unittest">
@@ -888,6 +1019,6 @@ mod tests {
             assert_eq!(held.held(), 1);
             assert!(before.iter().all(|p| p.upgrade().is_none()));
         }
-        assert_eq!(lacks(&held), "with 1 item changed: R-1");
+        assert_eq!(said_of(&held), "with 1 item changed: R-1");
     }
 }
