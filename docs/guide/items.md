@@ -686,6 +686,17 @@ after them. In a Markdown file they are a pipe table, the key a link to the item
 </tyr-table>
 ```
 
+Where a table is shown (`tyr doc`, `tyr show` on a terminal, both UIs), a line above it says what
+its queries ask and how many items they find now:
+
+```text
+4 items · demo/lamp where type == "req" && doc.key == "light.md" · and 1 more query
+```
+
+The count is over all its queries, and rows named by a reference are counted apart. It says
+`nothing found` only of queries that have an answer, else `not known`: a project that isn't
+there, or a mistake in the query.
+
 In a source comment they are plain ASCII: a grid, columns two spaces apart, when it fits
 the file type's `line_width` (100 when it has none), else one record per row, the values
 aligned and wrapped, `---` between records. In a documentation comment (`///`, `//!`,

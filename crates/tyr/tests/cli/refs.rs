@@ -963,6 +963,7 @@ fn references_written_where_they_belong() {
 /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
 /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
 /// <tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"></tyr-link>
+/// <tyr-link type="verifies" target="4a51276f-6e2a-405c-a5e0-409b21322b83"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tables_in_documents() {
@@ -1064,6 +1065,18 @@ fn tables_in_documents() {
     // The row a reference names is marked: removing the table takes that reference along.
     assert_eq!(t["rows"][0]["named"], true);
     assert_eq!(t["written"], 1);
+    // What its query asks and finds, in the JSON and as text.
+    assert_eq!(
+        t["caption"],
+        serde_json::json!({
+            "finds": "2 items",
+            "asks": "where type == \"sys_req\"",
+            "more": "and 1 row by reference",
+        })
+    );
+    let r = tyr(p, &["doc", f, "--outline"]);
+    let line = "2 items · where type == \"sys_req\" · and 1 row by reference\n      Key ";
+    assert!(r.stdout.contains(line), "{}", r.stdout);
     assert!(t["rows"][2].get("named").is_none());
     assert_eq!(
         t["rows"][2]["cells"],

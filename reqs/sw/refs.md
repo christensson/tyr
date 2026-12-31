@@ -363,3 +363,21 @@ A `<tyr-table>`'s headings, written into files and shown in every view, shall be
 <tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4a51276f-6e2a-405c-a5e0-409b21322b83" type="sw-req" status="implemented">
+```
+
+### What a table asks and finds
+
+Above a table with queries, `tyr doc FILE`, rendered item text (`tyr show`, the terminal UI) and the documents and item texts of both UIs shall show one line in the same words: how many items its queries find together, each counted once; which project the first query asks, its limit and its condition; how many more queries there are, naming each other project they ask; and how many rows come by reference. JSON of `doc` gives its parts as the table's `caption`.
+
+Where a query has no answer (SW-LIST-19) or a tag in the table is not read, the line shall say "not known", or that the rest is not known, never that nothing is found; it shall show that query, and the reason where nothing below the table gives it. A long condition shall be cut at the end of a word outside quotes, shown by `…`; project, limit and count never are. The web UI gives the whole line in a tooltip.
+
+The web UI shows an item's table as its rows are written: where those are not the rows of now, not written yet, or kept out of the file (`write_results: false`), its line shall say so. The terminal UI's line shall be followed by how many of the rows it hides as obsolete.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-27</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```

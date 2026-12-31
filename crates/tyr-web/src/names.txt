@@ -3,6 +3,9 @@ AffectedItem.link
 AffectedItem.review
 AffectedItem.reviewed
 AffectedItem.via
+Caption.asks
+Caption.finds
+Caption.more
 ChangedItem.affects
 ChangedItem.became
 ChangedItem.change
@@ -144,6 +147,7 @@ DocCount.items
 DocCount.obsolete
 DocCount.project
 DocCount.refs
+DocCount.tables
 DocHeading.line
 DocHeading.text
 DocItem.file
@@ -177,6 +181,7 @@ DocRow.cells
 DocRow.item
 DocRow.named
 DocRow.text
+DocTable.caption
 DocTable.columns
 DocTable.fails
 DocTable.rows
@@ -254,6 +259,7 @@ Fixed.file
 Fixed.known_gaps
 Fixed.refs
 Fixed.reviewed
+Fixed.tables
 Fixed.targets
 Found.base
 Found.change
@@ -590,6 +596,7 @@ RefResult.removed
 RefResult.table
 RefResult.to
 RefStats.stale
+RefStats.tables
 RefStats.total
 RefView.file
 RefView.item
@@ -728,6 +735,7 @@ Shown.beside
 Shown.diagnostics
 Shown.known_gaps
 Shown.only_strict
+Shown.tables
 Side.items
 SmallChange.kind
 SmallChange.name
@@ -828,6 +836,7 @@ model.autolinks[].url
 model.beside.code
 model.beside.others
 model.beside.types
+model.caption.finds
 model.choices[].by
 model.choices[].links
 model.choices[].name
@@ -979,6 +988,9 @@ model.require_outgoing.any_of
 model.require_outgoing.except
 model.require_outgoing.severity
 model.says[].text
+model.tables[].caption
+model.tables[].item
+model.tables[].key
 model.takes.event_sources
 model.takes.events
 model.takes.field_types

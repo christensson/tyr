@@ -1541,6 +1541,23 @@ mod tests {
             ""
         );
         assert!(none.contains("No item matches the table"));
+        // What its queries ask and find stands above, in place of that note.
+        let asks = "where a == \"<b>\" && title.contains(\"a long, long, long, long, long, long, long, long, long, long title\") && c";
+        let mut t = json!({"columns": ["key"], "rows": [],
+            "caption": {"finds": "nothing found", "asks": asks}});
+        let html = table_html(&t, &d);
+        assert!(!html.contains("No item") && !html.contains("<b>"), "{html}");
+        let whole = crate::md::escape(asks);
+        assert!(
+            html.contains(&format!(
+                "title=\"nothing found · {whole}\">nothing found · where a == "
+            )),
+            "{html}"
+        );
+        assert!(html.contains(" &amp;&amp; …</span>"), "{html}");
+        t["rows"] = json!([{"item": {"item": "R-1"}, "cells": ["R-1"]}]);
+        let html = table_html(&t, &d);
+        assert!(html.find("nothing found").unwrap() < html.find("<table").unwrap());
         assert!(
             table_html(&json!({"columns": [], "rows": []}), &d).contains("without valid columns")
         );

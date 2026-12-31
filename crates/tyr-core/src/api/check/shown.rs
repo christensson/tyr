@@ -49,6 +49,10 @@ pub struct Shown {
     /// ([`crate::api::merge`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub beside: Vec<String>,
+    /// What stands above each table with queries in an item's text, whose rows the browser
+    /// shows as they are written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<crate::refs::Written>,
 }
 
 /// [`Shown`] of the whole project, with what the front end knows `beside` it.
@@ -59,6 +63,7 @@ pub fn shown(ws: &Workspace, beside: Vec<String>) -> crate::Result<Shown> {
         only_strict: only_strict(ws, &scope),
         known_gaps: known_gaps::by_entry(ws, &scope),
         beside,
+        tables: crate::refs::written(&ws.snapshot().world()),
     })
 }
 

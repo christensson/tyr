@@ -91,6 +91,8 @@ pub struct Store {
     /// The queries that fail, each with the id of the item it stands in: texts with
     /// queries are drawn again only when this changes.
     failing: Memo<Vec<(String, crate::md::QueryFails)>>,
+    /// What stands above the tables in items' texts, set only when it changes.
+    tables: RwSignal<Vec<tyr_core::refs::Written>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
     pub live: RwSignal<bool>,
@@ -355,6 +357,8 @@ pub struct Checked {
     known_gaps: Vec<KnownGaps>,
     #[serde(default)]
     beside: Vec<String>,
+    #[serde(default)]
+    tables: Vec<tyr_core::refs::Written>,
 }
 
 /// The lowest notice the mouse or the keyboard is on.
@@ -412,6 +416,7 @@ impl Store {
             beside: RwSignal::new(Vec::new()),
             problems,
             failing,
+            tables: RwSignal::new(Vec::new()),
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
             live: RwSignal::new(false),
@@ -1027,6 +1032,11 @@ impl Store {
             .with(|f| (f.iter().filter(|x| x.0 == id).map(|x| x.1.clone())).collect())
     }
 
+    /// What stands above the tables with queries of the item `id`; tracked.
+    pub fn tables_of(&self, id: &str) -> Vec<tyr_core::refs::Written> {
+        (self.tables).with(|t| t.iter().filter(|t| t.item == id).cloned().collect())
+    }
+
     /// Track what the items are called and where they are, here and in the other projects:
     /// what is drawn by the index read untracked is drawn again when that changes, first when
     /// the items come, and not with every change of the project.
@@ -1434,6 +1444,9 @@ impl Store {
             s.only_strict.set(c.only_strict);
             s.known_gaps.set(c.known_gaps);
             s.beside.set(c.beside);
+            if s.tables.with_untracked(|t| *t != c.tables) {
+                s.tables.set(c.tables);
+            }
             s.checked.set((p, Wait::Done));
         });
         if s.served().is_some_and(|p| p.review) {

@@ -90,7 +90,13 @@ pub fn doc_part(p: &tyr_core::api::document::DocPart, s: &Styles) -> String {
     if let Some(t) = &p.table {
         // The table as a grid, its rows as they are now.
         let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
-        let lines = tyr_core::refs::grid(&t.headings, &cells, false);
+        let mut lines = tyr_core::refs::grid(&t.headings, &cells, false);
+        if let Some(c) = &t.caption {
+            if t.rows.is_empty() {
+                lines.clear();
+            }
+            lines.insert(0, c.whole());
+        }
         return format!("{:>4}  {}\n\n", p.line, lines.join("\n      "));
     }
     if let Some(t) = &p.text {

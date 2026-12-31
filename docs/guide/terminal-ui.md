@@ -191,7 +191,8 @@ walk to a linked item, opening its document, and `z i` hides the text outside it
 
 The items a `<tyr-list>` names or its `<tyr-query>` finds stand where the list is, with a
 dashed bar `╎` and the place each is held (a query that finds nothing says so), and a
-`<tyr-table>` is drawn as a table whose rows `↑` `↓` reach like items; a file with only
+`<tyr-table>` is drawn as a table whose rows `↑` `↓` reach like items, below a line that says
+[what its queries ask and find](items.md#tables); a file with only
 references is in the outline with their count, and opens on the first item it lists.
 
 References in text show as links to their targets. `u` goes from a listed item to the

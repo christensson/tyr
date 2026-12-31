@@ -22,6 +22,9 @@ use crate::model::AnchorStyle;
 use crate::parse::Parsed;
 use crate::scan::{Item, LineIndex, Project, Ref, RefList, RefQuery};
 
+mod caption;
+pub use caption::{Caption, Written, caption, table_key, written};
+
 /// How a reference shows its target (`show="…"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -2234,6 +2237,7 @@ fn display_tables<'a>(
         let body = c.get(3).map_or("", |b| &text[b.range()]);
         let mut rows = Vec::new();
         let mut failed: Vec<String> = Vec::new();
+        let (mut asked, mut named) = (Vec::new(), 0);
         for m in CHILD.captures_iter(body) {
             let node = m.get(0).expect("whole").as_str();
             let open_end = node.find('>').map_or(node.len(), |p| p + 1);
@@ -2247,6 +2251,7 @@ fn display_tables<'a>(
                 };
                 let target = crate::scan::canonical_id(&get("target").unwrap_or_default());
                 let project = get("project").filter(|p| !p.is_empty());
+                named += usize::from(!target.is_empty());
                 match target_in(w, k, &target, project.as_deref()) {
                     Target::Found { item, .. } => rows.push(Row::Item(item)),
                     _ if target.is_empty() => {}
@@ -2256,9 +2261,13 @@ fn display_tables<'a>(
                 let spec = QuerySpec::from_attrs(
                     attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())),
                 );
-                match (spec.map_err(QueryError::Invalid))
-                    .and_then(|spec| shown_rows(w, k, &spec, selection))
-                {
+                let found = (spec.clone().map_err(QueryError::Invalid))
+                    .and_then(|spec| shown_rows(w, k, &spec, selection));
+                asked.push(match spec {
+                    Ok(spec) => caption::Asked::new(w, k, spec, found.clone()),
+                    Err(_) => caption::Asked::malformed(),
+                });
+                match found {
                     Ok(found) => rows.extend(found.into_iter().map(Row::Item)),
                     Err(e) => {
                         let why = query_failed(&e);
@@ -2269,14 +2278,21 @@ fn display_tables<'a>(
                 }
             }
         }
-        // A paragraph each.
+        // A tag among its children that is not read; its rows follow them.
+        let unread = (CHILD.replace_all(body, "").lines().map(str::trim))
+            .find(|l| !l.is_empty())
+            .is_some_and(|l| l.starts_with("<tyr-"));
+        // A paragraph each: what its queries ask and find above it, why not below.
+        let above = Caption::new(&asked, named, unread).map(|c| as_plain(&c.line(CAPTION)));
         let failed = failed.join("\n\n");
         if rows.is_empty() {
+            let above = above.unwrap_or_else(|| "*No item matches the table.*".into());
             return match failed.is_empty() {
-                true => "*No item matches the table.*".to_string(),
-                false => failed,
+                true => above,
+                false => format!("{above}\n\n{failed}"),
             };
         }
+        let above = above.map_or(String::new(), |a| format!("\n{a}\n"));
         let mut cells = table_cells(w, &columns, &rows);
         for (row, r) in cells.iter_mut().zip(&rows) {
             for (c, v) in row.iter_mut().enumerate() {
@@ -2299,8 +2315,8 @@ fn display_tables<'a>(
         let headings: Vec<String> = columns.iter().map(|c| heading_in(model, c)).collect();
         let table = grid(&headings, &cells, true).join("\n");
         match failed.is_empty() {
-            true => format!("\n{table}\n"),
-            false => format!("\n{table}\n\n{failed}\n"),
+            true => format!("{above}\n{table}\n"),
+            false => format!("{above}\n{table}\n\n{failed}\n"),
         }
     })
 }
@@ -2310,9 +2326,18 @@ fn display_tables<'a>(
 fn query_failed(e: &QueryError) -> String {
     let why = e.message();
     let why = why.lines().next().unwrap_or_default().trim_end();
-    let mut out = String::from("(query: ");
+    format!("(query: {})", as_plain(why))
+}
+
+/// How many characters the line above a table in an item's text has at most: what is asked
+/// is cut to that.
+const CAPTION: usize = 100;
+
+/// `text` as Markdown that reads as it is written.
+fn as_plain(text: &str) -> String {
+    let mut out = String::new();
     let mut before = ' ';
-    let mut rest = why.chars().peekable();
+    let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
         // An `_` within a word is no emphasis, and a tag must not start here.
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
@@ -2327,7 +2352,6 @@ fn query_failed(e: &QueryError) -> String {
         }
         before = c;
     }
-    out.push(')');
     out
 }
 
@@ -2945,7 +2969,9 @@ mod tests {
     /// <tyr-item id="665e1d2a-46c4-4019-8cf1-bc4ae96a68a6" type="unittest">
     /// Text as a reader sees it shows why a query of a table fails, any failure and each
     /// once: below the rows its other children give, or in the table's place when it has
-    /// none; a table whose queries find nothing says so as before.
+    /// none. Above stands the line of what its queries ask and find, which says "nothing
+    /// found" only of queries that have an answer: not of a value that cannot be there, nor
+    /// beside a tag that is not read.
     /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2978,7 +3004,12 @@ mod tests {
         assert!(s.contains(row), "{s}");
         assert!(s.trim_end().ends_with(&format!(" |\n\n{why}")), "{s}");
         assert_eq!(s.matches(why).count(), 1, "{s}");
-        assert_eq!(table(unknown).trim(), why);
+        let line = "not known · t/x where type == \"r\"";
+        assert_eq!(table(unknown).trim(), format!("{line}\n\n{why}"));
+        assert!(
+            table(&format!("{named}\n{unknown}"))
+                .contains(&format!("{line} · and 1 row by reference\n"))
+        );
         let s = table(&format!("{unknown}\n<tyr-query q='type =='/>"));
         assert_eq!(s.matches("(query: ").count(), 2, "{s}");
         // The reason's first line, as plain text: no emphasis, entity or lost character.
@@ -2989,9 +3020,20 @@ mod tests {
             "(query: a \\*b\\* \\_c\\_ d_e \\`f\\` &lt;tyr-ref/>)"
         );
         assert_eq!(
-            table("<tyr-query q='type == \"x\"'/>").trim(),
-            "*No item matches the table.*"
+            table("<tyr-query q='type == \"r\" && key == \"x_\"'/>").trim(),
+            "nothing found · where type == \"r\" && key == \"x\\_\""
         );
+        // What cannot be there is not found to be nothing.
+        let s = table("<tyr-query q='type == \"x\"'/>");
+        assert!(s.contains("not known: ") && !s.contains("nothing"), "{s}");
+        // Nor what a tag asks that is not read; one in a row is a row's.
+        let s = table("<tyr-query q='type == \"r\"'/>\n<tyr-qury q='true'/>\n\n| a |");
+        assert!(s.contains("1 item, the rest not known: a tag"), "{s}");
+        let s = table("<tyr-query q='type == \"r\"'/>\n\n| Key |\n<tyr-x");
+        assert!(s.contains("\n1 item · where"), "{s}");
+        // Without a query, no line.
+        assert!(!table(named).contains("item"));
+        assert_eq!(table("").trim(), "*No item matches the table.*");
     }
 
     /// <tyr-item id="673d0796-825e-4cec-aedc-982980bf61fa" type="unittest">

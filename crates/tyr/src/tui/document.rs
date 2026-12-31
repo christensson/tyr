@@ -409,14 +409,14 @@ pub(super) fn table_items(rows: &[Row]) -> impl Iterator<Item = ItemRef> + '_ {
 
 /// Draw table `li`: a heading row, a rule and a row per item (each selectable), as the
 /// table's columns give them, behind the dashed bar of items held elsewhere. Rows too wide
-/// for the view are cut with `…`. Without rows as its queries fail (`fails`), nothing is
-/// drawn: the notes that follow say why.
+/// for the view are cut with `…`. Above them what its queries ask and find; without rows as its
+/// queries fail (`fails`), only that is drawn: the notes that follow say why.
 #[allow(clippy::too_many_arguments)]
 fn lay_table(
     out: &mut Laid,
     w: &tyr_core::graph::World,
     s: &Shown,
-    project: &tyr_core::scan::Project,
+    (k, project): (usize, &tyr_core::scan::Project),
     li: usize,
     rows: &[Row],
     fails: bool,
@@ -427,23 +427,39 @@ fn lay_table(
     let columns = project.lists[li].columns.clone().unwrap_or_default();
     let pad = || Span::raw(" ".repeat(margin + 1));
     let bar = || Span::styled("╎ ", dim);
+    let all = rows.len();
     let rows: Vec<Row> = rows
         .iter()
         .filter(|r| !matches!(r, Row::Item(t) if (s.hidden)(*t)))
         .cloned()
         .collect();
-    if fails && !columns.is_empty() && rows.is_empty() {
-        // Why it has no rows follows (`Part::QueryNote`).
-        return;
+    let hidden = all - rows.len();
+    let room = width.saturating_sub(margin + 3).max(10);
+    let note = |out: &mut Laid, text: &str| {
+        for l in plain_lines(text, room, dim) {
+            let l = Span::styled(l.to_string(), dim);
+            out.lines.push(Line::from(vec![pad(), bar(), l]));
+        }
+    };
+    let caption = tyr_core::refs::caption(w, k, li).filter(|_| !columns.is_empty());
+    if let Some(c) = &caption {
+        note(out, &c.line(room));
     }
+    let hidden = |out: &mut Laid| {
+        if hidden > 0 {
+            let s = if hidden == 1 { "" } else { "s" };
+            note(out, &format!("{hidden} obsolete item{s} hidden (z o)"));
+        }
+    };
     if columns.is_empty() || rows.is_empty() {
-        let note = if columns.is_empty() {
-            "a table without valid columns (see `tyr check`)"
-        } else {
-            "no item matches the table"
-        };
-        out.lines
-            .push(Line::from(vec![pad(), bar(), Span::styled(note, dim)]));
+        // Why it has no rows follows where a query fails (`Part::QueryNote`).
+        if columns.is_empty() {
+            note(out, "a table without valid columns (see `tyr check`)");
+        } else if all > 0 {
+            hidden(out);
+        } else if caption.is_none() && !fails {
+            note(out, "no item matches the table");
+        }
         out.lines.push(Line::default());
         return;
     }
@@ -452,7 +468,6 @@ fn lay_table(
         .collect();
     let cells = tyr_core::refs::table_cells(w, &columns, &rows);
     let lines = tyr_core::refs::grid(&headings, &cells, false);
-    let room = width.saturating_sub(margin + 3).max(10);
     let clip = |l: &str| -> String {
         if l.chars().count() > room {
             let mut c: String = l.chars().take(room - 1).collect();
@@ -488,6 +503,7 @@ fn lay_table(
             out.items.push((*t, row, row));
         }
     }
+    hidden(out);
     out.lines.push(Line::default());
 }
 
@@ -834,7 +850,17 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
             Part::Table { li, rows } => {
                 flush_hidden(&mut hidden_run, &mut out);
                 let fails = tyr_core::api::document::table_fails(project, &v.doc.parts, *li);
-                lay_table(&mut out, &w, s, project, *li, rows, fails, margin, width);
+                lay_table(
+                    &mut out,
+                    &w,
+                    s,
+                    (v.project, project),
+                    *li,
+                    rows,
+                    fails,
+                    margin,
+                    width,
+                );
             }
             Part::Item { .. } | Part::Listed { .. } | Part::Found { .. } => {
                 let (r, from) = match p {

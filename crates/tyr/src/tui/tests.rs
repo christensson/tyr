@@ -8136,8 +8136,10 @@ fn query_rows_in_documents() {
 /// A document's table is drawn as a table, heading, rule and a row per item, whose
 /// rows the arrow keys reach like items, the focused one highlighted; a row too wide
 /// is cut with `…`; a query of it that fails says why below it, wrapped, or in its place
-/// when it has no rows.
+/// when it has no rows. Above it stands what its queries ask and find, cut between words
+/// where it is narrow, and after its rows how many obsolete ones are hidden.
 /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
+/// <tyr-link type="verifies" target="4a51276f-6e2a-405c-a5e0-409b21322b83"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tables_in_documents() {
@@ -8159,6 +8161,7 @@ fn tables_in_documents() {
         "╎ SYS-BRK-1  Brake on pedal press  D",
         "╎ SYS-BRK-2  Brake light           B",
         "╎ the query fails:",
+        "╎ 2 items, the rest not known · where type == · and 1 more query",
     ] {
         assert!(s.contains(t), "{t}: {s}");
     }
@@ -8181,6 +8184,39 @@ fn tables_in_documents() {
     assert!(!s.contains("no item matches the table"), "{s}");
     // To its end, over several rows.
     assert!(s.contains("IDENTIFIER}"), "{s}");
+    assert!(s.contains("╎ not known · where type =="), "{s}");
+
+    // What it finds nothing for, and the rows hidden as obsolete.
+    std::fs::write(
+        d.path().join("requirements/table.md"),
+        concat!(
+            "# Table\n\n<tyr-table columns=\"key\">\n",
+            "<tyr-query q='key == \"SYS-BRK-1\" && title == \"none\"'/>\n</tyr-table>\n\n",
+            "<tyr-table columns=\"key\">\n",
+            "<tyr-query q='key in [\"SYS-BRK-1\", \"SYS-BRK-2\"] && (obsolete || !obsolete)'/>\n",
+            "</tyr-table>\n",
+        ),
+    )
+    .unwrap();
+    let brake = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&brake).unwrap();
+    let at = text.find("SYS-BRK-2").unwrap();
+    let tag = text[..at].rfind("<tyr-item ").unwrap() + "<tyr-item ".len();
+    std::fs::write(
+        &brake,
+        format!("{}obsolete=\"true\" {}", &text[..tag], &text[tag..]),
+    )
+    .unwrap();
+    app.reload().unwrap();
+    assert!(app.open_doc(0, "requirements/table.md"));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("╎ nothing found · where key == "), "{s}");
+    assert!(!s.contains("no item matches"), "{s}");
+    assert!(s.contains("╎ 2 items · where key in ["), "{s}");
+    assert!(s.contains("╎ 1 obsolete item hidden (z o)"), "{s}");
+    // Narrow: cut between words, what follows whole.
+    let s = screen(&app, 60, 40);
+    assert!(s.contains(" … "), "{s}");
 }
 
 /// <tyr-item id="fc4ef89e-4518-4549-be67-9f25209e50c7" type="unittest">

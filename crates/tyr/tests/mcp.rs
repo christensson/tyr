@@ -2286,7 +2286,10 @@ fn references_over_mcp() {
     );
     let text = r["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.contains("  41  Key        Title                 Asil\n      ---------"),
+        text.contains(concat!(
+            "  41  2 items · where type == \"sys_req\"\n",
+            "      Key        Title                 Asil\n      ---------"
+        )),
         "{text}"
     );
     // tyr_show names the queries that find an item.

@@ -307,8 +307,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   at most), giving way before the pins.
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
-  its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
-  item matches the table" when it has no rows, as in the TUI. Under it, each row a
+  its item, an obsolete row dimmed, a broken reference's row in the error colour; above it what
+  its queries ask and find (`refs::Caption`, in `.tyr-block-label`; in an item's text in place
+  of the word "table"); "No item matches the table" when it has neither rows nor queries. Under it, each row a
   reference names (`named`) has **Unlist**, which takes that row out alone; **Remove
   table…** asks a second click that names the written references going with it
   (`written`, `refs::removal`).

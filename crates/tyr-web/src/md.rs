@@ -31,6 +31,11 @@ pub trait Resolve {
     fn query_fails(&self, _attrs: &str) -> Option<String> {
         None
     }
+    /// What stands above the table known by `_key` ([`tyr_core::refs::table_key`]); `None`
+    /// where that is not known, and in an editor and a diff.
+    fn table(&self, _key: &str) -> Option<tyr_core::refs::Caption> {
+        None
+    }
     /// What stands where the image `_url` is written; `None` for its label.
     fn image(&self, _url: &str) -> Option<Image> {
         None
@@ -82,6 +87,9 @@ impl Resolve for Inside<'_> {
     }
     fn query_fails(&self, attrs: &str) -> Option<String> {
         self.0.query_fails(attrs)
+    }
+    fn table(&self, key: &str) -> Option<tyr_core::refs::Caption> {
+        self.0.table(key)
     }
     fn image(&self, url: &str) -> Option<Image> {
         let mut image = self.0.image(url).filter(|_| self.1)?;
@@ -737,17 +745,37 @@ pub fn query_fails(code: &str, message: &str) -> Option<QueryFails> {
     }
 }
 
-/// Why the query of a `<tyr-query>` with `attrs` as written fails, by what the check says
-/// of its item's queries, or by the attributes themselves.
-pub fn why_query_fails(attrs: &str, known: &[QueryFails]) -> Option<String> {
+/// What a `<tyr-query>` with `attrs` as written asks.
+fn spec_of(attrs: &str) -> Result<tyr_core::refs::QuerySpec, String> {
     let given: Vec<(&str, String)> = (tyr_core::refs::QUERY_ATTRIBUTES.into_iter())
         .filter_map(|n| Some((n, unescape(attr(attrs, n)?))))
         .collect();
-    let spec =
-        match tyr_core::refs::QuerySpec::from_attrs(given.iter().map(|(n, v)| (*n, v.as_str()))) {
-            Ok(spec) => spec,
-            Err(why) => return Some(why),
-        };
+    tyr_core::refs::QuerySpec::from_attrs(given.iter().map(|(n, v)| (*n, v.as_str())))
+}
+
+/// By what the server knows a table with these lines ([`tyr_core::refs::table_key`]).
+fn key_of(inner: &[&str]) -> String {
+    let queries: Vec<_> = (inner.iter().filter_map(|l| tyr_tag(l)))
+        .filter(|t| t.0 == "query")
+        .map(|t| spec_of(t.1).ok())
+        .collect();
+    let refs = inner.iter().filter(|l| l.trim().starts_with("<tyr-ref"));
+    tyr_core::refs::table_key(queries.iter().map(Option::as_ref), refs.count())
+}
+
+/// The line above a table, what it asks cut where that is long: whole in the tooltip.
+pub fn caption_html(c: &tyr_core::refs::Caption) -> String {
+    let (line, whole) = (escape(&c.line(120)), escape(&c.whole()));
+    format!("<span title=\"{whole}\">{line}</span>")
+}
+
+/// Why the query of a `<tyr-query>` with `attrs` as written fails, by what the check says
+/// of its item's queries, or by the attributes themselves.
+pub fn why_query_fails(attrs: &str, known: &[QueryFails]) -> Option<String> {
+    let spec = match spec_of(attrs) {
+        Ok(spec) => spec,
+        Err(why) => return Some(why),
+    };
     known.iter().find_map(|k| match k {
         QueryFails::Query { q, why } => (*q == spec.q).then(|| why.clone()),
         QueryFails::Project { id, why } => (spec.project.as_ref() == Some(id)).then(|| why.clone()),
@@ -858,7 +886,10 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
             }
             let label = match name {
                 "list" => "list".to_string(),
-                "table" => "table".to_string(),
+                "table" => match r.table(&key_of(&inner)) {
+                    Some(c) => caption_html(&c),
+                    None => "table".to_string(),
+                },
                 _ => match attr(attrs, "q") {
                     Some(q) => format!("query <code>{}</code>", escape(q)),
                     None => "query".to_string(),
@@ -2482,6 +2513,67 @@ mod tests {
         assert!(!render(&table("<tyr-query q='true'/>"), &r, false).contains("(query:"));
         assert!(!render(&table(bad), &(), false).contains("(query:"));
         assert!(!include_str!("wysiwyg.rs").contains("markdown_read"));
+    }
+
+    /// <tyr-item id="653a9e87-3a4e-404a-bc4a-fc6f508e059f" type="unittest">
+    /// Above a table in an item's text stands what the server says of it, known by its queries as
+    /// written, entities, limits and a broken attribute included; one it says nothing of, and
+    /// one in an editor or a diff, keeps the word "table".
+    /// <tyr-link type="verifies" target="4a51276f-6e2a-405c-a5e0-409b21322b83"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_table_says_what_it_asks() {
+        struct Known(Vec<tyr_core::refs::Written>);
+        impl Resolve for Known {
+            fn item(&self, _: &str) -> Option<(String, String)> {
+                None
+            }
+            fn table(&self, key: &str) -> Option<tyr_core::refs::Caption> {
+                Some(self.0.iter().find(|t| t.key == key)?.caption.clone())
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("tyr-web-asks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("tyr-model.yaml"), "items:\n  - name: r\n").unwrap();
+        let tables = [
+            ("<tyr-query q='type == &apos;r&apos;' limit=\"3\"/>", "1 item · at most 3 where type == &#39;r&#39;"),
+            (
+                "<tyr-ref target=\"00000000-0000-4000-8000-000000000001\"/>\n<tyr-query q=\"1 &lt; 0\"/>\n<tyr-query q='false'/>",
+                "nothing found · where 1 &lt; 0 · and 1 more query and 1 row by reference",
+            ),
+            ("<tyr-query q='true' limit=\"0\"/>", "not known"),
+        ]
+        .map(|(inner, line)| {
+            let t = format!("<tyr-table columns=\"type\">\n{inner}\n</tyr-table>");
+            (t, line)
+        });
+        let text: Vec<&str> = tables.iter().map(|t| t.0.as_str()).collect();
+        let id = "00000000-0000-4000-8000-000000000001";
+        let item = format!(
+            "<tyr-item id=\"{id}\" type=\"r\">\nA.\n\n{}\n</tyr-item>\n",
+            text.join("\n\n")
+        );
+        std::fs::write(dir.join("a.md"), item).unwrap();
+        let ws = tyr_core::api::Workspace::open(&dir, tyr_core::api::Access::ReadOnly).unwrap();
+        let shown = tyr_core::api::check::shown::shown(&ws, Vec::new()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shown.tables.len(), 3);
+        let r = Known(shown.tables);
+        for (t, line) in &tables {
+            let html = render(t, &r, false);
+            assert!(
+                html.contains(&format!("\">{line} · its rows"))
+                    || html.contains(&format!("\">{line}<")),
+                "{line}: {html}"
+            );
+            assert!(render(t, &(), false).contains("label\">table</div>"));
+        }
+        let other = render(
+            "<tyr-table columns=\"type\">\n<tyr-query q='x'/>\n</tyr-table>",
+            &r,
+            false,
+        );
+        assert!(other.contains("label\">table</div>"), "{other}");
     }
 
     /// <tyr-item id="87f8f0e7-c9fc-41c6-bc9b-5f477276519a" type="unittest">

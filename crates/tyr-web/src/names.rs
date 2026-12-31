@@ -592,6 +592,7 @@ fn core(app: &Source) -> Results {
             items: Vec::new(),
         }],
         beside: vec![String::new()],
+        tables: vec![Default::default()],
     };
     let shown = serde_json::to_value(shown).unwrap();
     core.sample(&shown, "Shown", "`shown`");

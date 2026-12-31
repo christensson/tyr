@@ -625,6 +625,9 @@ pub struct DocTable {
     /// The columns' headings, as the table's text writes them (ADR 0037). Not in the JSON.
     #[serde(skip)]
     pub headings: Vec<String>,
+    /// What its queries ask and how many items they find; left out without a query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<crate::refs::Caption>,
     pub rows: Vec<DocRow>,
     /// The `<tyr-ref>` written in the table, which removing it takes along.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -933,6 +936,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         headings: (columns.iter())
                             .map(|c| crate::refs::heading_in(&project.model, c))
                             .collect(),
+                        caption: crate::refs::caption(&world, 0, li),
                         columns,
                         rows,
                         written: crate::refs::written_in(project, li),

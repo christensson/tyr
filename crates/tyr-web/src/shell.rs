@@ -119,6 +119,8 @@ pub fn said(text: &str) -> AnyView {
 struct Reading<'a> {
     inner: &'a dyn md::Resolve,
     fails: Vec<md::QueryFails>,
+    /// What stands above its tables.
+    tables: Vec<tyr_core::refs::Written>,
     /// What the ids of its footnotes start with.
     id: String,
     /// The footnotes of the text it is a part of.
@@ -140,6 +142,11 @@ impl md::Resolve for Reading<'_> {
 
     fn query_fails(&self, attrs: &str) -> Option<String> {
         md::why_query_fails(attrs, &self.fails)
+    }
+
+    fn table(&self, key: &str) -> Option<tyr_core::refs::Caption> {
+        let t = self.tables.iter().find(|t| t.key == key)?;
+        Some(t.caption.clone())
     }
 
     fn reads(&self) -> Option<&str> {
@@ -222,15 +229,16 @@ pub fn markdown_part(
             _ => &names,
         };
         // Drawn again when the check says something else of queries, not at every check.
-        let fails = match what {
+        let (fails, tables) = match what {
             Read::Item(id) | Read::Field(id, _) if text.contains("<tyr-query") => {
-                s.query_failures(id)
+                (s.query_failures(id), s.tables_of(id))
             }
-            _ => Vec::new(),
+            _ => Default::default(),
         };
         let reading = Reading {
             inner: r,
             fails,
+            tables,
             id: md::text_id(text),
             notes,
         };

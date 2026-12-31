@@ -222,6 +222,10 @@ impl md::Resolve for Pictured<'_> {
         self.r.query_fails(attrs)
     }
 
+    fn table(&self, key: &str) -> Option<tyr_core::refs::Caption> {
+        self.r.table(key)
+    }
+
     fn reads(&self) -> Option<&str> {
         self.r.reads()
     }

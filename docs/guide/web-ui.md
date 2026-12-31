@@ -324,6 +324,9 @@ instead), and stays open for a next field. Fields that not every chosen item's t
 not offered; **Leave these out** goes on without the items that lack one.
 
 A list or table in an item's text whose query fails says why in its place, as Document does.
+Above a table with queries stands [what they ask and find](items.md#tables), a long condition cut
+with `…` and whole when you point at it. An item's text shows the rows as they are written: the
+line says so when those are not the rows of now.
 
 ### Check
 

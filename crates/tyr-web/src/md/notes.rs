@@ -168,6 +168,9 @@ impl Resolve for WithNotes<'_> {
     fn query_fails(&self, attrs: &str) -> Option<String> {
         self.0.query_fails(attrs)
     }
+    fn table(&self, key: &str) -> Option<tyr_core::refs::Caption> {
+        self.0.table(key)
+    }
     fn image(&self, url: &str) -> Option<Image> {
         self.0.image(url)
     }

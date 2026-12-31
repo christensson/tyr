@@ -1571,19 +1571,32 @@ pub(super) fn table_html(t: &Value, display: &tyr_core::display::ModelDisplay) -
     if columns.is_empty() {
         return note("A table without valid columns (see tyr check)");
     }
-    if rows.is_empty() && t["fails"] == true {
-        // The note after it says why.
-        return String::new();
-    }
+    // What its queries ask and find; the note after it says why one fails.
+    let of = |k: &str| (t["caption"][k].as_str().unwrap_or_default()).to_string();
+    let caption = tyr_core::refs::Caption {
+        finds: of("finds"),
+        asks: of("asks"),
+        more: of("more"),
+    };
+    let above = match caption.finds.is_empty() {
+        true => String::new(),
+        false => format!(
+            "<div class=\"tyr-block-label\">{}</div>",
+            crate::md::caption_html(&caption)
+        ),
+    };
     if rows.is_empty() {
-        return note("No item matches the table");
+        return match above.is_empty() && t["fails"] != true {
+            true => note("No item matches the table"),
+            false => above,
+        };
     }
     let link = columns
         .iter()
         .position(|c| *c == "key")
         .or_else(|| columns.iter().position(|c| *c == "id"))
         .unwrap_or(0);
-    let mut out = String::from("<div class=\"table-wrap\"><table><thead><tr>");
+    let mut out = above + "<div class=\"table-wrap\"><table><thead><tr>";
     for c in &columns {
         out.push_str(&format!("<th>{}</th>", escape(&display.column(c))));
     }

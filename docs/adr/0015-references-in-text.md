@@ -68,7 +68,9 @@ written apart from the text.
   a link), and in a source comment, where only ASCII fits, a grid of columns two spaces
   apart, or, when the grid is wider than the file type's `line_width` (100 without one),
   one record per row (`Heading: value`, aligned, wrapped, `---` between records), as a
-  terminal shows a table too wide for it. In a documentation comment (`///`, `//!`,
+  terminal shows a table too wide for it. Where a table is read, a line above it says what its
+  queries ask and find (`refs::Caption`), "not known" where one has no answer: rows alone don't
+  tell which project they come from, nor that some are missing. It is never written. In a documentation comment (`///`, `//!`,
   `/**`, `/*!`) the rows go in a ```` ```text ```` fence between blank comment lines:
   rustdoc and Doxygen render the comment as Markdown, which runs a grid's rows together
   and takes its dashes, or a record's `---`, for a heading underline. The comment style
