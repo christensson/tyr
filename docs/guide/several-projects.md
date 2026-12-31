@@ -536,22 +536,24 @@ every project they load and keep them all open:
 
 | Projects the product lists | 20 | 50 |
 |---|---|---|
-| Ready to open after | 0.4 s | 2.7 s |
-| Memory at the start | 170 MB | 550 MB |
-| Memory after 15 changes, every project asking the product by queries | 340 MB | 1.1 GB |
-| Processor while nothing changes | under 1 % | 6 % |
-| A change in another program is shown everywhere within | 0.4 s | 2.4 s |
-| A write in the product is answered after | 0.1 s | 0.3 s |
-| A write in a listed project is answered after | 0.5 s | 1.9 s |
+| Ready to open after | 0.6 s | 1.5 s |
+| Memory at the start | 190 MB | 500 MB |
+| Memory after 15 changes, every project asking the product by queries | 230 MB | 580 MB |
+| The same with the web UI open in two browsers | 260 MB | 610 MB |
+| Processor while nothing changes | under 1 % | 3 % |
+| A change in another program is shown everywhere within | 0.4 s | 1.0 s |
+| A write in the product is answered after | 0.1 s | 0.2 s |
+| A write in a listed project is answered after | 0.1 s | 0.2 s |
 
-Measured in December 2026 on a laptop with 16 processors running Linux, busy with
-other work: a product and its projects of 1,000 items in 100 files each, three of ten items
+Measured in December 2026 on a laptop with 16 processors running Linux, doing little
+else: a product and its projects of 1,000 items in 100 files each, three of ten items
 linked to the product. The time counts from the moment the file is saved. Where the system
 tells tyr of no changes (a network drive, WSL's `/mnt/c`), add up to 2 s, and for a file that
 gets its first item the time of `watch.walk_every`, 15 s unless you set another.
 
 Time and memory follow the number of projects and of items: plan about 10 MB for each 1,000
-items at the start and twice that later. List the projects in the product only if you need
+items at the start and a quarter more later. On Windows and macOS, where the system manages freed
+memory in its own way, that wasn't measured. List the projects in the product only if you need
 their links, for its coverage or for what a change reaches. For more than 50, or on a small
 machine, use the command line for the whole family, or start `tyr webui --no-externals`,
 which loads the opened project alone and checks no links into others.
