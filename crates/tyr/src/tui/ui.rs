@@ -3054,7 +3054,7 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
     let mut items: Vec<ListItem> = Vec::new();
     let mut selected = p.selected;
     for (k, &i) in p.filtered.iter().enumerate() {
-        if headed && let Some((_, h)) = p.headers.iter().find(|(at, _)| *at == i) {
+        for (_, h) in p.headers.iter().filter(|(at, _)| headed && *at == i) {
             items.push(ListItem::new(Line::styled(
                 format!("── {h} "),
                 Style::new()

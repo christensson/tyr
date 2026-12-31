@@ -124,6 +124,10 @@ impl App {
                 Prompt::Look(l) => Some(Seen::Hash(l.expected().to_vec())),
                 _ => None,
             },
+            WizardKind::TurnBack => {
+                let i = self.origin(w)?;
+                Some(Seen::Hash(vec![self.ws.item(i).hash()]))
+            }
             WizardKind::FromText => match (&w.seen, &w.prompt) {
                 // The text as it was chosen, until the last question lists its items again.
                 (Some(seen), p) if !matches!(p, Prompt::Pick(p) if lists_items(p)) => {

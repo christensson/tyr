@@ -76,12 +76,19 @@ pub struct DownstreamArgs {
 
 /// What `POST /api/v1/projects/{project}/ops/deleting` takes: a read for the web UI alone as
 /// `places` is. It answers with what deleting the item would do, or why it cannot be deleted
-/// ([`super::delete::look`]).
+/// ([`super::delete::look`]); with `keep_text`, what turning it back into text would drop
+/// ([`super::delete::look_keeping`]): with nothing in `says` nothing is asked.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeletingArgs {
     /// The item's id or key.
     pub item: String,
+    /// Its text is to stay (`delete`'s `keep_text`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_text: bool,
+    /// The `hash` the item had when it was made of the text, where the form saw that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<String>,
 }
 
 /// What `POST /api/v1/projects/{project}/ops/judged` takes: a read for the web UI alone as

@@ -783,7 +783,8 @@ There is no undo: look first, or use version control. On the command line these 
 
 In Document, `V` chooses a block of the text and `J` `K` more; `c` makes [items of
 it](items.md#items-of-an-existing-document), asking for their type, key and what else the
-type requires. `space` `b` turns an item back into text.
+type requires. `space` `b` turns an item back into text: at once right after making it, or when it
+has only its key; else it first names what goes (`Owner and Status go, and 1 link.`), on No.
 
 ### Review changed links
 

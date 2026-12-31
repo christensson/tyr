@@ -331,6 +331,14 @@ impl App {
             WizardKind::Like => self.ask_like_again(&mut w, &e),
             // What would change is looked at anew.
             _ if w.kind.shows_first() => self.ask_many_again(&mut w, &e),
+            // What goes by now is read first: on No again.
+            WizardKind::TurnBack => {
+                let asked = self.ask_again(&mut w, &e);
+                if let Prompt::Pick(p) = &mut w.prompt {
+                    p.selected = 0;
+                }
+                asked
+            }
             // Gone, or its row is an entry of its own now, which `space d` takes out.
             WizardKind::RemoveList if self.list_to_remove(&w).is_none() => false,
             // A file typed that the item may not be in.
@@ -818,6 +826,7 @@ impl App {
             WizardKind::Rename => self.rename_prompt(w),
             WizardKind::Title => self.title_prompt(w),
             WizardKind::Delete => self.delete_prompt(w),
+            WizardKind::TurnBack => self.turn_back_prompt(w),
             WizardKind::ImpactBase => Ok(None),
             WizardKind::Obsolete => {
                 let o = self
@@ -1216,6 +1225,8 @@ impl App {
             WizardKind::Rename => return self.make_rename(w),
             WizardKind::Title => return self.set_title(w),
             WizardKind::Delete => return self.delete_item(w, read),
+            WizardKind::TurnBack if a[0] == "yes" => return self.turned_back(&w.origin, read),
+            WizardKind::TurnBack => return Ok("cancelled: nothing written".into()),
             WizardKind::RemoveList => {
                 let Some(Seen::Value(Value {
                     what: What::List(shown),
@@ -1351,6 +1362,7 @@ impl App {
             | WizardKind::Obsolete
             | WizardKind::Title
             | WizardKind::Delete
+            | WizardKind::TurnBack
             | WizardKind::ImpactBase
             | WizardKind::RefMention
             | WizardKind::RefList

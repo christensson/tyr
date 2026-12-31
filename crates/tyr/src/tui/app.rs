@@ -572,6 +572,8 @@ pub enum WizardKind {
     Title,
     /// Delete the focused item, after showing what then dangles.
     Delete,
+    /// An item back into text, when more than its key goes ([`App::turn_back`]).
+    TurnBack,
     /// The version the Impact compares with.
     ImpactBase,
     /// Turn a mention of an item's key in the focused item's text into a reference.
@@ -996,6 +998,9 @@ pub struct App {
     /// What agents pointed the user at (`tyr point`), oldest first; those answered stay
     /// listed after the others.
     pub requests: Vec<PointRequest>,
+    /// The hash of each item made of a text here, by id, as it was then: turned back into text
+    /// without a question while it is still that.
+    made: std::collections::HashMap<String, String>,
     /// The last text looked for with Ctrl+F, offered again.
     pub find_last: String,
     /// Answers given since the event loop last sent them: `{request, seen?, answer?}`.
@@ -1337,6 +1342,7 @@ impl App {
             mcp: None,
             requests: Vec::new(),
             find_last: String::new(),
+            made: Default::default(),
             touring: None,
             answers: Vec::new(),
             scroll: 0,

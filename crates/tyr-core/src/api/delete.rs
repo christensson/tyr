@@ -266,6 +266,74 @@ pub fn look(ws: &Workspace, item: &str) -> Result<DeleteLook> {
     })
 }
 
+/// The question both UIs put under what [`look_keeping`] says.
+pub const TURN_BACK: &str = "Turn back into text?";
+
+/// What turning `item` back into text (`keep_text`) would drop, for the question of both UIs:
+/// `Owner and Status go, and 1 link.` Nothing to say, and so nothing to ask, where only its id,
+/// type and key go, or while it is as it was `made` of the text, by the hash it had then. An
+/// error where it can't be turned back.
+pub fn look_keeping(ws: &Workspace, item: &str, made: Option<&str>) -> Result<DeleteLook> {
+    let args = DeleteArgs {
+        shown: None,
+        items: vec![item.to_string()],
+        expected: Vec::new(),
+        force: true,
+        keep_text: true,
+    };
+    let it = ws.item(asked(ws, &args)?.set[0]);
+    let hash = it.hash();
+    let goes = goes(ws, it).filter(|_| made != Some(hash.as_str()));
+    Ok(DeleteLook {
+        hash,
+        says: (goes.into_iter().map(|text| Say { text, warns: true })).collect(),
+        named: Vec::new(),
+        released: None,
+        force: false,
+    })
+}
+
+/// The fields and links that go with the tags of `it`, but for its key.
+fn goes(ws: &Workspace, it: &crate::scan::Item) -> Option<String> {
+    let model = &ws.project().model;
+    let def = model.item_type(&it.item_type);
+    let key = crate::graph::key_in(model, it);
+    let mut names: Vec<String> = Vec::new();
+    for f in it.raw_fields.iter().filter(|f| !f.value.trim().is_empty()) {
+        let field = def.and_then(|d| d.field(&f.name));
+        if field.is_some_and(|d| d.unique) && key.as_deref() == Some(f.value.trim()) {
+            continue;
+        }
+        let name = field.map_or_else(
+            || f.name.clone(),
+            |d| d.shown_name(&model.display).into_owned(),
+        );
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if it.obsolete {
+        names.push("the obsolete mark".into());
+    }
+    let links = match it.links.len() {
+        0 => None,
+        1 => Some("1 link".to_string()),
+        n => Some(format!("{n} links")),
+    };
+    let several = names.len() > 1;
+    let fields = names.pop().map(|last| match names.is_empty() {
+        true => last,
+        false => format!("{} and {last}", names.join(", ")),
+    });
+    let go = |many: bool| if many { "go" } else { "goes" };
+    match (fields, links) {
+        (None, None) => None,
+        (None, Some(l)) => Some(format!("{l} {}.", go(it.links.len() > 1))),
+        (Some(f), None) => Some(format!("{f} {}.", go(several))),
+        (Some(f), Some(l)) => Some(format!("{f} {}, and {l}.", go(several))),
+    }
+}
+
 /// Why the released items `items` had better stay.
 fn so_that(ws: &Workspace, items: &[usize]) -> &'static str {
     let keyless = |i: &usize| ws.summary(*i).key.is_none();

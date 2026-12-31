@@ -769,6 +769,15 @@ async fn reviewed_links_are_read_when_asked() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_delete_would_do_is_asked_first() {
     let (_d, root) = example();
+    std::fs::write(
+        root.join("requirements/software/new.md"),
+        concat!(
+            "<tyr-item id=\"54f2a735-0000-4000-8000-000000000001\" type=\"sw_req\" ",
+            "key=\"SW-BRK-9\" asil=\"B\" status=\"draft\" latency_ms=\"9\">\n\nIt turns.\n\n",
+            "<tyr-link type=\"refines\" target=\"SYS-BRK-1\"/>\n</tyr-item>\n",
+        ),
+    )
+    .unwrap();
     let (port, token, _, _) = serve(&root).await;
     let bearer = format!("Bearer {token}");
     let ask = move |body: &'static str| {
@@ -796,6 +805,17 @@ async fn what_a_delete_would_do_is_asked_first() {
     ];
     assert_eq!(says, all);
     assert!(v["result"]["hash"].as_str().is_some_and(|h| !h.is_empty()));
+    // Back into text: what goes but its key, and nothing while it is as it was made.
+    let r = ask(r#"{"item":"SW-BRK-9","keep_text":true}"#).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let goes = "Asil, Status and Latency ms go, and 1 link.";
+    assert_eq!(v["result"]["says"][0]["text"], goes, "{v}");
+    let hash = v["result"]["hash"].as_str().unwrap();
+    let made = format!(r#"{{"item":"SW-BRK-9","keep_text":true,"made":"{hash}"}}"#);
+    let r = ask(made.leak()).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["result"]["says"], serde_json::json!([]), "{v}");
+    assert_eq!(v["result"]["hash"], hash);
     let r = ask(r#"{"item":"SW-BRK-2"}"#).await;
     assert_eq!(r.status, 422, "{}", r.body);
     assert!(r.body.contains("SW-BRK-2 is linked from"), "{}", r.body);

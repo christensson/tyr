@@ -901,6 +901,11 @@ impl App {
         if let Some(first) = made.first() {
             self.focus_id(&first.id, true);
         }
+        for r in &made {
+            if let Ok(i) = self.ws.resolve(&r.id) {
+                self.made.insert(r.id.clone(), self.ws.item(i).hash());
+            }
+        }
         // One item's: several wait for a review without a word of it.
         let waits = (made.first()).map_or(String::new(), |r| {
             super::wizard::to_review(r, &mut findings)
@@ -927,65 +932,114 @@ impl App {
     }
 
     /// `space b`: the focused item's tags, fields and links go, its text stays as prose
-    /// (`tyr delete ITEM --keep-text`).
+    /// (`tyr delete ITEM --keep-text`): at once where only its key goes or it is as it was made
+    /// here, else when what goes was read ([`delete::look_keeping`]).
+    ///
+    /// [`delete::look_keeping`]: tyr_core::api::delete::look_keeping
     pub(super) fn turn_back(&mut self) {
         let Some(f) = self.focus else { return };
         if let Some(why) = self.turn_back_blocked(f) {
             self.status = why;
             return;
         }
-        let id = self.ws.item_ref(f).id.clone();
-        let id_kept = id.clone();
-        let hash = self.ws.item_ref(f).hash();
-        // The item goes: nothing is focused until another is chosen.
-        let before = self.focus.take();
-        let done = self.locked(&Seen::Hash(vec![hash]), |app, read| {
-            let r = tyr_core::api::delete::run(
-                &mut app.ws,
-                &tyr_core::api::delete::DeleteArgs {
-                    shown: None,
-                    items: vec![id],
-                    expected: read,
-                    force: false,
-                    keep_text: true,
-                },
-            )?;
-            app.reload_written()?;
-            let note = (r.note.as_ref()).map_or(String::new(), |n| format!(" · {n}"));
-            let Some(k) = r.kept.first() else {
-                // An item without text goes whole.
-                let name = r.deleted.first().map(|d| d.name()).unwrap_or_default();
-                return Ok(with_findings(
-                    format!("deleted {name}: it had no text{note}"),
-                    &r.findings,
-                ));
-            };
-            // The document stays open where the text is.
-            if app.open_doc(0, &k.file)
-                && let Some(d) = &mut app.doc
-            {
-                d.kept = true;
-                d.shown = app.focus;
-            }
-            let heading = match &k.heading {
-                Some(h) => format!(" · its heading stays: {h}"),
-                None => String::new(),
-            };
-            Ok(with_findings(
-                format!(
-                    "turned {} back into text: {}:{}{heading}{note}",
-                    k.item,
-                    k.file,
-                    lines(k.line, k.end_line)
-                ),
-                &r.findings,
-            ))
-        });
-        if done.is_err() && self.ws.graph().by_id.contains_key(&id_kept) {
-            self.focus = before;
+        let it = self.ws.item_ref(f);
+        let (id, hash) = (it.id.clone(), it.hash());
+        if self.goes_with_it(&id).is_none_or(|says| !says.is_empty()) {
+            return self.start(WizardKind::TurnBack);
         }
+        let done = self.locked(&Seen::Hash(vec![hash]), |app, read| {
+            app.turned_back(&id, read)
+        });
         let msg = done.unwrap_or_else(|e| format!("error: {e:#}"));
         self.status = self.after_write(msg);
+    }
+
+    /// What goes when the item with this id is turned back into text; `None`: not known.
+    fn goes_with_it(&self, id: &str) -> Option<Vec<String>> {
+        let made = self.made.get(id).map(String::as_str);
+        let look = tyr_core::api::delete::look_keeping(&self.ws, id, made).ok()?;
+        Some(look.says.into_iter().map(|s| s.text).collect())
+    }
+
+    /// The question of [`WizardKind::TurnBack`], on No.
+    pub(super) fn turn_back_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
+        let f = (self.origin(w)).ok_or_else(|| anyhow::anyhow!("item not found"))?;
+        if let Some(why) = self.turn_back_blocked(ItemRef::local(f)) {
+            anyhow::bail!("{why}");
+        }
+        if !w.answers.is_empty() {
+            return Ok(None);
+        }
+        let says = self.goes_with_it(&w.origin).unwrap_or_default();
+        let mut p = Picker::new(
+            tyr_core::api::delete::TURN_BACK,
+            vec![Opt::new("no", "no"), Opt::new("yes", "yes")],
+        );
+        // Whole at every width: which fields go is what the answer is about.
+        let mut line = String::new();
+        for word in says.iter().flat_map(|s| s.split(' ')) {
+            if !line.is_empty() && line.chars().count() + word.chars().count() > 56 {
+                p.headers.push((0, std::mem::take(&mut line)));
+            }
+            line.push_str(if line.is_empty() { "" } else { " " });
+            line.push_str(word);
+        }
+        p.headers.push((0, line));
+        Ok(Some(Prompt::Pick(p)))
+    }
+
+    /// Turn the item with this id back into text, as it was `read` (its hash).
+    pub(super) fn turned_back(&mut self, id: &str, read: Vec<String>) -> Result<String> {
+        let args = tyr_core::api::delete::DeleteArgs {
+            shown: None,
+            items: vec![id.to_string()],
+            expected: read,
+            force: false,
+            keep_text: true,
+        };
+        // The item goes: nothing is focused until another is chosen.
+        let before = self.focus.take();
+        // Nor does the outline show one: its rows are of the items before.
+        if let Some(d) = &mut self.doc {
+            d.shown = before;
+        }
+        let r = match tyr_core::api::delete::run(&mut self.ws, &args) {
+            Ok(r) => r,
+            Err(e) => {
+                self.focus = before;
+                return Err(e.into());
+            }
+        };
+        self.reload_written()?;
+        let note = (r.note.as_ref()).map_or(String::new(), |n| format!(" · {n}"));
+        let Some(k) = r.kept.first() else {
+            // An item without text goes whole.
+            let name = r.deleted.first().map(|d| d.name()).unwrap_or_default();
+            return Ok(with_findings(
+                format!("deleted {name}: it had no text{note}"),
+                &r.findings,
+            ));
+        };
+        // The document stays open where the text is.
+        if self.open_doc(0, &k.file)
+            && let Some(d) = &mut self.doc
+        {
+            d.kept = true;
+            d.shown = self.focus;
+        }
+        let heading = match &k.heading {
+            Some(h) => format!(" · its heading stays: {h}"),
+            None => String::new(),
+        };
+        Ok(with_findings(
+            format!(
+                "turned {} back into text: {}:{}{heading}{note}",
+                k.item,
+                k.file,
+                lines(k.line, k.end_line)
+            ),
+            &r.findings,
+        ))
     }
 }
 

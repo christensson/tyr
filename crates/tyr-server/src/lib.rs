@@ -737,7 +737,11 @@ async fn deleting(
     let read = |ws: &tyr_core::api::Workspace| {
         let args: DeletingArgs = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "deleting: {e}"))?;
-        let look = tyr_core::api::delete::look(ws, &args.item)?;
+        use tyr_core::api::delete::{look, look_keeping};
+        let look = match args.keep_text {
+            true => look_keeping(ws, &args.item, args.made.as_deref()),
+            false => look(ws, &args.item),
+        }?;
         serde_json::to_value(look).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;

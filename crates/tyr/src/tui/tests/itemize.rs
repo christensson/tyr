@@ -111,6 +111,105 @@ fn a_numbered_document_keeps_its_numbers() {
     assert_eq!(read(&d), OLD);
 }
 
+/// <tyr-item id="54f2a735-7f79-47fb-afe8-4cb300636929" type="unittest">
+/// Turning an item back into text right after it was made, with a value its type needs, asks
+/// nothing, and so does one that has only its key. What more it has is named first, whole at 70
+/// columns, with the keyboard on No, which writes nothing. A field set on disk while the
+/// question is open refuses Yes: the question comes again with that field in it, on No.
+/// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+/// <tyr-link type="verifies" target="47de7152-5307-4113-98d8-8eefe6731cae"></tyr-link>
+/// </tyr-item>
+#[test]
+fn turning_back_names_what_goes() {
+    let back = |app: &mut App| {
+        app.focus_key_for_test("R-5");
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('b'));
+    };
+    let model = format!(
+        "{MODEL}      - {{name: level, type: {{type: enum, values: [a, b]}}, required: true}}\n      \
+         - {{name: owner, type: string}}\n      - {{name: status, type: string}}\nlinks:\n  - \
+         {{name: relates}}\n"
+    );
+    let open = |d: &tempfile::TempDir| {
+        let root = d.path().canonicalize().unwrap();
+        let mut app = App::new(Workspace::open(&root, Access::ReadWrite).unwrap(), None).unwrap();
+        app.open_document("old.md");
+        app
+    };
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), &model).unwrap();
+    std::fs::write(d.path().join("old.md"), OLD).unwrap();
+    let mut app = open(&d);
+    let make = |app: &mut App| {
+        choose(app);
+        while let Mode::Wizard(w) = &app.mode {
+            if matches!(&w.prompt, super::super::app::Prompt::Pick(p) if p.unchosen) {
+                press(app, KeyCode::Down);
+            }
+            press(app, KeyCode::Enter);
+        }
+        assert!(app.status.starts_with("made R-5"), "{}", app.status);
+    };
+    make(&mut app);
+    for k in ["R-5", "R-6", "R-7"] {
+        app.focus_key_for_test(k);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('b'));
+        assert!(app.status.starts_with("turned "), "{}", app.status);
+    }
+    assert_eq!(read(&d), OLD);
+
+    // Seen by another window, which did not make it: the value goes, and what came since.
+    make(&mut app);
+    let set = |args: &[&str]| {
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let args = tyr_core::api::set::SetArgs {
+            items: vec!["R-5".into()],
+            fields: args.iter().map(|a| a.to_string()).collect(),
+            ..Default::default()
+        };
+        tyr_core::api::set::run(&mut ws, &args).unwrap();
+        // Later than what was read, whatever the clock's grain.
+        write_later(&d.path().join("old.md"), &read(&d));
+    };
+    set(&["status=open"]);
+    let made = read(&d);
+    let mut app = open(&d);
+    let asked = |app: &App, goes: &str| {
+        let p = picker(app);
+        assert_eq!(p.title, "Turn back into text?");
+        assert_eq!(p.current().unwrap().label, "no");
+        for w in [160, 70] {
+            let s = screen(app, w, 30);
+            assert!(s.contains(goes), "{w}: {s}");
+        }
+    };
+    back(&mut app);
+    asked(&app, "Level and Status go.");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "cancelled: nothing written");
+    assert_eq!(read(&d), made);
+    back(&mut app);
+    set(&["owner=me"]);
+    let theirs = read(&d);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(read(&d), theirs);
+    asked(&app, "Level, Status and Owner go.");
+    let Mode::Wizard(w) = &app.mode else { panic!() };
+    assert!(
+        w.error
+            .as_ref()
+            .unwrap()
+            .contains("changed since it was read")
+    );
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("turned R-5"), "{}", app.status);
+    assert!(read(&d).starts_with("# Lamp\n\nR-5 The user can set the level.\n"));
+}
+
 /// <tyr-item id="bdde32bc-28ef-4b03-8182-c6ebfc585b1a" type="unittest">
 /// Counting up, a row whose key is not the number of its text says so; where the numbers
 /// can't be the keys, no choice is offered and the key's question says why, at 80 columns; a

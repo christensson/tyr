@@ -934,7 +934,8 @@ shown, and selects the first item made.
 
 **Turn back into text** (on the bar after making, while the document still has the items, or
 in the item pane) takes an item's tags off again with `tyr delete --keep-text`, the text
-left byte for byte.
+left byte for byte. When more than its key goes, and it is not as it was just made, it first names
+what goes (`Owner and Status go, and 1 link.`), with the keyboard on **No**.
 
 ### Review changed links
 
