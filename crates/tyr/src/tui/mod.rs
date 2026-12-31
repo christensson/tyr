@@ -687,12 +687,12 @@ fn own_file(parts: &[&str], ext: &str, start: &str) -> anyhow::Result<std::path:
     let dir = tyr_core::lock::runtime_dir()?.join("edit");
     std::fs::create_dir_all(&dir)?;
     let name = parts.iter().map(safe).collect::<Vec<_>>().join("-");
-    let pid = std::process::id();
+    let owner = file_owner();
     let mut n = 1;
     loop {
         let path = dir.join(match n {
-            1 => format!("{name}-{pid}.{ext}"),
-            n => format!("{name}-{pid}-{n}.{ext}"),
+            1 => format!("{name}-{owner}.{ext}"),
+            n => format!("{name}-{owner}-{n}.{ext}"),
         });
         match std::fs::File::create_new(&path) {
             Ok(mut f) => {
@@ -703,6 +703,21 @@ fn own_file(parts: &[&str], ext: &str, start: &str) -> anyhow::Result<std::path:
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// Whose file it is, in its name: this process.
+#[cfg(not(test))]
+fn file_owner() -> String {
+    std::process::id().to_string()
+}
+
+/// The tests run side by side in one process, each in a thread of its own: without the thread,
+/// one could make a file by the very name that another has just seen removed.
+#[cfg(test)]
+fn file_owner() -> String {
+    let thread = format!("{:?}", std::thread::current().id());
+    let thread = thread.trim_matches(|c: char| !c.is_ascii_digit());
+    format!("{}-t{thread}", std::process::id())
 }
 
 /// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow
