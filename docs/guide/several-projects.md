@@ -93,8 +93,18 @@ makes it in the project's own directory, `tyr -C DIR COMMAND`. Only the opened p
 model counts: run in its own directory, or reached as an external of an external, the
 project is written as usual; a server started there with `--project` serves it
 read-only. `tyr projects`, `tyr info` and `tyr model` mark such an external "read-only
-from here"; a running `tyr webui` or `tyr mcp --port` takes a change of the key at its
-next start. It guards against a change by mistake; it is not access control.
+from here". It guards against a change by mistake; it is not access control.
+
+What the opened project's model says of another project counts from the moment it is saved,
+also in a `tyr webui`, `tyr mcp` or terminal UI that runs, whether you save it there or in an
+editor. With `readonly: true` the next write is refused; taken away, the next one goes
+through. After a new `path` the project is read and written in the new folder, and one taken
+out of the model is only read. While the model can't be read, nothing is written in the
+projects it lists: tyr can't tell whether it may.
+
+Three things still need a new start: a tyr started with `--project`, where the project was
+marked at the start (servers) or is listed in another folder now; a changed `id` of the
+opened project; and a changed `tyr-projects.yml`.
 
 ## Links into another project
 

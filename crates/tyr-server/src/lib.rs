@@ -30,6 +30,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use tyr_core::api::images;
+use tyr_core::api::projects::Opener;
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
     ImageSays, ImagesArgs, JudgedArgs, LetGo, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs,
@@ -41,7 +42,7 @@ pub use address::Address;
 
 pub use auth::{Authenticator, LocalSession, Principal};
 pub use axum;
-pub use hub::{By, Hub, UnderWay};
+pub use hub::{AccessOf, By, Hub, UnderWay};
 
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -83,6 +84,9 @@ pub struct Options {
     /// Passes an answer to a request given in this UI on to the other UIs serving the
     /// project (ADR 0023): the caller knows where they are, the server does not.
     pub relay: Option<Relay>,
+    /// The project that opened this one as its external (`--project`): asked before each write
+    /// whether it may still be changed from there.
+    pub opened_by: Option<Opener>,
     /// How often the watcher walks the whole tree for files that gained their first tag
     /// in place (ADR 0030); the user's `watch.walk_every`.
     pub walk_every: Duration,
@@ -116,6 +120,7 @@ impl Options {
             web: true,
             point: false,
             relay: None,
+            opened_by: None,
             walk_every: WALK_EVERY,
             results: None,
             opened: None,
@@ -208,6 +213,7 @@ impl Server {
         .map_err(|e| e.message)?;
         let mut hub = hub;
         hub.relay = opts.relay.clone();
+        hub.opened_by = opts.opened_by.clone();
         hub.runs = results::Runs::new(opts.results.clone(), opts.opened.clone());
         let hub = Arc::new(hub);
         {
@@ -549,11 +555,13 @@ async fn run_op(
         );
         return answer(Err(why), 0);
     }
+    let (auth, asks) = (app.auth.clone(), who.clone());
+    let access: AccessOf = Arc::new(move |p| auth.access(&asks, p));
     let by = By {
         source: Source::Web,
         who: &who,
         look: false,
-        access: (app.hub.project(&project).ok()).map(|p| app.auth.access(&who, &p)),
+        access: Some(access),
     };
     let (out, revision) = app
         .hub

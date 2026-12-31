@@ -94,6 +94,16 @@ is valid in a library.
   command there (reviewing a link written there) give that command instead of
   `tyr --project ID`. The flag guards against a change by mistake; it is not access
   control.
+- **The entry counts while tyr runs** (2026-12-31). A server read it at its start: turned
+  off, the project stayed read-only without a word, and turned on, writes went on; after a
+  new `path` it wrote the folder the model no longer named. The server now takes what the
+  model says of each external after every read of it, and looks at the model file before a
+  write into one, once more when it holds that project's write lock. A tyr opened with
+  `--project` asks the model of the project that opened it the same way. A model that can't
+  be read allows no such write: tyr can't tell. Where it only lacks another project it takes
+  definitions from, its entries can be read, and that project's model can be repaired from
+  here. Rejected: a warning to restart, which leaves the dangerous direction open; hiding
+  the buttons alone, since MCP and an open form write too.
 - Alternatives: marking it in the external's own model (a library would then decide for
   every project using it, and its own maintainers would need a way round); inheriting the
   mark through externals of externals (a rule nobody sees in the opened model).

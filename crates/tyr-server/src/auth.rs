@@ -46,7 +46,7 @@ pub trait Authenticator: Send + Sync {
     /// What `who` may do in a served project: by default what the server serves it for.
     /// The hub refuses a write when this is read-only ([`crate::By::access`]).
     fn access(&self, _who: &Principal, project: &Project) -> Access {
-        project.access
+        project.access()
     }
 }
 

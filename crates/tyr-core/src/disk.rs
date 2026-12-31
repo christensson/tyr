@@ -333,6 +333,13 @@ impl DiskState {
         (state, new.into_iter().map(|(m, _)| m).collect())
     }
 
+    /// This state as if `path` had not been in it: the next walk finds it changed.
+    pub fn without(&self, path: &Path) -> DiskState {
+        let mut out = self.clone();
+        out.entries.retain(|e| e.path != path);
+        out
+    }
+
     /// The directories the walk entered.
     pub fn dirs(&self) -> impl Iterator<Item = &Path> {
         (self.entries.iter())

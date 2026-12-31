@@ -48,6 +48,8 @@ pub struct TyrServer {
     /// The project it opened, once there is one: each call finds it in its own folder, never
     /// in one above it (SW-ARCH-13).
     opened: Arc<Mutex<Option<Opened>>>,
+    /// The project that opened this one as its external (`--project`), asked before each write.
+    opened_by: Option<tyr_core::api::projects::Opener>,
     /// Over HTTP: the server's hub, which runs the tools on the workspaces it keeps and
     /// publishes the writes as the agent's.
     #[cfg(feature = "mcp-http")]
@@ -153,6 +155,7 @@ impl TyrServer {
             write_externals,
             files,
             opened: Arc::new(Mutex::new(Opened::from(dir))),
+            opened_by: None,
             #[cfg(feature = "mcp-http")]
             hub: None,
         }
@@ -350,7 +353,20 @@ impl TyrServer {
             false => At::From(&r.dir),
         };
         let writes = op.writes(&args);
-        let out = op.run_at(at, r.access, locations.clone(), r.home, args, &|now| {
+        if writes {
+            self.may_write(op.name)?;
+        }
+        // Asked once more with the write lock held: an entry may have been changed meanwhile.
+        let external = (r.home.as_ref())
+            .map(|h| tyr_core::api::projects::Opener::new(h, &r.dir, locations.clone()));
+        let may = || {
+            self.may_write(op.name)?;
+            match external.as_ref().and_then(|o| o.refuses(op.name)) {
+                Some(why) => Err(tyr_core::err!(ReadOnly, "{why}")),
+                None => Ok(()),
+            }
+        };
+        let opened_as = |now: &tyr_core::scan::Project| {
             if own {
                 if let Some(o) = &opened {
                     o.still_it(now)?;
@@ -367,7 +383,17 @@ impl TyrServer {
                 }
             }
             Ok(())
-        });
+        };
+        let home = r.home.clone();
+        let out = op.run_at(
+            at,
+            r.access,
+            locations.clone(),
+            home,
+            args,
+            &opened_as,
+            &may,
+        );
         // The model may be another's by what this call wrote (its id), or the first here.
         if own && writes && out.is_ok() {
             let mut o = self.opened();
@@ -377,6 +403,15 @@ impl TyrServer {
             }
         }
         asked.answer(out.map_err(said)?)
+    }
+
+    /// Refused when the project that opened this one (`--project`) does not let it be changed
+    /// from there now.
+    fn may_write(&self, op: &str) -> tyr_core::Result<()> {
+        match self.opened_by.as_ref().and_then(|o| o.refuses(op)) {
+            Some(why) => Err(tyr_core::err!(ReadOnly, "{why}")),
+            None => Ok(()),
+        }
     }
 
     /// Where a call runs, from its `project` argument (removed from `args`, but for `list`,
@@ -483,11 +518,11 @@ impl TyrServer {
         // --readonly --mcp`), runs on its own.
         let served = routed.filter(|p| {
             // One the opened project's model marks `readonly: true` runs on its own too,
-            // where `route` refuses it with the model's reason.
-            let writable = p.home || self.write_externals || p.readonly_here;
+            // where `route` refuses it with the model's reason, or not, if the mark is gone.
+            let writable = p.home || self.write_externals || p.readonly_here();
             p.workspace().is_ok()
                 && !(writes
-                    && p.access == Access::ReadOnly
+                    && (p.granted() == Access::ReadOnly || p.readonly_here())
                     && self.access == Access::ReadWrite
                     && writable)
         });
@@ -522,6 +557,7 @@ impl TyrServer {
             Ok((project.id.clone(), project.home, project.dir.clone(), None))
         })?;
         if writes && self.access == Access::ReadOnly {
+            self.may_write(op.name)?;
             return Err(tyr_core::err!(
                 ReadOnly,
                 "'{}' changes files, but the workspace is read-only",
@@ -1148,7 +1184,14 @@ fn point_tool() -> Tool {
     )
 }
 
-pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Result<()> {
+/// `tyr mcp`; `opened_by`: the project that opened this one as its external (`--project`).
+pub fn run(
+    dir: &Path,
+    readonly: bool,
+    write_externals: bool,
+    files: bool,
+    opened_by: Option<tyr_core::api::projects::Opener>,
+) -> Result<()> {
     // Without a project the server still starts, so that an assistant can create one with
     // tyr_init, and with one that cannot be read, so that it can repair it; a read-only
     // server could do nothing there, so it fails early instead.
@@ -1181,7 +1224,8 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
         .build()
         .context("cannot start the async runtime")?;
     rt.block_on(async {
-        let server = TyrServer::new(dir, readonly, write_externals, files);
+        let mut server = TyrServer::new(dir, readonly, write_externals, files);
+        server.opened_by = opened_by;
         server.know_items();
         let service = server
             .serve(rmcp::transport::stdio())
@@ -1206,6 +1250,7 @@ pub fn http_router(
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
     let mut server = TyrServer::new(dir, readonly, write_externals, files);
+    server.opened_by = hub.opened_by.clone();
     server.hub = Some(hub);
     // The server checks Host and Origin itself, for every route.
     let config = StreamableHttpServerConfig::default().disable_allowed_hosts();

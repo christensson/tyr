@@ -162,11 +162,12 @@ impl Operation {
         args: Value,
         disk: &DiskState,
     ) -> (Result<Output>, DiskState) {
-        self.run_from_waiting(ws, args, disk, &|_| {})
+        self.run_from_waiting(ws, args, disk, &|_| {}, &|| Ok(()))
     }
 
     /// [`Operation::run_from`], calling `waiting` when the write lock is still held by
-    /// another writer after [`crate::lock::NOTICE`] ([`WriteLock::wait`]).
+    /// another writer after [`crate::lock::NOTICE`] ([`WriteLock::wait`]), and `may` once it
+    /// is taken: a write it refuses changes nothing, whatever was allowed before the wait.
     ///
     /// [`WriteLock::wait`]: crate::lock::WriteLock::wait
     pub fn run_from_waiting(
@@ -175,6 +176,7 @@ impl Operation {
         args: Value,
         disk: &DiskState,
         waiting: &dyn Fn(&crate::lock::Holder),
+        may: &dyn Fn() -> Result<()>,
     ) -> (Result<Output>, DiskState) {
         if !self.writes(&args) {
             return (self.run(ws, args), disk.clone());
@@ -193,6 +195,9 @@ impl Operation {
             Err(e) => return (Err(e), disk.clone()),
         };
         let lock = Some(&lock);
+        if let Err(e) = may() {
+            return (telling(Err(e), lock), disk.clone());
+        }
         let walk = crate::lock::span("walk");
         let mut now = DiskState::walk(ws.snapshot());
         drop(walk);
@@ -278,12 +283,16 @@ impl Operation {
         args: Value,
     ) -> Result<Output> {
         let any = |_: &crate::scan::Project| Ok(());
-        self.run_at(At::From(dir), access, locations, home, args, &any)
+        self.run_at(At::From(dir), access, locations, home, args, &any, &|| {
+            Ok(())
+        })
     }
 
     /// [`Operation::run_external`] for the project at `at`, unless `opened` refuses it as it
     /// was opened: for a front end that knows where its project is. One that is another's
-    /// external is run in its own directory in any case, never in a project above it.
+    /// external is run in its own directory in any case, never in a project above it. A write
+    /// asks `may` once it holds the write lock ([`Operation::run_from_waiting`]).
+    #[allow(clippy::too_many_arguments)]
     pub fn run_at(
         &self,
         at: At,
@@ -292,6 +301,7 @@ impl Operation {
         home: Option<super::Home>,
         args: Value,
         opened: &dyn Fn(&crate::scan::Project) -> Result<()>,
+        may: &dyn Fn() -> Result<()>,
     ) -> Result<Output> {
         // Only `init` runs where there is no project yet.
         let at = match at {
@@ -330,7 +340,11 @@ impl Operation {
                 "init" => super::init::lock_root(dir),
                 _ => at.lock_root(),
             };
-            Some(crate::lock::WriteLock::acquire(&root)?)
+            let lock = crate::lock::WriteLock::acquire(&root)?;
+            if let Err(e) = may() {
+                return telling(Err(e), Some(&lock));
+            }
+            Some(lock)
         };
         if let (Some(h), At::In(_)) = (&home, at) {
             super::still::holds(dir, &h.id, !self.needs_project())?;
@@ -2225,6 +2239,7 @@ mod tests {
                     None,
                     args.clone(),
                     &|now| anew.still_it(now),
+                    &|| Ok(()),
                 );
                 let by_files = *name == "model" || *name == "edit_model" || *name == "init";
                 if gone != Gone::Another || !by_files {

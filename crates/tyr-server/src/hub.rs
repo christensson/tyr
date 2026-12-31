@@ -28,14 +28,19 @@ use tokio::sync::broadcast;
 use tyr_core::api::delta::{Delta, externals_changed};
 use tyr_core::api::kept::Held;
 use tyr_core::api::ops::Output;
+use tyr_core::api::projects::{Entry as Listed, Opener};
 use tyr_core::api::shared::{Round, Shared};
 use tyr_core::api::wire::{Broken, CheckCounts, Event, LetGo, ServedProject, Source};
-use tyr_core::api::{Access, At, External, ExternalState, Workspace};
+use tyr_core::api::{Access, At, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
 use tyr_core::model::Model;
 use tyr_core::resolver::Locations;
 use tyr_core::vcs::Watched;
+
+mod entries;
+
+use entries::{Serving, external};
 
 /// The version control's files with their times ([`tyr_core::vcs::watch_state`]).
 pub(crate) use tyr_core::vcs::State as VcsState;
@@ -53,13 +58,13 @@ pub(crate) enum Scan {
 pub struct Project {
     /// The id used in paths: the model's id, `_` for an opened project without one.
     pub id: String,
-    pub name: String,
     pub home: bool,
     pub dir: PathBuf,
-    pub access: Access,
-    /// An external the opened project's model marks `readonly: true`: read-only whatever
-    /// the server's flags, and changed only in its own directory.
-    pub readonly_here: bool,
+    /// What the server's flags allow in it; [`Project::access`] is what the model leaves.
+    granted: Access,
+    /// What the opened project's model says of it now ([`Hub::follow_externals`]). Never held
+    /// while `state` is taken.
+    entry: Mutex<Listed>,
     state: Mutex<State>,
     /// What the server knows of the user's pins file (ADR 0032), looked at with the
     /// files: the opened project's, whose list every served project shows; `None` for an
@@ -101,6 +106,10 @@ fn served_flags(model: Option<&Model>) -> (bool, bool, bool) {
 }
 
 impl Project {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The times of the files that the project's version control changes with the history;
     /// `walk`: also where it is asked again when it could not say so far. Else a program runs
     /// only when the repository may be another.
@@ -157,16 +166,29 @@ impl Project {
             .revision
     }
 
+    /// Its name by its model as last read, else its id.
+    pub fn name(&self) -> String {
+        self.name_in(&self.state.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn name_in(&self, s: &State) -> String {
+        (s.ws.as_ref())
+            .and_then(|w| w.project().model.name.clone())
+            .unwrap_or_else(|| self.id.clone())
+    }
+
     pub fn served(&self) -> ServedProject {
         let kept = self.held().says().cloned();
+        let readonly = self.access() == Access::ReadOnly;
+        let maintained_in = (self.readonly_here()).then(|| self.dir.display().to_string());
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let (vcs, review, events) = served_flags(s.ws.as_ref().map(|w| &w.project().model));
         ServedProject {
             id: self.id.clone(),
-            name: self.name.clone(),
+            name: self.name_in(&s),
             home: self.home,
-            readonly: self.access == Access::ReadOnly,
-            maintained_in: (self.readonly_here).then(|| self.dir.display().to_string()),
+            readonly,
+            maintained_in,
             revision: s.revision,
             vcs,
             review,
@@ -186,7 +208,7 @@ impl Project {
         let (ws, _) = self.workspace()?;
         // Made outside the lock: it may be long, and the next look waits for it.
         let held = self.held().clone();
-        let file = held.file(&ws.project().model, &self.name);
+        let file = held.file(&ws.project().model, &self.name());
         file.ok_or_else(|| tyr_core::err!(NotFound, "tyr keeps no items of '{}'", self.id))
     }
 }
@@ -204,8 +226,12 @@ pub struct By<'a> {
     /// What `who` may do in the project, as its authenticator says
     /// ([`crate::Authenticator::access`]): a write is refused when it is read-only though
     /// the project is served for writing. `None`: as the project is served.
-    pub access: Option<Access>,
+    /// Asked when the write's turn has come.
+    pub access: Option<AccessOf>,
 }
+
+/// What someone may do in a served project ([`By::access`]).
+pub type AccessOf = Arc<dyn Fn(&Project) -> Access + Send + Sync>;
 
 /// The front end a write from `source` is traced as (`TYR_LOCK_TRACE`).
 fn traced_as(source: Source) -> &'static str {
@@ -269,7 +295,7 @@ fn unknown(named: &BTreeSet<PathBuf>, disk: &DiskState) -> bool {
 pub struct Hub {
     pub instance: String,
     /// The opened project first, then its externals; one its model gains while the server
-    /// runs is added ([`Hub::take_new_externals`]).
+    /// runs is added ([`Hub::follow_externals`]).
     projects: RwLock<Vec<Arc<Project>>>,
     serving: Serving,
     /// The copies the projects' workspaces share.
@@ -282,6 +308,9 @@ pub struct Hub {
     pub points: crate::point::Points,
     /// Passes an answer given here on to the other UIs (`Options::relay`).
     pub relay: Option<crate::Relay>,
+    /// The project that opened this one as its external (`--project`), asked before each write
+    /// (`Options::opened_by`).
+    pub opened_by: Option<Opener>,
     /// What the last merge of each repository did not keep, for Check.
     merges: Mutex<tyr_core::api::merge::Watching>,
     /// The result files named for the opened project, and what they were judged as.
@@ -338,53 +367,6 @@ pub(crate) fn check_counts(ws: &Workspace) -> CheckCounts {
     }
 }
 
-/// How the server was started: what decides the access an external is served with.
-#[derive(Clone, Copy)]
-struct Serving {
-    readonly: bool,
-    externals_writable: bool,
-}
-
-/// The external `e` of the opened project, whose model is `model`, as it is served: opened
-/// when it can be.
-fn external(
-    model: &Model,
-    e: &External,
-    serving: Serving,
-    locations: &Locations,
-    round: &Round,
-) -> Project {
-    let readonly_here = model.readonly_external(&e.id);
-    let access = if serving.readonly || !serving.externals_writable || readonly_here {
-        Access::ReadOnly
-    } else {
-        Access::ReadWrite
-    };
-    let path = e.location.as_ref().map(|l| l.path.clone());
-    let (ws, unavailable) = match (&path, &e.state) {
-        (_, ExternalState::Unavailable(why)) => (None, Some(why.clone())),
-        (Some(p), _) => match Workspace::open_shared(At::In(p), access, locations.clone(), round) {
-            Ok(ws) => (Some(ws.at_root()), None),
-            Err(e) => (None, Some(e.message)),
-        },
-        (None, _) => (None, Some("no location".into())),
-    };
-    let name = (ws.as_ref())
-        .and_then(|w| w.project().model.name.clone())
-        .unwrap_or_else(|| e.id.clone());
-    let mut project = Project::new(
-        e.id.clone(),
-        name,
-        false,
-        path.unwrap_or_default(),
-        access,
-        ws,
-        unavailable,
-    );
-    project.readonly_here = readonly_here;
-    project
-}
-
 /// `ws`, just opened in `round`, read again as a walk after the opening finds its files, with
 /// that walk: a change after the walk differs from it at the next look, also one that gives a
 /// file an older time or removes it. What the round read stands for the read only where the
@@ -439,8 +421,7 @@ impl Hub {
             .map(|e| Arc::new(external(&model, e, serving, &locations, &round)))
             .collect();
         projects.push(Arc::new(Project::new(
-            home_id.clone(),
-            model.name.clone().unwrap_or(home_id),
+            home_id,
             true,
             model.root.clone(),
             access,
@@ -458,6 +439,7 @@ impl Hub {
             locations,
             points: Default::default(),
             relay: None,
+            opened_by: None,
             merges: Default::default(),
             runs: Default::default(),
             windows: Default::default(),
@@ -597,23 +579,19 @@ impl Hub {
         let tag = traced_as(by.source);
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
-        if write && by.access == Some(Access::ReadOnly) && p.access == Access::ReadWrite {
-            let e = tyr_core::err!(
-                ReadOnly,
-                "'{}' changes files, but {} may only read this project",
-                op.name,
-                by.who.name
-            );
-            return (Err(e), p.revision());
-        }
         if !write && by.look {
             self.look_before_read(&p).await;
         }
         let hub = self.clone();
         let (source, actor, look) = (by.source, by.who.name.clone(), by.look);
+        let access = by.access.clone();
         let stoppable = op.stoppable(&args);
         let work = move |gate: Option<Gate>| {
             let _as = tyr_core::lock::trace_as(tag);
+            let p = match &gate {
+                Some(_) => hub.as_listed_now(p),
+                None => p,
+            };
             let (ws, revision) = match p.workspace() {
                 Ok(w) => w,
                 Err(e) => return (Err(e), p.revision()),
@@ -638,6 +616,20 @@ impl Hub {
                 }
                 return (out.map(then), revision);
             };
+            let reads = |p: &Project| access.as_ref().map(|a| a(p)) == Some(Access::ReadOnly);
+            let may = hub.may_write(&p, source, op.name).and_then(|()| {
+                match reads(&p) && p.access() == Access::ReadWrite {
+                    true => Err(tyr_core::err!(
+                        ReadOnly,
+                        "'{}' changes files, but {actor} may only read this project",
+                        op.name
+                    )),
+                    false => Ok(()),
+                }
+            });
+            if let Err(e) = may {
+                return (Err(e), revision);
+            }
             let before = {
                 let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
                 s.disk.clone()
@@ -649,7 +641,12 @@ impl Hub {
                     message: h.waiting(),
                 });
             };
-            let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
+            // The lock may have been waited for: asked once more, with it held.
+            let still = || {
+                hub.still_listed(&p)
+                    .and_then(|()| hub.may_write(&p, source, op.name))
+            };
+            let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting, &still);
             let rev = {
                 let _span = tyr_core::lock::span("publish");
                 hub.publish(&p, ws, disk, source, &actor, None)
@@ -796,7 +793,7 @@ impl Hub {
             vcs,
             id: p.id.clone(),
             // A write's refusal names the web UI started in its own directory.
-            read_only: p.readonly_here.then(|| "webui".to_string()),
+            read_only: p.readonly_here().then(|| "webui".to_string()),
         }))
         .with_home_workspace(opened)
     }
@@ -850,6 +847,8 @@ impl Hub {
             let p = p.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let _gate = gate;
+                // Served from another folder since.
+                let p = hub.project(&p.id).unwrap_or(p);
                 let round = Round::new(&hub.shared);
                 hub.rescan_one_by(&p, Source::Disk, "", &Scan::Look(named), &round, &|| {});
             })
@@ -921,7 +920,8 @@ impl Hub {
             _ => (Vec::new(), changed),
         };
         let flags_changed = old.as_ref().is_some_and(|old| {
-            served_flags(Some(&old.project().model)) != served_flags(Some(&ws.project().model))
+            let (old, new) = (&old.project().model, &ws.project().model);
+            served_flags(Some(old)) != served_flags(Some(new)) || old.name != new.name
         });
         let others_only = old.as_ref().is_some_and(|old| {
             let same = ws.snapshot().counts_as(old.snapshot());
@@ -975,73 +975,11 @@ impl Hub {
             model,
             check,
         });
-        let told = p.home && self.take_new_externals(round);
+        let told = p.home && self.follow_externals(round);
         if (flags_changed || kept_changed) && !told {
             self.tell_projects();
         }
         revision
-    }
-
-    /// Serve the externals the opened project's model gained, and those not available that
-    /// it now looks for elsewhere, and tell every window when it did. Called with the gate
-    /// held, once the opened project is published. One the model no longer lists stays served
-    /// until the server ends: a window may show it. Returns whether every window was told.
-    fn take_new_externals(&self, round: Option<&Round>) -> bool {
-        let Ok((home, _)) = self.home().workspace() else {
-            return false;
-        };
-        let served = self.projects();
-        let place = |id: &str| served.iter().position(|p| p.id == id);
-        let own;
-        let round = match round {
-            Some(r) => r,
-            None => {
-                own = Round::new(&self.shared);
-                &own
-            }
-        };
-        let new: Vec<(Option<usize>, Project)> = (home.snapshot().externals.iter())
-            .map(|e| (place(&e.id), e))
-            .filter(|(at, e)| match at {
-                None => true,
-                Some(k) => {
-                    let p = &served[*k];
-                    let loaded = p.workspace().is_ok();
-                    // Looked for elsewhere now: a path put right, or given at last.
-                    !p.home && !loaded && e.location.as_ref().is_some_and(|l| l.path != p.dir)
-                }
-            })
-            .map(|(at, e)| {
-                let model = &home.project().model;
-                let p = external(model, e, self.serving, &self.locations, round);
-                {
-                    let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-                    let s = &mut *s;
-                    if let Some(ws) = &mut s.ws {
-                        // Not read again (its model is being written): the next walk finds
-                        // every file new.
-                        s.disk = Arc::new(read_as_walked(ws, round).unwrap_or_default());
-                        s.vcs_disk = p.vcs_state(ws, true);
-                    }
-                }
-                (at, p)
-            })
-            .collect();
-        if new.is_empty() {
-            return false;
-        }
-        {
-            let mut projects = self.projects.write().unwrap_or_else(|e| e.into_inner());
-            for (at, p) in new {
-                match at {
-                    Some(k) => projects[k] = Arc::new(p),
-                    None => projects.push(Arc::new(p)),
-                }
-            }
-        }
-        self.relist();
-        self.tell_projects();
-        true
     }
 
     /// Send what is served as it is now.
@@ -1080,8 +1018,12 @@ impl Hub {
         let _ = tokio::task::spawn_blocking(move || {
             let _gate = gate;
             let round = Round::new(&hub.shared);
-            for p in &hub.projects() {
+            // Each as it is served when its turn comes: the opened project's model may have put
+            // another in its place.
+            let mut n = 0;
+            while let Some(p) = hub.projects().get(n) {
                 hub.rescan_one_by(p, source, &actor, &scan, &round, &|| {});
+                n += 1;
             }
             #[cfg(test)]
             hub.rounds.lock().unwrap().push(round.counts());
@@ -1233,7 +1175,7 @@ impl Hub {
             }
             // In its own folder, and by its own id: another project may be above it, or there.
             let at = At::In(&p.dir);
-            let opened = Workspace::open_shared(at, p.access, self.locations.clone(), round);
+            let opened = Workspace::open_shared(at, p.granted, self.locations.clone(), round);
             let itself = |ws: &Workspace| ws.project().model.id.as_ref() == Some(&p.id);
             if let Some(ws) = opened.ok().filter(itself) {
                 let mut ws = ws.at_root();
@@ -1370,6 +1312,8 @@ impl Hub {
                 s.vcs_disk = p.vcs_state(ws, true);
             }
         }
+        // Its model may have been read again just now.
+        self.follow_externals(Some(&round));
         self.relist();
     }
 
@@ -1417,10 +1361,9 @@ impl Hub {
 impl Project {
     fn new(
         id: String,
-        name: String,
         home: bool,
         dir: PathBuf,
-        access: Access,
+        granted: Access,
         ws: Option<Workspace>,
         unavailable: Option<String>,
     ) -> Project {
@@ -1430,12 +1373,11 @@ impl Project {
             .map(|w| tyr_core::pins::Watch::new(&w.project().model.root));
         Project {
             id,
-            name,
             home,
             held: Mutex::new(Held::new(&dir)),
             dir,
-            access,
-            readonly_here: false,
+            granted,
+            entry: Mutex::new(Listed::Writable),
             pins: Mutex::new(pins),
             cut_off: Mutex::default(),
             counted: Default::default(),

@@ -6,6 +6,7 @@ use std::path::Path;
 use tyr_core::api::shared::Round;
 use tyr_core::api::wire::Event;
 
+mod entries;
 mod family;
 mod gone;
 mod results;
@@ -991,7 +992,7 @@ async fn an_item_is_split_over_http() {
         source: Source::Web,
         who: &who,
         look: false,
-        access: Some(Access::ReadOnly),
+        access: Some(Arc::new(|_| Access::ReadOnly)),
     };
     let (out, _) = (hub.run_then("_", "split", form.args(), &by, |o| o.to_json())).await;
     refused(out.unwrap_err(), tyr_core::ErrorKind::ReadOnly);
@@ -1575,10 +1576,10 @@ async fn access_comes_from_the_authenticator() {
     );
     let local = LocalSession::new(0);
     for p in &hub.projects() {
-        assert_eq!(local.access(&Principal::local(), p), p.access, "{}", p.id);
+        assert_eq!(local.access(&Principal::local(), p), p.access(), "{}", p.id);
     }
     let home = hub.home();
-    assert_eq!(home.access, Access::ReadWrite);
+    assert_eq!(home.access(), Access::ReadWrite);
     let reader = Principal {
         id: "reader".into(),
         name: "a reader".into(),
@@ -1587,7 +1588,7 @@ async fn access_comes_from_the_authenticator() {
         source: Source::Web,
         who: &reader,
         look: false,
-        access: Some(Access::ReadOnly),
+        access: Some(Arc::new(|_| Access::ReadOnly)),
     };
     let set = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
     let (out, _) = hub
@@ -1817,7 +1818,7 @@ async fn a_readonly_external_is_served_read_only() {
         blocking(move || Hub::open(&root, false, true, Locations::default()).unwrap()).await,
     );
     let p = hub.project("brake-customer-reqs").unwrap();
-    assert!(p.readonly_here && p.served().readonly);
+    assert!(p.readonly_here() && p.served().readonly);
     let set = serde_json::json!({"item": "CUS-BRK-2", "replace": "150 ms", "with": "120 ms"});
     let (out, _) = hub
         .run(&p.id, "set", set, Source::Web, &Principal::local())

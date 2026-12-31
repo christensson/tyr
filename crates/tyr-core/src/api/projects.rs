@@ -1,6 +1,10 @@
 //! `tyr projects`: the opened project, the external projects it may link into and where
 //! each was found; and the files that say where projects are (see [`crate::resolver`]).
 
+mod opener;
+
+pub use opener::{Entry, Opener, not_listed};
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -777,7 +781,8 @@ mod tests {
     /// An external the opened project's model marks `readonly: true` is listed so, served
     /// read-only, and a write there is refused with the exact command in its own directory;
     /// run there it is written, and an external of an external is written from the opened
-    /// project, whatever its own model says of it. The command names a Windows directory
+    /// project, whatever its own model says of it. Opened read-only for the mark, it can be
+    /// written again without it, as far as it was opened for that. The command names a Windows directory
     /// without a verbatim `\\?\` prefix where it means the same without.
     /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
     /// </tyr-item>
@@ -857,6 +862,11 @@ mod tests {
                 .message
                 .starts_with("cannot set: project 'b'")
         );
+        // Asked again without the mark: what it was opened with, and never more.
+        assert_eq!(opened.clone().with_home(None).access(), Access::ReadWrite);
+        let reads = Workspace::open(&b.dir, Access::ReadOnly).unwrap();
+        let reads = reads.with_home(b.home_project("tui")).with_home(None);
+        assert_eq!(reads.access(), Access::ReadOnly);
         // In its own directory it is the opened project; c, b's own read-only external, is
         // written from a.
         set.run_in(&t.join("b"), Access::ReadWrite, loc(), args(&ib))

@@ -444,6 +444,8 @@ pub struct Workspace {
     /// Why the workspace is read-only, when the project that opened it as its external
     /// marks it `readonly: true` ([`Home::read_only`]): the refusal of a write.
     read_only_why: Option<String>,
+    /// What it was opened with, whatever the project that opened it says.
+    granted: Access,
     /// The files of the version this workspace is of ([`version::AtVersion`]): paths in
     /// arguments are of it, not of the directory.
     held: Option<Arc<std::collections::HashSet<String>>>,
@@ -591,6 +593,7 @@ impl Workspace {
             home_id: None,
             home_ws: None,
             read_only_why: None,
+            granted: access,
             held: None,
             keep,
             judged: matches!(keep, Keep::Stamped).then(Arc::default),
@@ -657,19 +660,38 @@ impl Workspace {
     /// project reads it, its writes report what they changed in that project's links, and
     /// its pins are that project's list (ADR 0032).
     pub fn with_home(mut self, home: Option<Home>) -> Workspace {
-        if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_deref()) {
-            let id = home.as_ref().map_or("", |h| h.id.as_str());
-            self.access = Access::ReadOnly;
-            self.read_only_why = Some(projects::read_only_here(
-                id,
-                &self.project().model.root,
-                command,
-            ));
-        }
+        let why = (home.as_ref()).and_then(|h| {
+            let command = h.read_only.as_deref()?;
+            let root = &self.project().model.root;
+            Some(projects::read_only_here(&h.id, root, command))
+        });
+        self.refuse_writes(why);
         self.home_vcs = home.as_ref().and_then(|h| h.vcs);
         self.home_id = home.as_ref().map(|h| h.id.clone());
         self.home_dir = home.map(|h| h.dir);
         self
+    }
+
+    /// Read-only for the reason `why`; without one, what it was opened with again, never more.
+    pub fn refuse_writes(&mut self, why: Option<String>) {
+        self.access = match why {
+            Some(_) => Access::ReadOnly,
+            None => self.granted,
+        };
+        self.read_only_why = why;
+    }
+
+    /// The project that opened this one as its external, to be asked again while a front end
+    /// runs; `None` for one opened by itself.
+    pub fn opener(&self) -> Option<projects::Opener> {
+        let home = Home {
+            dir: self.home_dir.clone()?,
+            vcs: self.home_vcs,
+            id: self.home_id.clone()?,
+            read_only: None,
+        };
+        let root = &self.project().model.root;
+        Some(projects::Opener::new(&home, root, self.locations.clone()))
     }
 
     /// [`Workspace::with_home`]'s project as the front end keeps it open, so that the

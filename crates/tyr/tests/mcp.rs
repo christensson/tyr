@@ -1929,6 +1929,54 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
     assert!(!tools.contains(&"tyr_set".to_string()), "{tools:?}");
 }
 
+/// <tyr-item id="c38fb804-3adc-4e6d-9805-189e4853fe0b" type="integrationtest">
+/// A server on standard input started with `--project` asks the model of the project that opened
+/// it before each write: marked `readonly: true` meanwhile it refuses, unmarked it writes. One
+/// started while the mark was there stays read-only, and says to start it again.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_server_asks_the_project_that_opened_it() {
+    let d = example();
+    let model = d.path().join("tyr-model.yaml");
+    let plain = std::fs::read_to_string(&model).unwrap();
+    let path = "    path: ../brake-customer-reqs\n";
+    let marked = plain.replace(path, &format!("{path}    readonly: true\n"));
+    assert_ne!(plain, marked);
+    let file = (d.top()).join("brake-customer-reqs/requirements/customer.md");
+    let text = || std::fs::read_to_string(&file).unwrap();
+    let set = |c: &mut Client, title: &str| {
+        let r = c.call("tyr_set", json!({"item": "CUS-BRK-2", "title": title}));
+        let refused = r["isError"] == true;
+        assert_eq!(text().contains(title), !refused, "{r}");
+        refused.then(|| {
+            let e = &r["structuredContent"]["error"];
+            assert_eq!(e["kind"], "read-only", "{r}");
+            e["message"].as_str().unwrap().to_string()
+        })
+    };
+    let args = ["--project", "brake-customer-reqs"];
+    let mut c = Client::start_with(d.path(), &args);
+    assert_eq!(set(&mut c, "One"), None);
+    std::fs::write(&model, &marked).unwrap();
+    let why = set(&mut c, "Two").unwrap();
+    assert!(
+        why.contains("`readonly: true`") && why.contains("`tyr_set` on"),
+        "{why}"
+    );
+    std::fs::write(&model, format!("{plain}nonsense: 1\n")).unwrap();
+    let why = set(&mut c, "Three").unwrap();
+    assert!(why.contains("this project's model can't be read"), "{why}");
+    std::fs::write(&model, &plain).unwrap();
+    assert_eq!(set(&mut c, "Four"), None);
+
+    std::fs::write(&model, &marked).unwrap();
+    let mut c = Client::start_with(d.path(), &args);
+    assert!(set(&mut c, "Five").unwrap().contains("`readonly: true`"));
+    std::fs::write(&model, &plain).unwrap();
+    assert!(set(&mut c, "Six").unwrap().contains("start it again"));
+}
+
 /// <tyr-item id="c7e264dd-d072-49a1-aa40-08f2fcc0d45a" type="integrationtest">
 /// `tyr_delete` refuses an item that a tag holds, naming the tag and `tyr_obsolete`, the one
 /// beside it with it, and nothing is deleted; a draft goes, and with `force` the released one.

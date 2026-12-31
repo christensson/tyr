@@ -40,6 +40,7 @@ change needs, common pitfalls.
   document's text, `check.rs` `Checked`, a snapshot's check computed once
   (`check/shown.rs` what the UIs' Check shows: also what only `--strict` finds, `ops/shown`);
   `used.rs` what `obsolete` and `delete` say of those projects' links;
+  `projects/opener.rs` what the model of the project that opened this one says of it now, asked before a write (ADR 0013);
   `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
   (`ops/images`, `GET …/images/FILE`; ADR 0020 "Images");
   `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR

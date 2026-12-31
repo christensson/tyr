@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use tyr_core::api::projects::Opener;
 use tyr_core::model::Model;
 
 #[cfg(feature = "webui")]
@@ -568,7 +569,7 @@ pub fn run(
     dir: &Path,
     a: WebuiCli,
     results: Option<tyr_server::results::Named>,
-    (shell, home): (&Path, Option<&tyr_core::api::Home>),
+    (shell, home, opened_by): (&Path, Option<&tyr_core::api::Home>, Option<Opener>),
 ) -> Result<()> {
     let model = Model::discover(dir)?;
     let root = model.root.clone();
@@ -650,6 +651,7 @@ pub fn run(
         opts.locations = crate::config::locations();
         opts.results = results;
         opts.opened = Some(tyr_core::api::AsOpened::of(&model, dir, shell, home));
+        opts.opened_by = opened_by;
         if let Some(h) = a.host {
             opts.host = h;
         }
@@ -768,7 +770,7 @@ fn mcp_mount_with(
 
 /// `tyr mcp --port N`: MCP over Streamable HTTP, without the web UI.
 #[cfg(feature = "mcp-http")]
-pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
+pub fn mcp_http(dir: &Path, a: crate::cli::McpCli, opened_by: Option<Opener>) -> Result<()> {
     let model = Model::discover(dir)?;
     let root = model.root.clone();
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -779,6 +781,7 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
         let mut opts = tyr_server::Options::new(root.clone());
         opts.readonly = a.readonly;
         opts.externals_writable = a.write_externals;
+        opts.opened_by = opened_by;
         opts.locations = crate::config::locations();
         opts.walk_every = crate::config::walk_every();
         opts.web = false;
@@ -829,6 +832,7 @@ pub fn tui_server(
     write_externals: bool,
     files: bool,
     port: Option<u16>,
+    opened_by: Option<Opener>,
 ) -> Result<(crate::tui::Link, Registration)> {
     use crate::tui::Incoming;
     use tyr_core::api::wire::Event;
@@ -855,6 +859,7 @@ pub fn tui_server(
                 let mut opts = tyr_server::Options::new(root.clone());
                 opts.readonly = readonly;
                 opts.externals_writable = write_externals;
+                opts.opened_by = opened_by;
                 opts.locations = crate::config::locations();
                 opts.walk_every = crate::config::walk_every();
                 opts.web = false;
@@ -1022,7 +1027,7 @@ mod tests {
         let long = std::time::Duration::from_secs(30);
         for writes in [true, false] {
             let (_tmp, root) = brake();
-            let (link, _registration) = tui_server(&root, false, false, false, None).unwrap();
+            let (link, _registration) = tui_server(&root, false, false, false, None, None).unwrap();
             let token = link.about.rsplit("token ").next().unwrap().to_string();
             let at = link.about.find("127.0.0.1:").unwrap() + "127.0.0.1:".len();
             let port: u16 = (link.about[at..].split('/').next())
@@ -1126,7 +1131,7 @@ mod tests {
         let model = dir.join("tyr-model.yaml");
         let text = std::fs::read_to_string(&model).unwrap();
         std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
-        let (link, registration) = tui_server(&dir, false, false, false, None).unwrap();
+        let (link, registration) = tui_server(&dir, false, false, false, None, None).unwrap();
         assert!(
             link.about.starts_with("MCP at http://127.0.0.1:"),
             "{}",
@@ -1237,7 +1242,7 @@ mod tests {
         let text = std::fs::read_to_string(&model).unwrap();
         std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
         let root = Model::discover(&dir).unwrap().root;
-        let (_link, registration) = tui_server(&dir, false, false, false, None).unwrap();
+        let (_link, registration) = tui_server(&dir, false, false, false, None, None).unwrap();
         let live = registrations(&root)[0].clone();
         // A port nothing listens on, and a live port that refuses the token; both read
         // as web UIs, which are asked first.
@@ -1287,7 +1292,7 @@ mod tests {
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake-customer-reqs"),
             &customer,
         );
-        let (link, _registration) = tui_server(&root, false, false, false, None).unwrap();
+        let (link, _registration) = tui_server(&root, false, false, false, None, None).unwrap();
         let f = customer.join("requirements/customer.md");
         let t = std::fs::read_to_string(&f).unwrap();
         std::fs::write(&f, t.replacen("150 ms", "120 ms", 1)).unwrap();
@@ -1357,7 +1362,7 @@ mod tests {
     fn a_request_reaches_every_ui() {
         let (_tmp, root) = brake();
         let (web, web_reg) = web_ui(&root);
-        let (link, _tui_reg) = tui_server(&root, false, false, false, None).unwrap();
+        let (link, _tui_reg) = tui_server(&root, false, false, false, None, None).unwrap();
         assert_eq!(registrations(&root).len(), 2);
         let wait = std::time::Duration::from_secs(10);
         let ask = |args: serde_json::Value| point(&root, args, "a test").unwrap();
@@ -1444,7 +1449,7 @@ mod tests {
     #[test]
     fn registrations_of_dead_or_foreign_uis_are_removed() {
         let (_tmp, root) = brake();
-        let (_link, registration) = tui_server(&root, false, false, false, None).unwrap();
+        let (_link, registration) = tui_server(&root, false, false, false, None, None).unwrap();
         let live = registrations(&root)[0].clone();
         // Another program on a port: it answers everything with 200 and keeps what it
         // was sent.

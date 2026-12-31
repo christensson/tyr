@@ -313,7 +313,7 @@ async fn a_browser_gets_no_other_projects_results() {
     assert!(!s.ask("_").await.results.rows.is_empty());
     let other = "tyr%2Fbrake-customer-reqs";
     let there = s.ask(other).await;
-    let name = &s.hub.home().name;
+    let name = &s.hub.home().name();
     assert_eq!(there.none, Some(core::named_elsewhere(name)), "{there:?}");
     assert_eq!((there.results, there.at), Default::default());
 

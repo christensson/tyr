@@ -507,8 +507,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   content type on every non-GET request, a one-time code exchanged for a session cookie
   (browser) or a bearer token (API, MCP). Access is set per project when the server
   starts (`--readonly`; `Options::externals_writable`, set by `tyr webui`, and by
-  `tyr mcp --port` with `--write-externals`; an external the model marks `readonly: true`
-  stays read-only); the MCP endpoint keeps its own `--write-externals`. The
+  `tyr mcp --port` with `--write-externals`), and narrowed by the opened project's model as
+  it is at each write: an external it marks `readonly: true`, or no longer lists, is
+  read-only (`hub/entries.rs`, ADR 0013); the MCP endpoint keeps its own `--write-externals`. The
   `Authenticator` says who asks: the guard puts the request's `Principal` into it (the
   local user for a session or the UI's token, the agent for the MCP token, each token
   refused on the other's routes), the handlers run and publish as that principal, and

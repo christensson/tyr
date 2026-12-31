@@ -519,7 +519,7 @@ impl Hub {
             ..Shown::default()
         };
         if !p.home {
-            let why = results::named_elsewhere(&self.home().name);
+            let why = results::named_elsewhere(&self.home().name());
             return (Ok(none(why).to_json()), p.revision());
         }
         let run = match p.workspace().map(|(ws, _)| self.runs.of(&ask, &ws)) {

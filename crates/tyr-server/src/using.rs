@@ -48,7 +48,7 @@ impl Hub {
                     let p = served.iter().find(|p| p.id == *id);
                     UsingRow {
                         id: id.to_string(),
-                        name: p.map_or_else(|| id.to_string(), |p| p.name.clone()),
+                        name: p.map_or_else(|| id.to_string(), |p| p.name()),
                         said: match (problem, p) {
                             (Some(why), _) => Err(why.clone()),
                             (None, None) => Err(NOT_SERVED.to_string()),

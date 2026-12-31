@@ -1394,6 +1394,12 @@ impl Model {
         Ok(model)
     }
 
+    /// Whether its file holds now what it was read from, by its text and not its time.
+    pub fn holds_as_read(&self) -> bool {
+        crate::store::read_string(&self.model_path)
+            .is_ok_and(|t| sha256_hex(t.as_bytes()) == self.sha256)
+    }
+
     /// Whether this model was read from the same files holding the same as `other`: its own
     /// and those of the projects it takes definitions from, and the list of known gaps. It
     /// then says the same.

@@ -473,6 +473,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         let command = h.read_only.as_deref()?;
         Some(api::projects::read_only_here(&h.id, &dir, command))
     });
+    // A server asks that model again before each write; one started here while the project is
+    // marked so stays read-only until it is started again.
+    #[cfg_attr(not(feature = "mcp"), allow(unused_variables))]
+    let opened_by = |marked: bool| {
+        let home = home.as_ref()?;
+        let opener = api::projects::Opener::new(home, &dir, config::locations());
+        Some(opener.started_read_only(marked))
+    };
     let refuse = |why: &Option<String>| -> Result<()> {
         match why {
             Some(why) => Err(tyr_core::err!(ReadOnly, "{why}").into()),
@@ -576,18 +584,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             port: None,
             ..
         }) => {
-            let readonly = served_read_only(&read_only) || readonly;
+            let marked = served_read_only(&read_only);
+            let opened_by = opened_by(marked && !readonly);
+            let readonly = marked || readonly;
             say_cut_off(&dir);
-            crate::mcp::run(&dir, readonly, write_externals && !readonly, files)?;
+            let externals = write_externals && !readonly;
+            crate::mcp::run(&dir, readonly, externals, files, opened_by)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "mcp-http")]
         Command::Mcp(mut a) => {
-            if served_read_only(&read_only) {
+            let marked = served_read_only(&read_only);
+            let opened_by = opened_by(marked && !a.readonly);
+            if marked {
                 (a.readonly, a.write_externals, a.files) = (true, false, false);
             }
             say_cut_off(&dir);
-            crate::webui::mcp_http(&dir, a)?;
+            crate::webui::mcp_http(&dir, a, opened_by)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(all(feature = "mcp", not(feature = "mcp-http")))]
@@ -596,7 +609,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(feature = "webui")]
         Command::Webui(mut a) => {
-            if served_read_only(&read_only) {
+            let marked = served_read_only(&read_only);
+            let opened_by = opened_by(marked && !a.readonly);
+            if marked {
                 (a.readonly, a.write_externals) = (true, false);
             }
             let results = match a.events.is_empty() {
@@ -616,7 +631,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 anyhow::bail!("tyr webui takes one ITEM, and '{more}' is another one");
             }
             say_cut_off(&dir);
-            crate::webui::run(&dir, a, results, (&cwd, home.as_ref()))?;
+            crate::webui::run(&dir, a, results, (&cwd, home.as_ref(), opened_by))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "webui")]
@@ -676,6 +691,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let ws = open(access(readonly))?;
             // Read-only from here (`readonly: true`): its MCP endpoint too.
             let forced = ws.read_only_why().is_some();
+            let opened_by = opened_by(forced && !(readonly || mcp_readonly));
             // One argument that is not a path names the item to start on.
             let (item, paths) = match (item_target(&ws, &targets)?, id) {
                 (Some(_), Some(_)) => {
@@ -708,6 +724,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         false,
                         mcp_files,
                         port,
+                        opened_by,
                     )?;
                     Ok((link, Box::new(registration)))
                 };
@@ -723,7 +740,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             #[cfg(not(feature = "mcp-http"))]
             {
-                let _ = (mcp_readonly, mcp_files, port, forced);
+                let _ = (mcp_files, port, forced, opened_by);
                 bail!("this tyr was built without MCP over HTTP (feature 'mcp-http')")
             }
         }

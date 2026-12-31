@@ -1396,6 +1396,79 @@ fn hello_says_which_projects_are_read_only() {
     assert_eq!(readonly(&[]), projects(false, true, true));
 }
 
+/// Take what [`mark_readonly`] wrote out again.
+fn unmark(home: &Path) {
+    let model = home.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, text.replace("    readonly: true\n", "")).unwrap();
+}
+
+/// <tyr-item id="c2fb29d3-25e6-4fad-bc39-9bbb90f8e49b" type="integrationtest">
+/// `readonly: true` saved in the model in an editor counts for the next call over MCP and for the
+/// next write of the web API, in a server of the project that lists the external and in one of
+/// the external opened with `--project`: refused with the command of who asks. Taken away, both
+/// write again without a new start, but an assistant without `--write-externals` still does not.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_mark_saved_while_a_server_runs_counts() {
+    let runs: [(&[&str], bool, bool); 3] = [
+        (&["--write-externals"], false, true),
+        (&[], false, false),
+        (&["--project", "brake-customer-reqs"], true, true),
+    ];
+    for (extra, there, agent_writes) in runs {
+        let d = example();
+        let runtime = tempfile::tempdir().unwrap();
+        let (_s, port, token, web) = webui_with_mcp(d.path(), runtime.path(), extra);
+        let mcp = Mcp::open(port, &token);
+        let ext = d.top().join("brake-customer-reqs");
+        let file = ext.join("requirements/customer.md");
+        let agent = |title: &str| {
+            let mut args = serde_json::json!({"item": "CUS-BRK-2", "title": title});
+            if !there {
+                args["project"] = "brake-customer-reqs".into();
+            }
+            mcp.call("tyr_set", args)
+        };
+        let browser = |title: &str| {
+            let headers = [
+                ("Authorization", web.as_str()),
+                ("Content-Type", "application/json"),
+            ];
+            let body = serde_json::json!({"item": "CUS-BRK-2", "title": title}).to_string();
+            let path = "/api/v1/projects/tyr%2Fbrake-customer-reqs/ops/set";
+            http(port, "POST", path, &headers, &body)
+        };
+        let text = || std::fs::read_to_string(&file).unwrap();
+        let both_write = |n: u32| {
+            let (status, answer) = browser(&format!("By the browser {n}"));
+            assert_eq!(status, 200, "{extra:?} {answer}");
+            let r = agent(&format!("By the agent {n}"));
+            assert_eq!(r["isError"] != true, agent_writes, "{extra:?} {r}");
+            assert_eq!(text().contains(&format!("By the agent {n}")), agent_writes);
+        };
+        both_write(1);
+        mark_readonly(d.path());
+        let was = text();
+        let (status, answer) = browser("Refused");
+        assert_eq!(status, 403, "{answer}");
+        let own = |c: &str| tyr_core::api::projects::in_own_directory(&ext, c);
+        assert!(answer.contains(&own("webui")), "{answer}");
+        let r = agent("Refused");
+        let e = &r["structuredContent"]["error"];
+        assert_eq!(e["kind"], "read-only", "{r}");
+        let said = e["message"].as_str().unwrap();
+        assert!(
+            said.contains(&format!("(`tyr_set` on `{}`)", own("mcp"))),
+            "{said}"
+        );
+        assert_eq!(text(), was);
+        unmark(d.path());
+        both_write(2);
+    }
+}
+
 /// Mark the external of the example at `home` `readonly: true` in its model.
 fn mark_readonly(home: &Path) {
     let model = home.join("tyr-model.yaml");
