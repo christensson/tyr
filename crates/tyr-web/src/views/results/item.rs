@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::shell::folds::Head;
+use tyr_core::api::events::results::at;
 
 /// The rows drawn at first: an item may have hundreds of results.
 const FIRST: usize = 12;
@@ -71,6 +72,8 @@ pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
     if r.refused.is_some() {
         return Some((Tone::Warn, "not judged".to_string()));
     }
+    // Never a verdict of another version as if it were of now.
+    let at = (r.version.as_deref()).map_or(String::new(), |v| format!(" {}", at(v)));
     let own = |k: &usize| {
         let row = &r.rows[*k];
         matches!(row.level, 1 | 2) && row.name.is_empty() && !row.word.is_empty()
@@ -85,13 +88,13 @@ pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
     match (worst, doubt) {
         (None, false) => None,
         (None, true) => Some((Tone::Warn, "may be out of date".to_string())),
-        (Some(k), false) => Some((r.tone(k), r.rows[k].word.clone())),
+        (Some(k), false) => Some((r.tone(k), format!("{}{at}", r.rows[k].word))),
         (Some(k), true) => {
             let tone = match r.tone(k) {
                 Tone::Failed => Tone::Failed,
                 _ => Tone::Warn,
             };
-            Some((tone, format!("{}, may be out of date", r.rows[k].word)))
+            Some((tone, format!("{}{at}, may be out of date", r.rows[k].word)))
         }
     }
 }

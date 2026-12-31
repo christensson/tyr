@@ -66,8 +66,10 @@ pub struct Results {
     /// The counts of the whole run, for the line that says how far the project is
     /// (`how_far.rs`); not in [`Shown`]'s JSON.
     pub tested: Option<Tested>,
-    /// It is judged at a version, not by the project as it is now.
-    pub at_version: bool,
+    /// The version it is judged at, as it was named; `None`: by the project as it is now.
+    pub version: Option<String>,
+    /// The one other commit the run was made on, where it can be judged there (`--head`).
+    pub made_on: Option<String>,
     /// Where each file named in the rows is.
     files: Vec<(String, PathBuf)>,
 }
@@ -177,6 +179,21 @@ impl OpenRow {
     }
 }
 
+/// That what stands there was judged at a version, for a place with no room for more:
+/// "at v0.9". An id is cut.
+pub fn at(version: &str) -> String {
+    let id = version.len() > 12 && version.chars().all(|c| c.is_ascii_hexdigit());
+    format!("at {}", if id { &version[..12] } else { version })
+}
+
+/// Refuses a version that `--head` cannot name, before anything is judged at it.
+pub fn check_version(ws: &Workspace, args: &ResultsArgs) -> crate::Result<()> {
+    if let Some(rev) = &args.head {
+        ws.vcs()?.show(rev)?;
+    }
+    Ok(())
+}
+
 impl Results {
     /// Those of files that cannot be judged, and why.
     pub fn refusal(why: String, command: String) -> Results {
@@ -194,7 +211,7 @@ impl Results {
             refused: self.refused.clone(),
             against: self.against.clone(),
             tested: self.tested.clone(),
-            at_version: self.at_version,
+            version: self.version.clone(),
             ..Results::default()
         }
     }
@@ -367,6 +384,8 @@ impl Shown {
         put("counts", json!(r.counts));
         put("against", json!(r.against));
         put("command", json!(r.command));
+        put("version", json!(r.version));
+        put("made_on", json!(r.made_on));
         put("open", json!(r.open));
         put("rows", r.rows.iter().map(row_to_json).collect());
         let file = |(name, path): &(String, PathBuf)| json!([name, path.to_string_lossy()]);
@@ -397,6 +416,8 @@ impl Shown {
                 counts: list("counts")?.iter().map(text).collect::<Option<_>>()?,
                 against: text(&v["against"])?,
                 command: text(&v["command"])?,
+                version: may_be("version")?,
+                made_on: may_be("made_on")?,
                 open: v["open"].as_u64()? as usize,
                 rows: list("rows")?
                     .iter()
@@ -585,7 +606,11 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
         },
         command: String::new(),
         tested: Some(Tested::of(judged, &r, String::new())),
-        at_version: r.head.is_some(),
+        version: r.head.as_ref().map(|h| h.rev.clone()),
+        made_on: match r.made_on.as_slice() {
+            [one] => Some(one.clone()),
+            _ => None,
+        },
         rows,
         open,
         files,

@@ -369,6 +369,7 @@ reason. The address says which view is open, so a reload stays on it.
 
 ```sh
 tyr webui --events 'build/logs/*.log'       # opens on the results
+tyr webui --events 'v0.9/*.log' --head v0.9  # judged at that version
 ```
 
 **Results** shows what the run leaves open, the worst first, and why, down to the failing test, its
@@ -389,6 +390,14 @@ in a shell: `'logs/night run/*.log' logs/hil.xml`. They are for this browser tab
 other tabs and windows keep theirs. An empty line shows those `tyr webui` was started with. Files that
 are refused, such as a name that no file has, are told so beside the line, and those shown before stay.
 
+**At version**, in the same form, judges them at a tag or commit instead, with the requirements, tests
+and model it had, as [`tyr events --head`](events.md#judging-a-version-that-was-released) does (only for a
+project with version control). Empty, they are judged by the project as it is now. The version stands
+beside the verdicts wherever they show: at the top of Results, in the item pane, also at its folded
+heading (`pass at v0.9`), and in Tested on the first page. Where the run was made on one other commit of
+the project, **Judge at 3f9a1c2e0b7d** does it with a click; **Change** and an empty version lead back. A
+version there is not is refused beside the line. The items you read are those of now.
+
 - It is **not the evidence**: the command whose output is stands above the rows, with a button that
   copies it. Besides this view, the item pane and [the first page](#the-first-page)'s Tested nothing shows them:
   no count, mark or verdict of the check changes with the results.
@@ -404,7 +413,7 @@ are refused, such as a name that no file has, are told so beside the line, and t
 - It follows the files of a tab while that is open, of at most four different lists besides those of the
   start. A fifth is refused: close a tab that shows others, or empty its line.
 - `tyr webui --events` for a project whose web UI runs already opens it when it shows the same
-  files, also when you name them from another directory. With others it says so: name them in
+  files at the same version, also when you name them from another directory. With others it says so: name them in
   Results, or stop the running one (Ctrl+C) and start again.
 
 ### Review

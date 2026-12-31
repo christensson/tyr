@@ -605,7 +605,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     let ws = open(Access::ReadOnly)?;
                     let item: Vec<String> = a.item.iter().chain(&a.more).cloned().collect();
                     api::report::refuse_left_out(&ws, &item, &a.events, "webui")?;
-                    Some(crate::webui::results_named(&ws, a.events.clone())?)
+                    Some(crate::webui::results_named(
+                        &ws,
+                        a.events.clone(),
+                        a.head.clone(),
+                    )?)
                 }
             };
             if let Some(more) = a.more.first() {

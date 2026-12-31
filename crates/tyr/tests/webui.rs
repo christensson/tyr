@@ -1696,6 +1696,88 @@ fn webui_shows_the_results_of_the_files_named() {
     assert!(e.contains("event"), "{e}");
 }
 
+/// <tyr-item id="8021a52f-902d-404a-b585-14b2bb3815eb" type="integrationtest">
+/// `tyr webui --events PATH --head REV` shows the files judged at that revision. Started again it
+/// opens the running server for the same revision or without files, and is refused for another one
+/// and for none, saying at which that one judges. A revision there is not, one git could take for an
+/// option, and one without files or without version control are refused before anything is served.
+/// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
+/// </tyr-item>
+#[test]
+fn webui_judges_the_files_at_a_version() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let o = tyr_core::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(d.path())
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?}: {o:?}");
+    };
+    let refused = |args: &[&str]| {
+        let o = tyr_core::vcs::command_outside_repository(EXE)
+            .args(["webui", "--no-open", "--port", "0"])
+            .args(args)
+            .current_dir(d.path())
+            .env("NO_COLOR", "1")
+            .env(
+                "TYR_CONFIG",
+                d.path().join(".no-user-config/tyr-config.yml"),
+            )
+            .env("TYR_RUNTIME_DIR", runtime.path().join("tyr"))
+            .env("TYR_STATE_DIR", common::state_dir())
+            .output()
+            .unwrap();
+        assert!(!o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8(o.stderr).unwrap()
+    };
+    let files = ["--events", "test-results/run.log"];
+    let at = |rev| [&files[..], &["--head", rev]].concat();
+    assert!(refused(&at("HEAD")).contains("version control"));
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("vcs: git\n{text}")).unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    git(&["tag", "v1"]);
+    assert!(refused(&["--head", "v1"]).contains("--events"));
+    let e = refused(&at("v2"));
+    assert!(e.contains("unknown revision 'v2'"), "{e}");
+    let e = refused(&[&files[..], &["--head=--output=written"]].concat());
+    assert!(e.contains("invalid revision '--output=written'"), "{e}");
+    assert!(!d.path().join("written").exists());
+
+    let web = |more: &[&'static str]| [&["webui", "--no-open", "--port", "0"], more].concat();
+    let s = start(d.path(), runtime.path(), &web(&at("v1")), 2);
+    let port = port_of(&s.lines[0]);
+    let headers = [
+        ("Authorization", web_bearer(runtime.path())),
+        ("Content-Type", "application/json".to_string()),
+    ];
+    let headers = headers.each_ref().map(|(k, v)| (*k, v.as_str()));
+    let ask = "/api/v1/projects/_/ops/results";
+    let (status, answer) = http(port, "POST", ask, &headers, "{}");
+    assert_eq!(status, 200, "{answer}");
+    let shown = tyr_core::api::events::results::Shown::read(&body(&answer)["result"]).unwrap();
+    assert_eq!(shown.results.version.as_deref(), Some("v1"));
+    assert!(shown.results.command.contains(" --head v1"), "{shown:?}");
+
+    for same in [web(&at("v1")), web(&[])] {
+        let again = start(d.path(), runtime.path(), &same, 2);
+        let lines = again.lines.concat();
+        assert!(lines.contains(&format!("127.0.0.1:{port}/")), "{lines}");
+    }
+    for other in [&files[..], &at("HEAD")] {
+        let e = refused(other);
+        assert!(e.contains("which judges these result files at v1"), "{e}");
+        assert_eq!(e.contains(", judged at HEAD"), other.len() > 2, "{e}");
+    }
+}
+
 /// <tyr-item id="1b6d9e30-84c7-4f25-a0e3-5d7c2f96b814" type="integrationtest">
 /// `tyr_check` through the server says what the last merge did not keep as over standard input,
 /// and the server tells it to the web UI beside the check.

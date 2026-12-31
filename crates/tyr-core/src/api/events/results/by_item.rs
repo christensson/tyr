@@ -65,6 +65,7 @@ impl ByItem {
             refused: all.refused.clone(),
             against: all.against.clone(),
             command: all.command.clone(),
+            version: all.version.clone(),
             ..Results::default()
         };
         let Some(run) = &self.0 else {

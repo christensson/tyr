@@ -539,15 +539,18 @@ fn open_or_print(url: &str, no_open: bool, browser: Option<&str>) {
     }
 }
 
-/// The result files `paths` of `tyr webui --events`, as they are looked up in `ws`; refused
-/// for a model without event types, whatever they hold.
+/// The result files `paths` of `tyr webui --events`, as they are looked up in `ws`, to judge at
+/// version `head`; refused for a version there is not, and for a model without event types,
+/// whatever they hold.
 #[cfg(feature = "webui")]
 pub fn results_named(
     ws: &tyr_core::api::Workspace,
     paths: Vec<String>,
+    head: Option<String>,
 ) -> Result<tyr_server::results::Named> {
-    use tyr_core::api::events::results::{ResultsArgs, places, results};
-    let args = ResultsArgs { paths, head: None };
+    use tyr_core::api::events::results::{ResultsArgs, check_version, places, results};
+    let args = ResultsArgs { paths, head };
+    check_version(ws, &args)?;
     if ws.project().model.events.is_empty()
         && let Some(why) = results(ws, &args, &Default::default()).refused
     {
@@ -586,23 +589,38 @@ pub fn run(
             Reached::Answer(200, answer) => {
                 let v = serde_json::from_str::<serde_json::Value>(&answer).ok()?;
                 let named = serde_json::from_value(v["events"].clone()).unwrap_or_default();
-                Some((r.address, v["code"].as_str()?.to_string(), named))
+                let head = v["events_head"].as_str().map(str::to_string);
+                Some((r.address, v["code"].as_str()?.to_string(), named, head))
             }
             _ => None,
         });
-    if let Some((address, code, named)) = running {
+    if let Some((address, code, named, head)) = running {
         let named: Vec<String> = named;
+        let at = |head: &Option<String>| match head {
+            Some(rev) => format!(", judged at {rev}"),
+            None => String::new(),
+        };
         // It shows the files it was started with, and no others under their name.
-        if let Some(asked) = results.as_ref().filter(|r| r.places != named) {
+        if let Some(asked) = (results.as_ref()).filter(|r| r.places != named || r.args.head != head)
+        {
             let has = match named.is_empty() {
                 true => "without result files".to_string(),
-                false => format!("with other result files ({})", named.join(", ")),
+                false if asked.places == named => match &head {
+                    Some(rev) => format!("which judges these result files at {rev}"),
+                    None => "which judges these result files by the project as it is now".into(),
+                },
+                false => format!(
+                    "with other result files ({}{})",
+                    named.join(", "),
+                    at(&head)
+                ),
             };
             anyhow::bail!(
-                "a web UI of {} runs already at {}, {has}: stop it (Ctrl+C) and start again to see {}",
+                "a web UI of {} runs already at {}, {has}: stop it (Ctrl+C) and start again to see {}{}",
                 root.display(),
                 address.url("/"),
-                asked.places.join(", ")
+                asked.places.join(", "),
+                at(&asked.args.head)
             );
         }
         let url = address.login_url(&code, &next);

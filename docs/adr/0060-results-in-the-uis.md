@@ -66,6 +66,12 @@ looks like one of now.
   looks at a list of files while a window that named it is open, tells only those windows of its changes, and
   takes four lists besides that of the start. A signed-in browser can thereby have any file read that the user can,
   as it already could with the operation `events`.
+- A tab names the version with the files (`--head` of `tyr webui` for the start), and sends both with each
+  question; the server knows a run by the two together, so windows that name both share one judgement, and
+  each pair is one of the four lists. The answer says at which version it was judged, and every place that
+  shows a verdict of it shows that too, a folded heading included. The core says which commit the run was made
+  on where it can be judged there (`Results::made_on`, the same finding as the advice of
+  `events-other-commit`): the view offers that and works out nothing.
 - One item's results are asked for by themselves (`item`), from the run the server judged and keeps: the whole
   answer is 1 MB for 5,000 rows. Going on to another item does not end a judgement, which would begin anew
   each time.

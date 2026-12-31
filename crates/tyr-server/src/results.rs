@@ -42,7 +42,10 @@ pub struct Ask {
     turn: u64,
     /// The files it named, one line as a shell reads it; without, those of the start.
     files: Option<String>,
-    /// The user typed `files` just now: they become the window's once they are not refused.
+    /// The version it named to judge them at, as `tyr events --head`; empty: the project as it is
+    /// now. Without both, those of the start.
+    head: Option<String>,
+    /// The user typed them just now: they become the window's once they are not refused.
     #[serde(rename = "try")]
     tries: bool,
     /// Only what is said of the item of this id, of project `of` when that is one it uses.
@@ -57,6 +60,7 @@ pub struct AskHowFar {
     window: u64,
     turn: u64,
     files: Option<String>,
+    head: Option<String>,
 }
 
 /// How many lists of files the windows may have named at a time: each is looked at every 2 s.
@@ -161,11 +165,16 @@ impl Runs {
         paths.unwrap_or_default()
     }
 
+    /// The version of the start.
+    pub(crate) fn started_at(&self) -> Option<String> {
+        self.start.as_ref()?.named.args.head.clone()
+    }
+
     /// The run `ask` is about, kept for its window unless it only tries it; `None`: no files
     /// are named. A window whose stream is gone is answered, and nothing kept for it.
     fn of(&self, ask: &Ask, ws: &Workspace) -> Result<Option<Arc<Run>>, String> {
         let paths = results::names(ask.files.as_deref().unwrap_or_default());
-        let paths = paths.map_err(|e| e.message)?;
+        let mut paths = paths.map_err(|e| e.message)?;
         let mut n = self.named();
         let open = match n.windows.get_mut(&ask.window) {
             Some(turn) if !ask.tries && *turn <= ask.turn => {
@@ -174,13 +183,19 @@ impl Runs {
             }
             _ => false,
         };
-        if paths.iter().all(|p| p.trim().is_empty()) {
+        let blank = paths.iter().all(|p| p.trim().is_empty());
+        // The files of the start, at another version than that of the start.
+        if let (true, Some(_), Some(start)) = (blank, &ask.head, &self.start) {
+            paths = start.named.args.paths.clone();
+        } else if blank {
             if open {
                 n.let_go(ask.window, false);
             }
             return Ok(self.start.clone());
         }
-        let args = ResultsArgs { paths, head: None };
+        let head = ask.head.as_deref().map(str::trim);
+        let head = head.filter(|h| !h.is_empty()).map(str::to_string);
+        let args = ResultsArgs { paths, head };
         let known = n.lists.iter().find(|l| l.run.named.args == args);
         let run = known.map(|l| l.run.clone()).unwrap_or_else(|| {
             let named = Named {
@@ -571,6 +586,7 @@ impl Hub {
             window: ask.window,
             turn: ask.turn,
             files: ask.files,
+            head: ask.head,
             ..Ask::default()
         };
         let hub = self.clone();

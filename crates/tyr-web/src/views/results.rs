@@ -380,14 +380,15 @@ fn foot_view(row: &OpenRow, path: Option<String>, item: &OpenRow) -> AnyView {
     .into_any()
 }
 
-/// The files of this window in a question, and which window it is.
+/// The files of this window in a question, with their version, and which window it is.
 pub(super) fn files_asked() -> Value {
     let s = store();
     let window = s
         .hello
         .with_untracked(|h| h.as_ref().map_or(0, |h| h.window));
-    let (turn, files) = s.run_files.line.get_untracked();
-    json!({"window": window, "turn": turn, "files": files})
+    let (turn, named) = s.run_files.line.get_untracked();
+    let (files, head) = named.unzip();
+    json!({"window": window, "turn": turn, "files": files, "head": head})
 }
 
 /// What the server says of the files shown, of the whole run or of one item.
@@ -536,6 +537,8 @@ pub(super) fn results() -> AnyView {
             r.refused.is_none().then(|| r.command.clone())
         })
     });
+    // Offered by the answer shown alone: another version is judged by its own.
+    let made_on = memo(move || shown.with(|v| v.as_ref()?.results.made_on.clone()));
     view! {
         <div class="run-results" class:stale=move || a.doubts.with(|d| d.0.is_some())>
             {files::form()}
@@ -545,6 +548,13 @@ pub(super) fn results() -> AnyView {
                 {part(move || command.get().map(|c| view! {
                     <button class="sm" title="Copy the command whose output is the evidence" on:click=move |_| crate::shell::copy(&c, "the command")>
                         {icon(Icon::Copy)}"Copy the command"</button>
+                }))}
+                {part(move || made_on.get().map(|c| {
+                    let to = c.clone();
+                    view! {
+                        <button class="sm" title="The run was made on this commit: judge it by the requirements, tests and model of then"
+                            on:click=move |_| files::judge_at(to.clone())>{format!("Judge at {c}")}</button>
+                    }
                 }))}
             </div>
             // Not drawn again with the answers: the keyboard in it stays, and where it is scrolled.
@@ -734,8 +744,8 @@ mod tests {
     }
 
     /// <tyr-item id="605fbbcc-2303-400d-85b9-8cf6c78d6256" type="unittest">
-    /// An answer is about one project, one list of files and one item, or the whole run: another
-    /// line named, also the same one again, and another item are other questions, while a change
+    /// An answer is about one project, one list of files at one version and one item, or the whole
+    /// run: another line or version named, also the same one again, and another item are other questions, while a change
     /// of the files or the project makes the answer old, not another's.
     /// <tyr-link type="verifies" target="47ecdaa5-499a-43c2-af3a-85ff444abc71"></tyr-link>
     /// </tyr-item>
@@ -744,27 +754,30 @@ mod tests {
         let q = |p: &str, told: u64, files: Value, item: Value| {
             json!([p, 1, 2, told, false, files, item])
         };
-        let this = q("p", 1, json!([1, "a.log"]), json!("x"));
+        let this = q("p", 1, json!([1, ["a.log", "v1"]]), json!("x"));
         for other in [
-            q("o", 1, json!([1, "a.log"]), json!("x")),
-            q("p", 1, json!([2, "a.log"]), json!("x")),
-            q("p", 1, json!([1, "b.log"]), json!("x")),
+            q("o", 1, json!([1, ["a.log", "v1"]]), json!("x")),
+            q("p", 1, json!([2, ["a.log", "v1"]]), json!("x")),
+            q("p", 1, json!([1, ["b.log", "v1"]]), json!("x")),
+            q("p", 1, json!([1, ["a.log", "v2"]]), json!("x")),
+            q("p", 1, json!([1, ["a.log", ""]]), json!("x")),
             q("p", 1, json!([0, null]), json!("x")),
-            q("p", 1, json!([1, "a.log"]), json!("y")),
-            q("p", 1, json!([1, "a.log"]), json!(null)),
+            q("p", 1, json!([1, ["a.log", "v1"]]), json!("y")),
+            q("p", 1, json!([1, ["a.log", "v1"]]), json!(null)),
         ] {
             assert_ne!(about(&this), about(&other), "{other}");
         }
         assert_eq!(
             about(&this),
-            about(&q("p", 2, json!([1, "a.log"]), json!("x")))
+            about(&q("p", 2, json!([1, ["a.log", "v1"]]), json!("x")))
         );
     }
 
     /// <tyr-item id="54e9fabb-0bf7-4f31-bd13-c6d29943cd61" type="unittest">
     /// Folded, Results says the item's own outcome, the worst where event types give several, not
-    /// one of its tests' nor a heading's; that it may be out of date, a failure staying one; and
-    /// nothing of an item the run says nothing of.
+    /// one of its tests' nor a heading's; at which version, where it is not of now; that it may be
+    /// out of date, a failure staying one; and nothing of an item the run says nothing of.
+    /// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
     /// <tyr-link type="verifies" target="fe7b85cf-854c-403f-8fa7-11850be7b5eb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -802,6 +815,19 @@ mod tests {
             of(Tone::Failed, "fail, may be out of date")
         );
         assert_eq!(said(&[row(1, "", "")], false), None);
+        let mut then = Shown {
+            at: 1,
+            ..Shown::default()
+        };
+        then.results.rows = rows.to_vec();
+        for (version, at) in [("v0.9", "v0.9"), (&"0a".repeat(20), "0a0a0a0a0a0a")] {
+            then.results.version = Some(version.into());
+            let now = item::outcome(&then, false);
+            assert_eq!(now, of(Tone::Plain, &format!("pass at {at}")));
+            let old = item::outcome(&then, true);
+            let want = format!("pass at {at}, may be out of date");
+            assert_eq!(old, of(Tone::Warn, &want));
+        }
         assert_eq!(item::outcome(&Shown::default(), true), None);
         let mut refused = Shown {
             at: 1,

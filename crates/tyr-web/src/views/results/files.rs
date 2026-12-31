@@ -1,5 +1,5 @@
-//! The files of a run that this browser tab shows, named in Results in one line, and its form.
-//! They are kept for the tab alone, over a reload too; the server says whether it reads them.
+//! The files of a run that this browser tab shows, named in Results in one line, the version they
+//! are judged at, and the form for both. They are kept for the tab alone, over a reload too; the server says whether it reads them.
 
 use super::*;
 use crate::keyboard;
@@ -9,13 +9,17 @@ use crate::latest::{Latest, Question};
 const FORM: &str = "run-files";
 const INPUT: &str = ".run-files input";
 
-/// The files this tab named, and the line that is typed for others.
+/// Files in one line, empty for those of the start, and the version to judge them at, empty for
+/// the project as it is now.
+type Named = (String, String);
+
+/// The files this tab named, and what is typed for others.
 #[derive(Clone, Copy)]
 pub struct Files {
-    /// How many times it named some, and those shown; `None`: those of the start.
-    pub line: RwSignal<(u64, Option<String>)>,
+    /// How many times it named some, and those shown; `None`: those of the start, at its version.
+    pub line: RwSignal<(u64, Option<Named>)>,
     /// What is typed, while the form is open; kept while another view is shown.
-    draft: RwSignal<Option<String>>,
+    draft: RwSignal<Option<Named>>,
     /// The project they are of: the one the server was started in.
     home: StoredValue<String>,
 }
@@ -26,6 +30,17 @@ fn storage() -> Option<web_sys::Storage> {
 
 fn key(home: &str) -> String {
     format!("tyr-run-files {home}")
+}
+
+/// As the tab keeps them: neither holds a line break. Without one they are files alone, as an
+/// earlier tyr kept them.
+fn stored((line, at): &Named) -> String {
+    format!("{line}\n{at}")
+}
+
+fn of_stored(s: &str) -> Named {
+    let (line, at) = s.split_once('\n').unwrap_or((s, ""));
+    (line.to_string(), at.to_string())
 }
 
 impl Default for Files {
@@ -50,15 +65,15 @@ impl Files {
         let was = storage().and_then(|s| s.get_item(&key(home)).ok()?);
         self.line.update(|(turn, line)| {
             *turn += 1;
-            *line = was;
+            *line = was.as_deref().map(of_stored);
         });
     }
 
-    fn name(self, new: Option<String>) {
+    fn name(self, new: Option<Named>) {
         if let Some(s) = storage() {
             let key = self.home.with_value(|h| key(h));
             let _ = match &new {
-                Some(l) => s.set_item(&key, l),
+                Some(l) => s.set_item(&key, &stored(l)),
                 None => s.remove_item(&key),
             };
         }
@@ -79,10 +94,20 @@ impl Files {
     }
 }
 
-/// The files of the start, as one line.
-fn of_the_start() -> String {
-    let events = |h: &Option<tyr_core::api::wire::Hello>| h.as_ref().map(|h| h.events.clone());
-    store().hello.with(events).unwrap_or_default()
+/// The files of the start, as one line, and its version.
+fn of_the_start() -> Named {
+    (store().hello)
+        .with(|h| Some((h.as_ref()?.events.clone(), h.as_ref()?.events_head.clone())))
+        .unwrap_or_default()
+}
+
+/// What is shown: the files `named` in this tab, else those of the `start`.
+fn shown_of(named: Option<Named>, start: Named) -> Named {
+    match named {
+        Some((line, at)) if line.trim().is_empty() => (start.0, at),
+        Some(own) => own,
+        None => start,
+    }
 }
 
 /// Whether the project shown is the one that result files are named for.
@@ -97,15 +122,16 @@ pub fn at_home() -> bool {
 
 /// Whether this tab shows the files of a run.
 pub fn named() -> bool {
-    at_home() && (store().run_files.line.with(|l| l.1.is_some()) || !of_the_start().is_empty())
+    at_home() && (store().run_files.line.with(|l| l.1.is_some()) || !of_the_start().0.is_empty())
 }
 
-/// What a line asks: whether the server reads its files, which it then keeps for this window
-/// beside those shown.
-fn tried(line: &str) -> Value {
+/// What a line asks: whether the server reads its files and has the version, which it then keeps
+/// for this window beside those shown.
+fn tried((line, at): &Named) -> Value {
     let mut ask = files_asked();
     if let Some(o) = ask.as_object_mut() {
-        o.insert("files".into(), line.into());
+        o.insert("files".into(), line.as_str().into());
+        o.insert("head".into(), at.as_str().into());
         o.insert("try".into(), true.into());
     }
     ask
@@ -115,10 +141,7 @@ fn tried(line: &str) -> Value {
 pub(super) fn form() -> AnyView {
     let files = store().run_files;
     let home = memo(at_home);
-    let shown = memo(move || match files.line.with(|l| l.1.clone()) {
-        Some(l) => l,
-        None => of_the_start(),
-    });
+    let shown = memo(move || shown_of(files.line.with(|l| l.1.clone()), of_the_start()));
     // With no files there is nothing else to do here.
     let open = memo(move || home.get() && (files.draft.with(Option::is_some) || !named()));
     let opens = move || {
@@ -129,16 +152,28 @@ pub(super) fn form() -> AnyView {
         if open.get() {
             return Some(untrack(|| line_form(files)));
         }
-        let line = shown.get();
+        let (line, at) = shown.get();
+        let at = (!at.is_empty()).then(|| {
+            view! { <span class="muted">"at version"</span><code>{at}</code> }
+        });
         home.get().then(|| {
             view! {
-                <p class="run-named"><span class="muted">"Files"</span><code>{line}</code>
+                <p class="run-named"><span class="muted">"Files"</span><code>{line}</code>{at}
                     <button class="sm" data-opens=FORM on:click=move |_| opens()
-                        title="Name other result files for this tab">{icon(Icon::Pencil)}"Change"</button></p>
+                        title="Name other result files for this tab, or the version to judge them at">{icon(Icon::Pencil)}"Change"</button></p>
             }
             .into_any()
         })
     })
+}
+
+/// Judges the files shown at the commit `at` their run was made on, which the server found that
+/// they can be judged at.
+pub(super) fn judge_at(at: String) {
+    let files = store().run_files;
+    let own = files.line.with_untracked(|l| l.1.clone());
+    files.name(Some((own.map_or(String::new(), |o| o.0), at)));
+    keyboard::after(&[LIST]);
 }
 
 fn line_form(files: Files) -> AnyView {
@@ -154,23 +189,28 @@ fn line_form(files: Files) -> AnyView {
     };
     let typed = {
         let stops = stops.clone();
-        move |ev| {
+        Callback::new(move |(is_at, value): (bool, String)| {
             // What comes of the line before is not wanted any more.
             stops();
             refused.set(String::new());
-            files.draft.set(Some(event_target_value(&ev)));
-        }
+            files.draft.update(|d| {
+                let d = d.get_or_insert_with(|| ("".into(), of_the_start().1));
+                *(if is_at { &mut d.1 } else { &mut d.0 }) = value;
+            });
+        })
     };
     let shows = move || {
-        let line = files.draft.get_untracked().unwrap_or_default();
-        if line.trim().is_empty() {
+        let draft = files.draft.get_untracked().unwrap_or_default();
+        let (line, at) = (draft.0.trim().to_string(), draft.1.trim().to_string());
+        if line.is_empty() && at == of_the_start().1 {
             files.name(None);
             keyboard::after(&[LIST]);
             return;
         }
         busy.set(true);
         refused.set(String::new());
-        let ask = tried(&line);
+        let named = (line, at);
+        let ask = tried(&named);
         let p = store().project();
         let question = Question::new(async move { api::read(&p, "results", ask).await });
         asks.ask(0, question, move |r| {
@@ -183,7 +223,7 @@ fn line_form(files: Files) -> AnyView {
             match why {
                 Some(why) => refused.set(why),
                 None => {
-                    files.name(Some(line));
+                    files.name(Some(named));
                     keyboard::after(&[LIST]);
                 }
             }
@@ -197,6 +237,27 @@ fn line_form(files: Files) -> AnyView {
     };
     let closes = Callback::new(move |()| closes());
     let can_close = memo(named);
+    // Without version control there is no other version than that of now.
+    let at_field = memo(move || {
+        store().served().is_some_and(|p| p.vcs)
+            || files
+                .draft
+                .with(|d| d.as_ref().is_some_and(|d| !d.1.is_empty()))
+    });
+    let field = move |is_at: bool, label: &'static str, example: &'static str| {
+        let value = move || {
+            let draft = files.draft.get().unwrap_or_default();
+            if is_at { draft.1 } else { draft.0 }
+        };
+        view! {
+            <label>{label}
+                <input type="text" name=if is_at { "head" } else { "files" } spellcheck="false" autocomplete="off" autocapitalize="off"
+                    placeholder=example prop:value=value on:input=move |ev| typed.run((is_at, event_target_value(&ev)))
+                    aria-invalid=move || (!refused.with(String::is_empty)).to_string() aria-describedby="run-files-said"/>
+            </label>
+        }
+        .into_any()
+    };
     view! {
         <form class="edit-form run-files" data-form=FORM on:submit=move |ev| { ev.prevent_default(); shows(); }
             on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" && !ev.is_composing() {
@@ -204,12 +265,8 @@ fn line_form(files: Files) -> AnyView {
                 ev.stop_propagation();
                 closes.run(());
             }>
-            <label>"Files of a run"
-                <input type="text" name="files" spellcheck="false" autocomplete="off" autocapitalize="off"
-                    placeholder="build/results/*.xml 'my run.log'"
-                    prop:value=move || files.draft.get().unwrap_or_default() on:input=typed
-                    aria-invalid=move || (!refused.with(String::is_empty)).to_string() aria-describedby="run-files-said"/>
-            </label>
+            {field(false, "Files of a run", "build/results/*.xml 'my run.log'")}
+            {part(move || at_field.get().then(|| field(true, "At version", "a tag or commit; empty: the project as it is now")))}
             <p id="run-files-said" class:error-text=move || !refused.with(String::is_empty) class="muted" role="status">
                 {part(move || refused.with(|r| match r.is_empty() {
                     true => "Names and patterns as in a shell, from where tyr webui was started; for this tab only. Empty: the files it was started with.".into_any(),
@@ -242,7 +299,7 @@ mod tests {
         let files = Files::default();
         assert!(files.are_told(&[], 7));
         assert!(!files.are_told(&[6], 7));
-        files.line.set((1, Some("a.log".into())));
+        files.line.set((1, Some(("a.log".into(), String::new()))));
         assert!(!files.are_told(&[], 7));
         assert!(files.are_told(&[6, 7], 7) && !files.are_told(&[6], 7));
         // What is asked of is what the window shows, and an answer counts the lines named.
@@ -256,5 +313,46 @@ mod tests {
             2
         );
         assert!(!code.contains(&["local", "_storage"].concat()));
+    }
+
+    /// <tyr-item id="f29abc45-e9d7-42b0-805e-5260b66a2750" type="unittest">
+    /// The files and the version a tab named are kept and read back as they are, and what an
+    /// earlier tyr kept as files alone is judged by the project as it is now. Shown is the
+    /// version named, also over that of the start and with its files; nothing named shows both of
+    /// the start. A question names the version typed, and the line above the results shows it.
+    /// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_tab_keeps_files_and_their_version() {
+        let of = |line: &str, at: &str| (line.to_string(), at.to_string());
+        for named in [
+            of("'a b.log' c.log", "v1"),
+            of("a.log", ""),
+            of("", "v1"),
+            of("", ""),
+        ] {
+            assert_eq!(of_stored(&stored(&named)), named);
+        }
+        assert_eq!(of_stored("a.log"), of("a.log", ""));
+        let start = of("s.log", "v1");
+        for (named, shown) in [
+            (None, of("s.log", "v1")),
+            (Some(of("", "")), of("s.log", "")),
+            (Some(of(" ", "v2")), of("s.log", "v2")),
+            (Some(of("a.log", "")), of("a.log", "")),
+            (Some(of("a.log", "v2")), of("a.log", "v2")),
+        ] {
+            assert_eq!(shown_of(named, start.clone()), shown);
+        }
+        let code = include_str!("files.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        for part in [
+            r#"o.insert("head".into(), at.as_str().into())"#,
+            r#""at version"</span><code>{at}</code>"#,
+            "let ask = tried(&named);",
+            "files.name(Some(named));",
+        ] {
+            assert!(code.contains(part), "{part}");
+        }
     }
 }

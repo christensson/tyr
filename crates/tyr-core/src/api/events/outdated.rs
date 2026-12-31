@@ -376,6 +376,9 @@ impl Judged<'_> {
                 ),
                 _ => String::new(),
             };
+            if let (Ok(c), 0, false) = (&o.commit, o.project, way.is_empty()) {
+                self.made_on.push(c[..c.len().min(12)].to_string());
+            }
             let (file, line, col) = &o.at;
             self.diagnostics.push(crate::diagnostic::Diagnostic {
                 file: file.clone(),

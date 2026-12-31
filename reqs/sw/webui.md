@@ -1003,6 +1003,26 @@ Results shall have a line for the files of a run, for the project the web UI was
 ```
 
 ```xml tyr
+<tyr-item id="ca6c8fd3-2164-4dfd-8c69-266f73219473" type="sw-req" status="implemented">
+```
+
+### Results at a version in the web UI
+
+Beside the files of a run the web UI shall take the version to judge them at: `tyr webui --events PATH --head REV`, which is refused for a revision there is not and against a running web UI that judges the files at another version or none, and a field "At version" in Results where the project has version control, for that browser tab like the files (SW-WEB-67). An empty field shall mean the project as it is now.
+
+- The version shall go with each question for the results, for one item and for the first page, and be judged as `tyr events --head` does (SW-EVT-20). An answer for another version than the one named now shall not be shown.
+- Which version the verdicts shown hold for shall be readable beside them: in Results, in the item pane, also while its part is folded, and in Tested on the first page.
+- A revision that does not exist, that git could take for an option, or that a project without version control cannot have shall be refused beside the field, and leave what is shown as it is. Once a version named is gone, that shall be said and no verdict shown.
+- Files at one version shall be judged once for all windows that name both, and count as one of the lists a server keeps.
+- When the run was made on one other commit of the project, and the model there defines event types, Results shall offer to judge it at that commit.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-94</tyr-field>
+<tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="ce0fc7af-b4b6-479c-aa79-5b38a0124be2" type="sw-req" status="implemented">
 ```
 

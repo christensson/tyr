@@ -62,8 +62,12 @@ fn named(root: &Path, paths: &[&str]) -> crate::results::Named {
     let ws = Workspace::open(root, Access::ReadOnly).unwrap();
     let paths = paths.iter().map(|p| p.to_string()).collect();
     let args = ResultsArgs { paths, head: None };
+    named_as(&ws, args)
+}
+
+fn named_as(ws: &Workspace, args: ResultsArgs) -> crate::results::Named {
     crate::results::Named {
-        places: core::places(&ws, &args),
+        places: core::places(ws, &args),
         opened: ws.as_opened(),
         args,
     }
@@ -79,8 +83,12 @@ impl Served {
     /// The project at `root` with the results of the files `paths`; its own looks and walks are
     /// left to the test.
     async fn new(root: &Path, paths: &[&str]) -> Served {
+        Served::with(root, (!paths.is_empty()).then(|| named(root, paths))).await
+    }
+
+    async fn with(root: &Path, results: Option<crate::results::Named>) -> Served {
         let mut opts = Options::new(root.to_path_buf());
-        opts.results = (!paths.is_empty()).then(|| named(root, paths));
+        opts.results = results;
         let server = Server::bind(opts, None).await.unwrap();
         let s = Served {
             port: server.addr.port(),
@@ -270,8 +278,7 @@ async fn a_browser_gets_what_the_core_judged() {
 }
 
 /// <tyr-item id="66737b4c-e159-4012-a5f2-85201f571b85" type="unittest">
-/// A request takes the arguments it has and no others: no path outside its line of files, no
-/// version. It is refused from a page of another origin, or without a session. Results are those of the project the
+/// A request takes the arguments it has and no others: no path outside its line of files. It is refused from a page of another origin, or without a session. Results are those of the project the
 /// files were named for: asked for another one, or where none were named, the answer holds no
 /// row and no verdict and says why.
 /// <tyr-link type="verifies" target="f661a0c5-4366-436f-a282-57280d0dbe1a"></tyr-link>
@@ -284,7 +291,8 @@ async fn a_browser_gets_no_other_projects_results() {
     for body in [
         r#"{"paths":["../secret.txt"]}"#,
         r#"{"events":["test-results/hil.xml"]}"#,
-        r#"{"head":"HEAD"}"#,
+        r#"{"head":["HEAD"]}"#,
+        r#"{"base":"HEAD"}"#,
         r#"{"files":["../secret.txt"]}"#,
         r#"["../secret.txt"]"#,
         r#""../secret.txt""#,
@@ -753,6 +761,207 @@ async fn a_refused_line_changes_nothing() {
     let line = ask(more[2], "'none here.log'", true);
     let unread = s.get("_", line).await.results.refused;
     assert_eq!((unread.as_deref(), named()), (Some(PROJECT_UNREAD), was));
+}
+
+/// The brake example in git: tagged v1 where its run was made, and since then the requirement of
+/// a test that passed changed. The commit of v1.
+fn changed_since_v1(dir: &Path, root: &Path) -> String {
+    let git = |args: &[&str]| git(dir, args);
+    let model = root.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("vcs: git\n{text}")).unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    git(&["tag", "v1"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    let log = root.join(RUN);
+    let text = std::fs::read_to_string(&log).unwrap();
+    write_settled(&log, &text.replace("3f9a1c2e", &commit));
+    let src = root.join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&src).unwrap();
+    let at = text.find(CHANGED).unwrap();
+    let line = at + text[at..].find("while the brakes").unwrap();
+    std::fs::write(&src, format!("{}always, {}", &text[..line], &text[line..])).unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "two"]);
+    commit
+}
+
+/// <tyr-item id="bb073048-fe97-4e22-9550-2c0d782e55ca" type="unittest">
+/// The same files are judged at the version a window named and, in another window, by the project
+/// as it is now: each gets its own verdict, of the whole run, of one item and on the first page,
+/// each saying the version where there is one. The answer of now names the commit the run was made
+/// on, that at this commit none. Files and version are judged once for the windows that name both.
+/// Those of the start are shown at its version, and with an empty one by the project as it is now.
+/// When the tag moves, the windows are told, and get what holds at it now.
+/// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn results_are_of_the_version_named() {
+    let (d, root) = example();
+    let commit = changed_since_v1(d.path(), &root);
+    let s = Served::new(&root, &[RUN]).await;
+    for _ in 0..3 {
+        s.hub.window(true);
+    }
+    let [then, now, too] = [(); 3].map(|()| s.hub.runs.window());
+    let ask =
+        |w: u64, head: &str| serde_json::json!({"window": w, "turn": 1, "files": "", "head": head});
+    let own = |s: &Shown| -> Vec<String> {
+        let rows = s
+            .results
+            .rows
+            .iter()
+            .filter(|r| r.level == 1 && r.id == CHANGED);
+        rows.map(|r| r.word.clone()).collect()
+    };
+    // The group a requirement stands in.
+    let group = |s: &Shown| {
+        let k = (s.results.rows.iter()).position(|r| r.level == 1 && r.id == CHANGED);
+        let above = &s.results.rows[..k.unwrap()];
+        above.iter().rfind(|r| r.level == 0).unwrap().word.clone()
+    };
+    let old = s.get("_", ask(then, "v1")).await;
+    let new = s.get("_", ask(now, "")).await;
+    assert_eq!(
+        (group(&old), group(&new)),
+        ("pass".into(), "outdated pass".into())
+    );
+    assert_eq!(old.results.version.as_deref(), Some("v1"));
+    assert!(
+        old.results.against.starts_with("at v1 ("),
+        "{}",
+        old.results.against
+    );
+    assert!(
+        old.results.command.ends_with(" --head v1 --strict"),
+        "{}",
+        old.results.command
+    );
+    assert_eq!((&new.results.version, &old.results.made_on), (&None, &None));
+    assert_eq!(new.results.made_on.as_deref(), Some(&commit[..12]));
+    // As the core judges it there.
+    let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+    let mut args = ResultsArgs {
+        paths: vec![RUN.into()],
+        head: Some("v1".into()),
+    };
+    let mut want = core::results(&ws, &args, &Kept::default());
+    want.tested = None;
+    assert_eq!(old.results, want);
+    // Another window at v1: nothing more is judged or looked at.
+    s.get("_", ask(too, "v1")).await;
+    let heads = || -> Vec<Option<String>> {
+        (s.hub.runs.all().iter())
+            .map(|r| r.named.args.head.clone())
+            .collect()
+    };
+    assert_eq!(heads(), [None, Some("v1".into()), None]);
+
+    // One item, and the first page.
+    let mut rx = s.hub.subscribe(&Principal::local());
+    for (w, head, word) in [(then, "v1", "pass"), (now, "", "outdated pass")] {
+        let mut item = ask(w, head);
+        item["item"] = CHANGED.into();
+        let got = s.get("_", item).await;
+        assert_eq!(own(&got), [word]);
+        assert_eq!(
+            got.results.version.as_deref(),
+            Some(head).filter(|h| !h.is_empty())
+        );
+        let page = s.page("_", ask(w, head)).await;
+        let page = match page.at {
+            0 => s.page_after(&mut rx, ask(w, head)).await,
+            _ => page,
+        };
+        let said = tested(&page)
+            .iter()
+            .any(|r| r.starts_with("judged at v1 ("));
+        assert_eq!(said, w == then, "{:?}", tested(&page));
+    }
+
+    // The tag is of the last commit now.
+    while told_windows(&mut rx).is_some() {}
+    git(d.path(), &["tag", "-f", "v1"]);
+    s.hub.look_at_results(true);
+    let windows = loop {
+        if let Some(w) = told_windows(&mut rx) {
+            break w;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        s.hub.look_at_results(true);
+    };
+    assert_eq!(windows, [then, too]);
+    let moved = s.get("_", ask(then, "v1")).await;
+    assert_eq!(group(&moved), "outdated pass");
+
+    // Named for the start.
+    args.head = Some(commit.clone());
+    let s = Served::with(&root, Some(named_as(&ws, args))).await;
+    let start = s.ask("_").await;
+    assert_eq!(start.results.version, Some(commit));
+    assert_eq!(group(&start), "pass");
+    let w = s.hub.runs.window();
+    let now = s.get("_", ask(w, "")).await;
+    assert_eq!(
+        (now.results.version.as_deref(), group(&now)),
+        (None, "outdated pass".into())
+    );
+}
+
+/// <tyr-item id="cdbd7a96-9583-48d7-ab9d-0fb7edade4b0" type="unittest">
+/// A version that is tried is refused, saying why, where there is none of the name, where it
+/// starts as an option of git or names a file, and in a project without version control; the
+/// files shown stay as they are, and git is asked to write nothing. No results stand for a
+/// version that is gone.
+/// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_there_is_not_is_refused() {
+    let (d, root) = example();
+    changed_since_v1(d.path(), &root);
+    let s = Served::new(&root, &[RUN]).await;
+    let w = s.hub.runs.window();
+    let ask = |head: &str, tries: bool| serde_json::json!({"window": w, "turn": 1, "files": "", "head": head, "try": tries});
+    s.get("_", ask("v1", false)).await;
+    let written = root.join("written");
+    let output = format!("--output={}", written.display());
+    for bad in [
+        "none",
+        output.as_str(),
+        "-p",
+        "--all",
+        "HEAD:tyr-model.yaml",
+        "v1 --all",
+    ] {
+        for tries in [true, false] {
+            let got = s.get("_", ask(bad, tries)).await.results;
+            let said = got.refused.unwrap_or_default();
+            assert!(
+                said.contains("revision") && said.contains(bad),
+                "{bad}: {said}"
+            );
+            assert!(got.rows.is_empty() && got.verdict.is_empty());
+            if tries {
+                let heads: Vec<_> = (s.hub.runs.all().iter())
+                    .map(|r| r.named.args.head.clone())
+                    .collect();
+                assert_eq!(heads, [None, Some("v1".to_string())], "{bad}");
+            }
+        }
+        s.get("_", ask("v1", false)).await;
+    }
+    assert!(!written.exists());
+    git(d.path(), &["tag", "-d", "v1"]);
+    s.hub.look_at_results(true);
+    let gone = s.get("_", ask("v1", false)).await.results;
+    assert!(gone.refused.is_some() && gone.rows.is_empty(), "{gone:?}");
+
+    let (_d, root) = example();
+    let s = Served::new(&root, &[RUN]).await;
+    let got = s.get("_", ask("HEAD", true)).await.results;
+    assert!(got.refused.unwrap().contains("version control"));
 }
 
 /// <tyr-item id="fa83ac44-7475-4980-a3b1-962301d3ca79" type="unittest">

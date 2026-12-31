@@ -236,7 +236,7 @@ fn kept(shown: &Shown, now: u64, in_part: bool) -> Vec<Row> {
         return out;
     }
     out.extend(r.tested.iter().flat_map(|t| rows(t, in_part)));
-    if r.at_version {
+    if r.version.is_some() {
         out.push(row(Tone::Muted, format!("judged {}", r.against)));
     }
     out.push(when_judged(shown.at, now));

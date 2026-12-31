@@ -962,4 +962,5 @@ tyr webui --events 'build/logs/*.log'
 ```
 
 [Results](web-ui.md#results-of-a-test-run) in Check shows the same rows in the browser, by the same
-rules: they are followed as their files change and are not the evidence.
+rules: they are followed as their files change and are not the evidence. `--head REV` beside `--events`,
+or **At version** there, judges them [at a version](#judging-a-version-that-was-released).

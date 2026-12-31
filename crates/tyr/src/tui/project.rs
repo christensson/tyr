@@ -126,7 +126,7 @@ pub fn lines(ws: &Workspace, info: &InfoResult, v: &ResultsView, now: u64) -> Ho
     results.refused.clone_from(&v.shown.refused);
     results.tested.clone_from(&v.shown.tested);
     results.against.clone_from(&v.shown.against);
-    results.at_version = v.shown.at_version;
+    results.version = v.shown.version.clone();
     let shown = Shown {
         none: None,
         at: v.at,

@@ -492,6 +492,7 @@ async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
         "code": app.local.new_code(),
         "port": app.port,
         "events": app.hub.named_results(),
+        "events_head": app.hub.runs.started_at(),
     });
     axum::Json(answer).into_response()
 }
@@ -506,6 +507,7 @@ fn hello_of(app: &App, who: &Principal) -> Hello {
         requests: app.hub.points.all(),
         window: 0,
         events: app.hub.runs.started_with(),
+        events_head: app.hub.runs.started_at().unwrap_or_default(),
     }
 }
 

@@ -1765,6 +1765,10 @@ pub struct WebuiCli {
     /// `tyr events` says it (one file, or a glob in quotes; repeatable).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
+    /// Judge them at this revision, not by the project as it is now: with the requirements,
+    /// tests and model it had then (as `tyr events --head`).
+    #[arg(long, value_name = "REV", requires = "events")]
+    pub head: Option<String>,
     /// Browse and review without changing any file.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,

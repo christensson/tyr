@@ -351,6 +351,9 @@ pub struct Hello {
     /// The result files the server was started with, as one line quoted for a shell.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub events: String,
+    /// The version it was told to judge them at (`--head`); empty: the project as it is now.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub events_head: String,
 }
 
 /// Where a change came from.
