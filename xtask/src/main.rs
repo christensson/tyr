@@ -386,7 +386,7 @@ const NOT_IN_THE_APP: [&str; 5] = [
     "aho_corasick",
     "antlr4rust",
     "minijinja",
-    "cel::interpreter",
+    "cel::objects",
 ];
 
 /// Refuses the wasm `named`, whose functions have their names, if it holds a library of
@@ -545,6 +545,38 @@ mod tests {
             let said = no_banned_library(&wasm(&[fine[0], &name, fine[1]])).unwrap_err();
             assert!(said.contains(&format!("`{library}`")), "{said}");
             assert!(said.contains(&format!("`{name}`")), "{said}");
+        }
+
+        // A name that no crate has any more would refuse nothing.
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let out = Command::new(cargo)
+            .args(["metadata", "--format-version", "1", "--locked"])
+            .current_dir(root())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let metadata = String::from_utf8(out.stdout).unwrap();
+        for library in NOT_IN_THE_APP {
+            let (krate, module) = library.split_once("::").unwrap_or((library, "lib"));
+            let mut manifests = (metadata.split("\"manifest_path\":\"").skip(1))
+                .filter_map(|m| m.split('"').next())
+                .map(|m| PathBuf::from(m.replace("\\\\", "\\")));
+            let has = manifests.any(|m| {
+                let dir = m.parent().unwrap();
+                let name = dir.file_name().unwrap().to_string_lossy().replace('-', "_");
+                let src = dir.join("src");
+                name.strip_prefix(krate).is_some_and(|v| v.starts_with('_'))
+                    && (src.join(format!("{module}.rs")).is_file()
+                        || src.join(module).join("mod.rs").is_file())
+            });
+            assert!(
+                has,
+                "no crate in Cargo.lock has `{library}`: name what replaced it"
+            );
         }
     }
 

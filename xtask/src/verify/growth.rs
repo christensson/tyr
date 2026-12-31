@@ -27,13 +27,12 @@ pub struct Size {
 /// exactly that.
 pub fn since_main(root: &Path, now: Size, budget: u64) -> String {
     let free = budget.saturating_sub(now.gzip) as f64 / 1000.0;
-    let grown = known(root).and_then(|known| {
-        keep(root, now)?;
-        before(root, &known)
-    });
-    match grown {
+    let grown = known(root).and_then(|known| before(root, &known));
+    // Written down after the older ones are read; a failure hides none of them.
+    let kept = keep(root, now);
+    let mut said = match grown {
         Err(why) => format!("growth not known: {why}; {free:.0} kB gzip free"),
-        Ok((commit, then)) => {
+        Ok((commit, then, unmeasured)) => {
             let more = |now: u64, then: u64| now as i64 - then as i64;
             let gzip = more(now.gzip, then.gzip);
             let mut said = format!(
@@ -42,12 +41,19 @@ pub fn since_main(root: &Path, now: Size, budget: u64) -> String {
                 more(now.raw, then.raw) as f64 / 1000.0,
                 &commit[..commit.len().min(8)],
             );
-            if gzip >= MUCH {
+            if unmeasured > 0 {
+                // Of whom the growth is, nobody can say.
+                said += &format!("; main's last {unmeasured} before this work not measured");
+            } else if gzip >= MUCH {
                 said += "; more than most branches: say in the commit message what for";
             }
             said
         }
+    };
+    if let Err(why) = kept {
+        said += &format!("; this size not kept: {why}");
     }
+    said
 }
 
 fn file(root: &Path) -> Result<PathBuf, String> {
@@ -74,14 +80,15 @@ fn known(root: &Path) -> Result<HashMap<String, Size>, String> {
 }
 
 /// The newest commit with a known size of those on `main` before this work: on `main`
-/// itself, before the commit checked out.
-fn before(root: &Path, known: &HashMap<String, Size>) -> Result<(String, Size), String> {
+/// itself, before the commit checked out. And how many commits of `main` lie between.
+fn before(root: &Path, known: &HashMap<String, Size>) -> Result<(String, Size, usize), String> {
     let head = git(root, &["rev-parse", "HEAD"])?;
     let base = git(root, &["merge-base", "main", "HEAD"])
         .map_err(|_| "no branch `main` to compare with".to_string())?;
     let list = git(root, &["rev-list", "--topo-order", base.trim()])?;
-    let mut older = list.lines().filter(|c| *c != head.trim());
-    let found = older.find_map(|c| Some((c.to_string(), *known.get(c)?)));
+    let older = list.lines().filter(|c| *c != head.trim());
+    let mut older = older.enumerate();
+    let found = older.find_map(|(n, c)| Some((c.to_string(), *known.get(c)?, n)));
     found.ok_or_else(|| {
         let base = &base[..base.len().min(8)];
         format!("no size of main at {base} or before is recorded here")
@@ -115,7 +122,7 @@ mod tests {
     /// <tyr-item id="6a6489bb-ea5e-47c1-bf92-f1519961a172" type="unittest">
     /// The growth of the browser app is told against the newest commit of `main` below the
     /// work whose size is known, not against what `main` got meanwhile, and from 20 kB on it
-    /// asks for the reason. Nothing known is said. A size is written down for the commit
+    /// asks for the reason, unless commits of `main` between were never measured. Nothing known is said. A size is written down for the commit
     /// built, from any worktree into one file, and not while a file of the app is changed.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
@@ -165,22 +172,31 @@ mod tests {
         assert_eq!(lines(), 3);
         assert_eq!(
             told(&work, 5_000_000, 2_103_500),
-            format!("-0.5 kB gzip, -10.0 kB raw since {two}; 296 kB gzip free")
+            format!(
+                "-0.5 kB gzip, -10.0 kB raw since {two}; 296 kB gzip free; main's last 1 before \
+                 this work not measured"
+            )
         );
-        assert_eq!(lines(), 4);
+        // As if the commit the work is based on had been measured after all.
+        let base = g(&work, &["rev-parse", "HEAD~1"]);
+        let kept = main.join(".git").join(FILE);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        std::fs::write(&kept, format!("{text}{}\t5010000\t2104000\n", base.trim())).unwrap();
+        assert_eq!(lines(), 5);
         // A document changed is in no build; a file of the app is.
         std::fs::write(work.join("notes.md"), "").unwrap();
         told(&work, 5_000_000, 2_103_500);
-        assert_eq!(lines(), 5);
+        assert_eq!(lines(), 6);
         std::fs::write(work.join("app.rs"), "").unwrap();
         assert_eq!(
             told(&work, 5_060_000, 2_124_000),
             format!(
-                "+20.0 kB gzip, +50.0 kB raw since {two}; 276 kB gzip free; more than most \
-                 branches: say in the commit message what for"
+                "+20.0 kB gzip, +50.0 kB raw since {}; 276 kB gzip free; more than most \
+                 branches: say in the commit message what for",
+                &base[..8]
             )
         );
-        assert_eq!(lines(), 5);
+        assert_eq!(lines(), 6);
         g(&main, &["branch", "-q", "-m", "main", "trunk"]);
         assert!(told(&work, 1, 1).contains("no branch `main` to compare with"));
         std::fs::remove_dir_all(&dir).unwrap();

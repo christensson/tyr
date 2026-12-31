@@ -100,9 +100,9 @@ The plan is in `docs/plans/web-ui.md`.
   The release build also runs `wasm-opt -Oz` when binaryen is on `PATH` (8 % smaller; the
   size budgets assume the version CI pins), which orders the functions by name before it drops
   the names: gzip finds a copy only in the 32 kB before it, so like functions stand together
-  (5 % less to send, the same code). Before that it is searched for the names of libraries that only
-  the program needs, and refused when it holds one; `--quick` builds without LTO in seconds for
-  checks, with flags that don't name the checkout, so that libraries built in one serve
+  (5 % less to send, the same code). Before that wasm-opt's input is searched for the names of
+  libraries that only the program needs, and the build refused when it holds one; `--quick` builds
+  without LTO in seconds for checks, with flags that don't name the checkout, so that libraries built in one serve
   another (the release build hides that path). `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
   served as they are to a client that takes gzip.
 - **Nothing of the project is served as a file, but its images** ("Images"). A relative link

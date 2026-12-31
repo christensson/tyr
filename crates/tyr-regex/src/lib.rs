@@ -3,9 +3,10 @@
 //! compiler, so the same expressions, matches and messages (ADR 0020, "One regex engine").
 //!
 //! Only what the core calls is here. A method it starts to use goes in too, as the `regex`
-//! crate has it, and into the comparison with that crate below. One thing differs: the
-//! `regex` crate also builds each expression backwards, and refuses one whose backward form
-//! alone is over the size limit. The browser never judges a model, the program does.
+//! crate has it, and into the comparison with that crate below. What differs is only which sizes are refused: the `regex`
+//! crate also refuses an expression whose backward form alone is over the limit, holds a set to
+//! it as a whole, not each expression, and takes a few hundred plain words at any size. The
+//! browser never judges a model, the program does.
 
 use std::borrow::Cow;
 use std::ops::{Index, Range};
@@ -673,8 +674,8 @@ mod tests {
         for text in ["", "BUG-1", "Ticket #3 of BUG-2", "xx\n", "Ωμέγα", "none"] {
             let (a, b) = (a.matches(text), b.matches(text));
             assert_eq!(a.matched_any(), b.matched_any(), "{text}");
-            for i in 0..sources.len() {
-                assert_eq!(a.matched(i), b.matched(i), "{text}: {}", sources[i]);
+            for (i, source) in sources.iter().enumerate() {
+                assert_eq!(a.matched(i), b.matched(i), "{text}: {source}");
             }
         }
         let wrong = ["a", "("];
