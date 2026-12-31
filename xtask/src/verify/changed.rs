@@ -55,8 +55,8 @@ pub fn needs(file: &str) -> Needs {
         };
     }
     // The program and its tests: the browser app is not built from them.
-    // The browser tests need the app built in.
-    let browser = below(&["crates/tyr/tests/browser/"]);
+    // The browser tests, and what they share with the others, need the app built in.
+    let browser = below(&["crates/tyr/tests/browser/", "crates/tyr/tests/common/"]);
     if below(&["crates/tyr/src/", "crates/tyr/tests/"]) && !browser {
         return Needs {
             lint: true,
@@ -212,6 +212,7 @@ mod tests {
             ("crates/tyr/tests/cli/doc.rs", PROGRAM),
             // Every step reads them, or a build made of them, or needs one that is left out.
             ("crates/tyr/tests/browser/main.rs", ALL),
+            ("crates/tyr/tests/common/mod.rs", ALL),
             ("crates/tyr-core/src/scan.rs", ALL),
             ("crates/tyr-core/src/formats/title_commonmark.txt", ALL),
             ("crates/tyr-server/src/hub.rs", ALL),

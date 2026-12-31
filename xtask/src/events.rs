@@ -13,7 +13,8 @@
 //! result there an event (`ok` passed, `FAILED` failed, `ignored` skipped) with the
 //! test's name, then plain lines with the counts and what is missing. A test ignored with
 //! the reason `lane NAME: …` belongs to that lane alone: elsewhere it has no event, and it
-//! is missing only where that lane is among the files and has no result. A test item's test
+//! is missing where that lane, or a lane of every system, is among the files and it has no
+//! result. A test item's test
 //! is the first `fn` after it, named by its crate's test binary and its module path: the
 //! file's path below the crate's root as the `mod` declarations reach it (`#[path]`
 //! followed), then the inline `mod` blocks open at the `fn`. Over all files of DIR
@@ -1020,7 +1021,8 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
         let keys = &tests.of_item[n];
         let ran_here = keys.iter().any(|(b, _)| ran.contains(b))
             && (every_system || !tests.on_some_systems[n]);
-        let known = |k| reported.contains(k) || elsewhere.contains(k);
+        // Where every system's lanes are given, so are those a test is left to.
+        let known = |k| reported.contains(k) || (!every_system && elsewhere.contains(k));
         if ran_here && !keys.iter().any(known) {
             let names: Vec<String> = keys.iter().map(|(b, p)| format!("{b}::{p}")).collect();
             mapped.problems.push(format!(
@@ -1367,8 +1369,8 @@ mod tests {
     /// test without an item, an item whose binary ran but whose test reported nowhere, a
     /// binary that stopped early and an item with no fn are each a problem, while an item
     /// reported in one lane only, or whose binary ran in no lane, is none. A test ignored as
-    /// another lane's (`lane NAME: …`) has no event, and is missing only where that lane is
-    /// given without its result. Doc tests are listed, not problems.
+    /// another lane's (`lane NAME: …`) has no event, and is missing where that lane is given
+    /// without its result, or every system's lanes are. Doc tests are listed, not problems.
     /// <tyr-link type="verifies" target="bbccba95-b8e4-4993-a192-ccdcb36d7c40"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1520,6 +1522,11 @@ mod tests {
         assert!(!not_found(&mapped) && logs[1].contains("target=\"9\" status=\"passed\""));
         let (mapped, _) = events(&items, &tests, &[left(), browser("running 0 tests\n")]);
         assert!(not_found(&mapped), "{mapped:?}");
+        // CI's gate, where that lane's file is missing.
+        let mut every = vec![left(), left(), left()];
+        every[1].name = "macos-default".into();
+        every[2].name = "windows-default".into();
+        assert!(not_found(&events(&items, &tests, &every).0));
         // A `Running` line whose binary cannot be read: a problem, its results not counted.
         let odd = lane(
             "linux-odd",

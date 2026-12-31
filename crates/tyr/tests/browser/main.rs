@@ -97,50 +97,74 @@ The pump shall stop.
 ```
 "#;
 
+/// Starts the server ($1) in the folder it is run in, and ends it and removes the test's folder
+/// $2 when its own input ends: when the test is over, or its process has ended.
+const KEEPER: &str = r#"
+trap : INT TERM HUP
+"$1" webui --no-open --port 0 < /dev/null 2> /dev/null &
+server=$!
+exec > /dev/null
+read -r _
+kill -9 $server
+wait $server
+cd / && rm -rf "$2"
+"#;
+
 /// A project of its own with a server, both gone when dropped.
 struct Served {
-    dir: tempfile::TempDir,
-    server: Child,
+    dir: PathBuf,
+    keeper: Child,
     login: String,
 }
 
 impl Drop for Served {
     fn drop(&mut self) {
-        let _ = self.server.kill();
-        let _ = self.server.wait();
+        drop(self.keeper.stdin.take());
+        let _ = self.keeper.wait();
     }
 }
 
 impl Served {
     fn new() -> Served {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("pump");
+        let dir = tempfile::tempdir().unwrap().keep();
+        let project = dir.join("pump");
         std::fs::create_dir(&project).unwrap();
         std::fs::write(project.join("tyr-model.yaml"), MODEL).unwrap();
         std::fs::write(project.join("reqs.md"), REQS).unwrap();
-        let mut server = tyr_core::vcs::command_outside_repository(common::EXE)
-            .args(["webui", "--no-open", "--port", "0"])
+        let mut keeper = tyr_core::vcs::command_outside_repository("sh")
+            .args(["-c", KEEPER, "sh", common::EXE])
+            .arg(&dir)
             .current_dir(&project)
             .env("TYR_BROWSER", "/bin/true")
             .env("BROWSER", "/bin/true")
-            .env("TYR_CONFIG", dir.path().join("no-config.yml"))
-            .env("TYR_RUNTIME_DIR", dir.path().join("runtime"))
-            .env("TYR_STATE_DIR", dir.path().join("state"))
+            .env("TYR_CONFIG", dir.join("no-config.yml"))
+            .env("TYR_RUNTIME_DIR", dir.join("runtime"))
+            .env("TYR_STATE_DIR", dir.join("state"))
             .env_remove("TYR_PROJECTS")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let mut out = BufReader::new(server.stdout.take().unwrap());
+        let out = BufReader::new(keeper.stdout.take().unwrap());
         let mut served = Served {
             dir,
-            server,
+            keeper,
             login: String::new(),
         };
+        // Read to its end: a write to a closed pipe would end the server.
+        let (tell, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in out.lines().map_while(Result::ok) {
+                let _ = tell.send(line);
+            }
+        });
         let mut said = String::new();
         while !said.contains("/auth?code=") {
-            let read = out.read_line(&mut said).unwrap();
-            assert!(read > 0, "tyr webui ended: {said}");
+            match lines.recv_timeout(chrome::LIMIT) {
+                Ok(line) => said += &format!("{line}\n"),
+                Err(e) => panic!("no address from tyr webui ({e}); it said: {said}"),
+            }
             assert!(
                 !said.contains("has no browser app"),
                 "the browser tests need a tyr with the browser app: run `cargo xtask web --quick`"
@@ -149,13 +173,11 @@ impl Served {
         // The address to log in at is the last one said.
         let at = said.rfind("http://").unwrap();
         served.login = said[at..].split_whitespace().next().unwrap().to_string();
-        // A write to a closed pipe would end the server.
-        std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
         served
     }
 
     fn file(&self) -> PathBuf {
-        self.dir.path().join("pump").join("reqs.md")
+        self.dir.join("pump").join("reqs.md")
     }
 
     fn text(&self) -> String {
@@ -166,7 +188,7 @@ impl Served {
     fn change(&self, from: &str, to: &str) {
         let text = self.text();
         assert_eq!(text.matches(from).count(), 1, "{from} in {text}");
-        let new = self.dir.path().join("new");
+        let new = self.dir.join("new");
         std::fs::write(&new, text.replace(from, to)).unwrap();
         std::fs::rename(new, self.file()).unwrap();
     }
@@ -243,15 +265,15 @@ fn a_field_saved_in_two_windows() {
 }
 
 /// <tyr-item id="62e667c3-a1c8-4556-9e7f-c035a326691a" type="integrationtest" runs_on="linux">
-/// A link to an item that changed after it was chosen is written, and not as reviewed: also
-/// where the page has long shown the change when Link is pressed. The notice says why.
+/// A link to an item that changed after it was chosen is written, and not as reviewed, though
+/// the page shows the change by the time Link is pressed. The notice says why.
 /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
 /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
 /// </tyr-item>
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "lane browser: needs Chrome and the browser app (cargo xtask verify --web)"]
-fn a_link_added_while_its_target_changes() {
+fn a_link_added_after_its_target_changed() {
     let (s, c) = (Served::new(), Chrome::new());
     let w = s.window(&c, "browse?item=P-2");
     w.press(PANE, "Add link");
