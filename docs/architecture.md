@@ -237,7 +237,7 @@ waiting for one another. `cargo xtask bench locks` reads it.
    kind of result (`ops::Output`), and does not compile without a new one. The tests in
    `crates/tyr/tests/mcp.rs` list the tools offered, and `tool_list_kept_small` limits the
    size of their descriptions and arguments. An operation that writes to the project needs a
-   case in `writes()` of the tests in `api/ops.rs`.
+   case in `writes()` in `api/ops/tests.rs`.
 3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
    `render/<op>.rs`. In the tests of `crates/tyr/src/main.rs`,
    `every_operation_has_a_command` fails until the command and a requirement that names it
