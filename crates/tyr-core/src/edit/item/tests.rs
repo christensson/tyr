@@ -131,3 +131,97 @@ fn no_item_ends_a_macro() {
         assert!(with_new(&m, file, text, at(2)).is_ok(), "{file}");
     }
 }
+
+/// <tyr-item id="c4a86d1f-7f0b-4b0a-9f57-52a1b9b0c7e4" type="unittest">
+/// In a YAML file a new item goes above a line, next to an item and to the end only where a reader
+/// of YAML then reads the values as before: refused in a block text, in open quotes and in a
+/// value over two lines, with the line and why; written between a list's entries, above a key,
+/// below a text that keeps its blank lines and in a file with a quote that nothing closes. An
+/// item in a `run: |` is changed and linked.
+/// <tyr-link type="verifies" target="11831052-6c0e-42fe-a203-a6630f3103bc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_item_goes_into_a_yaml_text() {
+    let d = tempfile::tempdir().unwrap();
+    let m = model(d.path());
+    let values = |t: &str| serde_saphyr::from_str::<serde_json::Value>(t).ok();
+    let run = tags("run: |\n  ls\n  # <A x >>\n  cd\nb: 1\n");
+    for (text, line, why) in [
+        (run.as_str(), Some(2), "a block text"),
+        (&run, None, "a block text"),
+        ("a: >\n  x\n  y\n", Some(3), "a block text"),
+        ("a: 'x\n  y'\n", Some(2), "quotes"),
+        ("a: \"x\n\n  y\"\n", Some(3), "quotes"),
+        ("a: foo\n  bar\n", Some(2), "a value"),
+        ("- [a\n  b]\n", Some(2), "a value"),
+    ] {
+        for nl in ["\n", "\r\n"] {
+            let text = text.replace('\n', nl);
+            let place = |path: PathBuf| match line {
+                Some(line) => Placement::AtLine {
+                    path,
+                    line,
+                    code: None,
+                },
+                None => after(path),
+            };
+            let e = with_new(&m, "a.yml", &text, place).unwrap_err().to_string();
+            assert!(e.contains("inside a text of") && e.contains(why), "{e}");
+            assert!(
+                line.is_none_or(|l| e.contains(&format!("line {l} of a.yml"))),
+                "{e}"
+            );
+        }
+    }
+    let above = tags("# <A x >>\na: |\n  b\nc: 1\n");
+    for (text, line) in [
+        ("a: [1,\n  2]\n", Some(2)),
+        ("a:\n  - foo\n  - bar\n", Some(3)),
+        ("a: don't\nb: |\n  x\nc: 1\n", Some(4)),
+        ("a: don't\nb: |\n  x\nc: 1\n", Some(2)),
+        ("a: |+\n  x\n", None),
+        ("a: |\n  x\n\n", None),
+        ("a: foo\n  bar\n", None),
+        (&above, Some(2)),
+    ] {
+        for (bom, nl) in [("", "\n"), ("", "\r\n"), ("\u{feff}", "\n")] {
+            let text = format!("{bom}{}", text.replace('\n', nl));
+            let place = |path: PathBuf| match line {
+                Some(line) => Placement::AtLine {
+                    path,
+                    line,
+                    code: None,
+                },
+                None => Placement::Append(path),
+            };
+            let now = with_new(&m, "a.yml", &text, place).unwrap();
+            assert!(values(&text).is_some());
+            assert_eq!(values(&now), values(&text), "{now}");
+            assert_eq!(now.starts_with(bom), text.starts_with(bom));
+            assert_eq!(
+                now.matches("\r\n").count(),
+                if nl == "\n" {
+                    0
+                } else {
+                    now.matches('\n').count()
+                }
+            );
+        }
+    }
+    // Not YAML: a quote that nothing closes hides nothing.
+    let open = "a: \"x\nb: 1\n";
+    let end = |path| Placement::AtLine {
+        path,
+        line: 2,
+        code: None,
+    };
+    assert!(with_new(&m, "a.yml", open, end).is_ok());
+
+    let path = m.root.join("a.yml");
+    std::fs::write(&path, &run).unwrap();
+    assert!(set_field(&m, &path, A, "status", Some("x"), false).unwrap());
+    add_link(&m, &path, A, "verifies", N).unwrap();
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(now.starts_with("run: |\n  ls\n  # <tyr-item") && now.ends_with("\n  cd\nb: 1\n"));
+    assert!(now.contains("status=\"x\"") && now.contains(N), "{now}");
+}

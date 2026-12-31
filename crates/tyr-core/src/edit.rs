@@ -30,6 +30,7 @@ pub mod places;
 mod prose;
 mod refs;
 mod tags;
+mod yaml;
 
 pub(crate) use crate::lock::cut_off::{change, written};
 pub use chapters::*;

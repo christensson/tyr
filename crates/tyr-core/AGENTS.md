@@ -133,7 +133,7 @@ change needs, common pitfalls.
   write (`Doc::may_become`), that
   no code goes; ADR 0019), `chapters.rs` (a chapter's move as a plan; `places/chapters.rs` its places and
   levels, ADR 0053), `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
-  keys), `itemize.rs` (a document's text into items),
+  keys), `itemize.rs` (a document's text into items), `yaml.rs` (where a comment may stand in a YAML file),
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
   `diff.rs`, `resolver.rs` (externals), `vcs/` (`Reads`: the files looked at past git's word, ADR

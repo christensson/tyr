@@ -415,7 +415,9 @@ The place:
   its first one, a template's head and attributes included; where an `#if` hides which that
   is, the line is refused, and a macro right above that may be a part of it is named;
 - next to an item too, nothing goes where a comment would change the file: between a line that
-  ends in `\` and the next, as in a macro. The message says which line to give;
+  ends in `\` and the next, as in a macro; in a text of a YAML file (`run: |`, open quotes, a
+  value over several lines). The message says why, and for a macro which line to give. An item
+  you wrote into such a text yourself is read, and can be changed and linked;
 - without FILE, `--after` or `--before`, the item is printed for pasting; with `--like` it
   goes right after that item in its Markdown document.
 

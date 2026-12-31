@@ -362,7 +362,14 @@ pub fn insert_item(
                 if !out.ends_with('\n') {
                     out.push_str(nl);
                 }
-                if !out.ends_with(&format!("{nl}{nl}")) && out.trim() != "" {
+                // A blank line below a YAML text that keeps them would be one more of it.
+                let kept = |d: &Doc| {
+                    d.format.name() == "yaml" && yaml::keeps_blank_lines(&out, &d.comments().0)
+                };
+                if !out.ends_with(&format!("{nl}{nl}"))
+                    && out.trim() != ""
+                    && !was.as_ref().is_some_and(kept)
+                {
                     out.push_str(nl);
                 }
             }
@@ -1173,6 +1180,14 @@ fn code_line(
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
         );
     }
+    if doc.format.name() == "yaml"
+        && let Some(what) = yaml::in_a_text(&doc.text, comments, ls..ls)
+    {
+        bail!(
+            NotAllowed,
+            "line {line} of {rel} is inside a text of the file: {what}, which a comment would change; give the line of the key or entry the text belongs to"
+        );
+    }
     let codes = Codes::of(&doc.lines(), &starts);
     let declared = codes.at(&doc.lines(), &starts, line - 1).map_err(|why| match why {
         Unclear::InIf(first) => err!(
@@ -1628,6 +1643,17 @@ fn written<'a>(
              </tyr-item> (`tyr check {rel}` shows where); close it first"
         );
     };
+    if check.format.name() == "yaml" {
+        let at = check.text[..it.open.start].rfind('\n').map_or(0, |p| p + 1);
+        let end = it.close.as_ref().map_or(it.open.end, |c| c.end);
+        if let Some(what) = yaml::in_a_text(&check.text, &check.comments().0, at..end) {
+            let rel = model.rel_path(&check.path);
+            bail!(
+                NotAllowed,
+                "the new item would stand inside a text of {rel}: {what}, which it would change; put it above the key or entry the text belongs to, with `line`"
+            );
+        }
+    }
     if it.links.len() > item.links.len() {
         bail!(
             InvalidInput,

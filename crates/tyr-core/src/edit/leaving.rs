@@ -396,7 +396,10 @@ impl<'a> Leaving<'a> {
                 on(ls)
             )));
         }
-        if self.yaml_line(own.start) == YamlLine::Text {
+        if matches!(
+            self.yaml_line(own.start),
+            YamlLine::Text | YamlLine::Quoted(_)
+        ) {
             return Err(self.refuse("it stands in a text of the YAML file"));
         }
         Ok(span)
@@ -496,16 +499,18 @@ impl<'a> Leaving<'a> {
 
 /// Where a line of a YAML file stands.
 #[derive(Debug, PartialEq, Eq)]
-enum YamlLine {
-    /// In a text a `#` belongs to: a block scalar (`run: |`), or quotes open since a line above.
+pub(super) enum YamlLine {
+    /// In a text a `#` belongs to: a block scalar (`run: |`).
     Text,
+    /// In quotes open since a line above.
+    Quoted(char),
     /// Right below a block scalar that keeps the blank lines after it (`|+`).
     Kept,
     Other,
 }
 
 /// Where the line of the YAML file `text` stands that starts at `at`.
-fn yaml_line(text: &str, comments: &[Range<usize>], at: usize) -> YamlLine {
+pub(super) fn yaml_line(text: &str, comments: &[Range<usize>], at: usize) -> YamlLine {
     // The column of the node the open scalar belongs to, of its text once that began, and
     // whether it keeps blank lines.
     let mut scalar: Option<(isize, Option<usize>, bool)> = None;
@@ -520,7 +525,7 @@ fn yaml_line(text: &str, comments: &[Range<usize>], at: usize) -> YamlLine {
         }
         if let Some(q) = quote {
             if here >= at {
-                return YamlLine::Text;
+                return YamlLine::Quoted(q);
             }
             if closed_at(line, q).is_some() {
                 quote = None;
@@ -559,7 +564,7 @@ fn yaml_line(text: &str, comments: &[Range<usize>], at: usize) -> YamlLine {
 }
 
 /// Where the quotes `q` end in `text`, which starts inside them.
-fn closed_at(text: &str, q: char) -> Option<usize> {
+pub(super) fn closed_at(text: &str, q: char) -> Option<usize> {
     let mut chars = text.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
         match c {
@@ -601,7 +606,7 @@ fn left_open(code: &str) -> Option<char> {
 
 /// Whether the line `code` of a YAML file opens a block scalar: the column of the node it
 /// belongs to (-1: the document), and that of its text where the line says it.
-fn yaml_text_below(code: &str) -> Option<(isize, Option<usize>)> {
+pub(super) fn yaml_text_below(code: &str) -> Option<(isize, Option<usize>)> {
     let code = code.trim_end();
     let at = code.rfind(char::is_whitespace).map_or(0, |p| p + 1);
     let (before, mark) = code.split_at(at);
