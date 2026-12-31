@@ -2242,6 +2242,16 @@
       ]
     },
     {
+      "case": "report-change-why",
+      "hash": "dd2e6cf28f1ed834",
+      "id": "a2ee6a59-44c9-4eb0-b570-3c6d6b3af061",
+      "title": "What a review followed",
+      "verifies": [
+        "SW-REP-14",
+        "SW-REP-4"
+      ]
+    },
+    {
       "case": "report-change-wording-weaker",
       "hash": "02de0d12467d8fde",
       "id": "c2a504a3-4f64-4a23-85c0-df254f71f879",
@@ -2739,7 +2749,7 @@
       "id": "48965f9a-5a26-4967-a3b2-9bdfe43fe49c",
       "key": "KI-1",
       "kind": "limit",
-      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `\u003ctyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
+      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `<tyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
       "title": "Symbolic links are not followed",
       "uses": [
         "U2",
@@ -2882,7 +2892,7 @@
       "id": "92d99463-e92f-4482-a22f-744092255981",
       "key": "KI-13",
       "kind": "limit",
-      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`\u003ctyr-event-source …>` first, `\u003c/tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
+      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`<tyr-event-source …>` first, `</tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
       "title": "A run that stopped or never came is not missed without `expect_each`",
       "uses": [
         "U7"
@@ -4727,7 +4737,8 @@
       "cases": [
         "report-change-document",
         "report-change-findings",
-        "report-change-reviewed"
+        "report-change-reviewed",
+        "report-change-why"
       ],
       "hash": "a6e71b5969c50b0e",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
@@ -4844,6 +4855,18 @@
       "id": "f13b4e0e-d871-40a6-8a66-76b412b7835f",
       "key": "SW-REP-13",
       "title": "How a report was made",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-why"
+      ],
+      "hash": "10cf7090d22ae51e",
+      "id": "43b22810-b5ab-4899-83c3-269cab12358e",
+      "key": "SW-REP-14",
+      "title": "What a review followed",
       "uses": [
         "U5"
       ]
@@ -5020,6 +5043,7 @@
         "SW-REP-11",
         "SW-REP-12",
         "SW-REP-13",
+        "SW-REP-14",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

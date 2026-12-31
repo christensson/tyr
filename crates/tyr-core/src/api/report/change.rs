@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use super::closed::{Fates, Gone, fates, key, not_repaired, same_rule};
+use super::why::reviews_done;
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
 use crate::api::version;
@@ -215,6 +216,13 @@ pub(super) fn change(
     let base_at = version::at(ws, &*vcs, base_rev, args.head.is_none())?;
     r.notes.extend(base_at.notes.iter().cloned());
     r.base = Some(version_info(base_rev, Some(base_commit), &base_at));
+    // The projects read as they are now in place of what they were in one of the versions.
+    let taken_as_now = |at: &version::At| -> Vec<String> {
+        (at.externals.iter().filter(|e| e.unknown.is_some()))
+            .map(|e| e.id.clone())
+            .collect()
+    };
+    let mut unknown: BTreeSet<String> = taken_as_now(&base_at).into_iter().collect();
     // The changed version: the working tree, or a revision read as the base is.
     let mut head_ws = ws.clone();
     match &args.head {
@@ -233,6 +241,7 @@ pub(super) fn change(
                 }
             }
             r.head = Some(version_info(h, Some(commit), &at));
+            unknown.extend(taken_as_now(&at));
             let Some(snap) = at.snapshot else {
                 bail!(
                     InvalidInput,
@@ -435,7 +444,7 @@ pub(super) fn change(
         .map(|(_, l)| l.clone())
         .collect();
     let reviews = match &base_ws {
-        Some(_) => reviews_done(&head_ws, base_ws.as_ref(), &base_open, scope),
+        Some(b) => reviews_done(&head_ws, b, &base_open, &unknown, scope),
         None => Vec::new(),
     };
 
@@ -536,6 +545,10 @@ pub(super) fn change(
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
             reviews_removed,
+            reviews_after: (reviews.iter()).fold(BTreeMap::new(), |mut all, r| {
+                *all.entry(r.after).or_default() += 1;
+                all
+            }),
             only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
@@ -749,90 +762,6 @@ fn gap_changes(
         });
     }
     (out, needed)
-}
-
-/// The links of reviewed types whose review the change wrote: a fingerprint at the head
-/// that the base's link did not have, with the link's state at the base.
-fn reviews_done(
-    head: &Workspace,
-    base: Option<&Workspace>,
-    base_open: &HashMap<LinkId, String>,
-    scope: &Scope,
-) -> Vec<ReviewDone> {
-    let project = head.project();
-    let reviewed = project.model.reviewed_types();
-    if reviewed.is_empty() {
-        return Vec::new();
-    }
-    let base_items: HashMap<&str, &crate::scan::Item> = (base.into_iter())
-        .flat_map(|b| b.project().items.iter())
-        .map(|it| (it.id.as_str(), it))
-        .collect();
-    let mut out = Vec::new();
-    for it in &project.items {
-        if !scope.contains(&it.file) {
-            continue;
-        }
-        for l in &it.links {
-            let Some(fp) = (l.reviewed.as_ref()).filter(|_| crate::api::diff::is_marked(l)) else {
-                continue;
-            };
-            if !reviewed.contains(&l.link_type.as_str()) {
-                continue;
-            }
-            let target = crate::scan::canonical_id(&l.target);
-            let before = base_items.get(it.id.as_str()).and_then(|b| {
-                (b.links.iter()).find(|bl| {
-                    bl.link_type == l.link_type
-                        && crate::scan::canonical_id(&bl.target) == target
-                        && bl.project == l.project
-                })
-            });
-            if before.is_some_and(|b| b.reviewed.as_ref() == Some(fp)) {
-                continue;
-            }
-            let id: LinkId = (
-                it.id.clone(),
-                l.link_type.clone(),
-                format!("{}:{}", l.project.as_deref().unwrap_or(""), target),
-            );
-            let was = match before {
-                None => "new".to_string(),
-                Some(_) => base_open
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_else(|| "reviewed".to_string()),
-            };
-            let name = |t: &str| -> String {
-                match &l.project {
-                    // By its key there, when its project is loaded.
-                    Some(p) => {
-                        let snap = head.snapshot();
-                        let key = (snap.external(p).and_then(|e| e.loaded())).and_then(|e| {
-                            let i = e.graph.first_with_id(&e.project.items, t)?;
-                            Some(crate::graph::key_or_short(&e.project, &e.project.items[i]))
-                        });
-                        format!(
-                            "{p}:{}",
-                            key.unwrap_or_else(|| crate::scan::short_id(t).to_string())
-                        )
-                    }
-                    None => match head.graph().first_with_id(&project.items, t) {
-                        Some(k) => crate::graph::key_or_short(project, head.item(k)),
-                        None => crate::scan::short_id(t).to_string(),
-                    },
-                }
-            };
-            out.push(ReviewDone {
-                item: crate::graph::key_or_short(project, it),
-                link_type: l.link_type.clone(),
-                target: name(&target),
-                was,
-            });
-        }
-    }
-    out.sort();
-    out
 }
 
 /// The external projects whose version differs between base and head, with their items

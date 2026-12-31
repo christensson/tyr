@@ -847,7 +847,17 @@ impl Text for ReportResult {
                     parts.push("findings and gaps not compared".to_string());
                 }
                 parts.push(format!("{} made suspect", count(ch.made_suspect, "link")));
-                parts.push(format!("{} done", count(ch.reviews_done, "review")));
+                let after: Vec<String> = (ch.reviews_after.iter())
+                    .map(|(after, n)| after.count(*n))
+                    .collect();
+                parts.push(format!(
+                    "{} done{}",
+                    count(ch.reviews_done, "review"),
+                    match after.is_empty() {
+                        true => String::new(),
+                        false => format!(" ({})", after.join(", ")),
+                    }
+                ));
                 if ch.reviews_removed > 0 {
                     parts.push(format!(
                         "**{} removed**",
@@ -1357,14 +1367,15 @@ impl Text for ReportResult {
         if let Some(r) = &self.reviews {
             let mut t = String::new();
             if !r.rows.is_empty() {
-                t.push_str("| Item | Link | Target | Was |\n|---|---|---|---|\n");
+                t.push_str(REVIEW_WHY);
+                t.push_str("| Item | Link | Target | Why |\n|---|---|---|---|\n");
                 for l in &r.rows {
                     t.push_str(&format!(
                         "| {} | {} | {} | {} |\n",
                         cell(&l.item),
                         cell(&l.link_type),
                         cell(&l.target),
-                        l.was
+                        cell(&l.why)
                     ));
                 }
                 t.push_str(&more(r));
@@ -1710,6 +1721,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
 
 /// What the last column of the items' table says, and what it does not.
 const REVIEW_RECORDED: &str = "Of each link from a test, the last column names the commit that recorded its review, as the link stands now. It does not say who judged it, or when before that commit.\n\n";
+/// What the last column of the reviews done rests on.
+const REVIEW_WHY: &str = "Why is told from the base and the head. The item itself may have changed after its review.\n\n";
+
 
 /// The commit that recorded the review of the link from each of `targets`, or that it waits for
 /// one: a line for each, named where there are several.

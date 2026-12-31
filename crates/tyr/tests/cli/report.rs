@@ -831,3 +831,54 @@ fn report_says_how_it_was_made_and_what_has_no_result() {
     assert!(r.contains(" · **Results:** 3 pass; through "), "{r}");
     assert!(!r.contains("without a result"), "{r}");
 }
+
+/// The project of the case `name` in `p`, its base in one commit and the head's files in place;
+/// false without git.
+fn case_with_base(p: &std::path::Path, name: &str) -> bool {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases")
+        .join(name);
+    let copy = |dir: &std::path::Path| {
+        for f in std::fs::read_dir(dir).unwrap() {
+            let f = f.unwrap();
+            if f.file_type().unwrap().is_file() && f.file_name() != "expected.json" {
+                std::fs::copy(f.path(), p.join(f.file_name())).unwrap();
+            }
+        }
+    };
+    copy(&from.join("base"));
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return false;
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "base"]));
+    copy(&from);
+    true
+}
+
+/// <tyr-item id="aa5cd48e-8c9d-4cf5-9fb5-22104fcf2af5" type="integrationtest">
+/// `report --base` counts in its first lines what the reviews done followed and says it of each
+/// in the column Why, with a line that the item may have changed after its review;
+/// `--summary` keeps the counts.
+/// <tyr-link type="verifies" target="43b22810-b5ab-4899-83c3-269cab12358e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_says_what_a_review_followed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !case_with_base(p, "report-change-why") {
+        return;
+    }
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert_eq!(r.stderr, "");
+    let counts = "7 reviews done (1 after a change of the target alone, 1 where both items changed, 1 after a change of the target before the base, 2 of new links, 1 of a link never reviewed, 1 of a link suspect again)";
+    for want in [
+        counts,
+        "The item itself may have changed after its review.",
+        "| Item | Link | Target | Why |\n|---|---|---|---|\n| T-1 | verifies | R-1 | R-1 changed (text), T-1 did not |\n| T-2 | verifies | R-1 | both changed: R-1 (text), T-2 (text) |\n",
+    ] {
+        assert!(r.stdout.contains(want), "no '{want}' in\n{}", r.stdout);
+    }
+    let r = tyr(p, &["report", "--base", "HEAD", "--summary"]);
+    assert!(r.stdout.contains(counts), "{}", r.stdout);
+}

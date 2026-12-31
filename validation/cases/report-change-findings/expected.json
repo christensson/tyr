@@ -263,16 +263,20 @@
       "count": 2,
       "rows": [
         {
+          "after": "new_link",
           "item": "T-2",
           "target": "R-2",
           "type": "verifies",
-          "was": "new"
+          "was": "new",
+          "why": "T-2 is new"
         },
         {
+          "after": "first_review",
           "item": "T-4",
           "target": "R-4",
           "type": "verifies",
-          "was": "unreviewed"
+          "was": "unreviewed",
+          "why": "no review recorded before"
         }
       ]
     },
@@ -287,6 +291,10 @@
         "made_suspect": 1,
         "model_changed": false,
         "only_reviewed": 1,
+        "reviews_after": {
+          "first_review": 1,
+          "new_link": 1
+        },
         "reviews_done": 2
       },
       "check": {

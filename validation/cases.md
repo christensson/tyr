@@ -3444,6 +3444,27 @@ Malfunction it reveals: A review that was taken away shown as a change of layout
 ```
 
 ```xml tyr
+<tyr-item id="a2ee6a59-44c9-4eb0-b570-3c6d6b3af061" type="case">
+```
+
+### What a review followed
+
+Fault: Between the base and the head the text of `R-1` changes and the links of `T-1` and `T-2` to it are reviewed again; that of `T-6` to `R-3`, suspect at the base, is reviewed. `T-3` gets a link, `T-4`'s first review is recorded, and `T-7` is new.
+
+Near miss: `T-2`'s own text changes too. The review of `T-5` was recorded of a text of `R-1` that neither version has.
+
+Expected: `report --base HEAD` lists seven reviews done: `R-1` changed and `T-1` did not; both changed for `T-2`; `R-3` had changed before the base; the link of `T-3` and `T-7` itself new; no review before for `T-4`; and the link of `T-5` suspect. The verdict counts them so.
+
+Malfunction it reveals: A review said to follow a change of the requirement alone when the test changed too, or to follow a change made after it.
+
+```xml tyr
+<tyr-field name="case">report-change-why</tyr-field>
+<tyr-link type="verifies" target="43b22810-b5ab-4899-83c3-269cab12358e"/>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0463f516-a918-4e41-8c59-a1ef88e6d0ea" type="case">
 ```
 

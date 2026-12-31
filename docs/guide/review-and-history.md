@@ -590,7 +590,10 @@ the working tree, or with `--head REV`:
   is `no longer asked for`, with why, and so is a finding on a field, the
   wording, a place or a link that only the model let go. A finding still there in other words (one
   of two forbidden words was taken off the list) stands under both introduced and closed;
-- the reviews done;
+- the reviews done, each with why, by what differs between the two versions: `SW-4 changed (text),
+  T-1 did not`, `both changed: SW-4 (text), T-1 (text)`, `the link is new`. A test that changed
+  beside its requirement may have changed after the review too. The first lines count them, as in
+  `3 reviews done (2 after a change of the target alone, 1 of a new link)`;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
   required, unique or suspect, an enum or pattern field that takes any text, a wording rule that asks

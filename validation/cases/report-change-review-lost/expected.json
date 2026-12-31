@@ -233,16 +233,20 @@
       "count": 2,
       "rows": [
         {
+          "after": "first_review",
           "item": "T-2",
           "target": "R-2",
           "type": "verifies",
-          "was": "unreviewed"
+          "was": "unreviewed",
+          "why": "no review recorded before"
         },
         {
+          "after": "first_review",
           "item": "T-4",
           "target": "R-2",
           "type": "verifies",
-          "was": "unreviewed"
+          "was": "unreviewed",
+          "why": "no review recorded before"
         }
       ]
     },
@@ -257,6 +261,9 @@
         "made_suspect": 0,
         "model_changed": false,
         "only_reviewed": 1,
+        "reviews_after": {
+          "first_review": 2
+        },
         "reviews_done": 2,
         "reviews_removed": 3
       },

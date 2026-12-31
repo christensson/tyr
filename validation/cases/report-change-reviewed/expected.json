@@ -237,10 +237,12 @@
       "count": 1,
       "rows": [
         {
+          "after": "target_changed",
           "item": "T-1",
           "target": "R-1",
           "type": "verifies",
-          "was": "reviewed"
+          "was": "reviewed",
+          "why": "R-1 changed (text), T-1 did not"
         }
       ]
     },
@@ -255,6 +257,9 @@
         "made_suspect": 2,
         "model_changed": false,
         "only_reviewed": 1,
+        "reviews_after": {
+          "target_changed": 1
+        },
         "reviews_done": 1
       },
       "check": {

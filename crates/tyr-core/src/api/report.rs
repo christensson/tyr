@@ -37,10 +37,13 @@ mod change;
 mod closed;
 mod options;
 mod weakened;
+mod why;
 
 pub use change::without_places;
 use change::{change, only_reviewed};
 use weakened::{exceptions_changed, weakened};
+use why::LinkId;
+pub use why::{ReviewAfter, ReviewDone};
 
 // A part of the report that can be asked for on its own (`sections`).
 #[derive(
@@ -345,6 +348,9 @@ pub struct ChangeVerdict {
     pub gaps_no_longer_asked: usize,
     pub made_suspect: usize,
     pub reviews_done: usize,
+    /// How many of them after what (`after` of `reviews`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reviews_after: BTreeMap<ReviewAfter, usize>,
     /// Links that lost the review they had at the base.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reviews_removed: usize,
@@ -807,18 +813,6 @@ pub struct GapChange {
     pub known_gaps: Option<[usize; 2]>,
 }
 
-/// A link whose review was written by the change.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
-pub struct ReviewDone {
-    pub item: String,
-    #[serde(rename = "type")]
-    pub link_type: String,
-    pub target: String,
-    /// At the base: `suspect`, `unreviewed`, `reviewed` (reviewed again) or `new` (no such
-    /// link).
-    pub was: String,
-}
-
 /// An external project whose version the change moved.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Input {
@@ -1129,9 +1123,6 @@ struct State {
     progress: Vec<Progress>,
     decided: Vec<String>,
 }
-
-/// A link by the ids of its item, its type and its target.
-type LinkId = (String, String, String);
 
 fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
     let mut w = ws.clone();
