@@ -222,9 +222,8 @@ fn a_shared_id_names_no_item() {
         copy(&item("S-2", "The copy."));
         let before = contents(d.path());
         let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
-        let says = format!(
-            "'5fe15014' is the id of 2 items: app.md:1, {file}:{line} (see `tyr check`)"
-        );
+        let says =
+            format!("'5fe15014' is the id of 2 items: app.md:1, {file}:{line} (see `tyr check`)");
         for name in [ID, "5fe15014", "S-1", "S-2"] {
             for (op, args) in [
                 ("set", json!({"item": name, "fields": ["note=x"]})),
@@ -954,7 +953,8 @@ fn no_write_leaves_the_opened_project() {
         "name: Other\nid: demo/other\nversion: 1\nitems:\n  - name: req\nfiles:\n",
         "  - name: markdown\n    extensions: [\".md\"]\n"
     );
-    let item = "<tyr-item id=\"99999999-9999-4999-8999-999999999999\" type=\"req\">\n\nX\n\n</tyr-item>\n";
+    let item =
+        "<tyr-item id=\"99999999-9999-4999-8999-999999999999\" type=\"req\">\n\nX\n\n</tyr-item>\n";
     let mut kept = Workspace::open(&root, Access::ReadWrite)
         .unwrap()
         .at_root()
@@ -1051,9 +1051,7 @@ fn remove_empty_folders(dir: &std::path::Path) {
 }
 
 /// Every file under `dir` with its bytes.
-fn files_under(
-    dir: &std::path::Path,
-) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+fn files_under(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -1868,12 +1866,9 @@ fn a_write_parses_its_file_twice() {
         for (name, args, most) in &writes {
             // Opened as the command line opens it for a write; the write lock's
             // scan is the open.
-            let mut ws = Workspace::open_for_write(
-                At::From(&root),
-                Access::ReadWrite,
-                Locations::default(),
-            )
-            .unwrap();
+            let mut ws =
+                Workspace::open_for_write(At::From(&root), Access::ReadWrite, Locations::default())
+                    .unwrap();
             let others: Vec<String> = (ws.project().known_files.iter())
                 .filter(|f| *f != file)
                 .cloned()
@@ -2089,8 +2084,7 @@ fn a_write_reads_a_file_rewritten_after_its_parse() {
         .watched();
     let disk = crate::disk::tests::fresh(ws.snapshot());
     ws.refresh().unwrap();
-    let set =
-        |status: &str| json!({"item": "SW-BRK-1", "fields": [format!("status={status}")]});
+    let set = |status: &str| json!({"item": "SW-BRK-1", "fields": [format!("status={status}")]});
     let (r, disk) = find("set").unwrap().run_from(&mut ws, set("draft"), &disk);
     r.unwrap();
     let text = std::fs::read_to_string(&file).unwrap();

@@ -40,15 +40,13 @@ fn fields_of_several_lines() {
     );
 
     let err = |text: &str| load(text).unwrap_err().to_string();
-    let e = err(
-        "items:\n  - name: a\n    fields:\n      - {name: why, type: text, unique: true}\n",
-    );
+    let e =
+        err("items:\n  - name: a\n    fields:\n      - {name: why, type: text, unique: true}\n");
     assert!(
         e.contains("a text field holds several lines; it cannot be unique"),
         "{e}"
     );
-    let e =
-        err("items:\n  - name: a\ndocuments:\n  fields:\n    - {name: why, type: markdown}\n");
+    let e = err("items:\n  - name: a\ndocuments:\n  fields:\n    - {name: why, type: markdown}\n");
     assert!(
         e.contains("documents field 'why': a document's fields are attributes"),
         "{e}"
@@ -136,10 +134,12 @@ fn rules_of_one_name_agree_on_review() {
             Path::new("/proj/tyr-model.yaml"),
         )
     };
-    let e = load("  - {name: refines, from: a, to: b, review: true}\n  - {name: refines, from: b, to: c}\n")
-        .err()
-        .unwrap()
-        .message;
+    let e = load(
+        "  - {name: refines, from: a, to: b, review: true}\n  - {name: refines, from: b, to: c}\n",
+    )
+    .err()
+    .unwrap()
+    .message;
     assert!(
         e.contains("links 'refines': its rules disagree on `review`"),
         "{e}"
@@ -402,8 +402,7 @@ fn title_sources() {
         titles("r.md", md),
         ["The summary", "Heading", "Brake fails", "Fallback"]
     );
-    let rs =
-        "/// <tyr-item id=\"e\" type=\"t\">\n/// Runs. @brief Brief title\n/// </tyr-item>\n";
+    let rs = "/// <tyr-item id=\"e\" type=\"t\">\n/// Runs. @brief Brief title\n/// </tyr-item>\n";
     assert_eq!(titles("t.rs", rs), ["Brief title"]);
 
     let err = |yaml: &str| load(yaml).unwrap_err().to_string();
@@ -453,18 +452,15 @@ fn declared_comment_formats() {
         err("{name: x, extensions: [.x], comments: {line: ['#'], strings: [ab]}}")
             .contains("quote")
     );
-    assert!(
-        err("{name: x, extensions: [.x], comments: {line: ['#'], nope: 1}}").contains("nope")
-    );
+    assert!(err("{name: x, extensions: [.x], comments: {line: ['#'], nope: 1}}").contains("nope"));
     let e = err("{name: x, extensions: [.x], syntax: cobol}");
     assert!(
         e.contains("unknown syntax 'cobol'") && e.contains("lua"),
         "{e}"
     );
     // Aliases and the new built-ins resolve.
-    let m =
-        load("files:\n  - {name: x, extensions: [.x], syntax: python}\nitems:\n  - name: a\n")
-            .unwrap();
+    let m = load("files:\n  - {name: x, extensions: [.x], syntax: python}\nitems:\n  - name: a\n")
+        .unwrap();
     assert_eq!(m.file_type("x").unwrap().format.name(), "py");
     assert_eq!(m.file_type("go").unwrap().extensions, vec![".go"]);
 }
@@ -563,8 +559,7 @@ items:
     );
     assert!(it.field("u").unwrap().kind.describe().starts_with("url"));
     // A field type of its own cannot be called url.
-    let e =
-        load("field_types:\n  - {name: url, type: string}\nitems:\n  - name: a\n").unwrap_err();
+    let e = load("field_types:\n  - {name: url, type: string}\nitems:\n  - name: a\n").unwrap_err();
     assert!(e.to_string().contains("built-in type name"), "{e}");
 }
 
@@ -605,8 +600,7 @@ fn built_in_field_types_keep_their_names() {
 /// </tyr-item>
 #[test]
 fn link_rules_with_external_types() {
-    let head =
-        "id: a\nexternals: [{id: org/b}, {id: c}]\nitems:\n  - name: req\n  - name: test\n";
+    let head = "id: a\nexternals: [{id: org/b}, {id: c}]\nitems:\n  - name: req\n  - name: test\n";
     let m = load(&format!(
         "{head}links:\n  - {{name: satisfies, from: req, to: ['org/b:cus_req', req]}}\n  - {{name: uses, to: 'c:*'}}\n  - {{name: relates}}\n"
     ))
@@ -733,7 +727,9 @@ fn project_id_and_externals() {
     let d = m.describe();
     assert!(
         d.contains("id: org/prod")
-            && d.contains("org/cust-reqs  at ../cust  from https://example.com/cust.git  at version v2.0\n")
+            && d.contains(
+                "org/cust-reqs  at ../cust  from https://example.com/cust.git  at version v2.0\n"
+            )
             && d.contains("other.one  read-only from here\n"),
         "{d}"
     );
@@ -821,8 +817,7 @@ fn anchors_setting() {
         m.file_type("markdown").unwrap().anchors,
         AnchorStyle::Github
     );
-    let m =
-        load("files:\n  - {name: markdown, anchors: gitlab}\nitems:\n  - name: a\n").unwrap();
+    let m = load("files:\n  - {name: markdown, anchors: gitlab}\nitems:\n  - name: a\n").unwrap();
     assert_eq!(
         m.file_type("markdown").unwrap().anchors,
         AnchorStyle::Gitlab
@@ -1020,8 +1015,7 @@ fn multiple_fields() {
     assert_eq!(f.apply(Remove, Some("eu"), "eu"), Ok(None));
     assert_eq!(f.apply(Add, None, "uk"), Ok(Some("uk".into())));
 
-    let m =
-        load("items:\n  - name: r\n    fields:\n      - {name: s, type: string}\n").unwrap();
+    let m = load("items:\n  - name: r\n    fields:\n      - {name: s, type: string}\n").unwrap();
     let s = m.item_type("r").unwrap().field("s").unwrap();
     assert!(
         s.apply(Add, None, "x")
@@ -1204,9 +1198,8 @@ fn autolinks_in_the_model() {
     let m = load(&format!("{starter}\nitems:\n  - name: a\n")).unwrap();
     assert_eq!(m.autolinks.len(), 1);
     // `diff` and `log` name a rule's change by the rule, and a field's list.
-    let old = format!(
-        "{rules}items:\n  - name: a\n    fields:\n      - {{name: w, type: markdown}}\n"
-    );
+    let old =
+        format!("{rules}items:\n  - name: a\n    fields:\n      - {{name: w, type: markdown}}\n");
     let new = old
         .replace(
             "https://wiki.example.com/$1",

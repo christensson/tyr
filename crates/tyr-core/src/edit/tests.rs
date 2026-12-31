@@ -168,8 +168,7 @@ fn link_text_written_raw() {
 fn links_into_other_projects() {
     let d = tempfile::tempdir().unwrap();
     let m = model(d.path());
-    let external =
-        format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
+    let external = format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
     assert_eq!(to_b(Some("org/up-stream")).tag(), external);
     for (file, new_file) in [("r.md", "n.md"), ("t.py", "n.py")] {
         let p = d.path().join(file);
@@ -643,7 +642,9 @@ fn before_in_source_files() {
     );
     std::fs::write(
         &cpp,
-        format!("/** <tyr-item id=\"{A}\" type=\"test\">\n * Opener.\n * </tyr-item>\n */\nvoid o();\n"),
+        format!(
+            "/** <tyr-item id=\"{A}\" type=\"test\">\n * Opener.\n * </tyr-item>\n */\nvoid o();\n"
+        ),
     )
     .unwrap();
     assert_eq!(
@@ -1234,9 +1235,8 @@ fn self_closing_tags_paired_in_documentation_comments() {
 
     let rust = crate::formats::Registry::builtin().get("rust").unwrap();
     let styles = rust.comment_styles();
-    let pair = |old: Option<&str>, new: &str| {
-        paired_in_doc_comments(&*rust, &styles, old, new).unwrap()
-    };
+    let pair =
+        |old: Option<&str>, new: &str| paired_in_doc_comments(&*rust, &styles, old, new).unwrap();
     let old = "/// <tyr-item id=\"a\" type=\"t\">\n/// <tyr-link type=\"x\" target=\"b\"/>\n/// </tyr-item>\n";
     let added = "/// <tyr-link type=\"x\" target=\"c\"/>\n";
     let new = old.replace("/// </tyr-item>", &format!("{}/// </tyr-item>", added));
@@ -1267,7 +1267,8 @@ fn self_closing_tags_paired_in_documentation_comments() {
         "{out}"
     );
     // Lists and tables too.
-    let table = "/// <tyr-item id=\"a\" type=\"t\">\n/// <tyr-table columns=\"key\"/>\n/// </tyr-item>\n";
+    let table =
+        "/// <tyr-item id=\"a\" type=\"t\">\n/// <tyr-table columns=\"key\"/>\n/// </tyr-item>\n";
     assert_eq!(
         pair(None, table).0,
         table.replace("\"key\"/>", "\"key\"></tyr-table>")

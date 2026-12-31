@@ -635,9 +635,7 @@ fn reviewed_version_by_its_own_model() {
         return;
     }
     let on = |values: &str| {
-        format!(
-            "      - {{name: on, type: {{type: enum, values: [{values}]}}, multiple: true}}\n"
-        )
+        format!("      - {{name: on, type: {{type: enum, values: [{values}]}}, multiple: true}}\n")
     };
     let int = |name: &str| format!("      - {{name: {name}, type: int}}\n");
     let status = "      - {name: status, type: string, suspect: false}\n";
@@ -842,9 +840,7 @@ fn reviewed_version_by_definitions_taken_then() {
         return;
     }
     let lib = |values: &str| {
-        format!(
-            "id: tyr/lib\nfield_types:\n  - {{name: level, type: enum, values: [{values}]}}\n"
-        )
+        format!("id: tyr/lib\nfield_types:\n  - {{name: level, type: enum, values: [{values}]}}\n")
     };
     let own = "id: tyr/home\n".to_string()
         + &model_of("req", "      - {name: on, type: level, multiple: true}\n")
@@ -1073,9 +1069,8 @@ fn an_externals_link_is_reviewed_there() {
 
     // Marked `readonly: true` here: the hints run it in its own directory, where
     // `--project` would refuse the review.
-    let model = format!(
-        "id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n    readonly: true\n"
-    );
+    let model =
+        format!("id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n    readonly: true\n");
     std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
     std::fs::write(home.join("a.md"), item(1, "Third.", &[])).unwrap();
     let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
