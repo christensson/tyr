@@ -21,7 +21,8 @@ are all drafts, looked finished.
 - **Each number comes from the function of the command that owns it**: `tyr check`, `coverage`,
   `review` and `events`. The validation cases hold them equal.
 - **Data in the result, words in one core function** (`api/how_far.rs`), with the place where a UI
-  opens what a number counts. Every front end draws the same lines.
+  opens what a number counts. Every front end draws the same lines. A number of a run names the
+  rows of Results it counts, and only while as many stand there (`how_far/counted.rs`).
 - **Nothing is green.** What is wrong is marked; a full count is plain text. "Linked", never
   "covered": a link says that somebody pointed at the requirement, not that it is tested.
 - **What a run says stands there only for files somebody named** (ADR 0044), from the judgement of

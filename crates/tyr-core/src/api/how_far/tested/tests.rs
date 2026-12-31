@@ -31,7 +31,7 @@ fn case(
 fn said(h: &HowFar) -> Vec<String> {
     let part = |p: &Part| {
         let review = p.open == Some(Open::Review);
-        assert!(review || p.open == Some(Open::Results), "{p:?}");
+        assert!(review || matches!(p.open, Some(Open::Results(_))), "{p:?}");
         let to = if review { " → Review" } else { "" };
         let mark = match p.tone {
             Tone::Plain => "",

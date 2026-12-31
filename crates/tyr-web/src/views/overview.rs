@@ -19,7 +19,10 @@ fn opens(open: &Open, project: &str) -> Route {
         Open::Search(q) => (Persp::Search, Some(q.clone()), None),
         Open::Problems => (Persp::Check, None, None),
         Open::Coverage => (Persp::Check, None, Some(COVERAGE)),
-        Open::Results => (Persp::Check, None, Some(RESULTS)),
+        Open::Results(c) => {
+            let counted = c.as_ref().map(|c| c.line());
+            (Persp::Check, counted, Some(RESULTS))
+        }
         Open::Review => (Persp::Review, None, None),
     };
     Route {

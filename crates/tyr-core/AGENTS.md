@@ -54,7 +54,8 @@ change needs, common pitfalls.
   `coverage/doubts.rs` why full numbers may promise too much, one list for `coverage --strict`, `info`,
   `report` and both UIs;
   `how_far.rs` how far a project is, in lines for every front end, each number with the place that
-  lists it (ADR 0063; `how_far/using.rs` a project in one row, for the page of one it uses; `model/done.rs` which values mean done and which fields count);
+  lists it (ADR 0063; `how_far/counted.rs` the rows of Results that a number of a run counts;
+  `how_far/using.rs` a project in one row, for the page of one it uses; `model/done.rs` which values mean done and which fields count);
   `version.rs` a project at a revision (`version/whole.rs` one judged in place of the working
   tree, `--head` of events and report, ADR 0059; `version/named.rs` the `version` a model names of
   another project and what the copy is against it, ADR 0058);

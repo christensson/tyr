@@ -6,6 +6,7 @@ use tyr_core::api::events::results::{
     JUDGED_AGAIN, LOOKING, NONE_NAMED, PROJECT_CHANGED, PROJECT_UNREAD, ResultsArgs, line, names,
     results,
 };
+use tyr_core::api::how_far::Counted;
 
 impl App {
     /// Name the files of a run for the view Results of Check, for as long as tyr runs.
@@ -197,6 +198,17 @@ impl App {
         {
             self.focus_only(r, false);
         }
+    }
+
+    /// Select the first of the rows that a number of the project's page counts, their heading
+    /// first in the list.
+    pub(super) fn select_counted(&mut self, c: &Counted) {
+        let (k, said) = self.results.shown.counted(c);
+        if let Some(k) = k {
+            self.results.offset.set(k.saturating_sub(1));
+            self.select_result(k, true);
+        }
+        self.status = said.unwrap_or_default();
     }
 
     /// Keys of the results. Returns false for keys it does not use.

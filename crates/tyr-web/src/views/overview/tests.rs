@@ -1,11 +1,14 @@
 //! The tests of the first page.
 
+use tyr_core::api::how_far::Counted;
+
 use super::*;
 
 /// <tyr-item id="ff4d364b-8053-42ea-ab17-95b2f448b94f" type="unittest">
 /// Each number of the first page is a link with an address of its own, which read back opens the
 /// place it names: Search with the query as it is, Check's problems, coverage or results, or
-/// Review, each in the project the page is of.
+/// Review, each in the project the page is of; a number of a run names the rows it counts.
+/// <tyr-link type="verifies" target="cf4f121b-5a57-48ab-ba0a-a46ad6781227"></tyr-link>
 /// <tyr-link type="verifies" target="afbdabbf-57bc-4d50-a06e-cfd9671693ff"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -24,7 +27,11 @@ fn each_number_has_an_address() {
     for (open, url) in [
         (Open::Problems, "/p/demo/v007/check"),
         (Open::Coverage, "/p/demo/v007/check?view=coverage"),
-        (Open::Results, "/p/demo/v007/check?view=results"),
+        (Open::Results(None), "/p/demo/v007/check?view=results"),
+        (
+            Open::Results(Counted::read("2|not concluded||Test results")),
+            "/p/demo/v007/check?q=2%7Cnot%20concluded%7C%7CTest%20results&view=results",
+        ),
         (Open::Review, "/p/demo/v007/review"),
     ] {
         assert_eq!(of(open).3, url);

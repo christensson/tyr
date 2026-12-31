@@ -20,7 +20,7 @@ use super::{
 };
 use crate::api::activity::ago;
 use crate::api::coverage::may_be_in_line;
-use crate::api::how_far::Tested;
+use crate::api::how_far::{Groups, Tested};
 use crate::api::{Workspace, command_word};
 use crate::diagnostic::{Code, Severity};
 use crate::disk::{Stamp, racy};
@@ -75,12 +75,12 @@ pub struct Results {
 }
 
 /// The groups after what [`open`] gives.
-const PROBLEMS: &str = "problems in the events";
+pub(crate) const PROBLEMS: &str = "problems in the events";
 const NOTES: &str = "notes";
 const FILES: &str = "files read";
 const NOT_JUDGED: &str = "listed only, since the model gives no outcome";
 const AGAINST_NOW: &str = "against the project as it is now";
-const TARGETS_PASS: &str = "other targets that pass";
+pub(crate) const TARGETS_PASS: &str = "other targets that pass";
 
 /// Beside when it was judged; and beside the command.
 pub const NOT_THE_EVIDENCE: &str = "this view is not the evidence";
@@ -586,6 +586,8 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
     let names = super::labels(judged, &found).into_iter().map(|(n, _)| n);
     let files = names.zip(found.into_iter().map(|(p, _)| p)).collect();
     let (rows, open) = rows(judged, &r);
+    let mut tested = Tested::of(judged, &r, String::new());
+    tested.groups = Groups::of(&rows);
     let shown = Results {
         refused: None,
         failed: !r.ok,
@@ -605,7 +607,7 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
             None => AGAINST_NOW.to_string(),
         },
         command: String::new(),
-        tested: Some(Tested::of(judged, &r, String::new())),
+        tested: Some(tested),
         version: r.head.as_ref().map(|h| h.rev.clone()),
         made_on: r.made_on.clone(),
         rows,

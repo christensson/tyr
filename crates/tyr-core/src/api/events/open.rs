@@ -35,8 +35,8 @@ pub struct OpenRow {
 /// The group of files with an error: none of its counts is to be trusted.
 const NOT_RELIED_ON: &str = "cannot be relied on";
 /// The targets that do not pass and that no item in the groups before names.
-const TARGETS: &str = "targets that do not pass";
-const OTHER_TARGETS: &str = "other targets that do not pass";
+pub(crate) const TARGETS: &str = "targets that do not pass";
+pub(crate) const OTHER_TARGETS: &str = "other targets that do not pass";
 /// The last group, which is not open: the model's rules that excuse something.
 pub const EXCUSED: &str = "excused by the model's rules";
 

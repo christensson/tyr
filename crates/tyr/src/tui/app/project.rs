@@ -155,7 +155,12 @@ impl App {
             Open::Search(q) => self.search_query(self.in_scope(q)),
             Open::Problems => self.open_counted(false),
             Open::Coverage => self.open_counted(true),
-            Open::Results => self.on_its_first_row(App::show_results),
+            Open::Results(c) => {
+                self.on_its_first_row(App::show_results);
+                if let Some(c) = c {
+                    self.select_counted(&c);
+                }
+            }
             Open::Review => {
                 // All links, as they are counted.
                 if let Some(r) = &mut self.rev

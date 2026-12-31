@@ -11,6 +11,7 @@ use tyr_core::api::events::OpenRow;
 use tyr_core::api::events::results::{
     LOOKING, PROJECT_CHANGED, PROJECT_UNREAD, Part, Results, Shown, Tone,
 };
+use tyr_core::api::how_far::Counted;
 
 pub mod files;
 pub mod item;
@@ -130,6 +131,15 @@ fn focus_item(r: &Results, k: usize, focus: fn(&Store, &str)) {
     }
 }
 
+/// The rows the address says a number counts, which it says once.
+fn counted() -> Option<Counted> {
+    let s = store();
+    let mut r = s.route.get_untracked();
+    let c = r.q.take()?;
+    s.go_replace(r);
+    Counted::read(&c)
+}
+
 /// Where the keyboard is when new results come.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Keyboard {
@@ -212,6 +222,8 @@ impl List {
         // What the address named as the view opened, then what it named as the selected row was
         // the focused item's: any other item is one that the user chose elsewhere.
         let ours = StoredValue::new(store().route.with_untracked(|r| r.item.clone()));
+        // The heading to stand first in the list, once.
+        let above = StoredValue::new(None::<usize>);
         crate::effects::effect(move || {
             let Some(shown) = self.shown.get() else {
                 return;
@@ -237,6 +249,19 @@ impl List {
             let to = match (again, was.is_some() && k.is_some()) {
                 (Err(k), true) => r.nearest(k, true).map(|k| (k, true)),
                 (again, _) => settle(r, again.ok(), &focus, moved),
+            };
+            // A number of the first page was opened: at the rows it counts, once they are there.
+            let to = match (shown.none.is_some() || shown.at > 0)
+                .then(counted)
+                .flatten()
+            {
+                Some(c) => {
+                    let (k, said) = r.counted(&c);
+                    said.into_iter().for_each(|m| store().toast_warn(m));
+                    above.set_value(k.map(|k| k.saturating_sub(1)));
+                    k.map(|k| (k, true)).or(to)
+                }
+                None => to,
             };
             // Beside an item the user chose meanwhile no row is marked as if it were shown.
             let to = to.filter(|(_, first)| !(*first && chosen && k.is_none()));
@@ -267,7 +292,10 @@ impl List {
                     if let (Some(k), Some(l)) = (k, crate::keyboard::drawn_one(LIST)) {
                         let (top, high) = (l.scroll_top(), l.client_height());
                         let row = k as f64 * ROW_H;
-                        let to = scrolled(f64::from(top), f64::from(high), 0.0, row);
+                        let to = match above.try_update_value(Option::take).flatten() {
+                            Some(head) => head as f64 * ROW_H,
+                            None => scrolled(f64::from(top), f64::from(high), 0.0, row),
+                        };
                         if to as i32 != top {
                             l.set_scroll_top(to as i32);
                         }

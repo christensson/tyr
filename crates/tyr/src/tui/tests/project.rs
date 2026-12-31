@@ -228,6 +228,12 @@ fn the_page_says_what_tyr_info_says() {
                 let last = tested.unwrap().rows.pop().unwrap().text();
                 assert_eq!(last, "judged now; this view is not the evidence");
             }
+            // Results are of the UIs alone, and so is which rows of them a number counts.
+            for p in (shown.lines.iter_mut().flat_map(|l| &mut l.rows)).flat_map(|r| &mut r.parts) {
+                if let Some(Open::Results(c)) = &mut p.open {
+                    *c = None;
+                }
+            }
             assert_eq!(shown, info.how_far);
         }
         name_run(&mut app, "test-results/*");
@@ -338,7 +344,7 @@ fn each_number_opens_a_list_of_as_many() {
                     // Narrowed by hand: all are there again the next time.
                     app.narrow_for_test(r#"key == "SW-BRK-1""#);
                 }
-                Open::Results => unreachable!("no run is named"),
+                Open::Results(_) => unreachable!("no run is named"),
             }
             assert!(app.focus.is_some() || focus.is_none());
             seen.push(*kind);
@@ -464,7 +470,9 @@ fn the_counts_are_made_once_for_each_state() {
 /// The Tested line stands there only when a run's files are named: `judging…` first, then the
 /// counts with when they were judged and that they are not the evidence; after a change of
 /// the files or the project it starts with why it may be out of date, and files that are
-/// refused give the reason and no number. Each of its numbers opens Results.
+/// refused give the reason and no number. Each of its numbers opens Results, at the first of the
+/// rows it counts, below their heading.
+/// <tyr-link type="verifies" target="cf4f121b-5a57-48ab-ba0a-a46ad6781227"></tyr-link>
 /// <tyr-link type="verifies" target="ae14707d-291a-4299-90d3-6377edb140f1"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -503,20 +511,30 @@ fn the_tested_line_says_how_sure_it_is() {
     judged(&mut app);
     assert!(!tested(&app)[0].starts_with("may be"), "{:?}", tested(&app));
 
-    let all = numbers(&app);
-    let runs: Vec<usize> = (0..all.len())
-        .filter(|&n| all[n].0 == Kind::Tested)
-        .collect();
-    for n in runs {
+    let runs = numbers(&app).into_iter().filter(|n| n.0 == Kind::Tested);
+    let mut opened = 0;
+    for (_, text, open) in runs {
+        // A row may have come above it: that the files are looked at again.
+        let n = numbers(&app).iter().position(|n| n.1 == text).unwrap();
         press(&mut app, KeyCode::Char('g'));
         for _ in 0..n {
             press(&mut app, KeyCode::Char('j'));
         }
         press(&mut app, KeyCode::Enter);
-        assert!(app.results_shown(), "{}", all[n].1);
+        assert!(app.results_shown(), "{text}");
+        if let Open::Results(Some(c)) = &open {
+            opened += 1;
+            let r = &app.results.shown;
+            assert_eq!(r.counted(c), (Some(app.results.sel), None), "{text}");
+            // Its heading stands in sight.
+            screen(&app, 160, 40);
+            assert!(app.results.offset.get() < app.results.sel);
+            assert_eq!(app.status, "");
+        }
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.tree_project(), Some(0));
     }
+    assert!(opened >= 2, "{opened}");
 
     name_run(&mut app, "nowhere/*.xml");
     judged(&mut app);

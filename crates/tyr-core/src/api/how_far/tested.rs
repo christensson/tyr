@@ -7,10 +7,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Open, Part, Row};
+use super::{Groups, Open, Part, Row};
 use crate::api::ItemSummary;
 use crate::api::Workspace;
-use crate::api::events::results::{NOT_THE_EVIDENCE, Shown, Tone, WHOLE_RUN, judged_ago};
+use crate::api::events::open::TARGETS;
+use crate::api::events::results::{
+    NOT_THE_EVIDENCE, PROBLEMS, Shown, TARGETS_PASS, Tone, WHOLE_RUN, judged_ago,
+};
 use crate::api::events::words::{count_of, made_elsewhere, over_unreviewed};
 use crate::api::events::{EventsResult, Status, TypeSection, Verdict};
 use crate::api::report::{EventTypeVerdict, event_type_verdicts};
@@ -32,6 +35,9 @@ pub struct Tested {
     /// Which of several files hold no event, as `tyr events` says it.
     #[serde(skip)]
     without_events: Option<String>,
+    /// The rows a UI lists, by which a number opens those it counts; none where nothing opens.
+    #[serde(skip)]
+    pub(crate) groups: Groups,
     /// The command that lists what is counted.
     #[serde(skip)]
     pub command: String,
@@ -180,6 +186,7 @@ impl Tested {
                 })
                 .collect(),
             without_events: r.without_events(),
+            groups: Groups::default(),
             command,
         }
     }
@@ -208,7 +215,15 @@ fn part(tone: Tone, text: impl Into<String>) -> Part {
     Part {
         text: text.into(),
         tone,
-        open: Some(Open::Results),
+        open: Some(Open::Results(None)),
+    }
+}
+
+/// The part `p`, opening the rows it counts: `n` of the group `group`, those of the word `of`.
+fn counts(p: Part, t: &Tested, n: usize, (group, of): (&str, &str), title: String) -> Part {
+    Part {
+        open: Some(Open::Results(t.groups.counted(n, group, of, title))),
+        ..p
     }
 }
 
@@ -292,7 +307,7 @@ fn rows(t: &Tested, in_part: bool) -> Vec<Row> {
             1 => String::new(),
             _ => format!("{}: ", x.counts.label),
         };
-        out.extend(type_rows(x, &label));
+        out.extend(type_rows(t, x, &label));
     }
     if judged.is_empty() {
         let why = match t.types.iter().map(|x| x.counts.events).sum::<usize>() {
@@ -328,8 +343,14 @@ fn called(n: usize, of: &Option<String>, several: &str) -> String {
     }
 }
 
-fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
+fn type_rows(t: &Tested, x: &TestedType, label: &str) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
+    // As the headings of Results name a section.
+    let title = |link: Option<&str>| match link {
+        Some(l) if x.counts.through.len() > 1 => format!("{} through {l}", x.counts.label),
+        _ if t.types.len() > 1 => x.counts.label.clone(),
+        _ => String::new(),
+    };
     for (link, counts) in &x.counts.through {
         let through = match x.counts.through.len() {
             1 => String::new(),
@@ -337,22 +358,34 @@ fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
         };
         let of = x.item_types.get(link).cloned().flatten();
         let what = called(counts.values().sum(), &of, "item");
-        out.push(counts_row(&format!("{label}{through}{what}"), &|s| {
-            counts.get(&s).copied().unwrap_or(0)
-        }));
+        out.push(counts_row(
+            &format!("{label}{through}{what}"),
+            &|s| counts.get(&s).copied().unwrap_or(0),
+            &|p, n, s| self::counts(p, t, n, (s.word(), ""), title(Some(link))),
+        ));
     }
     if x.counts.through.is_empty() {
         let c = |v: Verdict| x.counts.outcomes.get(&v).copied().unwrap_or(0);
         let all = x.counts.targets + x.counts.without_result;
         let what = called(all, &x.target_type, "item");
-        out.push(counts_row(&format!("{label}{what}"), &|s| match s {
-            Status::Pass => c(Verdict::Pass),
-            Status::Fail => c(Verdict::Fail),
-            Status::NotConcluded => c(Verdict::NotConcluded),
-            Status::Partly => c(Verdict::Partly),
-            Status::None => c(Verdict::None) + x.counts.without_result,
-            _ => 0,
-        }));
+        out.push(counts_row(
+            &format!("{label}{what}"),
+            &|s| match s {
+                Status::Pass => c(Verdict::Pass),
+                Status::Fail => c(Verdict::Fail),
+                Status::NotConcluded => c(Verdict::NotConcluded),
+                Status::Partly => c(Verdict::Partly),
+                Status::None => c(Verdict::None) + x.counts.without_result,
+                _ => 0,
+            },
+            &|p, n, s| {
+                let group = match s {
+                    Status::Pass => (TARGETS_PASS, ""),
+                    s => (TARGETS, s.word()),
+                };
+                self::counts(p, t, n, group, title(None))
+            },
+        ));
     }
     // What no item's status shows.
     if let Some(last) = out.last_mut() {
@@ -365,8 +398,8 @@ fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
                 Verdict::None => Status::None.of_a_project(),
                 v => v.word(),
             };
-            last.parts
-                .push(part(tone, format!("{n} {word} outside these items")));
+            let p = part(tone, format!("{n} {word} outside these items"));
+            (last.parts).push(counts(p, t, *n, (TARGETS, v.word()), title(None)));
         }
     }
     let says_so = |r: &Row| r.parts.iter().any(|p| p.tone != Tone::Plain);
@@ -394,9 +427,15 @@ fn type_rows(x: &TestedType, label: &str) -> Vec<Row> {
 
 /// `41 sw_req: 35 pass, 4 fail, 2 not run`: how many are of each status, the pass first, also
 /// when there is none.
-fn counts_row(what: &str, count: &dyn Fn(Status) -> usize) -> Row {
+/// Each part opens what `opens` says.
+fn counts_row(
+    what: &str,
+    count: &dyn Fn(Status) -> usize,
+    opens: &dyn Fn(Part, usize, Status) -> Part,
+) -> Row {
     let pass = count(Status::Pass);
-    let mut parts = vec![part(Tone::Plain, format!("{what}: {pass} pass"))];
+    let first = part(Tone::Plain, format!("{what}: {pass} pass"));
+    let mut parts = vec![opens(first, pass, Status::Pass)];
     for s in AFTER_PASS {
         let n = count(s);
         if n == 0 {
@@ -407,7 +446,8 @@ fn counts_row(what: &str, count: &dyn Fn(Status) -> usize) -> Row {
             s if s.accepted() => Tone::Plain,
             _ => Tone::Warn,
         };
-        parts.push(part(tone, format!("{n} {}", s.of_a_project())));
+        let p = part(tone, format!("{n} {}", s.of_a_project()));
+        parts.push(opens(p, n, s));
     }
     Row { parts }
 }
@@ -458,7 +498,8 @@ fn made_of(t: &Tested, in_part: bool) -> Vec<Part> {
         (t.warnings, "warning", Tone::Warn),
     ] {
         if n > 0 {
-            parts.push(part(tone, format!("{} in the events", count_of(n, what))));
+            let p = part(tone, format!("{} in the events", count_of(n, what)));
+            parts.push(counts(p, t, n, (PROBLEMS, what), String::new()));
         }
     }
     parts.extend(t.without_events.clone().map(|w| part(Tone::Warn, w)));

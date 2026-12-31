@@ -239,7 +239,8 @@ pub struct Route {
     pub persp: Persp,
     pub item: Option<String>,
     pub file: Option<String>,
-    /// What Search searches for (only in Search).
+    /// What Search searches for; in Check's results, the rows a number of the first page counts
+    /// (`Counted`), until they are shown.
     pub q: Option<String>,
     /// Model's view other than the Summary: `source`; Check's other than the problems:
     /// [`COVERAGE`] or [`RESULTS`].
@@ -281,6 +282,12 @@ impl Route {
         }
     }
 
+    /// Whether it holds what is searched, or the rows a number counts.
+    fn has_query(&self) -> bool {
+        self.persp == Persp::Search
+            || (self.persp == Persp::Check && self.view.as_deref() == Some(RESULTS))
+    }
+
     /// Only Model and Check keep a view and only Impact a base: the address drops them
     /// elsewhere, and so does the route.
     pub fn drop_others(&mut self) {
@@ -289,6 +296,9 @@ impl Route {
         }
         if self.persp != Persp::Impact {
             self.base = None;
+        }
+        if self.persp == Persp::Check && !self.has_query() {
+            self.q = None;
         }
     }
 
@@ -306,7 +316,7 @@ impl Route {
             u.push_str(&encode(i));
             sep = '&';
         }
-        if let Some(q) = self.q.as_ref().filter(|_| self.persp == Persp::Search) {
+        if let Some(q) = self.q.as_ref().filter(|_| self.has_query()) {
             u.push(sep);
             u.push_str("q=");
             u.push_str(&encode(q));
@@ -374,12 +384,14 @@ impl Route {
             r.item = Some(more.to_string());
         } else if let Some(p) = Persp::from_slug(head) {
             r.persp = p;
-            if p != Persp::Search {
-                r.q = None;
-                r.sort = None;
-            }
             if p.has_views() {
                 r.view = param("view=");
+            }
+            if !r.has_query() {
+                r.q = None;
+            }
+            if p != Persp::Search {
+                r.sort = None;
             }
             if p == Persp::Impact {
                 r.base = param("base=");
@@ -498,6 +510,46 @@ mod tests {
         };
         let (route, _, _) = place_route(&place, "tyr/brake", &Index::default(), true, true);
         assert_eq!(route.url(), "/p/tyr/brake/impact?item=SW-1&base=v1");
+    }
+
+    /// <tyr-item id="7b46153e-1b14-424a-90e0-78bb4ecbc640" type="unittest">
+    /// The rows a number counts are in the address of Check's results alone: another view, another
+    /// perspective and another project drop them. The results take them once, as soon as they are
+    /// judged, and say so where the run has another number of them.
+    /// <tyr-link type="verifies" target="cf4f121b-5a57-48ab-ba0a-a46ad6781227"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_rows_a_number_counts_are_in_the_address_once() {
+        let ids = ["demo".to_string()];
+        let of = |persp, view: Option<&str>| {
+            let mut r = Route {
+                project: "demo".into(),
+                persp,
+                q: Some("2|fail||".into()),
+                view: view.map(str::to_string),
+                ..Route::default()
+            };
+            r.drop_others();
+            r
+        };
+        let shown = of(Persp::Check, Some(RESULTS));
+        assert_eq!(shown.url(), "/p/demo/check?q=2%7Cfail%7C%7C&view=results");
+        let read = |url: &str| {
+            let (path, search) = url.split_once('?').unwrap_or((url, ""));
+            Route::parse(path, search, &ids, "x")
+        };
+        assert_eq!(read(&shown.url()), shown);
+        assert_eq!(of(Persp::Check, Some(COVERAGE)).q, None);
+        assert_eq!(of(Persp::Check, None).q, None);
+        assert_eq!(read("/p/demo/check?q=2%7Cfail%7C%7C&view=coverage").q, None);
+        assert_eq!(read("/p/demo/impact?q=x").q, None);
+        assert_eq!(shown.switched_to("other", None).q, None);
+        let code = include_str!("../views/results.rs");
+        let once = &code[code.find("fn counted()").unwrap()..];
+        assert!(once[..200].contains("r.q.take()?;\n    s.go_replace(r);"));
+        assert!(code.contains("match (shown.none.is_some() || shown.at > 0)"));
+        assert_eq!(code.matches("counted)").count(), 1);
+        assert!(code.contains("let (k, said) = r.counted(&c);"));
     }
 
     /// <tyr-item id="d772d9eb-e5a8-42e5-aa5f-66542e14076e" type="unittest">

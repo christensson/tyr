@@ -10,9 +10,12 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod counted;
 mod tested;
 mod using;
 
+pub use counted::Counted;
+pub(crate) use counted::Groups;
 pub use tested::{Run, Tested, TestedSources, TestedType};
 pub use using::{NOT_SERVED, UNREAD, Using, UsingRow, in_order, not_available, short};
 
@@ -189,8 +192,8 @@ pub enum Open {
     Problems,
     /// Check's coverage.
     Coverage,
-    /// Check's results of a run.
-    Results,
+    /// Check's results of a run, at the rows it counts, where they are known.
+    Results(Option<Counted>),
     Review,
 }
 
@@ -638,7 +641,12 @@ impl Row {
                 }
                 Some(Open::Problems) => "problems",
                 Some(Open::Coverage) => "coverage",
-                Some(Open::Results) => "results",
+                Some(Open::Results(c)) => {
+                    if let Some(c) = c {
+                        v["counted"] = json!(c.line());
+                    }
+                    "results"
+                }
                 Some(Open::Review) => "review",
             };
             v["open"] = json!(open);
@@ -660,7 +668,10 @@ impl Row {
                     Some(Some("search")) => Some(Open::Search(v["query"].as_str()?.to_string())),
                     Some(Some("problems")) => Some(Open::Problems),
                     Some(Some("coverage")) => Some(Open::Coverage),
-                    Some(Some("results")) => Some(Open::Results),
+                    Some(Some("results")) => {
+                        let c = v.get("counted").and_then(Value::as_str);
+                        Some(Open::Results(c.and_then(Counted::read)))
+                    }
                     Some(Some("review")) => Some(Open::Review),
                     Some(_) => return None,
                 },

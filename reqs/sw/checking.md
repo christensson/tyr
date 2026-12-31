@@ -232,6 +232,23 @@ The core shall put how far a project is into lines, one source for every front e
 ```
 
 ```xml tyr
+<tyr-item id="cf4f121b-5a57-48ab-ba0a-a46ad6781227" type="sw-req" status="implemented">
+```
+
+### A number of a run opens the rows it counts
+
+In both UIs a number of Tested (SW-CHECK-37) that counts a status, an outcome, or the errors or warnings of the run shall open Results at the first of the rows it counts, with their heading in sight: those of the same event type and link, as many as the number says. A number whose rows Results does not list one by one shall open Results alone, never a group with another count.
+
+- In the browser the address of the number shall name the rows; they shall be chosen once, when a judged run is there, and be gone from the address then. Another view, perspective or project shall drop them.
+- Where the run shown has another number of these rows, since it was judged again or is another one, the UI shall say both numbers, and open at the rows there are.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-54</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented" uses="U2">
 ```
 

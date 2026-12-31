@@ -190,7 +190,8 @@ To repair   2 errors, 3 warnings
 ```
 
 - A number is a link to what it counts: the requirements in Search, Check's Problems, Coverage or
-  Results, Review.
+  Results, Review. A number of Tested opens Results at the rows it counts; where the run has
+  another number of them by then, a notice says both.
 - **To repair** counts apart, muted, what fails only `tyr check --strict` (`1 only with --strict`).
 - **Not read** stands above them all when a file or a tag could not be read: the numbers may then lack items.
 - **Decided** needs a type that says [which values mean done](model.md#which-values-mean-done), and

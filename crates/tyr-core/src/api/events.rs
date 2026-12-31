@@ -29,7 +29,7 @@ use crate::{Result, bail, err};
 
 mod apart;
 mod external;
-mod open;
+pub(crate) mod open;
 pub(crate) mod outdated;
 pub mod results;
 mod reworded;
