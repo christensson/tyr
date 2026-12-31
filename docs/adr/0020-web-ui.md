@@ -4,7 +4,8 @@ Status: accepted (2026-12). Amended 2026-12: the principal is threaded through e
 ("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each project).
 Extended by ADR 0051 and 0053 (what forms ask). Amended 2026-12-29: the project's images are
 served ("Images"), and formulas are drawn ("Formulas"). Amended 2026-12-31: what is held of a
-folder that went ("Items of a folder that went").
+folder that went ("Items of a folder that went"), and what `--readonly` covers ("Read-only
+covers the assistant").
 
 ## Context
 
@@ -30,7 +31,7 @@ The plan is in `docs/plans/web-ui.md`.
   next walk, as in ADR 0030); a write under the hub's
   gate (`Hub::run_then`), published once with the source MCP and the actor "the agent
   (MCP)". A call the hub cannot run (a project it does not serve or could not load, a
-  write it serves read-only) runs on its own as on stdio, and the hub walks after it.
+  write in an external the model marks `readonly: true`) runs on its own as on stdio, and the hub walks after it.
   Before, every call scanned the project as on stdio and every write was followed by a
   walk of the hub: a write held the lock about twice as long as a web write, the web's
   writes queued behind those walks, and a walk that came first credited the agent's
@@ -211,7 +212,7 @@ changes for the local user.
   refuses a write when it is read-only though the project is served for writing ("'set'
   changes files, but NAME may only read this project", kind `read-only`). The hub needs
   no authenticator. MCP passes none: its one principal, the agent, has the default
-  access, and the MCP endpoint's own `--readonly` and `--write-externals` still apply; a
+  access, and the MCP endpoint's own `--mcp-readonly` and `--write-externals` still apply; a
   server of several agents asks their authenticator as the web API does.
 - **MCP authenticated as the agent.** The MCP token is an authenticator of its own
   (`AgentToken`), checked in the same guard (Host, then token, then a foreign `Origin`,
@@ -305,7 +306,37 @@ are back or the user lets them go, and hands them out as a file (`api/kept.rs`).
 What can't be known: an item written and deleted between two looks, one deleted more than 30 s before
 anything else was, or before the folder was seen gone, and whether git or somebody else has the items too. A restart forgets all.
 
+### Read-only covers the assistant
+
+Decided 2026-12-31, reversing what was built: `--readonly` was the browser's only. `tyr webui
+--readonly --mcp` served the project read-only to the user and ran an assistant's writes on their
+own, past the hub; `tyr webui --readonly` opened a web UI of the project that ran already, writing;
+and `e` of a read-only terminal UI opened the file in an editor. Whoever starts tyr with
+`--readonly` means that the project stays as it is, and learned otherwise from the files.
+
+- **What a command started read-only serves or opens writes nothing**: the browser, the assistant
+  beside it, whatever its other flags, and the terminal UI's `e`. The rule stands in one place,
+  where the MCP endpoint is made: read-only when it is asked to be or its hub is. Only an external
+  the opened model marks is still tried on its own, for the refusal that names the command to run
+  in its directory. `--mcp-readonly` stays the other half: the user writes, the assistant does not.
+- **A running server is not taken for another.** The server tells a second `tyr webui`, with the
+  login code, the flags it was started with. Where the second asked for something else it ends with
+  exit status 2 and names the difference and the flags to start again with; it changes nothing of the
+  running one, which windows and assistants use. What was not asked for is no difference, so plain
+  `tyr webui` opens whatever runs, and says `(read-only)` where it is.
+- **Starting a model over is a person's.** `init` with `force` replaces the model with a starter one,
+  the only operation that throws away what it does not show. Over MCP and the web API it is refused in
+  every mode, and no tool lists it; `tyr init --force` stays.
+
+A read-only server guards against a write by mistake. It is no protection from a program that may write
+the files itself, as an assistant with a shell may.
+
 ## Alternatives considered
+
+- **`--readonly` for the browser alone, `--mcp-readonly` for the assistant.** As it was; two flags
+  for one intent, the dangerous half of it silent.
+- **Changing the running server's access** to what the second `tyr webui` asks. Rejected: it would
+  take the writes from under a window with a form open, or give them to one started without.
 
 - **A JavaScript front end (TypeScript, React).** Rejected: a second toolchain and a
   second copy of every result type; the maintainers work in Rust.

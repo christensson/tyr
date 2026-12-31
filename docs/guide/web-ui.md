@@ -9,14 +9,14 @@ words and checks of the [terminal UI](terminal-ui.md).
 ```sh
 tyr webui                # in the project's directory: serve it and open the browser
 tyr webui SW-BRK-1       # open on an item
-tyr webui --readonly     # change no file
+tyr webui --readonly     # change no file, neither you nor an assistant
 tyr webui --mcp          # serve an assistant too, over MCP
 ```
 
 `tyr webui` serves the project on `127.0.0.1` and opens your browser on it, logged in by a
 one-time address it prints (`--no-open` only prints it; opened again in a browser still
 logged in, it goes straight to the page). A second `tyr webui` for the same project opens
-the running server. `?` shows every key; the [Keys](#keys) and [Serving it](#serving-it)
+the running server, unless it asks for [something else](#serving-it). `?` shows every key; the [Keys](#keys) and [Serving it](#serving-it)
 (port, host, read-only projects) are below.
 
 Changes made by an assistant, the command line or an editor appear as they happen, marked
@@ -1080,7 +1080,15 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
 - `--port N`, or `webui.port` in
   [tyr-config.yml](configuration.md#your-configuration-tyr-configyml), fixes the port;
   `webui.browser` names the browser.
-- `--readonly` changes no file. The web UI changes whichever project you choose in the top
+- `--readonly` changes no file: the browser only reads, and so does an assistant served with
+  `--mcp`, whatever the other flags. Pins and requests to look at something (`tyr point`) work.
+  `--mcp-readonly` keeps only the assistant to reading.
+- A web UI that runs already for the project is opened by a second `tyr webui`, which says
+  `(read-only)` where it is. It is refused when it asks for what the running one is not
+  (`--readonly`, `--mcp` and its flags, another port or host), and names the difference and the
+  flags: `… runs already at http://127.0.0.1:7878/, and it changes files: stop it (Ctrl+C) and
+  start again with --readonly`.
+- The web UI changes whichever project you choose in the top
   bar, an external one (↗) included, through that project's model, as `tyr --project ID`
   does; such a write's notice names the project, and also this project's links it made
   suspect or left pointing to an obsolete or deleted item. An external this project's

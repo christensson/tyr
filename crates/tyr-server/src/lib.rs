@@ -92,6 +92,8 @@ pub struct Options {
     pub walk_every: Duration,
     /// The files of a test run to show in Check (`--events`), named for the opened project.
     pub results: Option<results::Named>,
+    /// What it was started with, told to a second `tyr webui` ([`new_code`]): the caller's own.
+    pub flags: serde_json::Value,
     /// The workspace the server was started in, where the files a window names are looked up;
     /// the opened project's root without.
     pub opened: Option<tyr_core::api::AsOpened>,
@@ -123,6 +125,7 @@ impl Options {
             opened_by: None,
             walk_every: WALK_EVERY,
             results: None,
+            flags: serde_json::Value::Null,
             opened: None,
         }
     }
@@ -154,6 +157,7 @@ pub(crate) struct App {
     hosts: Arc<Vec<String>>,
     port: u16,
     mcp_url: Option<String>,
+    flags: Arc<serde_json::Value>,
 }
 
 /// How long the reads under way may go on once the server is told to stop: most end in it.
@@ -242,6 +246,7 @@ impl Server {
             hosts: Arc::new(hosts),
             port,
             mcp_url,
+            flags: Arc::new(opts.flags),
         };
         let mut router = Router::new();
         if opts.web {
@@ -493,7 +498,7 @@ async fn auth_code(
 }
 
 /// `POST /api/v1/codes` (bearer only): a fresh login code, for a second `tyr webui` that
-/// opens the running server, with the result files this one shows.
+/// opens the running server, with the result files this one shows and what it was started with.
 async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
     if auth::bearer(&headers).is_none() {
         return plain(StatusCode::FORBIDDEN, "a token is needed");
@@ -503,6 +508,7 @@ async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
         "port": app.port,
         "events": app.hub.named_results(),
         "events_head": app.hub.runs.started_at(),
+        "flags": *app.flags,
     });
     axum::Json(answer).into_response()
 }

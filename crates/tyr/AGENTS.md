@@ -5,7 +5,8 @@ principles, what every change needs, common pitfalls. How a front end looks and 
 the skill `tyr-ux`.
 
 ## Map
-- `src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
+- `src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs; `webui/flags.rs` what a
+  running one lacks of the flags asked for),
   `cli.rs` `main.rs` (clap), `selftest.rs` (`tyr self-test`: the cases, which
   `build.rs` embeds, run through this binary; `selftest/built.rs` the cases built at run
   time, `selftest/report.rs` its Markdown, `selftest/known.rs` the known issues of its

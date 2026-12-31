@@ -119,7 +119,7 @@ It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` name
 address and the name clients use; the line above then names that address (for `0.0.0.0`
 loopback's, which works on the same computer). `tyr webui --mcp` serves the same endpoint beside the web
 UI, so you watch and review what the agent writes as it writes it; `--mcp-readonly` keeps
-the agent to reading while you edit, `--mcp-files` gives it file mode. `tyr tui --mcp` does
+the agent to reading while you edit, `--readonly` keeps both to reading, `--mcp-files` gives it file mode. `tyr tui --mcp` does
 the same beside the terminal UI: what the agent writes shows at once, named as the agent's
 in the activity (`A`), its requests to look at something wait under `!`, and `P` shows the
 address and the token (use `--port N` to keep the address the same between runs).

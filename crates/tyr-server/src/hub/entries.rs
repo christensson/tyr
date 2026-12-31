@@ -94,11 +94,6 @@ impl Project {
         }
     }
 
-    /// What the server's flags allow in it, whatever the opened project's model says.
-    pub fn granted(&self) -> Access {
-        self.granted
-    }
-
     /// Whether the opened project's model marks it `readonly: true` now: it is changed only in
     /// its own directory.
     pub fn readonly_here(&self) -> bool {
@@ -107,6 +102,11 @@ impl Project {
 }
 
 impl Hub {
+    /// Whether the server was started with `--readonly`: nothing it serves changes a project.
+    pub fn readonly(&self) -> bool {
+        self.serving.readonly
+    }
+
     /// The project `p` as it is served now that a write in it has its turn: the opened
     /// project's model file is looked at first, which may put another folder in its place.
     /// Called with the gate held.

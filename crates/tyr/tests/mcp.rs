@@ -310,8 +310,8 @@ fn read_write_server() {
 }
 
 /// <tyr-item id="b3b80544-249b-4d49-a1f4-8bd0d6443108" type="integrationtest">
-/// The read-only MCP server offers only read tools and refuses write calls, `tyr_review`
-/// among them.
+/// The read-only MCP server offers only read tools and refuses a call of every tool that
+/// writes, `tyr_review` among them; no file changes.
 /// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"></tyr-link>
 /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
 /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
@@ -348,6 +348,15 @@ fn readonly_server() {
     assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
     let r = c.call("tyr_model", json!({}));
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
+    let before = files_under(d.top());
+    for (op, args) in writes() {
+        let r = c.call(&format!("tyr_{op}"), args);
+        assert_eq!(
+            r["structuredContent"]["error"]["kind"], "read-only",
+            "{op}: {r}"
+        );
+    }
+    assert!(files_under(d.top()) == before);
 }
 
 /// <tyr-item id="012ba721-ed49-45b3-9eea-e3cdf4fc61cf" type="integrationtest">

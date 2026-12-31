@@ -489,8 +489,8 @@ impl TyrServer {
     /// Run one tool in the server's hub (MCP over HTTP): a read on the snapshot it keeps,
     /// after a look at the known files; a write under its gate, which takes the write lock,
     /// reads what changed, writes, and publishes the result once as the agent's. A call the
-    /// hub cannot run (a project it does not serve or could not load, a write it serves
-    /// read-only) runs on its own instead, as on stdio, and the hub walks after its write.
+    /// hub cannot run (a project it does not serve or could not load, a write in one marked
+    /// `readonly: true`) runs on its own instead, as on stdio, and the hub walks after its write.
     #[cfg(feature = "mcp-http")]
     async fn call_in_hub(
         &self,
@@ -516,17 +516,11 @@ impl TyrServer {
             Some(Value::String(p)) if op.name != "list" && p != "_" => hub.project(p).ok(),
             _ => Some(hub.home()),
         };
-        // A write the hub serves read-only, though this endpoint may make it (`tyr webui
-        // --readonly --mcp`), runs on its own.
         let served = routed.filter(|p| {
-            // One the opened project's model marks `readonly: true` runs on its own too,
+            // A write in one the opened project's model marks `readonly: true` runs on its own,
             // where `route` refuses it with the model's reason, or not, if the mark is gone.
-            let writable = p.home || self.write_externals || p.readonly_here();
-            p.workspace().is_ok()
-                && !(writes
-                    && (p.granted() == Access::ReadOnly || p.readonly_here())
-                    && self.access == Access::ReadWrite
-                    && writable)
+            let elsewhere = writes && p.readonly_here() && self.access == Access::ReadWrite;
+            p.workspace().is_ok() && !elsewhere
         });
         let Some(project) = served else {
             // The hub kept the project meanwhile: as it is there now.
@@ -1251,7 +1245,9 @@ pub fn http_router(
     use rmcp::transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
-    let mut server = TyrServer::new(dir, readonly, write_externals, files);
+    // `--readonly` covers the assistant too, whichever front end the server is started by.
+    let readonly = readonly || hub.readonly();
+    let mut server = TyrServer::new(dir, readonly, write_externals, files && !readonly);
     server.opened_by = hub.opened_by.clone();
     server.hub = Some(hub);
     // The server checks Host and Origin itself, for every route.

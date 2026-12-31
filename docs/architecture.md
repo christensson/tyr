@@ -511,7 +511,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   starts (`--readonly`; `Options::externals_writable`, set by `tyr webui`, and by
   `tyr mcp --port` with `--write-externals`), and narrowed by the opened project's model as
   it is at each write: an external it marks `readonly: true`, or no longer lists, is
-  read-only (`hub/entries.rs`, ADR 0013); the MCP endpoint keeps its own `--write-externals`. The
+  read-only (`hub/entries.rs`, ADR 0013); the MCP endpoint keeps its own `--write-externals`, and is
+  read-only where the hub is (`mcp::http_router`). A second `tyr webui` learns the running one's flags
+  with its login code (`webui/flags.rs`). The
   `Authenticator` says who asks: the guard puts the request's `Principal` into it (the
   local user for a session or the UI's token, the agent for the MCP token, each token
   refused on the other's routes), the handlers run and publish as that principal, and

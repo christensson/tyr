@@ -19,6 +19,11 @@ use tyr_core::model::Model;
 #[cfg(feature = "webui")]
 use crate::cli::WebuiCli;
 
+#[cfg(feature = "webui")]
+mod flags;
+#[cfg(feature = "webui")]
+use flags::Flags;
+
 /// The runtime file for `kind` (`mcp`) of the project at `root`.
 #[cfg(feature = "mcp-http")]
 fn runtime_file(root: &Path, kind: &str, ext: &str) -> Result<PathBuf> {
@@ -591,11 +596,23 @@ pub fn run(
                 let v = serde_json::from_str::<serde_json::Value>(&answer).ok()?;
                 let named = serde_json::from_value(v["events"].clone()).unwrap_or_default();
                 let head = v["events_head"].as_str().map(str::to_string);
-                Some((r.address, v["code"].as_str()?.to_string(), named, head))
+                let flags = serde_json::from_value::<Flags>(v["flags"].clone()).ok();
+                let code = v["code"].as_str()?.to_string();
+                Some((r.address, code, named, head, flags))
             }
             _ => None,
         });
-    if let Some((address, code, named, head)) = running {
+    if let Some((address, code, named, head, flags)) = running {
+        // It serves as it was started, not as this command asks.
+        let port = address.connect.port();
+        if let Some((why, again)) = flags::differs(&a, flags.as_ref(), port) {
+            anyhow::bail!(
+                "a web UI of {} runs already at {}, {why}: stop it (Ctrl+C) and start again with {again}",
+                root.display(),
+                address.url("/"),
+            );
+        }
+        let flags = flags.unwrap_or_default();
         let named: Vec<String> = named;
         let at = |head: &Option<String>| match head {
             Some(rev) => format!(", judged at {rev}"),
@@ -626,12 +643,21 @@ pub fn run(
         }
         let url = address.login_url(&code, &next);
         println!(
-            "tyr webui: already serving {} at {}{}",
+            "tyr webui: already serving {} at {}{}{}",
             root.display(),
             address.url("/"),
+            if flags.readonly { " (read-only)" } else { "" },
             address.listening()
         );
         println!("  {url}");
+        if a.mcp {
+            let how = if flags.mcp_readonly {
+                " (read-only)"
+            } else {
+                ""
+            };
+            println!("  MCP{how}: {}", address.url("/mcp"));
+        }
         let no_open = a.no_open || !address.opens_here();
         open_or_print(&url, no_open, config.webui.browser.as_deref());
         return Ok(());
@@ -644,6 +670,8 @@ pub fn run(
     rt.block_on(async {
         let mut opts = tyr_server::Options::new(root.clone());
         opts.readonly = a.readonly;
+        let flags = Flags::of(&a);
+        opts.flags = serde_json::to_value(&flags)?;
         // The web UI writes the project chosen in the top bar, an external one too, unless
         // `--readonly` or the opened project's model says otherwise (ADR 0013); the MCP
         // endpoint needs `--write-externals`.
@@ -663,9 +691,9 @@ pub fn run(
         let mcp = if a.mcp {
             Some(mcp_mount(
                 &root,
-                a.mcp_readonly,
+                flags.mcp_readonly,
                 a.write_externals,
-                a.mcp_files,
+                flags.mcp_files,
             )?)
         } else {
             None
@@ -696,7 +724,7 @@ pub fn run(
         }
         println!("  {url}");
         if let Some(t) = token {
-            print_mcp(&server.address.url("/mcp"), &t, a.mcp_readonly);
+            print_mcp(&server.address.url("/mcp"), &t, flags.mcp_readonly);
         }
         let no_open = a.no_open || !server.address.opens_here();
         open_or_print(&url, no_open, config.webui.browser.as_deref());

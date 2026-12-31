@@ -612,7 +612,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let marked = served_read_only(&read_only);
             let opened_by = opened_by(marked && !a.readonly);
             if marked {
-                (a.readonly, a.write_externals) = (true, false);
+                (a.readonly, a.write_externals, a.mcp_files) = (true, false, false);
             }
             let results = match a.events.is_empty() {
                 true => None,

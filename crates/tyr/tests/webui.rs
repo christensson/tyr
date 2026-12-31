@@ -2,6 +2,8 @@
 #![cfg(all(feature = "webui", feature = "mcp-http"))]
 
 mod common;
+#[path = "webui/readonly.rs"]
+mod readonly;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -1139,11 +1141,17 @@ impl Mcp {
 
     /// Call the tool `name`: its result (`isError`, `structuredContent`, `content`).
     fn call(&self, name: &str, args: serde_json::Value) -> serde_json::Value {
+        self.request(
+            "tools/call",
+            serde_json::json!({"name": name, "arguments": args}),
+        )
+    }
+
+    fn request(&self, method: &str, params: serde_json::Value) -> serde_json::Value {
         let id = self.next.get();
         self.next.set(id + 1);
         let body = serde_json::json!({
-            "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": {"name": name, "arguments": args}
+            "jsonrpc": "2.0", "id": id, "method": method, "params": params
         });
         let (status, answer) = self.post(&body.to_string());
         assert_eq!(status, 200, "{answer}");

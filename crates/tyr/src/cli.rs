@@ -651,7 +651,8 @@ pub enum Command {
     ///
     /// Serves the project on 127.0.0.1 and opens your browser, logged in with a one-time
     /// address. Changes made by assistants, the command line or an editor show up live. A
-    /// second `tyr webui` for the same project opens the running one. With --mcp it also
+    /// second `tyr webui` for the same project opens the running one, or is refused where that
+    /// one does not serve as the flags given ask. With --mcp it also
     /// serves MCP over HTTP at /mcp, for an assistant working beside you.
     Webui(WebuiCli),
 
@@ -1609,7 +1610,7 @@ pub struct TuiCli {
     /// why, as `tyr events` says it (one file, or a glob in quotes; repeatable).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
-    /// Browse without changing any file (with --mcp, the agent only reads too).
+    /// Browse without changing any file: `e` opens no editor (with --mcp, the agent only reads too).
     #[arg(long)]
     pub readonly: bool,
     /// Start without the mouse, so that the terminal selects text as usual (M turns
@@ -1770,7 +1771,8 @@ pub struct WebuiCli {
     /// tests and model it had then (as `tyr events --head`).
     #[arg(long, value_name = "REV", requires = "events")]
     pub head: Option<String>,
-    /// Browse and review without changing any file.
+    /// Browse without changing any file (with --mcp, the agent only reads too). Refused while a
+    /// web UI that changes files runs for the project.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,
     /// With --mcp: let the agent change the external projects too (the web UI changes
@@ -1784,7 +1786,7 @@ pub struct WebuiCli {
     #[arg(long, requires = "mcp")]
     pub mcp_readonly: bool,
     /// The MCP endpoint in file mode (see `tyr mcp --files`).
-    #[arg(long, requires = "mcp", conflicts_with = "mcp_readonly")]
+    #[arg(long, requires = "mcp", conflicts_with_all = ["mcp_readonly", "readonly"])]
     pub mcp_files: bool,
 }
 

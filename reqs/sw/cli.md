@@ -470,3 +470,18 @@ An item of another project that a `<tyr-list>` or its query shows in a document 
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="1d0f7da4-f404-44d2-9a74-94f90d7cd78d" type="sw-req" status="implemented">
+```
+
+### Read-only covers all that is started
+
+Nothing that a command started with `--readonly` serves or opens shall change a file of a project, its externals included: not the UI, not an assistant over MCP beside it (`tyr webui --mcp`, `tyr tui --mcp`), whatever the other flags, not the `e` of the terminal UI, which opens the file in an editor. A flag that asks for a write beside it (`--write-externals`, `--mcp-files`, `--files`) shall be refused. Each write shall be refused with the reason, and the UI shall say that it is read-only, and of the MCP endpoint too. What only reads or is the user's own shall run as without the flag: reads, pins, windows and requests to look at places (`tyr point`).
+
+```xml tyr
+<tyr-field name="key">SW-CLI-33</tyr-field>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="40883d24-fb3c-4280-aba0-78cd400d3a38"/>
+</tyr-item>
+```
