@@ -262,7 +262,16 @@ impl App {
             None => self.ws.project().model.root.join(&row.file),
         };
         let line = row.line.max(1);
-        self.edit_at(0, path, line, 1)
+        // Its project may be another, inside this one's directory or beside it.
+        let world = self.ws.snapshot().world();
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let file = real(&path);
+        let project = (1..)
+            .map_while(|k| Some((k, world.member(k)?)))
+            .filter(|(_, m)| file.starts_with(real(&m.project.model.root)))
+            .max_by_key(|(_, m)| m.project.model.root.components().count())
+            .map_or(0, |(k, _)| k);
+        self.edit_at(project, path, line, 1)
     }
 
     /// While files are named: take what was found of them, look at the files every

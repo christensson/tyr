@@ -190,7 +190,7 @@ fn e_opens_no_editor_in_a_read_only_session() {
 
 /// <tyr-item id="bbfd1ca7-2d76-4fd6-8d38-ca8c9159e6ba" type="unittest">
 /// In a session that writes, `e` on an item and a document of an external the model marks
-/// `readonly: true` opens no editor and says to change it in its own directory, also dimmed in the
+/// `readonly: true`, and on a log in its folder shown in Results, opens no editor and says to change it in its own directory, also dimmed in the
 /// menu; on this project's own items it opens one, and so it does on an external without the mark.
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
 /// </tyr-item>
@@ -225,6 +225,30 @@ fn e_opens_no_editor_on_a_marked_external() {
         matches!(r, super::document::OutlineRow::Heading { .. })
     });
     assert_eq!(no_editor(&mut app), why);
+    // A log of its folder, in Results.
+    let log = "test-results/run.log";
+    let ext = d.path().parent().unwrap().join("brake-customer-reqs");
+    let run = std::fs::read_to_string(d.path().join(log)).unwrap();
+    let unknown = "<tyr-event type=\"nonsense\" item=\"SW-BRK-1\"/>\n";
+    std::fs::write(ext.join("run.log"), run + unknown).unwrap();
+    app.name_results(tyr_core::api::events::results::ResultsArgs {
+        paths: vec!["../brake-customer-reqs/run.log".into()],
+        head: None,
+    });
+    app.open_results();
+    let mut refused = 0;
+    for _ in 0..app.results.shown.rows.len() {
+        app.status.clear();
+        match app.handle_key(key(KeyCode::Char('e'))) {
+            Action::Edit(path, ..) => {
+                let real = path.canonicalize().unwrap();
+                assert!(!real.starts_with(ext.canonicalize().unwrap()), "{path:?}");
+            }
+            _ => refused += usize::from(app.status == why),
+        }
+        app.handle_key(key(KeyCode::Down));
+    }
+    assert!(refused > 0);
     app.focus_key_for_test("SW-BRK-1");
     press(&mut app, KeyCode::Char('1'));
     assert!(matches!(

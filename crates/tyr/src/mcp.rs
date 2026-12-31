@@ -153,7 +153,8 @@ impl TyrServer {
                 Access::ReadWrite
             },
             write_externals,
-            files,
+            // A server that writes nothing asks nobody to edit the files.
+            files: files && !readonly,
             opened: Arc::new(Mutex::new(Opened::from(dir))),
             opened_by: None,
             #[cfg(feature = "mcp-http")]
@@ -1247,7 +1248,7 @@ pub fn http_router(
     };
     // `--readonly` covers the assistant too, whichever front end the server is started by.
     let readonly = readonly || hub.readonly();
-    let mut server = TyrServer::new(dir, readonly, write_externals, files && !readonly);
+    let mut server = TyrServer::new(dir, readonly, write_externals, files);
     server.opened_by = hub.opened_by.clone();
     server.hub = Some(hub);
     // The server checks Host and Origin itself, for every route.

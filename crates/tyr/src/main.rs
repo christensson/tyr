@@ -525,6 +525,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let _lock = match &action {
                 cli::ProjectsAction::Add { local: true, .. }
                 | cli::ProjectsAction::Remove { local: true, .. } => {
+                    refuse(&read_only)?;
                     Some(write_lock(&lock_root(&dir))?)
                 }
                 _ => None,

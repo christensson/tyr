@@ -1988,14 +1988,19 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
         json!({"project": "brake-customer-reqs", "item": "CUS-BRK-2"}),
     );
     assert_eq!(r["isError"], false, "{r}");
-    // A server started there with `--project` serves it read-only: only the read tools.
-    let mut c = Client::start_with(
-        d.path(),
-        &["--project", "brake-customer-reqs", "--write-externals"],
-    );
-    let tools = c.tools();
-    assert!(tools.contains(&"tyr_show".to_string()), "{tools:?}");
-    assert!(!tools.contains(&"tyr_set".to_string()), "{tools:?}");
+    // A server started there with `--project` serves it read-only: only the read tools, and no
+    // word that the assistant edits the files itself.
+    for flag in ["--write-externals", "--files"] {
+        let mut c = Client::start_with(d.path(), &["--project", "brake-customer-reqs", flag]);
+        let tools = c.tools();
+        assert!(tools.contains(&"tyr_show".to_string()), "{tools:?}");
+        assert!(!tools.contains(&"tyr_set".to_string()), "{tools:?}");
+        let text = c.info["instructions"].as_str().unwrap();
+        assert!(
+            text.contains("read-only") && !text.contains("file mode"),
+            "{text}"
+        );
+    }
 }
 
 /// <tyr-item id="c38fb804-3adc-4e6d-9805-189e4853fe0b" type="integrationtest">

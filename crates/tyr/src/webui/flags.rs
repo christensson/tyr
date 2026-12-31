@@ -41,64 +41,96 @@ impl Flags {
 /// does. A flag not given asks for nothing, nor does the port of the configuration.
 pub fn differs(a: &WebuiCli, running: Option<&Flags>, port: u16) -> Option<(String, String)> {
     let is = running.cloned().unwrap_or_default();
-    let mut lacks: Vec<(String, String)> = Vec::new();
-    // Of an MCP endpoint that isn't there, only that is said.
-    let of_mcp = |words: &str| match is.mcp {
-        true => words.to_string(),
-        false => String::new(),
-    };
-    for (asked, so, words, flag) in [
-        (
-            a.readonly,
-            is.readonly,
-            "it changes files".into(),
-            "--readonly",
-        ),
-        (a.mcp, is.mcp, "it serves no MCP".into(), "--mcp"),
-        (
-            a.mcp_readonly,
-            is.mcp_readonly,
-            of_mcp("its MCP changes files"),
-            "--mcp-readonly",
-        ),
-        (
-            a.mcp_files,
-            is.mcp_files,
-            of_mcp("its MCP is not in file mode"),
-            "--mcp-files",
-        ),
-        (
-            a.write_externals,
-            is.write_externals,
-            of_mcp("its MCP changes no external project"),
-            "--write-externals",
-        ),
-    ] {
-        if asked && !so {
-            lacks.push((words, flag.to_string()));
+    let mut lacks: Vec<String> = Vec::new();
+    if a.readonly && !is.readonly {
+        lacks.push("it changes files".into());
+    }
+    match is.mcp {
+        // Of an MCP endpoint that isn't there, only that is said.
+        false if a.mcp => lacks.push("it serves no MCP".into()),
+        false => {}
+        true => {
+            for (asked, so, words) in [
+                (a.mcp_readonly, is.mcp_readonly, "its MCP changes files"),
+                (a.mcp_files, is.mcp_files, "its MCP is not in file mode"),
+                (
+                    a.write_externals,
+                    is.write_externals,
+                    "its MCP changes no external project",
+                ),
+            ] {
+                if asked && !so {
+                    lacks.push(words.into());
+                }
+            }
         }
     }
-    if let Some(p) = a.port.filter(|&p| p != 0 && p != port) {
-        lacks.push((format!("it is on port {port}"), format!("--port {p}")));
+    let other_port = a.port.filter(|&p| p != 0 && p != port);
+    if other_port.is_some() {
+        lacks.push(format!("it is on port {port}"));
     }
-    if let Some(h) = a.host.filter(|&h| is.host != Some(h)) {
-        let on = (is.host).map_or_else(String::new, |on| format!("it listens on {on}"));
-        lacks.push((on, format!("--host {h}")));
+    if a.host.is_some_and(|h| is.host != Some(h)) {
+        let at = is.host.map_or("another address".into(), |h| h.to_string());
+        lacks.push(format!("it listens on {at}"));
     }
-    for h in (a.allowed_host.iter()).filter(|h| !is.allowed_host.contains(h)) {
-        let words = format!("it does not let in the host {h}");
-        lacks.push((words, format!("--allowed-host {h}")));
+    for h in &a.allowed_host {
+        // A server lets in loopback's names, whatever it was started with.
+        let always = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(&h.as_str());
+        if !always && !is.allowed_host.contains(h) {
+            lacks.push(format!("it does not let in the host {h}"));
+        }
     }
     if lacks.is_empty() {
         return None;
     }
-    let (words, flags): (Vec<String>, Vec<String>) = lacks.into_iter().unzip();
-    let words: Vec<String> = words.into_iter().filter(|w| !w.is_empty()).collect();
     let why = match running {
         None => "started by an older tyr, which does not say how it serves".to_string(),
-        Some(_) => format!("and {}", words.join(", and ")),
+        Some(_) => format!("and {}", lacks.join(", and ")),
     };
-    Some((why, flags.join(" ")))
+    Some((why, again(a, &is, other_port)))
+}
+
+/// The flags of a web UI that serves as `a` asks and, in the rest, as the running one, `is`: one that
+/// only read is never left out unsaid.
+fn again(a: &WebuiCli, is: &Flags, port: Option<u16>) -> String {
+    let writes = a.mcp_files || a.write_externals;
+    let readonly = a.readonly || (is.readonly && !writes);
+    let mcp_readonly = !readonly && (a.mcp_readonly || (is.mcp_readonly && !writes));
+    let mut flags: Vec<String> = Vec::new();
+    for (on, flag) in [
+        (readonly, "--readonly"),
+        (a.mcp || is.mcp, "--mcp"),
+        (mcp_readonly, "--mcp-readonly"),
+        (
+            !readonly && !mcp_readonly && (a.mcp_files || is.mcp_files),
+            "--mcp-files",
+        ),
+        (
+            !readonly && (a.write_externals || is.write_externals),
+            "--write-externals",
+        ),
+    ] {
+        if on {
+            flags.push(flag.into());
+        }
+    }
+    flags.extend(port.map(|p| format!("--port {p}")));
+    let local: IpAddr = std::net::Ipv4Addr::LOCALHOST.into();
+    let host = a.host.or(is.host.filter(|h| *h != local));
+    flags.extend(host.map(|h| format!("--host {h}")));
+    let mut hosts: Vec<&String> = is.allowed_host.iter().collect();
+    hosts.extend(
+        a.allowed_host
+            .iter()
+            .filter(|h| !is.allowed_host.contains(h)),
+    );
+    flags.extend(hosts.iter().map(|h| format!("--allowed-host {h}")));
+    let without = match (is.readonly && !readonly, is.mcp_readonly && writes) {
+        (true, _) => ", without --readonly",
+        (_, true) => ", without --mcp-readonly",
+        _ => "",
+    };
+    format!("{}{without}", flags.join(" "))
 }
 
 #[cfg(test)]
@@ -116,7 +148,8 @@ mod tests {
 
     /// <tyr-item id="d5cd177a-6d15-4e6a-b49b-9014cca91004" type="unittest">
     /// Each flag asked for that the web UI which runs was not started with is named, with the flags
-    /// to start again: `--readonly` before all. Where it serves so, however it was asked, and for a
+    /// to start again, which keep what the running one was started with: one that only read is not
+    /// started again as one that writes, unless a flag asks for a write, which is said. Where it serves so, however it was asked, and for a
     /// flag not given, nothing is; one of an older tyr that does not say counts as not so.
     /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
     /// </tyr-item>
@@ -128,37 +161,59 @@ mod tests {
             let is = serde_json::from_str(&serde_json::to_string(&is).unwrap()).unwrap();
             differs(&webui(now), Some(&is), 4000)
         };
-        let lacks = |now: &str, running: &str, why: &str| {
+        let lacks = |now: &str, running: &str, why: &str, again: &str| {
             assert_eq!(
                 asked(now, running),
-                Some((why.to_string(), now.to_string())),
+                Some((why.to_string(), again.to_string())),
                 "{now} | {running}"
             );
+            // They can be given together.
+            webui(again.split(", without").next().unwrap());
         };
         let writes = "and it changes files";
-        lacks("--readonly", "", writes);
-        lacks("--readonly", "--mcp --mcp-readonly", writes);
-        lacks("--mcp", "--readonly", "and it serves no MCP");
-        lacks("--mcp --mcp-readonly", "", "and it serves no MCP");
-        let every = "--mcp --mcp-files --write-externals --port 5000";
-        lacks(every, "", "and it serves no MCP, and it is on port 4000");
-        lacks("--port 5000", "", "and it is on port 4000");
-        lacks("--host 0.0.0.0", "", "and it listens on 127.0.0.1");
+        lacks("--readonly", "", writes, "--readonly");
+        let agent_writes = "--mcp --mcp-files --write-externals";
+        lacks("--readonly", agent_writes, writes, "--readonly --mcp");
         lacks(
-            "--allowed-host box",
+            "--readonly",
+            "--mcp --mcp-readonly",
+            writes,
+            "--readonly --mcp",
+        );
+        // A web UI that only reads is not started again as one that writes, unless that is asked.
+        let none = "and it serves no MCP";
+        lacks("--mcp", "--readonly", none, "--readonly --mcp");
+        let port = "and it is on port 4000";
+        lacks("--port 5000", "--readonly", port, "--readonly --port 5000");
+        let not_files = "and its MCP is not in file mode";
+        let files = "--mcp --mcp-files";
+        lacks(
+            files,
+            "--readonly --mcp",
+            not_files,
+            "--mcp --mcp-files, without --readonly",
+        );
+        lacks(
+            files,
+            "--mcp --mcp-readonly",
+            not_files,
+            "--mcp --mcp-files, without --mcp-readonly",
+        );
+        let agent_reads = "--mcp --mcp-readonly";
+        lacks(agent_reads, "", none, agent_reads);
+        lacks(
+            agent_reads,
+            "--mcp",
+            "and its MCP changes files",
+            agent_reads,
+        );
+        let every = "--mcp --mcp-files --write-externals --port 5000";
+        lacks(every, "", &format!("{none}, and it is on port 4000"), every);
+        lacks(
+            "--host 0.0.0.0 --allowed-host box",
             "--allowed-host other",
-            "and it does not let in the host box",
-        );
-        assert_eq!(
-            asked("--mcp --mcp-readonly", "--mcp"),
-            Some(("and its MCP changes files".into(), "--mcp-readonly".into()))
-        );
-        assert_eq!(
-            asked("--mcp --mcp-files --write-externals", "--readonly --mcp"),
-            Some((
-                "and its MCP is not in file mode, and its MCP changes no external project".into(),
-                "--mcp-files --write-externals".into()
-            ))
+            "and it listens on 127.0.0.1, and it does not let in the host box",
+            "--host 0.0.0.0 --allowed-host other --allowed-host box",
         );
 
         for (now, running) in [
@@ -166,6 +221,7 @@ mod tests {
             ("", "--readonly --mcp --port 4000"),
             ("--no-open SW-BRK-1", "--readonly"),
             ("--port 0", ""),
+            ("--allowed-host localhost --allowed-host 127.0.0.1", ""),
             ("--port 4000 --host 127.0.0.1", ""),
             ("--readonly --mcp --mcp-readonly", "--readonly --mcp"),
             ("--mcp --mcp-readonly", "--mcp --readonly"),

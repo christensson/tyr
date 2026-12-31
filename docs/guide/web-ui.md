@@ -1086,7 +1086,7 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
 - A web UI that runs already for the project is opened by a second `tyr webui`, which says
   `(read-only)` where it is. It is refused when it asks for what the running one is not
   (`--readonly`, `--mcp` and its flags, another port or host), and names the difference and the
-  flags: `… runs already at http://127.0.0.1:7878/, and it changes files: stop it (Ctrl+C) and
+  flags, those of the running one among them: `… runs already at http://127.0.0.1:7878/, and it changes files: stop it (Ctrl+C) and
   start again with --readonly`.
 - The web UI changes whichever project you choose in the top
   bar, an external one (↗) included, through that project's model, as `tyr --project ID`

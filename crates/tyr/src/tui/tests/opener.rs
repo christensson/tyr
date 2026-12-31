@@ -91,6 +91,15 @@ fn the_mark_of_the_opening_project_is_followed() {
     press(&mut app, KeyCode::Enter);
     assert!(o.text().contains(" one\n"), "{}", app.status);
 
+    // `e` opens no editor from the moment the mark is saved.
+    let e = |app: &mut App| app.handle_key(key(KeyCode::Char('e')));
+    assert!(matches!(e(&mut app), Action::Edit(..)));
+    o.mark();
+    assert_eq!(e(&mut app), Action::None);
+    assert!(app.status.contains("`readonly: true`"), "{}", app.status);
+    o.unmark();
+    assert!(matches!(e(&mut app), Action::Edit(..)));
+
     // Seen at a look; then the key alone finds it gone.
     o.mark();
     assert!(app.look_at_opener() && read_only(&app));

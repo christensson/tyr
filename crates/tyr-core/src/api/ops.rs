@@ -678,7 +678,12 @@ pub fn said<T: Arguments>(e: &serde_json::Error, v: &Value) -> String {
         return e;
     };
     // "expected one of `a`, `b`", "expected `a`" or "there are no fields".
-    let known: Vec<&str> = rest.split('`').skip(1).step_by(2).collect();
+    // `force` of `init` is in no schema and not offered: it is not given from here
+    // ([`Operation::not_from_here`]).
+    let schema = schema::<T>();
+    let known: Vec<&str> = (rest.split('`').skip(1).step_by(2))
+        .filter(|&k| k != "force" || schema["properties"]["force"].is_object())
+        .collect();
     let at = rest.rfind(" at line ").map_or("", |k| &rest[k..]);
     unknown_argument(name, at, &known)
 }
@@ -1900,6 +1905,11 @@ mod tests {
                 "projects",
                 json!({"every": true}),
                 "unknown argument 'every'; there are all",
+            ),
+            (
+                "init",
+                json!({"forc": true}),
+                "unknown argument 'forc'; there are id, index",
             ),
             (
                 "pins",

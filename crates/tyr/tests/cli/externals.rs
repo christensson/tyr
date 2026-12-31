@@ -531,6 +531,23 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
             "version: 2",
         ][..],
         &["--project", "brake-customer-reqs", "init", "--force"][..],
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "projects",
+            "add",
+            "--local",
+            "t/p",
+            ".",
+        ][..],
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "projects",
+            "remove",
+            "--local",
+            "t/p",
+        ][..],
         &["--project", "brake-customer-reqs", "edit", "CUS-BRK-1"][..],
     ] {
         let r = tyr_env(p, args, &[("EDITOR", "false"), ("VISUAL", "false")]);
@@ -545,6 +562,7 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
         std::fs::read_to_string(ext.join("tyr-model.yaml")).unwrap(),
         model_before
     );
+    assert!(!ext.join("tyr-projects.yml").exists());
     let before = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
     assert!(!before.contains("Braking, now"));
     let ext_s = ext.display().to_string();

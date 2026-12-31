@@ -1136,17 +1136,23 @@ async fn find(
     answer(out, revision)
 }
 
-/// A request's arguments: its body as JSON, none for an empty one; else the refusal.
+/// A request's arguments: its body as a JSON object, none for an empty one; else the refusal. A
+/// list is refused: serde reads one as arguments by their place, past the checks of a name.
 fn body_of(body: &[u8]) -> Result<serde_json::Value, Box<Response>> {
     if body.is_empty() {
         return Ok(serde_json::Value::Null);
     }
-    serde_json::from_slice(body).map_err(|e| {
+    let read = match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(v) if v.is_object() || v.is_null() => return Ok(v),
+        Ok(_) => Err("the body is not a JSON object of arguments".to_string()),
+        Err(e) => Err(format!("the body is not JSON: {e}")),
+    };
+    read.map_err(|message| {
         let a = OpAnswer {
             result: None,
             error: Some(ErrorBody {
                 kind: "invalid-input".into(),
-                message: format!("the body is not JSON: {e}"),
+                message,
             }),
             revision: 0,
         };

@@ -223,7 +223,7 @@ fn a_running_web_ui_that_differs_is_not_opened() {
 /// <tyr-item id="397ef23b-506f-4ea1-a91f-9581b6ba6bc0" type="integrationtest">
 /// `init` with `force` is refused over MCP over HTTP and by the web UI's API of a server that
 /// writes, for the model and with `index`, naming `tyr_edit_model`, or the command, as the way to
-/// change the model, and writes nothing. No tool lists `force` for it.
+/// change the model, and writes nothing; so is a list of arguments, which names none. No tool lists `force` for it.
 /// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -250,6 +250,18 @@ fn a_server_never_starts_a_model_over() {
         assert_eq!(status, 422, "{answer}");
         assert!(answer.contains("tyr model --replace"), "{answer}");
     }
+    // Nor by arguments given as a list, which name none; gaps are not accepted so either.
+    for (op, call) in [
+        ("init", json!([true])),
+        (
+            "known_gaps",
+            json!([[], ["verifies"], [], true, "Because."]),
+        ),
+    ] {
+        let (status, answer) = web_op(port, &web, op, &call);
+        assert_eq!(status, 400, "{answer}");
+        assert!(answer.contains("not a JSON object"), "{answer}");
+    }
     let all = mcp.request("tools/list", json!({}));
     let init = (all["tools"].as_array().unwrap().iter()).find(|t| t["name"] == "tyr_init");
     let takes = &init.unwrap()["inputSchema"]["properties"];
@@ -267,7 +279,8 @@ fn a_server_never_starts_a_model_over() {
 /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
 /// <tyr-link type="verifies" target="1d0f7da4-f404-44d2-9a74-94f90d7cd78d"></tyr-link>
 /// </tyr-item>
-#[cfg(all(target_os = "linux", feature = "tui"))]
+#[cfg(target_os = "linux")]
+#[cfg(feature = "tui")]
 #[test]
 fn the_terminal_uis_assistant_only_reads() {
     for (flag, writes_too) in [("--readonly", false), ("--mcp-readonly", false), ("", true)] {
