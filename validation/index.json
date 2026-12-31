@@ -1073,6 +1073,16 @@
       ]
     },
     {
+      "case": "events-log-angle",
+      "hash": "98588f3f9293fdf3",
+      "id": "5f5eac0c-1d4e-4418-b9d5-c7a588dfd746",
+      "title": "A log whose first line starts with `\u003c`",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3"
+      ]
+    },
+    {
       "case": "events-log-comment",
       "hash": "d3f44ca55b964ae0",
       "id": "7f7d16b4-859f-4c81-9c0d-d86f1336caf7",
@@ -3831,10 +3841,11 @@
         "event-source-nested",
         "event-source-unclosed",
         "event-target-missing",
+        "events-log-angle",
         "events-log-comment",
         "events-xml-forms"
       ],
-      "hash": "8e8141d8c1a27d28",
+      "hash": "6c1e53d647c57f08",
       "id": "1fcbed7c-968e-4e8d-92be-cb7409a2aa8d",
       "key": "SW-EVT-1",
       "title": "Event tags",
@@ -3870,6 +3881,7 @@
         "event-wrong-source",
         "events-duplicate-id",
         "events-fields",
+        "events-log-angle",
         "events-log-comment",
         "events-outcomes",
         "events-runs",

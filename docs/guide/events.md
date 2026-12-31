@@ -90,7 +90,8 @@ and several sources sit in any root element (tyr ignores elements not its own):
 In an XML file (named `.xml`, or starting with `<`, such as `.trx`), tags in `<!-- … -->`
 are skipped and those in CDATA read. A comment that is never closed there is an error, and no
 event of its file passes: a failure may stand in it. A file that starts with a self-closing
-source is a log (unless named `.xml`), where a `<!--` that a test printed hides nothing.
+source, or with a `<` that starts no tag (`<6> boot`, as a kernel's log), is a log (unless named
+`.xml`), where a `<!--` that a test printed hides nothing.
 
 A malformed tag (a value never closed, a quote inside a value) is an error, and no event of
 its file passes: it may have been a failure. So is a tag that was meant to be one of the two:

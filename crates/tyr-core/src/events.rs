@@ -112,14 +112,16 @@ impl<'a> Lines<'a> {
 
 /// Whether a file `name` with `text` is read as XML, its comments skipped: named `.xml`, or
 /// starting with `<` (`.trx`, `.junit`, …). Not a log that starts with a self-closing source or
-/// an event: XML has one root, and what follows a `<!--` that a test printed there counts.
+/// an event: XML has one root, and what follows a `<!--` that a test printed there counts; nor
+/// one whose first `<` starts no tag, as `<6> boot` of a kernel's log.
 pub fn is_xml(name: &std::path::Path, text: &str) -> bool {
     if (name.extension()).is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
         return true;
     }
     let text = text.trim_start_matches('\u{feff}').trim_start();
     let first = || tag_at(text, 0, 1, false, false);
-    text.starts_with('<')
+    let name = |c: char| c.is_alphabetic() || matches!(c, '_' | ':' | '?' | '!');
+    (text.strip_prefix('<')).is_some_and(|t| t.starts_with(name))
         && !(text[1..].starts_with(NAME)
             && matches!(first(), Some(Ok(t)) if t.self_closing && !t.closing))
 }
@@ -611,8 +613,9 @@ mod tests {
     /// <tyr-item id="26dfd3d3-ed39-46bb-b956-1822ed3284fc" type="unittest">
     /// A file is XML by its name (`.xml`) or by its first character, `<`, but for one that starts
     /// with a self-closing source or an event, raw, over several lines, or after a byte order
-    /// mark and blank lines: a log, in which a `<!--` that a test printed hides nothing. One that
-    /// starts with a wrapping source, a comment or another tag is XML.
+    /// mark and blank lines, or whose `<` is followed by what starts no tag (`<6> boot`): a log,
+    /// in which a `<!--` that a test printed hides nothing. One that starts with a wrapping source,
+    /// a declaration, a comment or another tag, after a byte order mark or blanks too, is XML.
     /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -626,6 +629,12 @@ mod tests {
             "<tyr-event target=\"a\"/>".into(),
             "[ RUN ] <!--".into(),
             "&lt;tyr-event-source type=&quot;ci&quot;/&gt;".into(),
+            "<6> boot".into(),
+            "\u{feff}\n<6>[    0.000000] boot".into(),
+            "< 12:00 > start".into(),
+            "<<< start".into(),
+            "<-- sent".into(),
+            "<".into(),
         ] {
             assert!(!is("run.log", &log), "{log}");
             assert!(is("run.XML", &log), "{log}");
@@ -636,6 +645,12 @@ mod tests {
             "<tyr-event-source type=\"ci\">",
             "<tyr-events><tyr-event target=\"a\"/>",
             "<!-- by hand --><tyr-event-source type=\"ci\"/>",
+            "\u{feff}<?xml version=\"1.0\"?>",
+            "\u{feff}\r\n \t<TestRun>",
+            "<_run>",
+            "<:run>",
+            "<ns:run>",
+            "<\u{e9}preuve>",
         ] {
             assert!(is("run.trx", xml), "{xml}");
         }

@@ -1,0 +1,6 @@
+<6>[    0.000000] boot
+<tyr-event-source type="run"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000a" status="passed"/>
+<4>[    1.204000] page: <!-- start of the page
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="failed"/>
+<6>[    1.310000] page: end of the page -->

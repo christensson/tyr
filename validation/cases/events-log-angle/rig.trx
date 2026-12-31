@@ -1,0 +1,9 @@
+﻿
+<?xml version="1.0" encoding="UTF-8"?>
+<TestRun>
+  <tyr-event-source type="run">
+    <tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="passed"/>
+    <tyr-event target="aaaaaaaa-0000-4000-8000-00000000000c" status="passed"/>
+    <!-- <tyr-event target="aaaaaaaa-0000-4000-8000-00000000000c" status="failed"/> -->
+  </tyr-event-source>
+</TestRun>

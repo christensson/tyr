@@ -79,7 +79,8 @@ A run was ok though a failure stood in its files, in two ways.
 
 - **What is XML.** A file starting with `<` was XML, and so was a log that starts with tyr's
   own self-closing source: a `<!--` that a test printed hid every failure after it. Such a file has
-  no single root, so it is a log. One named `.xml`, or starting with anything else, stays XML, a
+  no single root, so it is a log. So is one whose first `<` starts no tag (`<6> boot`, as a
+  kernel's log does). One named `.xml`, or starting with anything else, stays XML, a
   *wrapping* source too: an event commented out there goes on not counting. The price: in a
   log that starts with a tag, an event that somebody commented out by hand counts now, as it always
   did with a line of text before it. In XML a comment never closed is a `malformed-tag`, and so is one

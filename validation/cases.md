@@ -1355,6 +1355,27 @@ Malfunction it reveals: A log that starts with tyr's own tag taken for XML, so t
 ```
 
 ```xml tyr
+<tyr-item id="5f5eac0c-1d4e-4418-b9d5-c7a588dfd746" type="case">
+```
+
+### A log whose first line starts with `<`
+
+Fault: `boot.log` starts with `<6>[    0.000000] boot`, as a kernel's log does; after `T-1` passed, a page printed `<!--`, and `T-2`'s failure stands before the `-->`; on the other rig `T-2` passed.
+
+Near miss: `rig.trx` starts with a byte order mark, a blank line and an XML declaration, so it is read as XML: `T-3` passes, and its failure in a comment does not count.
+
+Expected: `T-2` fails, so `R-1` does; `T-3` and `R-2` pass; no diagnostic.
+
+Malfunction it reveals: A log taken for XML by its first character alone, so that a failure after a printed `<!--` is lost and the run is ok.
+
+```xml tyr
+<tyr-field name="case">events-log-angle</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="4f2ffdc1-abb7-4b4a-84a9-b7a96b51b506" type="case">
 ```
 
