@@ -242,7 +242,8 @@ What a step to several users must change:
 
 - **One write gate for all projects** (`Hub.gate`): writes to different projects queue
   behind each other. A gate per project (or per lock root), once the order of publishing
-  across projects does not matter.
+  across projects does not matter. A look at all projects lets the writes that wait go first
+  (ADR 0056).
 - **One pins watch per server**, of the server owner's state directory (ADR 0032). Per
   user: a state directory per principal, and `pins` sent to that principal only.
 - **Point requests are global** (`Hub.points`; a new window gets them all): a filter by

@@ -9,6 +9,8 @@ use tyr_core::api::how_far::{Row, Using, short};
 use tyr_core::api::shared::Counts;
 use tyr_core::api::{Access, Workspace, ops};
 
+mod turns;
+
 /// The id of item `n` of project `p`, the same on every run.
 fn id(p: usize, n: usize) -> String {
     format!("{p:04x}{n:04x}-0000-4000-8000-{p:04x}{n:08x}")
@@ -541,8 +543,9 @@ async fn change(
 /// changes: items set, created, linked and deleted by tyr, files and models changed outside,
 /// a model left invalid and repaired, one whose definition others take, a variant that
 /// goes and comes back, and an older copy of the product changed. A write is seen at once in
-/// the project it was made in. The check, the coverage, the impact, the review, the model,
-/// the lists and the items shown are compared, for every project.
+/// the project it was made in. Writes that wait while the projects are looked at go in between:
+/// each project looked at after one is as new as its files are then. The check, the coverage, the
+/// impact, the review, the model, the lists and the items shown are compared, for every project.
 /// <tyr-link type="verifies" target="01e7b1fa-8ce2-4e8d-9b7d-8002e8fed102"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -569,6 +572,7 @@ async fn family_changes(seed: usize, steps: usize) {
     // Opened from the product, or from a variant that takes a definition.
     let hub = f.serve_from(["product", "v3"][seed % 2]).await;
     let mut dice = Dice(seed as u64);
+    let mut paused = 0;
     for step in 1..=steps {
         let (what, wrote) = change(&f, &hub, &mut dice, step).await;
         let when = format!("seed {seed}, step {step}, {what}");
@@ -579,16 +583,37 @@ async fn family_changes(seed: usize, steps: usize) {
             let (hub, when) = (hub.clone(), format!("{when}, at once"));
             blocking(move || same_as_fresh(&hub, &[p], &when)).await;
         }
+        // Up to three writes wait while the projects are looked at.
+        let count = hub.projects().len();
+        let queue: Vec<turns::Queue> = (0..dice.below(4))
+            .map(|n| {
+                let p = [0, 1 + dice.below(f.n)][dice.below(2)];
+                let text = format!("Written while looked at, {step}.{n}.");
+                let args = json!({"items": [id(p, 1 + dice.below(5))], "text": text});
+                let project = ["x/product".to_string(), format!("x/v{p}")][p.min(1)].clone();
+                (dice.below(count), project, args)
+            })
+            .collect();
+        let more = !queue.is_empty();
+        let turns = hub.rounds.lock().unwrap().len();
+        let writes = turns::queue_while_looked_at(&hub, queue, &when);
         // The look finds every change but a first tag written in place, which is for the
         // walk; now and then the walk finds the others too.
         match what.contains("plain") || dice.below(3) == 0 {
             true => hub.rescan(Source::Disk).await,
             false => look(&hub).await,
         }
+        writes.done(&hub).await;
+        paused += hub.rounds.lock().unwrap().len() - turns - 1;
+        // The projects looked at before a write see it now.
+        if more {
+            look(&hub).await;
+        }
         let of = hub.projects();
         let hub = hub.clone();
         blocking(move || same_as_fresh(&hub, &of, &when)).await;
     }
+    assert!(paused > 0 || steps < 12, "seed {seed}: no look was paused");
 }
 
 /// <tyr-item id="e00f6397-dfe0-4151-b6dc-a14907cad76b" type="unittest">

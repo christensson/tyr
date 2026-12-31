@@ -410,7 +410,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   The workspaces share one copy of each project (`api/shared.rs`,
   [ADR 0056](adr/0056-one-copy-of-a-linked-project.md)): in one opening, look or walk (a
   `Round`) a project is looked at and read once, one that is missing is looked for
-  by itself, and what a write read becomes the copy of all.
+  by itself, and what a write read becomes the copy of all. While a write waits, a look lets
+  the gate go between two projects and goes on behind it in a new round (`hub/look.rs`).
   A change is published under the hub's gate but outside the project's lock, which is
   held only to take the last snapshot and to swap in the new one: reads never wait for it.
 - **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside

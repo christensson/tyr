@@ -3,6 +3,7 @@
 
 use super::*;
 use serde_json::{Value, json};
+use std::sync::Mutex;
 use tyr_core::ErrorKind;
 use tyr_core::api::Access;
 use tyr_core::api::wire::ServedProject;
@@ -476,5 +477,56 @@ async fn a_server_asks_the_project_that_opened_it() {
         set.save(LIB);
         write(&hub, "_", "Two", Source::Mcp).await.unwrap();
         assert!(set.text("lib").contains("### Two"));
+    }
+}
+
+/// <tyr-item id="a7c0dab4-ae30-49c1-b4c1-9c7f627a3c1e" type="unittest">
+/// The opened project's model is saved while a look has come to it and a write waits: marked
+/// `readonly: true`, the write is refused and changes nothing; with another folder, it is made
+/// there and nowhere else. The look that goes on serves what the model says then.
+/// <tyr-link type="verifies" target="7ab11d94-0f46-49e8-91d8-bd699dd3a42d"></tyr-link>
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_changed_while_a_look_is_paused_counts() {
+    for entry in [MARKED, "{id: demo/lib, path: ../moved}"] {
+        let set = Arc::new(Set::new(LIB));
+        let hub = set.hub(false, true).await;
+        let was = set.text("lib");
+        let late: Arc<Mutex<Option<tokio::task::JoinHandle<_>>>> = Default::default();
+        let (s, h, l) = (set.clone(), hub.clone(), late.clone());
+        let on = tokio::runtime::Handle::current();
+        *hub.looked.lock().unwrap() = Some(Box::new(move |n| {
+            if n > 0 {
+                return;
+            }
+            s.save(entry);
+            let hub = h.clone();
+            let write = async move { write(&hub, "demo/lib", "Late", Source::Web).await };
+            *l.lock().unwrap() = Some(on.spawn(write));
+            while h.queued.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                std::thread::yield_now();
+            }
+        }));
+        let turns = hub.rounds.lock().unwrap().len();
+        hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()))
+            .await;
+        assert!(hub.rounds.lock().unwrap().len() > turns + 1, "not paused");
+        *hub.looked.lock().unwrap() = None;
+        let late = late.lock().unwrap().take().unwrap();
+        let out = late.await.unwrap();
+        assert_eq!(set.text("lib"), was, "{entry}");
+        let lib = hub.project("demo/lib").unwrap();
+        let (ws, _) = lib.workspace().unwrap();
+        if entry == MARKED {
+            assert_eq!(out.unwrap_err().kind, ErrorKind::ReadOnly);
+            assert!(lib.served().readonly);
+            assert_eq!(set.text("moved"), was);
+        } else {
+            out.unwrap();
+            assert!(set.text("moved").contains("Late"));
+            assert_eq!(lib.dir, set.top.join("moved"));
+            assert!(ws.project().items[0].data.contains("Late"));
+        }
     }
 }

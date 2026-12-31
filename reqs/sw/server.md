@@ -158,3 +158,17 @@ When the folder of a served project goes (SW-ARCH-13), the server shall hold the
 <tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7ab11d94-0f46-49e8-91d8-bd699dd3a42d" type="sw-req" status="implemented">
+```
+
+### A write before a look
+
+A write that waits while the server looks at its projects' files shall be made after the project being looked at, not after all of them. The look shall then go on with the projects left, each as new as its files are when its turn comes: nothing read before the write shall stand for a read after it. It shall come to each project once, and end however many writes come; writes shall be made one at a time, in the order they came. A project looked at before the write shall show it with the next look, as after any write.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-11</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

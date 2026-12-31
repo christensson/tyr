@@ -39,6 +39,7 @@ use tyr_core::resolver::Locations;
 use tyr_core::vcs::Watched;
 
 mod entries;
+mod look;
 
 use entries::{Serving, external};
 
@@ -294,6 +295,9 @@ fn unknown(named: &BTreeSet<PathBuf>, disk: &DiskState) -> bool {
     })
 }
 
+#[cfg(test)]
+type Looked = Box<dyn Fn(usize) + Send + Sync>;
+
 /// Every served project and the event bus.
 pub struct Hub {
     pub instance: String,
@@ -340,10 +344,14 @@ pub struct Hub {
     /// Runs in `publish` after its work, before the swap (a test waits there).
     #[cfg(test)]
     pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Runs after each project a look came to, with its number, before the writes that wait are
+    /// let go first (a test queues one there).
+    #[cfg(test)]
+    pub(crate) looked: Mutex<Option<Looked>>,
     /// How many rescans ran (a test counts what wakes the watcher).
     #[cfg(test)]
     pub(crate) rescans: std::sync::atomic::AtomicUsize,
-    /// What each opening and rescan of all projects read (a test counts it).
+    /// What each opening and each turn of a rescan of all projects read (a test counts it).
     #[cfg(test)]
     pub(crate) rounds: Mutex<Vec<tyr_core::api::shared::Counts>>,
     /// Runs in a read that may stop, before it reads (a test makes it a slow one), with how
@@ -455,6 +463,8 @@ impl Hub {
             stopping: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
+            #[cfg(test)]
+            looked: Default::default(),
             #[cfg(test)]
             rescans: Default::default(),
             #[cfg(test)]
@@ -997,47 +1007,6 @@ impl Hub {
     /// What is served, as a window is told it.
     pub fn served(&self) -> Vec<ServedProject> {
         self.projects().iter().map(|p| p.served()).collect()
-    }
-
-    /// Walk the files of every project: rescan and publish those whose files changed, and
-    /// send `vcs` for those whose version control state changed. `source` says where the
-    /// change is thought to come from; no one is named as having made it.
-    pub async fn rescan(self: &Arc<Self>, source: Source) {
-        self.rescan_by(source, "", Scan::Walk).await
-    }
-
-    /// [`Hub::rescan`] after a write the hub could not run itself, published as made by
-    /// `actor` (a principal's name: the agent's, for a write through MCP).
-    pub async fn rescan_as(self: &Arc<Self>, source: Source, actor: &str) {
-        self.rescan_by(source, actor, Scan::Walk).await
-    }
-
-    /// [`Hub::rescan_as`], finding what changed as `scan` says.
-    pub(crate) async fn rescan_by(self: &Arc<Self>, source: Source, actor: &str, scan: Scan) {
-        #[cfg(test)]
-        self.rescans
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let gate = self.enter().await;
-        let hub = self.clone();
-        let actor = actor.to_string();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _gate = gate;
-            let round = Round::new(&hub.shared);
-            // Each as it is served when its turn comes: the opened project's model may have put
-            // another in its place.
-            let mut n = 0;
-            while let Some(p) = hub.projects().get(n) {
-                hub.rescan_one_by(p, source, &actor, &scan, &round, &|| {});
-                n += 1;
-            }
-            #[cfg(test)]
-            hub.rounds.lock().unwrap().push(round.counts());
-            drop(round);
-            hub.look_at_pins();
-            hub.look_at_cut_offs();
-            hub.look_at_kept(moment().0);
-        })
-        .await;
     }
 
     /// Tell every window what a project that is back lacks, once nothing more comes.

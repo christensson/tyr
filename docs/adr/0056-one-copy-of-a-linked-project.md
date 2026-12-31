@@ -84,8 +84,14 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
 
 ## Consequences
 
-- Memory grows with the number of projects, not with its square: about 10 MB for each 1,000
-  items.
+- Memory: about 5 MB for each project of 1,000 items, and a part that grows with the square of
+  their number (links joined, times of files), as much again at 50 projects.
+- **A write goes before the rest of a look.** A look over many projects takes a second or more,
+  and it holds the gate that writes wait for. While one waits, the look lets the gate go between
+  two projects, and goes on behind the write in a new round: a copy never stands for a read across
+  that pause, since the write may have come in between. It looks at one project at least before
+  each pause, so it ends however many writes come. A project looked at before the write sees it
+  on the next look, as after any write (`hub/look.rs`).
 - A server keeps the parses from its first scan on, not from its first rescan on. Opening one
   project alone costs about a tenth more time.
 - Each workspace still joins the links of all the projects it reaches, and is checked, after

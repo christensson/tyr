@@ -51,14 +51,15 @@ is in `docs/architecture.md` and `docs/adr/`.
   browser (ADR 0020, "One regex engine").
 - `crates/tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed`
   events, rescans without echo; `reading` runs a read until nobody waits for it;
-  `hub/entries.rs` what the opened project's model says of the others, asked before a write), `lib.rs`
+  `hub/entries.rs` what the opened project's model says of the others, asked before a write;
+  `hub/look.rs` the look at all projects, which lets waiting writes go first), `lib.rs`
   (routes, Host/Origin/cookie/token checks, assets), `results.rs` (a run's results for the
   web UI: judged when a browser asks; the files each window named, ADR 0060; the first page,
   `ops/how_far`, which never judges), `using.rs` (`ops/users`: the projects that use one,
   counted again only after a change that concerns it), `auth.rs`, `watch.rs` (notify, a 2 s
   look, a walk every `watch.walk_every`), `gz.rs` (assets gzipped), `address.rs` (where the
   server is reached), `point.rs` (point requests, ADR 0023), `tests.rs` (its tests;
-  `tests/family.rs` a product and the projects using it, `tests/entries.rs` its model changed); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.
+  `tests/family.rs` a product and the projects using it, `tests/family/turns.rs` writes during a look, `tests/entries.rs` its model changed); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.
   Read the pitfalls of `crates/tyr-core/AGENTS.md` too: documents, reads by name, `vcs::once()`.
 - Tests: `#[cfg(test)]` at the end of each file up to about 300 lines, past that in
   `x/tests.rs` (ADR 0033; the server's are in `crates/tyr-server/src/tests.rs`, most of the
