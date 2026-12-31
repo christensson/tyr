@@ -3,7 +3,8 @@
 //! Lanes run in parallel, each with a target directory of its own, so that the build
 //! without default features never overwrites `target/debug/tyr`:
 //! - `fmt`: `cargo fmt --check`, then the tests of xtask itself;
-//! - default: clippy and test with the default features in the usual target directory;
+//! - default: clippy and test with the default features in the usual target directory: the
+//!   tests built, then the libraries' and the program's at the same time (`TEST_CALLS`);
 //! - slim: clippy and test of `tyr` with `--no-default-features` in `<target>/slim`: its unit
 //!   tests, and those of the command line that can end differently there (`verify/slim.rs`);
 //!   with `--all` or `--full` all of them, and all crates' (`tyr-core` and `tyr-server` have
@@ -86,6 +87,20 @@ const WASM_GZIP_BUDGET: u64 = 2_400_000;
 /// The browser app's builds on CI's Rust (clippy, and the release build with `--full`),
 /// apart from the builds on the user's Rust.
 const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
+/// The default lane's test programs in two calls of `cargo test`, which run at the same time:
+/// one alone runs its programs one after the other, and the long ones end with a few long
+/// tests on an idle machine. Each call's step, its lane of the test events and its
+/// arguments. Both select the whole workspace, so the features are the same.
+const TEST_CALLS: [(&str, &str, &[&str]); 2] = [
+    ("test: libraries", "default-libraries", &["--lib"]),
+    (
+        "test: program",
+        "default-program",
+        &[
+            "--bin", "tyr", "--test", "cli", "--test", "mcp", "--test", "webui",
+        ],
+    ),
+];
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -226,7 +241,8 @@ pub fn usage() -> &'static str {
      half of them to the app's; env TYR_VERIFY_JOBS; default 70 % of the\n            \
      cores. Leave it at the default unless several runs share the\n            \
      machine: then cores / runs each. Each lane's tests run on 8 threads,\n            \
-     or its jobs if more (most tests wait); env TYR_TEST_THREADS sets them"
+     or its jobs if more (most tests wait), with default features twice\n            \
+     that: the libraries' beside the program's; env TYR_TEST_THREADS sets them"
 }
 
 /// What a step does: a command, or a check in this process.
@@ -240,9 +256,19 @@ struct Step {
     action: Action,
     /// Whether its output is shown on its line when it passes.
     shown: bool,
+    /// Whether it runs at the same time as the step before it in its lane.
+    beside: bool,
 }
 
 impl Step {
+    /// The step, run at the same time as the one before it.
+    fn beside(self) -> Step {
+        Step {
+            beside: true,
+            ..self
+        }
+    }
+
     /// The step with its output shown on its line when it passes.
     fn shown(self) -> Step {
         Step {
@@ -301,13 +327,26 @@ impl Report {
         self.done.lock().unwrap().push(d);
     }
 
-    /// Runs `steps` in order, stopping at the first failure. Returns whether all passed.
+    /// Runs `steps` in order, those marked `beside` with the one before them, stopping after
+    /// the first failure and what runs beside it. Returns whether all passed.
     fn lane(&self, steps: Vec<Step>) -> bool {
-        let mut steps = steps.into_iter();
-        for step in steps.by_ref() {
+        let run = |step: Step| {
             let d = run_step(step);
             let ok = d.ok;
             self.record(d);
+            ok
+        };
+        let mut steps = steps.into_iter().peekable();
+        while let Some(first) = steps.next() {
+            let ok = std::thread::scope(|s| {
+                let mut others = Vec::new();
+                while let Some(step) = steps.next_if(|s| s.beside) {
+                    others.push(s.spawn(move || run(step)));
+                }
+                let ok = run(first);
+                // Each is waited for, whatever the others gave.
+                (others.into_iter()).fold(ok, |ok, h| h.join().unwrap_or(false) && ok)
+            });
             if !ok {
                 for rest in steps {
                     self.skip(&rest.name);
@@ -428,6 +467,7 @@ impl Env {
             name: name.into(),
             action: Action::Cmd(cmd),
             shown: false,
+            beside: false,
         }
     }
 
@@ -436,6 +476,7 @@ impl Env {
             name: name.into(),
             action: Action::Check(Box::new(f)),
             shown: false,
+            beside: false,
         }
     }
 
@@ -458,8 +499,25 @@ impl Env {
                     ],
                 ),
             ),
-            Env::step("test", self.in_tmp(self.cargo(r, &["test", "--locked"]))),
+            Env::step(
+                "tests built",
+                self.cargo(r, &["test", "--locked", "--no-run"]),
+            ),
         ];
+        for (i, (step, _, args)) in TEST_CALLS.into_iter().enumerate() {
+            let mut c = self.cargo(r, &["test", "--locked"]);
+            c.args(args);
+            let step = Env::step(step, self.in_tmp(c));
+            steps.push(if i == 0 { step } else { step.beside() });
+        }
+        // Neither call runs doc tests. There are none; one added would fail here too.
+        steps.push(
+            Env::step(
+                "test: doc tests",
+                self.cargo(r, &["test", "--locked", "--doc"]),
+            )
+            .beside(),
+        );
         if full {
             if let Some(v) = pinned {
                 steps.push(Env::step(
@@ -1250,7 +1308,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     if let Some(same) = same.as_ref().filter(|_| needs.slim) {
         println!(
             "test --no-default-features: without {} tests of the command line that end the \
-             same as in `test` (--all, --full and CI run them)",
+             same as with them (--all, --full and CI run them)",
             same.len()
         );
     }
@@ -1300,15 +1358,21 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         }
     }
     // This run's test results as events, from the outputs of its test steps, which the
-    // default test step must have passed.
+    // default lane's test steps must have passed.
     let (lanes, tested) = {
         let done = report.done.lock().unwrap();
         let slim_tool = match same {
             None => "cargo test --no-default-features --locked",
             Some(_) => "cargo test -p tyr --no-default-features --locked -- --exact --skip …",
         };
-        let lanes: Vec<(&'static str, String, String)> = [
-            ("test", "default", "cargo test --locked"),
+        let calls = TEST_CALLS.map(|(step, lane, args)| {
+            (
+                step,
+                lane,
+                format!("cargo test --locked {}", args.join(" ")),
+            )
+        });
+        let others = [
             (
                 "test --no-default-features",
                 "no-default-features",
@@ -1325,13 +1389,15 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
                 "cargo test --manifest-path crates/tyr-web/Cargo.toml --locked",
             ),
         ]
-        .into_iter()
-        .filter_map(|(step, lane, tool)| {
-            let d = done.iter().find(|d| d.name == step)?;
-            Some((lane, tool.to_string(), d.output.clone()))
-        })
-        .collect();
-        let tested = done.iter().any(|d| d.name == "test" && d.ok);
+        .map(|(step, lane, tool)| (step, lane, tool.to_string()));
+        let lanes: Vec<(&'static str, String, String)> = (calls.into_iter().chain(others))
+            .filter_map(|(step, lane, tool)| {
+                let d = done.iter().find(|d| d.name == step)?;
+                Some((lane, tool, d.output.clone()))
+            })
+            .collect();
+        let tested =
+            (TEST_CALLS.iter()).all(|(step, ..)| done.iter().any(|d| d.name == *step && d.ok));
         (lanes, tested)
     };
     let events = env.test_events(lanes, opts.web);
@@ -1636,7 +1702,16 @@ mod tests {
             let plan = env.plan(&opts(false), changed::needs(file), Some(&same), None, None);
             assert_eq!(plan.left_out, left_out, "{file}");
             let mut both = steps(&plan);
-            for always in ["fmt", "xtask tests", "test", "web: fmt", "web: test"] {
+            for always in [
+                "fmt",
+                "xtask tests",
+                "tests built",
+                "test: libraries",
+                "test: program",
+                "test: doc tests",
+                "web: fmt",
+                "web: test",
+            ] {
                 assert!(both.iter().any(|s| s == always), "{file}: {always}");
             }
             both.extend(plan.left_out);
@@ -1690,6 +1765,89 @@ mod tests {
             assert!(name.ends_with(&std::process::id().to_string()), "{name}");
             there.push(s.name.as_str());
         }
-        assert_eq!(there, ["test", "test --no-default-features"]);
+        assert_eq!(
+            there,
+            [
+                "test: libraries",
+                "test: program",
+                "test --no-default-features"
+            ]
+        );
+    }
+
+    /// <tyr-item id="f2fc9039-498f-4ca0-8899-7120033b0f7e" type="unittest">
+    /// Each test program of the workspace is in exactly one of the two calls that run the
+    /// default lane's tests, so a new one that neither names is found.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_test_program_is_in_one_of_the_two_calls() {
+        let programs = crate::events::binaries(&crate::root());
+        let mut ran = 0;
+        for (file, name) in &programs {
+            // Workspaces of their own, with a lane or step of their own.
+            if file.starts_with("crates/tyr-web/") || file.starts_with("xtask/") {
+                continue;
+            }
+            let within = |args: &[&str]| match file {
+                f if f.ends_with("src/lib.rs") => args.contains(&"--lib"),
+                f if f.contains("/tests/") => args.windows(2).any(|w| w == ["--test", name]),
+                _ => args.windows(2).any(|w| w == ["--bin", name]),
+            };
+            let calls = TEST_CALLS.iter().filter(|(.., a)| within(a)).count();
+            assert_eq!(calls, 1, "{file} is in {calls} of TEST_CALLS");
+            ran += 1;
+        }
+        // And neither names one that is gone: the three libraries are one `--lib`.
+        let named = TEST_CALLS.iter().flat_map(|(.., a)| *a);
+        assert_eq!(named.filter(|a| !a.starts_with("--")).count() + 3, ran);
+    }
+
+    /// <tyr-item id="17c1e79b-8588-4f05-9f31-cfe312ac3e15" type="unittest">
+    /// A step beside another runs at the same time; when either fails, both are finished and
+    /// recorded, the lane fails and the steps after them are skipped.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_failure_in_either_of_two_steps_at_once_fails_the_lane() {
+        let dir = std::env::temp_dir().join(format!("xtask-lane-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (first, second) in [(true, true), (true, false), (false, true)] {
+            let report = Report {
+                log_dir: dir.clone(),
+                done: Mutex::default(),
+                skipped: Mutex::default(),
+                width: 10,
+            };
+            // Each waits for the other, so one after the other would never end well.
+            let (here, there) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
+            let step = |name, ok: bool, tell: std::sync::mpsc::Sender<()>, hear| {
+                let hear: std::sync::mpsc::Receiver<()> = hear;
+                Env::check(name, move || {
+                    let _ = tell.send(());
+                    let met = hear.recv_timeout(Duration::from_secs(60)).is_ok();
+                    if ok && met {
+                        Ok("".into())
+                    } else {
+                        Err("".into())
+                    }
+                })
+            };
+            let steps = vec![
+                step("one", first, here.0, there.1),
+                step("two", second, there.0, here.1).beside(),
+                Env::check("after", || Ok("".into())),
+            ];
+            let ok = first && second;
+            assert_eq!(report.lane(steps), ok);
+            let done = report.done.into_inner().unwrap();
+            for (name, want) in [("one", first), ("two", second)] {
+                let d = done.iter().find(|d| d.name == name).unwrap();
+                assert_eq!(d.ok, want, "{name}");
+            }
+            assert_eq!(done.iter().any(|d| d.name == "after"), ok);
+            assert_eq!(report.skipped.into_inner().unwrap(), usize::from(!ok));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

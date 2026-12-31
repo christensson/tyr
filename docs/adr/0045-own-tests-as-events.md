@@ -29,7 +29,8 @@ the means to say it per requirement, from a run's files.
   --strict` over every lane fails on any failed, skipped (ignored) or missing result per
   requirement. This gate runs once, on Linux, after every test job. `cargo xtask verify`
   runs the same steps on the lanes it ran, strictly only with `--web`, the one lane the
-  plain run leaves out.
+  plain run leaves out. There the default lane is two files, since its tests run in two calls
+  at the same time, the libraries' and the program's.
 - **The evidence goes with the release**: the commit's CI events and each target's
   self-test events, judged with `--strict`, reported with `tyr report --events`.
 

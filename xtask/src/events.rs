@@ -418,7 +418,7 @@ const ROOTS: &[(&str, &str)] = &[
 ];
 
 /// Every test binary's root file (relative to `root`, with `/`) and name.
-fn binaries(root: &Path) -> Vec<(String, String)> {
+pub fn binaries(root: &Path) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = ROOTS
         .iter()
         .map(|(f, b)| (f.to_string(), b.to_string()))
