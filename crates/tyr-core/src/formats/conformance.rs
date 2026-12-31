@@ -431,10 +431,7 @@ fn the_lexer_skips_only_bytes_nothing_starts_with() {
                             .line
                             .iter()
                             .any(|l| at.starts_with(l.marker.as_bytes()))
-                        && !spec
-                            .strings
-                            .iter()
-                            .any(|r| comment::string(r, b, i).is_some()),
+                        && !spec.strings.iter().any(|r| comment::starts_string(r, b, i)),
                     "{name}: something starts at {:?}",
                     String::from_utf8_lossy(&at[..at.len().min(20)])
                 );

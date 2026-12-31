@@ -20,7 +20,13 @@ tyr shall read and write every file format through one interface that gives the 
 
 ### Built-in comment languages
 
-tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules, the cpp format reading `.cpp .cc .cxx .h .hpp .hh .hxx .ipp .inl .tcc .tpp .ixx .cppm .cu .cuh`.
+tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules, the cpp format reading `.cpp .cc .cxx .h .hpp .hh .hxx .ipp .inl .tcc .tpp .ixx .cppm .cu .cuh`. Of the languages whose strings hold code or end in ways of their own these shall be read as the language does, up to 16 within each other:
+
+- shell: a backslash outside quotes, `$'…'`, quotes within `$(…)`, `${…}` and backquotes in `"…"`, here-documents with their word quoted in any way and several on a line;
+- js and ts: the code of `${…}` in a template, with its strings, comments and regular expressions;
+- kotlin: `"""…"""` without escapes.
+
+What such an opener does not close shall be read by the plain rule of its quote, in linear time.
 
 ```xml tyr
 <tyr-field name="key">SW-FMT-2</tyr-field>

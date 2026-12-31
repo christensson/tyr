@@ -73,7 +73,7 @@ change needs, common pitfalls.
   (`uses:`, `from:`; ADR 0048; `shared/sources.rs` reads their models), `starter.rs` `init`'s model, `lines.rs` the line of
   each entry and those an error is about (`ops/model_lines`), `trace.rs` the trace schema
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
-  0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
+  0029), `formats/` (Markdown, comment lexer (`comment/strings.rs`: strings that hold code or end in ways of their own), `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `sort.rs` (stable sorts through one copy of std's, for the wasm's size), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022;
   `lock/cut_off.rs` the note by which a write cut off by a kill is told, and `edit::written()`

@@ -6,7 +6,10 @@
 //! rules apply. Comment text is then read as Markdown (Rust doc comments are, and most
 //! comments read that way): tags inside `code spans` and fenced blocks are examples.
 
+mod strings;
+
 use std::borrow::Cow;
+use std::ops::Range;
 
 use super::{CommentStyle, Format, Layout, Views, apply_mask, markdown_views, memchr_nl};
 
@@ -56,7 +59,8 @@ pub enum StringRule {
         escapes: bool,
         multiline: bool,
     },
-    /// A literal between triple quotes (`"""`), which may span lines.
+    /// A literal between triple quotes (`"""`), which may span lines. Without `escapes`, more
+    /// quotes than three at its end are its text (`"""a""""`).
     Triple { quote: u8, escapes: bool },
     /// Python strings: prefixes (`r`, `b`, `f`, `u`), triple quotes, raw strings.
     Python,
@@ -65,10 +69,15 @@ pub enum StringRule {
     Rust,
     /// C++11 raw strings: `R"delim(…)delim"`.
     CppRaw,
-    /// A shell here-document: `<<WORD`, `<<-WORD`, `<<'WORD'` or `<<"WORD"`, its body the
-    /// lines after it up to one holding `WORD` alone (tabs before it with `<<-`). Without
-    /// that line it is taken for no here-document (`<<` in arithmetic, say).
+    /// Shell here-documents: `<<WORD` or `<<-WORD`, the word quoted in any way, several on a
+    /// line; a body is the lines after it up to one holding its word alone (tabs before it with
+    /// `<<-`). Without that line it is taken for no here-document (`<<` in arithmetic, say).
     Heredoc,
+    /// Shell quotes: `'…'`, `$'…'` with escapes, `"…"` with the commands and values in it
+    /// (`$(…)`, `${…}`), and a backslash outside quotes, which takes one from the next character.
+    Shell,
+    /// A JavaScript template, with the code of its `${…}`.
+    Template,
 }
 
 impl StringRule {
@@ -84,6 +93,8 @@ impl StringRule {
             // `u8`, `u`, `U`, `L` or none, then `R`.
             StringRule::CppRaw => b"uULR",
             StringRule::Heredoc => b"<",
+            StringRule::Shell => b"'\"$\\",
+            StringRule::Template => b"`",
         }
     }
 }
@@ -283,6 +294,10 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
         quote: b'"',
         escapes: true,
     };
+    let raw = Triple {
+        quote: b'"',
+        escapes: false,
+    };
     vec![
         c_like(
             "cpp",
@@ -304,13 +319,13 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             "js",
             &[".js", ".mjs"],
             false,
-            vec![dq.clone(), sq.clone(), q(b'`', true, true)],
+            vec![dq.clone(), sq.clone(), Template],
         ),
         c_like(
             "ts",
             &[".ts", ".tsx"],
             false,
-            vec![dq.clone(), sq.clone(), q(b'`', true, true)],
+            vec![dq.clone(), sq.clone(), Template],
         ),
         c_like("rust", &[".rs"], true, vec![Rust]),
         c_like("c", &[".c"], false, vec![dq.clone(), sq.clone()]),
@@ -330,20 +345,13 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             "csharp",
             &[".cs"],
             false,
-            vec![
-                Triple {
-                    quote: b'"',
-                    escapes: false,
-                },
-                dq.clone(),
-                sq.clone(),
-            ],
+            vec![raw.clone(), dq.clone(), sq.clone()],
         ),
         c_like(
             "kotlin",
             &[".kt", ".kts"],
             true,
-            vec![triple.clone(), dq.clone(), sq.clone()],
+            vec![raw, dq.clone(), sq.clone()],
         ),
         c_like("swift", &[".swift"], true, vec![triple.clone(), dq.clone()]),
         CommentSpec {
@@ -351,11 +359,7 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             extensions: exts(&[".sh", ".bash"]),
             line: vec![hash(true)],
             block: vec![],
-            strings: vec![
-                StringRule::Heredoc,
-                q(b'\'', false, true),
-                q(b'"', true, true),
-            ],
+            strings: vec![Heredoc, Shell],
         },
         CommentSpec {
             name: "yaml".into(),
@@ -417,20 +421,62 @@ pub(super) fn starts(spec: &CommentSpec) -> [bool; 256] {
 /// The comment text of `text`, every other byte blanked, and where a string literal starts
 /// that runs to the end of the text, never closed.
 fn comments_only(spec: &CommentSpec, text: &str) -> (String, Option<usize>) {
-    let b = text.as_bytes();
-    let n = b.len();
-    let mut keep = vec![false; n];
+    let mut keep = vec![false; text.len()];
     let mut unclosed = None;
+    lex(spec, text.as_bytes(), &mut keep, &mut |part, r| {
+        if part == Part::Open {
+            unclosed = Some(r.start);
+        }
+    });
+    (apply_mask(text, &keep), unclosed)
+}
+
+/// The byte ranges of the comments in `text`, markers included (a line comment from its
+/// marker to the end of its line, a block comment from its opener past its closer), and
+/// of its string literals.
+pub(crate) fn comment_ranges(
+    spec: &CommentSpec,
+    text: &str,
+) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+    let (mut comments, mut strings) = (Vec::new(), Vec::new());
+    let mut scratch = vec![false; text.len()];
+    lex(
+        spec,
+        text.as_bytes(),
+        &mut scratch,
+        &mut |part, r| match part {
+            Part::Comment => comments.push(r),
+            Part::String | Part::Open => strings.push(r),
+        },
+    );
+    (comments, strings)
+}
+
+/// What [`lex`] finds.
+#[derive(PartialEq)]
+enum Part {
+    Comment,
+    String,
+    /// A string literal that runs to the end of the text, never closed.
+    Open,
+}
+
+/// Find the comments and string literals of `b`, in order, marking the comments' text in
+/// `keep`.
+fn lex(spec: &CommentSpec, b: &[u8], keep: &mut [bool], found: &mut dyn FnMut(Part, Range<usize>)) {
     let starts = starts(spec);
+    let mut spent = strings::Spent::default();
     let mut i = 0;
-    'outer: while i < n {
+    'outer: while i < b.len() {
         if !starts[b[i] as usize] {
             i += 1;
             continue;
         }
         for bc in &spec.block {
             if b[i..].starts_with(bc.open.as_bytes()) {
-                i = block_comment(b, i, bc, &mut keep);
+                let end = block_comment(b, i, bc, keep);
+                found(Part::Comment, i..end);
+                i = end;
                 continue 'outer;
             }
         }
@@ -444,77 +490,39 @@ fn comments_only(spec: &CommentSpec, text: &str) -> (String, Option<usize>) {
                     s += 1;
                 }
                 keep[s.min(end)..end].iter_mut().for_each(|k| *k = true);
+                found(Part::Comment, i..end);
                 i = end;
                 continue 'outer;
             }
         }
         for rule in &spec.strings {
-            if let Some((next, closed)) = string(rule, b, i) {
-                if !closed {
-                    unclosed = Some(i);
-                }
+            let read = string(rule, b, i, &mut spent);
+            if let Some((next, closed)) = read {
+                found(if closed { Part::String } else { Part::Open }, i..next);
                 i = next;
                 continue 'outer;
             }
         }
         i += 1;
     }
-    (apply_mask(text, &keep), unclosed)
 }
 
-/// The byte ranges of the comments in `text`, markers included (a line comment from its
-/// marker to the end of its line, a block comment from its opener past its closer), and
-/// of its string literals.
-pub(crate) fn comment_ranges(
-    spec: &CommentSpec,
-    text: &str,
-) -> (Vec<std::ops::Range<usize>>, Vec<std::ops::Range<usize>>) {
-    let b = text.as_bytes();
-    let n = b.len();
-    let mut out = Vec::new();
-    let mut strings = Vec::new();
-    let mut scratch = vec![false; n];
-    let starts = starts(spec);
-    let mut i = 0;
-    'outer: while i < n {
-        if !starts[b[i] as usize] {
-            i += 1;
-            continue;
-        }
-        for bc in &spec.block {
-            if b[i..].starts_with(bc.open.as_bytes()) {
-                let end = block_comment(b, i, bc, &mut scratch);
-                out.push(i..end);
-                i = end;
-                continue 'outer;
-            }
-        }
-        for lc in &spec.line {
-            if b[i..].starts_with(lc.marker.as_bytes())
-                && (!lc.word_start || i == 0 || b[i - 1].is_ascii_whitespace())
-            {
-                let end = memchr_nl(b, i);
-                out.push(i..end);
-                i = end;
-                continue 'outer;
-            }
-        }
-        for rule in &spec.strings {
-            if let Some((next, _)) = string(rule, b, i) {
-                strings.push(i..next);
-                i = next;
-                continue 'outer;
-            }
-        }
-        i += 1;
-    }
-    (out, strings)
+/// Whether a string literal of `rule` starts at `i`.
+#[cfg(test)]
+pub(super) fn starts_string(rule: &StringRule, b: &[u8], i: usize) -> bool {
+    string(rule, b, i, &mut strings::Spent::default()).is_some()
 }
 
 /// If a string literal of `rule` starts at `i`, the index after it, and whether it is
 /// closed: one running to the end of the text is not, told apart from one closed on the
 /// last byte (an unterminated single-line literal ends with its line, closed).
-pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<(usize, bool)> {
+fn string(
+    rule: &StringRule,
+    b: &[u8],
+    i: usize,
+    spent: &mut strings::Spent,
+) -> Option<(usize, bool)> {
+    let whole = |end: Option<usize>| end.map(|end| (end.min(b.len()), true));
     match *rule {
         StringRule::Quoted {
             quote,
@@ -533,7 +541,8 @@ pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<(usize, bo
                     continue;
                 }
                 if b[k..].starts_with(&open) {
-                    return Some((k + 3, true));
+                    let more = b[k + 3..].iter().take_while(|c| !escapes && **c == quote);
+                    return Some((k + 3 + more.count(), true));
                 }
                 k += 1;
             }
@@ -542,54 +551,22 @@ pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<(usize, bo
         StringRule::Python => py_string(b, i),
         StringRule::Rust => rust_string(b, i),
         StringRule::CppRaw => cpp_raw_string(b, i),
-        StringRule::Heredoc => heredoc(b, i),
+        StringRule::Heredoc => whole(strings::heredoc(b, i)),
+        StringRule::Shell => match (b[i], b.get(i + 1)) {
+            // `\ #` starts no comment.
+            (b'\\', Some(b' ' | b'\t')) if b.get(i + 2) == Some(&b'#') => Some((i + 3, true)),
+            (b'\\', Some(_)) => Some((i + 2, true)),
+            (b'$', Some(b'\'')) => whole(strings::nested(b, i + 2, &strings::SHELL_ESCAPED, spent)),
+            (b'\'', _) => Some(quoted(b, i + 1, b'\'', false, true)),
+            (b'"', _) => whole(strings::nested(b, i + 1, &strings::SHELL, spent))
+                .or_else(|| Some(quoted(b, i + 1, b'"', true, true))),
+            _ => None,
+        },
+        StringRule::Template => (b[i] == b'`').then(|| {
+            whole(strings::nested(b, i + 1, &strings::TEMPLATE, spent))
+                .unwrap_or_else(|| quoted(b, i + 1, b'`', true, true))
+        }),
     }
-}
-
-/// Skip a shell here-document starting at `<<` (see [`StringRule::Heredoc`]): the index
-/// after its closing line. The rest of the line it starts on goes with it. A here-string
-/// (`<<<`) is passed over whole.
-fn heredoc(b: &[u8], i: usize) -> Option<(usize, bool)> {
-    if !b[i..].starts_with(b"<<") {
-        return None;
-    }
-    if b.get(i + 2) == Some(&b'<') {
-        return Some((i + 3, true));
-    }
-    let mut k = i + 2;
-    let tabs = b.get(k) == Some(&b'-');
-    k += usize::from(tabs);
-    while b.get(k).is_some_and(|&c| c == b' ' || c == b'\t') {
-        k += 1;
-    }
-    let quote = b.get(k).copied().filter(|&c| c == b'\'' || c == b'"');
-    k += usize::from(quote.is_some());
-    let start = k;
-    while b
-        .get(k)
-        .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_')
-    {
-        k += 1;
-    }
-    let word = &b[start..k];
-    if word.is_empty() || word[0].is_ascii_digit() || quote.is_some_and(|q| b.get(k) != Some(&q)) {
-        return None;
-    }
-    let mut line = memchr_nl(b, k) + 1;
-    while line < b.len() {
-        let end = memchr_nl(b, line);
-        let mut text = &b[line..end];
-        if tabs {
-            while let [b'\t', rest @ ..] = text {
-                text = rest;
-            }
-        }
-        if text.strip_suffix(b"\r").unwrap_or(text) == word {
-            return Some((end, true));
-        }
-        line = end + 1;
-    }
-    None
 }
 
 /// Skip a quoted literal starting after the opening quote; returns the index after the

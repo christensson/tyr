@@ -4275,7 +4275,7 @@
       "cases": [
         "coverage-every-format"
       ],
-      "hash": "8c6daab243c182da",
+      "hash": "9c2f4bd2705234b9",
       "id": "987ccdba-1c4d-4dc8-a183-51b9bbe9833f",
       "key": "SW-FMT-2",
       "title": "Built-in comment languages",
@@ -4645,7 +4645,7 @@
         "other-markup",
         "unclosed-code"
       ],
-      "hash": "b0f3411ea3d19f8b",
+      "hash": "57b0355e1e36a203",
       "id": "7335ed05-2433-4fea-b261-212490165526",
       "key": "SW-SYN-2",
       "title": "Items only in comments",

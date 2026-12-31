@@ -127,7 +127,8 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 | `sql`, `lua` | .sql, .lua | `--`, and `/* */` or `--[[ ]]` |
 
 String literals are skipped (including raw, template and triple-quoted strings), so a
-comment marker inside a string does not start a comment. Any other comment-based language
+comment marker inside a string does not start a comment, also a string within the code of
+another: a shell's `"$(echo "it's")"`, a TypeScript template. Any other comment-based language
 is declared in the model with `comments:`. Files of other extensions are not read: add an
 extension to a file type in the model with `files:` (see [the model](model.md)).
 

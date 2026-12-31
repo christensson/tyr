@@ -63,7 +63,7 @@ Tags inside fenced code blocks and inline code spans shall be ignored, in Markdo
 
 ### Items only in comments
 
-In files of comment-based formats, tyr shall read items only from comments, skipping string literals (including raw and template strings) so that comment markers inside them do not start comments.
+In files of comment-based formats, tyr shall read items only from comments, skipping string literals (including raw and template strings, and what these hold; SW-FMT-2) so that comment markers inside them do not start comments and a quote within one does not hide the comments after it. A literal of several lines that nothing closes shall be read by the plain rule of its quote.
 
 ```xml tyr
 <tyr-field name="key">SW-SYN-2</tyr-field>
