@@ -840,7 +840,11 @@ impl Text for ReportResult {
                         let st: Vec<String> = (status_counts(per, unreviewed).into_iter())
                             .map(|(_, said)| said)
                             .collect();
-                        parts.push(format!("through {link}: {}", st.join(", ")));
+                        let st = match st.is_empty() {
+                            true => "none".to_string(),
+                            false => st.join(", "),
+                        };
+                        parts.push(format!("through {link}: {st}"));
                     }
                     out.push_str(&format!(" · **{}:** {}", cell(&t.label), parts.join("; ")));
                 }

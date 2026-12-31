@@ -896,6 +896,26 @@
       ]
     },
     {
+      "case": "events-duplicate-id",
+      "hash": "086bd97c8231374c",
+      "id": "aee5a25e-8d2d-4807-ae00-e5bcf066138d",
+      "title": "No pass counts for an id that two tests have",
+      "verifies": [
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-duplicate-item",
+      "hash": "26794bc1160091b3",
+      "id": "431c14d8-118c-4954-8f34-84ff9f597b1b",
+      "title": "A requirement with the id of another is in no list",
+      "verifies": [
+        "SW-EVT-4",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "events-except",
       "hash": "dab4e569cc8dc6cc",
       "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
@@ -962,6 +982,16 @@
       "verifies": [
         "SW-EVT-10",
         "SW-CHECK-36"
+      ]
+    },
+    {
+      "case": "events-external-unavailable",
+      "hash": "2b1540b4725041ae",
+      "id": "5ad31aff-856d-4d8f-959a-95ba53ec7783",
+      "title": "A project whose requirements a run judges is missing",
+      "verifies": [
+        "SW-EVT-4",
+        "SW-EVT-5"
       ]
     },
     {
@@ -3838,13 +3868,14 @@
         "event-source-nested",
         "event-source-unclosed",
         "event-wrong-source",
+        "events-duplicate-id",
         "events-fields",
         "events-log-comment",
         "events-outcomes",
         "events-runs",
         "events-xml-forms"
       ],
-      "hash": "e76d85c13cb8750e",
+      "hash": "3b0c57d42fa84ea9",
       "id": "250ec4d5-bfdc-42d1-98c5-79ba93164237",
       "key": "SW-EVT-3",
       "title": "The outcome of a target",
@@ -3855,6 +3886,8 @@
     {
       "cases": [
         "event-target-obsolete",
+        "events-duplicate-item",
+        "events-external-unavailable",
         "events-from-users",
         "events-out-of-scope",
         "events-out-of-scope-strict",
@@ -3896,10 +3929,13 @@
         "events-change-version-code",
         "events-change-version-results",
         "events-change-version-tested",
+        "events-duplicate-id",
+        "events-duplicate-item",
+        "events-external-unavailable",
         "events-fields",
         "events-unread"
       ],
-      "hash": "374662783b60ac15",
+      "hash": "494e7539d4603f11",
       "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
       "key": "SW-EVT-5",
       "title": "Problems in the events",

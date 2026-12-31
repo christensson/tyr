@@ -1,0 +1,531 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "id aaaaaaaa-0000-4000-8000-000000000001 is also used at r.md:1, and the two differ in key and text: carry over what you need to the one you keep, run `tyr check` again, since that moves lines, then delete the other (`tyr delete r.md:5` or `tyr delete r.md:1`), or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "has the id of R-1 (r.md:1): a link to it may mean either, and the later one is in no list, tested or not. `tyr check` says how to part them",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "9bde269cd57d1310ecf75cb30e16b60deb94e6cff399884a59f33b2ca754e12a",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "types": [
+      {
+        "counts": {
+          "pass": 2
+        },
+        "events": 2,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 2,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 2,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 16,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 13,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 21,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 18,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "The third test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 2
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "The first requirement.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "The third requirement.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 3,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 1,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "9bde269cd57d1310ecf75cb30e16b60deb94e6cff399884a59f33b2ca754e12a"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 2
+          },
+          "targets": 2,
+          "through": {
+            "verifies": {
+              "pass": 2
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "duplicate-id",
+          "col": 1,
+          "file": "r.md",
+          "item": "R-2",
+          "line": 5,
+          "message": "has the id of R-1 (r.md:1): a link to it may mean either, and the later one is in no list, tested or not. `tyr check` says how to part them",
+          "severity": "error"
+        }
+      ],
+      "errors": 1,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "9bde269cd57d1310ecf75cb30e16b60deb94e6cff399884a59f33b2ca754e12a",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "types": [
+        {
+          "counts": {
+            "pass": 2
+          },
+          "events": 2,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 2,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 2,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 16,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 21,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 18,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "The third test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 2
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The first requirement.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "The third requirement.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "420d9de221ddf44a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8c096b4e34c51d42",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-2",
+          "line": 5,
+          "title": "Made from the first requirement, with its id.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ad096b57d859cfdf",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "The third requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "79c2d7f5c124fae0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 13,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "c9aed24eaeec504c",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 18,
+          "title": "The third test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "9bde269cd57d1310ecf75cb30e16b60deb94e6cff399884a59f33b2ca754e12a"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bebeb3a3557661fa4ec99d25b34336536e2962902b92d841115f1134d2cec90d"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "duplicate-id",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "id aaaaaaaa-0000-4000-8000-000000000001 is also used at r.md:1, and the two differ in key and text: carry over what you need to the one you keep, run `tyr check` again, since that moves lines, then delete the other (`tyr delete r.md:5` or `tyr delete r.md:1`), or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 1,
+        "ok": false,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 2
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "pass": 2
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

@@ -35,6 +35,7 @@ pub mod results;
 mod reworded;
 mod runs;
 pub(crate) mod scope;
+mod shared;
 pub(crate) mod stale;
 mod through;
 mod unnamed;
@@ -1475,6 +1476,8 @@ impl<'a> Judged<'a> {
                 Some(name.clone()),
             );
         }
+        // `copies` tells it.
+        sound &= !self.is_shared(r);
         let what = format!("event {}", def.name);
         let (fields, ok) =
             typed_fields(&def.fields, &e.attrs, &["type", "target"], &what, at, self);
@@ -1562,6 +1565,10 @@ impl<'a> Judged<'a> {
         self.diagnostics.extend(differ);
         let not_read = self.not_read(&types, &judged);
         self.diagnostics.extend(not_read);
+        let unavailable = self.unavailable(&types, &judged);
+        self.diagnostics.extend(unavailable);
+        let copies = self.copies(&types);
+        self.diagnostics.extend(copies);
         sort_diagnostics(&mut self.diagnostics);
         // Of a type without an outcome no pass is judged.
         let mut notes = std::mem::take(&mut self.versions_told);

@@ -190,8 +190,8 @@ Over all the target's events of the type: `fail` when any event fails,
 concluded` when every event has another value, `none` when it has no event. An event that
 cannot be relied on passes nothing (no source before it; a source of an unknown type,
 nested or never closed; a field not as the model says; a source or target type the event
-type does not list; in its file a malformed or misspelt tag, or an XML comment never closed); a
-failure in it still stands.
+type does not list; in its file a malformed or misspelt tag, or an XML comment never closed; a
+target whose id another item has too); a failure in it still stands.
 
 Where the model names what makes runs different, a target passes only when it passed in each
 run, and is `partly` when it passed in some ([A result in each run](#a-result-in-each-run)).
@@ -909,6 +909,8 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `event-out-of-scope` | A run has a result that a rule with `sources` puts out of scope of it; it counts (a warning; [Out of scope of a run](#out-of-scope-of-a-run)) |
 | `events-other-commit` | The source's commit is not the project's last one, or with `--head` not the one judged, or not that of the version named of [another project](#another-projects-items): once for each commit, at the first source that names it (a warning). Not where only [results](#results-kept-in-the-repository) were committed between the two |
+| `external-unavailable` | A project that holds targets, or items that the `through` links of the event type go into, is not there, or its model does not load: its items are in no list, tested or not (a warning; no other listed project that is missing is named) |
+| `duplicate-id` | Two items that the run judges have one id: a result may be of either, so no pass counts for it, a failure stands, and the later one is in no list (a warning for items of another project). `tyr check` says how to part them |
 | `external-version-differs` | The copy of another project that the run is judged by is not the `version` the model names, or tyr can't tell (a warning; [Another project's items](#another-projects-items)) |
 | `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, or its item isn't read, told at that place; the rule excuses nothing |

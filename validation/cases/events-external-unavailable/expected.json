@@ -1,0 +1,519 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'lib' is not available (<case>/lib does not exist); 1 link into it was not checked (see `tyr projects`)",
+        "severity": "warning"
+      },
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'horn' is not available (<case>/horn does not exist); 0 links into it were not checked (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 2,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'lib' is not available (<case>/lib does not exist): the items there that events 'result' judges are in no list, tested or not, and 1 link of its targets goes into it (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "b376a080f08207409e783d64475624da2a3f48912655f766ef1f924cc6394298",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 2
+        },
+        "events": 2,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 2,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 2,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 13,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 10,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "The second test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "The first requirement.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 1
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": false,
+        "id": "lib",
+        "links": 1,
+        "problem": "<case>/lib does not exist",
+        "refs": 0
+      },
+      {
+        "available": false,
+        "id": "horn",
+        "links": 0,
+        "problem": "<case>/horn does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 1,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "b376a080f08207409e783d64475624da2a3f48912655f766ef1f924cc6394298"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 2
+          },
+          "targets": 2,
+          "through": {
+            "verifies": {
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "external-unavailable",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "project 'lib' is not available (<case>/lib does not exist): the items there that events 'result' judges are in no list, tested or not, and 1 link of its targets goes into it (see `tyr projects`)",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "b376a080f08207409e783d64475624da2a3f48912655f766ef1f924cc6394298",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 2
+          },
+          "events": 2,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 2,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 2,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 13,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 10,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "The second test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The first requirement.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "420d9de221ddf44a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "79c2d7f5c124fae0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 5,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "707887dc816e1734",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 10,
+          "title": "The second test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "b376a080f08207409e783d64475624da2a3f48912655f766ef1f924cc6394298"
+        }
+      ],
+      "externals": [
+        {
+          "id": "lib",
+          "problem": "<case>/lib does not exist"
+        },
+        {
+          "id": "horn",
+          "problem": "<case>/horn does not exist"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "4e3c123d7c788d2f4b1f56c38978a3a4d39e0690de7ca7c4c12f7750eef25d66"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'lib' is not available (<case>/lib does not exist); 1 link into it was not checked (see `tyr projects`)",
+            "severity": "warning"
+          },
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'horn' is not available (<case>/horn does not exist); 0 links into it were not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 2
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

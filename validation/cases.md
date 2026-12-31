@@ -1399,6 +1399,69 @@ Malfunction it reveals: A result lost for a letter without a word, so that a req
 ```
 
 ```xml tyr
+<tyr-item id="5ad31aff-856d-4d8f-959a-95ba53ec7783" type="case">
+```
+
+### A project whose requirements a run judges is missing
+
+Fault: `verifies` goes from this project's tests to its own `req` and to `need` of `lib`, which is not there; `T-1` and `T-2` pass, and `T-2` links into it.
+
+Near miss: `horn` is listed and missing too, and the run does not concern it: `events` does not name it.
+
+Expected: With `--strict`, one `external-unavailable` warning that names `lib` and the one link into it, so the run is not ok, though every status listed is a pass; `check` warns of both projects.
+
+Malfunction it reveals: A run called ok on a machine without the project that holds the requirements: those without a test, or with a failed one, are in no list.
+
+```xml tyr
+<tyr-field name="case">events-external-unavailable</tyr-field>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="aee5a25e-8d2d-4807-ae00-e5bcf066138d" type="case">
+```
+
+### No pass counts for an id that two tests have
+
+Fault: `T-2` was made from `T-1` and kept its id; both verify `R-1`, and one result, passed, names the id.
+
+Near miss: `T-3` has an id of its own and passes, and so does `R-2`.
+
+Expected: One `duplicate-id` error at `T-2`; the pass is not concluded, and neither is `R-1`. `check` reports the same code there.
+
+Malfunction it reveals: A requirement called passed on the result of one of two tests, of which the other never ran.
+
+```xml tyr
+<tyr-field name="case">events-duplicate-id</tyr-field>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="431c14d8-118c-4954-8f34-84ff9f597b1b" type="case">
+```
+
+### A requirement with the id of another is in no list
+
+Fault: `R-2` was made from `R-1` and kept its id; `T-1` verifies the id and passes. Nothing tests `R-2`.
+
+Near miss: `R-3` has an id of its own and passes.
+
+Expected: One `duplicate-id` error at `R-2`; `R-1` and `R-3` keep their status, a pass, and the run is not ok.
+
+Malfunction it reveals: A run called ok over a requirement that nothing tests and that no list names.
+
+```xml tyr
+<tyr-field name="case">events-duplicate-item</tyr-field>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="121e9371-53ae-4c55-8457-f99a7cacfde9" type="case">
 ```
 

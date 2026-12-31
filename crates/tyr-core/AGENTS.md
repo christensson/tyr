@@ -44,7 +44,7 @@ change needs, common pitfalls.
   `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
   (`ops/images`, `GET …/images/FILE`; ADR 0020 "Images");
   `src/events.rs` the tags of a run's files (`src/events/misspelt.rs` those meant to be one and not read), `api/events/` parts of `api/events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
-  0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `reworded.rs` the items its note about uncommitted changes names, `apart.rs` what differs from the commit of a run (ADR 0055), `open.rs` what a run leaves open, one list for every front end;
+  0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `reworded.rs` the items its note about uncommitted changes names, `apart.rs` what differs from the commit of a run (ADR 0055), `unnamed.rs` the other projects a run rests on: not the version, not read, not there, `shared.rs` two items with one id, `open.rs` what a run leaves open, one list for every front end;
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
   `still.rs` where a project is opened (`At`: upwards for a command, its own folder for a refresh
   and an external) and whether it is still there (`Error::gone`; ADR 0020): what keeps running or

@@ -360,4 +360,179 @@ mod tests {
             )]
         );
     }
+
+    /// <tyr-item id="ec3bf044-23b1-4183-85b4-c67ce4cabd9a" type="unittest">
+    /// A project that is not available, or whose model does not load, is an `external-unavailable`
+    /// warning of a run whose targets, `PROJECT:LINK` or links go into it, also without a link
+    /// there, so that `--strict` fails: its items without a test are in no list. Nothing is said
+    /// of a listed one that the run does not concern: where only another event type, or the links
+    /// of an item type that is no target, go into it, or where the event type judges nothing.
+    /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_missing_project_of_the_run() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let (dir, lib) = (top.join("app"), top.join("lib"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let model = |to: &str, more: &str| {
+            let text = format!(
+                concat!(
+                    "id: demo/app\n",
+                    "externals: [{{id: demo/lib, path: ../lib}}, {{id: demo/horn, path: ../horn}}]\n",
+                    "files: [{{name: markdown, tags: hidden}}]\n",
+                    "items: [{{name: req}}, {{name: test}}, {{name: note}}]\n",
+                    "links:\n  - {{name: verifies, from: test, to: [{}]}}\n",
+                    "  - {{name: verifies, from: note, to: 'demo/horn:req'}}\n",
+                    "event_sources: [{{name: run, default_event: result}}]\n",
+                    "events:\n  - name: result\n    targets: [test]\n",
+                    "    fields: [{{name: status, type: {{type: enum, values: [passed]}}}}]\n",
+                    "    outcome: {{field: status, pass: [passed], through: verifies}}\n{}",
+                ),
+                to, more
+            );
+            std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
+        };
+        let items = |link: &str| {
+            let text = format!(
+                concat!(
+                    "<tyr-item id=\"{0}\" type=\"req\">\nR\n</tyr-item>\n\n",
+                    "<tyr-item id=\"{1}\" type=\"test\">\nT\n",
+                    "<tyr-link type=\"verifies\" target=\"{0}\"/>\n{2}</tyr-item>\n",
+                ),
+                id(1),
+                id(0x11),
+                link
+            );
+            std::fs::write(dir.join("i.md"), text).unwrap();
+        };
+        let source = "<tyr-event-source type=\"run\"/>\n".to_string();
+        let warned = || -> Vec<String> {
+            let r = judge(&dir, &(source.clone() + &event(0x11, "passed")));
+            assert!(r.all_pass && r.errors == 0, "{:?}", r.diagnostics);
+            assert_eq!(r.warnings, r.diagnostics.len());
+            (r.diagnostics.into_iter())
+                .inspect(|d| assert_eq!(d.code, Code::ExternalUnavailable))
+                .map(|d| d.message)
+                .collect()
+        };
+        items("");
+        model("req", "");
+        assert!(warned().is_empty(), "no target goes there");
+        model("req, 'demo/lib:req'", "");
+        let w = warned();
+        let judged = "does not exist): the items there that events 'result' judges are in no list, tested or not (see";
+        assert!(w.len() == 1 && w[0].contains(judged), "{w:?}");
+        assert!(
+            w[0].starts_with("project 'demo/lib' is not available ("),
+            "{w:?}"
+        );
+        // With a link into it, which is counted.
+        items(&format!(
+            "<tyr-link type=\"verifies\" target=\"{}\" project=\"demo/lib\"/>\n",
+            id(2)
+        ));
+        let w = warned();
+        let into = "1 link of its targets goes into it";
+        assert!(w.len() == 1 && w[0].contains(into), "{w:?}");
+        // Its model does not load.
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("tyr-model.yaml"), "id: demo/lib\nitems: 3\n").unwrap();
+        let w = warned();
+        assert!(w.len() == 1 && w[0].contains("invalid model"), "{w:?}");
+        // It is there.
+        let there = format!("id: demo/lib\n{}", EXT.split_once('\n').unwrap().1);
+        std::fs::write(lib.join("tyr-model.yaml"), there).unwrap();
+        let req = format!("<tyr-item id=\"{}\" type=\"req\">\nL\n</tyr-item>\n", id(2));
+        std::fs::write(lib.join("l.md"), req).unwrap();
+        assert!(warned().is_empty());
+        // Another event type goes to the missing `horn`: a run without its events is not asked
+        // about it, nor is a type without an outcome.
+        items("");
+        let other = |outcome: &str| {
+            format!(
+                concat!(
+                    "  - name: other\n    targets: ['demo/horn:test', test]\n",
+                    "    fields: [{{name: status, type: {{type: enum, values: [passed]}}}}]\n{}",
+                ),
+                outcome
+            )
+        };
+        let judging = other("    outcome: {field: status, pass: [passed]}\n");
+        let own = event(0x11, "passed").replace("<tyr-event ", "<tyr-event type=\"other\" ");
+        for (more, log, want) in [
+            (&judging, "", 0),
+            (&judging, &own, 1),
+            (&other(""), &own, 0),
+        ] {
+            model("req", more);
+            let r = judge(&dir, &(source.clone() + &event(0x11, "passed") + log));
+            assert_eq!(r.warnings, want, "{more}: {:?}", r.diagnostics);
+        }
+    }
+
+    /// <tyr-item id="ef00ebd7-7c7c-44dc-98b1-e405084156c4" type="unittest">
+    /// Two items of another project with one id are a warning, once for that project, with where
+    /// they stand there, and no pass counts for the id.
+    /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn two_items_with_one_id_in_another_project() {
+        let d = tempfile::tempdir().unwrap();
+        let (dir, ext) = setup(&crate::store::canonical(d.path()).unwrap());
+        let again = format!(
+            "<tyr-item id=\"{}\" type=\"test\">\nAgain\n</tyr-item>\n",
+            id(0x12)
+        );
+        std::fs::write(ext.join("f.md"), again.clone() + "\n" + &again).unwrap();
+        let log = ["<tyr-event-source type=\"rig\"/>\n", &event(0x12, "passed")].concat();
+        let r = judge(&dir, &log);
+        assert_eq!((r.errors, r.warnings), (0, 1), "{:?}", r.diagnostics);
+        let d = &r.diagnostics[0];
+        assert_eq!(
+            (d.code, d.file.as_str()),
+            (Code::DuplicateId, "tyr-model.yaml")
+        );
+        for said in ["(f.md:1) has the id of ", "e.md:", "(1 more there)"] {
+            assert!(d.message.contains(said), "{}", d.message);
+        }
+        let outcome = r.types[0].targets[0].outcome;
+        assert_eq!(outcome, Some(super::super::Verdict::NotConcluded));
+    }
+
+    /// <tyr-item id="910fe0fa-a875-4a7f-925c-11a17a0e66e4" type="unittest">
+    /// Judged at a version (`--head`) of which the state of a missing project is not known, that
+    /// project is told once.
+    /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_missing_project_is_told_once_at_a_version() {
+        use crate::vcs::testing::{git, has_git};
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (dir, ext) = setup(&crate::store::canonical(d.path()).unwrap());
+        std::fs::remove_dir_all(&ext).unwrap();
+        std::fs::write(dir.join("tyr-model.yaml"), format!("vcs: git\n{MAIN}")).unwrap();
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-qm", "base"]);
+        std::fs::write(dir.join("run.log"), "<tyr-event-source type=\"rig\"/>\n").unwrap();
+        let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        for (head, code) in [
+            (None, Code::ExternalUnavailable),
+            (Some("HEAD".to_string()), Code::ExternalVersionUnnamed),
+        ] {
+            let args = EventsArgs {
+                paths: vec!["run.log".into()],
+                types: vec!["result".into()],
+                head,
+                ..Default::default()
+            };
+            let r = run(&ws, &args).unwrap();
+            let codes: Vec<Code> = r.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [code], "{:?}", r.diagnostics);
+        }
+    }
 }

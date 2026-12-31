@@ -1149,3 +1149,38 @@ fn report_gives_chosen_fields_beside_each_gap() {
         r.stderr
     );
 }
+
+/// <tyr-item id="84b6f177-a073-4c5d-891a-e31ea63290d5" type="integrationtest">
+/// A report's verdict says `none` of a link through which a run judges no item, where the project
+/// that holds the items is not there, with the warning that says why.
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_without_the_project_of_its_items() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/events-external-unavailable");
+    common::copy_dir(&case, p);
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        model.replace("to: [req, 'lib:need']", "to: 'lib:need'"),
+    )
+    .unwrap();
+    let log = std::fs::read_to_string(p.join("run.log")).unwrap();
+    let log: Vec<&str> = log.lines().filter(|l| !l.contains("00a\"")).collect();
+    std::fs::write(p.join("run.log"), log.join("\n")).unwrap();
+    let items = std::fs::read_to_string(p.join("r.md")).unwrap();
+    let t2 = items
+        .find("<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000b")
+        .unwrap();
+    std::fs::write(p.join("r.md"), &items[t2..]).unwrap();
+    let r = tyr(p, &["report", "--events", "run.log"]);
+    assert!(
+        r.stdout.contains("1 pass; through verifies: none"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("external-unavailable"), "{}", r.stdout);
+}

@@ -89,5 +89,11 @@ A run was ok though a failure stood in its files, in two ways.
   names of others is the attribute that the tag cannot do without: `<tyr-events>` as a root is
   none. A log quoted inside a log (`&amp;lt;tyr-evnt`) is not looked at: its events mostly stand
   once already.
+- **Ids that two items have.** Links and results reach the first of two items with one id, and the
+  second was in no list, so a test that never ran, or a requirement copied with its id, was
+  not missed. No pass counts for such an id, a failure stands, and `duplicate-id` tells the
+  later item, as `check` does; in another project as a warning, since it cannot be mended here.
+- **A project that is not there.** The items of a missing project are in no list either:
+  ADR 0009, amended the same day.
 
 Turned down: to rely on no file with a `<!--` in it (right JUnit files have comments).

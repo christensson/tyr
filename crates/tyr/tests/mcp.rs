@@ -3313,6 +3313,40 @@ fn coverage_exceptions_over_mcp() {
     assert_eq!(through["exceptions"][0]["count"], 1, "{r}");
 }
 
+/// <tyr-item id="7384f2e2-cb54-43bb-96d1-187775cd3cc9" type="integrationtest">
+/// Over MCP, `tyr_events` with `strict` is not ok where the project of the requirements is
+/// missing, and where two tests, or two requirements, have one id, and says which.
+/// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_run_lacks_over_mcp() {
+    for (case, code, said) in [
+        (
+            "events-external-unavailable",
+            "external-unavailable",
+            "'lib'",
+        ),
+        ("events-duplicate-id", "duplicate-id", "T-1"),
+        ("events-duplicate-item", "duplicate-id", "R-1"),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let p = &common::real_path(d.path());
+        common::copy_dir(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../validation/cases")
+                .join(case),
+            p,
+        );
+        let mut c = Client::start(p, true);
+        let r = c.call("tyr_events", json!({"paths": ["run.log"], "strict": true}));
+        let r = &r["structuredContent"];
+        assert_eq!(r["ok"], false, "{case}: {r}");
+        let found = r["diagnostics"].as_array().unwrap();
+        assert_eq!((found.len(), &found[0]["code"]), (1, &json!(code)), "{r}");
+        assert!(found[0]["message"].as_str().unwrap().contains(said), "{r}");
+    }
+}
+
 /// <tyr-item id="00e89c80-f362-4a85-9775-91be05197970" type="integrationtest">
 /// Over MCP, `tyr_list` refuses a query that can never match with the message of the
 /// command line, never as an empty list, and names the call that lists the other project.

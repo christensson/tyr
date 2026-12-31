@@ -75,6 +75,10 @@ Rejected alternatives:
   `coverage` and `info` do not count it as covered, though: such an item, and a
   `require_incoming` rule's items in that project, are left out and reported as not
   checked, so that a report made without the project never reads complete (2026-12).
+  `events` gives the same warning, for a project that holds items the run is judged by, also
+  where no test links into it: those of its items that nothing tests are in no list then, and
+  the run read `ok` (2026-12-31). Not for every listed project, as `check` does: a run of one
+  product would fail for want of another that it does not concern.
 - A project that lists the projects that use it sees what its changes reach there:
   `impact` and the change reports walk the links of every listed project (2026-12). They
   walk no further: a project that only an external lists is loaded with it, but its items

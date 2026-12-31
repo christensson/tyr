@@ -4,15 +4,16 @@
 //!
 //! And of any run: those whose copy is not the version the model names, or not known to be,
 //! as `check` says it (ADR 0058), since the items judged are then that copy's; and where items
-//! may stand that were not read, in this project or in one the judgement rests on.
+//! may stand that were not read, in this project or in one the judgement rests on; and the
+//! projects it rests on that are not available, whose items are in no list then.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{Judged, TypeSection};
+use super::{Judged, TypeSection, external};
 use crate::api::version::named::{CopyIs, NamedVersion};
 use crate::diagnostic::{Code, Diagnostic, Severity};
-use crate::graph::World;
+use crate::graph::{ItemRef, World};
 use crate::model::{Model, split_qualified};
 use crate::vcs::Vcs;
 use crate::vcs::across::Across;
@@ -165,6 +166,88 @@ impl Judged<'_> {
                     (d.file, d.line) = (file.to_string(), *line);
                 }
                 d
+            })
+            .collect()
+    }
+
+    /// An `external-unavailable` warning for each project that is not available and whose items
+    /// the sections `types` judge: one of an event type's targets, of a `PROJECT:LINK`, or that a
+    /// link of `through` may go into from a target. Its items without a test would be listed if it
+    /// were there, also where nothing here links into it. Nothing of any other listed project, nor
+    /// of one that [`Judged::unnamed`] tells.
+    pub(super) fn unavailable(
+        &self,
+        types: &[TypeSection],
+        judged: &BTreeSet<String>,
+    ) -> Vec<Diagnostic> {
+        let model = &self.ws.project().model;
+        let w = &self.world;
+        let mut missing: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        // The links of the targets that count, by their items and places.
+        let mut links: BTreeMap<String, BTreeSet<(ItemRef, usize)>> = BTreeMap::new();
+        for t in types {
+            let Some(def) = model.event_type(&t.event_type) else {
+                continue;
+            };
+            // Without an outcome nothing is judged: the events are listed.
+            let Some(outcome) = &def.outcome else {
+                continue;
+            };
+            let vias: Vec<external::Via> = (outcome.through.iter())
+                .map(|l| external::Via::new(w, model, def, l))
+                .collect();
+            let names = (def.targets.iter().chain(&outcome.through))
+                .chain(vias.iter().flat_map(|v| &v.reach));
+            let gone: BTreeSet<&str> = (names.filter_map(|n| of(n)))
+                .filter(|id| w.index_of(id).is_none_or(|k| w.member(k).is_none()))
+                .collect();
+            if gone.is_empty() {
+                continue;
+            }
+            for r in self.targets_of(def) {
+                for (n, l) in w.item(r).links.iter().enumerate() {
+                    if let Some(id) = l.project.as_deref().filter(|id| gone.contains(id))
+                        && vias.iter().any(|v| v.meets(r, &l.link_type))
+                    {
+                        links.entry(id.to_string()).or_default().insert((r, n));
+                    }
+                }
+            }
+            for id in gone {
+                missing.entry(id.to_string()).or_default().push(&def.name);
+            }
+        }
+        let used = self.rests_on(types, judged);
+        let told = |id: &str| {
+            let unknown = |k: usize| self.at.is_some_and(|a| a.unknown(k).is_some());
+            used.contains(id) && w.index_of(id).is_some_and(unknown)
+        };
+        // (`tyr projects` shows the projects as they are now, not as they were at a version.)
+        let see = match self.at {
+            Some(_) => "",
+            None => " (see `tyr projects`)",
+        };
+        (missing.into_iter())
+            .filter(|(id, _)| !told(id))
+            .map(|(id, by)| {
+                let why = w.index_of(&id).and_then(|k| w.problems[k]);
+                let by: Vec<String> = by.iter().map(|n| format!("'{n}'")).collect();
+                let into = match links.get(&id).map_or(0, BTreeSet::len) {
+                    0 => String::new(),
+                    1 => ", and 1 link of its targets goes into it".to_string(),
+                    n => format!(", and {n} links of its targets go into it"),
+                };
+                crate::check::model_diag(
+                    model,
+                    Severity::Warning,
+                    Code::ExternalUnavailable,
+                    format!(
+                        "project '{id}' is not available ({}): the items there that events {} \
+                         judges are in no list, tested or not{into}{see}",
+                        why.unwrap_or("not loaded"),
+                        by.join(", "),
+                    ),
+                )
             })
             .collect()
     }

@@ -148,7 +148,9 @@ number of links it could not check (`--strict` fails on it); more than four that
 nothing here pointing into them, are told in one line and counted one by one. `coverage` and `info` do not
 count what lies there as covered: a rule on that project's item types reads `not checked`,
 items whose link goes into it are left out of the counts, and each such rule and the last
-line say `not checked: links into PROJECT (not available)`. An item here that lacks a link
+line say `not checked: links into PROJECT (not available)`. `events` gives the warning where the
+missing project holds items that the run is judged by, such as the requirements its tests
+verify, and says nothing of any other. An item here that lacks a link
 stays missing it, and the project is named, as the link may be there
 ([below](#coverage-in-the-project-that-others-use)). Use `tyr check
 --require-externals` in CI and for releases, where every link must have been checked.
