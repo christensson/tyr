@@ -41,6 +41,7 @@ The plan is in `docs/plans/web-ui.md`.
   |---|---|
   | `tyr-core` | Domain and operations, unchanged in role. Compiles to `wasm32` as well, so the web app shares the wire types (`api::wire`: answers, events) and can reuse the core's types and pure functions. The app reads operation results as JSON values first and adopts typed results where it pays, since each costs wasm: a test holds the names it reads to the core's schemas (`names.rs`); it renders Markdown with its own escaping renderer. |
   | `tyr-server` (lib) | The hub of workspaces, authentication, Host and Origin checks, the HTTP API, events, the file watcher, the embedded assets, and the mount of the MCP endpoint behind its token check; the endpoint itself is `tyr`'s (`mcp.rs`). No UI knowledge, no Leptos. |
+  | `tyr-regex` (lib) | What `tyr-core` calls of the `regex` crate, over one engine, for the wasm build only ("One regex engine"). |
   | `tyr-web` (wasm) | The Leptos app: all UI knowledge. Not a default workspace member; built by `cargo xtask web`. |
   | `tyr` | Subcommands and the MCP server, on stdio and HTTP; `webui` and `mcp-http` are features that pull in `tyr-server`. |
 
@@ -158,6 +159,35 @@ draws it as MathML, which every browser knows, where a text is read.
   `$HOME` is text in both.
 - **The source is never lost**: it is what is copied, and what the editor, a diff, files and
   agents have.
+
+## One regex engine
+
+Added 2026-12-31, with the app 8 kB below its limit of 2.4 MB compressed. The `regex` crate holds
+five engines and picks one for each search, for speed on large inputs. In the app, which reads texts
+of a few hundred bytes, they were 0.27 MB, 0.10 MB of it compressed.
+
+- **`tyr-regex` stands in for the crate in the browser.** It has the part of its interface that the
+  core calls, over the plainest of the five (`regex-automata`'s PikeVM). `tyr-core` takes it under the
+  same name for wasm32 only, so no line of the core differs; a method the core starts to use and
+  `tyr-regex` lacks fails the wasm32 build. The program keeps the `regex` crate.
+- **The same language.** The parser and the compiler are the same code (`regex-syntax`,
+  `regex-automata`, at the versions `regex` itself brings), so syntax, Unicode, leftmost-first
+  matches and messages are the same. A test compares both, for every expression in the core's sources
+  and the repository's models and for awkward ones: matches, groups, replacements and messages.
+- **What an expression may weigh is the program's to say.** The `regex` crate also refuses an
+  expression whose backward form alone is over the limit. The browser compiles only what the
+  program accepted, so that is not copied.
+- **Linear too, but 4 to 10 times slower**: on texts of that size 0.3 ms of the 50 that the next link
+  in Review takes.
+- **Rejected:** `regex-lite` (no Unicode classes, so other matches), the browser's `RegExp` (another
+  syntax), and asking the server (a request for each text drawn).
+
+Two other ways to a smaller app were measured and left. *Loading parts later* (the editor, the Model
+view, formulas) could give 0.2 MB compressed at most; it needs a tool of its own between the linker and
+`wasm-opt` and several files whose names change, and a first press of Edit would wait. *brotli* sends a
+quarter less than gzip, but took longer here, Firefox takes it over HTTPS only, and it is one more
+dependency. On one's own machine fetching and compiling the app takes 0.04 to 0.1 s of the 0.3 s
+until the tree shows: size is kept down so that waste is noticed, not for the wait.
 
 ## Who asks, as built
 

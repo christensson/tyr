@@ -1,0 +1,17 @@
+[package]
+name = "tyr-regex"
+description = "What tyr-core uses of the regex crate, over one small engine: for the browser app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The parts the `regex` crate is made of, whose versions move with its.
+[dependencies]
+regex-automata.workspace = true
+regex-syntax.workspace = true
+
+[dev-dependencies]
+# What the program uses, to compare with.
+regex.workspace = true

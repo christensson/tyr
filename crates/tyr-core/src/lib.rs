@@ -8,6 +8,11 @@
 
 #[cfg(test)]
 mod alloc_count;
+
+// In the browser: the same interface, matches and messages over one small engine.
+#[cfg(target_arch = "wasm32")]
+extern crate tyr_regex as regex;
+
 pub mod api;
 pub mod autolink;
 pub mod check;

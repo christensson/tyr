@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tyr-core", "crates/tyr-server", "crates/tyr"]
+members = ["crates/tyr-core", "crates/tyr-regex", "crates/tyr-server", "crates/tyr"]
 exclude = ["crates/tyr-web", "xtask"]
 
 [workspace.package]
@@ -12,6 +12,7 @@ repository = "https://github.com/christensson/tyr"
 
 [workspace.dependencies]
 tyr-core = { path = "crates/tyr-core", version = "0.2.0" }
+tyr-regex = { path = "crates/tyr-regex", version = "0.2.0" }
 tyr-server = { path = "crates/tyr-server", version = "0.2.0" }
 anstream = "1.0.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
@@ -34,6 +35,9 @@ miniz_oxide = "0.9.1"
 minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 regex = "1.13.2"
+# What `regex` is made of, already in the tree through it: tyr-regex, the browser's.
+regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "unicode", "nfa-pikevm"] }
+regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode"] }
 # Already in the tree through crossterm; the TUI polls its terminal with it (Unix).
 # `fs` and `default` (only `std`, already on) to match tempfile's (a dev-dependency):
 # with the same features `cargo test` reuses `cargo build`'s tyr instead of building its

@@ -296,9 +296,10 @@ with tyr's MCP server and guide).
 
 ## Development
 
-The workspace has three crates: `crates/tyr-core`, the library with all of tyr's logic and
-its API; `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends; and
-`crates/tyr-server`, the web UI's server, also serving MCP over HTTP. The browser app
+The workspace has four crates: `crates/tyr-core`, the library with all of tyr's logic and
+its API; `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends;
+`crates/tyr-server`, the web UI's server, also serving MCP over HTTP; and
+`crates/tyr-regex`, the core's regular expressions in the browser. The browser app
 `crates/tyr-web` and the build tasks `xtask` are workspaces of their own. The binary's
 default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`. See
 [docs/architecture.md](docs/architecture.md) for the design and how to add an operation, a

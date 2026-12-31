@@ -2331,7 +2331,17 @@ dependencies = [
  "sha2",
  "similar",
  "tempfile",
+ "tyr-regex",
  "uuid",
+]
+
+[[package]]
+name = "tyr-regex"
+version = "0.2.0"
+dependencies = [
+ "regex",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]

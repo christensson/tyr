@@ -15,8 +15,8 @@ compute.
 ## Decision
 
 - **Rules in the model.** `autolinks:` in `tyr-model.yaml` holds rules, each a `name`, a
-  regular expression `match` (the `regex` crate: linear time; a compiled size limit) and
-  a `url` template, optionally a `text` template for what the link shows (default: the
+  regular expression `match` (the `regex` crate, in the browser one of its engines with the
+  same matches, `tyr-regex`, ADR 0020: linear time; a compiled size limit) and a `url` template, optionally a `text` template for what the link shows (default: the
   match). Templates use the `regex` crate's syntax, `$1`, `${1}`, `$name`, `${name}`,
   `$0` and `$$`; `$1a` names the group `1a`, and is refused with `${1}a` to write instead.
 - **Which rules apply.** An item type and a `text` or `markdown` field may name the rules

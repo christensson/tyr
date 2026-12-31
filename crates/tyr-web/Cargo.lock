@@ -2041,7 +2041,16 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "similar",
+ "tyr-regex",
  "uuid",
+]
+
+[[package]]
+name = "tyr-regex"
+version = "0.2.0"
+dependencies = [
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]

@@ -47,6 +47,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   design in `crates/tyr-web/DESIGN.md`.
 - To find a file by a word: `grep -rm1 '^//!' crates/tyr-core/src | grep -i WORD` (every source
   file starts with a `//!` line that says what it holds; a new one too).
+- `crates/tyr-regex/src/lib.rs`: what the core calls of the `regex` crate, over one engine, for the
+  browser (ADR 0020, "One regex engine").
 - `crates/tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed`
   events, rescans without echo; `reading` runs a read until nobody waits for it;
   `hub/entries.rs` what the opened project's model says of the others, asked before a write), `lib.rs`

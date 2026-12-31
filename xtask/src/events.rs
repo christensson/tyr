@@ -410,6 +410,7 @@ fn parse(output: &str) -> Vec<Ran> {
 /// `crates/*/tests/X.rs` and `crates/*/tests/X/main.rs` add a binary `X` each.
 const ROOTS: &[(&str, &str)] = &[
     ("crates/tyr-core/src/lib.rs", "tyr_core"),
+    ("crates/tyr-regex/src/lib.rs", "tyr_regex"),
     ("crates/tyr-server/src/lib.rs", "tyr_server"),
     ("crates/tyr/src/main.rs", "tyr"),
     ("crates/tyr-web/src/main.rs", "tyr_web"),
