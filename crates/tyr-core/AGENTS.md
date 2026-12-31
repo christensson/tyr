@@ -17,7 +17,8 @@ change needs, common pitfalls.
   what pointing or removing them would do, in words and with the call, for both UIs (`ops/links`), `chapter.rs` a chapter's move and the look before it
   (`ops/chapter`; `chapter/links.rs` the ordinary links a changed heading loses, and which of
   them are not mended yet, `ops/still_lost`);
-  `create/key.rs` the key a new item is offered, for every front end; `create/like.rs` what an
+  `create/key.rs` the key a new item is offered, for every front end; `create/prose.rs` items of a document's text,
+  `create/prose/plan.rs` what becomes of each chosen block and the numbers of the text (ADR 0039); `create/like.rs` what an
   item like another takes of it, and why not the rest (`taken`, for every front end; ADR 0064; `like/look.rs` what the UIs show
   before it, `ops/like`, and say after; `like/split.rs` a
   piece of its text split off: `find` what may be cut, `edit/cutting.rs` the cut in the file; `like/pieces.rs` a text cut into pieces and

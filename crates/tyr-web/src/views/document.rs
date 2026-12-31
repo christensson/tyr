@@ -1494,7 +1494,7 @@ fn block_after(ev: &web_sys::MouseEvent) -> impl Fn() + use<> {
 }
 
 /// The words with their first letter in capitals.
-pub(super) fn capitalized(s: &str) -> String {
+pub(crate) fn capitalized(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())

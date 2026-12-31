@@ -51,7 +51,7 @@
 
 `tyr create` shall give a field value ending in `#` the next free number after that prefix over all items, and shall fill a missing required unique field whose pattern is a fixed prefix and a number the same way; it shall report the values it chose. `tyr set` shall take `#` the same way in a unique field, and completion shall offer `PREFIX#` values for both.
 
-The core shall decide for every front end which field is a type's key: the field named `key`, else its first unique field, leaving out derived fields and those with a list of values (a type with no other has none). It shall decide the key to offer too: the next free number after the prefix of the nearest numbered key of the type, which is that of the item the new one goes next to, else in its file that of the last item downstream of the same item, of the item above its place or of the first below, else that of the last item downstream of the same item elsewhere, else the prefix most items of the type have, else the one the field's pattern gives. No key shall be offered, counted up from a taken one or from the item a new one is made like, for a type marked `test_function` whose key field has no pattern: it may hold a function's name. Both UIs shall ask for the key whenever they make an item, with that key filled in; emptied, an optional one shall not be written and a required one shall be refused at its question. A key taken since it was offered shall be refused with the next free one offered, every other answer kept.
+The core shall decide for every front end which field is a type's key: the field named `key`, else its first unique field, leaving out derived fields and those with a list of values (a type with no other has none). It shall decide the key to offer too: the next free number after the prefix of the nearest numbered key of the type, which is that of the item the new one goes next to, else in its file that of the last item downstream of the same item, of the item above its place or of the first below, else that of the last item downstream of the same item elsewhere, else the prefix most items of the type have, else the one the field's pattern gives. No key shall be offered, counted up from a taken one or from the item a new one is made like, for a type marked `test_function` whose key field has no pattern: it may hold a function's name. Both UIs shall ask for the key whenever they make an item, with that key filled in; emptied, an optional one shall not be written and a required one shall be refused at its question. A key taken since it was offered shall be refused with the next free one offered, every other answer kept; in the web UI's form for chosen text (SW-WEB-47) one that was typed shall stay in its field, with the reason.
 
 An item `tyr create` writes without a key, its type leaving it optional, shall stay without; the result shall say so with the command that gives it one (`tyr set 1a2b3c4d key=SW-BRK-#`, the prefix found as above). The model `tyr init` writes shall require its types' keys.
 
@@ -138,12 +138,47 @@ An item `tyr create` writes without a key, its type leaving it optional, shall s
 
 ### Proposed items of chosen text
 
-For whole blocks of a document's text and an item type, tyr shall propose the items to make: one item, one per section of the deepest heading level (the heading its title, higher headings staying the document's), one per paragraph, or one per list entry (as per paragraph, but each top-level entry of a list on its own, with the lists nested in it), a block or entry without any of the type's `required_words` joining the item before it and a leading one staying text; a way that gives the same items as one before it shall not be offered, and the first offered shall be per section for headings of one level, else per list entry when two or more entries hold required words, else per paragraph when two or more blocks do, else one item. A proposal whose text holds the type's required words more than once shall be marked ("2 × shall: one requirement per item?"), never split by itself. Both UIs shall offer the same proposals with the same words.
+For whole blocks of a document's text and an item type, tyr shall propose the items to make: one item, one per section of the deepest heading level (the heading its title, higher headings staying the document's), one per paragraph, or one per list entry (as per paragraph, but each top-level entry of a list on its own, with the lists nested in it), a block or entry without any of the type's `required_words` joining the item before it and a leading one staying text; a block that starts with a number of its own (SW-CREATE-26) is an item as one with those words is, and a rule or a comment never is one. A way that gives the same items as one before it shall not be offered, and the first offered shall be per section for headings of one level without numbers in the text below, else per list entry when two or more entries hold required words or have a number, else per paragraph when two or more blocks do, else one item. A proposal whose text holds the type's required words more than once shall be marked ("2 × shall: one requirement per item?"), never split by itself. Both UIs shall offer the same proposals with the same words.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-10</tyr-field>
 <tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 <tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bfb2989f-6cab-4f38-8435-c524defa9c99" type="sw-req" status="implemented">
+```
+
+### What becomes of each chosen block
+
+Before items are made of chosen text (SW-CREATE-10), the core shall say of every chosen block, in the document's order, what becomes of it: the item it starts, the item above that it joins, or that it stays text, with the reason in words (`joined (no shall or must)`, `left out (no shall or must)`; `joined` alone where the way chosen says it, such as one item per section), a heading as one that stays the document's. No block shall be missing. Both UIs shall show these rows before the write, with the number of blocks left out and joined, and shall write the items shown there, with the keys shown there: when the text or the free keys changed meanwhile, nothing shall be written before the rows are shown again.
+
+One way more shall make each block an item whatever its words ("Every paragraph"; where only lists are chosen "Every list entry"), a rule or a comment alone staying text; it shall be offered where it differs from the others.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-25</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="85129867-158a-4aea-bc1b-c33b0e23f19a" type="sw-req" status="implemented">
+```
+
+### The numbers of a text as keys
+
+A key that a block starts with, past a heading's `#`s, a list entry's marker and emphasis, shall be its number when the pattern of the type's key field takes it as written, with something before its digits, and it numbers what follows: a sentence that goes on in lower case (`R-5 applies here`), a list or range of keys, a link and a longer number (`R-5.1`) make it a word of the text. Another form of the number (`R 5`) is none, and no number shall be written another way than it stands.
+
+- A block with a number shall be an item of its own whatever its words, and two such blocks shall make one item per paragraph, or per list entry, the way offered first.
+- When every item starts with one number, all differ and no item of the project has it, an obsolete one included, they shall be offered as the keys first, counting up second; `R-05` and `R-5` count as the same number. Else only counting up shall be offered, with the reason and its line or item (`not from the text: R-7 is taken by 1a2b3c4d`).
+- An item whose key is not the number its text starts with shall be shown so (`≠ R-6 in the text`), and `create` with `prose` shall say it (`number`). The number stays in the text.
+- An item whose text holds further numbers shall be marked, as one with several required words is.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-26</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 </tyr-item>
 ```
 

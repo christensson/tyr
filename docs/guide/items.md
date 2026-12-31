@@ -471,9 +471,20 @@ Both UIs do it by choosing the text: in the web UI with **Make items…** ([The 
 UI](web-ui.md#make-items-of-existing-text)), in the terminal UI as follows. `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
 `↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type,
 one item, one per section, one per paragraph or one per list entry (a paragraph or entry
-without the type's `required_words` joins the requirement before it as its note), a
+without the type's `required_words` joins the requirement before it as its note), or every
+paragraph whatever its words, a
 title, the required fields (a choice has nothing chosen until you choose one), the
 links, then one write. `space` `b` turns an item back into text.
+
+Before the write both UIs list every chosen paragraph: the item it becomes, or `joined (no
+shall or must)` or `left out (…)`, so you see what ends in no item of its own.
+
+**Numbers in the text.** A paragraph that starts with a number of the key's form (`R-5 The lamp
+can …`) is an item whatever its words. When every item has one, all differ and none is
+taken, both UIs offer them as the keys first (`from the text (R-5 … R-9)`), counting up second;
+else they say why not (`not from the text: R-7 is taken by 1a2b3c4d`). With other keys, a row says
+`≠ R-6 in the text`. The number stays in the text. Only the form written counts: `R 5`, or a sentence such as
+"R-5 applies here", is no number.
 
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
 its text stays byte for byte (a heading `--title` added stays, and the answer says so). It is refused

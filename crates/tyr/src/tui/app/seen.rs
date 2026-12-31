@@ -217,10 +217,10 @@ impl App {
 }
 
 /// Whether `p` is the last question of [`WizardKind::FromText`], which lists the items.
-fn lists_items(p: &Picker) -> bool {
+pub(super) fn lists_items(p: &Picker) -> bool {
     p.options
         .first()
-        .is_some_and(|o| o.value == super::itemize::MAKE)
+        .is_some_and(|o| o.value.starts_with(super::itemize::MAKE))
 }
 
 /// The lists and tables of `file` whose text has the hash `hash`, in the file's order.

@@ -51,6 +51,18 @@ had been removed gave back the original items exactly, and a diff of only added 
   requirements), a block without the type's `required_words` joining the item before it as
   its note. A proposal holding a required word more than once is marked, never split.
   Both UIs show the same proposals with the same words.
+- **Nothing is left out in silence.** What was chosen and becomes no item, or joins
+  another, has a row with its reason: requirements of an old document had ended up in no
+  item because they said "can". The core makes one plan (`create::prose::Look`), both UIs
+  draw its rows and write the items and keys they drew. A block that starts with a number
+  of the key's form is an item whatever its words: the author numbered it. One way more,
+  "Every paragraph", makes each block an item. A switch per row was turned down: a choice of
+  fewer blocks does the same.
+- **The numbers of the text as keys**, offered first when every item starts with one, all
+  differ and none is taken in the project. A number is taken only as it is written, at the
+  start of the block and where it numbers what follows ("R-5 applies here" is a sentence);
+  nothing is normalised: a key that isn't in the document would be found by nobody. The
+  number stays in the text, whose wording doesn't change.
 - **Files without items.** A converted specification has no tags. `doc` with `all` lists
   every other Markdown file the walk finds, each with the item types that may be in it
   (none for a README outside every type's paths); both UIs' Go to list the same. `doc FILE` and `--tui` open any

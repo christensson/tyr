@@ -12,6 +12,7 @@ mod gone;
 mod groups;
 mod header;
 mod heading;
+mod itemize;
 mod known_gaps;
 mod like;
 mod links;
@@ -10623,7 +10624,7 @@ fn items_of_a_documents_text() {
     assert_eq!(title, "Make");
     assert_eq!(
         opts,
-        ["One per section  (2 items)", "One per paragraph  (3 items)"]
+        ["One per section  (2 items)", "One per paragraph  (3 items)",]
     );
     press(&mut app, KeyCode::Enter);
     assert_eq!(
@@ -10656,7 +10657,11 @@ fn items_of_a_documents_text() {
     let (title, _, opts) = prompt(&app);
     assert_eq!(title, "Make 2 items?");
     assert!(opts[1].starts_with("  SW-BRK-3  Pedal"), "{opts:?}");
-    assert!(opts[2].starts_with("  SW-BRK-4  Lamp"), "{opts:?}");
+    assert!(
+        opts[2].starts_with("      joined: The software"),
+        "{opts:?}"
+    );
+    assert!(opts[4].starts_with("  SW-BRK-4  Lamp"), "{opts:?}");
     press(&mut app, KeyCode::Enter);
     // One link chosen for both: nobody read each pair.
     let said = format!(

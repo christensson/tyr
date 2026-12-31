@@ -391,8 +391,10 @@ impl App {
                     false => p.choose(&answer),
                 }
             }
-            // Not offered any more: nothing else is chosen in its place.
-            p.unchosen |= p.answer().as_ref() != Some(&answer);
+            // Not offered any more: nothing else is chosen in its place, but for items of a
+            // text, whose rows are listed anew under the reason.
+            let listed = answer.starts_with(super::itemize::MAKE) && super::seen::lists_items(p);
+            p.unchosen |= !listed && p.answer().as_ref() != Some(&answer);
         }
         if let (Prompt::Input(i), Some(Taken { free, .. })) =
             (&mut w.prompt, e.downcast_ref::<Taken>())

@@ -6,16 +6,17 @@ use crate::latest::Latest;
 use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
 
-/// The splits offered, the one taken, and the items it makes.
-#[derive(Clone)]
+/// The splits offered, the one taken, what becomes of each block, and the items it makes.
+#[derive(Clone, PartialEq)]
 struct Plan {
     offered: Vec<(Split, usize)>,
     now: Split,
+    rows: Vec<Row>,
     items: Vec<Planned>,
 }
 
 /// One item the form makes.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 struct Planned {
     prose: String,
     line: u64,
@@ -24,12 +25,14 @@ struct Planned {
     mark: Option<String>,
     /// Its text starts with a heading: that is its title.
     headed: bool,
+    /// The number its text starts with.
+    number: Option<String>,
 }
 
-fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec<Planned> {
+/// The items `rows` of the part make.
+fn planned(part: &Part, rows: &[Row]) -> Vec<Planned> {
     let lines: Vec<&str> = part.text.lines().collect();
-    itemize::proposals(&part.text, blocks, words, split)
-        .into_iter()
+    itemize::items(rows)
         .map(|p| {
             let own = &lines[p.lines.clone()];
             let first = (own.iter())
@@ -39,13 +42,25 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
             Planned {
                 prose: own.join("\n"),
                 line: part.line + p.lines.start as u64,
-                title: p.title,
+                title: p.title.clone(),
                 first,
-                mark: p.mark,
+                mark: p.mark.clone(),
                 headed: p.headed,
+                number: p.number.clone(),
             }
         })
         .collect()
+}
+
+/// The browser's own expression for `pattern`, a key's; none where it can't read it, and no
+/// number of the text is then taken for a key.
+fn key_pattern(pattern: &str) -> Option<js_sys::RegExp> {
+    let new = js_sys::Reflect::get(&js_sys::global(), &"RegExp".into()).ok()?;
+    let args = js_sys::Array::of2(&format!("^(?:{pattern})$").into(), &"u".into());
+    js_sys::Reflect::construct(new.dyn_ref::<js_sys::Function>()?, &args)
+        .ok()?
+        .dyn_into()
+        .ok()
 }
 
 /// What finds the form on the page.
@@ -203,33 +218,42 @@ fn body() -> AnyView {
     let hash = StoredValue::new(part.hash.clone());
     let split = RwSignal::from(st().split);
     let chosen = StoredValue::new((part, blocks, types));
-    let plan = move || -> Plan {
+    let plan = crate::effects::memo(move || {
         if is_new {
             return Plan {
                 offered: Vec::new(),
                 now: Split::ALL[0],
+                rows: Vec::new(),
                 items: vec![Planned::default()],
             };
         }
         let t = ty.get();
         let s = split.get();
+        let key = model.with_value(|m| key_field(m, &t));
+        let key = key.filter(|f| f.kind == "pattern");
+        let key = key.and_then(|f| key_pattern(&f.hint));
         chosen.with_value(|(part, blocks, types)| {
             let words = (types.iter().find(|(x, _)| *x == t))
                 .map(|(_, w)| w.clone())
                 .unwrap_or_default();
-            let offered = itemize::splits(&part.text, blocks, &words);
+            let look = Look::new(&part.text, blocks, &words, &|x| {
+                key.as_ref().is_some_and(|r| r.test(x))
+            });
+            let offered = look.splits();
             let now = s
                 .filter(|s| offered.iter().any(|(x, _)| x == s))
-                .unwrap_or_else(|| itemize::default_split(&part.text, blocks, &words, &offered));
-            let items = planned(part, blocks, &words, now);
+                .unwrap_or_else(|| look.first(&offered));
+            let rows = look.rows(now);
+            let items = planned(part, &rows);
             Plan {
                 offered,
                 now,
+                rows,
                 items,
             }
         })
-    };
-    let items = move || plan().items;
+    });
+    let items = move || plan.with(|p| p.items.clone());
     // The file a new item goes in: changes only downstream, with the type or as typed.
     let file_now = crate::effects::memo(move || {
         let new = st().new.with(|n| n.as_ref().map(|n| n.file.file.clone()));
@@ -242,9 +266,44 @@ fn body() -> AnyView {
     let busy = RwSignal::new(false);
     // A key refused because another item has it, and why.
     let refused = RwSignal::new(Refused::default());
-    // The key offered: the next free one where the text is, `#` counting up for several.
+    // The field that holds the key of the items of a text, and the keys the text gives them.
+    let key_name = move || -> Option<String> {
+        let f = (!is_new).then(|| model.with_value(|m| key_field(m, &ty.get())));
+        f.flatten().map(|f| f.name)
+    };
+    let is_key = move |name: &str| key_name().as_deref() == Some(name);
+    let own_keys = move || {
+        let Some(name) = key_name() else {
+            return FromText::None;
+        };
+        let refused = refused.get();
+        let line = chosen.with_value(|(part, ..)| part.line as usize);
+        s.index.with(|i| {
+            let by = |k: usize| {
+                let r = &i.rows[k];
+                let what = if r.obsolete { " (obsolete)" } else { "" };
+                format!("{}{what}", tyr_core::scan::short_id(&r.id))
+            };
+            let taken: Vec<(String, String)> =
+                (model.with_value(|m| values_of(i, m, &name)).into_iter())
+                    .map(|(k, v)| (v.to_string(), by(k)))
+                    // Not in the index yet.
+                    .chain((!refused.0.is_empty()).then(|| (refused.0, "another item".to_string())))
+                    .collect();
+            let taken = taken.iter().map(|(k, by)| (k.as_str(), by.as_str()));
+            plan.with(|p| itemize::from_text(&p.rows, line, taken))
+        })
+    };
+    // The key offered: the next free one where the text is, `#` counting up for several; of
+    // one item the number of its text.
     let key_for = move |f: &Asked| -> String {
         let items = items();
+        if items.len() == 1
+            && is_key(&f.name)
+            && let FromText::Keys(k) = own_keys()
+        {
+            return k.concat();
+        }
         let file = file_now.get();
         // Next to the item it was asked for from, or downstream of it.
         let from = st().new.with_untracked(|n| {
@@ -508,6 +567,41 @@ fn body() -> AnyView {
             }),
         }
     };
+    // Of several items: whether their keys are the numbers of the text, until counting up is
+    // chosen or a key typed.
+    let by_text = move || {
+        let name = key_name()?;
+        let typed = values.with(|v| v.iter().any(|(n, _)| *n == name));
+        match own_keys() {
+            FromText::Keys(k) if k.len() > 1 => Some((k, !typed)),
+            _ => None,
+        }
+    };
+    let key_asked = move || {
+        let name = key_name();
+        fields.with(|f| f.iter().find(|f| Some(&f.name) == name.as_ref()).cloned())
+    };
+    // The key of each item of a text, as shown and as written.
+    let item_keys = move || {
+        let n = plan.with(|p| p.items.len());
+        let Some(f) = key_asked() else {
+            return Vec::new();
+        };
+        if let Some((keys, true)) = by_text() {
+            return keys;
+        }
+        let v = value_of(&f);
+        let Some(prefix) = v.strip_suffix('#') else {
+            return vec![v; n];
+        };
+        let refused = refused.get().0;
+        let first = s.index.with(|i| {
+            let taken = model.with_value(|m| values_of(i, m, &f.name));
+            let taken = taken.into_iter().map(|(_, v)| v);
+            free_after(taken.chain([refused.as_str()]), prefix)
+        });
+        itemize::counted_up(&first, n)
+    };
     let set_value = move |name: String, x: String| {
         values.update(|v| match v.iter_mut().find(|(n, _)| *n == name) {
             Some(e) => e.1 = x,
@@ -615,14 +709,18 @@ fn body() -> AnyView {
         let state = st();
         let all: Vec<String> = fields.with(|f| {
             (f.iter().filter(|x| !x.typed()))
+                .filter(|x| !is_key(&x.name))
                 .map(|x| (&x.name, value_of(x)))
                 .filter(|(_, v)| !v.is_empty())
                 .map(|(n, v)| format!("{n}={v}"))
                 .collect()
         });
         let link: Vec<String> = links.with(|l| l.iter().map(|(n, t)| format!("{n}={t}")).collect());
+        let (key, keys) = (key_name(), item_keys());
         let one = |k: usize, it: &Planned| {
             let mut f = all.clone();
+            let own = keys.get(k).filter(|x| !x.is_empty());
+            f.extend(key.iter().zip(own).map(|(n, x)| format!("{n}={x}")));
             per_item.with(|p| {
                 // One of the type before whose field is a choice now is no answer.
                 let typed = |n: &str| fields.with(|f| f.iter().any(|x| x.name == n && x.typed()));
@@ -717,13 +815,21 @@ fn body() -> AnyView {
                         store().toast(e.message, true);
                         return;
                     }
+                    let of = |n: &String| match untrack(|| is_key(n)) {
+                        true => untrack(item_keys),
+                        false => Vec::new(),
+                    };
                     let taken = fields.with_untracked(|f| {
                         (f.iter().filter(|f| f.unique && !f.optional))
-                            .map(|f| (f.name.clone(), untrack(|| value_of(f))))
+                            .flat_map(|f| {
+                                let mut all = of(&f.name);
+                                all.push(untrack(|| value_of(f)));
+                                all.into_iter().map(|v| (f.name.clone(), v))
+                            })
                             .find(|(n, v)| says_taken(&e.message, n, v))
                     });
+                    // A key typed stays in its field, to be changed there.
                     if let Some((name, v)) = taken {
-                        values.update(|x| x.retain(|(n, _)| *n != name));
                         refused.set((v, e.message));
                         show_answer(format!("[data-value=\"{name}\"]"));
                     } else {
@@ -938,12 +1044,14 @@ fn body() -> AnyView {
         }
         .into_any()
     });
+    // The keys that count up, whatever the text has.
+    let counting = move || key_asked().map_or_else(String::new, |f| key_for(&f));
     // The form's controls as HTML, set again when the type or the split changes: a view
     // per control would cost the wasm dearly. Their answers come back by `data-*`.
     let controls = move || -> String {
         crate::keyboard::keep(FORM, true);
         let t = ty.get();
-        let p = plan();
+        let p = plan.get();
         let f = fields.get();
         redraw.track();
         let mut h = String::new();
@@ -985,10 +1093,34 @@ fn body() -> AnyView {
                     escape(&crate::words::name_text(&t, &n.name)),
                 );
                 let none = if n.required { "" } else { " · empty: no key" };
-                h.push_str(&format!(
+                let is_key = is_key(&n.name);
+                let text = if is_key { by_text() } else { None };
+                if let Some((keys, on)) = &text {
+                    let button = |act: &str, on: bool, label: &str| {
+                        let class = if on { " class=\"active\"" } else { "" };
+                        format!(
+                            "<button type=\"button\" data-keys=\"{act}\" aria-pressed=\"{on}\"{class}>{}</button>",
+                            escape(label)
+                        )
+                    };
+                    h.push_str(&format!(
+                        "<div class=\"row\"><span class=\"label\">{shown}</span><div class=\"seg\" role=\"group\" aria-label=\"{shown}\">{}{}</div></div>",
+                        button("", *on, &crate::views::capitalized(&itemize::from_text_words(keys))),
+                        button(&counting(), !on, "Counting up")
+                    ));
+                }
+                if !text.is_some_and(|(_, on)| on) {
+                    h.push_str(&format!(
                     "<label class=\"row\"><span class=\"label\">{shown}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
                     escape(&now), escape(&n.hint)
                 ));
+                }
+                if is_key && let FromText::No(why) = own_keys() {
+                    h.push_str(&format!(
+                        "<p class=\"muted small\">{}</p>",
+                        escape(&crate::views::capitalized(&why))
+                    ));
+                }
                 if let Some(why) =
                     refused.with(|r| why_refused(r, &n.name).map(crate::md::code_spans))
                 {
@@ -1068,30 +1200,58 @@ fn body() -> AnyView {
     let preview = move || -> String {
         crate::keyboard::keep(FORM, true);
         let t = ty.get();
-        let p = plan();
+        let p = plan.get();
         let f = fields.get();
+        let keys = item_keys();
         redraw.track();
         let asked: Vec<&str> = (f.iter())
             .filter(|n| n.typed())
             .map(|n| n.name.as_str())
             .collect();
+        let head = match key_name() {
+            Some(k) => escape(&crate::words::name_text(&t, &k)),
+            None => "#".to_string(),
+        };
+        // Which items there are, and that some text is in none or in another's.
+        let beside = itemize::beside_items(&p.rows);
         let mut h = String::new();
-        h.push_str(
-            "<table class=\"items-preview\"><thead><tr><th>#</th><th>Title</th><th>First line</th>",
-        );
+        if !beside.is_empty() {
+            h.push_str(&format!("<p class=\"small\" role=\"status\">{beside}</p>"));
+        }
+        h.push_str(&format!(
+            "<table class=\"items-preview\"><thead><tr><th>{head}</th><th>Title</th><th>First line</th>"
+        ));
         for a in &asked {
             let shown = crate::words::name_text(&t, a);
             h.push_str(&format!("<th>{}</th>", escape(&shown)));
         }
         h.push_str("</tr></thead><tbody>");
-        for (k, it) in p.items.iter().enumerate() {
-            let shown = escape(&it.title);
-            let mark = (it.mark.as_ref())
-                .map(|m| format!("<span class=\"mark-warn\">{}</span>", escape(m)))
-                .unwrap_or_default();
+        let mut k = 0;
+        for r in &p.rows {
+            let shown = escape(&r.text);
+            if let Some(said) = r.said() {
+                let stays = if r.becomes == itemize::Becomes::Heading { " stays" } else { "" };
+                h.push_str(&format!(
+                    "<tr class=\"beside{stays}\"><td></td><td colspan=\"{}\">{}: <span class=\"muted\">{shown}</span></td></tr>",
+                    2 + asked.len(), escape(&said)
+                ));
+                continue;
+            }
+            let it = &p.items[k];
+            let key = keys.get(k).map_or("", String::as_str);
+            let own = itemize::differs(key, it.number.as_ref());
+            let warn = |m: &Option<String>| {
+                (m.as_ref()).map_or_else(String::new, |m| {
+                    format!("<span class=\"mark-warn\">{}</span>", escape(m))
+                })
+            };
+            let key = match keys.is_empty() {
+                true => (k + 1).to_string(),
+                false => escape(key),
+            };
             h.push_str(&format!(
-                "<tr><td>{}</td><td class=\"t\"><span class=\"t-text\" title=\"{shown}\">{shown}</span>{mark}</td><td class=\"muted\">{}</td>",
-                k + 1, escape(&it.first)
+                "<tr><td>{key}{}</td><td class=\"t\"><span class=\"t-text\" title=\"{shown}\">{shown}</span>{}</td><td class=\"muted\">{}</td>",
+                warn(&own), warn(&it.mark), escape(&it.first)
             ));
             for a in &asked {
                 h.push_str(&format!(
@@ -1100,6 +1260,7 @@ fn body() -> AnyView {
                 ));
             }
             h.push_str("</tr>");
+            k += 1;
         }
         h.push_str("</tbody></table>");
         h
@@ -1246,6 +1407,14 @@ fn body() -> AnyView {
             on:click=move |ev| {
                 if let Some(b) = target_with(&ev, "data-split") {
                     split.set(Split::ALL.into_iter().find(|x| format!("{x:?}") == b));
+                }
+                if let Some(b) = target_with(&ev, "data-keys")
+                    && let Some(name) = untrack(key_name)
+                {
+                    values.update(|v| v.retain(|(n, _)| *n != name));
+                    if !b.is_empty() {
+                        set_value(name, b);
+                    }
                 }
                 if target_with(&ev, "data-fill").is_some() {
                     like::fill_in();
@@ -2487,5 +2656,62 @@ mod tests {
         let pane = &edit[edit.find("pub fn item_actions(").unwrap()..];
         assert!(pane.contains("crate::itemize::open_beside("));
         assert!(!edit.contains("fn new_item_form("));
+    }
+
+    /// <tyr-item id="755985b3-e185-461b-94f0-26a1e7761fa9" type="unittest">
+    /// The form's items are the core's plan of the chosen text: each with the lines of its row,
+    /// at its line of the file, its title and the number its text starts with; what is joined
+    /// or left out keeps its row between them. The items are sent with the keys shown, and a
+    /// key that was typed and refused stays in its field.
+    /// <tyr-link type="verifies" target="bfb2989f-6cab-4f38-8435-c524defa9c99"></tyr-link>
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_form_makes_what_its_rows_show() {
+        let text = "It can.\n\nR-5 It can.\nMore.  \n\nA note.\n\nR-6 It shall.\n";
+        let part = Part {
+            text: text.into(),
+            line: 11,
+            hash: None,
+            blocks: Vec::new(),
+        };
+        let blocks = tyr_core::markdown::blocks(text);
+        let look = Look::new(text, &blocks, &["shall".into()], &|x| {
+            x.strip_prefix("R-")
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        });
+        let rows = look.rows(look.first(&look.splits()));
+        let made: Vec<_> = (planned(&part, &rows).into_iter())
+            .map(|p| (p.line, p.prose, p.number.unwrap()))
+            .collect();
+        assert_eq!(
+            made,
+            [
+                (
+                    13,
+                    "R-5 It can.\nMore.  \n\nA note.".to_string(),
+                    "R-5".to_string()
+                ),
+                (18, "R-6 It shall.".into(), "R-6".into()),
+            ]
+        );
+        let said: Vec<_> = rows.iter().map(|r| r.said().is_none()).collect();
+        assert_eq!(said, [false, true, false, true]);
+
+        let code = include_str!("form.rs");
+        let code = code.split("mod tests").next().unwrap();
+        let args = code.split("let args = move").nth(1).unwrap();
+        assert!(
+            args.split("let ")
+                .take(12)
+                .any(|l| l.contains("item_keys()"))
+        );
+        let refused = code
+            .split("// A key typed stays in its field")
+            .nth(1)
+            .unwrap();
+        let refused = refused.split("refused.set(").next().unwrap();
+        assert!(!refused.contains("values.update"), "{refused}");
     }
 }

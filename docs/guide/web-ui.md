@@ -885,11 +885,13 @@ of the text between items (a paragraph, a heading, a list), `V` or a text select
 it; Shift+click, Shift+↑ ↓ or a longer selection chooses more.
 
 **Make items…** (or `c`) opens a form right after the chosen text: one item, one per
-section, one per paragraph or one per list entry (each with its count), the type, the key
-once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with
+section, one per paragraph, one per list entry or every paragraph (each with its count), the type, the key
+once (the [numbers in the text](items.md#items-of-an-existing-document) where they can be the
+keys, or `REG-#`, which counts up; emptied, no key, where it is optional), each required choice with
 nothing chosen (**Make** waits until every one is), the required links likewise, what the
 nearest item of the type in the document links to first in the list, and a preview with a
-row per item, its title and the values it needs; a link chosen for several items needs a review
+row for every chosen paragraph: an item with its key, its title and the values it needs, or that the
+paragraph is joined to the item above or left out, and why; a link chosen for several items needs a review
 of each. **Make** runs one `tyr create`, the command
 shown, and selects the first item made.
 

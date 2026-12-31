@@ -4,12 +4,16 @@
 use super::place::NonItem;
 use super::wizard::Stop;
 use super::*;
-use tyr_core::api::create::prose::{self as itemize, Split};
+use tyr_core::api::create::prose::{self as itemize, Becomes, FromText, Look, Split};
 use tyr_core::api::document::Part;
-use tyr_core::markdown::{Block, BlockKind};
+use tyr_core::markdown::Block;
 
-/// The answer that makes the items, as the last question lists them.
-pub(super) const MAKE: &str = "make";
+/// How the answer starts that makes the items, as the last question lists them; what follows
+/// says which, so that no others are made.
+pub(super) const MAKE: &str = "make:";
+
+/// The answer that takes the keys from the text.
+const FROM_TEXT: &str = "text";
 
 /// Blocks of the open document's prose chosen to make items of (`V`), within one part of
 /// text: a range never passes an item.
@@ -47,8 +51,7 @@ struct Chosen {
 struct Planned {
     prose: String,
     line: usize,
-    title: String,
-    mark: Option<String>,
+    of: itemize::Proposal,
 }
 
 /// What the wizard's answers make.
@@ -514,16 +517,23 @@ impl App {
         };
         let def = (model.item_type(&item_type))
             .ok_or_else(|| anyhow::anyhow!("unknown type {item_type}"))?;
-        let words = &def.required_words;
+        let look = Look::new(
+            &ch.text,
+            &ch.blocks,
+            &def.required_words,
+            &itemize::is_key_of(def),
+        );
         // 2. How to split, when there is a choice.
-        let offered = itemize::splits(&ch.text, &ch.blocks, words);
+        let offered = look.splits();
         let split = if offered.len() > 1 {
             if a.len() == i {
-                let first = itemize::default_split(&ch.text, &ch.blocks, words, &offered);
+                let first = look.first(&offered);
                 let mut opts: Vec<Opt> = (offered.iter())
                     .map(|(s, n)| {
-                        let label =
-                            format!("{}  ({n} item{})", s.label(), crate::render::plural(*n));
+                        let items = format!("{n} item{}", crate::render::plural(*n));
+                        let beside = itemize::beside_items(&look.rows(*s));
+                        let sep = if beside.is_empty() { "" } else { ", " };
+                        let label = format!("{}  ({items}{sep}{beside})", s.label());
                         Opt::new(label, format!("{s:?}"))
                     })
                     .collect();
@@ -541,13 +551,12 @@ impl App {
             offered.first().map_or(Split::One, |(s, _)| *s)
         };
         let lines: Vec<&str> = ch.text.lines().collect();
-        let items: Vec<Planned> = itemize::proposals(&ch.text, &ch.blocks, words, split)
-            .into_iter()
+        let rows = look.rows(split);
+        let items: Vec<Planned> = itemize::items(&rows)
             .map(|pr| Planned {
                 prose: lines[pr.lines.clone()].join("\n"),
                 line: ch.line + pr.lines.start,
-                title: pr.title,
-                mark: pr.mark,
+                of: pr.clone(),
             })
             .collect();
         if items.is_empty() {
@@ -558,12 +567,9 @@ impl App {
         let n = items.len();
         // 3. A title, for one item whose text starts without a heading.
         let mut title = String::new();
-        // The item's own first block, not the choice's: per section it starts at a heading.
-        let headed = (tyr_core::markdown::blocks(&items[0].prose).first())
-            .is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
-        if n == 1 && !headed {
+        if n == 1 && !items[0].of.headed {
             if a.len() == i {
-                let first: String = items[0].title.chars().take(60).collect();
+                let first: String = items[0].of.title.chars().take(60).collect();
                 return Ok(Walk::Ask(Prompt::Input(Input {
                     title: "Title".into(),
                     hint: format!("empty: the first line is the title (\"{first}…\")"),
@@ -577,8 +583,12 @@ impl App {
         // unique key once, `#` counting up; any other value per item.
         let mut fields = Vec::new();
         let mut per_item: Vec<Vec<String>> = vec![Vec::new(); n];
+        // The key of each item, as the last question lists it and as it is written.
+        let mut keys: Vec<String> = vec![String::new(); n];
+        let key_field = def.key_field().map(|f| f.name.as_str());
         for f in def.asked_fields() {
             let name = self.name_shown(f);
+            let is_key = key_field == Some(f.name.as_str());
             match &f.kind {
                 FieldKind::Enum(_) | FieldKind::Bool => {
                     if a.len() == i {
@@ -606,6 +616,37 @@ impl App {
                     i += 1;
                 }
                 _ if f.unique => {
+                    let own = match is_key {
+                        true => {
+                            let taken = itemize::taken_keys(p, &f.name);
+                            let taken = taken.iter().map(|(k, by)| (k.as_str(), by.as_str()));
+                            itemize::from_text(&rows, ch.line, taken)
+                        }
+                        false => FromText::None,
+                    };
+                    // Of several: the numbers of the text first, else counting up.
+                    if let (FromText::Keys(own), true) = (&own, n > 1) {
+                        if a.len() == i {
+                            let opts = vec![
+                                Opt::new(itemize::from_text_words(own), FROM_TEXT),
+                                Opt::new("counting up", "count"),
+                            ];
+                            return Ok(Walk::Ask(Prompt::Pick(Picker::new(
+                                format!("{name} ({item_type}, all {n})"),
+                                opts,
+                            ))));
+                        }
+                        i += 1;
+                        if a[i - 1] == FROM_TEXT {
+                            keys.clone_from(own);
+                            continue;
+                        }
+                    } else if a.get(i).is_some_and(|x| x == FROM_TEXT) {
+                        let FromText::No(why) = own else {
+                            anyhow::bail!("the text has no numbers any more");
+                        };
+                        anyhow::bail!("{why}");
+                    }
                     if a.len() == i {
                         let at = KeyAt {
                             file: Some(ch.file.clone()),
@@ -615,7 +656,10 @@ impl App {
                         let suggested = create::suggest_key(&self.ws, &item_type, &f.name, &at)
                             .unwrap_or_default();
                         let value = match n {
-                            1 => suggested,
+                            1 => match &own {
+                                FromText::Keys(own) => own[0].clone(),
+                                _ => suggested,
+                            },
                             _ => match create::key::number_prefix(&suggested) {
                                 Some(pre) => format!("{pre}#"),
                                 None => suggested,
@@ -626,7 +670,10 @@ impl App {
                                 1 => format!("{name} ({item_type})"),
                                 _ => format!("{name} ({item_type}, all {n}: # counts up)"),
                             },
-                            hint: Self::key_hint(f),
+                            hint: match own {
+                                FromText::No(why) => format!("{} · {why}", Self::key_hint(f)),
+                                _ => Self::key_hint(f),
+                            },
                             value,
                         })));
                     }
@@ -635,7 +682,18 @@ impl App {
                         i += 1;
                         continue;
                     }
-                    fields.push(format!("{}={}", f.name, a[i]));
+                    match is_key {
+                        true => {
+                            keys = match a[i].strip_suffix('#') {
+                                Some(pre) => {
+                                    let next = create::next_free(p, &f.name, pre);
+                                    itemize::counted_up(&next, n)
+                                }
+                                None => vec![a[i].clone(); n],
+                            }
+                        }
+                        false => fields.push(format!("{}={}", f.name, a[i])),
+                    }
                     // Answered just now: a taken key is refused at this question.
                     if a.len() == i + 1 {
                         if n > 1 && !a[i].is_empty() && !a[i].ends_with('#') {
@@ -651,7 +709,7 @@ impl App {
                 kind => {
                     for (k, it) in items.iter().enumerate() {
                         if a.len() == i {
-                            let short: String = it.title.chars().take(50).collect();
+                            let short: String = it.of.title.chars().take(50).collect();
                             return Ok(Walk::Ask(Prompt::Input(Input {
                                 title: match n {
                                     1 => format!("{name} ({item_type})"),
@@ -702,47 +760,60 @@ impl App {
             i += 1;
         }
         // 6. Confirm, the items listed as they will be.
+        // What is listed, so that nothing else is made of the same answers later.
+        let listed: String = (items.iter().zip(&keys))
+            .map(|(it, k)| format!("{k}\n{}\n{}\n", it.line, it.prose))
+            .collect();
+        let make = format!("{MAKE}{}", tyr_core::scan::text_hash(&listed));
         if a.len() == i {
-            let key_field = def.key_field().map(|f| f.name.clone());
-            let given = key_field.as_ref().and_then(|k| {
-                (fields.iter()).find_map(|f| f.strip_prefix(&format!("{k}=")).map(str::to_string))
-            });
-            let mut taken: Vec<(String, String)> = Vec::new();
             let mut opts = vec![Opt::new(
                 format!("make {n} item{} in {}", crate::render::plural(n), ch.file),
-                MAKE,
+                make.clone(),
             )];
-            for it in &items {
-                let key = match (&key_field, &given) {
-                    (Some(k), Some(v)) if v.ends_with('#') => {
-                        let next = create::next_free_past(p, k, v.trim_end_matches('#'), &taken);
-                        taken.push((k.clone(), next.clone()));
-                        next
+            let mut k = 0;
+            for r in &rows {
+                let line = ch.line + r.line;
+                let short = |t: &str| -> String { t.chars().take(60).collect() };
+                let label = match &r.becomes {
+                    Becomes::Item(it) => {
+                        let key = &keys[k];
+                        k += 1;
+                        let shown = if n == 1 && !title.is_empty() {
+                            &title
+                        } else {
+                            &it.title
+                        };
+                        let said: String = (itemize::differs(key, it.number.as_ref()).iter())
+                            .chain(&it.mark)
+                            .map(|m| format!("{m}  "))
+                            .collect();
+                        format!("  {key}  {said}{}  (line {line})", short(shown))
                     }
-                    (_, Some(v)) => v.clone(),
-                    _ => String::new(),
+                    // Why comes before the text: a narrow terminal cuts the row's end.
+                    _ => {
+                        let said = r.said().unwrap_or_default();
+                        format!("      {said}: {}  (line {line})", short(&r.text))
+                    }
                 };
-                let shown = if n == 1 && !title.is_empty() {
-                    &title
-                } else {
-                    &it.title
-                };
-                let shown: String = shown.chars().take(60).collect();
-                let mark = it
-                    .mark
-                    .as_ref()
-                    .map(|m| format!("{m}  "))
-                    .unwrap_or_default();
-                opts.push(Opt::new(
-                    format!("  {key}  {mark}{shown}  (line {})", it.line),
-                    MAKE,
-                ));
+                opts.push(Opt::new(label, make.clone()));
             }
             opts.push(Opt::new("cancel", "cancel"));
+            let beside = itemize::beside_items(&rows);
+            let sep = if beside.is_empty() { "" } else { " " };
             return Ok(Walk::Ask(Prompt::Pick(Picker::new(
-                format!("Make {n} item{}?", crate::render::plural(n)),
+                format!("Make {n} item{}?{sep}{beside}", crate::render::plural(n)),
                 opts,
             ))));
+        }
+        if a[i].starts_with(MAKE) && a[i] != make {
+            anyhow::bail!("what is listed changed since it was read: look at the items again");
+        }
+        if let Some(name) = key_field {
+            for (all, key) in per_item.iter_mut().zip(&keys) {
+                if !key.is_empty() {
+                    all.push(format!("{name}={key}"));
+                }
+            }
         }
         Ok(Walk::Done(Made {
             item_type,
@@ -752,7 +823,7 @@ impl App {
             fields,
             per_item,
             links,
-            make: a[i] == MAKE,
+            make: a[i] == make,
         }))
     }
 
@@ -803,15 +874,9 @@ impl App {
         }
         // The items after the new ones move up: the focus is set again by id.
         let before = self.focus.take();
-        let create::CreateManyResult {
-            created: made,
-            findings: beside,
-        } = match create::run_any(&mut self.ws, &args) {
-            Ok(create::CreateOutput::One(r)) => create::CreateManyResult {
-                created: vec![r],
-                findings: Vec::new(),
-            },
-            Ok(create::CreateOutput::Many(r)) => r,
+        let (made, beside) = match create::run_any(&mut self.ws, &args) {
+            Ok(create::CreateOutput::One(r)) => (vec![r], Vec::new()),
+            Ok(create::CreateOutput::Many(r)) => (r.created, r.findings),
             Err(e) => {
                 self.focus = before;
                 return Err(e.into());

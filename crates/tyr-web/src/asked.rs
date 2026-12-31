@@ -144,6 +144,19 @@ pub fn why_refused<'r>(r: &'r Refused, name: &str) -> Option<&'r str> {
     says_taken(&r.1, name, &r.0).then_some(r.1.as_str())
 }
 
+/// The items with a value of the unique field `name`, by their row, and that value.
+pub fn values_of<'a>(idx: &'a Index, m: &Value, name: &str) -> Vec<(usize, &'a str)> {
+    let nth = other_names(m).iter().position(|n| *n == name);
+    let value = |r: &'a crate::state::Row| match nth {
+        Some(k) => r.names.get(k).filter(|v| !v.is_empty()),
+        // The index gives another unique value for the key where there is none.
+        None => r.key.as_ref().filter(|k| !r.names.contains(k)),
+    };
+    (idx.rows.iter().enumerate())
+        .filter_map(|(i, r)| Some((i, value(r)?.as_str())))
+        .collect()
+}
+
 /// The next free value of the unique field `f` of a new item of type `ty` that goes `at`
 /// (empty: none to offer); after a refused one, the next with its prefix.
 pub fn offered(idx: &Index, m: &Value, ty: &str, f: &Asked, at: At, refused: &Refused) -> String {
@@ -153,7 +166,6 @@ pub fn offered(idx: &Index, m: &Value, ty: &str, f: &Asked, at: At, refused: &Re
         return String::new();
     }
     let below = (at.upstream.and_then(|u| idx.by_id.get(u))).map(|u| &idx.children()[*u]);
-    let nth = other_names(m).iter().position(|n| *n == f.name);
     // Not in the index yet, or it would not have been offered.
     let refused = why_refused(refused, &f.name).map(|_| Keyed {
         item_type: ty,
@@ -163,20 +175,16 @@ pub fn offered(idx: &Index, m: &Value, ty: &str, f: &Asked, at: At, refused: &Re
         beside: true,
         sibling: false,
     });
-    let items = (idx.rows.iter().enumerate()).filter_map(|(i, r)| {
-        let value = match nth {
-            Some(k) => r.names.get(k).filter(|v| !v.is_empty())?,
-            // The index gives another unique value for the key where there is none.
-            None => r.key.as_ref().filter(|k| !r.names.contains(k))?,
-        };
-        Some(Keyed {
+    let items = values_of(idx, m, &f.name).into_iter().map(|(i, value)| {
+        let r = &idx.rows[i];
+        Keyed {
             item_type: &r.ty,
             file: &r.file,
             line: r.line,
             value: value.into(),
             beside: at.beside == Some(r.id.as_str()),
             sibling: below.is_some_and(|b| b.contains(&i)),
-        })
+        }
     });
     let items: Vec<Keyed> = refused.into_iter().chain(items).collect();
     let fixed = pattern_prefix(&f.hint);
