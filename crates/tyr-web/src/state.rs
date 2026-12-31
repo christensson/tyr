@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tyr_core::api::delta::Delta;
 use tyr_core::api::point::{Answer, Place, PointRequest};
-use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
+use tyr_core::api::wire::{CheckCounts, Event, Hello, ServedProject, Source};
 
 use crate::api;
 
@@ -160,6 +160,9 @@ pub struct Store {
     pub review_rev: StoredValue<u64>,
     /// What is to be read again, and whether a read is on its way.
     queue: StoredValue<Queue>,
+    /// Which projects were read-only as a model was sent to be saved, until what it changed of
+    /// that is said, and whether the save was answered ([`Store::model_saved`]).
+    access_was: StoredValue<(Vec<(String, bool)>, bool)>,
     /// The last read of the whole project: the tree, while empty, says so.
     pub reading: RwSignal<Wait>,
     /// The check (`counts`, `diags`) and the project it is of: until it is done the check
@@ -462,6 +465,7 @@ impl Store {
             review: RwSignal::new(None),
             review_rev: StoredValue::new(0),
             queue: StoredValue::new(Queue::default()),
+            access_was: StoredValue::default(),
             reading: RwSignal::new(Wait::Done),
             checked: RwSignal::new((String::new(), Wait::Reading)),
             check_asked: StoredValue::new(0),
@@ -874,6 +878,36 @@ impl Store {
                 m.insert(id, d);
             });
         }
+    }
+
+    /// A model is sent to be saved: what may be edited now is compared with after it.
+    pub fn model_sent(&self) {
+        let access = |h: &Option<Hello>| {
+            (h.iter().flat_map(|h| &h.projects))
+                .map(|p| (p.id.clone(), p.readonly))
+                .collect()
+        };
+        self.access_was
+            .set_value((self.hello.with_untracked(access), false));
+    }
+
+    /// The model was saved: what can be edited now, or no longer, for its notice. Nothing yet
+    /// when the server's list comes after the answer: the list says it then.
+    pub fn model_saved(&self) -> String {
+        self.access_was.update_value(|w| w.1 = true);
+        self.access_told()
+    }
+
+    fn access_told(&self) -> String {
+        let (was, answered) = self.access_was.get_value();
+        let told = match (answered, self.hello.get_untracked()) {
+            (true, Some(h)) => notices::access_told(&was, &h.projects),
+            _ => String::new(),
+        };
+        if !told.is_empty() {
+            self.access_was.set_value(Default::default());
+        }
+        told
     }
 
     /// The model file was written here: read the model again with the project.
@@ -1625,13 +1659,22 @@ impl Store {
             // changed with it comes as `changed`; a page opened meanwhile lacks the model.
             Event::Projects { projects } => {
                 let was = untrack(|| self.broken()).is_some();
+                // Another revision than `changed` told of: it is served from another folder.
+                let p = self.project();
+                let of = |all: &[ServedProject]| all.iter().find(|x| x.id == p).map(|x| x.revision);
+                let mut moved = false;
                 self.hello.update(|h| {
                     if let Some(h) = h {
+                        moved = of(&h.projects) != of(&projects);
                         h.projects = projects;
                     }
                 });
-                if was && untrack(|| self.broken()).is_none() {
+                if moved || (was && untrack(|| self.broken()).is_none()) {
                     self.read_anew();
+                }
+                let told = self.access_told();
+                if !told.is_empty() {
+                    self.toast(told, false);
                 }
             }
             // Another project's history may be in this one's log (an external project of
@@ -2036,8 +2079,8 @@ mod tests {
     /// <tyr-item id="25aeee98-0b8a-44a1-8d64-ae44f3c91a05" type="unittest">
     /// A window whose stream comes back, whose server was started again, or that missed a
     /// revision reads the history, the model and the whole project again, not the items
-    /// alone, and so does one whose model can be read again; the model only shows again when
-    /// it is another. A window whose session the server no longer knows is told so.
+    /// alone, and so does one whose model can be read again or whose project is served from
+    /// another folder; the model only shows again when it is another. A window whose session the server no longer knows is told so.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2059,6 +2102,9 @@ mod tests {
         // A page opened while the model could not be read lacks what the model says.
         let mended = part("Event::Projects { projects } =>", "Event::Vcs");
         assert!(mended.contains("self.read_anew()"));
+        // One served from another folder now has a revision no `changed` told of.
+        assert!(mended.contains("moved = of(&h.projects) != of(&projects);"));
+        assert!(mended.contains("if moved || "));
         // One that the server does not know any more says so.
         assert!(include_str!("main.rs").contains("s.signed_out.set(true);"));
         // The same model draws no open form again.

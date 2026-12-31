@@ -439,6 +439,7 @@ pub fn model() -> AnyView {
             false => json!({"content": text, "check": true}),
         };
         if write {
+            s.model_sent();
             spawn_local(async move {
                 let r = api::read(&p, "edit_model", args).await;
                 s.waited();
@@ -467,10 +468,14 @@ pub fn model() -> AnyView {
                         };
                         crate::chapters::written();
                         // In an external project: named.
-                        let t = match crate::edit::elsewhere() {
+                        let mut t = match crate::edit::elsewhere() {
                             Some(p) if v["written"] == true => format!("{what} in {p}"),
                             _ => what.to_string(),
                         };
+                        let access = st.model_saved();
+                        if !access.is_empty() {
+                            t = format!("{t} · {access}");
+                        }
                         st.toast(t, false);
                         // Types and fields the forms offer come from the model.
                         st.model_changed();

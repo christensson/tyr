@@ -1083,8 +1083,12 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
   another project shown here is edited in its project, its fields too: "edit it there"
   goes to it.
   A project added to the model's `externals` while `tyr webui` runs is offered in the
-  selector at once, and one that was not available as soon as it is; one taken out of the
-  model or moved to another path stays as it was until `tyr webui` is started again.
+  selector at once, and one that was not available as soon as it is. A changed `readonly`,
+  `path` or `name` counts at once too, in every open window, and the notice of the save
+  says what can be edited now ("Model saved · Wiper platform can be edited here now"). A
+  form that is open keeps its text. A project taken out of the model stays in the selector,
+  read-only, until `tyr webui` ends. A changed `id` of this project (it is in every address)
+  and a changed `tyr-projects.yml` take a new start.
   `--write-externals` (with `--mcp`) lets the agent change the external projects too.
   Where a project is read-only, the web UI says why in place of what would write
   (Read-only; on Review's card, for a marked external, the `tyr -C DIR review ITEM --to

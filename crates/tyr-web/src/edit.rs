@@ -45,7 +45,8 @@ pub fn read_only_why(review: Option<(&str, &str)>) -> Option<String> {
 /// [`read_only_why`] for a project served as `home` (the opened one) or an external,
 /// `readonly` or not, by a server started with `--readonly` or not: with `--readonly`
 /// nothing is written; an external the opened project's model marks `readonly: true` is
-/// changed in its own directory, `maintained_in` (`tyr -C DIR`, ADR 0013).
+/// changed in its own directory, `maintained_in` (`tyr -C DIR`, ADR 0013), and one it no
+/// longer lists is read-only until the server ends.
 pub fn read_only_reason(
     home: bool,
     readonly: bool,
@@ -62,7 +63,7 @@ pub fn read_only_reason(
     }
     let Some(dir) = maintained_in else {
         return Some(format!(
-            "Read-only here: project '{id}' is served read-only."
+            "Read-only here: this project's model no longer lists '{id}' under externals."
         ));
     };
     let own = |command: &str| {
@@ -2679,8 +2680,8 @@ mod tests {
     /// <tyr-item id="0f4fc61c-deb0-48fc-be5e-0a2b5c520e44" type="unittest">
     /// A writable project, an external too, has no read-only reason; an external the model
     /// marks `readonly: true` says so with the commands in its own directory, for a link
-    /// the exact `tyr -C DIR review` command; a `--readonly` server names `--readonly`, for
-    /// an external too.
+    /// the exact `tyr -C DIR review` command, and one the model no longer lists says that; a
+    /// `--readonly` server names `--readonly`, for an external too.
     /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2715,6 +2716,10 @@ mod tests {
         assert!(
             ext.ends_with("with `tyr -C /src/lib webui`.") && !ext.contains("review"),
             "{ext}"
+        );
+        assert_eq!(
+            read_only_reason(false, true, false, "lib/ext", None, None).as_deref(),
+            Some("Read-only here: this project's model no longer lists 'lib/ext' under externals.")
         );
         for (home, server) in [(true, true), (false, true)] {
             assert_eq!(

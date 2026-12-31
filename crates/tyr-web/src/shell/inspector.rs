@@ -89,7 +89,15 @@ pub(super) fn Inspector() -> impl IntoView {
     let served = crate::effects::memo(move || {
         s.hello.with(|h| {
             (h.iter().flat_map(|h| &h.projects))
-                .map(|p| format!("{} {} {}\n", p.id, p.readonly, p.unavailable.is_some()))
+                .map(|p| {
+                    let marked = p.maintained_in.is_some();
+                    format!(
+                        "{} {} {marked} {}\n",
+                        p.id,
+                        p.readonly,
+                        p.unavailable.is_some()
+                    )
+                })
                 .collect::<String>()
         })
     });

@@ -1,6 +1,8 @@
 //! The notices at the top right: which show, in which order they give way, and for how long.
 //! The oldest stands first and a new one below the others, so that none moves when one comes.
 
+use tyr_core::api::wire::ServedProject;
+
 /// How many show at once.
 pub const SHOWN: usize = 3;
 /// How often the time of those that show is counted (ms).
@@ -33,6 +35,22 @@ impl Toast {
     fn says_as(&self, o: &Toast) -> bool {
         (&self.text, self.error, self.warn, self.waiting) == (&o.text, o.error, o.warn, o.waiting)
     }
+}
+
+/// What a model just saved lets you edit, or no longer: the projects of `now` that could be
+/// written otherwise as it was sent (`was`: an id, whether it was read-only).
+pub fn access_told(was: &[(String, bool)], now: &[ServedProject]) -> String {
+    let mut told = Vec::new();
+    for p in now {
+        if was.contains(&(p.id.clone(), !p.readonly)) {
+            let what = match p.readonly {
+                true => "is read-only here now",
+                false => "can be edited here now",
+            };
+            told.push(format!("{} {what}", p.name));
+        }
+    }
+    told.join(" · ")
 }
 
 /// The notice of a link marked reviewed: one after the other, each takes the last one's
@@ -109,6 +127,50 @@ pub(super) fn tick(t: &mut Vec<Toast>, ms: i32, held: Option<u64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="fd784026-775c-4174-803d-00173996d83b" type="unittest">
+    /// The notice of a saved model names each project that can be edited now, or no longer, and
+    /// none whose access is as it was, that is new in the list or that went from it.
+    /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_saved_model_says_what_can_be_edited() {
+        let p = |id: &str, readonly: bool| ServedProject {
+            id: id.into(),
+            name: id.to_uppercase(),
+            home: id == "home",
+            readonly,
+            maintained_in: None,
+            revision: 1,
+            vcs: false,
+            review: false,
+            events: false,
+            unavailable: None,
+            broken: None,
+            kept: None,
+        };
+        let was = [("home", false), ("a", true), ("b", false), ("gone", true)];
+        let was = was.map(|(id, ro)| (id.to_string(), ro));
+        let told = |a, b| {
+            access_told(
+                &was,
+                &[p("home", false), p("a", a), p("b", b), p("c", true)],
+            )
+        };
+        assert_eq!(told(true, false), "");
+        assert_eq!(told(false, false), "A can be edited here now");
+        assert_eq!(
+            told(false, true),
+            "A can be edited here now · B is read-only here now"
+        );
+        // The save says it, or the list of projects that comes after its answer.
+        let model = include_str!("../model.rs");
+        let save = &model[model.find("s.model_sent();").unwrap()..];
+        assert!(save[..save.find("st.model_changed()").unwrap()].contains("st.model_saved()"));
+        let state = include_str!("../state.rs");
+        let list = &state[state.find("Event::Projects { projects } =>").unwrap()..];
+        assert!(list[..list.find("Event::Vcs").unwrap()].contains("self.access_told()"));
+    }
 
     fn toast(n: u64, text: &str, kind: &str) -> Toast {
         let (error, warn) = (kind == "error", kind == "warn");

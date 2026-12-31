@@ -1192,6 +1192,13 @@ mod tests {
             "Library (a/lib): an external project of Home, read-only here: this project's \
              model marks it readonly: true; it is changed in /src/lib"
         );
+        let mut unlisted = p(false, None);
+        unlisted.readonly = true;
+        assert_eq!(
+            project_title(&unlisted, "Home", false),
+            "Library (a/lib): an external project of Home, read-only here: this project's \
+             model no longer lists it"
+        );
         assert!(
             project_title(&p(true, None), "Home", true)
                 .ends_with("; read-only (started with --readonly)")
@@ -1202,7 +1209,7 @@ mod tests {
         );
         let top = crate::shell::SOURCE;
         let top = &top[top.find("<select class=\"project\"").unwrap()..];
-        assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
+        assert!(top[..2000].contains("if p.readonly && !server_readonly { \" · read-only\" }"));
     }
 
     /// <tyr-item id="1d11bded-a6ad-475c-9977-3fd84e778d2d" type="unittest">

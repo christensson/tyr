@@ -26,6 +26,9 @@ pub fn project_title(
         (None, Some(dir)) => format!(
             "{of}, read-only here: this project's model marks it readonly: true; it is changed in {dir}"
         ),
+        (None, None) if p.readonly => {
+            format!("{of}, read-only here: this project's model no longer lists it")
+        }
         (None, None) => {
             format!("{of}, with its own model; changes here are written to its files")
         }
@@ -363,14 +366,16 @@ pub(super) fn TopBar() -> impl IntoView {
             }>
                 {part(move || {
                     let cur = s.route.with(|r| r.project.clone());
-                    projects().into_iter().map(|p| {
+                    let all = projects();
+                    let server_readonly = all.iter().any(|p| p.home && p.readonly);
+                    all.into_iter().map(|p| {
                         let label = format!(
                             "{}{}{}{}",
                             if p.home { "" } else { "↗ " },
                             p.name,
                             // Read-only by the opened project's model; with `--readonly`
                             // every one is, which the tooltip says.
-                            if p.maintained_in.is_some() { " · read-only" } else { "" },
+                            if p.readonly && !server_readonly { " · read-only" } else { "" },
                             match (&p.unavailable, &p.broken) {
                                 (Some(_), _) => " · unavailable",
                                 (None, Some(b)) if b.gone.is_some() => " · gone",
