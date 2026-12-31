@@ -33,7 +33,6 @@ mod rdiff;
 mod rich;
 mod search;
 mod shell;
-mod sort;
 mod splitting;
 mod state;
 mod tex;
@@ -49,6 +48,7 @@ use std::rc::Rc;
 
 use crate::prelude::*;
 use leptos::task::spawn_local;
+use tyr_core::sort;
 
 use crate::state::{Route, Store};
 

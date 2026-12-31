@@ -44,6 +44,7 @@ pub mod refs;
 pub mod resolver;
 pub mod review;
 pub mod scan;
+pub mod sort;
 pub mod stop;
 pub mod store;
 pub mod template;

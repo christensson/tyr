@@ -26,8 +26,8 @@ says how it looks and behaves.
   `keep.rs` a form drawn again leaves the keyboard and the caret),
   `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
   combobox of fields and values), `drafts.rs` (what is typed and not saved; `drafts/window.rs` which draft is this window's, of all in the browser), `finder.rs` (items the server finds, also in other
-  projects; `target_box` over them), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
-  of effects, changing parts and sorts, for the wasm's size), `prelude.rs` (Leptos's, with
+  projects; `target_box` over them), `words.rs` (plain words), `effects.rs` (one copy
+  of effects and changing parts, for the wasm's size; of sorts: `tyr_core::sort`), `prelude.rs` (Leptos's, with
   `part` and `collect_view` of `effects.rs`), `pins.rs` (Pinned, `p`),
   `pointing.rs` (Point at another item…, in the item pane and in Review; `Looking`, what links
   would become, also for `change.rs`),
