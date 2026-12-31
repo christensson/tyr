@@ -3295,6 +3295,14 @@ impl App {
             }
             return Action::None;
         }
+        // As `tyr:`, in Browse where the perspective has no pane for the item.
+        if let Some(target) = url.strip_prefix("tyr-show:") {
+            let there = self.follow(Action::Open(format!("tyr:{target}")));
+            return match self.perspective {
+                Perspective::Browse | Perspective::Document | Perspective::Check => there,
+                _ => self.set_perspective(Perspective::Browse),
+            };
+        }
         if let Some(target) = url.strip_prefix("tyr:") {
             // By an id that two items have: the first, as links do.
             match self

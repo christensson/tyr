@@ -227,7 +227,7 @@ mod tests {
         );
         let t2 = format!("T-2 verifies R-1: {none}");
         assert_eq!(rows(Some("R-1")), [r1.clone(), t1.clone(), t2.clone()]);
-        assert_eq!(rows(Some("S-1")), [r1.clone()]);
+        assert_eq!(rows(Some("S-1")), std::slice::from_ref(&r1));
         assert_eq!(rows(None), [r1, t1, t2]);
         let ws = open(p);
         let stands = |k: &str| any(&ws, ws.resolve_any(k).unwrap());

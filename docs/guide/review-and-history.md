@@ -655,8 +655,8 @@ The code below 4 tests changed, their items did not: T-1, T-7, T-8, T-20
 
 It is no warning, makes no link suspect and fails no gate, since most such changes are honest
 upkeep. Look at the ones you don't expect. tyr compares the function with its attributes, not what
-it calls. Comments, blank lines, indentation and the place where the test stands are no change. A
-test whose item changed too is among the changed items.
+it calls. Comments, a Python docstring, blank lines, indentation and the place where the test stands
+are no change; code wrapped over other lines, as a formatter does, is one. A test whose item changed too is among the changed items.
 
 ### How it was made
 

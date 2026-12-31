@@ -207,7 +207,8 @@ impl<'a> Code<'a> {
             if let Some(r) = strings.get(self.string).filter(|r| r.start <= self.at) {
                 // Git may give a text's line ends as the system has them.
                 let written = text[self.at..r.end].replace("\r\n", "\n");
-                self.put(&written);
+                // One not closed on its line ends before the `\n`.
+                self.put(written.strip_suffix('\r').unwrap_or(&written));
                 self.at = r.end;
                 return Read::Text;
             }
@@ -350,6 +351,7 @@ impl<'a> Code<'a> {
         let mut value = false;
         let mut last = ' ';
         loop {
+            let inside = !self.open.is_empty();
             let read = self.next();
             let here = self.indent;
             match read {
@@ -357,6 +359,8 @@ impl<'a> Code<'a> {
                     edge = edge.or(here);
                     if self.open.is_empty() {
                         match c {
+                            // Of a value it ends one block: `f { … }.also { … }`.
+                            '}' if value && inside => {}
                             '}' | ';' => break,
                             ')' if script
                                 && !(self.peek()).is_some_and(|c| "({[.`\"=:".contains(c)) =>
@@ -374,7 +378,8 @@ impl<'a> Code<'a> {
                     // Brackets that do not pair, as in two branches of an `#ifdef`, end at the
                     // function's own brace.
                     let line = self.out.last().map_or("", String::as_str);
-                    if matches!(line, "}" | "};") && self.ended_at() == edge {
+                    let ends = matches!(line, "}" | "};") && self.ended_at() == edge;
+                    if ends && !(value && self.peek() == Some('.')) {
                         break;
                     }
                     if value
@@ -510,6 +515,30 @@ mod tests {
             "// @A\n@Test\nfun opens() = check(1)\n\nfun other() = 1\n",
             &["// @A\n@Test\nfun opens() = check(1)\nfun other() = 2\n"],
             &["// @A\n@Test\nfun opens() = check(2)\n\nfun other() = 1\n"],
+        ),
+        // Blocks one after the other are all of the value.
+        (
+            "b.kt",
+            "// @A\n@Test\nfun opens() = run { f(1) }.also { check(1) }\n\nfun other() = 1\n",
+            &["// @A\n@Test\nfun opens() = run { f(1) }.also { check(1) }\nfun other() = 2\n"],
+            &["// @A\n@Test\nfun opens() = run { f(1) }.also { check(2) }\n\nfun other() = 1\n"],
+        ),
+        (
+            "c.kt",
+            "class T {\n    // @A\n    @Test\n    fun opens() = run {\n        f(1)\n    }\n    .also { check(1) }\n}\nval a = 1\n",
+            &[
+                "class T {\n    // @A\n    @Test\n    fun opens() = run {\n        f(1)\n    }\n    .also { check(1) }\n\n    val b = 1\n}\n",
+            ],
+            &[
+                "class T {\n    // @A\n    @Test\n    fun opens() = run {\n        f(1)\n    }\n    .also { check(2) }\n}\nval a = 1\n",
+            ],
+        ),
+        // A quote that opens no text, whose line ends as Windows has it.
+        (
+            "c.js",
+            "// @A\nit('opens', () => {\n  const q = /\"/;\n  f(q);\n});\ng();\n",
+            &["// @A\nit('opens', () => {\n  const q = /\"/;\n  f(q);\n});\nh();\n"],
+            &["// @A\nit('opens', () => {\n  const q = /\"/;\n  f(1);\n});\ng();\n"],
         ),
         // A language whose tests are not known.
         (

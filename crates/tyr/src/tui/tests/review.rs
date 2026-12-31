@@ -701,7 +701,7 @@ fn reviewed_links_are_listed_when_asked() {
     };
     app.focus = app.ws.resolve_any(BOIL).ok();
     press(&mut app, KeyCode::Char(' '));
-    let s = screen(&mut app, 120, 50);
+    let s = screen(&app, 120, 50);
     assert!(
         s.contains("none of its links has a review that stands"),
         "{s}"
@@ -730,7 +730,7 @@ fn reviewed_links_are_listed_when_asked() {
         app.status
     );
     app.load();
-    let s = screen(&mut app, 160, 40);
+    let s = screen(&app, 160, 40);
     assert!(s.contains("1 reviewed link"), "{s}");
     assert!(s.contains("verifies → "), "{s}");
     assert!(s.contains("recorded 20") && s.contains(" in "), "{s}");
@@ -741,7 +741,7 @@ fn reviewed_links_are_listed_when_asked() {
     // Of the target: the tests that verify it.
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Char('W'));
-    let s = screen(&mut app, 160, 40);
+    let s = screen(&app, 160, 40);
     assert!(
         s.contains("verifies ← ") && !s.contains("verifies → "),
         "{s}"
@@ -749,14 +749,19 @@ fn reviewed_links_are_listed_when_asked() {
     press(&mut app, KeyCode::Esc);
 
     press(&mut app, KeyCode::Char('5'));
-    let s = screen(&mut app, 160, 40);
+    let s = screen(&app, 160, 40);
     assert!(s.contains("enter: show reviewed links"), "{s}");
     press(&mut app, KeyCode::Enter);
-    let s = screen(&mut app, 160, 40);
+    let s = screen(&app, 160, 40);
     assert!(
         s.contains("reviewed links") && s.contains("verifies → "),
         "{s}"
     );
     press(&mut app, KeyCode::Enter);
     assert_ne!(app.focus, Some(target), "the item the link is written in");
+    assert_eq!(
+        app.perspective,
+        app::Perspective::Browse,
+        "where it is shown"
+    );
 }

@@ -276,7 +276,7 @@
           "target": "R-4",
           "type": "verifies",
           "was": "unreviewed",
-          "why": "no review recorded before"
+          "why": "no review recorded at the base"
         }
       ]
     },

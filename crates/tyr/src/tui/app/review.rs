@@ -536,8 +536,8 @@ impl App {
                     }
                 };
                 let at = match &other.project {
-                    Some(p) => format!("tyr:{p}:{}", other.id),
-                    None => format!("tyr:{}", other.id),
+                    Some(p) => format!("tyr-show:{p}:{}", other.id),
+                    None => format!("tyr-show:{}", other.id),
                 };
                 Opt::new(format!("{label}  {}  {}", l.when, other.title), at)
             })

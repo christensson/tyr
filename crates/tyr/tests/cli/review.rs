@@ -1476,14 +1476,15 @@ fn review_says_what_was_confirmed() {
     shows(&out, "R-1", &first, "Close.", "Close at once.");
     commit("Judged");
     // Not committed, with keys changed to ones that a shell or tyr reads otherwise.
-    reqs("Close now.", ["-1", "R 2", "R-3"]);
+    reqs("Close now.", ["-1", "R 2", "r.md"]);
     let j = tyr(&p, &["review", "T-1", "--list", "--format", "json"]).json();
     assert_eq!(j["links"].as_array().unwrap().len(), 3, "{j}");
     let out = review(&["T-1"]);
     assert_eq!(out.matches("(was suspect: ").count(), 3, "{out}");
     shows(&out, "-1", &second, "Close at once.", "Close now.");
     shows(&out, "R 2", &first, "Close.", "Close now.");
-    shows(&out, "R-3", &first, "Close.", "Close now.");
+    // Its key is a file's name: `tyr diff` would take it for the file.
+    shows(&out, "r.md", &first, "Close.", "Close now.");
     // Reviewed before its target was committed, then changed again: in no commit.
     reqs("Close later.", keys);
     let out = review(&["T-1", "--to", "R-3"]);

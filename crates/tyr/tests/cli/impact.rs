@@ -520,7 +520,9 @@ fn a_removed_review_is_said() {
         }
         assert_eq!(report.matches("- review removed").count(), 3, "{report}");
         assert!(
-            report.contains("2 reviews done (2 of links never reviewed) · **3 reviews removed**"),
+            report.contains(
+                "2 reviews done (2 of links without a review at the base) · **3 reviews removed**"
+            ),
             "{report}"
         );
         assert_eq!(report.matches("only the way it is").count(), 1, "{report}");

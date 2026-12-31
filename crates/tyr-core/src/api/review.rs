@@ -921,19 +921,24 @@ fn confirmed(
         .filter_map(|(k, j)| {
             let j = j?;
             // With its project: an item here can have its key too.
-            let name = ws.summary_ref(pending[k].target).full_name();
+            let target = ws.summary_ref(pending[k].target);
             Some((
                 k,
-                (j.changed.clone(), diff_command(ws, &name, &j.commit.id)),
+                (j.changed.clone(), diff_command(ws, &target, &j.commit.id)),
             ))
         })
         .collect()
 }
 
-/// The command that shows what changed in item `name` since `commit`.
-pub fn diff_command(ws: &Workspace, name: &str, commit: &str) -> String {
+/// The command that shows what changed in `item` since `commit`.
+pub fn diff_command(ws: &Workspace, item: &super::ItemSummary, commit: &str) -> String {
     let short = commit.get(..8).unwrap_or(commit);
-    let name = super::command_word(name);
+    let mut name = item.full_name();
+    // A key that is a file's name too is read as the file.
+    if crate::store::exists(&ws.locate(&name)) {
+        name = item.id.clone();
+    }
+    let name = super::command_word(&name);
     let tyr = tyr_here(ws);
     match super::operands(&[&name]).starts_with("-- ") {
         true => format!("{tyr} diff --base {short} -- {name}"),

@@ -294,7 +294,7 @@
           "target": "R-2",
           "type": "verifies",
           "was": "unreviewed",
-          "why": "no review recorded before"
+          "why": "no review recorded at the base"
         },
         {
           "after": "suspect_again",

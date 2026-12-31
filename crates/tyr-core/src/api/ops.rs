@@ -481,7 +481,7 @@ pub enum Output {
     Impact(ImpactResult),
     Report(Box<super::report::ReportResult>),
     Log(LogResult),
-    Diff(DiffResult),
+    Diff(Box<DiffResult>),
     Set(SetOutput),
     Create(CreateOutput),
     Link(LinkOutput),
@@ -1012,7 +1012,9 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
-            run: Runner::Project(|ws, a| Ok(Output::Diff(super::diff::diff(ws, &args(a)?)?))),
+            run: Runner::Project(|ws, a| {
+                Ok(Output::Diff(Box::new(super::diff::diff(ws, &args(a)?)?)))
+            }),
         },
         Operation {
             name: "create",

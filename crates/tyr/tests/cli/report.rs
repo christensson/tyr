@@ -871,7 +871,7 @@ fn report_says_what_a_review_followed() {
     }
     let r = tyr(p, &["report", "--base", "HEAD"]);
     assert_eq!(r.stderr, "");
-    let counts = "7 reviews done (1 after a change of the target alone, 1 where both items changed, 1 after a change of the target before the base, 2 of new links, 1 of a link never reviewed, 1 of a link suspect again)";
+    let counts = "7 reviews done (1 after a change of the target alone, 1 where both items changed, 1 after a change of the target before the base, 2 of new links, 1 of a link without a review at the base, 1 of a link suspect again)";
     for want in [
         counts,
         "The item itself may have changed after its review.",

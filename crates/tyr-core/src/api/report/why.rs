@@ -74,7 +74,10 @@ impl ReviewAfter {
             }
             ReviewAfter::ModelChanged => format!("{n} after a change of the model"),
             ReviewAfter::NewLink => one("of a new link", "of new links"),
-            ReviewAfter::FirstReview => one("of a link never reviewed", "of links never reviewed"),
+            ReviewAfter::FirstReview => one(
+                "of a link without a review at the base",
+                "of links without a review at the base",
+            ),
             ReviewAfter::SuspectAgain => one("of a link suspect again", "of links suspect again"),
             ReviewAfter::SameReview => format!("{n} only written in another form"),
             ReviewAfter::NotKnown => format!("{n} after what is not known"),
@@ -335,7 +338,7 @@ impl<'a> Both<'a> {
             )
         };
         let Some(mark) = before.reviewed.as_deref().filter(|_| is_marked(before)) else {
-            let none = "no review recorded before";
+            let none = "no review recorded at the base";
             let why = match its.as_deref().unwrap_or_default() {
                 [] if mine.is_empty() => none.to_string(),
                 [] => format!("{none}; {}", of(item, &mine)),
@@ -592,13 +595,13 @@ mod tests {
         p.write("t.md", &test(1, "Holds.", &[1]));
         p.commit();
         p.review("T-1");
-        p.says("HEAD", FirstReview, "no review recorded before");
+        p.says("HEAD", FirstReview, "no review recorded at the base");
         p.replace("t.md", "Holds.", "Holds long.");
-        let why = "no review recorded before; T-1 changed (text)";
+        let why = "no review recorded at the base; T-1 changed (text)";
         p.says("HEAD", FirstReview, why);
         p.replace("r.md", "Hold.", "Hold it.");
         p.review("T-1");
-        let why = "no review recorded before; both changed: R-1 (text), T-1 (text)";
+        let why = "no review recorded at the base; both changed: R-1 (text), T-1 (text)";
         p.says("HEAD", FirstReview, why);
 
         // What counts in a review, and the form in which one is written.

@@ -2519,13 +2519,13 @@ fn run_project(
             if f == Format::Text && !r.reviewed {
                 // What changed in each target since the version its links were reviewed
                 // against, once for each target and version.
-                let mut seen: Vec<(String, String)> = Vec::new();
+                let mut seen: Vec<(&tyr_core::api::ItemSummary, String)> = Vec::new();
                 // A group shows its change itself.
                 let alone = r.links.iter().any(|l| l.group.is_none());
                 for l in r.links.iter().filter(|l| l.group.is_none() == alone) {
                     if let Some(c) = &l.reviewed_version {
                         let short = c.id[..c.id.len().min(8)].to_string();
-                        let one = (l.target.full_name(), short);
+                        let one = (&l.target, short);
                         if !seen.contains(&one) {
                             seen.push(one);
                         }
@@ -2534,13 +2534,14 @@ fn run_project(
                 let tyr = review::tyr_here(ws);
                 match seen.as_slice() {
                     [] => {}
-                    [(name, short)] => eprintln!(
-                        "hint: what changed in {name} since {short}, the version reviewed: `{}`",
-                        review::diff_command(ws, name, short)
+                    [(target, short)] => eprintln!(
+                        "hint: what changed in {} since {short}, the version reviewed: `{}`",
+                        target.full_name(),
+                        review::diff_command(ws, target, short)
                     ),
-                    [(name, short), ..] => eprintln!(
+                    [(target, short), ..] => eprintln!(
                         "hint: what changed in a target since the version its row names: `{tyr} diff TARGET --base VERSION`, such as `{}`",
-                        review::diff_command(ws, name, short)
+                        review::diff_command(ws, target, short)
                     ),
                 }
             }
