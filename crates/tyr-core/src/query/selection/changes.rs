@@ -161,7 +161,8 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
             }
             let headings = &columns.headings;
             let key = (columns.names.iter()).position(|c| c.trim() == "key" || c.trim() == "id");
-            let have = rows_in(&l.content, headings, key);
+            // Where nobody can read what is written, nobody can say what came or went.
+            let have = rows_in(&l.content, headings, key)?;
             match key {
                 Some(ix) => cells.extend(
                     have.into_iter()
@@ -172,7 +173,7 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
                     let rows = crate::refs::table_rows(world, 0, li);
                     if !current {
                         let now = crate::refs::table_lines(world, l, &columns, &rows);
-                        let now = rows_in(&crate::refs::compared(&now), headings, None);
+                        let now = rows_in(&crate::refs::compared(&now), headings, None)?;
                         let mut now_by_row: HashMap<Vec<String>, usize> = HashMap::new();
                         for r in now {
                             *now_by_row.entry(r).or_default() += 1;
@@ -332,82 +333,100 @@ impl Waits {
 
 /// The rows of a table's text `lines`, as [`crate::refs::table_lines`] writes them under
 /// `headings`: of a pipe table, a grid with a line of dashes, or records. The cell of column
-/// `full` is never empty.
-fn rows_in(lines: &[String], headings: &[String], full: Option<usize>) -> Vec<Vec<String>> {
+/// `full` is never empty. `None` where they are records that cannot be told apart from their
+/// values, under headings that were renamed since.
+fn rows_in(lines: &[String], headings: &[String], full: Option<usize>) -> Option<Vec<Vec<String>>> {
     let lines: Vec<&str> = (lines.iter().map(|l| l.as_str()))
         // (A tag that is not read is taken for text.)
         .filter(|l| !l.starts_with("```") && !l.starts_with("<tyr-"))
         .collect();
     let Some(first) = lines.first() else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     // Below the headings and their rule.
     let body = lines.get(2..).unwrap_or_default();
     if first.starts_with('|') {
-        return (body.iter().filter_map(|l| cells_of(l)))
-            .map(|mut r| {
-                // (After the last `|` there is nothing.)
-                r.truncate(headings.len());
-                r
-            })
-            .collect();
+        let rows = (body.iter().filter_map(|l| cells_of(l))).map(|mut r| {
+            // (After the last `|` there is nothing.)
+            r.truncate(headings.len());
+            r
+        });
+        return Some(rows.collect());
     }
     // A grid has a rule of dashes for each column, at least as wide as its heading.
     let rule = lines.get(1).copied().unwrap_or_default();
+    let widths: Vec<usize> = rule.split_whitespace().map(str::len).collect();
     let grid = rule.chars().all(|c| c == '-' || c == ' ')
-        && rule.split_whitespace().count() == headings.len()
-        && (headings.len() > 1 || rule.len() >= first.chars().count());
-    if !grid && let Some(rows) = records_in(&lines, headings.len()) {
-        return rows;
+        && (widths.len() > 1 || widths.len() == 1 && rule.len() >= first.chars().count());
+    if grid {
+        return Some(body.iter().map(|l| grid_row(l, &widths, full)).collect());
     }
+    if let Some(rows) = records_in(&lines, headings.len()) {
+        return Some(rows);
+    }
+    // By the headings of now: also with a column more or less than was written.
     let starts = |l: &str, h: &String| {
         l.strip_prefix(h.as_str())
             .is_some_and(|r| r.starts_with(':'))
     };
-    if headings.first().is_some_and(|h| starts(first, h)) {
-        return (lines.split(|l| *l == "---"))
-            .map(|record| {
-                let mut row: Vec<String> = Vec::new();
-                for l in record {
-                    match headings.get(row.len()).filter(|h| starts(l, h)) {
-                        Some(h) => row.push(l[h.len() + 1..].trim().to_string()),
-                        None => {
-                            if let Some(v) = row.last_mut() {
-                                v.extend([" ", l]);
-                            }
+    if !headings.first().is_some_and(|h| starts(first, h)) {
+        return None;
+    }
+    let rows: Vec<Vec<String>> = (lines.split(|l| *l == "---"))
+        .map(|record| {
+            let mut row: Vec<String> = Vec::new();
+            for l in record {
+                match headings.get(row.len()).filter(|h| starts(l, h)) {
+                    Some(h) => row.push(l[h.len() + 1..].trim().to_string()),
+                    None => {
+                        if let Some(v) = row.last_mut() {
+                            v.extend([" ", l]);
                         }
                     }
                 }
-                row.iter().map(|c| label(c)).collect()
-            })
-            .collect();
-    }
-    let widths: Vec<usize> = (lines.get(1).copied().unwrap_or_default())
-        .split_whitespace()
-        .map(str::len)
+            }
+            row.iter().map(|c| label(c)).collect()
+        })
         .collect();
-    body.iter().map(|l| grid_row(l, &widths, full)).collect()
+    let all = full.is_none_or(|ix| rows.iter().all(|r| ix < r.len()));
+    all.then_some(rows)
 }
 
 /// The rows of a table's text written as records of `n` lines `Heading: value`, by where the
 /// values start, whatever the headings read: another project may have given its field a new
-/// name since. `None` where the lines are not `n` such lines a record.
+/// name since. The headings are the lines' starts that every record has. `None` where those are
+/// not `n`: a value wrapped to a line that ends in `:` can look like one.
 fn records_in(lines: &[&str], n: usize) -> Option<Vec<Vec<String>>> {
-    // Where a line has its value when values start at `at`; a value may be empty.
-    let value = |l: &str, at: usize| -> Option<String> {
+    // A line's heading and value when values start at `at`; a value may be empty.
+    let split = |l: &str, at: usize| -> Option<(String, String)> {
         let chars: Vec<char> = l.chars().collect();
         let head: String = chars[..at.min(chars.len())].iter().collect();
         let blank = chars.len() < at || chars[at - 1] == ' ';
-        let starts = blank && chars.get(at) != Some(&' ') && head.trim_end().ends_with(':');
-        starts.then(|| chars.get(at..).unwrap_or_default().iter().collect())
+        let head = head.trim_end();
+        let starts = blank && chars.get(at) != Some(&' ') && head.ends_with(':');
+        let value = || chars.get(at..).unwrap_or_default().iter().collect();
+        starts.then(|| (head.to_string(), value()))
     };
+    let records: Vec<&[&str]> = lines.split(|l| *l == "---").collect();
     let read = |at: usize| -> Option<Vec<Vec<String>>> {
-        (lines.split(|l| *l == "---"))
+        let heads_of = |record: &[&str]| -> Vec<String> {
+            let heads = record.iter().filter_map(|l| split(l, at));
+            heads.map(|(h, _)| h).collect()
+        };
+        let mut heads = heads_of(records.first()?);
+        for record in &records[1..] {
+            let these: HashSet<String> = heads_of(record).into_iter().collect();
+            heads.retain(|h| these.contains(h));
+        }
+        if heads.len() != n {
+            return None;
+        }
+        (records.iter())
             .map(|record| {
                 let mut row: Vec<String> = Vec::new();
-                for l in record {
-                    match value(l, at) {
-                        Some(v) => row.push(v),
+                for l in *record {
+                    match split(l, at).filter(|(h, _)| heads.get(row.len()) == Some(h)) {
+                        Some((_, v)) => row.push(v),
                         None => row.last_mut()?.extend([" ", l]),
                     }
                 }
@@ -416,8 +435,7 @@ fn records_in(lines: &[&str], n: usize) -> Option<Vec<Vec<String>>> {
             .collect()
     };
     // The longest heading has one blank before its value: no other place fits every line.
-    let first = lines.split(|l| *l == "---").next()?;
-    let places: BTreeSet<usize> = (first.iter())
+    let places: BTreeSet<usize> = (records.first()?.iter())
         .flat_map(|l| {
             let chars: Vec<char> = l.chars().collect();
             (1..chars.len())
@@ -498,6 +516,10 @@ fn label(cell: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn read(lines: &[String], headings: &[String], full: Option<usize>) -> Vec<Vec<String>> {
+        super::rows_in(lines, headings, full).unwrap()
+    }
+
     /// <tyr-item id="5a1c7e30-2b94-4d6f-8e07-c3f9a1d2b684" type="unittest">
     /// The rows of a table's text are read as they were written, as a pipe table, a grid and
     /// records: a `|` and a tag in a value, an empty cell first in a row, a wrapped value,
@@ -510,9 +532,9 @@ mod tests {
         let headings = s(&["Status", "Key", "Title"]);
         let rows = vec![s(&["open", "A-1", "One thing"]), s(&["", "A-20", ""])];
         let lines = crate::refs::compared(&crate::refs::grid(&headings, &rows, false));
-        assert_eq!(super::rows_in(&lines, &headings, Some(1)), rows);
+        assert_eq!(read(&lines, &headings, Some(1)), rows);
         let lines = crate::refs::grid(&headings, &rows, true);
-        assert_eq!(super::rows_in(&lines, &headings, Some(1)), rows);
+        assert_eq!(read(&lines, &headings, Some(1)), rows);
         let records = s(&[
             "```text",
             "Status: open",
@@ -525,11 +547,11 @@ mod tests {
             "Title:",
             "```",
         ]);
-        assert_eq!(super::rows_in(&records, &headings, Some(1)), rows);
+        assert_eq!(read(&records, &headings, Some(1)), rows);
         let one = s(&["Key"]);
         let rows = vec![s(&["A-1"]), s(&["B|<tyr-ref>"])];
         assert_eq!(
-            super::rows_in(
+            read(
                 &s(&["Key: A-1", "---", "Key: B|&lt;tyr-ref>"]),
                 &one,
                 Some(0)
@@ -537,7 +559,7 @@ mod tests {
             rows
         );
         assert_eq!(
-            super::rows_in(
+            read(
                 &s(&["Key", "--------------", "A-1", "B|&lt;tyr-ref>"]),
                 &one,
                 Some(0)
@@ -545,7 +567,7 @@ mod tests {
             rows
         );
         assert_eq!(
-            super::rows_in(
+            read(
                 &s(&[
                     "| Key |",
                     "| --- |",
@@ -571,7 +593,8 @@ mod tests {
     /// <tyr-item id="bdf1f6e2-41f8-40e3-be81-00212f96617d" type="unittest">
     /// Records are read under headings that were renamed since, by where their values start:
     /// wrapped and empty values, a value that reads like a heading, a heading with a colon, one
-    /// column alone. A grid is never taken for records.
+    /// column alone. A grid is never taken for records, and records that cannot be told apart
+    /// are not read.
     /// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -592,11 +615,11 @@ mod tests {
             s(&["low", "A-1", "Title: see Key: B-2, and more:"]),
             s(&["", "A-2", ""]),
         ];
-        assert_eq!(super::rows_in(&records, &new, Some(1)), rows);
+        assert_eq!(read(&records, &new, Some(1)), rows);
         let one = s(&["Number"]);
         let keys = [s(&["A-1"]), s(&["A-2"])];
         assert_eq!(
-            super::rows_in(&s(&["Key: A-1", "---", "Key: A-2"]), &one, Some(0)),
+            read(&s(&["Key: A-1", "---", "Key: A-2"]), &one, Some(0)),
             keys
         );
         for (grid, heads, rows) in [
@@ -607,8 +630,18 @@ mod tests {
                 &[s(&["A-1", "x: y"])],
             ),
         ] {
-            assert_eq!(super::rows_in(&grid, heads, Some(0)), rows);
+            assert_eq!(read(&grid, heads, Some(0)), rows);
         }
+        // A value wrapped to a last line that ends in a colon.
+        let wrapped = s(&["Key:   A-1", "Title: In a", "fog:"]);
+        let other = s(&["---", "Key:   A-2", "Title: b"]);
+        let (new, old) = (s(&["Number", "Text"]), s(&["Key", "Title"]));
+        let first = s(&["A-1", "In a fog:"]);
+        let two = [wrapped.clone(), other].concat();
+        assert_eq!(read(&two, &new, Some(0)), [first.clone(), s(&["A-2", "b"])]);
+        // Alone, it may be a heading: read by the headings it was written under, or not at all.
+        assert_eq!(read(&wrapped, &old, Some(0)), [first]);
+        assert_eq!(super::rows_in(&wrapped, &new, Some(0)), None);
     }
 
     /// <tyr-item id="7e0b5c93-d2a8-4f16-8b4d-a6c1f39e2705" type="unittest">

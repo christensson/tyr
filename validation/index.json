@@ -4734,7 +4734,7 @@
         "events-selection-unknown-project",
         "events-selection-unknown-value"
       ],
-      "hash": "83a8540c752b2f61",
+      "hash": "a7626c7840b623f2",
       "id": "eeff6881-84dc-40f4-99e1-336ee13d4cc5",
       "key": "SW-LIST-19",
       "title": "A selection that cannot be read",
@@ -4777,7 +4777,7 @@
         "table-column-unavailable",
         "table-heading-external"
       ],
-      "hash": "4870d70ae88be1da",
+      "hash": "16964f3d0d0fcac5",
       "id": "1c7e82d7-4a42-4809-814b-7b64fa40c887",
       "key": "SW-TREF-28",
       "title": "Columns of another project's items",

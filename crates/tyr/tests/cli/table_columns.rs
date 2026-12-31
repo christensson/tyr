@@ -251,7 +251,7 @@ fn a_new_table_takes_the_columns_of_the_projects_asked() {
 
 /// <tyr-item id="9ce03cb8-96a6-463f-b2b6-3b58aa3b918f" type="integrationtest">
 /// `doc` gives a table's headings in JSON, those its text has; in text, a table with a wrong
-/// column is a note that says so, not rows without columns.
+/// column is a note that says so, not rows without columns, as in an item's text shown.
 /// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -293,6 +293,31 @@ fn doc_gives_the_headings_of_a_table() {
         r.stdout
     );
     assert!(!r.stdout.contains("not known"), "{}", r.stdout);
+    // Nor does the text of an item show one that is wrong as an empty one (`--rendered` comes
+    // with the terminal UI).
+    if !cfg!(feature = "tui") {
+        return;
+    }
+    let item = "eeeeeeee-0000-4000-8000-000000000009";
+    let show = |table: &str| {
+        let text = format!("<tyr-item id=\"{item}\" type=\"van_note\">\n\n{table}\n</tyr-item>\n");
+        write_file(&p, "shown.md", &text);
+        tyr(&p, &["show", item, "--rendered"]).stdout
+    };
+    let table = |columns: &str, child: &str| {
+        format!("<tyr-table columns=\"{columns}\">\n{child}\n</tyr-table>\n")
+    };
+    let theirs = "<tyr-query project=\"t/platform\" q='true'/>";
+    let note = "A table without valid columns (see ";
+    let out = show(&table("key, cod", theirs));
+    assert!(out.contains(note) && !out.contains("Cod"), "{out}");
+    for right in [
+        table("key, code", theirs),
+        table("key, cod", "<tyr-query project=\"t/none\" q='true'/>"),
+    ] {
+        let out = show(&right);
+        assert!(!out.contains(note), "{out}");
+    }
 }
 
 /// <tyr-item id="0390fbb6-73c0-46f8-8cad-479c18d96388" type="integrationtest">
@@ -364,7 +389,7 @@ fn a_products_new_label_moves_no_item_of_a_selection() {
             "<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000{n}\" type=\"need\" key=\"N-{n}\" needs=\"rain: heavy, or snow\">\n{text}\n</tyr-item>\n\n"
         )
     };
-    let long = "Title: the lamp shall light up in every weather: rain, snow and fog, for as long as the driver keeps the switch pressed down.";
+    let long = "Title: the lamp shall light up in every weather: rain, snow and fog, for as long as the driver keeps the switch pressed down in a hard winter or in fog:";
     write_file(&lib, "n.md", &(need(1, long) + &need(2, "Beep.")));
     write_file(
         &app,

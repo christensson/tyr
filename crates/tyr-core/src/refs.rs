@@ -2275,6 +2275,7 @@ fn display_tables<'a>(
         let (mut asked, mut named) = (Vec::new(), 0);
         // The projects it asks, whose names stand above the columns.
         let mut projects: Vec<Option<String>> = Vec::new();
+        let mut unclear = false;
         for m in CHILD.captures_iter(body) {
             let node = m.get(0).expect("whole").as_str();
             let open_end = node.find('>').map_or(node.len(), |p| p + 1);
@@ -2290,6 +2291,7 @@ fn display_tables<'a>(
                 let project = get("project").filter(|p| !p.is_empty());
                 projects.push(project.clone());
                 named += usize::from(!target.is_empty());
+                unclear |= target.is_empty();
                 match target_in(w, k, &target, project.as_deref()) {
                     Target::Found { item, .. } => rows.push(Row::Item(item)),
                     _ if target.is_empty() => {}
@@ -2302,6 +2304,7 @@ fn display_tables<'a>(
                 let found = (spec.clone().map_err(QueryError::Invalid))
                     .and_then(|spec| shown_rows(w, k, &spec, selection));
                 projects.extend(spec.as_ref().ok().map(|s| s.project.clone()));
+                unclear |= spec.is_err();
                 asked.push(match spec {
                     Ok(spec) => caption::Asked::new(w, k, spec, found.clone()),
                     Err(_) => caption::Asked::malformed(),
@@ -2321,6 +2324,11 @@ fn display_tables<'a>(
         let unread = (CHILD.replace_all(body, "").lines().map(str::trim))
             .find(|l| !l.is_empty())
             .is_some_and(|l| l.starts_with("<tyr-"));
+        let mut asks = Asks::of(w, k, projects.iter().map(Option::as_deref));
+        asks.unclear |= unclear || unread;
+        if columns::judge(w, k, &asks, &columns).wrong.is_some() {
+            return "*A table without valid columns (see `tyr check`).*".into();
+        }
         // A paragraph each: what its queries ask and find above it, why not below.
         let above = Caption::new(&asked, named, unread).map(|c| as_plain(&c.line(CAPTION)));
         let failed = failed.join("\n\n");
@@ -2350,7 +2358,6 @@ fn display_tables<'a>(
                 }
             }
         }
-        let asks = Asks::of(w, k, projects.iter().map(Option::as_deref));
         let headings: Vec<String> = (columns::headings(w, &asks, &columns).into_iter())
             .map(|h| h.replace('|', "\\|"))
             .collect();

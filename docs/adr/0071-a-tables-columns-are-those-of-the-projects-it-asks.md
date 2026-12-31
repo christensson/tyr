@@ -19,8 +19,8 @@ this project's name, above values that mean something else there.
   projects that the table does not ask make no column right, nor does the opened one.
 - Where no project at hand has the column and one asked is not available, nobody can judge it:
   `external-unavailable` counts it beside the links, references and queries, so
-  `--require-externals` fails. Beside a query, reference or tag with an error of its own the
-  column waits for that. The text stays as it is written in each of these cases.
+  `--require-externals` fails. Beside a query, reference or tag that does not tell which project
+  it asks, which is an error of its own, the column waits for that. The text stays as it is written in each of these cases.
 - A heading is the name that the asked projects which have the column give it. Where they give
   different ones all stand there, in the order asked: `Paint grade / Safety grade`. Cells keep
   their values as written.

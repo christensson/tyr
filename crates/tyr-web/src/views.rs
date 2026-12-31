@@ -1552,9 +1552,7 @@ mod tests {
         t["rows"] = json!([{"item": {"item": "R-1"}, "cells": ["R-1"]}]);
         let html = table_html(&t);
         assert!(html.find("nothing found").unwrap() < html.find("<table").unwrap());
-        assert!(
-            table_html(&json!({"columns": [], "rows": []})).contains("without valid columns")
-        );
+        assert!(table_html(&json!({"columns": [], "rows": []})).contains("without valid columns"));
     }
 
     /// <tyr-item id="0f4bec86-6521-481c-8868-a8bb03060e6a" type="unittest">
