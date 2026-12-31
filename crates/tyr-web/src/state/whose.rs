@@ -292,12 +292,9 @@ impl OwnId {
 }
 
 #[cfg(test)]
-#[path = "../../../tyr-core/tests/common/contradicting.rs"]
-mod contradicting;
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contradicting;
     use tyr_core::api::{Access, Workspace, ops};
 
     /// What the operation `op` answers in `dir`.

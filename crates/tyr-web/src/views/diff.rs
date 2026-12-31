@@ -5,6 +5,7 @@ use super::*;
 use tyr_core::api::diff::{FieldDiff, Moved, TextDiff};
 use tyr_core::api::history;
 
+use crate::edit::{FieldSpec, type_fields_in};
 use crate::state::Route;
 
 use crate::md::Leaf;
@@ -289,22 +290,26 @@ pub fn long_and_short(d: &Value) -> (Vec<(FieldDiff, TextDiff)>, Vec<FieldDiff>)
     (long, short)
 }
 
+/// How the changed field `name` of a diff's item reads where it holds Markdown, by the `fields`
+/// that the model of its project, as it is now, gives its type: both versions, also the one from
+/// when it did not. `None`: as written, as one of a model that is not known.
+fn reads_as<'a>(d: &'a Value, name: &'a str, fields: &[FieldSpec]) -> Option<Read<'a>> {
+    let markdown = (fields.iter()).any(|s| s.name == name && s.ty == "markdown");
+    let own = (d["item"]["id"].as_str()).filter(|_| d["item"]["project"].is_null());
+    markdown.then(|| Read::field(own, name))
+}
+
 /// A long field's change below its name: Markdown as the item's text is shown, another
 /// value always as written.
 fn long_field(d: &Value, f: &FieldDiff, t: &TextDiff, side: bool, rich: bool) -> AnyView {
-    // Another project's model is not read here.
-    let id = (d["item"]["project"].is_null())
-        .then(|| d["item"]["id"].as_str())
-        .flatten();
-    let markdown = id.is_some()
-        && crate::edit::type_fields(&TypeOf::of_item(&d["item"]))
-            .iter()
-            .any(|s| s.name == f.name && s.ty == "markdown");
-    let shown = match id {
-        Some(id) if rich && markdown => {
-            rich_text(&t.old, &t.new, Read::Field(id, &f.name), usize::MAX, side)
-        }
-        _ => {
+    let ty = TypeOf::of_item(&d["item"]);
+    // Followed: drawn again when the model says something else of the field.
+    let fields = store().with_model(ty.project(), |m| type_fields_in(m, ty.name()));
+    let what = reads_as(d, &f.name, &fields);
+    let markdown = what.is_some();
+    let shown = match what.filter(|_| rich) {
+        Some(what) => rich_text(&t.old, &t.new, what, usize::MAX, side),
+        None => {
             let hunks = (t.hunks.iter())
                 .map(|h| diff_hunk(&serde_json::to_value(h).unwrap_or_default(), side))
                 .collect_view();
@@ -664,25 +669,26 @@ pub(super) fn diff_panel_with(
         // What it shows changed; a commit changes what "uncommitted" or HEAD shows.
         let _ = (keyed.get(), s.vcs_rev.get());
         async move {
-            match a {
+            let a = a?;
+            let r = if a["answer"].is_object() {
                 // What there is to show, when it cannot be asked.
-                Some(a) if a["answer"].is_object() => {
-                    let v = a["answer"].clone();
-                    Some((a, Ok(v)))
+                Ok(a["answer"].clone())
+            } else {
+                let (of, asked) = diff_asks(&a, &p);
+                let r = api::read(&of, "diff", whole_texts(&asked)).await;
+                let r = r.map(with_texts);
+                if of == p {
+                    r
+                } else {
+                    r.map(|v| from_project(v, &of))
                 }
-                Some(a) => {
-                    let (of, asked) = diff_asks(&a, &p);
-                    let r = api::read(&of, "diff", whole_texts(&asked)).await;
-                    let r = r.map(with_texts);
-                    let r = if of == p {
-                        r
-                    } else {
-                        r.map(|v| from_project(v, &of))
-                    };
-                    Some((a, r))
-                }
-                None => None,
+            };
+            // Which of its fields are Markdown is known before it is drawn.
+            if let Ok(v) = &r {
+                let items = v["items"].as_array().into_iter().flatten();
+                s.defs_for(items.map(|d| &d["item"])).await;
             }
+            Some((a, r))
         }
     });
     // Wide enough to show old beside new: measured as drawn and as the window changes.
@@ -776,6 +782,55 @@ pub(super) fn diff_panel_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contradicting;
+    use tyr_core::api::{Access, Workspace, ops};
+
+    /// <tyr-item id="d8068914-8425-43cd-b788-1b2417524a81" type="unittest">
+    /// Which long fields of a compared item are Markdown is said by the model of the project it
+    /// belongs to, of two whose models contradict each other, seen from either; of an item whose
+    /// project's model is not known none is, whatever the project shown says. A reference in one
+    /// of another project reads as its text.
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// <tyr-link type="verifies" target="d51555a6-6a1f-4b35-a20d-04cd2c6d5622"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_field_is_markdown_by_its_own_projects_model() {
+        let top = std::env::temp_dir().join(format!("tyr-web-compared-{}", std::process::id()));
+        contradicting::contradicting(&top);
+        let fields = |dir: &str| {
+            let mut ws = Workspace::open(&top.join(dir), Access::ReadOnly).unwrap();
+            let m = ops::find("model").unwrap().run(&mut ws, json!({}));
+            type_fields_in(&m.unwrap().to_json(), "prd_req")
+        };
+        let (vehicle, platform) = (fields("vehicle"), fields("platform"));
+        std::fs::remove_dir_all(&top).ok();
+        let own = json!({"item": {"id": contradicting::BAY, "type": "prd_req"}});
+        for (theirs, ours, field, not) in [
+            (&platform, &vehicle, "test_field", "notes"),
+            (&vehicle, &platform, "notes", "test_field"),
+        ] {
+            let other = json!({"item": {
+                "id": contradicting::BAY, "type": "prd_req", "project": "t/other",
+            }});
+            // As `defs_for` leaves it, with the model and where that can't be read.
+            assert!(matches!(
+                reads_as(&other, field, theirs),
+                Some(Read::Elsewhere)
+            ));
+            assert!(reads_as(&other, not, theirs).is_none());
+            assert!(reads_as(&other, field, &[]).is_none() && reads_as(&other, not, &[]).is_none());
+            // The project's own, whose fields of these names are the other way round.
+            assert!(
+                matches!(reads_as(&own, not, ours), Some(Read::Field(i, n)) if i == contradicting::BAY && n == not)
+            );
+            assert!(reads_as(&own, field, ours).is_none());
+        }
+        // Asked with the project of the item, and before it is drawn.
+        let code = include_str!("diff.rs");
+        let code = &code[..code.find("\nmod tests").unwrap()];
+        assert!(code.contains("with_model(ty.project(), |m| type_fields_in(m, ty.name()))"));
+        assert!(code.contains("s.defs_for(items.map(|d| &d[\"item\"])).await;"));
+    }
 
     /// <tyr-item id="e28a33d4-b620-4f69-956c-5440e8b7cd3d" type="unittest">
     /// A reference in another project's text reads as its text in a comparison and in Review's

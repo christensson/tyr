@@ -150,3 +150,53 @@ fn a_table_is_headed_by_the_projects_it_asks() {
     let s = shown("vehicle", BAY, 0);
     assert!(s.contains("a table without valid columns"), "{s}");
 }
+
+/// <tyr-item id="0ea8f515-2c34-4413-bb5e-f138d6ce0f3d" type="unittest">
+/// Whether a changed long field of another project's item is shown rendered is said by that
+/// project's model, also where the opened project has a type and a field of the same names of
+/// another kind; an own item's by the opened project's.
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_compared_field_is_markdown_by_its_own_model() {
+    let d = tempfile::tempdir().unwrap();
+    contradicting(d.path());
+    if !git(d.path(), &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    for dir in ["vehicle", "platform"] {
+        let p = d.path().join(dir);
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+    }
+    assert!(git(d.path(), &["init", "-q"]));
+    assert!(git(d.path(), &["add", "-A"]));
+    assert!(git(d.path(), &["commit", "-qm", "First"]));
+    // Each long enough to be compared as a text.
+    let more = "and more of it, so that the value is a long one";
+    for dir in ["vehicle", "platform"] {
+        let f = d.path().join(dir).join("own.md");
+        let text = std::fs::read_to_string(&f).unwrap();
+        let text = text.replace("bold** ", &format!("bold** {more} "));
+        std::fs::write(&f, text.replace("stars** ", &format!("stars** {more} "))).unwrap();
+    }
+    let ws = Workspace::open(&d.path().join("vehicle"), tyr_core::api::Access::ReadOnly).unwrap();
+    let kinds = |item: &str| -> Vec<(String, bool)> {
+        let args = tyr_core::api::diff::DiffArgs {
+            item: Some(item.to_string()),
+            ..Default::default()
+        };
+        let r = tyr_core::api::diff::diff(&ws, &args).unwrap();
+        (r.items[0].fields.iter())
+            .filter(|f| f.text(&Default::default()).is_some())
+            .map(|f| (f.name.clone(), f.markdown))
+            .collect()
+    };
+    let is = |n: &str, markdown| (n.to_string(), markdown);
+    assert_eq!(
+        kinds(&format!("t/platform:{PRD}")),
+        [is("notes", false), is("test_field", true)]
+    );
+    assert_eq!(kinds(BAY), [is("notes", true)]);
+}
