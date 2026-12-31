@@ -44,7 +44,7 @@ pub struct CreateArgs {
     /// After this item (in a source file: in its comment).
     #[serde(default)]
     pub after: Option<String>,
-    /// Before this item (in a source file: in its comment).
+    /// Before this item, likewise.
     #[serde(default)]
     pub before: Option<String>,
     /// Under this heading of Markdown `file` (text or whole line): after its
@@ -68,7 +68,7 @@ pub struct CreateArgs {
     /// A section heading to put before it (Markdown).
     #[serde(default)]
     pub heading: Option<String>,
-    /// A new document's title, without the `#`.
+    /// A new document's title, no `#`.
     #[serde(default)]
     pub doc_title: Option<String>,
     /// A new document's introduction.
@@ -97,6 +97,9 @@ pub struct CreateArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub like_links: Option<Vec<like::LikeLink>>,
+    /// With `prose`: write nothing, say what it makes.
+    #[serde(default)]
+    pub check: bool,
     /// Items in order, all or none; `type`, `file` and place outside apply to all. A `line`
     /// is as before the call.
     #[serde(default)]
@@ -105,7 +108,13 @@ pub struct CreateArgs {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateResult {
+    /// Left out with `check`: it gets one when it is written.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
+    /// Only looked at, as `check` asked: nothing was written, and `line` is where its text
+    /// stands now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
     /// What `check --strict` now reports about the new item (`code: message`), such as a
     /// missing required link or word, or a link to an obsolete item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -113,6 +122,9 @@ pub struct CreateResult {
     /// The new item's key (its field `key`, else its first unique field), when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// With `prose`: the number its text starts with, where its key is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
     /// Project-relative file, or `None` when the item was only rendered (no file given).
     pub file: Option<String>,
     pub line: Option<usize>,
@@ -203,6 +215,7 @@ impl<'w> Prepared<'w> {
 }
 
 pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
+    prose::refuse_check(args)?;
     run_in_list(ws, args, None)
 }
 
@@ -334,7 +347,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             let text = edit::render_item(ft, &item);
             Ok(CreateResult {
                 id,
+                checked: false,
                 key,
+                number: None,
                 findings: Vec::new(),
                 file: None,
                 line: None,
@@ -411,7 +426,9 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
             };
             Ok(CreateResult {
                 id,
+                checked: false,
                 key,
+                number: None,
                 findings: Vec::new(),
                 file: Some(model.rel_path(&p)),
                 line: Some(line),
@@ -928,10 +945,28 @@ pub(crate) fn prepare<'w>(
     })
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// The result of `create` with `items`: each item made, in order.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateManyResult {
     pub created: Vec<CreateResult>,
+    /// Only looked at, as `check` asked: nothing was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
+    /// With `prose`: the text between the first and the last of them that is in no item (without
+    /// headings), the first ones of many.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<prose::LeftText>,
+    /// How many more there are.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_out_more: usize,
+    /// With `prose`: how many paragraphs, lists and tables of the file above the first and below
+    /// the last of them are in no item.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub around: usize,
     /// What the write changed in the check that is about none of them (lists out of date), as
     /// an item's own `findings` tell the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1019,11 +1054,15 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
 
 /// `create`, with or without `items`.
 pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
+    prose::refuse_check(args)?;
     if like::split::wanted(args) {
         let r = like::split::run(ws, args)?;
         Ok(CreateOutput::One(r))
     } else if prose::wanted(args) {
-        prose::run(ws, args)
+        match args.check {
+            true => prose::look(ws, args),
+            false => prose::run(ws, args),
+        }
     } else if args.items.is_empty() {
         let before = ws.findings(&[], false, false)?;
         let r = ws.together(|ws| {
@@ -1225,7 +1264,14 @@ fn create_each(
         }
         findings = super::new_findings(before, stale);
     }
-    Ok(CreateManyResult { created, findings })
+    Ok(CreateManyResult {
+        created,
+        checked: false,
+        left_out: Vec::new(),
+        left_out_more: 0,
+        around: 0,
+        findings,
+    })
 }
 
 /// Refuse before the first write an item that the call names in vain: one to put another next

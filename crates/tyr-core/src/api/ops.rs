@@ -407,8 +407,8 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`known_gaps` without `add` or with `check`, `review` with `list`, or with neither `items` nor `group`; `edit_model` and `set` with
-    /// `check`), or
+    /// only read (`known_gaps` without `add` or with `check`, `review` with `list`, or with neither `items` nor `group`; `edit_model`, `set` and
+    /// `create` with `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
     /// front end decides by this rule (the command line through its registry operation):
@@ -427,7 +427,7 @@ impl Operation {
         let lists = self.name == "review"
             && args.get("group").is_none_or(Value::is_null)
             && (flag("list") || args.get("items").is_none_or(none));
-        let checks = matches!(self.name, "edit_model" | "set") && flag("check");
+        let checks = matches!(self.name, "edit_model" | "set" | "create") && flag("check");
         let listed = self.name == "known_gaps" && (!flag("add") || flag("check"));
         self.kind != Kind::Read && !lists && !checks && !listed
     }
@@ -1017,7 +1017,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item. It writes no code: write a test's function first.",
+            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several, `prose` turns a document's text into an item, naming what is `left_out`: look with `check` first. It writes no code: write a test's function first.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -1992,6 +1992,16 @@ mod tests {
             (
                 "edit_model",
                 json!({"check": true, "replace": "name: Brake controller", "with": "name: X"}),
+            ),
+            (
+                "create",
+                json!({
+                    "type": "sys_req", "file": "requirements/system/brake.md", "check": true,
+                    "prose": concat!(
+                        "This document holds the system requirements of the brake controller. Items are written\n",
+                        "as `<tyr-item>` nodes; see the repository README.",
+                    ), "fields": {"key": "SYS-BRK-#", "asil": "QM"},
+                }),
             ),
         ];
         assert!(reads.iter().all(|(n, a)| !find(n).unwrap().writes(a)));

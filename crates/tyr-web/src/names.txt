@@ -87,8 +87,11 @@ CoverageResult.rules
 CoverageResult.to_review
 CoveredFrom.items
 CoveredFrom.project
+CreateManyResult.checked
 CreateManyResult.created
 CreateManyResult.findings
+CreateManyResult.left_out
+CreateResult.checked
 CreateResult.end_line
 CreateResult.file
 CreateResult.findings
@@ -97,6 +100,7 @@ CreateResult.key
 CreateResult.like
 CreateResult.line
 CreateResult.note
+CreateResult.number
 CreateResult.place
 CreateResult.text
 DeleteLook.force
@@ -348,6 +352,8 @@ KnownGapsResult.file
 KnownGapsResult.known_gaps
 KnownGapsResult.notes
 LeftOut.name
+LeftText.line
+LeftText.text
 Like.excused
 Like.fields
 Like.item

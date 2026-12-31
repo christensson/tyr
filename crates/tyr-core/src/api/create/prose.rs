@@ -44,9 +44,101 @@ fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
     Ok(())
 }
 
+/// Refuse `check` where nothing is looked at: it would else write, or say nothing.
+pub(super) fn refuse_check(args: &CreateArgs) -> Result<()> {
+    if args.items.iter().any(|i| i.check) {
+        bail!(
+            InvalidInput,
+            "`check` is for the whole call: give it beside `items`, not in one of them"
+        );
+    }
+    let like = args.like.is_some() || args.items.iter().any(|i| i.like.is_some());
+    if args.check && (like || !wanted(args)) {
+        bail!(
+            InvalidInput,
+            "`check` goes with `prose` (items made of a document's text) without `like`; nothing was written"
+        );
+    }
+    Ok(())
+}
+
+/// What [`run`] would make, or refuse, with nothing written, also where writing is not allowed.
+pub(super) fn look(ws: &Workspace, args: &CreateArgs) -> Result<CreateOutput> {
+    ws.tried(|ws| {
+        ws.access = crate::api::Access::ReadWrite;
+        ws.read_only_why = None;
+        run(ws, args)
+    })
+}
+
+/// Text of a document that a call left between the items it made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct LeftText {
+    pub line: usize,
+    /// Its first line, cut.
+    pub text: String,
+}
+
+/// How many texts left out are named, and how much of each, in characters.
+const LEFT_OUT: usize = 40;
+const LEFT_OUT_TEXT: usize = 70;
+
+/// The blocks of `text`, that of the Markdown file `path`, that are in no item, `made` (0-based
+/// lines) being the new ones: those between the first and the last of `made`, and how many are
+/// above and below. Headings and rules are the document's structure.
+fn left_out(
+    model: &crate::model::Model,
+    path: &std::path::Path,
+    text: String,
+    made: &[std::ops::Range<usize>],
+) -> (Vec<LeftText>, usize) {
+    use crate::markdown::{BlockKind, blocks, with_entries};
+    let Some(prose) = crate::edit::prose_text(model, path, text) else {
+        return Default::default();
+    };
+    let mut lines: Vec<&str> = prose.lines().collect();
+    for r in made {
+        let end = r.end.min(lines.len());
+        lines[r.start.min(end)..end].fill("");
+    }
+    let (Some(first), Some(last)) = (
+        made.iter().map(|r| r.start).min(),
+        made.iter().map(|r| r.end).max(),
+    ) else {
+        return Default::default();
+    };
+    let prose = lines.join("\n");
+    let (mut between, mut around) = (Vec::new(), 0);
+    // An entry of a list may have become an item without the others.
+    for b in with_entries(&prose, &blocks(&prose)) {
+        if matches!(
+            b.kind,
+            BlockKind::Heading(_) | BlockKind::Rule | BlockKind::FrontMatter
+        ) {
+            continue;
+        }
+        if b.lines.start < first || b.lines.start >= last {
+            around += 1;
+            continue;
+        }
+        let line = lines[b.lines.start].trim();
+        let shown = crate::formats::first_line_title(line).unwrap_or_else(|| line.to_string());
+        let mut text: String = shown.chars().take(LEFT_OUT_TEXT).collect();
+        if text.len() < shown.len() {
+            text.push('…');
+        }
+        between.push(LeftText {
+            line: b.lines.start + 1,
+            text,
+        });
+    }
+    (between, around)
+}
+
 /// `create` with `prose`: one item, or with `items` several of one file, all in one write.
 pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
     ws.require_write("create items")?;
+    let checked = args.check;
     let many = !args.items.is_empty();
     if many && args.prose.is_some() {
         bail!(
@@ -158,6 +250,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     let seen = ws.clone();
     let mut taken: Vec<(String, String)> = Vec::new();
     let mut made: Vec<Option<(String, Prepared, Option<String>)>> = (0..n).map(|_| None).collect();
+    let mut numbers: Vec<Option<String>> = vec![None; n];
     for &k in &order {
         let a = &list[k];
         let spot = &spots[k];
@@ -201,6 +294,8 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             }
             _ => None,
         };
+        let own = number_of(&quotes[k].0, &is_key_of(p.def));
+        numbers[k] = own.filter(|n| p.key().as_ref() != Some(n));
         for (f, v) in &p.fields {
             taken.push((f.clone(), v.clone()));
         }
@@ -242,8 +337,10 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
         let mut created: Vec<CreateResult> = (0..n)
             .map(|k| CreateResult {
                 id: ids[k].clone(),
+                checked: false,
                 findings: Vec::new(),
                 key: keys[k].clone(),
+                number: numbers[k].clone(),
                 file: Some(rel.clone()),
                 line: Some(lines[k]),
                 end_line: None,
@@ -266,13 +363,58 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 c.findings = f;
             }
             let findings = super::super::new_findings(&before, stale);
-            Ok(CreateOutput::Many(CreateManyResult { created, findings }))
+            // Of the file as it is once this is answered: with `check` as it was.
+            let (text, at): (String, Vec<_>) = match checked {
+                true => (
+                    read.text.clone(),
+                    spots.iter().map(|s| s.line - 1..s.end_line).collect(),
+                ),
+                false => {
+                    let text = crate::store::read(&path)
+                        .map_err(|e| crate::err!(Io, "cannot read {rel}: {e}"))?;
+                    let it = |id: &String| ws.item(ws.graph().by_id[id]);
+                    (
+                        String::from_utf8_lossy(&text).into_owned(),
+                        (ids.iter().map(it).map(|it| it.line - 1..it.end_line)).collect(),
+                    )
+                }
+            };
+            let (mut left, around) = left_out(&model, &path, text, &at);
+            let left_out_more = left.len().saturating_sub(LEFT_OUT);
+            left.truncate(LEFT_OUT);
+            let mut created = created;
+            if checked {
+                looked_at(&mut created, &spots);
+            }
+            Ok(CreateOutput::Many(CreateManyResult {
+                created,
+                checked,
+                left_out: left,
+                left_out_more,
+                around,
+                findings,
+            }))
         } else {
+            let after = ws.findings(&refs, false, false)?;
+            if checked {
+                looked_at(&mut created, &spots);
+            }
             let mut r = created.pop().expect("one item");
-            r.findings = super::super::new_findings(&before, ws.findings(&refs, false, false)?);
+            r.findings = super::super::new_findings(&before, after);
             Ok(CreateOutput::One(r))
         }
     })
+}
+
+/// `created`, each made of the text at its place of `spots`, as said of items not written.
+fn looked_at(created: &mut [CreateResult], spots: &[crate::edit::ProseSpot]) {
+    for (c, spot) in created.iter_mut().zip(spots) {
+        c.checked = true;
+        c.id.clear();
+        (c.line, c.end_line) = (Some(spot.line), Some(spot.end_line));
+        // Its command names the item by its id.
+        c.no_key = None;
+    }
 }
 
 /// The item types `rel`, a Markdown file, may hold, by the model's `files` and `paths`, in
@@ -928,5 +1070,222 @@ mod tests {
         }
         let now = std::fs::read_to_string(d.path().join("spec.md")).unwrap();
         assert_eq!(now, DOC);
+    }
+
+    /// <tyr-item id="1e51aa89-1d15-4c39-8b54-3a3519f591b0" type="unittest">
+    /// What the plan of a document says is what stands in the file once its items are written, for
+    /// every way to split it: each item holds the lines of its rows byte for byte and nothing
+    /// else, what is left out is in none, and turned back into text the file is as it was. With
+    /// front matter, a BOM, CRLF, two spaces at a line's end, nested lists, a table, code, a
+    /// quote, a comment and a footnote.
+    /// <tyr-link type="verifies" target="bfb2989f-6cab-4f38-8435-c524defa9c99"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_plan_is_what_is_written() {
+        const DOC: &str = concat!(
+            "---\ntitle: Old\n---\n\n",
+            "# Lamp\n\n",
+            "R-5 The user can set the level.[^1]  \nTwo spaces above.\n\n",
+            "R-6 The lamp shall light:\n\n",
+            "- red\n  - dark\n- R-9 It shall blink\n\n",
+            "| a | b |\n|---|---|\n| R-7 | shall |\n\n",
+            "```c\nR-8 It();\n\n\n```\n\n",
+            "> R-10 A quote\n\n",
+            "<!-- R-11 It shall\n\n-->\n\n",
+            "***\n\n",
+            "[^1]: It shall be a note.\n\n",
+            "## Horn\n\n",
+            "R-12 The horn is loud.",
+        );
+        for (style, doc) in [
+            ("", DOC.to_string()),
+            ("", format!("\u{feff}{}", DOC.replace('\n', "\r\n"))),
+            (
+                "files:\n  - {name: markdown, tags: hidden}\n",
+                DOC.replace('\n', "\r\n"),
+            ),
+        ] {
+            let (d, ws) = project(&format!("{style}{MODEL}"), &doc);
+            let def = ws.project().model.items[0].clone();
+            let doc_of = |ws: &Workspace| {
+                let args = crate::api::document::DocArgs {
+                    file: Some("spec.md".into()),
+                    ..Default::default()
+                };
+                crate::api::document::run_doc(ws, &args).unwrap()
+            };
+            let part = doc_of(&ws).parts.remove(0);
+            let (text, at) = (part.text.unwrap(), part.line);
+            let blocks: Vec<_> = (crate::markdown::blocks(&text).into_iter())
+                .filter(|b| b.kind != crate::markdown::BlockKind::FrontMatter)
+                .collect();
+            let lines: Vec<&str> = text.lines().collect();
+            let look = Look::new(&text, &blocks, &def.required_words, &is_key_of(&def));
+            let offered = look.splits();
+            assert!(offered.len() >= 4, "{offered:?}");
+            for (split, _) in offered {
+                let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+                let rows = look.rows(split);
+                let made: Vec<String> = (plan::items(&rows))
+                    .map(|p| lines[p.lines.clone()].join("\n"))
+                    .collect();
+                let list: Vec<serde_json::Value> = (plan::items(&rows).zip(&made).enumerate())
+                    .map(|(k, (p, t))| {
+                        let fields = serde_json::json!({"key": format!("R-{}", 100 + k), "status": "draft"});
+                        serde_json::json!({"prose": t, "line": at + p.lines.start, "fields": fields})
+                    })
+                    .collect();
+                let look =
+                    make(&mut ws, serde_json::json!({"items": list, "check": true})).unwrap();
+                assert_eq!(read(&d), doc);
+                let CreateOutput::Many(m) =
+                    make(&mut ws, serde_json::json!({"items": list})).unwrap()
+                else {
+                    panic!()
+                };
+                // The look names the same items, and the same text left out.
+                let CreateOutput::Many(look) = look else {
+                    panic!()
+                };
+                let keys = |m: &CreateManyResult| -> Vec<_> {
+                    m.created
+                        .iter()
+                        .map(|c| (c.key.clone(), c.number.clone()))
+                        .collect()
+                };
+                assert_eq!(keys(&look), keys(&m));
+                let words = |m: &CreateManyResult| -> Vec<String> {
+                    m.left_out.iter().map(|l| l.text.clone()).collect()
+                };
+                assert_eq!((words(&look), look.around), (words(&m), m.around));
+                let nl = if doc.contains('\r') { "\r\n" } else { "\n" };
+                let now = read(&d);
+                for (c, t) in m.created.iter().zip(&made) {
+                    let own = now.split(&c.id).nth(1).unwrap();
+                    let own = own.split("</tyr-item>").next().unwrap();
+                    assert!(
+                        own.contains(&t.replace('\n', nl)),
+                        "{split:?}: {t:?} in {own}"
+                    );
+                }
+                for l in &m.left_out {
+                    let line = now.lines().nth(l.line - 1).unwrap();
+                    let word = l.text.split_whitespace().next().unwrap();
+                    assert!(line.contains(word), "{split:?}: {l:?}, not {line:?}");
+                }
+                for c in &m.created {
+                    let path = d.path().join("spec.md");
+                    crate::edit::unwrap_item(&ws.project().model, &path, &c.id).unwrap();
+                }
+                assert_eq!(read(&d), doc, "{split:?}");
+            }
+        }
+    }
+
+    /// <tyr-item id="15350a45-7a39-4db5-abff-69b7449f798b" type="unittest">
+    /// `create` with `prose` and `check` writes no byte and gives no id, on a read-only project
+    /// too, and is refused as the write is; so is `check` without `prose`, with `like` or in one
+    /// of `items`. With `items` the answer names what stands between them and is in none, an
+    /// entry of a list whose others became items too, headings and rules left out, the first 40
+    /// of many, and counts what is above and below; an item whose key is not the number of its text says so.
+    /// <tyr-link type="verifies" target="a690e053-74bf-4709-b994-1f1336eeb492"></tyr-link>
+    /// <tyr-link type="verifies" target="85129867-158a-4aea-bc1b-c33b0e23f19a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_look_writes_nothing_and_names_what_is_left() {
+        let doc = concat!(
+            "Before.\n\n",
+            "R-5 It can.\n\n",
+            "## Next\n\n",
+            "In between.\n\n---\n\n",
+            "- one\n- two\n- three\n\n",
+            "R-7 It shall.\n\n",
+            "After.\n\nThe end.\n",
+        );
+        let (d, ws) = project(MODEL, doc);
+        let item = |prose: &str, key: &str| serde_json::json!({"prose": prose, "fields": {"key": key, "status": "draft"}});
+        let three = serde_json::json!([
+            item("R-7 It shall.", "R-7"),
+            item("R-5 It can.", "R-#"),
+            item("- two", "R-9"),
+        ]);
+        let mut ro = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let out = make(&mut ro, serde_json::json!({"items": three, "check": true})).unwrap();
+        let CreateOutput::Many(m) = out else { panic!() };
+        assert_eq!(read(&d), doc);
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2);
+        let left = |m: &CreateManyResult| -> Vec<(usize, String)> {
+            m.left_out
+                .iter()
+                .map(|l| (l.line, l.text.clone()))
+                .collect()
+        };
+        assert_eq!(
+            left(&m),
+            [
+                (7, "In between.".to_string()),
+                (11, "one".into()),
+                (13, "three".into())
+            ]
+        );
+        assert_eq!((m.left_out_more, m.around, m.checked), (0, 3, true));
+        let c = &m.created[1];
+        assert_eq!(
+            (c.key.as_deref(), c.number.as_deref(), c.line, c.id.as_str()),
+            (Some("R-1"), Some("R-5"), Some(3), "")
+        );
+        assert!(c.checked && m.created[0].number.is_none());
+        let json = serde_json::to_value(c).unwrap();
+        assert!(
+            json.get("id").is_none() && json.get("no_key").is_none(),
+            "{json}"
+        );
+
+        // Refused as the write is, and where nothing is looked at.
+        let mut ws = ws;
+        let bad = |ws: &mut Workspace, v: serde_json::Value| make(ws, v).unwrap_err().message;
+        let taken = serde_json::json!({"items": [item("- one", "R-9"), item("- two", "R-9")]});
+        let mut look = taken.clone();
+        look["check"] = true.into();
+        assert_eq!(bad(&mut ws, look), bad(&mut ws, taken));
+        let mut inner = item("- one", "R-9");
+        inner["check"] = true.into();
+        for v in [
+            serde_json::json!({"items": [inner]}),
+            serde_json::json!({"title": "x", "check": true}),
+            serde_json::json!({"items": [{"title": "x"}], "check": true}),
+            serde_json::json!({"like": "R-9", "prose": "x", "check": true}),
+        ] {
+            assert!(bad(&mut ws, v).starts_with("`check` "));
+        }
+        assert_eq!(read(&d), doc);
+
+        // Written, the same is said, on the lines of the file as it is now.
+        let CreateOutput::Many(m) = make(&mut ws, serde_json::json!({"items": three})).unwrap()
+        else {
+            panic!()
+        };
+        let now = read(&d);
+        for (line, text) in left(&m) {
+            assert!(
+                now.lines().nth(line - 1).unwrap().contains(&text),
+                "{line} {text}"
+            );
+        }
+        assert_eq!((m.left_out.len(), m.around, m.checked), (3, 3, false));
+        let CreateOutput::One(r) = make(&mut ws, item("After.", "R-20")).unwrap() else {
+            panic!()
+        };
+        assert!(r.number.is_none() && !r.id.is_empty());
+
+        // Many: the first ones, each cut.
+        let long = format!("{} end.\n\n", "word ".repeat(40)).repeat(60);
+        let (_d, mut ws) = project(MODEL, &format!("First.\n\n{long}Last.\n"));
+        let two = serde_json::json!({"items": [item("First.", "R-1"), item("Last.", "R-2")]});
+        let CreateOutput::Many(m) = make(&mut ws, two).unwrap() else {
+            panic!()
+        };
+        assert_eq!((m.left_out.len(), m.left_out_more), (40, 20));
+        assert!(m.left_out.iter().all(|l| l.text.chars().count() == 71));
     }
 }

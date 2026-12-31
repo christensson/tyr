@@ -57,12 +57,16 @@ had been removed gave back the original items exactly, and a diff of only added 
   draw its rows and write the items and keys they drew. A block that starts with a number
   of the key's form is an item whatever its words: the author numbered it. One way more,
   "Every paragraph", makes each block an item. A switch per row was turned down: a choice of
-  fewer blocks does the same.
+  fewer blocks does the same. `create` can't see what was meant: with `items` it names what
+  lies between them and is in none, and counts what is above and below.
 - **The numbers of the text as keys**, offered first when every item starts with one, all
   differ and none is taken in the project. A number is taken only as it is written, at the
   start of the block and where it numbers what follows ("R-5 applies here" is a sentence);
   nothing is normalised: a key that isn't in the document would be found by nobody. The
   number stays in the text, whose wording doesn't change.
+- **A look before the write.** `create` with `prose` takes `check`, for scripts and
+  assistants, which see no preview. For other items it is refused: `create` without a file
+  prints them.
 - **Files without items.** A converted specification has no tags. `doc` with `all` lists
   every other Markdown file the walk finds, each with the item types that may be in it
   (none for a README outside every type's paths); both UIs' Go to list the same. `doc FILE` and `--tui` open any
@@ -94,8 +98,8 @@ had been removed gave back the original items exactly, and a diff of only added 
 - A sentence split (a text starting or ending at a sentence inside a paragraph): a later
   change with its own rules. (For an item's own text built since: ADR 0064.)
 - Table rows as items with columns as fields: an import, which moves wording into fields.
-- A dry run, an undo stack: everything is checked before the one write, the UIs preview
-  from the proposals, and `keep_text` undoes.
+- An undo stack: everything is checked before the one write, the UIs preview from the
+  proposals, `check` looks, and `keep_text` undoes.
 - A rule in `check` for compound requirements: it would fire on a quarter or more of the
   items of existing projects.
 

@@ -1181,7 +1181,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Projects(_) => ("projects", none),
         Command::Log(_) => ("log", none),
         Command::Diff(_) => ("diff", none),
-        Command::Create(_) => ("create", none),
+        Command::Create(c) => ("create", serde_json::json!({"check": c.check})),
         Command::Link(_) => ("link", none),
         Command::Ref(_) => ("ref", none),
         Command::Unlink(_) => ("unlink", none),
@@ -2784,6 +2784,7 @@ fn run_project(
                 expected_like: None,
                 unreviewed: false,
                 like_links: None,
+                check: a.check,
             };
             let r = match create::run_any(ws, &args)? {
                 create::CreateOutput::One(r) => r,
@@ -3521,6 +3522,8 @@ mod tests {
             ("create sw_req --from items.json", "create", true),
             // Only printed.
             ("create sw_req --title T", "create", false),
+            ("create sw_req a.md --prose T --check", "create", false),
+            ("create sw_req a.md --from i.json --check", "create", false),
             ("link SW-1 SYS-1", "link", true),
             ("link -q true refines SYS-1", "link", true),
             ("ref SW-1 SW-2", "ref", true),

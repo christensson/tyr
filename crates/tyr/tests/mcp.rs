@@ -811,6 +811,66 @@ fn items_of_a_documents_text_over_mcp() {
     assert_eq!(text, legacy);
 }
 
+/// <tyr-item id="73168193-62fe-4ba8-bb2e-ab75c0e72c61" type="integrationtest">
+/// Over MCP, `tyr_create` with `items` of a long document's text answers, looked at with
+/// `check` and written, with the first 40 texts left out between them and how many more, in an
+/// answer that is not cut; with `check` the server that may not write answers too, and the
+/// file is as it was.
+/// <tyr-link type="verifies" target="a690e053-74bf-4709-b994-1f1336eeb492"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_long_document_says_what_was_left_out() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("spec.md");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, unique: true}\n",
+    )
+    .unwrap();
+    let long: String = (1..=300)
+        .map(|k| format!("R-{k} The lamp shall {}.\n\n", "light up again ".repeat(8)))
+        .collect();
+    std::fs::write(&file, &long).unwrap();
+    let texts: Vec<&str> = long.trim_end().split("\n\n").collect();
+    // Every third, as an assistant that takes the ones it saw.
+    let items: Vec<Value> = (texts.iter().step_by(3))
+        .map(|t| json!({"prose": t, "fields": {"key": "R-#"}}))
+        .collect();
+    let mut args = json!({"type": "req", "file": "spec.md", "items": items, "check": true});
+    let said = |r: &Value| {
+        assert_eq!(r["isError"], false, "{r}");
+        let r = &r["structuredContent"];
+        assert_eq!(r["created"].as_array().unwrap().len(), 100);
+        assert_eq!(r["created"][1]["number"], "R-4", "{r}");
+        assert_eq!(r["left_out"].as_array().unwrap().len(), 40);
+        assert_eq!(
+            (&r["left_out_more"], &r["around"]),
+            (&json!(158), &json!(2))
+        );
+        assert!(
+            r["left_out"][0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("R-2 The")
+        );
+        r["checked"].clone()
+    };
+    for write in [false, true] {
+        let mut c = Client::start(d.path(), !write);
+        assert_eq!(said(&c.call("tyr_create", args.clone())), true);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), long);
+        if write {
+            args["check"] = false.into();
+            assert!(said(&c.call("tyr_create", args.clone())).is_null());
+            assert!(
+                std::fs::read_to_string(&file)
+                    .unwrap()
+                    .contains("<tyr-item")
+            );
+        }
+    }
+}
+
 /// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">
 /// `tyr_create {file, line}` puts an item above the code at that line of a source file and
 /// returns the code below it; with `items`, the later ones follow the first, and lines of

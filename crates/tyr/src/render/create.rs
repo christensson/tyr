@@ -109,8 +109,37 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
     out
 }
 
+/// What a new item's text says of its number, where its key is another.
+fn number_text(s: &Styles, r: &CreateResult) -> String {
+    let Some(number) = &r.number else {
+        return String::new();
+    };
+    let but = (r.key.as_ref()).map_or(String::new(), |k| format!(", but its key is {k}"));
+    s.warn(&format!("  its text begins with {number}{but}\n"))
+}
+
+/// An item only looked at.
+fn checked_text(s: &Styles, r: &CreateResult) -> String {
+    let name = (r.key.as_deref()).map_or("an item without a key".to_string(), |k| s.id(k));
+    let at = format!(
+        "{}:{}",
+        r.file.as_deref().unwrap_or_default(),
+        r.line.unwrap_or(1)
+    );
+    let mut out = format!("would make {name} of the text at {}\n", s.dim(&at));
+    out.push_str(&number_text(s, r));
+    if !r.findings.is_empty() {
+        out.push_str("  written, `tyr check` would then also say:\n");
+        out.push_str(&findings_text(s, &r.findings));
+    }
+    out
+}
+
 impl Text for CreateResult {
     fn text(&self, s: &Styles) -> String {
+        if self.checked {
+            return checked_text(s, self) + "nothing written\n";
+        }
         match (&self.text, &self.file) {
             (Some(t), _) => t.clone(),
             (None, Some(f)) => {
@@ -126,6 +155,7 @@ impl Text for CreateResult {
                 if let Some(note) = &self.note {
                     findings.push_str(&format!("  {}\n", s.cmd(note)));
                 }
+                findings.push_str(&number_text(s, self));
                 findings.push_str(&findings_text(s, &self.findings));
                 if let Some(how) = &self.no_key {
                     findings.push_str(&format!("  {}\n", s.cmd(how)));
@@ -168,10 +198,32 @@ impl Text for CreateResult {
 
 impl Text for CreateManyResult {
     fn text(&self, s: &Styles) -> String {
-        let mut out: String = self.created.iter().map(|c| c.text(s)).collect();
+        let one = |c: &CreateResult| match c.checked {
+            true => checked_text(s, c),
+            false => c.text(s),
+        };
+        let mut out: String = self.created.iter().map(one).collect();
+        if !self.left_out.is_empty() {
+            out.push_str(&s.warn("left out, between these items and in none:\n"));
+            for l in &self.left_out {
+                out.push_str(&format!("  line {}  {}\n", l.line, l.text));
+            }
+            if self.left_out_more > 0 {
+                out.push_str(&format!("  and {} more\n", self.left_out_more));
+            }
+        }
+        if self.around > 0 {
+            let texts = count_of(self.around, "text");
+            out.push_str(&format!(
+                "above the first and below the last: {texts} in no item\n"
+            ));
+        }
         if !self.findings.is_empty() {
             out.push_str("besides these items:\n");
             out.push_str(&findings_text(s, &self.findings));
+        }
+        if self.checked {
+            out.push_str("nothing written\n");
         }
         out
     }

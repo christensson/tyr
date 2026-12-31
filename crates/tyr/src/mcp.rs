@@ -917,12 +917,12 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - `project` is an external's id (tyr_projects lists them). tyr_list {project} reads its items; in the query, linked_from(\"complies_with\") counts the links this project writes to them.
 - Refer to items by key (STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later may link to earlier), `fields` as an object, and `key: PREFIX-#` for the next free number. tyr writes no code: write the test function first.
-- Document text into items: tyr_create {file, items: [{prose, fields}]}.
-- Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check: true` previews either; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
+- Document text into items: tyr_create {file, items: [{prose, fields}]}, `check` first; name the `left_out`.
+- Change wording with tyr_set {items, replace, with} or {title}, many items with {query, fields}; `check` previews either; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete (then tyr_link {instead_of}); tyr_delete removes unlinked ones; tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true}, tyr_coverage {summary: true} or tyr_info for counts; tyr_diff {summary: true} for changes; tyr_show for one item. Avoid `full` on many.
 - Links whose type has `review: true` become suspect when the target changes; several new ones wait. Read both items, then confirm with tyr_review {items, to}.
-- tyr_guide holds a longer guide by section (types and fields, phrasing requirements, coverage queries): read what you need.";
+- tyr_guide holds a longer guide by section (types and fields, phrasing requirements, coverage queries).";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
 /// these tools".

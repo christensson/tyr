@@ -109,7 +109,7 @@ An item `tyr create` writes without a key, its type leaving it optional, shall s
 
 ### Create an item from a document's text
 
-`create` with `prose` (`tyr create TYPE FILE --prose TEXT`) shall make the item of that text of the Markdown document FILE in its place. The text shall be whole blocks (paragraphs, headings, lists, tables, code, quotes, and the entries of a list that is not nested; `markdown::blocks` decides, for every front end) outside every item, standing there once or, with `line`, the first on or after that line, and unchanged since `expected` when given. The item's text shall be that text byte for byte, without the type's template; a heading it starts with is the title, and `title` adds a heading one level below the section's (`###` without one). Fields, next free keys, required fields and links shall be as for any new item; the text and the item shall be written in one write. A text starting or ending inside a block, a heading alone, holding a heading after its first line, front matter, an item's or document's tags, a list or table of items, or in a file that is not Markdown shall be refused, saying what to give instead; without `like` (SW-CREATE-17), `text`, `after`, `before`, `under`, `first`, `heading`, `doc_title` and `intro` with it too.
+`create` with `prose` (`tyr create TYPE FILE --prose TEXT`) shall make the item of that text of the Markdown document FILE in its place. The text shall be whole blocks (paragraphs, headings, lists, tables, code, quotes, and the entries of a list that is not nested; `markdown::blocks` decides, for every front end) outside every item, standing there once or, with `line`, the first on or after that line, and unchanged since `expected` when given. The item's text shall be that text byte for byte, without the type's template; a heading it starts with is the title, and `title` adds a heading one level below the section's (`###` without one). Fields, next free keys, required fields and links shall be as for any new item; the text and the item shall be written in one write. The answer shall give the number the text starts with where the key is another (`number`, SW-CREATE-26); `check` looks without writing (SW-CREATE-27). A text starting or ending inside a block, a heading alone, holding a heading after its first line, front matter, an item's or document's tags, a list or table of items, or in a file that is not Markdown shall be refused, saying what to give instead; without `like` (SW-CREATE-17), `text`, `after`, `before`, `under`, `first`, `heading`, `doc_title` and `intro` with it too.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-8</tyr-field>
@@ -124,7 +124,7 @@ An item `tyr create` writes without a key, its type leaving it optional, shall s
 
 ### Several items from a document's text at once
 
-`create` with `items` that each have `prose` (`tyr create TYPE FILE --from FILE`) shall write them in one write of their file, all or nothing, next free keys counting up in document order whatever the order given; texts that overlap, or items of other files, shall be refused, and a refusal shall name `item N of M` and leave the file as it was.
+`create` with `items` that each have `prose` (`tyr create TYPE FILE --from FILE`) shall write them in one write of their file, all or nothing, next free keys counting up in document order whatever the order given; texts that overlap, or items of other files, shall be refused, and a refusal shall name `item N of M` and leave the file as it was. The answer shall say what between them is in no item (SW-CREATE-27).
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-9</tyr-field>
@@ -178,6 +178,22 @@ A key that a block starts with, past a heading's `#`s, a list entry's marker and
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-26</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a690e053-74bf-4709-b994-1f1336eeb492" type="sw-req" status="implemented">
+```
+
+### Look at items of a text before writing
+
+`create` with `prose` shall take `check` (`tyr create … --prose TEXT --check`, `--from FILE --check`): the call is checked as it would be to write, refused for the same reasons, and answered with the keys, the lines the text stands on and what `check` would report, saying that nothing was written; no file, note or lock shall be made, on a read-only project too. Without `prose`, with `like`, or in one entry of `items`, `check` shall be refused.
+
+With `items`, the answer shall name, with and without `check`, the text between the first and the last of them that is in no item, headings and rules left out, by line and first words (`left_out`), the first 40 of many and how many more, and how many such texts the file has above and below them.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-27</tyr-field>
 <tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 </tyr-item>
 ```

@@ -2331,6 +2331,10 @@ pub struct CreateCli {
     /// review: they were judged with the whole text.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub prose: Option<String>,
+    /// With --prose, or --from with items that have `prose`: write nothing, say what would be
+    /// made: the keys, the text between the items that is in none, and what check would report.
+    #[arg(long, conflicts_with_all = ["edit", "like"])]
+    pub check: bool,
     /// Refuse to write if what the item is about changed since it was read. With --prose: the
     /// `hash` of its prose part as `tyr doc FILE --outline --format json` gave it. With --like:
     /// the hash of ITEM (`tyr show --format json`). With --line

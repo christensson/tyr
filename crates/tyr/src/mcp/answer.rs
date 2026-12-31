@@ -48,6 +48,7 @@ const NARROWER: &[(&str, &str)] = &[
         "set",
         "look at fewer `items`, or at a piece of the text with `edits`",
     ),
+    ("create", "look at fewer `items`"),
     ("edit_model", "change a piece with `edits`"),
     (
         "model",

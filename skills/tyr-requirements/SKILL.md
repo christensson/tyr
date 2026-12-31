@@ -442,6 +442,10 @@ design document) becomes items where its text stands, its wording unchanged:
    `tyr_create {type, file, expected: HASH, items: [{prose: "### Parking brake\n\nThe tractor shall …", fields: {key: "REG-#", …}, link: [...]}, …]}`.
    All are written at once, or none; keys count up down the document. `line` picks the
    place where a text stands twice; `title` adds a heading to a paragraph without one.
+   Look with `check: true` first, which writes nothing: `left_out` names the text between the
+   items that is in none (with and without `check`), `around` how many texts are above and
+   below them. Tell the user what you leave out, or make items of it. `number` says that a text starts with another
+   number than its key: when the document numbers its requirements, give those as the keys.
 4. Keep the wording: change it afterwards with `tyr_set {item, replace, with}`, so that the
    review sees the change; `tyr_diff` marks each item made from the text (`prose`, with
    the words changed) and shows only those words. A traceability field (`clause`, `source`) is the project's

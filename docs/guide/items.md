@@ -467,6 +467,21 @@ line; `--title` adds a heading one level below the section's.
 refuses a text changed since it was read. `--from FILE` makes several items of one file's
 text in one write, all or nothing, keys counting up down the document.
 
+`--check` looks first: it writes nothing and says which items the same command would make, with
+their keys and what `tyr check` would report. With `--from`, the answer names the text between the
+items that is in none, with and without `--check`:
+
+```text
+$ tyr create req old.md --from items.json --check
+would make R-1 of the text at old.md:3
+  its text begins with R-5, but its key is R-1
+would make R-8 of the text at old.md:9
+left out, between these items and in none:
+  line 5  R-6 The lamp shall light at dusk.
+  line 7  R-7 The lamp shall go out at dawn.
+nothing written
+```
+
 Both UIs do it by choosing the text: in the web UI with **Make items…** ([The web
 UI](web-ui.md#make-items-of-existing-text)), in the terminal UI as follows. `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
 `↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type,

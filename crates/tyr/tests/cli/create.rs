@@ -1404,3 +1404,87 @@ fn the_type_of_a_list_may_be_left_out() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(read(p, new).contains("Three"));
 }
+
+/// <tyr-item id="c58843b9-81f2-4899-a1b6-2aa058b0b4f3" type="integrationtest">
+/// `create --prose --check` and `--from FILE --check` write no byte and make no file, in the
+/// project or in its runtime folder: they answer with the keys, what `check` would say, the
+/// number a text starts with where the key is another, and what stands between the items and
+/// is in none, by line, as the write itself then does; `--check` without `--prose` is refused.
+/// <tyr-link type="verifies" target="a690e053-74bf-4709-b994-1f1336eeb492"></tyr-link>
+/// <tyr-link type="verifies" target="85129867-158a-4aea-bc1b-c33b0e23f19a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_of_a_text_are_looked_at_before_writing() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    write_file(
+        p,
+        "tyr-model.yaml",
+        concat!(
+            "items:\n  - name: req\n    required_words: [shall]\n    fields:\n",
+            "      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, unique: true}\n",
+        ),
+    );
+    let old = "# Lamp\n\nR-5 It can.\n\nR-6 It shall.\n\nR-7 It must.\n\nThe end.\n";
+    write_file(p, "old.md", old);
+    let items = r##"[{"prose": "R-5 It can.", "fields": {"key": "R-#"}},
+                     {"prose": "R-7 It must.", "fields": {"key": "R-7"}}]"##;
+    write_file(p, "items.json", items);
+    let files = || {
+        let mut all: Vec<String> = (std::fs::read_dir(p).unwrap())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    let before = files();
+    let from = ["create", "req", "old.md", "--from", "items.json"];
+    let mut look = from.to_vec();
+    look.push("--check");
+    let r = tyr(p, &look);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for said in [
+        "would make R-1 of the text at old.md:3\n  its text begins with R-5, but its key is R-1\n",
+        "would make R-7 of the text at old.md:7\n",
+        "missing-required-word",
+        "left out, between these items and in none:\n  line 5  R-6 It shall.\n",
+        "above the first and below the last: 1 text in no item\n",
+    ] {
+        assert!(r.stdout.contains(said), "{said}: {}", r.stdout);
+    }
+    assert!(r.stdout.ends_with("nothing written\n"), "{}", r.stdout);
+    assert_eq!((read(p, "old.md").as_str(), files()), (old, before));
+    // The same as JSON: what is left out by line and words, no id.
+    look.extend(["--format", "json"]);
+    let v: serde_json::Value = serde_json::from_str(&tyr(p, &look).stdout).unwrap();
+    assert_eq!(v["checked"], true);
+    assert_eq!(
+        v["left_out"],
+        serde_json::json!([{"line": 5, "text": "R-6 It shall."}])
+    );
+    assert_eq!(v["created"][0]["number"], "R-5");
+    assert!(v["created"][0].get("id").is_none(), "{v}");
+
+    let one = tyr(
+        p,
+        &["create", "req", "old.md", "--prose", "The end.", "--check"],
+    );
+    assert!(one.stdout.starts_with("would make "), "{}", one.stdout);
+    assert_eq!(read(p, "old.md"), old);
+    let r = tyr(p, &["create", "req", "old.md", "--title", "T", "--check"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("goes with `--prose`"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, "old.md"), old);
+
+    // Written, the answer names it too, on the line it has now.
+    let r = tyr(p, &from);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let now = read(p, "old.md");
+    let at = 1 + now.lines().position(|l| l == "R-6 It shall.").unwrap();
+    let said = format!("left out, between these items and in none:\n  line {at}  R-6 It shall.\n");
+    assert!(r.stdout.contains(&said), "{}", r.stdout);
+    assert!(!r.stdout.contains("nothing written"), "{}", r.stdout);
+}
