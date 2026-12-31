@@ -10,7 +10,7 @@ mod unknown;
 use std::ops::Range;
 
 pub use unknown::UnknownTag;
-pub(crate) use unknown::{may_hold_tags, tag_name_at, underscored, unknown_in_text};
+pub(crate) use unknown::{may_hold_tags, swapped, tag_name_at, underscored, unknown_in_text};
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};

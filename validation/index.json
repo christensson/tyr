@@ -614,6 +614,28 @@
       ]
     },
     {
+      "case": "event-comment-unclosed",
+      "hash": "4d839be67cf6064d",
+      "id": "4f2ffdc1-abb7-4b4a-84a9-b7a96b51b506",
+      "title": "A comment never closed in XML is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-misspelt-tag",
+      "hash": "d93e6a43aad16eb7",
+      "id": "de0d87cf-a61a-4134-ad5f-20f372459f46",
+      "title": "A misspelt event tag is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
       "case": "event-no-source",
       "hash": "5cdebc25c9d9e685",
       "id": "94d90b11-7da4-4ac0-83d2-0b6dbe38d72d",
@@ -1018,6 +1040,16 @@
       "verifies": [
         "SW-EVT-24",
         "SW-CHECK-53"
+      ]
+    },
+    {
+      "case": "events-log-comment",
+      "hash": "d3f44ca55b964ae0",
+      "id": "7f7d16b4-859f-4c81-9c0d-d86f1336caf7",
+      "title": "A log in which a test printed `\u003c!--`",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3"
       ]
     },
     {
@@ -3763,13 +3795,16 @@
     },
     {
       "cases": [
+        "event-comment-unclosed",
+        "event-misspelt-tag",
         "event-no-source",
         "event-source-nested",
         "event-source-unclosed",
         "event-target-missing",
+        "events-log-comment",
         "events-xml-forms"
       ],
-      "hash": "50a9ac8237c6bc5d",
+      "hash": "7bc8768c3916447f",
       "id": "1fcbed7c-968e-4e8d-92be-cb7409a2aa8d",
       "key": "SW-EVT-1",
       "title": "Event tags",
@@ -3798,15 +3833,18 @@
     },
     {
       "cases": [
+        "event-comment-unclosed",
+        "event-misspelt-tag",
         "event-source-nested",
         "event-source-unclosed",
         "event-wrong-source",
         "events-fields",
+        "events-log-comment",
         "events-outcomes",
         "events-runs",
         "events-xml-forms"
       ],
-      "hash": "925a8d4f58a94c88",
+      "hash": "e76d85c13cb8750e",
       "id": "250ec4d5-bfdc-42d1-98c5-79ba93164237",
       "key": "SW-EVT-3",
       "title": "The outcome of a target",
@@ -3836,6 +3874,8 @@
     },
     {
       "cases": [
+        "event-comment-unclosed",
+        "event-misspelt-tag",
         "event-no-source",
         "event-no-type",
         "event-not-utf8",

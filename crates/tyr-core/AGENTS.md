@@ -43,7 +43,7 @@ change needs, common pitfalls.
   `projects/opener.rs` what the model of the project that opened this one says of it now, asked before a write (ADR 0013);
   `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
   (`ops/images`, `GET …/images/FILE`; ADR 0020 "Images");
-  `events/` parts of `events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
+  `src/events.rs` the tags of a run's files (`src/events/misspelt.rs` those meant to be one and not read), `api/events/` parts of `api/events.rs`: `runs.rs` the runs a result is expected in (`expect_each`, ADR
   0055), `scope.rs` `out_of_scope`, `through.rs` items, `outdated.rs` (ADR 0054), `reworded.rs` the items its note about uncommitted changes names, `apart.rs` what differs from the commit of a run (ADR 0055), `open.rs` what a run leaves open, one list for every front end;
   `shared.rs` one copy of each project in a server: `Shared`, `Round` (ADR 0056);
   `still.rs` where a project is opened (`At`: upwards for a command, its own folder for a refresh

@@ -1334,6 +1334,71 @@ Malfunction it reveals: Events written by a test framework that escapes its outp
 ```
 
 ```xml tyr
+<tyr-item id="7f7d16b4-859f-4c81-9c0d-d86f1336caf7" type="case">
+```
+
+### A log in which a test printed `<!--`
+
+Fault: `run.log` starts with a self-closing source; after `T-1` passed, a test printed `<!-- start of the page`, and `T-2`'s failure stands before the `-->`; on the other rig `T-2` passed.
+
+Near miss: `rig.log` starts with a wrapping source, so it is read as XML: `T-3` passes, and its failure in a comment does not count.
+
+Expected: `T-2` fails, so `R-1` does; `T-3` and `R-2` pass; no diagnostic.
+
+Malfunction it reveals: A log that starts with tyr's own tag taken for XML, so that a failure after a printed `<!--` is lost and the run is ok.
+
+```xml tyr
+<tyr-field name="case">events-log-comment</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4f2ffdc1-abb7-4b4a-84a9-b7a96b51b506" type="case">
+```
+
+### A comment never closed in XML is an error
+
+Fault: `run.xml` has a comment without its `-->` after `T-1`'s pass; `T-2`'s failure and the end of the file are in it; on the other rig `T-2` passed.
+
+Near miss: `rig.xml` has a closed comment, with a failure of `T-3` in it, which passes.
+
+Expected: One `malformed-tag` error at `run.xml:6`; `T-1` is not concluded, and so is `R-1`; `T-3` and `R-2` pass.
+
+Malfunction it reveals: The rest of a file skipped as a comment without a word, and the failures in it with it.
+
+```xml tyr
+<tyr-field name="case">event-comment-unclosed</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="de0d87cf-a61a-4134-ad5f-20f372459f46" type="case">
+```
+
+### A misspelt event tag is an error
+
+Fault: `run.log` holds `T-2`'s failure as `<tyr-evnt target=… status="failed"/>`; on the other rig `T-2` passed.
+
+Near miss: `rig.xml` has `<tyr-events>` as its root, a name of its own, and `T-3` passes in it.
+
+Expected: One `unknown-tag` error at `run.log:3`; `T-1` is not concluded, and so is `R-1`; `T-3` and `R-2` pass.
+
+Malfunction it reveals: A result lost for a letter without a word, so that a requirement whose test failed on one of two rigs reads as passed.
+
+```xml tyr
+<tyr-field name="case">event-misspelt-tag</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="121e9371-53ae-4c55-8457-f99a7cacfde9" type="case">
 ```
 

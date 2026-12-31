@@ -35,8 +35,8 @@ statement about an item in one run: it belongs to the run's files, not to the pr
   `<tyr-event-source …/>` applies to the events after it until the next one (a log that
   stops halfway still reads); a wrapping `<tyr-event-source …>…</tyr-event-source>` holds
   its events (a valid XML document). Tags are found anywhere in any text, also escaped
-  (`&lt;tyr-event …/&gt;`, as JUnit writers leave `system-out`); in XML files (named `.xml` or starting with `<`) tags in
-  comments are skipped and those in CDATA read. A field with `role: commit` names the
+  (`&lt;tyr-event …/&gt;`, as JUnit writers leave `system-out`); in XML files tags in
+  comments are skipped and those in CDATA read (amended below). A field with `role: commit` names the
   version: with `vcs: git`, another commit than the project's last is a warning.
 - **tyr has no idea built in of what an event means.** The model gives an event type its
   `label` (every heading and message), its fields and, optionally, an `outcome`: the field
@@ -72,3 +72,22 @@ statement about an item in one run: it belongs to the run's files, not to the pr
   importing results without tags are left for later. What a pass is of, the present wording
   or an earlier one, came with ADR 0054, and a run judged by an earlier version of the
   project with ADR 0059.
+
+## Amended 2026-12-31: what a file loses is told
+
+A run was ok though a failure stood in its files, in two ways.
+
+- **What is XML.** A file starting with `<` was XML, and so was a log that starts with tyr's
+  own self-closing source: a `<!--` that a test printed hid every failure after it. Such a file has
+  no single root, so it is a log. One named `.xml`, or starting with anything else, stays XML, a
+  *wrapping* source too: an event commented out there goes on not counting. The price: in a
+  log that starts with a tag, an event that somebody commented out by hand counts now, as it always
+  did with a line of text before it. In XML a comment never closed is a `malformed-tag`, and so is one
+  that another comment starts in, when an event stands between.
+- **Tags meant to be tyr's.** `<tyr-evnt …>` was text, as in a document. In a file that somebody
+  names as results it is an error (`unknown-tag`), and nothing in the file passes. The guard against
+  names of others is the attribute that the tag cannot do without: `<tyr-events>` as a root is
+  none. A log quoted inside a log (`&amp;lt;tyr-evnt`) is not looked at: its events mostly stand
+  once already.
+
+Turned down: to rely on no file with a `<!--` in it (right JUnit files have comments).

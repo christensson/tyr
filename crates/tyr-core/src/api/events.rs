@@ -1211,14 +1211,7 @@ impl<'a> Judged<'a> {
             });
             return Ok(());
         };
-        // XML by its name or its first character (`.trx`, `.junit`, …): its comments are
-        // skipped, so that an event commented out never counts.
-        let xml = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("xml"))
-            || text
-                .trim_start_matches('\u{feff}')
-                .trim_start()
-                .starts_with('<');
-        let read = crate::events::read(text, xml);
+        let read = crate::events::read(text, crate::events::is_xml(path, text));
         for i in &read.issues {
             let severity = Severity::Error;
             self.diagnostic(

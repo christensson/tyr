@@ -145,19 +145,21 @@ fn near(name: &str) -> Option<&'static str> {
     }
     let own = lower.strip_prefix("tyr-")?;
     let owns = names.map(|n| &n["tyr-".len()..]);
-    let swapped = |to: &str| {
-        let (a, b): (Vec<char>, Vec<char>) = (own.chars().collect(), to.chars().collect());
-        let first = a.iter().zip(&b).position(|(x, y)| x != y);
-        a.len() == b.len()
-            && first.is_some_and(|i| {
-                i + 1 < a.len() && (a[i], a[i + 1]) == (b[i + 1], b[i]) && a[i + 2..] == b[i + 2..]
-            })
-    };
-    let to = (owns.into_iter().find(|n| swapped(n))).or_else(|| {
+    let to = (owns.into_iter().find(|n| swapped(own, n))).or_else(|| {
         did_you_mean(own, &owns)
             .filter(|to| own.chars().count() >= 8 || edit_distance(own, to) <= 1)
     })?;
     (names.into_iter().zip(owns).find(|(_, n)| *n == to)).map(|(n, _)| n)
+}
+
+/// Whether `a` is `b` with two neighbouring letters swapped.
+pub(crate) fn swapped(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let first = a.iter().zip(&b).position(|(x, y)| x != y);
+    a.len() == b.len()
+        && first.is_some_and(|i| {
+            i + 1 < a.len() && (a[i], a[i + 1]) == (b[i + 1], b[i]) && a[i + 2..] == b[i + 2..]
+        })
 }
 
 impl UnknownTag {

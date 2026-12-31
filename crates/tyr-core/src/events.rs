@@ -4,13 +4,16 @@
 //! model, in `api::events`.
 //!
 //! A self-closing source applies to the events after it, until the next source (a log);
-//! a wrapping one to the events inside it (an XML document). In a file read as XML, tags
-//! inside `<!-- … -->` are skipped and tags in CDATA sections read.
+//! a wrapping one to the events inside it (an XML document). In a file read as XML
+//! ([`is_xml`]), tags inside `<!-- … -->` are skipped and tags in CDATA sections read.
+//! `events/misspelt.rs`: the tags that were meant to be one of the two and are not read.
 
 use std::ops::Range;
 
 use crate::diagnostic::Code;
 use crate::parse::{AttrSpan, EVENT as NAME, EVENT_SOURCE as SOURCE, decode_entities, parse_attrs};
+
+mod misspelt;
 
 /// A `<tyr-event-source>` as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,14 +58,14 @@ pub struct Read {
     pub sources: Vec<Source>,
     pub events: Vec<Event>,
     pub issues: Vec<Issue>,
-    /// A tag of tyr's that does not parse: the event it was may have failed, or a source
-    /// was lost, so no event of the file is relied on.
+    /// A tag of tyr's that does not parse or is misspelt, or a comment never closed: an event
+    /// there may have failed, or a source was lost, so no event of the file is relied on.
     pub malformed: bool,
 }
 
 impl Read {
     /// Whether the event at `i` is in a source that is nested, or that was never closed,
-    /// or in a file with a malformed tag: what it says cannot be relied on.
+    /// or in a file of which something is lost ([`Read::malformed`]): what it says cannot be relied on.
     pub fn in_broken_source(&self, i: usize) -> bool {
         self.malformed
             || (self.events[i].source).is_some_and(|s| {
@@ -107,15 +110,44 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// The comments of an XML text: `<!-- … -->` outside CDATA sections.
-fn xml_comments(text: &str) -> Vec<Range<usize>> {
+/// Whether a file `name` with `text` is read as XML, its comments skipped: named `.xml`, or
+/// starting with `<` (`.trx`, `.junit`, …). Not a log that starts with a self-closing source or
+/// an event: XML has one root, and what follows a `<!--` that a test printed there counts.
+pub fn is_xml(name: &std::path::Path, text: &str) -> bool {
+    if (name.extension()).is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
+        return true;
+    }
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let first = || tag_at(text, 0, 1, false, false);
+    text.starts_with('<')
+        && !(text[1..].starts_with(NAME)
+            && matches!(first(), Some(Ok(t)) if t.self_closing && !t.closing))
+}
+
+/// The comments of an XML text, `<!-- … -->` outside CDATA sections, and those that hide what
+/// they were not meant to, with what is wrong: never closed, or closed only by the end of
+/// another one started in it, with an event between.
+fn xml_comments(text: &str) -> (Vec<Range<usize>>, Vec<(usize, &'static str)>) {
     let mut out = Vec::new();
+    let mut open = Vec::new();
     let mut i = 0;
     while let Some(p) = text[i..].find("<!") {
         let at = i + p;
         let rest = &text[at..];
         if let Some(body) = rest.strip_prefix("<!--") {
-            let end = body.find("-->").map_or(text.len(), |e| at + 4 + e + 3);
+            let end = body.find("-->");
+            match end {
+                None => open.push((
+                    at,
+                    "this comment is never closed, so what follows it is not read",
+                )),
+                Some(e) if body[..e].contains("<!--") && body[..e].contains(NAME) => open.push((
+                    at,
+                    "this comment is not closed before another one starts, so what stands between them is not read",
+                )),
+                Some(_) => {}
+            }
+            let end = end.map_or(text.len(), |e| at + 4 + e + 3);
             out.push(at..end);
             i = end;
         } else if rest.starts_with("<![CDATA[") {
@@ -124,7 +156,7 @@ fn xml_comments(text: &str) -> Vec<Range<usize>> {
             i = at + 2;
         }
     }
-    out
+    (out, open)
 }
 
 /// A tag found: its name, whether it closes, its attributes, whether it is
@@ -227,11 +259,12 @@ fn tag_at(
 /// The tags of `text`; `xml`: read as XML, its comments skipped.
 pub fn read(text: &str, xml: bool) -> Read {
     let mut out = Read::default();
-    if !text.contains(NAME) {
-        return out;
-    }
     let lines = Lines::new(text);
-    let comments = if xml { xml_comments(text) } else { Vec::new() };
+    let (comments, open_comments) = match xml {
+        true => xml_comments(text),
+        false => Default::default(),
+    };
+    let mut read: Vec<Range<usize>> = Vec::new();
     let mut comment = comments.iter().peekable();
     // The wrapping sources open, innermost last, and the last self-closing one.
     let mut open: Vec<usize> = Vec::new();
@@ -277,6 +310,7 @@ pub fn read(text: &str, xml: bool) -> Read {
             Some(Ok(t)) => t,
         };
         pos = tag.end;
+        read.push(tag.start..tag.end);
         let (line, col) = lines.at(tag.start);
         let attrs: Vec<(String, String)> =
             (tag.attrs.into_iter()).map(|a| (a.name, a.value)).collect();
@@ -373,6 +407,17 @@ pub fn read(text: &str, xml: bool) -> Read {
                 });
             }
         }
+    }
+    // A file that names no event at all has lost none.
+    if text.contains(NAME) {
+        for (at, why) in open_comments {
+            issue(&mut out, at, Code::MalformedTag, why.to_string());
+            out.malformed = true;
+        }
+    }
+    for (at, why) in misspelt::find(text, &read, &comments) {
+        issue(&mut out, at, Code::UnknownTag, why);
+        out.malformed = true;
     }
     for &s in &open {
         let (line, col) = (out.sources[s].line, out.sources[s].col);
@@ -558,5 +603,175 @@ mod tests {
         let r = read(&open, false);
         assert_eq!(r.issues.len(), 20_000);
         assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
+    /// <tyr-item id="26dfd3d3-ed39-46bb-b956-1822ed3284fc" type="unittest">
+    /// A file is XML by its name (`.xml`) or by its first character, `<`, but for one that starts
+    /// with a self-closing source or an event, raw, over several lines, or after a byte order
+    /// mark and blank lines: a log, in which a `<!--` that a test printed hides nothing. One that
+    /// starts with a wrapping source, a comment or another tag is XML.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_is_xml() {
+        let is = |name: &str, text: &str| is_xml(std::path::Path::new(name), text);
+        let source = "<tyr-event-source type=\"ci\"/>";
+        for log in [
+            source.to_string(),
+            format!("\u{feff}\r\n  {source}\r\n"),
+            "<tyr-event-source\n  type=\"ci\"\n  note=\"a > b\"\n/>".into(),
+            "<tyr-event target=\"a\"/>".into(),
+            "[ RUN ] <!--".into(),
+            "&lt;tyr-event-source type=&quot;ci&quot;/&gt;".into(),
+        ] {
+            assert!(!is("run.log", &log), "{log}");
+            assert!(is("run.XML", &log), "{log}");
+        }
+        for xml in [
+            "<?xml version=\"1.0\"?>",
+            "<TestRun>",
+            "<tyr-event-source type=\"ci\">",
+            "<tyr-events><tyr-event target=\"a\"/>",
+            "<!-- by hand --><tyr-event-source type=\"ci\"/>",
+        ] {
+            assert!(is("run.trx", xml), "{xml}");
+        }
+    }
+
+    /// <tyr-item id="d7c94145-3b67-4c3e-bcca-88c05b4c641c" type="unittest">
+    /// In a file read as XML that names an event, a comment never closed is a `malformed-tag` at
+    /// its `<!--`, and no event of the file is relied on; so is one closed only by the end of
+    /// another started in it, with an event between. Nothing is said of a closed one, of `<!--`
+    /// in CDATA or escaped, of one in a file without events, nor in a log.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// <tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_comment_never_closed() {
+        let head = "<tyr-event-source type=\"ci\">\n<tyr-event target=\"a\"/>\n";
+        let end = "</tyr-event-source>\n";
+        let failed = "<tyr-event target=\"a\" status=\"failed\"/>";
+        for (body, line) in [
+            (format!("{end}<!-- cut"), 4),
+            (format!("{end}<!-- a --> <!-- cut {failed}"), 4),
+            (format!("<!-- one {failed}\n<!-- two -->\n{end}"), 3),
+        ] {
+            let r = read(&format!("{head}{body}"), true);
+            assert_eq!(codes(&r), [(line, Code::MalformedTag)], "{body}");
+            assert!(r.malformed && r.in_broken_source(0), "{body}");
+        }
+        for body in [
+            format!("<!-- {failed} -->\r\n{end}"),
+            format!("<![CDATA[ <!-- ]]>\n{end}"),
+            format!("&lt;!-- \n{end}"),
+            format!("<!-- one <!-- two -->\n{end}"),
+        ] {
+            let r = read(&format!("{head}{body}"), true);
+            assert!(
+                r.issues.is_empty() && !r.malformed,
+                "{body}: {:?}",
+                r.issues
+            );
+        }
+        assert!(read("<a>\n<!-- cut", true).issues.is_empty());
+        let log = read(&format!("{head}<!-- {failed}\n{end}"), false);
+        assert_eq!((log.events.len(), log.issues.len()), (2, 0));
+    }
+
+    /// <tyr-item id="d0631dc8-2e04-46d3-9956-4777c0c6ad1f" type="unittest">
+    /// A tag that was meant to be an event or a source and is not read is an `unknown-tag` at its
+    /// place, once for each name and form with the number of the others, and no event of the file
+    /// is relied on: in other letters, with `_`, a letter off or two swapped, raw or escaped, or
+    /// the right name after a `<` written as a number. Nothing is said without the attribute it
+    /// needs, of `<tyr-events>` as a root, of a name further off, of a log quoted in a log, in a
+    /// comment of XML or in a value of a tag that is read.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// <tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn misspelt_tags() {
+        let head = "<tyr-event-source type=\"ci\"/>\r\n<tyr-event target=\"a\"/>\r\n";
+        for (tag, said) in [
+            ("<tyr-evnt target=\"a\"/>", "did you mean `<tyr-event>`?"),
+            ("<tyr-evetn target=\"a\"/>", "did you mean `<tyr-event>`?"),
+            ("<TYR-EVENT TARGET='a'/>", "did you mean `<tyr-event>`?"),
+            (
+                "<tyr_event note=\"1 > 0\"\n target = \"a\"/>",
+                "`<tyr-event>`?",
+            ),
+            ("<try-event target=\"a\"/>", "`<tyr-event>`?"),
+            ("<tyr-event-sorce type=\"ci\">", "`<tyr-event-source>`?"),
+            ("<tyr-event_source type=\"ci\"/>", "`<tyr-event-source>`?"),
+            (
+                "&lt;tyr-evnt note=&quot;1 &gt; 0&quot; target=&quot;a&quot;/&gt;",
+                "`<tyr-event>`?",
+            ),
+            (
+                "&#60;tyr-event target=&#34;a&#34;/&#62;",
+                "write `&lt;tyr-event`",
+            ),
+            (
+                "&#x3C;tyr-event-source type='ci'/>",
+                "write `&lt;tyr-event-source`",
+            ),
+            ("&#060;tyr-evnt target='a'/>", "write `&lt;tyr-event`"),
+        ] {
+            for xml in [false, true] {
+                let r = read(&format!("{head}x {tag} {tag}\r\n"), xml);
+                assert_eq!(codes(&r), [(3, Code::UnknownTag)], "{tag}");
+                let i = &r.issues[0];
+                assert!(i.message.contains(said), "{tag}: {}", i.message);
+                assert!(i.message.contains("(1 more"), "{tag}: {}", i.message);
+                assert!(i.col == 3 && r.in_broken_source(0), "{tag}");
+            }
+        }
+        for text in [
+            "<tyr-events><tyr-event target=\"a\"/></tyr-events>",
+            "<tyr-events type=\"all\">",
+            "<tyr-evnt> target=\"a\"",
+            "<tyr-evnt note=\" target=\"/>",
+            "<tyr-evnt <a target=\"a\"/>",
+            "tyr-evnt target=\"a\" of the tyr-event",
+            "<tyr-item target=\"a\"/> <tyr-link type=\"a\" target=\"b\"/>",
+            "<my-event-source type=\"a\"/> <event target=\"a\"/> <tyr-agent target=\"a\"/>",
+            "&amp;lt;tyr-evnt target=\"a\"/&amp;gt; &amp;#60;tyr-event target=\"a\"/>",
+            "&#61;tyr-event target=\"a\"/>",
+            "<tyr-event target=\"a\" note=\"said &lt;tyr-evnt target='b'/>\"/>",
+        ] {
+            let r = read(&format!("{head}{text}\r\n"), false);
+            assert!(
+                r.issues.is_empty() && !r.malformed,
+                "{text}: {:?}",
+                r.issues
+            );
+        }
+        let r = read(
+            &format!("<r>{head}<!-- <tyr-evnt target=\"a\"/> --></r>"),
+            true,
+        );
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        // Also where nothing else in the file names an event.
+        assert!(read("<tyr-evnt target=\"a\"/>", false).malformed);
+    }
+
+    /// <tyr-item id="44ac3e47-62a5-40c2-a37c-fbda341ab79e" type="unittest">
+    /// Reading grows with the length of the file and not with its square, in one long line of
+    /// misspelt tags, of those with a value never closed, and of raw and escaped ones mixed.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn misspelt_tags_are_found_in_linear_time() {
+        for tag in [
+            "é<tyr-evnt target=\"x\"/>",
+            "é<tyr-evnt note=\"x",
+            "é&lt;tyr-evnt note=&quot;x <b> &#60;tyr-event ",
+        ] {
+            let work = |n: usize| {
+                let text = tag.repeat(n);
+                move || assert!(read(&text, false).events.is_empty())
+            };
+            let g = crate::growth::growth(625, work(625), work(10_000));
+            assert!(g.ratio() < crate::growth::LIMIT, "{tag}: {g}");
+        }
     }
 }

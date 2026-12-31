@@ -1,0 +1,6 @@
+<tyr-event-source type="run"/>
+[ RUN ] page
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000a" status="passed"/>
+[ OUT ] <!-- start of the page
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="failed"/>
+[ OUT ] end of the page -->

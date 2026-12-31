@@ -88,10 +88,14 @@ and several sources sit in any root element (tyr ignores elements not its own):
 ```
 
 In an XML file (named `.xml`, or starting with `<`, such as `.trx`), tags in `<!-- … -->`
-are skipped and those in CDATA read.
+are skipped and those in CDATA read. A comment that is never closed there is an error, and no
+event of its file passes: a failure may stand in it. A file that starts with a self-closing
+source is a log (unless named `.xml`), where a `<!--` that a test printed hides nothing.
 
 A malformed tag (a value never closed, a quote inside a value) is an error, and no event of
-its file passes: it may have been a failure.
+its file passes: it may have been a failure. So is a tag that was meant to be one of the two:
+`<tyr-evnt target="…"/>`, `<TYR-EVENT target="…"/>`, or one whose `<` is written `&#60;`. A name
+of your own, such as `<tyr-events>` as a root element, is none, as it has no `target`.
 
 An event's `type` may be left out when its source type has a `default_event`. A source
 inside a wrapping source is an error, and so is a wrapping source never closed: the file may
@@ -186,7 +190,8 @@ Over all the target's events of the type: `fail` when any event fails,
 concluded` when every event has another value, `none` when it has no event. An event that
 cannot be relied on passes nothing (no source before it; a source of an unknown type,
 nested or never closed; a field not as the model says; a source or target type the event
-type does not list; a malformed tag in its file); a failure in it still stands.
+type does not list; in its file a malformed or misspelt tag, or an XML comment never closed); a
+failure in it still stands.
 
 Where the model names what makes runs different, a target passes only when it passed in each
 run, and is `partly` when it passed in some ([A result in each run](#a-result-in-each-run)).
@@ -907,7 +912,8 @@ Each is reported as `check` reports, with the file and line (codes in
 | `external-version-differs` | The copy of another project that the run is judged by is not the `version` the model names, or tyr can't tell (a warning; [Another project's items](#another-projects-items)) |
 | `external-version-unnamed` | With `--head`: another project that the run is judged by is taken as it is now, since its version then is not known (a warning; [Judging a version](#judging-a-version-that-was-released)) |
 | `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have, or its `items` or `sources` takes too many steps ([queries](commands.md#queries)), or a query of a selection that a rule reads can't be answered, or its item isn't read, told at that place; the rule excuses nothing |
-| `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
+| `malformed-tag` | A tag that is cut short or badly quoted, or an XML comment never closed; no event of its file passes |
+| `unknown-tag` | A tag that was meant to be an event or a source: its name is misspelt, or its `<` is written `&#60;` (write `&lt;`); told once for each name, and no event of its file passes |
 | `not-utf8` | The file is not UTF-8, or holds a NUL byte as UTF-16 does: none of its events is read |
 | `unknown-key`, `dangling-ref` | A selection a rule reads names a key or a file that no item of its project has or is in (a warning), or refers to an item that is not there (an error): the run is judged by what the selection finds |
 | `no-selection` | A rule reads `selected("TYPE")` and no item of that type is in force, so the rule may leave everything out (a warning) |
