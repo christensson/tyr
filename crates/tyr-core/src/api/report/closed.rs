@@ -288,7 +288,8 @@ pub(super) fn fates(
 }
 
 /// Take out of `closed` the findings that nobody repaired: a missing link by what became of its
-/// gap, and one on an item's own fields or text that the item still has by the base's model.
+/// gap, one on an item's own fields or text that the item still has by the base's model, and a
+/// link that waits for a review the head's model does not ask for.
 pub(super) fn not_repaired(
     (base_ws, base): (&Workspace, &[RuleCoverage]),
     (head_ws, head): (&Workspace, &[Diagnostic]),
@@ -318,6 +319,7 @@ pub(super) fn not_repaired(
                 }
             }
             Code::LinkNotAllowed => link_let_go(base_ws, head_ws, &lost, d),
+            Code::SuspectLink | Code::UnreviewedLink => review_let_go(base_ws, head_ws, d),
             _ => Gone::Closed,
         };
         match gone {
@@ -384,20 +386,68 @@ fn link_gone(ws: &Workspace, base: &[RuleCoverage], fates: &Fates, d: &Diagnosti
         .map_or(Gone::Closed, |(_, fate)| fate.clone())
 }
 
+/// The links written in item `i`, as (index in it, target), the target also of one written by key.
+fn targets(ws: &Workspace, i: usize) -> Vec<(usize, ItemRef)> {
+    let world = ws.snapshot().world();
+    let edges = world.edges(ItemRef::local(i));
+    let to: HashMap<usize, ItemRef> = (edges.iter().filter(|e| e.outgoing))
+        .map(|e| (e.link, e.other))
+        .collect();
+    (ws.item(i).links.iter().enumerate())
+        .filter_map(|(n, l)| {
+            let by_key = || crate::linktext::by_key(&world, 0, l);
+            Some((n, to.get(&n).copied().or_else(by_key)?))
+        })
+        .collect()
+}
+
+/// A link that waited for a review: not closed where it is there still, not reviewed, and the
+/// head's model asks for no review of its type any more.
+fn review_let_go(base_ws: &Workspace, head_ws: &Workspace, d: &Diagnostic) -> Gone {
+    let ty = field(d);
+    let is = &head_ws.project().model;
+    if is.reviewed_type(&ty) {
+        return Gone::Closed;
+    }
+    let was = item_of(base_ws, d).filter(|&i| !base_ws.item(i).id.is_empty());
+    let Some((i, &now)) =
+        was.and_then(|i| Some((i, head_ws.graph().by_id.get(&base_ws.item(i).id)?)))
+    else {
+        return Gone::Closed;
+    };
+    let waited: HashSet<String> = (targets(base_ws, i).into_iter())
+        .filter(|(n, _)| {
+            let l = &base_ws.item(i).links[*n];
+            l.line == d.line && l.link_type == ty
+        })
+        .map(|(_, r)| key(&base_ws.summary_ref(r)))
+        .collect();
+    let world = head_ws.snapshot().world();
+    let waits = targets(head_ws, now).into_iter().any(|(n, r)| {
+        let l = &head_ws.item(now).links[n];
+        let reviewed = || {
+            let m = world.member(r.project).map(|m| &m.project.model);
+            (m.zip(l.reviewed.as_deref()))
+                .is_some_and(|(m, recorded)| crate::review::matches(m, recorded, world.item(r)))
+        };
+        l.link_type == ty && waited.contains(&key(&head_ws.summary_ref(r))) && !reviewed()
+    });
+    match (waits, is.links.iter().any(|l| l.name == ty)) {
+        (false, _) => Gone::Closed,
+        (true, true) => Gone::NotAsked(format!("review was turned off for '{ty}'")),
+        (true, false) => Gone::NotAsked(format!("the model has no link type '{ty}' any more")),
+    }
+}
+
 /// A link the base's model did not allow: closed when the item has it no more, or its ends are
 /// of types that model allows it between.
 fn link_let_go(base_ws: &Workspace, head_ws: &Workspace, lost: &Lost, d: &Diagnostic) -> Gone {
-    // Its links as (type, target), the target also of one written by key.
+    // Its links as (line, type, target).
     let links = |ws: &Workspace, i: usize| -> Vec<(usize, String, ItemRef)> {
-        let world = ws.snapshot().world();
-        let edges = world.edges(ItemRef::local(i));
-        let to: HashMap<usize, ItemRef> = (edges.iter().filter(|e| e.outgoing))
-            .map(|e| (e.link, e.other))
-            .collect();
-        (ws.item(i).links.iter().enumerate())
-            .filter_map(|(n, l)| {
-                let r = (to.get(&n).copied()).or_else(|| crate::linktext::by_key(&world, 0, l))?;
-                Some((l.line, l.link_type.clone(), r))
+        (targets(ws, i).into_iter())
+            .map(|(n, r)| {
+                let l = &ws.item(i).links[n];
+                (l.line, l.link_type.clone(), r)
             })
             .collect()
     };
@@ -1157,6 +1207,101 @@ mod tests {
             assert_eq!(parsed[0], parsed[1]);
             // Two versions of the file, for `diff` and for `impact`.
             assert!(parsed[0] <= 4, "since: {since}: {parsed:?}");
+        }
+    }
+
+    /// <tyr-item id="b50d0df3-17b2-42e0-9590-3901f311d694" type="unittest">
+    /// A link that waited for a review, never reviewed or suspect, is no longer asked for where the
+    /// head's model turns review off for its type or has the type no more, with that reason, and
+    /// counts as no review done; it is closed when it is reviewed at the head, or gone with its
+    /// item or by itself. A type whose review stays on is judged as before.
+    /// <tyr-link type="verifies" target="aac77f9e-ab36-4691-a7f9-71126b94211d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_review_turned_off_closes_nothing() {
+        let note = |n: usize, link: &str, reviewed: &str| {
+            let text = item(n, "note", "", "Says.", &[link]);
+            match reviewed {
+                "" => text,
+                r => text.replace(" target=", &format!(" reviewed=\"{r}\" target=")),
+            }
+        };
+        let on = "  - {name: explains, from: note, to: req, review: true}\n";
+        let recorded = |target: String| {
+            let d = tempfile::tempdir().unwrap();
+            write(
+                d.path(),
+                &[("tyr-model.yaml", model(&types(), on)), ("r.md", target)],
+            );
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            crate::review::fingerprint(&ws.project().model, ws.item(0))
+        };
+        let was = item(1, "req", "", "It should hold.", &[]);
+        let (stale, current) = (recorded(was), recorded(req(1)));
+        let base = [
+            req(1),
+            note(11, "explains 1", ""),
+            note(12, "explains 1", &stale),
+            note(13, "explains 1", &stale),
+            note(14, "explains 1", &stale),
+            note(15, "explains 1", &stale),
+            note(16, "shows 1", &stale),
+            note(17, "shows 1", &stale),
+        ];
+        let links = |explains: &str| {
+            format!("{explains}  - {{name: shows, from: note, to: req, review: true}}\n")
+        };
+        for (explains, why) in [
+            (
+                "  - {name: explains, from: note, to: req}\n",
+                "review was turned off for 'explains'",
+            ),
+            ("", "the model has no link type 'explains' any more"),
+        ] {
+            let head = [
+                req(1),
+                note(11, "explains 1", ""),
+                note(12, "explains 1", &stale),
+                note(13, "explains 1", &current),
+                item(14, "note", "", "Says.", &[]),
+                note(16, "shows 1", &stale),
+                note(17, "shows 1", &current),
+            ];
+            let Some(r) = over(
+                &[
+                    ("tyr-model.yaml", model(&types(), &links(on))),
+                    ("r.md", base.concat()),
+                ],
+                &[
+                    ("tyr-model.yaml", model(&types(), &links(explains))),
+                    ("r.md", head.concat()),
+                ],
+                &[],
+            ) else {
+                return;
+            };
+            let f = r.findings.as_ref().unwrap();
+            let waits =
+                |d: &Diagnostic| d.code == Code::SuspectLink || d.code == Code::UnreviewedLink;
+            let mut said: Vec<(String, String)> = (f.closed.rows.iter().filter(|d| waits(d)))
+                .map(|d| (d.item.clone().unwrap(), "closed".into()))
+                .collect();
+            let not = f.no_longer_asked.rows.iter().filter(|n| waits(&n.finding));
+            said.extend(not.map(|n| (n.finding.item.clone().unwrap(), n.reason.clone())));
+            said.sort();
+            let expected = pairs(&[
+                ("R-11", why),
+                ("R-12", why),
+                ("R-13", "closed"),
+                ("R-14", "closed"),
+                ("R-15", "closed"),
+                ("R-17", "closed"),
+            ]);
+            assert_eq!(said, expected);
+            let v = r.verdict.unwrap().change.unwrap();
+            assert_eq!(v.findings_no_longer_asked, 2);
+            // R-17: reviews of a type that asks for none are not listed.
+            assert_eq!(v.reviews_done, 1);
         }
     }
 }

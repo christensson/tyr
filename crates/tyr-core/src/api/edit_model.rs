@@ -181,6 +181,12 @@ pub fn run(at: At, locations: &Locations, args: &EditModelArgs) -> Result<EditMo
     let changed = new != old;
     let written = !args.check && changed;
     let (lines_added, lines_removed) = crate::diff::added_and_removed(&old, &new);
+    let before = match written {
+        true => reviewed_before(&old, &model, locations),
+        false => Vec::new(),
+    };
+    // Counted while the model still asks for the reviews.
+    let left = no_longer_reviewed(&before, &model, root, locations);
     if written {
         crate::edit::write_atomic(&model, &path, Was::Text(old.as_bytes()), new.as_bytes())?;
     }
@@ -203,7 +209,10 @@ pub fn run(at: At, locations: &Locations, args: &EditModelArgs) -> Result<EditMo
                      gives in JSON, refuses a whole file over somebody else's change",
                 );
             }
-            match unreviewed(&old, &model, root, locations) {
+            if let Some(left) = left {
+                check = format!("{left}; {check}");
+            }
+            match unreviewed(&before, &model, root, locations) {
                 Some((n, types)) => {
                     let (links, are, them) = if n == 1 {
                         ("link", "is", "it")
@@ -225,21 +234,71 @@ pub fn run(at: At, locations: &Locations, args: &EditModelArgs) -> Result<EditMo
     })
 }
 
-/// When the change turns `review: true` on for link types that have links: how many of
-/// those links record no reviewed target yet, and the types, named as `'refines'`.
-fn unreviewed(
-    old: &str,
-    model: &Model,
-    dir: &Path,
-    locations: &Locations,
-) -> Option<(usize, String)> {
+/// The link types `old`, the text `model` replaces, asks reviews of; none when it is not valid.
+fn reviewed_before(old: &str, model: &Model, locations: &Locations) -> Vec<String> {
     let sources = crate::model::shared::Live {
         locations: locations.clone(),
         texts: Default::default(),
     };
-    let before: Vec<String> = Model::from_str_with(old, &model.root, &model.model_path, &sources)
+    Model::from_str_with(old, &model.root, &model.model_path, &sources)
         .map(|m| m.reviewed_types().iter().map(|t| t.to_string()).collect())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// When `model` takes `review: true` from link types, or the types themselves: how many of their
+/// links wait for a review that nothing asks for any more, as a sentence. Asked while the model
+/// from before is in the file.
+fn no_longer_reviewed(
+    before: &[String],
+    model: &Model,
+    dir: &Path,
+    locations: &Locations,
+) -> Option<String> {
+    let now = model.reviewed_types();
+    let gone: Vec<&String> = (before.iter())
+        .filter(|t| !now.contains(&t.as_str()))
+        .collect();
+    if gone.is_empty() {
+        return None;
+    }
+    let ws = super::Workspace::open_with(dir, super::Access::ReadOnly, locations.clone()).ok()?;
+    let world = ws.snapshot().world();
+    let mut types: Vec<&String> = Vec::new();
+    let mut n = 0;
+    for i in 0..ws.project().items.len() {
+        let from = crate::graph::ItemRef::local(i);
+        for e in world.edges(from).iter().filter(|e| e.outgoing) {
+            let ty = (gone.iter()).find(|t| ***t == world.link(e).link_type);
+            if let Some(ty) = ty.filter(|_| crate::review::edge_word(&world, from, e).is_some()) {
+                n += 1;
+                if !types.contains(ty) {
+                    types.push(ty);
+                }
+            }
+        }
+    }
+    let types: Vec<String> = types.iter().map(|t| format!("'{t}'")).collect();
+    let (links, were) = if n == 1 {
+        ("link", "was")
+    } else {
+        ("links", "were")
+    };
+    (n > 0).then(|| {
+        format!(
+            "{n} {links} of {} {were} waiting for a review; nothing asks for it any more",
+            types.join(", ")
+        )
+    })
+}
+
+/// When the change turns `review: true` on for link types that have links: how many of
+/// those links record no reviewed target yet, and the types, named as `'refines'`.
+fn unreviewed(
+    before: &[String],
+    model: &Model,
+    dir: &Path,
+    locations: &Locations,
+) -> Option<(usize, String)> {
     let new: Vec<&str> = model
         .reviewed_types()
         .into_iter()

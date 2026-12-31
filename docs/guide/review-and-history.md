@@ -197,6 +197,9 @@ It is opt-in per link type:
    when review is turned on; later, read before you confirm. An assistant can't do this for you:
    over MCP a whole path is [refused](mcp-server.md).
 
+Turning it off settles nothing: `tyr model --replace` says how many links were waiting for a review
+that nothing asks for any more, and `tyr report --base` lists them so, not as closed.
+
 ## Version control
 
 tyr reads and writes plain files and works without version control. Set `vcs: git` in the
@@ -636,7 +639,8 @@ the working tree, or with `--head REV`:
   it wrote its files and model. One that is gone only because the change accepts the gap, on
   the list of [known gaps](model.md#a-rule-that-starts-softly), is told as accepted and still
   missing, never as closed. Closed means repaired: a link that nobody asks for any longer, since the
-  rule is gone or asks for less, or the item is now obsolete, was removed or has another type,
+  rule is gone or asks for less, review was turned off for its type, or the item is now obsolete,
+  was removed or has another type,
   is `no longer asked for`, with why, and so is a finding on a field, the
   wording, a place or a link that only the model let go. A finding still there in other words (one
   of two forbidden words was taken off the list) stands under both introduced and closed;

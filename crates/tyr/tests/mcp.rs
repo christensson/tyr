@@ -1364,7 +1364,8 @@ fn guide_by_section() {
 /// every problem, `check` only validates, a broken model can be repaired, and `edits`
 /// makes several changes in one call. Turning `review: true` on for a link type with
 /// links, the hint says how many are not reviewed yet, the `tyr_review` that lists them
-/// and the one that confirms them unread.
+/// and the one that confirms them unread; taking it, or the type, away while a link waits says how
+/// many nothing asks to review any more.
 /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1483,6 +1484,29 @@ fn change_the_model_over_mcp() {
         ),
         "{r}"
     );
+
+    // Turning it off, or the type, while the link waits: the hint says that nothing asks any more.
+    // `check` writes nothing and says nothing; once off, there is nothing to say.
+    let on = std::fs::read_to_string(&model).unwrap();
+    let left = "1 link of 'verifies' was waiting for a review; nothing asks for it any more; ";
+    let hint =
+        |r: &Value| -> String { r["structuredContent"]["hint"].as_str().unwrap_or("").into() };
+    let off = json!({"replace": ", review: true}", "with": "}"});
+    let mut check = off.clone();
+    check["check"] = true.into();
+    let r = c.call("tyr_edit_model", check);
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(!hint(&r).contains("waiting"), "{r}");
+    let r = c.call("tyr_edit_model", off);
+    assert!(hint(&r).starts_with(left), "{r}");
+    let rule = "links:\n  - {name: verifies, from: test, to: req}\n";
+    let r = c.call("tyr_edit_model", json!({"replace": rule, "with": ""}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(!hint(&r).contains("waiting"), "{r}");
+    std::fs::write(&model, on).unwrap();
+    let rule = rule.replace("req}", "req, review: true}");
+    let r = c.call("tyr_edit_model", json!({"replace": rule, "with": ""}));
+    assert!(hint(&r).starts_with(left), "{r}");
 }
 
 /// <tyr-item id="e9b4c7a2-3d1f-4b8e-a6c5-7f2d0e1b9a64" type="integrationtest">
