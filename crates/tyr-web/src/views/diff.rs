@@ -294,7 +294,7 @@ fn long_field(d: &Value, f: &FieldDiff, t: &TextDiff, side: bool, rich: bool) ->
         .then(|| d["item"]["id"].as_str())
         .flatten();
     let markdown = id.is_some()
-        && crate::edit::type_fields(d["item"]["type"].as_str().unwrap_or(""))
+        && crate::edit::type_fields(&TypeOf::of_item(&d["item"]))
             .iter()
             .any(|s| s.name == f.name && s.ty == "markdown");
     let shown = match id {

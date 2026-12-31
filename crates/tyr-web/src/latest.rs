@@ -400,6 +400,7 @@ shell/palette.rs 1
 shell/top_bar.rs 1
 splitting.rs 2
 state.rs 10
+state/whose.rs 1
 views/check.rs 1
 views/diff.rs 1
 views/document.rs 2

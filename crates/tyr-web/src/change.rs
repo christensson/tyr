@@ -21,7 +21,7 @@ use crate::leave::Leave;
 use crate::md::escape;
 use crate::pointing::Looking;
 use crate::shell::counted;
-use crate::state::store;
+use crate::state::{TypeOf, store};
 
 /// What the form does with the items.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,9 +390,9 @@ fn link_html(link: &str, to: &str, items: usize, have: usize, review: bool) -> S
     h + "</p>"
 }
 
-/// Whether links of type `link` are reviewed.
-pub fn reviewed_type(link: &str) -> bool {
-    store().model.with(|m| {
+/// Whether links of type `link` are reviewed that are written in `project`; none: the one shown.
+pub fn reviewed_type(project: Option<&str>, link: &str) -> bool {
+    store().with_model(project, |m| {
         let l = m["links"].as_array();
         l.is_some_and(|l| l.iter().any(|l| l["name"] == link && l["review"] == true))
     })
@@ -1100,7 +1100,7 @@ fn form() -> AnyView {
             <div class="answer" role="status">
                 {part(move || Some(c.said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
                 {part(move || {
-                    let ty = ty();
+                    let ty = TypeOf::own(&ty());
                     let word = |f: &str, v: &str| crate::words::value_text(&ty, f, &Value::from(v));
                     if let Some(v) = c.done.get() {
                         if let Some(h) = v["said"].as_str() {
@@ -1117,7 +1117,7 @@ fn form() -> AnyView {
                         if itself.get() {
                             return view! { <p class="error-text">{format!("{} is one of these items: choose another target.", to_name())}</p> }.into_any();
                         }
-                        return view! { <div inner_html=link_html(&c.link.get(), &to_name(), n, have, reviewed_type(&c.link.get()))></div> }.into_any();
+                        return view! { <div inner_html=link_html(&c.link.get(), &to_name(), n, have, reviewed_type(None, &c.link.get()))></div> }.into_any();
                     }
                     if c.mode.get() == Mode::Link {
                         return looking.view();
@@ -1457,7 +1457,7 @@ fn field_rows(common: Memo<Common>, ty: Callback<(), String>) -> AnyView {
     view! {
         <div class="change-rows">
             {part(move || common.with(|x| {
-                let ty = ty.run(());
+                let ty = TypeOf::own(&ty.run(()));
                 let names: Vec<Choice> = (x.fields.iter())
                     .map(|f| Choice::new(&f.name, crate::words::name_text(&ty, &f.name)))
                     .collect();
@@ -1469,7 +1469,7 @@ fn field_rows(common: Memo<Common>, ty: Callback<(), String>) -> AnyView {
                 }
             }))}
             {part(hows)}
-            {part(move || value.get().map(|f| field_input(&ty.run(()), &f, c.value)))}
+            {part(move || value.get().map(|f| field_input(&TypeOf::own(&ty.run(())), &f, c.value)))}
         </div>
     }
     .into_any()

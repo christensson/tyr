@@ -255,17 +255,16 @@ pub fn markdown_part(
 }
 
 /// A `text` field's value for reading, as HTML: escaped, its autolinks links.
-pub fn plain_read(text: &str, id: &str, field: &str) -> String {
+pub fn plain_read(text: &str, what: Read) -> String {
     let s = store();
     s.track_names();
     let Some(links) = s.autolinks.get_value() else {
         return md::escape(text);
     };
-    s.index
-        .with_untracked(|i| match which(&links, i, Read::Field(id, field)) {
-            Some(w) => md::plain_read(text, &links.rules.find(text, w, &|k| s.names_an_item(i, k))),
-            None => md::escape(text),
-        })
+    s.index.with_untracked(|i| match which(&links, i, what) {
+        Some(w) => md::plain_read(text, &links.rules.find(text, w, &|k| s.names_an_item(i, k))),
+        None => md::escape(text),
+    })
 }
 
 /// The value `v` of the field `name` of item `id` for reading, as HTML read again when the
@@ -273,14 +272,18 @@ pub fn plain_read(text: &str, id: &str, field: &str) -> String {
 pub fn value_read(
     v: &Value,
     markdown: bool,
-    id: &str,
+    id: Option<&str>,
     name: &str,
     from: Option<Source>,
 ) -> impl Fn() -> String + Send + Sync + 'static {
-    let (text, id, name) = (crate::edit::value_text(v), id.to_string(), name.to_string());
-    move || match markdown {
-        true => markdown_read(&text, false, Read::Field(&id, &name), from.as_ref()),
-        false => plain_read(&text, &id, &name),
+    let (text, id) = (crate::edit::value_text(v), id.map(str::to_string));
+    let name = name.to_string();
+    move || {
+        let what = Read::Field(id.as_deref().unwrap_or_default(), &name);
+        match markdown {
+            true => markdown_read(&text, false, what, from.as_ref()),
+            false => plain_read(&text, what),
+        }
     }
 }
 
@@ -545,6 +548,9 @@ pub fn App() -> impl IntoView {
             s.route.with(|r| r.project.clone()),
             s.hello.with(Option::is_some),
         );
+        if prev.as_ref().is_some_and(|p| p.0 != now.0) {
+            s.model_left();
+        }
         if now.1 && prev.as_ref() != Some(&now) {
             s.reload();
         }

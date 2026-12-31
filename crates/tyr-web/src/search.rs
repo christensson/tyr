@@ -23,7 +23,7 @@ use crate::pictures::{Images, Source};
 
 mod columns;
 use crate::shell::{empty_state, follow_refs, marks, selecting};
-use crate::state::{OwnId, Persp, Row, save, saved, store};
+use crate::state::{OwnId, Persp, Row, TypeOf, save, saved, store};
 use crate::views::{Laid, laid_body, laid_line};
 
 /// A row's height in the list, in pixels (the CSS gives it too: `.sgrid-row`).
@@ -1697,7 +1697,7 @@ fn grid_row(i: usize, id: String, focus: Memo<Option<String>>) -> AnyView {
                     let text = v.as_ref().map(crate::edit::value_text).unwrap_or_default();
                     let shown = v
                         .as_ref()
-                        .map(|v| crate::words::value_text(&row.ty, &c, v))
+                        .map(|v| crate::words::value_text(&TypeOf::own(&row.ty), &c, v))
                         .unwrap_or_default();
                     view! { <span class="sgrid-cell" title=text>{shown}</span> }
                 })
@@ -1710,7 +1710,7 @@ fn grid_row(i: usize, id: String, focus: Memo<Option<String>>) -> AnyView {
         .with_untracked(|r| r.found_in.get(&id).cloned())
         .map(|fields| {
             let names: Vec<String> = (fields.iter())
-                .map(|f| crate::words::name_text(&row.ty, f))
+                .map(|f| crate::words::name_text(&TypeOf::own(&row.ty), f))
                 .collect();
             let said = format!("in {}", names.join(", "));
             view! { <span class="found-in muted" title=said.clone()>{said.clone()}</span> }
@@ -2211,7 +2211,8 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let laid = crate::effects::memo(move || read.with(|r| r.as_ref().map(|r| r.laid.clone())));
     let name = row.name();
     let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
-    let (ty, ty2, ty3) = (row.ty.clone(), row.ty.clone(), row.ty.clone());
+    let ty = TypeOf::own(&row.ty);
+    let (ty2, ty3) = (ty.clone(), ty.clone());
     let obsolete = row.obsolete;
     let n2 = name.clone();
     let own = OwnId::of_row(&row);

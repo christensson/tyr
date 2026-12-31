@@ -4,17 +4,19 @@
 //! show them so too, with the text as written faint beside one that reads apart
 //! ([`crate::choice`]); diffs keep them as written. Non-generic, so that each call site
 //! adds no copy of a view to the wasm. They read the model's display tracked: a view
-//! drawn before the model is read draws again with it.
+//! drawn before the model is read draws again with it. The model is that of the project the
+//! type is of ([`TypeOf`], ADR 0070), not always of the one shown.
 
 use crate::prelude::*;
 use serde_json::Value;
 
 use crate::choice::{Choice, written_view};
-use crate::state::store;
+use crate::state::{TypeOf, store};
 
 /// The name of `ty`'s field `name` as the model shows it.
-pub fn name_text(ty: &str, name: &str) -> String {
-    store().display.with(|d| d.name(ty, name).into_owned())
+pub fn name_text(ty: &TypeOf, name: &str) -> String {
+    let d = store().display_of(ty.project());
+    d.name(ty.name(), name).into_owned()
 }
 
 /// A column's heading (a table's, Search's) as the model shows the name.
@@ -28,25 +30,27 @@ fn tip(written: &str, shown: &str) -> Option<String> {
 }
 
 /// A field's name to read: as the model shows it, the written name its tooltip.
-pub fn name_view(ty: &str, name: &str) -> AnyView {
+pub fn name_view(ty: &TypeOf, name: &str) -> AnyView {
     let shown = name_text(ty, name);
     let title = tip(name, &shown);
     view! { <span title=title>{shown}</span> }.into_any()
 }
 
+/// The fixed value `v` of `ty`'s field `name` as its model shows it; none for another value.
+fn fixed(ty: &TypeOf, name: &str, v: &Value) -> Option<String> {
+    (store().display_of(ty.project())).value(ty.name(), name, v)
+}
+
 /// The value `v` of `ty`'s field `name` as text to read: a fixed value as the model shows
 /// it, anything else as [`crate::edit::value_text`] gives it.
-pub fn value_text(ty: &str, name: &str, v: &Value) -> String {
-    store()
-        .display
-        .with(|d| d.value(ty, name, v))
-        .unwrap_or_else(|| crate::edit::value_text(v))
+pub fn value_text(ty: &TypeOf, name: &str, v: &Value) -> String {
+    fixed(ty, name, v).unwrap_or_else(|| crate::edit::value_text(v))
 }
 
 /// A field's value to read: a fixed value as the model shows it, the written value its
 /// tooltip; anything else as [`crate::edit::field_view`] draws it.
-pub fn value_view(ty: &str, name: &str, v: &Value) -> AnyView {
-    match store().display.with(|d| d.value(ty, name, v)) {
+pub fn value_view(ty: &TypeOf, name: &str, v: &Value) -> AnyView {
+    match fixed(ty, name, v) {
         Some(shown) => {
             let title = crate::edit::value_text(v);
             view! { <span title=title>{shown}</span> }.into_any()
@@ -57,7 +61,7 @@ pub fn value_view(ty: &str, name: &str, v: &Value) -> AnyView {
 
 /// A status as its pill: coloured by the value as written (`s-review`), reading as the
 /// model shows it, with the written value as its tooltip where they differ.
-pub fn status_pill(ty: &str, st: &str) -> AnyView {
+pub fn status_pill(ty: &TypeOf, st: &str) -> AnyView {
     let class = format!("status s-{st}");
     // The field as the item's type spells it.
     let fields = crate::edit::type_fields(ty);
@@ -70,7 +74,7 @@ pub fn status_pill(ty: &str, st: &str) -> AnyView {
 
 /// A field's name as a form's label: as the model shows it, the written name faint beside
 /// it where the two read apart (hidden from screen readers).
-pub fn name_label(ty: &str, name: &str) -> AnyView {
+pub fn name_label(ty: &TypeOf, name: &str) -> AnyView {
     let shown = name_text(ty, name);
     let written = tyr_core::display::reads_apart(name, &shown).then(|| name.to_string());
     view! { <span class="label-text">{shown}{written_view(written)}</span> }.into_any()
@@ -85,10 +89,9 @@ pub fn column_label(name: &str) -> AnyView {
 
 /// The fixed `values` of `ty`'s field `name` to choose from: as the model shows them, the
 /// written value beside one that reads apart; each answers its value as written.
-pub fn value_choices(ty: &str, name: &str, values: &[String]) -> Vec<Choice> {
-    store()
-        .display
-        .with_untracked(|d| value_choices_in(d, ty, name, values))
+pub fn value_choices(ty: &TypeOf, name: &str, values: &[String]) -> Vec<Choice> {
+    let d = untrack(|| store().display_of(ty.project()));
+    value_choices_in(&d, ty.name(), name, values)
 }
 
 /// The same, as the model's display `d` shows them.

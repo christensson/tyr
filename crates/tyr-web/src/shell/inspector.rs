@@ -4,7 +4,7 @@ use super::folds::Head;
 use super::*;
 use crate::drafts::Of;
 use crate::pictures::{Images, Source};
-use crate::state::Diag;
+use crate::state::{Diag, TypeOf};
 use tyr_core::api::check::shown;
 
 /// The item inspector: what `tyr show` gives, read as the TUI reads it.
@@ -50,6 +50,7 @@ pub(super) fn Inspector() -> impl IntoView {
                         r = api::read(&p, "show", json!({"item": id})).await;
                     }
                     if let Ok(v) = &r {
+                        s.defs_for(std::iter::once(v)).await;
                         Images::of_show(&p, v).answered().await;
                     }
                     if let (Ok(v), true) =
@@ -131,7 +132,7 @@ pub(super) fn Inspector() -> impl IntoView {
             id: v["id"].as_str().unwrap_or("").to_string(),
             project: v["project"].as_str().map(str::to_string),
             of: format!("{}\n{}", v["type"], served.get()),
-            model: s.model.get(),
+            model: s.with_model(v["project"].as_str(), Value::clone),
         },
     });
     // The forms of an item left are closed, their drafts kept.
@@ -181,6 +182,7 @@ enum Shows {
         project: Option<String>,
         /// Its type, and the projects served.
         of: String,
+        /// That of its project.
         model: Value,
     },
 }
@@ -342,8 +344,8 @@ fn doc_about(v: &Value) -> Option<AnyView> {
     let d = &v["doc"];
     let fields = d["fields"].as_object().filter(|f| !f.is_empty())?;
     let title = d["title"].as_str().unwrap_or("").to_string();
-    // Named and valued as the model shows them (ADR 0037).
-    let t = crate::edit::DOC_TYPE;
+    // Named and valued as its project's model shows them (ADR 0037, 0070).
+    let t = &TypeOf::document_of(v);
     let about = (fields.iter())
         .map(|(k, v)| {
             format!(
@@ -485,8 +487,15 @@ fn reviewed(v: Memo<Value>) -> AnyView {
             let stands = |i: &Value| i.is_object() && i["obsolete"] != true;
             let mut links = links_of(v, true).chain(links_of(v, false));
             links.any(|l| {
+                // By the model of the project it is written in.
+                let by = if l["outgoing"] == false {
+                    &l["item"]
+                } else {
+                    v
+                };
+                let (by, ty) = (by["project"].as_str(), l["type"].as_str().unwrap_or(""));
                 (l["review"].is_null() && stands(&l["item"]) && stands(v))
-                    && crate::change::reviewed_type(l["type"].as_str().unwrap_or(""))
+                    && crate::change::reviewed_type(by, ty)
             })
         })
     });

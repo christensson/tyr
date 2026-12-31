@@ -519,13 +519,21 @@ fn refer_form_built(
                 }>{label}</button>
         }
     };
+    // Of the project asked, whose types those are.
+    let example = Signal::derive(move || {
+        let of = spec.with(|sp| sp.project.clone());
+        s.with_model(
+            Some(&of).filter(|p| !p.is_empty()).map(String::as_str),
+            query_example,
+        )
+    });
     let field = move |label: &'static str,
                       get: fn(&Spec) -> String,
                       set: fn(&mut Spec, String),
-                      ph: String| {
+                      ph: Signal<String>| {
         view! {
             <label class="field"><span>{label}</span>
-                <input type="text" placeholder=ph prop:value=move || spec.with(get)
+                <input type="text" placeholder=move || ph.get() prop:value=move || spec.with(get)
                     on:input=move |ev| { let v = event_target_value(&ev); spec.update(|sp| set(sp, v)); }/>
             </label>
         }
@@ -575,7 +583,7 @@ fn refer_form_built(
                     "Text that becomes the reference (default: its key)".into()).into_any(),
                 k => view! {
                     {project_choice(&others, spec)}
-                    {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, s.model.with_untracked(query_example))}
+                    {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, example)}
                     {part(move || preview.get().map(|p| match p {
                         Ok(keys) => {
                             let limit = spec.with(|sp| sp.limit.trim().parse::<usize>().ok());

@@ -23,7 +23,9 @@ pub(super) fn document() -> AnyView {
     let version = crate::effects::memo(move || {
         let (p, f) = place.get();
         let key = crate::state::doc_key(&p, f.as_deref().unwrap_or(""));
-        s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0))
+        // Its lists show items by their own projects' models.
+        let models = s.defs_told.with(|t| t.1);
+        models + s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0))
     });
     // While the user edits prose or builds a reference, the document is not read again:
     // a redraw would take the editor away. Changes made meanwhile show when they finish;
@@ -99,13 +101,16 @@ pub(super) fn document() -> AnyView {
         async move {
             let f = file?;
             // Its images are known before it is drawn: they keep their places free, so that
-            // a heading scrolled to stays where it is while they load.
+            // a heading scrolled to stays where it is while they load; so are the models of the
+            // items it lists.
             if let Some(v) = s.doc_cached(&p, &f) {
+                s.defs_for(items_of(&v)).await;
                 Images::of_document(&p, &v).answered().await;
                 return Some(Ok(v));
             }
             let r = api::op(&p, "doc", json!({"file": f, "item_text": true})).await;
             if let Ok((v, _)) = &r {
+                s.defs_for(items_of(v)).await;
                 Images::of_document(&p, v).answered().await;
             }
             // Kept unless a change came meanwhile (it is read again for that). One the
@@ -224,12 +229,18 @@ pub(super) fn document() -> AnyView {
     .into_any()
 }
 
+/// The items of a document as `doc` gives it (`Null` for the text between them).
+fn items_of(v: &Value) -> impl Iterator<Item = &Value> {
+    (v["parts"].as_array().into_iter().flatten()).map(|p| &p["item"])
+}
+
 /// An item's values where the document's layout places them (`doc`'s `placed`), each with
 /// its name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Laid {
-    /// The item's type, for its names and values as the model shows them (ADR 0037).
-    pub ty: String,
+    /// The item's type, for its names and values as its project's model shows them (ADR 0037,
+    /// 0070).
+    pub ty: TypeOf,
     pub left: Vec<(String, Value)>,
     pub right: Vec<(String, Value)>,
     /// With the kind of a value of several lines (`text`, `markdown`): a block.
@@ -265,7 +276,7 @@ impl From<&Value> for Laid {
                 .collect()
         };
         Laid {
-            ty: String::new(),
+            ty: TypeOf::default(),
             left: place("left"),
             right: place("right"),
             before: blocks("before"),
@@ -276,8 +287,8 @@ impl From<&Value> for Laid {
 
 impl Laid {
     /// With the item's type.
-    pub fn typed(mut self, ty: &str) -> Laid {
-        self.ty = ty.to_string();
+    pub fn typed(mut self, ty: &TypeOf) -> Laid {
+        self.ty = ty.clone();
         self
     }
 
@@ -445,7 +456,7 @@ fn prose_read(t: &str) -> String {
 
 /// A value at an item's right edge: a status as its pill, a web link as its title, anything
 /// else as text; a fixed value as the model shows it (ADR 0037).
-fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
+fn laid_value(ty: &TypeOf, name: &str, v: &Value) -> AnyView {
     match v.as_str() {
         Some(st) if crate::state::is_status(name) => crate::words::status_pill(ty, st),
         _ => {
@@ -460,7 +471,7 @@ fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
 /// `before` or `after`; `own` the item, for the blocks' Edit; `from` its file.
 pub(crate) fn laid_line(
     values: &[(String, Value, Option<String>)],
-    ty: &str,
+    ty: &TypeOf,
     place: &'static str,
     own: Option<&OwnId>,
     from: Option<&Source>,
@@ -1363,7 +1374,7 @@ fn doc_body(
                         }
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();
-                        let ty = it["type"].as_str().unwrap_or("").to_string();
+                        let ty = TypeOf::of_item(it);
                         let obsolete = it["obsolete"].as_bool().unwrap_or(false);
                         let listed = p["listed"].as_bool().unwrap_or(false);
                         // The text with its own heading, at its level, as the TUI shows it.
@@ -1387,7 +1398,7 @@ fn doc_body(
                         } else {
                             name.clone()
                         };
-                        let tip = format!("{name} · {ty}");
+                        let tip = format!("{name} · {}", ty.name());
                         // A row of its own above the margin and the text, so that the key
                         // stands beside the item's first line, as in the TUI.
                         let before = laid.before.clone();

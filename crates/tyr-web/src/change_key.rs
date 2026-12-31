@@ -13,7 +13,7 @@ use tyr_core::api::create::pattern_prefix;
 
 use crate::api::{self, ApiError};
 use crate::asked::{self, Asked, At};
-use crate::state::store;
+use crate::state::{TypeOf, store};
 
 /// How long typing rests before what the key affects is asked (ms).
 const REST: u64 = 250;
@@ -181,7 +181,7 @@ impl Key {
     pub fn input(self) -> AnyView {
         let label = self
             .item
-            .with_value(|(_, ty, f)| crate::words::name_label(ty, &f.name));
+            .with_value(|(_, ty, f)| crate::words::name_label(&TypeOf::own(ty), &f.name));
         let refused = move || {
             self.says
                 .with(|s| matches!(s, Says::Refused(_)))

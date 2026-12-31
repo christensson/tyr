@@ -6,7 +6,7 @@ says how it looks and behaves.
 
 ## Map
 - `src` (a workspace of its own): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
-  (store, events; `state/route.rs` routes, `state/index.rs` the index, `state/notices.rs` which notices show and for how long, `state/whose.rs` `OwnId`: an item of the project shown, the only one an editor opens on), `shell.rs` (frame,
+  (store, events; `state/route.rs` routes, `state/index.rs` the index, `state/notices.rs` which notices show and for how long, `state/whose.rs` `OwnId`: an item of the project shown, the only one an editor opens on; `TypeOf`: a type with its project, and the other projects' models), `shell.rs` (frame,
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`, `folds.rs` (the item pane's sections and what folds them),
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
@@ -77,6 +77,11 @@ says how it looks and behaves.
   untracked calls `Store::track_names` and is set by a closure (`inner_html=move || …`), or it
   stays as drawn without them. A form that opens takes the keyboard by `keyboard::to`, `within` or
   `drawn`, never from a timer or the next frame: a letter typed before that is lost.
+- Web: a type's name says nothing without its project (ADR 0070): names, values and fields are
+  asked for with a `TypeOf`, `TypeOf::of_item` for anything an answer gives and `TypeOf::own` only
+  for the index's rows and forms. A view that reads items of other projects waits for
+  `Store::defs_for` with them. `Store::model` is for what is about the project shown (a test in
+  `state/whose.rs` lists who reads it), and `Null` from a switch until the new one is read.
 - Web: a signal read in the body of a view (`edit::writable()`), not in a `part` or a memo, has
   the whole perspective made anew at each change of it: what is chosen and scrolled to is lost.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
@@ -87,7 +92,7 @@ says how it looks and behaves.
   clearing project-bound fields; never build a fresh Browse route or call `Store::persp` on a
   switch (it restores old `left_results` or Search state). Target feature checks use
   `ServedProject` (`review`, `vcs`, `events`, `unavailable`); Check's Results button reads the
-  served `events`, not `Store::model`, which can still be the project left, and sends an
+  served `events`, not `Store::model`, which is not read yet right after a switch, and sends an
   eventless `?view=results` address back to Problems.
 - The wasm budgets are for CI's build: on CI's Rust, after `wasm-opt -Oz` of the binaryen
   CI pins. Without it the file is 8 % larger, and another Rust or wasm-opt differs by tens

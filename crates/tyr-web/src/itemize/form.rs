@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::latest::Latest;
+use crate::state::TypeOf;
 use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
 
@@ -670,10 +671,10 @@ fn body() -> AnyView {
             let markdown = file_now.with(|f| is_markdown(f));
             let headed = markdown && state.text.with(|x| heading_and_rest(x).is_some());
             if !headed && state.title.with(|x| x.trim().is_empty()) {
-                out.push(crate::words::name_text(&t, "title"));
+                out.push(crate::words::name_text(&TypeOf::own(&t), "title"));
             }
         }
-        let name = |f: &Asked| crate::words::name_text(&t, &f.name);
+        let name = |f: &Asked| crate::words::name_text(&TypeOf::own(&t), &f.name);
         fields.with(|f| {
             let chosen = (f.iter()).filter(|x| !x.typed()).filter_map(|x| {
                 let own = (x.key && !is_new).then(|| item_keys().into_iter().next());
@@ -981,7 +982,7 @@ fn body() -> AnyView {
             crate::keyboard::keep(FORM, true);
             place_row(&offered.unwrap_or_default(), gone)
         };
-        let label = |n: &str| escape(&crate::words::name_text(&t, n));
+        let label = |n: &str| escape(&crate::words::name_text(&TypeOf::own(&t), n));
         // Another item goes in the file of the place chosen.
         let asks_file = named || down.with_value(Option::is_some);
         let file_row = asks_file.then(|| {
@@ -1046,7 +1047,7 @@ fn body() -> AnyView {
             {file_row}
             <div class="asked" inner_html=place></div>
             <div class="asked" inner_html=html></div>
-            {text_row(crate::words::name_text(&t, "text"), file.get_value(), armed)}
+            {text_row(crate::words::name_text(&TypeOf::own(&t), "text"), file.get_value(), armed)}
         }
         .into_any()
     });
@@ -1096,7 +1097,7 @@ fn body() -> AnyView {
             if n.values.is_empty() {
                 let (name, shown) = (
                     escape(&n.name),
-                    escape(&crate::words::name_text(&t, &n.name)),
+                    escape(&crate::words::name_text(&TypeOf::own(&t), &n.name)),
                 );
                 let none = if n.required { "" } else { " · empty: no key" };
                 let is_key = n.key && !is_new;
@@ -1217,7 +1218,7 @@ fn body() -> AnyView {
             .map(|n| n.name.as_str())
             .collect();
         let head = match key_asked() {
-            Some(k) => escape(&crate::words::name_text(&t, &k.name)),
+            Some(k) => escape(&crate::words::name_text(&TypeOf::own(&t), &k.name)),
             None => "#".to_string(),
         };
         // Which items there are, and that some text is in none or in another's.
@@ -1230,7 +1231,7 @@ fn body() -> AnyView {
             "<table class=\"items-preview\"><thead><tr><th>{head}</th><th>Title</th><th>First line</th>"
         ));
         for a in &asked {
-            let shown = crate::words::name_text(&t, a);
+            let shown = crate::words::name_text(&TypeOf::own(&t), a);
             h.push_str(&format!("<th>{}</th>", escape(&shown)));
         }
         h.push_str("</tr></thead><tbody>");
@@ -1864,8 +1865,13 @@ const MORE: &str = "tyr-more-fields";
 
 /// [`field_row_in`], named as the model shows the field and its values.
 pub(crate) fn field_row(t: &str, n: &Asked, now: &str) -> String {
-    let value = |v: &str| crate::words::value_text(t, &n.name, &json!(v));
-    field_row_in(n, &crate::words::name_text(t, &n.name), &value, now)
+    let value = |v: &str| crate::words::value_text(&TypeOf::own(t), &n.name, &json!(v));
+    field_row_in(
+        n,
+        &crate::words::name_text(&TypeOf::own(t), &n.name),
+        &value,
+        now,
+    )
 }
 
 /// The row of the field `n` of a new item, `shown` its name and `now` its value: its fixed

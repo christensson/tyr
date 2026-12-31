@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::drafts::{self, Of};
 use crate::panes::Pane;
-use crate::state::{OwnId, Persp, Route, store};
+use crate::state::{OwnId, Persp, Route, TypeOf, store};
 
 /// How many have a line each; more are a list to open.
 const LINES: usize = 3;
@@ -109,7 +109,7 @@ fn left() -> Vec<Left> {
                 None => (i.files().contains(at).then(|| at.clone()), String::new()),
             });
             let field = match &of {
-                Of::Field(_, f) => crate::words::name_text(&ty, f),
+                Of::Field(_, f) => crate::words::name_text(&TypeOf::own(&ty), f),
                 _ => String::new(),
             };
             let title = title(&of, name.as_deref(), &field)?;

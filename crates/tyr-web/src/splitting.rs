@@ -22,7 +22,7 @@ use crate::leave::AGAIN;
 use crate::md::{code_spans, escape};
 use crate::prelude::*;
 use crate::shell::{Read, markdown_read};
-use crate::state::{Persp, Pick, Route, store};
+use crate::state::{Persp, Pick, Route, TypeOf, store};
 
 const FORM: &str = ".split-form";
 /// What is said of an item deleted while its form is open.
@@ -654,7 +654,10 @@ fn missing(form: &Form) -> Vec<String> {
             {
                 now = next.clone();
             }
-            f.missing(now.trim(), crate::words::name_text(ty, &f.name))
+            f.missing(
+                now.trim(),
+                crate::words::name_text(&TypeOf::own(ty), &f.name),
+            )
         })
         .collect()
 }
@@ -674,7 +677,7 @@ fn fields_html(form: &Form, more: bool) -> String {
         };
         out.push_str(&format!(
             "<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" data-value=\"{}\" value=\"{}\"><span class=\"muted hint\">{free}</span></label>",
-            escape(&crate::words::name_text(ty, &f.name)),
+            escape(&crate::words::name_text(&TypeOf::own(ty), &f.name)),
             escape(&f.name),
             escape(given.unwrap_or(next)),
         ));

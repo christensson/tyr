@@ -85,6 +85,10 @@ page, as there and for an item of another project, and folded where it stands be
 Browse; each of the two keeps your choice. A long text shows its first lines and **Show all**. When the
 copy of another project may not be the version your model names, a line below the title says so.
 
+An item of another project reads as it does there: its fields, their names and values, and its document's
+fields go by that project's model, also when your model has a type or a field of the same name. Should
+that model be unreadable, they are shown as written.
+
 Every view has its own address, so the browser's back and forward, bookmarks and shared
 links work, and a link to an item shows where it goes. A link to an item of an external
 project opens it in that project (served beside this one), from Browse and from the item

@@ -1275,3 +1275,23 @@ A file shall be saved by the browser, on a click or by the keyboard, and be name
 <tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d51555a6-6a1f-4b35-a20d-04cd2c6d5622" type="sw-req" status="implemented">
+```
+
+### Another project's item by its own definitions
+
+Where the web UI shows an item, a document's fields or a link of another project than the one shown, it shall name and draw its fields, values, document fields and reviewed links by the model of the project it belongs to, also when the model of the project shown has a type, a field or a link type of the same name.
+
+- While that model can't be read, and until it is, names and values shall be shown as written, never by the model of the project shown. It shall be read once for all items of that project, and be read again when it changes, when the project is served from another folder and when changes may have been missed.
+- After another project is chosen its own items shall not be shown, nor be offered fields and values, by the model of the project shown before.
+- A reference in the text or a field of another project's item shall not be called missing because the project shown lacks its target, nor lead to an item of the project shown.
+- It shall offer no button that edits such an item or one of its fields, also when the project shown has an item with the same id.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-97</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

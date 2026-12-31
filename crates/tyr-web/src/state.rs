@@ -21,7 +21,7 @@ mod whose;
 pub use index::*;
 pub use notices::{MARKED, Toast};
 pub use route::*;
-pub use whose::OwnId;
+pub use whose::{OwnId, TypeOf};
 
 pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago, made_worse};
 
@@ -69,6 +69,11 @@ pub struct Store {
     /// How the model shows field names and fixed values (ADR 0037), read from it with
     /// it: what reading views show, never the editors.
     pub display: Memo<std::sync::Arc<tyr_core::display::ModelDisplay>>,
+    /// The models of other projects whose items are shown ([`Store::with_model`]).
+    defs: StoredValue<whose::Kept>,
+    /// Raised when one of them comes or is another, and the second when a view was drawn by the
+    /// one before: a document is drawn again then.
+    pub defs_told: RwSignal<(u64, u64)>,
     /// The names of the other served projects' items, which autolinks leave as written
     /// too ([`Store::read_others`]).
     pub others: StoredValue<Vec<Names>>,
@@ -417,6 +422,8 @@ impl Store {
             model,
             autolinks: StoredValue::new(None),
             display,
+            defs: Default::default(),
+            defs_told: RwSignal::new((0, 0)),
             others: StoredValue::new(Vec::new()),
             others_reading: StoredValue::new(HashMap::new()),
             names_rev: RwSignal::new(0),
@@ -945,6 +952,7 @@ impl Store {
     /// stream was away, or the server is another one (started again).
     pub fn read_anew(&self) {
         self.vcs_rev.update(|v| *v += 1);
+        self.defs_anew();
         self.model_changed();
     }
 
@@ -1569,6 +1577,7 @@ impl Store {
                     });
                 self.requests.set(requests);
                 self.run_files.of_home(home(&h));
+                self.defs_follow(&h.projects);
                 self.hello.set(Some(h));
                 self.results_may_differ(None);
                 if new_instance {
@@ -1599,6 +1608,7 @@ impl Store {
                 check,
             } => {
                 let mine = project == self.project();
+                self.defs_again(&project, model);
                 // Nothing of its own: only a project it uses changed.
                 let own = !(items.is_empty() && files.is_empty());
                 let row = self.index.with_untracked(|i| {
@@ -1678,6 +1688,7 @@ impl Store {
                 let p = self.project();
                 let of = |all: &[ServedProject]| all.iter().find(|x| x.id == p).map(|x| x.revision);
                 let mut moved = false;
+                self.defs_follow(&projects);
                 self.hello.update(|h| {
                     if let Some(h) = h {
                         moved = of(&h.projects) != of(&projects);

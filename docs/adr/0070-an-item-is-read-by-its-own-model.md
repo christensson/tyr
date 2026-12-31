@@ -21,7 +21,8 @@ without such a type, under the short id.
   judged by the model of the project it is written in.
 - In code a type name never travels without its project. The core takes an item as `World` and
   `ItemRef`, which lead to its model, beside the page (`api::document::Page`); no caller hands in
-  a model for the item.
+  a model for the item. The browser app names a type with its project (`state::TypeOf`), and reads
+  the model of another project when the first item of it is shown.
 - A model that can't be read is no reason to use another: the item is shown as written.
 
 ## Alternatives
@@ -40,5 +41,5 @@ without such a type, under the short id.
 - Tests list items of two projects whose models contradict each other
   (`crates/tyr-core/tests/common/contradicting.rs`).
 - The columns and headings of a `<tyr-table>` follow the projects it asks (ADR 0071).
-- Not covered yet: the web app's own names and values, which it looks up in the model of the
-  project shown.
+- A window of the web UI reads one more model per other project it shows an item of, and keeps it
+  no longer than the project is served from the same folder with the same model.

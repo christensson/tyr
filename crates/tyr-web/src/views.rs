@@ -14,7 +14,7 @@ use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
 use crate::pictures::Source;
 use crate::shell::{Read, empty_state, follow_refs, item_chip, markdown_read, marks, selecting};
-use crate::state::{Index, OwnId, Persp, Pick, Row, Wait, store};
+use crate::state::{Index, OwnId, Persp, Pick, Row, TypeOf, Wait, store};
 
 mod browse;
 mod check;
@@ -192,7 +192,7 @@ fn card(r: &Row, rel: Option<String>) -> AnyView {
         <button class="card" on:click=move |_| s.focus(&n)>
             <div class="card-head">
                 <span class="key">{r.name()}</span>
-                {status.map(|st| crate::words::status_pill(&r.ty, &st))}
+                {status.map(|st| crate::words::status_pill(&TypeOf::own(&r.ty), &st))}
                 {marks(&r.id)}
                 {rel.map(|l| view! { <span class="ltype">{l}</span> })}
             </div>
@@ -239,13 +239,14 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
     let id = row.id.clone();
     let (own, id3, id4) = (OwnId::of_row(row), row.id.clone(), row.id.clone());
     let detail = crate::effects::memo(move || s.detail(&id));
-    let specs = crate::edit::type_fields(&row.ty);
+    let ty = TypeOf::own(&row.ty);
+    let specs = crate::edit::type_fields(&ty);
     let long: Vec<(String, String)> = (specs.iter())
         .filter(|f| f.long())
         .map(|f| (f.name.clone(), f.ty.clone()))
         .collect();
     let long2 = long.clone();
-    let (ty, ty2, title) = (row.ty.clone(), row.ty.clone(), row.title());
+    let (ty2, ty3, title) = (ty.clone(), ty.clone(), row.title());
     // Review reads what changed, not the pictures.
     let from = move |id: &str| Source::of_item(id).filter(|_| !once);
     view! {
@@ -253,7 +254,7 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
             <div class="item-meta">
                 <span class="key">{row.name()}</span>
                 <span class="type">{row.ty.clone()}</span>
-                {row.status.clone().map(|st| crate::words::status_pill(&row.ty, &st))}
+                {row.status.clone().map(|st| crate::words::status_pill(&ty3, &st))}
                 {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
                 {part(move || detail.with(|d| d.as_ref().map(|d| {
                     (d.fields.iter())
@@ -288,11 +289,11 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
 /// the project shown, `own`. `from`: the file they are written in, for their images.
 pub(crate) fn field_blocks(
     values: &[(String, Value, Option<String>)],
-    ty: &str,
+    ty: &TypeOf,
     own: Option<&OwnId>,
     from: Option<&Source>,
 ) -> AnyView {
-    let id = OwnId::or_empty(own);
+    let id = own.map(OwnId::as_str);
     values
         .iter()
         .filter_map(|(n, v, k)| Some((n, v, k.as_deref()?)))

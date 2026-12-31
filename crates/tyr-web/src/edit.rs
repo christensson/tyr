@@ -13,7 +13,7 @@ use crate::api::{self, ApiError};
 use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
 use crate::leave::Leave;
-use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, Wait, save, saved, store};
+use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, TypeOf, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
 
 /// Whether the current project can be written.
@@ -488,9 +488,9 @@ impl FieldSpec {
     }
 }
 
-/// The model's fields of an item type, or of documents ([`DOC_TYPE`]).
-pub fn type_fields(ty: &str) -> Vec<FieldSpec> {
-    store().model.with_untracked(|m| type_fields_in(m, ty))
+/// The fields of an item type, or of documents ([`DOC_TYPE`]), by its project's model.
+pub fn type_fields(ty: &TypeOf) -> Vec<FieldSpec> {
+    untrack(|| store().with_model(ty.project(), |m| type_fields_in(m, ty.name())))
 }
 
 /// The same, read from the model as `tyr model` gives it.
@@ -561,7 +561,7 @@ pub fn needs(
 
 /// A value of several lines: Markdown drawn as the item's text is, plain text with its
 /// line breaks; cut to its first lines with "Show all" when it is tall.
-pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
+pub fn long_view(kind: &str, v: &Value, id: Option<&str>, name: &str) -> AnyView {
     let markdown = kind == "markdown";
     let class = if markdown {
         "md long-value"
@@ -812,7 +812,8 @@ pub fn edit_field_button(own: Option<&OwnId>, field: &str) -> Option<AnyView> {
     })
 }
 
-/// Link types an item of type `from` may have, with the types they reach (`[]`: any).
+/// Link types an item of type `from` of the project shown may have, with the types they reach
+/// (`[]`: any).
 pub fn link_types(from: &str) -> Vec<(String, Vec<String>)> {
     store().model.with_untracked(|m| link_types_in(m, from))
 }
@@ -1067,8 +1068,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
     // the same id is not its.
     let ours = first["project"].is_null();
     let item = first["id"].as_str().unwrap_or("").to_string();
-    let ty = first["type"].as_str().unwrap_or("").to_string();
-    let is_doc = ty == DOC_TYPE;
+    let ty = TypeOf::of_item(&first);
+    let is_doc = ty.name() == DOC_TYPE;
     let project = store().project();
     let of = StoredValue::new((project, Of::Fields(item.clone())));
     let editing = crate::effects::memo(move || ours && of.with_value(|(_, of)| form_open(of)));
@@ -1081,7 +1082,9 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
     let model = StoredValue::new(type_fields(&ty));
     let ty = StoredValue::new(ty);
     let title = (!is_doc).then_some(None);
-    let key = (store().model).with_untracked(|m| ty.with_value(|t| crate::asked::key_field(m, t)));
+    // Its key is changed only where it is edited.
+    let key = (ours.then(|| ty.with_value(|t| t.name().to_string())))
+        .and_then(|t| (store().model).with_untracked(|m| crate::asked::key_field(m, &t)));
     let is_key = |f: &FieldSpec| key.as_ref().is_some_and(|k| k.name == f.name);
     let (keyed, own): (Vec<_>, Vec<_>) = model.with_value(|m| {
         (m.iter().filter(|f| f.derive.is_none()))
@@ -1103,7 +1106,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
         .collect();
     let key = key.map(|f| {
         let ty = ty.get_value();
-        crate::change_key::Key::new(&item, &ty, f, typed[0].start, typed[0].mine)
+        crate::change_key::Key::new(&item, ty.name(), f, typed[0].start, typed[0].mine)
     });
     if let Some(k) = key {
         k.follow(move || editing.get() && !busy.get());
@@ -1443,12 +1446,8 @@ fn clash_row(
 
 /// The fields of `v`, of type `ty` with the fields `model`, to read: the values, then the
 /// derived fields without one, which say what they need.
-fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
-    let id = match ty == DOC_TYPE {
-        true => "",
-        false => v["id"].as_str().unwrap_or(""),
-    };
-    let own = OwnId::of_item(v).filter(|_| ty != DOC_TYPE);
+fn fields_read(v: &Value, ty: &TypeOf, model: &[FieldSpec]) -> AnyView {
+    let own = OwnId::of_item(v).filter(|_| ty.name() != DOC_TYPE);
     let none = serde_json::Map::new();
     let current = v["fields"].as_object().unwrap_or(&none);
     let spec = |k: &str| model.iter().find(|f| f.name == k);
@@ -1458,7 +1457,7 @@ fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
         .map(|f| (f.name.as_str(), None, Some(f)));
     let rows: Vec<AnyView> = (written.chain(without))
         .filter(|(k, ..)| *k != "key")
-        .map(|(k, v, f)| field_row(ty, k, v, f, model, current, (id, own.as_ref())))
+        .map(|(k, v, f)| field_row(ty, k, v, f, model, current, own.as_ref()))
         .collect();
     match rows.is_empty() {
         true => view! { <p class="muted">"No fields."</p> }.into_any(),
@@ -1470,7 +1469,7 @@ fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
 /// value (enum, bool) chosen in a [`crate::choice::choice_box`] showing the values so, several
 /// of a multiple enum ticked, text of several lines in a text area, anything else typed.
 /// `sig` holds the value as written.
-pub fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
+pub fn field_input(ty: &TypeOf, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
     let name = crate::words::name_text(ty, &f.name);
     let fixed: Vec<String> = match f.ty.as_str() {
         "bool" => vec!["true".into(), "false".into()],
@@ -1534,15 +1533,15 @@ pub fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
 
 /// A field in the item pane: a derived one marked with its template, one of several lines
 /// below its name across the pane; its name, and a fixed value, as the model shows them
-/// (ADR 0037). Of the item `id`; `own`, which has the Edit, for one of the project shown.
+/// (ADR 0037). `own`: the item, which has the Edit, for one of the project shown.
 fn field_row(
-    ty: &str,
+    ty: &TypeOf,
     name: &str,
     v: Option<&Value>,
     spec: Option<&FieldSpec>,
     model: &[FieldSpec],
     fields: &serde_json::Map<String, Value>,
-    (id, own): (&str, Option<&OwnId>),
+    own: Option<&OwnId>,
 ) -> AnyView {
     if let Some(src) = spec.and_then(|f| f.derive.clone()) {
         let tip = format!("Derived: {src}");
@@ -1566,6 +1565,11 @@ fn field_row(
     }
     match (spec.filter(|f| f.long()), v) {
         (Some(f), Some(v)) => {
+            // A document's have no item, but its project's references.
+            let id = match ty.project() {
+                None => Some(OwnId::or_empty(own)),
+                Some(_) => None,
+            };
             let edit = (f.ty == "markdown")
                 .then(|| edit_field_button(own, name))
                 .flatten();
@@ -2277,7 +2281,9 @@ pub fn text_editor(
     let pick = move |d: &crate::state::Detail| fd.with_value(|f| edited(d, f.as_deref()));
     let start_text = pick(&start);
     let label = {
-        let of = field.as_ref().map(|f| crate::words::name_text(&row.ty, f));
+        let of = field
+            .as_ref()
+            .map(|f| crate::words::name_text(&TypeOf::own(&row.ty), f));
         crate::effects::memo(move || {
             format!("{} of {}", of.as_deref().unwrap_or("Text"), name.get())
         })
