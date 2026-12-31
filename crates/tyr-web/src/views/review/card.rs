@@ -54,6 +54,7 @@ pub fn judged_of(v: &Value) -> Option<Judged> {
     };
     Some(Judged {
         hash: text(v, "hash")?,
+        item_read: text(v, "item_read").unwrap_or_default(),
         item_type: text(v, "type")?,
         title: text(v, "title")?,
         text: text(v, "text")?,

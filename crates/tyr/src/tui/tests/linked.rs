@@ -1,5 +1,5 @@
 //! A new link counts as reviewed only against the text the user chose, in every dialog that
-//! writes one.
+//! writes one; and `R` in Review marks a link only for the two texts it shows.
 
 use super::app::{Prompt, WizardKind};
 use super::*;
@@ -166,5 +166,57 @@ fn a_link_to_another_project_too() {
         assert_eq!(new.is_some(), changes, "{}", app.status);
         let why = "linked satisfies CUS-BRK-1, to be reviewed: it changed since you chose it";
         assert_eq!(app.status.starts_with(why), changes, "{}", app.status);
+    }
+}
+
+/// <tyr-item id="84d36b5a-03d5-4dfe-bb33-f8ad4a6b3adf" type="unittest">
+/// `R` in Review marks a link only for its own item as it is shown too: when that item's text
+/// or a field that counts changes on disk meanwhile, nothing is written, the item is named as
+/// the one that changed, its new text is shown, and the next `R` marks the link. A field that
+/// does not count, another link of the item and the item moved down its file ask nothing.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_is_marked_only_for_the_item_shown() {
+    let relates = "</tyr-item>\n```\n";
+    let more = format!(
+        "<tyr-link type=\"relates\" target=\"53f01fb8-6050-41b0-82f1-4868135b4f67\"/>\n{relates}"
+    );
+    for (from, to, asks) in [
+        ("within 10 ms[^", "within 90 ms[^", true),
+        ("latency_ms=\"10\"", "latency_ms=\"90\"", true),
+        (
+            "asil=\"D\" status=\"approved\"",
+            "asil=\"D\" status=\"draft\"",
+            false,
+        ),
+        (relates, more.as_str(), false),
+        ("# ", "Moved down.\n\n# ", false),
+    ] {
+        let (d, mut app) = example();
+        change(&d, OF_IT);
+        app.reload().unwrap();
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('5'));
+        app.load();
+        screen(&app, 160, 60);
+        let at = d.path().join(SW);
+        let before = std::fs::read_to_string(&at).unwrap();
+        assert!(before.contains(from), "{from}");
+        let theirs = before.replacen(from, to, 1);
+        write_later(&at, &theirs);
+        press(&mut app, KeyCode::Char('R'));
+        if asks {
+            let said = "SW-BRK-1 changed while you read it: look again, then R";
+            assert!(app.status.starts_with(said), "{from}: {}", app.status);
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), theirs);
+            app.load();
+            let s = screen(&app, 160, 60);
+            assert!(s.contains("90"), "{s}");
+            press(&mut app, KeyCode::Char('R'));
+        }
+        let said = "reviewed SW-BRK-1 refines → SYS-BRK-1";
+        assert!(app.status.starts_with(said), "{from}: {}", app.status);
+        assert_ne!(std::fs::read_to_string(&at).unwrap(), theirs);
     }
 }

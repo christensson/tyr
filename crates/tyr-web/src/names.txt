@@ -328,6 +328,7 @@ ItemSummary.type
 Judged.beside
 Judged.fields
 Judged.hash
+Judged.item_read
 Judged.text
 Judged.title
 Judged.type

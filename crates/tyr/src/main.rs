@@ -2532,6 +2532,7 @@ fn run_project(
                 link_type: link,
                 to,
                 expected,
+                expected_item: None,
                 group,
                 query,
                 list: list || bare,

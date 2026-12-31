@@ -67,6 +67,11 @@ links as *suspect* until someone confirms them.
   had no `expected`, and the UIs confirmed what the file held at that moment.)
   Rejected: giving the hash in `review --list` (`show` has it, and the list's reports are
   compared by teams), and recording the version read in the link (the fingerprint is it).
+- **A review is of two texts** (2026-12-31). The source is not watched: a later change of it asks
+  for no review. But at the moment of a review the person judges a pair, so the UIs also send
+  what they showed of the link's own item (`expected_item`), and a change of it since is refused
+  as one of the target is. It is compared by its fingerprint, not its hash: another of its links
+  marked or added, or a line moved, asks nothing.
 - **A new link from a form records what the form showed** (2026-12-31). Whoever links one item
   to one other has read that one as it is: true of a command and of an assistant's call. In a
   form time passes between the choice and the write, and a target changed meanwhile was recorded

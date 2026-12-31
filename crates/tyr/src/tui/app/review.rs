@@ -207,7 +207,7 @@ impl App {
         };
         // Moved to with no time to read it: nothing of it was shown.
         let read = match r.target_hash.clone() {
-            Some(Ok(read)) => read,
+            Some(Ok(read)) => vec![read, r.item_read.clone()],
             Some(Err(e)) => {
                 self.status = e;
                 return Action::None;
@@ -225,9 +225,11 @@ impl App {
             reviewed_version: false,
             ..Default::default()
         };
-        let done = self.locked(&Seen::Hash(vec![read]), |app, read| {
+        let done = self.locked(&Seen::Hash(read), |app, read| {
+            let mut read = read.into_iter();
             let args = tyr_core::api::review::ReviewArgs {
-                expected: read.into_iter().next(),
+                expected: read.next(),
+                expected_item: read.next(),
                 ..args
             };
             tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)

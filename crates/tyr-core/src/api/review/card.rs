@@ -395,10 +395,14 @@ pub fn beside(ws: &Workspace, item: &str, link_type: &str, target: &str) -> Besi
 }
 
 /// The target of a link with all that is read beside it, of one state of the project: what a
-/// UI shows of it is what it may mark, by `hash` (`review`'s `expected`).
+/// UI shows of it is what it may mark, by `hash` (`review`'s `expected`) and `item_read`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Judged {
     pub hash: String,
+    /// What was read of the item that holds the link (`review`'s `expected_item`): both texts
+    /// are judged.
+    #[serde(default)]
+    pub item_read: String,
     #[serde(rename = "type")]
     pub item_type: String,
     pub title: String,
@@ -415,6 +419,7 @@ pub fn judged(ws: &Workspace, item: &str, link_type: &str, target: &str) -> crat
     let model = &w.member(t.project).unwrap_or(w.own()).project.model;
     Ok(Judged {
         hash: it.hash(),
+        item_read: super::item_read(ws, item).unwrap_or_default(),
         item_type: it.item_type.clone(),
         title: it.title.clone(),
         text: it.data.clone(),

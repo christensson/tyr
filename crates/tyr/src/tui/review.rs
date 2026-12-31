@@ -159,6 +159,8 @@ pub struct ReviewView {
     /// (`read_target`): what `R` confirms. An error when it has none, such as an id two items
     /// share; `None` while it is not read.
     pub target_hash: Option<Result<String, String>>,
+    /// What was read then of the item the link is written in, which `R` confirms too.
+    pub item_read: String,
     /// Why the selected link's target could not be compared: it is shown as it is now.
     pub diff_error: Option<String>,
     /// The links other projects write to this one's items that wait for review there.
@@ -209,6 +211,7 @@ impl ReviewView {
             want_link: None,
             missed: None,
             target_hash: None,
+            item_read: String::new(),
             diff_error: None,
             elsewhere: Vec::new(),
             looked: HashSet::new(),
@@ -716,8 +719,8 @@ impl ReviewView {
         });
     }
 
-    /// Keep the hash of the selected link's target as `ws` has it, once for a selection: call
-    /// it before the target's change is read, so that a change made between the two is
+    /// Keep the hash of the selected link's target as `ws` has it, and what its item says, once
+    /// for a selection: call it before the target's change is read, so that a change made between the two is
     /// refused when the link is marked, never missed.
     pub fn read_target(&mut self, ws: &Workspace) {
         if self.target_hash.is_none()
@@ -727,6 +730,7 @@ impl ReviewView {
                 Ok(r) => Ok(ws.item_ref(r).hash()),
                 Err(e) => Err(e.message),
             };
+            self.item_read = review::item_read(ws, &l.item.id).unwrap_or_default();
             self.target_hash = Some(read);
         }
     }

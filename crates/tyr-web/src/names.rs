@@ -522,6 +522,7 @@ fn core(app: &Source) -> Results {
     };
     let judged = Judged {
         hash: String::new(),
+        item_read: String::new(),
         item_type: String::new(),
         title: String::new(),
         text: String::new(),

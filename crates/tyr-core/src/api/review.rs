@@ -41,6 +41,11 @@ pub struct ReviewArgs {
     /// `to`'s `hash`: refused if it changed since.
     #[serde(default)]
     pub expected: Option<String>,
+    /// The fingerprint of the one item in `items` as it was read ([`item_read`]): refused if its
+    /// text or a field that counts changed since. For a UI that has shown it, so in no schema.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub expected_item: Option<String>,
     /// Mark this one of a list's `groups`, narrowed as the list was; refused if it changed.
     #[serde(default)]
     pub group: Option<String>,
@@ -80,6 +85,7 @@ impl Default for ReviewArgs {
             link_type: None,
             to: None,
             expected: None,
+            expected_item: None,
             group: None,
             query: None,
             list: false,
@@ -469,12 +475,50 @@ pub fn groups(links: &[Listed]) -> Vec<(String, Vec<usize>)> {
     out
 }
 
-/// What the UIs say when `R` is refused because the target, `name`, changed after its change
-/// was shown: `None` for a refusal (of kind `kind`, `message`) with another reason, said as
-/// it comes.
+/// After the name of the link's own item, in the refusal of a review for its change.
+const ITEM_CHANGED: &str = ", the item of the link, changed since it was read";
+
+/// What of `item` a review of one of its links is about: its text and the fields that count, as
+/// its fingerprint. Not its hash: another of its links marked or added, or a line moved, is no
+/// reason to ask again.
+pub fn item_read(ws: &Workspace, item: &str) -> Option<String> {
+    let i = ws.resolve(item).ok()?;
+    Some(crate::review::fingerprint(&ws.project().model, ws.item(i)))
+}
+
+/// Refuse a review of a link of item `i` when what was read of it, `expected`
+/// ([`item_read`]), is another by now, also in its file.
+fn check_item_read(ws: &Workspace, i: usize, expected: &str) -> Result<()> {
+    let it = ws.item(i);
+    let model = &ws.project().model;
+    if crate::review::fingerprint(model, it) == expected
+        && ws.check_expected(i, Some(&it.hash())).is_ok()
+    {
+        return Ok(());
+    }
+    let name = ws.summary(i).name();
+    bail!(
+        Conflict,
+        "{name}{ITEM_CHANGED}; read it again with `tyr show {name}`"
+    )
+}
+
+/// What the UIs say when `R` is refused because the target, `name`, or the link's own item
+/// changed after they were shown: `None` for a refusal (of kind `kind`, `message`) with another
+/// reason, said as it comes.
 pub fn changed_while_read(name: &str, kind: &str, message: &str) -> Option<String> {
-    (kind == crate::ErrorKind::Conflict.name() && message.contains(super::CHANGED_SINCE_READ))
-        .then(|| format!("{name} changed while you read it: look again, then R"))
+    if kind != crate::ErrorKind::Conflict.name() {
+        return None;
+    }
+    let name = match message.split_once(ITEM_CHANGED) {
+        Some((item, _)) => item,
+        None => message
+            .contains(super::CHANGED_SINCE_READ)
+            .then_some(name)?,
+    };
+    Some(format!(
+        "{name} changed while you read it: look again, then R"
+    ))
 }
 
 /// What the UIs say when `R` on a group of links is refused because no group has its id any
@@ -597,7 +641,12 @@ struct Pending {
 
 pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     let lists = args.group.is_none() && (args.list || args.items.is_empty());
-    if args.group.is_some() && (args.list || !args.reviewed_version || args.expected.is_some()) {
+    if args.group.is_some()
+        && (args.list
+            || !args.reviewed_version
+            || args.expected.is_some()
+            || args.expected_item.is_some())
+    {
         bail!(
             InvalidInput,
             "`group` marks one group of a list, as it was listed: leave out `list`, `expected` and `reviewed_version`"
@@ -700,6 +749,15 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             _ => bail!(
                 InvalidInput,
                 "`expected` is the hash of the one target that was read: name one item, and that target with `to`"
+            ),
+        }
+    }
+    if let Some(read) = args.expected_item.as_deref().filter(|e| !e.is_empty()) {
+        match &items[..] {
+            [i] if !list => check_item_read(ws, *i, read)?,
+            _ => bail!(
+                InvalidInput,
+                "`expected_item` is what was read of the one item whose link is marked: name one"
             ),
         }
     }
@@ -1426,7 +1484,8 @@ mod tests {
     /// A link is marked only for its target as it was read: with `expected`, the hash `show`
     /// gave, a target changed since is refused as a conflict naming it, also one of another
     /// project, a snapshot behind the file included, and no file changes; with the hash it has
-    /// now the link is marked. `expected` without `to`, with several items or with a list is
+    /// now the link is marked. With what was read of the link's own item too, a change of its text
+    /// is refused naming it, and another of its links marked is not. `expected` without `to`, with several items or with a list is
     /// refused.
     /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
     /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
@@ -1509,6 +1568,43 @@ mod tests {
         assert_eq!(e.kind, crate::ErrorKind::Conflict, "{e}");
         assert_eq!(source_now(), source);
 
+        // Of both ends, as a UI reads them at once: the item's text, not its other links. A
+        // workspace that has not read the change yet does not mark it either.
+        let shown = |to: &str| {
+            let j = card::judged(&open(), "R-1", "refines", to).unwrap();
+            ReviewArgs {
+                expected_item: Some(j.item_read),
+                ..args(to, &j.hash)
+            }
+        };
+        let read = shown("R-2");
+        let mut behind = open();
+        let reworded = source.replace("Source.", "Another source.");
+        std::fs::write(home.join("s.md"), &reworded).unwrap();
+        for ws in [&mut open(), &mut behind] {
+            let e = run(ws, &read).unwrap_err();
+            let ui = changed_while_read("R-2", e.kind.name(), &e.message);
+            assert_eq!(
+                ui.as_deref(),
+                Some("R-1 changed while you read it: look again, then R"),
+                "{e}"
+            );
+            assert_eq!(source_now(), reworded);
+        }
+        let two = ReviewArgs {
+            items: vec!["R-1".into(), "R-2".into()],
+            expected: None,
+            ..read.clone()
+        };
+        let e = run(&mut open(), &two).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::InvalidInput, "{e}");
+        std::fs::write(home.join("s.md"), &source).unwrap();
+
+        let args = |to: &str, hash: &str| ReviewArgs {
+            expected: Some(hash.into()),
+            to: Some(to.into()),
+            ..read.clone()
+        };
         for name in ["R-2", "ext:R-9"] {
             let r = run(&mut open(), &args(name, &hash(name))).unwrap();
             assert_eq!((r.links.len(), r.reviewed), (1, true));

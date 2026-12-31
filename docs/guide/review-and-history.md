@@ -59,9 +59,9 @@ its time. When it finds none, it names no commit, and both UIs say why that can 
 target was reviewed before it was committed, the history was rewritten, or the model of that
 time is not found.
 
-A review counts for the wording that was read. When someone changes the target while you look
-at it, both UIs mark nothing, say `K-1 changed while you read it: look again, then R` and show
-the new text. A script or an assistant gets the same with `--expected` (MCP `expected`), the
+A review counts for the wording that was read. When someone changes the target, or the text or a
+field of the link's own item, while you look at them, both UIs mark nothing, say `K-1 changed
+while you read it: look again, then R` with the one that changed, and show the new text. A script or an assistant gets the same with `--expected` (MCP `expected`), the
 `hash` that `tyr show TARGET` gave:
 
 ```sh
