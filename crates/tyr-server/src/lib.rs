@@ -32,7 +32,7 @@ use axum::routing::{get, post};
 use tyr_core::api::images;
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
-    ImageSays, ImagesArgs, JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs,
+    ImageSays, ImagesArgs, JudgedArgs, LetGo, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs,
     ReviewedArgs, Source,
 };
 use tyr_core::resolver::Locations;
@@ -281,6 +281,8 @@ impl Server {
                 )
                 .route("/api/v1/projects/{project}/ops/images", post(images))
                 .route("/api/v1/projects/{project}/images/{*file}", get(image))
+                .route("/api/v1/projects/{project}/kept/{name}", get(kept))
+                .route("/api/v1/projects/{project}/ops/let_go", post(let_go))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -990,6 +992,61 @@ async fn image(
         r.headers_mut().insert(k, HeaderValue::from_static(v));
     }
     r
+}
+
+/// `GET …/kept/{name}`: the items kept of a project whose folder went, as a Markdown file for the
+/// browser to save under the name the address ends in ([`tyr_core::api::kept`]). Not for a page
+/// of another site, nor of another port of this machine, whose requests have the cookie too.
+async fn kept(
+    State(app): State<App>,
+    UrlPath((project, _name)): UrlPath<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let from = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok());
+    if from.is_some_and(|v| v != "same-origin" && v != "none") {
+        return plain(StatusCode::FORBIDDEN, "cross-origin request refused");
+    }
+    let made = match app.hub.project(&project) {
+        Ok(p) => (app.hub.reading(move || p.kept_file()).await).and_then(|r| r),
+        Err(e) => Err(e),
+    };
+    let mut r = match made {
+        Ok(text) => {
+            let save = [
+                (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+                (header::CONTENT_DISPOSITION, "attachment"),
+            ];
+            (save, text).into_response()
+        }
+        Err(e) => plain(status_of(e.kind), &e.message),
+    };
+    for (k, v) in [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (
+            header::HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+    ] {
+        r.headers_mut().insert(k, HeaderValue::from_static(v));
+    }
+    r
+}
+
+/// `POST …/ops/let_go`: the items kept of a project that is back are forgotten; every window is
+/// told. They may be the last copy, so only those the user saw ([`LetGo`]) are let go.
+async fn let_go(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let seen: LetGo = match asked("let_go", &body) {
+        Ok(seen) => seen,
+        Err(refused) => return *refused,
+    };
+    let done = (app.hub.project(&project)).and_then(|p| app.hub.let_go(&p, &seen));
+    answer(done.map(|()| true.into()), 0)
 }
 
 /// `POST …/ops/chapter`: what `edit_doc` with these arguments would do to a chapter

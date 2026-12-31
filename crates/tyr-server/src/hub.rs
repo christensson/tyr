@@ -26,9 +26,10 @@ use std::time::SystemTime;
 
 use tokio::sync::broadcast;
 use tyr_core::api::delta::{Delta, externals_changed};
+use tyr_core::api::kept::Held;
 use tyr_core::api::ops::Output;
 use tyr_core::api::shared::{Round, Shared};
-use tyr_core::api::wire::{Broken, CheckCounts, Event, ServedProject, Source};
+use tyr_core::api::wire::{Broken, CheckCounts, Event, LetGo, ServedProject, Source};
 use tyr_core::api::{Access, At, External, ExternalState, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
@@ -66,6 +67,9 @@ pub struct Project {
     pins: Mutex<Option<tyr_core::pins::Watch>>,
     /// What the last write left when it was cut off, as last looked at with the files.
     cut_off: Mutex<Option<String>>,
+    /// The items of its folder that went ([`tyr_core::api::kept`]). Taken after `state`, never
+    /// before it.
+    held: Mutex<Held>,
     /// How far it is, for the first page of a project it uses.
     pub(crate) counted: crate::using::Counted,
     /// Where its history is, found once.
@@ -168,7 +172,21 @@ impl Project {
             events,
             unavailable: s.unavailable.clone(),
             broken: s.broken.clone(),
+            kept: self.held().says().cloned(),
         }
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The items kept of its folder that went, as a Markdown file.
+    pub(crate) fn kept_file(&self) -> tyr_core::Result<String> {
+        let (ws, _) = self.workspace()?;
+        // Made outside the lock: it may be long, and the next look waits for it.
+        let held = self.held().clone();
+        let file = held.file(&ws.project().model, &self.name);
+        file.ok_or_else(|| tyr_core::err!(NotFound, "tyr keeps no items of '{}'", self.id))
     }
 }
 
@@ -908,6 +926,11 @@ impl Hub {
             let same = ws.snapshot().counts_as(old.snapshot());
             delta.is_empty() && files.is_empty() && !model && as_was(old) && same
         });
+        let outside = source == Source::Disk;
+        let kept_changed = old.as_ref().is_some_and(|old| {
+            let (old, new) = (&old.snapshot().project, &ws.snapshot().project);
+            p.held().read(old, new, outside, moment())
+        });
         #[cfg(test)]
         if let Some(hook) = &*self.publishing.lock().unwrap() {
             hook();
@@ -921,7 +944,12 @@ impl Hub {
             self.relist();
         }
         let Some(check) = check else {
-            return s.revision;
+            let revision = s.revision;
+            drop(s);
+            if kept_changed {
+                self.tell_projects();
+            }
+            return revision;
         };
         s.revision += 1;
         let revision = s.revision;
@@ -941,7 +969,7 @@ impl Hub {
             check,
         });
         let told = p.home && self.take_new_externals(round);
-        if flags_changed && !told {
+        if (flags_changed || kept_changed) && !told {
             self.tell_projects();
         }
         revision
@@ -1053,8 +1081,24 @@ impl Hub {
             drop(round);
             hub.look_at_pins();
             hub.look_at_cut_offs();
+            hub.look_at_kept(moment().0);
         })
         .await;
+    }
+
+    /// Tell every window what a project that is back lacks, once nothing more comes.
+    pub(crate) fn look_at_kept(&self, now: std::time::Instant) {
+        let projects = self.projects();
+        if projects.iter().filter(|p| p.held().look(now)).count() > 0 {
+            self.tell_projects();
+        }
+    }
+
+    /// The user lets go of the items kept of project `p`, as `seen`, for every window.
+    pub(crate) fn let_go(&self, p: &Project, seen: &LetGo) -> tyr_core::Result<()> {
+        p.held().let_go(seen)?;
+        self.tell_projects();
+        Ok(())
     }
 
     /// Send `pins` when the user's pins file of the opened project changed since the last
@@ -1266,9 +1310,21 @@ impl Hub {
     /// Record why the files of `p` can't be read (`None`: they can), and tell every window
     /// when that is news. Called with the gate held, after what was read is published.
     fn tell_broken(&self, p: &Project, why: Option<(String, Option<tyr_core::Gone>)>) {
+        let kept_changed = p.workspace().is_ok_and(|(ws, _)| {
+            let last = &ws.snapshot().project;
+            match why.as_ref().map(|(_, gone)| *gone) {
+                Some(Some(gone)) => p.held().went(last, Some(gone), moment()),
+                Some(None) => false,
+                None => p.held().back(last, moment().0),
+            }
+        });
         {
             let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             if s.broken.as_ref().map(|b| &b.message) == why.as_ref().map(|(m, _)| m) {
+                drop(s);
+                if kept_changed {
+                    self.tell_projects();
+                }
                 return;
             }
             let since = s.broken.as_ref().map(|b| b.since);
@@ -1367,6 +1423,7 @@ impl Project {
             id,
             name,
             home,
+            held: Mutex::new(Held::new(&dir)),
             dir,
             access,
             readonly_here: false,
@@ -1393,6 +1450,11 @@ impl Project {
 /// state of the project.
 fn first_revision() -> u64 {
     now_ms().max(1)
+}
+
+/// Now, for what is measured and what is shown.
+fn moment() -> (std::time::Instant, u64) {
+    (std::time::Instant::now(), now_ms() / 1000)
 }
 
 /// Milliseconds since 1970.

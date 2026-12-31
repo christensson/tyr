@@ -47,6 +47,8 @@ change needs, common pitfalls.
   `still.rs` where a project is opened (`At`: upwards for a command, its own folder for a refresh
   and an external) and whether it is still there (`Error::gone`; ADR 0020): what keeps running or
   runs in an external never looks for its model with `Model::find` or `discover`;
+  `kept.rs` the items of a folder that went, held until they are back or let go, and as one file
+  (`Held`; ADR 0020);
   `known_gaps.rs` how many gaps are accepted and why, in words for every front end, and `tyr known-gaps`
   (`Operation::by_people`: no MCP tool, no UI writes the list);
   `coverage/doubts.rs` why full numbers may promise too much, one list for `coverage --strict`, `info`,

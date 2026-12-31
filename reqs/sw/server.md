@@ -136,3 +136,25 @@ The server shall hand out the project's images, for the web UI (SW-WEB-72), and 
 <tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="676f0548-8910-41a6-a576-40d8eddfee89" type="sw-req" status="implemented">
+```
+
+### Items held of a folder that went
+
+When the folder of a served project goes (SW-ARCH-13), the server shall hold the project's items as last read, in memory only, and once the project is back those that its folder lacks or has otherwise, until they are back as they were, the user lets them go, or the server ends.
+
+- Items removed on disk in the 30 s before the folder was found gone shall be held too, as they were last: a slow delete is seen halfway. A folder that went again before all were back adds to what is held and replaces nothing; of an item with several versions, each is held.
+- The project shall count as gone when its folder is, when another project stands there, when the model file is gone with every file that held an item, and when the folder was made anew between two looks, where the file system tells. In a folder that stays, a change is an edit, also a checkout of another branch: nothing shall be held for it.
+- Items are compared by their id and what they hold (text, fields, links, review marks), not by their file. An item that was there when the project came back and differs later was edited.
+- What is not back shall be told to every window once nothing has come back for 4 s, since a clone writes its files one after another.
+- `GET /api/v1/projects/{project}/kept/{name}` shall give what is held as one Markdown file, only to a request that is signed in and not from a page of another site or port: each item whole, with its id, fields, links and review marks, under the file it stood in, so that tyr reads the same item from it; one for which that can't be done, and a second version of an item, as text. It shall begin by saying that it has the items only. The server shall write no file.
+- `ops/let_go` shall forget what is held, only when it is what the user saw, and never while the project is gone.
+- Of a project that is back, nothing but those items shall stay in memory.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-10</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+</tyr-item>
+```

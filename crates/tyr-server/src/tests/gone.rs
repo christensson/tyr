@@ -234,3 +234,206 @@ async fn a_split_is_not_undone_elsewhere() {
     write(&hub, "_", "undo_split", undo).await.unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), whole);
 }
+
+/// The project `id` in `dir` with these items, each as its number and text.
+fn with_items(dir: &Path, id: &str, items: &[(u32, &str)]) {
+    project(dir, id, A, "");
+    let text: String = (items.iter())
+        .map(|(n, text)| {
+            let id = format!("{n:08x}-1111-4111-8111-111111111111");
+            format!("<tyr-item id=\"{id}\" type=\"req\">\n\n### R-{n}\n\n{text}\n\n</tyr-item>\n\n")
+        })
+        .collect();
+    std::fs::write(dir.join("i.md"), text).unwrap();
+}
+
+fn kept(hub: &Hub, project: &str) -> Option<tyr_core::api::wire::Kept> {
+    hub.project(project).unwrap().served().kept
+}
+
+/// Once nothing has come for a while.
+fn later(hub: &Hub) {
+    let now = std::time::Instant::now();
+    hub.look_at_kept(now + tyr_core::api::kept::QUIET);
+}
+
+/// <tyr-item id="ed33bdaf-be76-417d-b5b7-26a222119558" type="unittest">
+/// While a served project's folder is gone the windows are told how many items there are to save,
+/// also where a write is refused meanwhile. Once it is back without some, they are told which, but
+/// only when nothing more comes; the project is written on; and once those are let go, or are
+/// back, there is nothing to save, in every window. Of a project that is back as it was, or whose
+/// folder stayed and was edited, nothing is told. Of the project of before nothing stays in memory.
+/// <tyr-link type="verifies" target="676f0548-8910-41a6-a576-40d8eddfee89"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn items_of_a_folder_that_went_are_held() {
+    let (_d, outer) = nested();
+    let sub = outer.join("sub");
+    let all = [(1, "It turns."), (2, "It stops."), (3, "Ü.")];
+    with_items(&sub, "sub", &all);
+    let hub = hub(&outer).await;
+    let sub_kept = || kept(&hub, "demo/sub").map(|k| (k.items, k.missing, k.changed));
+    let gone_with = async |items: &[(u32, &str)]| {
+        std::fs::remove_dir_all(&sub).unwrap();
+        look(&hub).await;
+        look(&hub).await;
+        let set = json!({"item": "00000001", "title": "X"});
+        assert!(write(&hub, "demo/sub", "set", set).await.is_err());
+        look(&hub).await;
+        let seen = (sub_kept(), kept(&hub, "_"));
+        with_items(&sub, "sub", items);
+        look(&hub).await;
+        seen
+    };
+    let project = {
+        let (ws, _) = hub.project("demo/sub").unwrap().workspace().unwrap();
+        Arc::downgrade(&ws.snapshot().project)
+    };
+    assert_eq!(gone_with(&all).await, (Some((3, 0, 0)), None));
+    later(&hub);
+    assert_eq!(sub_kept(), None);
+
+    let less = [(1, "It turns."), (2, "It stands.")];
+    let mut rx = hub.subscribe(&Principal::local());
+    assert_eq!(gone_with(&less).await.0, Some((3, 0, 0)));
+    assert_eq!(sub_kept(), None, "more may come");
+    while rx.try_recv().is_ok() {}
+    later(&hub);
+    assert_eq!(sub_kept(), Some((2, 1, 1)));
+    let told = rx.try_recv().unwrap();
+    let Event::Projects { projects } = &told else {
+        panic!("{told:?}")
+    };
+    assert!(projects.iter().any(|p| p.kept.is_some()));
+    assert_eq!(project.strong_count(), 0);
+    let set = json!({"item": "00000001", "title": "Written"});
+    write(&hub, "demo/sub", "set", set).await.unwrap();
+    assert_eq!(sub_kept(), Some((2, 1, 1)));
+
+    // The third comes back.
+    with_items(&sub, "sub", &[(1, "It turns."), (2, "It stands."), all[2]]);
+    look(&hub).await;
+    assert_eq!(sub_kept(), Some((1, 0, 1)));
+    let p = hub.project("demo/sub").unwrap();
+    let since = kept(&hub, "demo/sub").unwrap().since;
+    let seen = |items| tyr_core::api::wire::LetGo { since, items };
+    assert!(hub.let_go(&p, &seen(2)).is_err());
+    assert_eq!(sub_kept(), Some((1, 0, 1)));
+    hub.let_go(&p, &seen(1)).unwrap();
+    assert_eq!(sub_kept(), None);
+    assert!(p.kept_file().is_err());
+
+    // Another branch in the same folder.
+    with_items(&sub, "sub", &[(9, "Another.")]);
+    look(&hub).await;
+    later(&hub);
+    assert_eq!(sub_kept(), None);
+}
+
+/// <tyr-item id="6deee6cd-836e-4f9b-a52c-bee7c850d056" type="unittest">
+/// The file of what is held is handed out for the project named, and let go, only to a request that
+/// is signed in, by the server's own name, and from no page of another site or port; to be saved,
+/// not shown or kept by the browser; without anything held it is not found. No file is written.
+/// <tyr-link type="verifies" target="676f0548-8910-41a6-a576-40d8eddfee89"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_file_of_items_goes_to_who_is_signed_in() {
+    let (_d, outer) = nested();
+    let sub = outer.join("sub");
+    let (port, token, auth, hub) = serve(&outer).await;
+    std::fs::remove_dir_all(&sub).unwrap();
+    look(&hub).await;
+    let code = auth.new_code();
+    let mut files: Vec<_> = std::fs::read_dir(&outer)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    blocking(move || {
+        let host = format!("127.0.0.1:{port}");
+        let r = http(port, "GET", &format!("/auth?code={code}"), &[], "");
+        let head = r.head.clone();
+        let cookie = (head.lines())
+            .find_map(|l| {
+                l.to_lowercase()
+                    .starts_with("set-cookie: ")
+                    .then(|| &l[12..])
+            })
+            .unwrap();
+        let cookie = ("Cookie", cookie.split(';').next().unwrap());
+        let bearer = format!("Bearer {token}");
+        let token = ("Authorization", bearer.as_str());
+        let path = "/api/v1/projects/demo%2Fsub/kept/tyr-kept-demo-sub-2026-12-31.md";
+        let from = |site| ("Sec-Fetch-Site", site);
+        for headers in [
+            &[token][..],
+            &[cookie],
+            &[cookie, from("same-origin")],
+            &[cookie, from("none")],
+        ] {
+            let r = http(port, "GET", path, headers, "");
+            assert_eq!(r.status, 200, "{}", r.head);
+            assert!(
+                r.body.starts_with("Items only: ") && r.body.contains(B),
+                "{}",
+                r.body
+            );
+            assert!(!r.body.contains(A), "{}", r.body);
+            let head = r.head.to_lowercase();
+            for line in [
+                "content-type: text/markdown; charset=utf-8",
+                "content-disposition: attachment",
+                "cache-control: no-store",
+                "x-content-type-options: nosniff",
+                "cross-origin-resource-policy: same-origin",
+            ] {
+                assert!(head.lines().any(|l| l == line), "{line}: {head}");
+            }
+        }
+        for (headers, status) in [
+            (&[][..], 401),
+            (&[("Cookie", "x=y")], 401),
+            (&[cookie, from("same-site")], 403),
+            (&[cookie, from("cross-site")], 403),
+            (&[token, ("Host", "evil.example")], 421),
+        ] {
+            let r = http(port, "GET", path, headers, "");
+            assert_eq!(
+                (r.status, r.body.contains(B)),
+                (status, false),
+                "{headers:?}"
+            );
+        }
+        for project in ["_", "demo%2Fouter", "none"] {
+            let r = http(
+                port,
+                "GET",
+                &path.replace("demo%2Fsub", project),
+                &[token],
+                "",
+            );
+            assert_eq!(r.status, 404, "{}", r.body);
+        }
+        let json = ("Content-Type", "application/json");
+        let drop = "/api/v1/projects/demo%2Fsub/ops/let_go";
+        let origin = format!("http://{host}");
+        for (headers, status) in [
+            (&[json][..], 401),
+            (&[json, cookie, ("Origin", "http://127.0.0.1:1")], 403),
+            // Never while the project is gone.
+            (&[json, cookie, ("Origin", &origin)], 409),
+        ] {
+            let r = http(port, "POST", drop, headers, "{\"since\": 0, \"items\": 1}");
+            assert_eq!(r.status, status, "{}", r.body);
+        }
+        assert_eq!(http(port, "GET", path, &[token], "").status, 200);
+        assert!(!sub.exists());
+        let mut now: Vec<_> = std::fs::read_dir(&outer)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        now.sort();
+        assert_eq!(now, files);
+    })
+    .await;
+}

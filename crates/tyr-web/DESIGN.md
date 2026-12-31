@@ -1178,6 +1178,12 @@ line in it would be another tomorrow.
   what to do. Only its first sentence is an alert. A window that was away, or whose
   server was started again, reads everything again (`Store::read_anew`), and the same model
   read again draws nothing again.
+- **The last copy is offered, not dropped.** Under that bar a second one (`kept_bar`,
+  `--warn-soft` with a `--warn` edge) says what tyr still has of a folder that went
+  (`ServedProject::kept`), in the core's words: all items while it is gone, at the moment the
+  bar above says so; those that are not back afterwards, until they are or the user lets them go. It
+  says "items only" each time, and never sounds as if the folder could be given back. **Save…** is a
+  link with a button's look, so that the browser saves the file and says so.
 - **The first page starts with how far the project is** (`views/overview.rs`, ADR 0063): a
   `<dl>`, the names of the lines at the left, their rows at the right, under 760 px the name
   above its rows. Words, numbers and tones are the core's (`HowFar`); the page breaks a row

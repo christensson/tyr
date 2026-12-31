@@ -521,6 +521,7 @@ mod tests {
             events,
             unavailable: None,
             broken: None,
+            kept: None,
         };
         let bound = Route {
             project: "a/old".into(),
@@ -649,6 +650,7 @@ mod tests {
                 events,
                 unavailable: unavailable.map(str::to_string),
                 broken,
+                kept: None,
             }
         };
         let bound = Route {

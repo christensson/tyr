@@ -55,9 +55,10 @@ fn local(ms: f64) -> (String, String) {
     )
 }
 
-/// The time since when a project can't be read, for the banner and the check chip.
-fn since(b: &tyr_core::api::wire::Broken) -> String {
-    let (day, time) = local(b.since as f64 * 1000.0);
+/// The time `since`, in seconds since 1970, from which a project can't be read, for the banners and
+/// the check chip.
+fn clock(since: u64) -> String {
+    let (day, time) = local(since as f64 * 1000.0);
     seen_at((&day, &time), &local(js_sys::Date::now()).0)
 }
 
@@ -101,7 +102,7 @@ pub(super) fn OldBar() -> impl IntoView {
             b.as_ref().map(|b| {
                 (
                     b.gone.map_or("The model can't be read.", |g| g.headline()),
-                    format!(" What you see is from before {}.", since(b)),
+                    format!(" What you see is from before {}.", clock(b.since)),
                 )
             })
         })
@@ -124,7 +125,10 @@ pub(super) fn OldBar() -> impl IntoView {
             && s.route
                 .with(|r| r.persp != Persp::Model || r.view.as_deref() != Some("source"))
     });
+    let gone = crate::effects::memo(move || shown.with(Option::is_some));
     view! {
+        // One row of the page, whatever it holds.
+        <div>
         <div class="old-bar" class:on=move || headline.with(Option::is_some)>
             {icon(Icon::Error)}
             <div class="old-text">
@@ -136,7 +140,60 @@ pub(super) fn OldBar() -> impl IntoView {
                     title="tyr-model.yaml as it is on disk, to repair it">"Open the model"</button>
             }))}
         </div>
+        {kept_bar(gone)}
+        </div>
     }
+}
+
+/// Where the items kept of `project` are saved from; the browser names the file by the last part.
+pub fn kept_url(project: &str, day: &str) -> String {
+    let name = crate::state::encode(&project.replace('/', "-"));
+    let project = crate::state::encode(project);
+    format!("/api/v1/projects/{project}/kept/tyr-kept-{name}-{day}.md")
+}
+
+/// Under it, while the server has items of the project shown that went with its folder: all of
+/// them to save as a file, or, once the project is back, those that it lacks, until the user lets
+/// them go. `gone` says so first where the project can't be read.
+fn kept_bar(gone: Memo<bool>) -> AnyView {
+    let s = store();
+    let kept = crate::effects::memo(move || {
+        let served = s.served().filter(|_| !s.signed_out.get())?;
+        let kept = (served.kept).filter(|k| gone.get() || !k.names.is_empty())?;
+        // With its project: two can have the same to say.
+        Some((served.id, kept))
+    });
+    let bar = move || {
+        let (project, k) = kept.get()?;
+        let back = !k.names.is_empty();
+        let url = kept_url(&project, &local(js_sys::Date::now()).0);
+        let (said, items) = match back {
+            true => (k.text(&clock(k.since)), "Save them as a file…"),
+            false => (k.held(), "Save the items as a file…"),
+        };
+        let let_go = move |_| {
+            let (project, args) = (project.clone(), json!({"since": k.since, "items": k.items}));
+            leptos::task::spawn_local(async move {
+                match api::op(&project, "let_go", args).await {
+                    Ok(_) => crate::keyboard::after(&[]),
+                    Err(e) => s.toast(e.message, true),
+                }
+            });
+        };
+        let lacks = back
+            .then(|| view! { <strong>{format!("The project is back {}. ", k.lacks())}</strong> });
+        Some(view! {
+            <div class="old-bar kept-bar on">
+                {icon(Icon::Archive)}
+                <p class="old-text">{lacks}{said}</p>
+                <a href=url download="">{items}</a>
+                {back.then(|| view! {
+                    <button class="sm" on:click=let_go title="tyr forgets them, in every window">"Let them go"</button>
+                })}
+            </div>
+        })
+    };
+    view! { <div role="status">{part(bar)}</div> }.into_any()
 }
 
 /// The brand's turn (`.yaw.busy`): one cycle of the mark and the name, the part of it
@@ -224,7 +281,7 @@ pub(super) fn TopBar() -> impl IntoView {
     let chip_title = move || match broken.get() {
         Some(b) => format!(
             "The check is from before {}: {}",
-            since(&b),
+            clock(b.since),
             match b.gone {
                 Some(_) => "the project is not in its folder now",
                 None => "the model can't be read",

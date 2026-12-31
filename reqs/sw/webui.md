@@ -1257,3 +1257,21 @@ The history shall be read only once the box is opened, again while it is open wh
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c28edb65-aa9c-4dfa-bd23-976024bab083" type="sw-req" status="implemented">
+```
+
+### Items of a folder that went
+
+While the folder of the project shown is gone, the web UI shall say under the banner how many items tyr still has (SW-SRV-10), that they are in memory only, and that the text between them, code and pictures are not among them, and offer **Save the items as a file…**.
+
+Once the project is back without some of them, or with some changed, a notice shall say how many of each and name the first five, and say until when they were as tyr still has them. It shall stay, in every window that shows the project, until these items are back or the user chooses **Let them go**, and offer **Save them as a file…**. When all came back as they were, there shall be no notice.
+
+A file shall be saved by the browser, on a click or by the keyboard, and be named by the project and the day.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-96</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+</tyr-item>
+```

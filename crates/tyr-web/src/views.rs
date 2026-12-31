@@ -997,6 +997,7 @@ mod tests {
             events: false,
             unavailable: unavailable.map(str::to_string),
             broken: None,
+            kept: None,
         };
         let lines = elsewhere(&v, &[p("a/lib", None), p("a/gone", Some("missing"))]);
         assert_eq!(lines.len(), 2);

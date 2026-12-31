@@ -1017,3 +1017,17 @@ The list shall say that the commit does not tell who judged, name nobody, and na
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="69f2ad4c-6d08-4e66-a348-fcf98356d29f" type="sw-req" status="implemented">
+```
+
+### Items not back with the folder
+
+When a project whose folder went (SW-ARCH-13) is back without some of its items, or with some changed, the TUI's status line shall say how many of each and name the first five, by the rules of SW-SRV-10, and again as more of them come. It saves no file.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-85</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+</tyr-item>
+```

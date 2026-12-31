@@ -311,6 +311,31 @@ pub struct ServedProject {
     /// Its files can't be read now (a model left invalid): what is served is from before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken: Option<Broken>,
+    /// The items the server still has of its folder that went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
+}
+
+/// The items of a project whose folder went, held in memory until they are back or let go
+/// ([`super::kept`]): all while it is gone, then those that are not back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// How many can be saved.
+    pub items: usize,
+    /// When the folder was found gone, in seconds since 1970.
+    pub since: u64,
+    /// Of a project that is back: how many items it lacks, how many it has otherwise, and the
+    /// first of them by name.
+    pub missing: usize,
+    pub changed: usize,
+    pub names: Vec<String>,
+}
+
+/// The body of `POST …/ops/let_go`: the [`Kept`] the user saw, by its time and its number of items.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LetGo {
+    pub since: u64,
+    pub items: usize,
 }
 
 /// Why a project that was loaded can't be read any more.

@@ -192,6 +192,13 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .old-text p { margin: 0; overflow-wrap: anywhere; }
 .old-why { font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; }
 .old-bar > button { flex: none; }
+.kept-bar { background: var(--warn-soft); }
+.kept-bar.on { border-color: var(--warn); }
+.kept-bar > .i { color: var(--warn); }
+.kept-bar > p { margin: 0; overflow-wrap: anywhere; }
+/* A button's look: what it opens is saved by the browser. */
+.kept-bar > a { flex: none; display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 var(--s2); background: var(--panel); border: 1px solid var(--control); border-radius: var(--r); color: var(--text); font-size: var(--t-sm); font-weight: 500; text-decoration: none; }
+.kept-bar > a:hover { background: var(--hover); }
 
 .body { display: grid; grid-template-columns: var(--nav-w, 280px) minmax(0, 1fr) var(--insp-w, 340px); min-height: 0; position: relative; }
 .nav, .inspector { background: var(--panel); min-height: 0; overflow: auto; }

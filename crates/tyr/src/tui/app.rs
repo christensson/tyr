@@ -1031,6 +1031,8 @@ pub struct App {
     pub project_unread: bool,
     /// So it is since the project is not in its folder now ([`tyr_core::Gone`]).
     pub project_gone: bool,
+    /// The items of its folder that went, for saying what is not back.
+    held: tyr_core::api::kept::Held,
     /// What changed since a base version; only with version control.
     pub impact: Option<Impact>,
     /// A filter of the tree chosen from the quick filters, instead of a query.
@@ -1305,6 +1307,7 @@ impl App {
         // Watched: each rescan reuses the parses of the files that did not change.
         let ws = super::pins::with_opened(ws.watched());
         let pins_root = tyr_core::api::pins::list_root(&ws);
+        let held = tyr_core::api::kept::Held::new(&ws.project().model.root);
         let focus = match start {
             Some(r) => Some(ws.resolve_any(r)?),
             None => (!ws.project().items.is_empty()).then_some(ItemRef::local(0)),
@@ -1345,6 +1348,7 @@ impl App {
             project: Default::default(),
             project_unread: false,
             project_gone: false,
+            held,
             model: Default::default(),
             impact: None,
             quick: None,
@@ -1707,12 +1711,28 @@ impl App {
     /// Read the project again; `outside`: the changes were made outside the TUI; `now`:
     /// what to read.
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
+        let was = self.ws.snapshot().project.clone();
         let r = self.reread_now(outside, now);
         self.project_unread = r.is_err();
-        self.project_gone = (r.as_ref().err())
+        let gone = (r.as_ref().err())
             .and_then(|e| e.downcast_ref::<tyr_core::Error>())
-            .is_some_and(|e| e.gone.is_some());
-        r
+            .and_then(|e| e.gone);
+        self.project_gone = gone.is_some();
+        let now = (std::time::Instant::now(), tyr_server_now());
+        let project = &self.ws.snapshot().project;
+        let news = match (gone, &r) {
+            (Some(_), _) => self.held.went(&was, gone, now),
+            (None, Ok(_)) => {
+                self.held.read(&was, project, outside, now) | self.held.back(project, now.0)
+            }
+            _ => false,
+        };
+        // Said again as more of it comes back; the last of it needs no word.
+        let lacks = self.held.so_far().filter(|_| news).map(|k| k.lacks());
+        r.map(|said| match lacks {
+            Some(lacks) => Some(format!("{BACK} {lacks}")),
+            None => said,
+        })
     }
 
     /// What the status line says of a project that could not be read again. Where it is gone
@@ -3184,6 +3204,7 @@ impl App {
             return false;
         }
         let gone = self.project_gone;
+        self.held.let_go_later(std::time::Instant::now());
         let now = self.disk_now(walk);
         // Back as it was when it was last read: that is no change of a file.
         let now = now.or_else(|| self.project_unread.then(|| self.disk.clone()));
@@ -3213,6 +3234,7 @@ impl App {
         match self.reread(true, Reread::Changed(now, changes)) {
             Ok(said) => {
                 self.status = match (gone, said) {
+                    (true, Some(said)) if said.starts_with(BACK) => said,
                     (true, Some(said)) => format!("{BACK} · {said}"),
                     (true, None) => BACK.into(),
                     (false, Some(said)) => said,

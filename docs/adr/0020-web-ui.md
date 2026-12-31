@@ -3,7 +3,8 @@
 Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every request
 ("Who asks, as built"). Amended by ADR 0056 (the workspaces share one copy of each project).
 Extended by ADR 0051 and 0053 (what forms ask). Amended 2026-12-29: the project's images are
-served ("Images"), and formulas are drawn ("Formulas").
+served ("Images"), and formulas are drawn ("Formulas"). Amended 2026-12-31: what is held of a
+folder that went ("Items of a folder that went").
 
 ## Context
 
@@ -240,8 +241,36 @@ wrote there; MCP over stdio, which looks anew at each call, did the same.
   waited for, 200 ms, once: not again while it is known to be gone.
 - **MCP over stdio** keeps which project it opened, its id and the ids of its items; nothing else.
 
-Two things stay as they were. A slow delete can be seen halfway: the files that went before the
-model count as removed. A project that moved to a folder above is found by a restart.
+A project that moved to a folder above is found by a restart.
+
+### Items of a folder that went
+
+Decided 2026-12-31. A folder deleted with items nobody had committed left them in the server's
+memory alone, and the new clone replaced them without a word. The server now holds them until they
+are back or the user lets them go, and hands them out as a file (`api/kept.rs`).
+
+- **What there is.** The items: text, fields, links, review marks and ids. Not the text between
+  them, nor the model's text, code or pictures: the server never keeps those, so the words say
+  "items only" and never that the folder can be given back.
+- **What is held.** While the folder is gone, the project as last read, which is served anyway. Once
+  it is back, the items that differ, and nothing else of the project, so that many such events cost
+  no more than the items lost. Never a snapshot, which keeps every other project and the answers.
+- **The richest state.** A slow delete is seen halfway, so items removed on disk are remembered for
+  30 s and count as held when the folder goes. A folder that goes again half back adds to what is
+  held; an item with two versions is held twice.
+- **Gone, not edited.** The folder is gone, another project stands there, the model and every file
+  that held an item are missing, or the folder was made anew between two looks (its time of
+  creation, where the file system has one). Everything else is an edit, a checkout of another branch
+  in a folder that stays too: git has those items.
+- **Said late.** A clone writes its files one after another, so what is missing is told once nothing
+  has come for 4 s. From then on the list only gets shorter.
+- **The file is proven.** Each item is written as `tyr create` writes one, read again and compared
+  by its hash; one that Markdown would read otherwise stands there as text.
+- **Handed out as an image is**, to a request that is signed in, and refused when another site or
+  port's page asks. The browser saves it; the server writes nothing.
+
+What can't be known: an item written and deleted between two looks, one deleted more than 30 s before
+the folder was seen gone, and whether git or somebody else has the items too. A restart forgets all.
 
 ## Alternatives considered
 

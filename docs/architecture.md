@@ -478,6 +478,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   (`api::find`, [ADR 0020](adr/0020-web-ui.md)).
   `GET /api/v1/projects/{project}/images/{file}` hands out an image of the project, the only files
   of it that are served (`api::images`, ADR 0020 "Images").
+  `GET /api/v1/projects/{project}/kept/{name}` gives the items held of a project whose folder went
+  as a Markdown file, and `ops/let_go` forgets them (`api::kept`, ADR 0020 "Items of a folder that
+  went").
   `GET /api/v1/events` is a WebSocket: `hello`, `changed` (the project's own files; the projects
   it uses that it reads otherwise now, `externals`, when only they changed the others are
   empty; whether its model says something else; source; actor:

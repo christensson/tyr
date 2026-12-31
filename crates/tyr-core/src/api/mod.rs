@@ -30,6 +30,7 @@ pub mod how_far;
 pub mod images;
 pub mod info;
 pub mod init;
+pub mod kept;
 pub mod known_gaps;
 pub mod left;
 pub mod link;

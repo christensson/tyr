@@ -102,7 +102,8 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
 
 - **The project's own folder** (amended 2026-12-29): a look that misses the model reads it again
   in that folder only, never above it; what was read stays until it is back ([ADR
-  0020](0020-web-ui.md#a-front-end-stays-with-its-project)).
+  0020](0020-web-ui.md#a-front-end-stays-with-its-project)). What the folder lacks then is held on
+  (amended 2026-12-31, [ADR 0020](0020-web-ui.md#items-of-a-folder-that-went)).
 
 ## Consequences
 

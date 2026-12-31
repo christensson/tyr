@@ -810,6 +810,11 @@ item of its document is focused and the status line says so; when the item comes
 is focused again, unless you went on to another meanwhile. The Log of an item that is gone
 stays as it was read.
 
+When the project's folder goes, the status line says so, and you see the project as it was last read:
+`y` copies an item meanwhile. Once the folder is back without some items, or with some changed, it
+says which: `the project is back without 1 item and with 1 changed: S-9, S-22`. The terminal UI saves
+no file of them; a `tyr webui` that ran on the project meanwhile offers one ([web UI](web-ui.md)).
+
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
 web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how
 long ago, and which items it added, changed or removed, or how many when there are more than

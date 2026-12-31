@@ -35,6 +35,17 @@ branch that hasn't got it, the banner says **The folder is gone.** and where it 
 project as it was last read, nothing is written, neither there nor in a project in a folder above, and
 what you typed is kept. It goes on by itself once the folder is back.
 
+Items that nobody has committed may then be in tyr's memory alone, so a line under the banner says
+how many it still has, and **Save the items as a file…** lets your browser save them. When the folder
+comes back without some of them, as a new clone does, or with some changed, a notice names them:
+*The project is back without 1 item and with 1 changed: S-9, S-22.* It stays until these items are back
+as they were or you choose **Let them go**; **Save them as a file…** saves those alone. The file has the
+items only, each whole with its id, fields and links under the file it stood in, not the text between
+them, code or pictures. Put it into the project and tyr reads the items there again; for an item
+that is there already, `tyr check` says `duplicate-id`. Stopping `tyr webui` forgets them. An item
+deleted more than half a minute before tyr saw the folder gone, or written and deleted between two
+looks, is not among them, and a branch switched in a folder that stays is an edit: nothing is held.
+
 ## Find your way
 
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),

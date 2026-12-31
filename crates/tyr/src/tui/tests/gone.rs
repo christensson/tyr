@@ -115,3 +115,41 @@ fn back_is_still_said_after_the_history() {
     assert!(app.files_changed());
     assert_eq!(app.status, "history changed: read again");
 }
+
+/// <tyr-item id="ecac94d0-292e-4782-b401-d139268712d7" type="unittest">
+/// When the folder is back without some items, the status line says how many and names them, whole on
+/// 80 columns, and again when some of them come; not when a file is edited in a folder that stayed.
+/// <tyr-link type="verifies" target="69f2ad4c-6d08-4e66-a348-fcf98356d29f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_that_are_not_back_are_said() {
+    let (d, mut app, above) = inside_another();
+    let root = d.path().to_path_buf();
+    let away = above.parent().unwrap().join(format!(
+        "{}-away",
+        above.file_name().unwrap().to_string_lossy()
+    ));
+    let file = root.join("requirements/system/brake.md");
+    let whole = std::fs::read_to_string(&file).unwrap();
+    // Its field's tag alone, not the links that name it.
+    let less = whole.replacen(">SYS-BRK-1</tyr-field>", ">SYS-BRK-9</tyr-field>", 1);
+    assert_ne!(less, whole);
+    let lacks = "the project is back with 1 item changed: SYS-BRK-1";
+
+    std::fs::write(&file, &less).unwrap();
+    assert!(app.files_changed());
+    assert!(!app.status.contains("is back"), "{}", app.status);
+    std::fs::write(&file, &whole).unwrap();
+    assert!(app.files_changed());
+
+    std::fs::rename(&root, &away).unwrap();
+    assert!(app.files_changed());
+    std::fs::rename(&away, &root).unwrap();
+    std::fs::write(&file, &less).unwrap();
+    assert!(app.files_changed());
+    assert_eq!(app.status, lacks);
+    assert!(screen(&app, 80, 24).contains(lacks));
+    app.status.clear();
+    app.files_changed();
+    assert_eq!(app.status, "");
+}
