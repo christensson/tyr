@@ -118,17 +118,19 @@ impl Kept {
     }
 
     /// Forget those of projects that are served otherwise in `now` than in `was`: from another
-    /// folder, which moves the revision past any told of, or no more. Whether any was known.
-    fn follow(&mut self, was: &[ServedProject], now: &[ServedProject]) -> bool {
+    /// folder, which moves the revision past any told of, or no more. Whether any was forgotten,
+    /// also one still being read, which has to be asked for again; and whether any was known.
+    fn follow(&mut self, was: &[ServedProject], now: &[ServedProject]) -> (bool, bool) {
         fn at<'a>(all: &'a [ServedProject], p: &str) -> Option<(u64, &'a Option<String>)> {
             let p = all.iter().find(|x| x.id == p)?;
             Some((p.revision, &p.unavailable))
         }
         let same = |p: &str| at(was, p).is_some() && at(was, p) == at(now, p);
+        let (known, reading) = (self.known.len(), self.reading.len());
         self.reading.retain(|p, _| same(p));
-        let n = self.known.len();
         self.known.retain(|p, m| m.is_some() && same(p));
-        self.known.len() != n
+        let gone = self.known.len() != known;
+        (gone || self.reading.len() != reading, gone)
     }
 
     fn wake(&mut self) {
@@ -248,8 +250,7 @@ impl Store {
             let was = h.as_ref().map_or(&[][..], |h| &h.projects);
             self.defs.try_update_value(|k| k.follow(was, now))
         });
-        let gone = gone.unwrap_or(false);
-        self.tell_defs((gone, gone));
+        self.tell_defs(gone.unwrap_or_default());
     }
 
     /// Another project is shown: until its model is read there is none, not the one before.
@@ -438,20 +439,31 @@ mod tests {
 
         // The projects served.
         let was = [served("p", 4), served("q", 1)];
-        assert!(!k.follow(&was, &was));
+        assert_eq!(k.follow(&was, &was), (false, false));
         assert_eq!(k.ask("p"), None);
         let n = k.again("p", true).unwrap();
-        assert!(k.follow(&was, &[served("p", 5), served("q", 1)]));
+        let moved = [served("p", 5), served("q", 1)];
+        assert_eq!(k.follow(&was, &moved), (true, true));
         assert!(!k.known.contains_key("p"));
         // Asked of the folder before.
+        assert_eq!(k.answer("p", n, m("before")), (false, false));
+        // Only being read: told of too, or what waits for the answer never asks again.
+        let n = k.ask("p").unwrap();
+        assert_eq!(k.follow(&was, &moved), (true, false));
         assert_eq!(k.answer("p", n, m("before")), (false, false));
         know(&mut k, "p", m("d"));
         let mut broken = served("p", 4);
         broken.unavailable = Some("gone".into());
-        assert!(k.follow(&was, &[broken]));
+        assert_eq!(k.follow(&was, &[broken]), (true, true));
         know(&mut k, "p", m("d"));
-        assert!(k.follow(&was, &was[1..]));
+        assert_eq!(k.follow(&was, &was[1..]), (true, true));
         assert!(k.known.is_empty());
+
+        // An own item in a document is drawn again once the model shown is read.
+        let document = include_str!("../views/document.rs");
+        assert!(document.contains("s.model.with(|m| !m.is_null())"));
+        let body = document.find("let may = May {").unwrap();
+        assert!(document[..body].contains("modelled.track();"));
 
         // The store hears of each.
         let state = include_str!("../state.rs");

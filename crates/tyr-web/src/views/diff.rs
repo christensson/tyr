@@ -295,28 +295,42 @@ pub fn long_and_short(d: &Value) -> (Vec<(FieldDiff, TextDiff)>, Vec<FieldDiff>)
 /// when it did not. `None`: as written, as one of a model that is not known.
 fn reads_as<'a>(d: &'a Value, name: &'a str, fields: &[FieldSpec]) -> Option<Read<'a>> {
     let markdown = (fields.iter()).any(|s| s.name == name && s.ty == "markdown");
+    markdown.then(|| field_read(d, name))
+}
+
+/// The field `name` of a diff's item, whose references are looked up if it is an own one.
+fn field_read<'a>(d: &'a Value, name: &'a str) -> Read<'a> {
     let own = (d["item"]["id"].as_str()).filter(|_| d["item"]["project"].is_null());
-    markdown.then(|| Read::field(own, name))
+    Read::field(own, name)
 }
 
 /// A long field's change below its name: Markdown as the item's text is shown, another
 /// value always as written.
 fn long_field(d: &Value, f: &FieldDiff, t: &TextDiff, side: bool, rich: bool) -> AnyView {
     let ty = TypeOf::of_item(&d["item"]);
-    // Followed: drawn again when the model says something else of the field.
-    let fields = store().with_model(ty.project(), |m| type_fields_in(m, ty.name()));
-    let what = reads_as(d, &f.name, &fields);
-    let markdown = what.is_some();
-    let shown = match what.filter(|_| rich) {
-        Some(what) => rich_text(&t.old, &t.new, what, usize::MAX, side),
-        None => {
-            let hunks = (t.hunks.iter())
-                .map(|h| diff_hunk(&serde_json::to_value(h).unwrap_or_default(), side))
-                .collect_view();
-            view! { <div class=if markdown { "diff-text" } else { "diff-text value" }>{hunks}</div> }
-                .into_any()
-        }
+    let of = json!({"item": {"id": d["item"]["id"], "project": d["item"]["project"]}});
+    let (of, name, t) = (StoredValue::new(of), f.name.clone(), t.clone());
+    // Followed, and this value alone drawn again when the model says something else of the
+    // field: another model read redraws nothing here.
+    let markdown = {
+        let name = name.clone();
+        crate::effects::memo(move || {
+            let fields = store().with_model(ty.project(), |m| type_fields_in(m, ty.name()));
+            of.with_value(|d| reads_as(d, &name, &fields).is_some())
+        })
     };
+    let shown = part(move || {
+        let markdown = markdown.get();
+        if rich && markdown {
+            return of
+                .with_value(|d| rich_text(&t.old, &t.new, field_read(d, &name), usize::MAX, side));
+        }
+        let hunks = (t.hunks.iter())
+            .map(|h| diff_hunk(&serde_json::to_value(h).unwrap_or_default(), side))
+            .collect_view();
+        view! { <div class=if markdown { "diff-text" } else { "diff-text value" }>{hunks}</div> }
+            .into_any()
+    });
     view! { <h4 class="diff-name">{f.name.clone()}</h4>{shown} }.into_any()
 }
 

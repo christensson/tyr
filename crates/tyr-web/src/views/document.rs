@@ -89,6 +89,9 @@ pub(super) fn document() -> AnyView {
         s.model
             .with(|m| !crate::edit::type_fields_in(m, crate::edit::DOC_TYPE).is_empty())
     });
+    // Whether it is read at all: after a switch of projects it is not at first, and a document
+    // kept from before is drawn at once.
+    let modelled = crate::effects::memo(move || s.model.with(|m| !m.is_null()));
     let can_new = crate::effects::memo(move || {
         let (_, f) = place.get();
         f.is_some_and(|f| crate::itemize::can_new(&f))
@@ -218,6 +221,7 @@ pub(super) fn document() -> AnyView {
                     // they show in their own closures; a signal read here, such as the
                     // project's revision behind `writable`, would take an open editor away
                     // on every change.
+                    modelled.track();
                     let may = May { write: can_write.get(), new: can_new.get(), declared: doc_declared.get() };
                     let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev, may));
                     api::perf::painted("document built and drawn", t0);
