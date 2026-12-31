@@ -2795,6 +2795,27 @@ Malfunction it reveals: A key target reported as dangling or taken silently, or 
 ```
 
 ```xml tyr
+<tyr-item id="a806840f-93c7-4bb8-bbad-6263e79eae27" type="case">
+```
+
+### A link by key to an item whose id another item has
+
+Fault: A `test` item links `R-2` by key, and `R-2` has the id of `R-1`: written as the target, that id would name `R-1`.
+
+Near miss: Its second link names `R-3` by key, whose id no other item has.
+
+Expected: Two `link-by-key` errors: at `r.md:2` that `R-2` shares its id with `R-1` and to settle that first, with no word of `tyr check --fix`; at `r.md:3` the id that `tyr check --fix` writes. One `duplicate-id`.
+
+Malfunction it reveals: A fix promised, and then made, that turns the link to `R-2` into one to `R-1`.
+
+```xml tyr
+<tyr-field name="case">link-by-key-shared-id</tyr-field>
+<tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"/>
+<tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="747c27cd-f5f9-449a-83ff-62f8736debc5" type="case">
 ```
 

@@ -11,14 +11,15 @@ use crate::api::Workspace;
 use crate::graph::item_key;
 use crate::linktext::LinkFix;
 use crate::refs::{QueryFix, RefFix, TableFix};
-use crate::{Result, scan::Item};
+use crate::{Result, bail, scan::Item};
 
 /// A text tyr writes from a key: its file and its place there among those of its kind, as
 /// [`crate::refs::fixes`] and the others count them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Place {
-    /// The item it is in, and its place among that item's links.
-    Link(String, String, usize),
+    /// The place of its item among those of the file, and its own among that item's links: a
+    /// copy of an item has the same id.
+    Link(String, usize, usize),
     Ref(String, usize),
     Query(String, usize),
     Table(String, usize),
@@ -176,7 +177,7 @@ fn places<F>(fixes: &BTreeMap<String, Vec<F>>, at: impl Fn(&str, &F) -> Place) -
 }
 
 fn link_at(file: &str, f: &LinkFix) -> Place {
-    Place::Link(file.into(), f.item.clone(), f.nth)
+    Place::Link(file.into(), f.at, f.nth)
 }
 
 fn ref_at(file: &str, f: &RefFix) -> Place {
@@ -207,7 +208,6 @@ fn write_fixes<F>(
         let mut seen = BTreeSet::new();
         for f in list {
             let place = at(&file, &f);
-            // A copy of an item has its id: the first is meant, as everywhere.
             if take(&place, &f) && seen.insert(place) {
                 these.push(f);
             }
@@ -230,6 +230,34 @@ fn write_fixes<F>(
     Ok(wrote)
 }
 
+/// Refuse the new key of an item whose id is no UUID, which is written nowhere, while a link
+/// or a reference names the item by the old key: it would lead nowhere.
+fn by_key_alone(ws: &Workspace, c: &Changed) -> Result<()> {
+    let (project, w) = (ws.project(), ws.snapshot().world());
+    let me = crate::graph::ItemRef::local(c.item);
+    let Some(why) = crate::linktext::unsettled(&w, me) else {
+        return Ok(());
+    };
+    let links = (project.items.iter())
+        .flat_map(|it| it.links.iter().map(move |l| (it, l)))
+        .filter(|(_, l)| c.lost.contains(&l.target))
+        .find(|(_, l)| crate::linktext::by_key(&w, 0, l) == Some(me))
+        .map(|(it, l)| (it.file.as_str(), l.line));
+    let found = links.or_else(|| {
+        (project.refs.iter())
+            .filter(|r| c.lost.contains(&r.target))
+            .find(|r| crate::refs::item_of(&w, 0, r) == Some(me))
+            .map(|r| (r.file.as_str(), r.line))
+    });
+    match found {
+        Some((file, line)) => bail!(
+            NotAllowed,
+            "{file}:{line} names the item by the key that would go, and {why}"
+        ),
+        None => Ok(()),
+    }
+}
+
 /// Write the keys of `changed` with `keys`, and with them every text that shows one. In
 /// memory only: a part that fails leaves what was written before it.
 pub(super) fn write(
@@ -244,6 +272,10 @@ pub(super) fn write(
         .collect();
     let listed = listing(ws, &ids);
 
+    for c in changed {
+        by_key_alone(ws, c)?;
+    }
+
     // Written by the old key: the id, while the key still finds the item.
     {
         let project = ws.project();
@@ -257,11 +289,10 @@ pub(super) fn write(
         let mut links = BTreeMap::new();
         for (file, l) in &mut before.links {
             let (by_key, rest) = std::mem::take(l).into_iter().partition(|f| {
-                let target = (project.items.iter())
-                    .find(|it| it.id == f.item && it.file == *file)
-                    .and_then(|it| it.links.iter().find(|l| l.nth == f.nth))
-                    .map(|l| l.target.as_str());
-                by_old(f.target.as_ref().map(|(id, _)| id.as_str()), target)
+                by_old(
+                    f.target.as_ref().map(|(id, _)| id.as_str()),
+                    Some(f.was.as_str()),
+                )
             });
             *l = rest;
             links.insert(file.clone(), by_key);

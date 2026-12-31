@@ -499,7 +499,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let w = snap.world();
     let mut targets: Vec<ItemRef> = Vec::new();
     for t in &args.to {
-        let r = ws.resolve_named(t)?;
+        let r = ws.resolve_target(t)?;
         if !targets.contains(&r) {
             targets.push(r);
         }

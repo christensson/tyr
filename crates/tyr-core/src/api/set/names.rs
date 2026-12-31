@@ -152,12 +152,14 @@ fn shown<'k>(ws: &Workspace, k: usize, keys: &Keys<'k>) -> Vec<(Place, usize, &'
         }
     }
     if p.model.link_text {
+        let mut nth = counter();
         for it in &p.items {
+            let at = nth(&it.file);
             for l in &it.links {
                 if crate::linktext::by_id(&w, k, l).is_some_and(is)
                     && let Some(key) = (l.text.as_deref()).and_then(|t| held(keys, t))
                 {
-                    let place = Place::Link(it.file.clone(), it.id.clone(), l.nth);
+                    let place = Place::Link(it.file.clone(), at, l.nth);
                     out.push((place, l.line, key));
                 }
             }
@@ -193,10 +195,12 @@ impl Lines {
         for l in &project.lists {
             places.insert(Place::Table(l.file.clone(), nth(&l.file)), l.line);
         }
+        let mut nth = counter();
         for it in &project.items {
+            let at = nth(&it.file);
             for l in &it.links {
-                let place = Place::Link(it.file.clone(), it.id.clone(), l.nth);
-                places.entry(place).or_insert(l.line);
+                let place = Place::Link(it.file.clone(), at, l.nth);
+                places.insert(place, l.line);
             }
         }
         places.retain(|p, _| files.contains(p.file()));
@@ -354,13 +358,15 @@ pub(super) fn of(ws: &Workspace, changed: &[Changed]) -> Named {
             place(Some(at), &r.file, r.line, k, "target");
         }
     }
+    let mut nth = counter();
     for it in &project.items {
+        let n = nth(&it.file);
         for l in &it.links {
             if let Some(k) = held(&keys, &l.target)
                 && crate::linktext::by_id(&w, 0, l).is_none()
                 && crate::linktext::by_key(&w, 0, l).is_some_and(ours)
             {
-                let at = Place::Link(it.file.clone(), it.id.clone(), l.nth);
+                let at = Place::Link(it.file.clone(), n, l.nth);
                 place(Some(at), &it.file, l.line, k, "target");
             }
         }

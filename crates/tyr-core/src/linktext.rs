@@ -5,6 +5,7 @@
 //! the model, a link carries its target's key between its tags, text tyr owns: checked
 //! (`stale-link-text`) and written by `check --fix`, `link` and `create`.
 
+use crate::diagnostic::{GIVE_ID_FIRST, SETTLE_FIRST};
 use std::collections::BTreeMap;
 
 use crate::graph::{ItemRef, World, is_local};
@@ -125,15 +126,59 @@ pub fn by_id(w: &World, k: usize, l: &Link) -> Option<ItemRef> {
 /// What `tyr check --fix` changes in one link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkFix {
-    /// The id of the item the link is written in.
+    /// The item the link is written in: its place in the project, its place among the items
+    /// of its file, and its id, which another item may have too.
+    pub host: usize,
+    pub at: usize,
     pub item: String,
     /// The link's index among that item's `<tyr-link>` tags as written.
     pub nth: usize,
+    /// The target as read.
+    pub was: String,
     /// The id to write as `target`, and the project to write as `project` when the link
     /// has none, for a link written by key.
     pub target: Option<(String, Option<String>)>,
     /// The text to write between the tags, with `link_text: true`.
     pub text: Option<String>,
+}
+
+/// Whether the id of `r` may be written for it ([`crate::graph::Graph::sound_id`]).
+pub(crate) fn sound(w: &World, r: ItemRef) -> bool {
+    w.member(r.project)
+        .is_some_and(|m| m.graph.sound_id(&m.project.items, r.item))
+}
+
+/// Why the id of `r` is not written for it ([`sound`]), and what to do first; `None` where it
+/// is, or where it has none yet.
+pub(crate) fn unsettled(w: &World, r: ItemRef) -> Option<String> {
+    let m = w.member(r.project)?;
+    let (items, it) = (&m.project.items, w.item(r));
+    if it.id.is_empty() || m.graph.sound_id(items, r.item) {
+        return None;
+    }
+    let name = crate::graph::key_or_short(m.project, it);
+    let project = match (r.project, w.ids[r.project]) {
+        (0, _) | (_, None) => String::new(),
+        (_, Some(id)) => format!(" in project '{id}'"),
+    };
+    Some(match m.graph.other_with_id(r.item).map(|o| &items[o]) {
+        Some(x) => {
+            let other = crate::graph::key_or_short(m.project, x);
+            let at = x.location();
+            // A copy whose key was left as it is, too.
+            let other = if other == name {
+                format!("another item ({at})")
+            } else {
+                format!("{other} ({at})")
+            };
+            format!("{name} shares its id with {other}{project}: {SETTLE_FIRST}")
+        }
+        None => format!(
+            "the id of {name} ({}){project} is '{}', which is no UUID: {GIVE_ID_FIRST}",
+            it.location(),
+            it.id
+        ),
+    })
 }
 
 /// Whether the model allows link `l` of item `it` to item `r` (true when it does not know
@@ -149,11 +194,16 @@ pub(crate) fn allowed(w: &World, it: &crate::scan::Item, l: &Link, r: ItemRef) -
 }
 
 /// The links of the opened project to fix, by file: those written by key, and with
-/// `link_text: true` those whose text is not their target's key.
+/// `link_text: true` those whose text is not their target's key. A link whose target has no
+/// id that stands for it ([`sound`]) is left whole: the key it names says what is meant.
 pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
     let p = w.own().project;
     let mut out: BTreeMap<String, Vec<LinkFix>> = BTreeMap::new();
-    for it in &p.items {
+    let mut places: std::collections::HashMap<&str, usize> = Default::default();
+    for (host, it) in p.items.iter().enumerate() {
+        let place = places.entry(it.file.as_str()).or_default();
+        let at = *place;
+        *place += 1;
         if it.id.is_empty() {
             continue;
         }
@@ -174,6 +224,9 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
                     None => (None, None),
                 },
             };
+            if found.is_some_and(|r| !sound(w, r)) {
+                continue;
+            }
             // `check` says to get the version named first: what stands there may be right. An
             // id is the same in every version.
             let waits = found.is_some_and(|r| w.other_version(r.project));
@@ -186,8 +239,11 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
             };
             if target.is_some() || text.is_some() {
                 out.entry(it.file.clone()).or_default().push(LinkFix {
+                    host,
+                    at,
                     item: it.id.clone(),
                     nth: l.nth,
+                    was: l.target.clone(),
                     target,
                     text,
                 });

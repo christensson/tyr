@@ -263,6 +263,10 @@ files that hold items and in no other.
 - the list of [known gaps](model.md#a-rule-that-starts-softly): the lines whose gap is closed go
   (`stale-known-gap`). It never adds one.
 
+It writes an item's id into a link or reference only where the id stands for that item alone.
+Of two items with one id (`duplicate-id`) it leaves the links as they are, and so every link and
+reference to them; `tyr check` says what to settle first.
+
 A file that is read-only is left as it is: a note at the end names it (`not fixed: 'a.md' is
 read-only …`), and the other files are repaired. A fix that would write two
 tags with code between them anew is left out, with such a note ([in source files](items.md#in-source-files)).

@@ -146,7 +146,7 @@ fn not_allowed(
 fn link_by_key(
     w: &World,
     model: &crate::model::Model,
-    it: &Item,
+    (host, it): (ItemRef, &Item),
     l: &crate::scan::Link,
     r: ItemRef,
 ) -> Diagnostic {
@@ -154,8 +154,11 @@ fn link_by_key(
         return d;
     }
     let target = w.item(r);
+    // `check --fix` leaves the links of an item that shares its id, and one to such an item.
+    let first = crate::linktext::unsettled(w, host).or_else(|| crate::linktext::unsettled(w, r));
     if uuid::Uuid::parse_str(&l.target).is_ok() {
         let pid = w.ids[r.project].unwrap_or_default();
+        let fix = first.unwrap_or_else(|| format!("`tyr check --fix` writes project=\"{pid}\""));
         return diag(
             it,
             l.line,
@@ -164,9 +167,22 @@ fn link_by_key(
             Code::LinkByKey,
             format!(
                 "link '{}' points to {}, an item of project '{pid}', but does not name the \
-                 project; `tyr check --fix` writes project=\"{pid}\"",
+                 project; {fix}",
                 l.link_type,
                 crate::scan::short_id(&l.target)
+            ),
+        );
+    }
+    if let Some(first) = first {
+        return diag(
+            it,
+            l.line,
+            l.col,
+            Severity::Error,
+            Code::LinkByKey,
+            format!(
+                "link '{}' names {} by key or short id, but a link holds its target's id; {first}",
+                l.link_type, l.target
             ),
         );
     }
@@ -217,22 +233,30 @@ fn forbidden_by_key(
     (!crate::linktext::allowed(w, it, l, r)).then(|| not_allowed(model, it, l, &w.type_name(r, 0)))
 }
 
-/// With `link_text: true`: a link whose text is not its target's key.
+/// With `link_text: true`: a link whose text is not its target's key. Where the target's id
+/// does not stand for it, nobody knows whose key it is to be: in this project the finding
+/// about that id is all there is to say.
 fn stale_link_text(
     out: &mut Vec<Diagnostic>,
     w: &World,
-    it: &Item,
+    (host, it): (ItemRef, &Item),
     l: &crate::scan::Link,
     r: ItemRef,
 ) {
+    let target = crate::linktext::unsettled(w, r);
+    if r.is_local() && target.is_some() {
+        return;
+    }
     let want = crate::linktext::text_for(w, r);
     let what = match l.text.as_deref() {
         Some(t) if t == want => return,
         Some(t) => format!("has the text '{t}', but its target's key is {want}"),
         None => format!("has no text; it is to carry its target's key, {want}"),
     };
+    let fix = (target.or_else(|| crate::linktext::unsettled(w, host)))
+        .unwrap_or_else(|| "`tyr check --fix` writes it".into());
     let message = format!(
-        "'{}' link to {want} {what} (link_text: true; `tyr check --fix` writes it)",
+        "'{}' link to {want} {what} (link_text: true; {fix})",
         l.link_type
     );
     out.push(diag(
@@ -814,7 +838,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
     // The opened project's selections, once a link into another project asks (ADR 0047).
     let mut outside: Option<Option<Outside>> = None;
-    for it in items {
+    for (i, it) in items.iter().enumerate() {
         let mut seen: HashSet<(&str, &str, Option<&str>)> = HashSet::new();
         for l in &it.links {
             if !seen.insert((&l.link_type, &l.target, l.project.as_deref())) {
@@ -879,7 +903,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 };
                 let Some(&t) = m.graph.by_id.get(&l.target) else {
                     if let Some(r) = crate::linktext::by_key(w, 0, l) {
-                        out.push(link_by_key(w, model, it, l, r));
+                        out.push(link_by_key(w, model, (ItemRef::local(i), it), l, r));
                         continue;
                     }
                     out.push(diag(
@@ -904,7 +928,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                         project: w.index_of(pid).unwrap_or(0),
                         item: t,
                     };
-                    stale_link_text(&mut out, w, it, l, r);
+                    stale_link_text(&mut out, w, (ItemRef::local(i), it), l, r);
                 }
                 if target.obsolete && !it.obsolete {
                     out.push(diag(
@@ -946,7 +970,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             }
             let Some(&t) = graph.by_id.get(&l.target) else {
                 if let Some(r) = crate::linktext::by_key(w, 0, l) {
-                    out.push(link_by_key(w, model, it, l, r));
+                    out.push(link_by_key(w, model, (ItemRef::local(i), it), l, r));
                     continue;
                 }
                 out.push(diag(
@@ -983,7 +1007,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             let target = &items[t];
             review_diags(&mut out, (project, graph), it, l, &here, target);
             if model.link_text {
-                stale_link_text(&mut out, w, it, l, ItemRef::local(t));
+                stale_link_text(&mut out, w, (ItemRef::local(i), it), l, ItemRef::local(t));
             }
             if target.obsolete && !it.obsolete {
                 out.push(diag(
@@ -1023,7 +1047,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unchecked_columns = std::collections::BTreeMap::new();
     crate::refs::check_tables(w, &mut out, &mut unchecked_columns, &mut told);
     if model.plain_keys.is_some() {
-        out.extend(plain_keys(project));
+        out.extend(plain_keys(project, graph));
     }
     out.extend(broken_links::broken_links(project, graph));
 
@@ -2071,15 +2095,22 @@ fn sentence_start(s: &str) -> String {
 
 /// This project's keys, each to its item's id: the keys `plain_keys` looks for. A key two
 /// items share names neither; an obsolete item's key is left alone, as a mention of
-/// history.
-pub fn key_index(project: &Project) -> HashMap<String, String> {
+/// history, and so is that of an item whose id another item has, which a reference would
+/// lead to as well.
+pub fn key_index(project: &Project, graph: &crate::graph::Graph) -> HashMap<String, String> {
     let mut keys: HashMap<String, String> = HashMap::new();
     let mut shared = std::collections::HashSet::new();
-    for it in project.items.iter().filter(|it| !it.obsolete) {
+    for (i, it) in project
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| !it.obsolete)
+    {
         let Some(k) = crate::graph::item_key(project, it) else {
             continue;
         };
-        if keys.insert(k.clone(), it.id.clone()).is_some() {
+        let settled = it.id.is_empty() || graph.sound_id(&project.items, i);
+        if keys.insert(k.clone(), it.id.clone()).is_some() || !settled {
             shared.insert(k);
         }
     }
@@ -2089,8 +2120,8 @@ pub fn key_index(project: &Project) -> HashMap<String, String> {
 
 /// With `plain_keys` in the model: a warning for each key of an item of this project
 /// written as plain text in an item's text or a document's prose (ADR 0018).
-fn plain_keys(project: &Project) -> Vec<Diagnostic> {
-    let index = key_index(project);
+fn plain_keys(project: &Project, graph: &crate::graph::Graph) -> Vec<Diagnostic> {
+    let index = key_index(project, graph);
     let keys: HashMap<&str, &str> = (index.iter())
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();

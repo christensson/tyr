@@ -249,6 +249,25 @@ In both UIs a number of Tested (SW-CHECK-37) that counts a status, an outcome, o
 ```
 
 ```xml tyr
+<tyr-item id="eaede578-f54c-499c-a81b-9114fd9d7c3f" type="sw-req" status="implemented" uses="U2">
+```
+
+### `check --fix` never guesses
+
+`tyr check --fix` shall write only where what is meant is known, and leave the rest as written:
+
+- An id shall be written for an item only when it stands for that item and no other: a UUID that no other item of its project has. A link or reference whose target has another id (blank, `foo`, or one that two items have) shall keep its target and its text, written by key or by id.
+- The links of an item whose id another item has shall stay as written (SW-EDIT-21); links shall be found by the place of their item in its file, never by its id alone.
+- `tyr check` shall then not promise the fix: a link by key (`link-by-key`), and in an item of its own project a stale link text, shall say which two items share the id and where, or that the id is no UUID, and to settle that first. A stale reference to such an item of this project, and the stale text of a link to one, shall not be reported beside `duplicate-id` or `invalid-id`, which is their cause; one of another project, whose findings are not shown here, shall say it.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-55</tyr-field>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+<tyr-link type="refines" target="fb8eb46f-e9e9-42bd-8c9a-34cfbd185dbf"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented" uses="U2">
 ```
 
@@ -370,7 +389,7 @@ In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes with
 
 ### Links written by key
 
-`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project="…"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), or saying that the item has none yet, not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project="…"`; `tyr check --fix` shall write the id as the target, and `project="…"` for an item of another project (ADR 0016). A link written by key that the model does not allow between the two items shall be reported as `link-not-allowed` instead of `link-by-key`, and `--fix` shall leave it as written.
+`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project="…"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), or saying that the item has none yet, not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project="…"`; `tyr check --fix` shall write the id as the target, and `project="…"` for an item of another project (ADR 0016), when the id stands for that item: a UUID that no other item of its project has (SW-CHECK-55). A link written by key that the model does not allow between the two items shall be reported as `link-not-allowed` instead of `link-by-key`, and `--fix` shall leave it as written.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-16</tyr-field>
@@ -384,7 +403,7 @@ In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes with
 
 ### Link text
 
-With `link_text: true` in the model, `tyr link`, `tyr create --link` and `tyr check --fix` shall write a link's target key (else its short id) between its tags, `tyr check` shall warn (`stale-link-text`) about a link whose text is missing or differs from that key, and `tyr check --fix` shall rewrite only that text; the text shall not change which item the link points to nor any fingerprint. Without `link_text`, text between a link's tags shall be kept and not checked (ADR 0016).
+With `link_text: true` in the model, `tyr link`, `tyr create --link` and `tyr check --fix` shall write a link's target key (else its short id) between its tags, `tyr check` shall warn (`stale-link-text`) about a link whose text is missing or differs from that key, and `tyr check --fix` shall rewrite only that text, and neither where the target's id does not stand for it (SW-CHECK-55); the text shall not change which item the link points to nor any fingerprint. Without `link_text`, text between a link's tags shall be kept and not checked (ADR 0016).
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-17</tyr-field>

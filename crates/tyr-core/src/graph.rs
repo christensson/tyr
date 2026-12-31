@@ -25,6 +25,9 @@ pub struct Graph {
     /// `check` reports as `duplicate-id`), in order: links to the id reach the first, and
     /// a copy is no coverage rule's subject.
     pub copies: Vec<usize>,
+    /// The items whose id another item has too, each with another that has it: for a copy
+    /// the first, for the first its first copy.
+    shared: HashMap<usize, usize>,
     pub outgoing: Vec<Vec<Edge>>,
     pub incoming: Vec<Vec<Edge>>,
     /// Values of unique fields: (field name, value) -> items.
@@ -41,13 +44,18 @@ impl Graph {
         let items = &project.items;
         let mut by_id = HashMap::new();
         let mut copies = Vec::new();
+        let mut shared = HashMap::new();
         for (i, it) in items.iter().enumerate() {
             if !it.id.is_empty() {
                 match by_id.entry(it.id.clone()) {
                     std::collections::hash_map::Entry::Vacant(e) => {
                         e.insert(i);
                     }
-                    std::collections::hash_map::Entry::Occupied(_) => copies.push(i),
+                    std::collections::hash_map::Entry::Occupied(e) => {
+                        copies.push(i);
+                        shared.entry(*e.get()).or_insert(i);
+                        shared.insert(i, *e.get());
+                    }
                 }
             }
         }
@@ -86,6 +94,7 @@ impl Graph {
         Graph {
             by_id,
             copies,
+            shared,
             outgoing,
             incoming,
             unique_values,
@@ -97,6 +106,24 @@ impl Graph {
     /// Whether item `i` has the id of an earlier item ([`Graph::copies`]).
     pub fn is_copy(&self, i: usize) -> bool {
         self.copies.binary_search(&i).is_ok()
+    }
+
+    /// Whether item `i` has an id that another item has too.
+    pub fn shares_id(&self, i: usize) -> bool {
+        self.shared.contains_key(&i)
+    }
+
+    /// Another item with the id of item `i`, the first of them where `i` is not.
+    pub fn other_with_id(&self, i: usize) -> Option<usize> {
+        self.shared.get(&i).copied()
+    }
+
+    /// Whether the id of item `i` stands for it and nothing else: a UUID that no other item
+    /// of the project has. What tyr writes for the user to name an item (`check --fix`, a new
+    /// link or reference) is such an id: any other would name another item, or none, once
+    /// the ids are put right.
+    pub fn sound_id(&self, items: &[Item], i: usize) -> bool {
+        !self.shares_id(i) && uuid::Uuid::parse_str(&items[i].id).is_ok()
     }
 
     /// Whether `key` names another item than `me`: it is a unique value or the id of one, or,

@@ -2105,6 +2105,32 @@ impl Workspace {
         shared.map_or(Ok(r), Err)
     }
 
+    /// [`Workspace::resolve_named`] for the target of a new link or reference: its id is written
+    /// there, so it must be a UUID.
+    pub fn resolve_target(&self, reference: &str) -> Result<crate::graph::ItemRef> {
+        let r = self.resolve_named(reference)?;
+        let it = self.item_ref(r);
+        if uuid::Uuid::parse_str(&it.id).is_ok() {
+            return Ok(r);
+        }
+        let (name, at) = (self.name_across(r), it.location());
+        let (there, fix) = match r.is_local() {
+            true => ("", "`tyr check --fix`"),
+            false => (" there", "`tyr check --fix` in its project"),
+        };
+        match it.id.as_str() {
+            "" => bail!(
+                InvalidInput,
+                "{name} ({at}) has no id yet, and a link or reference holds its target's id: run {fix} first"
+            ),
+            id => bail!(
+                InvalidInput,
+                "the id of {name} ({at}) is '{id}', which is no UUID, and a link or reference holds its \
+                 target's id: take `id=\"{id}\"` out of its tag{there}, then {fix} writes one"
+            ),
+        }
+    }
+
     /// [`Workspace::resolve`] for a write: an item of another project is refused with what to
     /// do, and one found by its key whose id another item has too, since the edit finds the
     /// item by its id.

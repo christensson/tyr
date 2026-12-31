@@ -92,7 +92,8 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
 /// Rewrite links in the file as `fixes` say (see [`crate::linktext::fixes`]): the target of
 /// one written by key becomes the id (with `project="…"` for another project's item), and
 /// the text between the tags becomes the target's key (a self-closing link gets a closing
-/// tag). Every other byte stays; the result must read back with the same items and links.
+/// tag). Each link is found by its place, since two items may have one id, and must be the one
+/// read. Every other byte stays; the result must read back with the same items and links.
 /// Returns the number of links rewritten.
 pub fn update_links(
     model: &Model,
@@ -109,7 +110,12 @@ pub fn update_links(
     };
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for f in fixes {
-        let raw = doc.item(&f.item)?.links.get(f.nth).ok_or_else(conflict)?;
+        // The item that was read, and the target its link had.
+        let it = (doc.parsed.items.get(f.at)).filter(|it| it.id == f.item);
+        it.and_then(|it| it.links.iter().find(|l| l.nth == f.nth))
+            .filter(|l| l.target == f.was)
+            .ok_or_else(conflict)?;
+        let raw = (doc.parsed.raw[f.at].links.get(f.nth)).ok_or_else(conflict)?;
         if let Some((id, project)) = &f.target {
             let (attrs, _) =
                 crate::parse::attr_spans(&doc.scan_view, raw.open.clone()).ok_or_else(conflict)?;
@@ -153,9 +159,7 @@ pub fn update_links(
                     && a.links.len() == b.links.len()
             })
         && fixes.iter().all(|f| {
-            check
-                .item(&f.item)
-                .ok()
+            (check.parsed.raw.get(f.at))
                 .and_then(|it| it.links.get(f.nth))
                 .is_some_and(|l| {
                     f.target

@@ -2528,6 +2528,11 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<RefFix>> {
         let Target::Found { item, by_key } = target(w, r) else {
             continue;
         };
+        // Whose id does not stand for it: left whole, for what it names is all that says which
+        // item is meant.
+        if !crate::linktext::sound(w, item) {
+            continue;
+        }
         let content = expected(w, r, item);
         if !w.other_version(item.project) && (by_key || !holds(r, &content)) {
             out.entry(r.file.clone()).or_default().push(RefFix {
@@ -2549,13 +2554,19 @@ pub enum State {
     Stale,
     /// `dangling-ref`: no item has the target.
     Dangling,
-    /// Not checked: no target attribute, an unknown project, or one not available.
+    /// Not checked: no target attribute, an unknown project, or one not available, or an item
+    /// of this project whose id another one has or which is no UUID.
     Unchecked,
 }
 
 /// The state of reference `r` of the opened project.
 pub fn state(w: &World, r: &Ref) -> State {
     match target(w, r) {
+        Target::Found { item, .. }
+            if item.is_local() && crate::linktext::unsettled(w, item).is_some() =>
+        {
+            State::Unchecked
+        }
         Target::Found { by_key: true, .. } => State::Stale,
         Target::Found { item, .. } => {
             if holds(r, &expected(w, r, item)) {
@@ -2715,34 +2726,54 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
                 format!("reference to {shown}, which is obsolete"),
             ));
         }
+        let first = crate::linktext::unsettled(w, item);
+        if first.is_some() && item.is_local() {
+            // `duplicate-id` or `invalid-id` is the cause, and says what to do.
+            continue;
+        }
+        let fix = |does: &str| match &first {
+            Some(first) => first.clone(),
+            // In another project: nothing here gives it one.
+            None if it.id.is_empty() && !item.is_local() => {
+                "it has no id yet: `tyr check --fix` there gives it one, then `tyr check --fix` \
+                 here writes it"
+                    .to_string()
+            }
+            None => format!("`tyr check --fix` {does}"),
+        };
         let want = expected(w, r, item);
         let message = if by_key {
             Some(format!(
-                "reference names {shown} by {}; `tyr check --fix` writes its id",
+                "reference names {shown} by {}; {}",
                 if r.target.len() >= 8 && it.id.starts_with(&r.target.to_lowercase()) {
                     "short id"
                 } else {
                     "key"
-                }
+                },
+                fix("writes its id")
             ))
         } else if holds(r, &want) {
             None
         } else if want.is_empty() {
             Some(format!(
                 "reference to {shown} in a table holds text, which the table shows; \
-                 `tyr check --fix` removes it"
+                 {}",
+                fix("removes it")
             ))
         } else {
             match r.content.as_deref() {
                 None => Some(format!(
-                    "reference to {shown} has no text; `tyr check --fix` writes it"
+                    "reference to {shown} has no text; {}",
+                    fix("writes it")
                 )),
                 Some(c) if c.trim().is_empty() => Some(format!(
-                    "reference to {shown} has no text; `tyr check --fix` writes it"
+                    "reference to {shown} has no text; {}",
+                    fix("writes it")
                 )),
                 Some(c) if c != want => Some(format!(
                     "reference to {shown} is out of date: it reads \"{c}\" where tyr \
-                         writes \"{want}\"; `tyr check --fix` rewrites it"
+                         writes \"{want}\"; {}",
+                    fix("rewrites it")
                 )),
                 Some(_) => None,
             }

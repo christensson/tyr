@@ -22,7 +22,9 @@ current.
   names exactly one item by key, unique field value or short id is an error,
   `link-by-key`: the link counts for nothing until fixed. The message names the id, and
   `tyr check --fix` writes it (and `project="…"` for an item of an external project). The
-  stored link always holds the id. A target that names nothing stays `dangling-link`.
+  stored link always holds the id. A target that names nothing stays `dangling-link`. An id
+  that two items have, or that is no UUID, is not written: the key says which item is meant
+  and the id would not, so the message says what to settle first.
 - **Link text, opt-in.** With `link_text: true` in the model, a link carries its
   target's key (else short id) between its tags:
   `<tyr-link type="satisfies" target="a48d8e2f-…">STK-OPR-2</tyr-link>`. It is text tyr

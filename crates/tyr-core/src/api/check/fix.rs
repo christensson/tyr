@@ -75,11 +75,9 @@ fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
         .filter(|d| d.code == crate::diagnostic::Code::ItemInQuote)
         .map(|d| (d.file.as_str(), d.line))
         .collect();
-    let copies = ws.graph().copies.iter();
-    let ids: std::collections::HashSet<&str> = copies.map(|&i| p.items[i].id.as_str()).collect();
     (p.items.iter().enumerate())
-        .filter(|(_, it)| {
-            ids.contains(it.id.as_str())
+        .filter(|(i, it)| {
+            ws.graph().shares_id(*i)
                 || quoted.contains(&(it.file.as_str(), it.line))
                 || conflicts.contains(&it.file)
         })
@@ -91,18 +89,18 @@ fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
 /// of the link among its links, target id).
 fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
     let (project, left) = (ws.project(), left_alone(ws));
-    let by_id: std::collections::HashMap<&str, &crate::scan::Item> = (project.items.iter())
-        .map(|it| (it.id.as_str(), it))
-        .collect();
     let mut out = Vec::new();
     for (i, it) in project.items.iter().enumerate() {
         if left.contains(&i) {
             continue;
         }
         for (k, l) in it.links.iter().enumerate() {
-            let Some(target) = by_id.get(l.target.as_str()).filter(|_| l.project.is_none()) else {
+            // The item the link reaches: the first with the id.
+            let to = ws.graph().by_id.get(&l.target);
+            let Some(&to) = to.filter(|_| l.project.is_none()) else {
                 continue;
             };
+            let target = &project.items[to];
             let review = crate::review::link_review(&project.model, l, target, &project.model);
             if review == Some(crate::review::LinkReview::Current) {
                 out.push((it.id.clone(), k, target.id.clone()));
@@ -356,8 +354,10 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     // Links written by key, and link text: the items are in their final place.
     let stale = crate::linktext::fixes(&ws.snapshot().world());
     let mut rewrote = false;
-    for (rel, list) in stale {
-        if !scope.contains(&rel) {
+    for (rel, mut list) in stale {
+        // Two items with one id: which of them is to go, and its links with it, is not known.
+        list.retain(|f| !ws.graph().shares_id(f.host));
+        if list.is_empty() || !scope.contains(&rel) {
             continue;
         }
         let path = ws.project().model.root.join(&rel);
@@ -395,8 +395,10 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let mut hosts = std::collections::HashSet::new();
     if ws.project().model.plain_keys == Some(crate::model::PlainKeys::Fix) {
         keep_current = current_links(ws);
-        let index = crate::check::key_index(ws.project());
+        let index = crate::check::key_index(ws.project(), ws.graph());
+        // An item that could not get an id has none to refer to.
         let keys: std::collections::HashMap<&str, &str> = (index.iter())
+            .filter(|(_, id)| !id.is_empty())
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
         let files: Vec<String> = (ws.project().documents())
@@ -640,4 +642,404 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
         )
     }));
     Ok((fixed, notes))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::super::{CheckArgs, CheckResult, run};
+    use crate::api::{Access, Workspace};
+    use crate::diagnostic::Code;
+
+    /// A project of requirements and tests that verify them, `more` below the model's name.
+    fn project(dir: &Path, more: &str, files: &[(&str, &str)]) {
+        let model = format!(
+            concat!(
+                "id: x/own\nfiles: [{{name: markdown, tags: hidden}}]\n{}",
+                "items:\n  - name: req\n    fields: [{{name: key, type: string, unique: true}}]\n",
+                "  - name: test\n    fields: [{{name: key, type: string, unique: true}}]\n",
+                "links:\n  - {{name: verifies, from: test, to: [req, 'x/other:req'], review: true}}\n",
+            ),
+            more
+        );
+        let model = match more.contains("externals") {
+            true => model,
+            false => model.replace("[req, 'x/other:req']", "req"),
+        };
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+    }
+
+    fn id(n: u32) -> String {
+        format!("aaaaaaaa-0000-4000-8000-{n:012}")
+    }
+
+    fn item(ty: &str, id: &str, key: &str, text: &str) -> String {
+        format!("<tyr-item id=\"{id}\" type=\"{ty}\" key=\"{key}\">\n{text}\n</tyr-item>\n\n")
+    }
+
+    fn link(target: &str) -> String {
+        format!("<tyr-link type=\"verifies\" target=\"{target}\"/>")
+    }
+
+    fn fix(dir: &Path) -> CheckResult {
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        let args = CheckArgs {
+            fix: true,
+            ..Default::default()
+        };
+        run(&mut ws, &args).unwrap()
+    }
+
+    fn read(dir: &Path, name: &str) -> String {
+        std::fs::read_to_string(dir.join(name)).unwrap()
+    }
+
+    fn op(ws: &mut Workspace, name: &str, args: serde_json::Value) -> crate::Result<String> {
+        let done = crate::api::ops::find(name)?.run(ws, args)?;
+        Ok(done.to_json().to_string())
+    }
+
+    /// The messages of `code`.
+    fn said(r: &CheckResult, code: Code) -> Vec<String> {
+        (r.diagnostics.iter().flatten())
+            .filter(|d| d.code == code)
+            .map(|d| d.message.clone())
+            .collect()
+    }
+
+    /// <tyr-item id="9d1323d5-4b2f-4d3f-b12f-d3cc84ab77aa" type="unittest">
+    /// Two tests with one id, in one file or two, each with a link by id or by key, with link
+    /// text and without: `check --fix` writes none of their links and says why, but the one of
+    /// an item with an id of its own beside them. Given an id of its own, the copy's link is
+    /// written too, to the item it named.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+    /// <tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"></tyr-link>
+    /// <tyr-link type="verifies" target="3c943c1a-272c-4d93-8361-747647f53bd3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_links_of_copies_stay() {
+        let reqs = item("req", &id(1), "R-1", "one") + &item("req", &id(2), "R-2", "two");
+        for text in ["", "link_text: true\n"] {
+            for (first, second) in [("", "R-2"), ("R-2", ""), ("R-1", "R-2")] {
+                for two_files in [false, true] {
+                    let what = format!("{text}{first}/{second} {two_files}");
+                    let d = tempfile::tempdir().unwrap();
+                    let by = |key: &str| match key {
+                        "" => link(&id(1)),
+                        key => link(key),
+                    };
+                    let a = item("test", &id(9), "T-1", &by(first));
+                    let b = item("test", &id(9), "T-2", &by(second));
+                    let own = item("test", &id(8), "T-3", &link("R-2"));
+                    let (a, b) = match two_files {
+                        true => (a, b + &own),
+                        false => (a + &b + &own, String::new()),
+                    };
+                    project(
+                        d.path(),
+                        text,
+                        &[("r.md", &reqs), ("a.md", &a), ("b.md", &b)],
+                    );
+                    let r = fix(d.path());
+                    let now = read(d.path(), "a.md") + &read(d.path(), "b.md");
+                    let was = a + &b;
+                    let fixed = match text {
+                        "" => link(&id(2)),
+                        _ => link(&id(2)).replace("/>", ">R-2</tyr-link>"),
+                    };
+                    // The last link is the one of T-3.
+                    let at = was.rfind("<tyr-link").unwrap();
+                    let end = at + link("R-2").len();
+                    let want = format!("{}{fixed}{}", &was[..at], &was[end..]);
+                    assert_eq!(now, want, "{what}");
+                    assert_eq!(r.fixed.len(), 1, "{what}");
+                    let keys = [first, second].iter().filter(|k| !k.is_empty()).count();
+                    let by_key = said(&r, Code::LinkByKey);
+                    assert_eq!(by_key.len(), keys, "{what}: {by_key:?}");
+                    for m in &by_key {
+                        assert!(m.contains(" shares its id with T-"), "{what}: {m}");
+                        assert!(!m.contains("--fix"), "{what}: {m}");
+                    }
+                    assert!(fix(d.path()).fixed.is_empty(), "{what}");
+                    // As `duplicate-id` advises: the second gets an id of its own.
+                    let file = if two_files { "b.md" } else { "a.md" };
+                    let t = read(d.path(), file);
+                    let copy = t.find("key=\"T-2\"").unwrap();
+                    let tag = t[..copy].rfind(&format!(" id=\"{}\"", id(9))).unwrap();
+                    let without = t[..tag].to_string() + &t[tag + 42..];
+                    std::fs::write(d.path().join(file), without).unwrap();
+                    fix(d.path());
+                    let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+                    for (key, named) in [("T-1", first), ("T-2", second)] {
+                        let i = ws.resolve(key).unwrap();
+                        let to = if named == "R-2" { id(2) } else { id(1) };
+                        assert_eq!(ws.item(i).links[0].target, to, "{what} {key}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <tyr-item id="15cb3aef-a219-4a65-8c43-83868486a898" type="unittest">
+    /// A link and a reference, by key and by id, to an item whose id another item has or is
+    /// `foo`, here or in another project, keep target and text; `check` says which item to
+    /// settle first, nothing of a reference in the item's own project. One valid id, in capitals
+    /// too, is written.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+    /// <tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"></tyr-link>
+    /// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_target_without_an_id_of_its_own_stays() {
+        let refer = |to: &str, more: &str| format!("<tyr-ref target=\"{to}\"{more}>was</tyr-ref>");
+        for (ids, why) in [
+            (
+                [id(5), id(5)],
+                "Q-2 shares its id with Q-1 (q.md:1)PROJECT: settle that first",
+            ),
+            (
+                [id(5), "foo".to_string()],
+                "the id of Q-2 (q.md:5)PROJECT is 'foo', which is no UUID: give it one first",
+            ),
+        ] {
+            let q = item("req", &ids[0], "Q-1", "one") + &item("req", &ids[1], "Q-2", "two");
+            for external in [false, true] {
+                let what = format!("{ids:?} {external}");
+                let d = tempfile::tempdir().unwrap();
+                let (own, other) = (d.path().join("own"), d.path().join("other"));
+                for dir in [&own, &other] {
+                    std::fs::create_dir(dir).unwrap();
+                }
+                let (more, project_is) = match external {
+                    true => (
+                        "link_text: true\nexternals: [{id: x/other, path: ../other}]\n",
+                        " project=\"x/other\"",
+                    ),
+                    false => ("link_text: true\n", ""),
+                };
+                project(&other, "", &[]);
+                let m = read(&other, "tyr-model.yaml").replace("x/own", "x/other");
+                std::fs::write(other.join("tyr-model.yaml"), m).unwrap();
+                std::fs::write(if external { &other } else { &own }.join("q.md"), &q).unwrap();
+                let l = |to: &str| {
+                    format!(
+                        "<tyr-link type=\"verifies\" target=\"{to}\"{project_is}>was</tyr-link>"
+                    )
+                };
+                let a = item("test", &id(9), "T-1", &l("Q-2"))
+                    + &item("test", &id(8), "T-2", &l(&ids[1]))
+                    + &refer("Q-2", project_is)
+                    + "\n"
+                    + &refer(&ids[1], project_is)
+                    + "\n";
+                project(&own, more, &[("a.md", &a)]);
+                let r = fix(&own);
+                assert_eq!(read(&own, "a.md"), a, "{what}");
+                assert!(r.fixed.is_empty(), "{what}: {:?}", r.fixed);
+                let why = match external {
+                    true => why.replace("PROJECT", " in project 'x/other'"),
+                    false => why.replace("PROJECT", ""),
+                };
+                // By key it is told; what is stale only where its cause is not reported.
+                let first = |code: Code, n: usize| {
+                    let all = said(&r, code);
+                    assert_eq!(all.len(), n, "{what}: {all:?}");
+                    assert!(all.iter().all(|m| !m.contains("--fix")), "{what}: {all:?}");
+                    if n > 0 {
+                        // By the shared id it is the first that is reached.
+                        let first = "Q-1 shares its id with Q-2 (q.md:5)";
+                        let told = all[0].contains(&why) || all[0].contains(first);
+                        assert!(told, "{what}: {}", all[0]);
+                    }
+                };
+                first(Code::LinkByKey, 1);
+                first(Code::StaleLinkText, usize::from(external));
+                first(Code::StaleRef, 2 * usize::from(external));
+            }
+        }
+        // The other direction: one valid id is written, in capitals too.
+        let d = tempfile::tempdir().unwrap();
+        let q = item("req", &id(1).to_uppercase(), "Q-1", "one");
+        let a = item("test", &id(9), "T-1", &link("Q-1")) + &refer("Q-1", "") + "\n";
+        project(d.path(), "", &[("q.md", &q), ("a.md", &a)]);
+        let r = fix(d.path());
+        assert_eq!((r.fixed[0].targets, r.fixed[0].refs), (1, 1));
+        let now = read(d.path(), "a.md");
+        assert_eq!(
+            now.matches(&format!("target=\"{}\"", id(1))).count(),
+            2,
+            "{now}"
+        );
+    }
+
+    /// <tyr-item id="f0e002f6-9ada-43f1-a939-7894f802b847" type="unittest">
+    /// Plain keys: that of an item whose id another item has, or is no UUID, stays plain text, a
+    /// sound one's becomes a reference. A link that was current stays reviewed where only that
+    /// changed its target's text; one to the first of two items with an id that was suspect
+    /// before stays so, though the other has the text that was reviewed.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn plain_keys_and_reviews_of_shared_ids() {
+        let d = tempfile::tempdir().unwrap();
+        let files = |first: &str| {
+            item("req", &id(1), "R-1", first)
+                + &item("req", &id(2), "R-2", "sound")
+                + &item("req", "foo", "R-3", "no id")
+                + &item("req", &id(4), "R-4", "see R-2")
+        };
+        let tests = item("test", &id(9), "T-1", "T") + &item("test", &id(8), "T-2", "T");
+        let plain = "plain_keys: fix\n";
+        project(
+            d.path(),
+            plain,
+            &[("r.md", &files("old")), ("t.md", &tests)],
+        );
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        for (from, to) in [("T-1", "R-1"), ("T-2", "R-4")] {
+            let args = serde_json::json!({"from": from, "to": to});
+            op(&mut ws, "link", args).unwrap();
+        }
+        // The first changed since, and a copy of it as it was stands below.
+        let copy = item("req", &id(1), "R-5", "old");
+        let r = files("new, see R-2, R-3 and R-5") + &copy;
+        std::fs::write(d.path().join("r.md"), &r).unwrap();
+        let done = fix(d.path());
+        let now = read(d.path(), "r.md");
+        assert!(now.contains(", R-3 and R-5\n"), "{now}");
+        assert_eq!(now.matches("<tyr-ref").count(), 2, "{now}");
+        assert_eq!(done.fixed.iter().map(|f| f.reviewed).sum::<usize>(), 1);
+        let suspect = said(&done, Code::SuspectLink);
+        assert_eq!(suspect.len(), 1, "{suspect:?}");
+        assert!(suspect[0].contains("R-1"), "{suspect:?}");
+    }
+
+    /// <tyr-item id="c6d0b8f5-f830-4816-afa6-4da66b007c03" type="unittest">
+    /// A new key of an item is written in the links and references by the old one of two copies
+    /// of an item too, each by its place; no link the model allows is said to be left. The key of
+    /// an item whose id is no UUID stays while a link or reference names it by it, and changes
+    /// when none does.
+    /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_key_reaches_the_links_of_copies() {
+        let set = |dir: &Path, item: &str, key: &str| {
+            let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+            let args = serde_json::json!({"item": item, "fields": [format!("key={key}")]});
+            op(&mut ws, "set", args)
+        };
+        for (first, second) in [("R-2", "R-2"), (&*id(1), "R-2"), ("R-2", &*id(1))] {
+            let d = tempfile::tempdir().unwrap();
+            let reqs = item("req", &id(1), "R-1", "one") + &item("req", &id(2), "R-2", "two");
+            let a = item("test", &id(9), "T-1", &link(first))
+                + &item("test", &id(9), "T-2", &link(second));
+            project(d.path(), "", &[("r.md", &reqs), ("a.md", &a)]);
+            let r = set(d.path(), "R-2", "R-9").unwrap();
+            assert_eq!(read(d.path(), "a.md"), a.replace("R-2", &id(2)), "{r}");
+            assert!(!r.contains("\"places\""), "{r}");
+        }
+        for by in [link("F-1"), "<tyr-ref target=\"F-1\"/>".to_string()] {
+            let d = tempfile::tempdir().unwrap();
+            let f = item("req", "foo", "F-1", "one");
+            let a = item("test", &id(9), "T-1", &by);
+            project(d.path(), "", &[("f.md", &f), ("a.md", &a)]);
+            let e = set(d.path(), "F-1", "F-2").unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
+            assert!(e.message.contains("a.md:2 names the item"), "{e}");
+            assert!(e.message.contains("is 'foo', which is no UUID"), "{e}");
+            assert_eq!((read(d.path(), "f.md"), read(d.path(), "a.md")), (f, a));
+            std::fs::write(d.path().join("a.md"), "").unwrap();
+            set(d.path(), "F-1", "F-2").unwrap();
+        }
+    }
+
+    /// <tyr-item id="0a24b5a2-b6bf-4187-9b86-6375d1f14aa1" type="unittest">
+    /// `link`, `create` with a link and `ref` refuse a target whose id is no UUID, or that has
+    /// none, saying how it gets one, and write nothing; done as said, they write it.
+    /// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_link_to_an_id_that_is_none() {
+        let d = tempfile::tempdir().unwrap();
+        let q = item("req", "foo", "F-1", "one")
+            + &item("req", "", "F-2", "two").replace(" id=\"\"", "");
+        let a = item("test", &id(9), "T-1", "x");
+        project(d.path(), "", &[("q.md", &q), ("a.md", &a)]);
+        let calls = |to: &str| {
+            [
+                ("link", serde_json::json!({"from": "T-1", "to": to})),
+                (
+                    "create",
+                    serde_json::json!({"type": "test", "file": "a.md", "title": "N", "link": [to]}),
+                ),
+                (
+                    "ref",
+                    serde_json::json!({"from": "T-1", "to": [to], "list": true}),
+                ),
+            ]
+        };
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        for (to, says) in [
+            (
+                "F-1",
+                "the id of F-1 (q.md:1) is 'foo', which is no UUID, and a link or reference \
+                 holds its target's id: take `id=\"foo\"` out of its tag, then `tyr check --fix` \
+                 writes one",
+            ),
+            ("F-2", "F-2 (q.md:5) has no id yet"),
+        ] {
+            for (name, args) in calls(to) {
+                let e = op(&mut ws, name, args);
+                let e = e.unwrap_err().to_string();
+                assert!(e.contains(says), "{name}: {e}");
+            }
+        }
+        assert_eq!(
+            (read(d.path(), "q.md"), read(d.path(), "a.md")),
+            (q.clone(), a)
+        );
+        std::fs::write(d.path().join("q.md"), q.replace(" id=\"foo\"", "")).unwrap();
+        fix(d.path());
+        ws.refresh().unwrap();
+        for to in ["F-1", "F-2"] {
+            for (name, args) in calls(to) {
+                op(&mut ws, name, args).unwrap();
+            }
+        }
+    }
+
+    /// <tyr-item id="55c73aaa-1891-401b-9d10-918561cb58ce" type="unittest">
+    /// `check --fix` over many items with one id and links by key to them takes steps and
+    /// allocations in line with the items.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn many_items_with_one_id_grow_linearly() {
+        let run = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            let r: String = (0..n)
+                .map(|k| item("req", &id(1), &format!("R-{k}"), "one"))
+                .collect();
+            let t: String = (0..n)
+                .map(|k| item("test", &id(9), &format!("T-{k}"), &link(&format!("R-{k}"))))
+                .collect();
+            project(d.path(), "", &[("r.md", &r), ("t.md", &t)]);
+            d
+        };
+        let (small, large) = (run(60), run(960));
+        let g = crate::growth::growth(
+            60,
+            || assert!(fix(small.path()).fixed.is_empty()),
+            || assert!(fix(large.path()).fixed.is_empty()),
+        );
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
+    }
 }

@@ -305,7 +305,7 @@ pub struct Target {
 }
 
 pub fn resolve_target(ws: &Workspace, reference: &str) -> Result<Target> {
-    let r = ws.resolve_named(reference)?;
+    let r = ws.resolve_target(reference)?;
     let w = ws.snapshot().world();
     let project = (!r.is_local())
         .then(|| w.ids[r.project].map(str::to_string))

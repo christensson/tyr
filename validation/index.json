@@ -1796,6 +1796,16 @@
       ]
     },
     {
+      "case": "link-by-key-shared-id",
+      "hash": "a2ea9cff365eebe3",
+      "id": "a806840f-93c7-4bb8-bbad-6263e79eae27",
+      "title": "A link by key to an item whose id another item has",
+      "verifies": [
+        "SW-CHECK-55",
+        "SW-CHECK-16"
+      ]
+    },
+    {
       "case": "link-cycle",
       "hash": "2cc1d723e6ad3f17",
       "id": "747c27cd-f5f9-449a-83ff-62f8736debc5",
@@ -3301,6 +3311,18 @@
     },
     {
       "cases": [
+        "link-by-key-shared-id"
+      ],
+      "hash": "065b992418c7676a",
+      "id": "eaede578-f54c-499c-a81b-9114fd9d7c3f",
+      "key": "SW-CHECK-55",
+      "title": "`check --fix` never guesses",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "wording",
         "wording-code"
       ],
@@ -3356,9 +3378,10 @@
     {
       "cases": [
         "coverage-link-by-key",
-        "link-by-key"
+        "link-by-key",
+        "link-by-key-shared-id"
       ],
-      "hash": "32719dd139acc8f5",
+      "hash": "5e6962fc3e4d70c3",
       "id": "33373212-51e4-4b27-9ea2-d152223aafe3",
       "key": "SW-CHECK-16",
       "title": "Links written by key",
@@ -5091,6 +5114,7 @@
         "SW-CHECK-5",
         "SW-CHECK-7",
         "SW-CHECK-24",
+        "SW-CHECK-55",
         "SW-CHECK-19",
         "SW-CHECK-11",
         "SW-CHECK-12",

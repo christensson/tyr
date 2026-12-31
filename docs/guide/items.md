@@ -35,7 +35,8 @@ within 10 ms.
 Writing a link by hand, `target` may name the target by key (`target="SYS-BRK-1"`), unique
 field value or short id: `tyr check` reports it (`link-by-key`, an error: the link counts
 for nothing yet) and `tyr check --fix` writes the id, with `project="…"` for an item of
-another project.
+another project. Where two items have that id, or it is no UUID, the id would name another item
+or none: the link stays as you wrote it, and `tyr check` says which item to settle first.
 
 With `link_text: true` in the model, the body is the target's key, written and kept current
 by tyr (`stale-link-text`, fixed by `tyr check --fix`), so that raw files and diffs show

@@ -812,10 +812,7 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     let mut wrong = Vec::new();
     for d in (after["diagnostics"].as_array().into_iter().flatten())
         .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
-        // An entry of the known gaps that no rule asks for is left to the user.
-        .filter(|d| {
-            !(d["message"].as_str()).is_some_and(|m| m.contains("known gaps: no rule asks"))
-        })
+        .filter(|d| !(d["message"].as_str()).is_some_and(tyr_core::diagnostic::left_to_the_user))
     {
         wrong.push(format!(
             "check --fix: {} is still reported: {}",

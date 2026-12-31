@@ -638,8 +638,7 @@ fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
         FIXED
             .iter()
             .any(|c| l.contains(&format!(" {} ", c.as_str())))
-            // An entry that no rule asks for, which it leaves to the user.
-            && !l.contains("known gaps: no rule asks for")
+            && !crate::diagnostic::left_to_the_user(l)
     };
     let mut wrong: Vec<String> = after.iter().filter(|l| fixed(l)).cloned().collect();
     let kept = |v: &[String]| -> Vec<String> {

@@ -186,8 +186,22 @@ impl Code {
     }
 }
 
+/// How a message ends that says why `check --fix` leaves a link: what to do first
+/// (`linktext::unsettled`).
+pub(crate) const SETTLE_FIRST: &str = "settle that first";
+pub(crate) const GIVE_ID_FIRST: &str = "give it one first";
+
+/// Whether `check --fix` leaves a finding of one of the codes it takes away, as its message
+/// says: a link to an item whose id is to be settled first, or an entry of the known gaps
+/// that no rule asks for.
+pub fn left_to_the_user(message: &str) -> bool {
+    [SETTLE_FIRST, GIVE_ID_FIRST, "known gaps: no rule asks for"]
+        .iter()
+        .any(|m| message.contains(m))
+}
+
 /// The codes `tyr check --fix` takes away: the cases (`validation/cases`) and
-/// `tyr self-test` check that it does, and nothing else.
+/// `tyr self-test` check that it does, but for those [`left_to_the_user`], and nothing else.
 pub const FIXED_BY_CHECK: &[Code] = &[
     Code::MissingId,
     Code::TagStyle,
