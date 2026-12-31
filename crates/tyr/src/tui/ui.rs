@@ -3572,7 +3572,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                names and values as the model's display: shows them\n",
             "  y Y           copy the focused item's key / its id\n",
             "  e             open the item, or the heading or document selected, in your\n",
-            "                editor at its line (tyr config)\n",
+            "                editor at its line (tyr config); not when read-only\n",
             "  u             open a web link of the focused item in your browser (a url\n",
             "                field, or an autolink in its text), or go to a\n",
             "                reference: an item it refers to, one that refers to it, the\n",

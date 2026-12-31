@@ -22,6 +22,7 @@ mod many;
 mod opener;
 mod project;
 mod questions;
+mod readonly;
 mod results;
 mod review;
 mod seen;
@@ -2936,7 +2937,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "sTaxicnNSoDbmflwtrW");
+    assert_eq!(blocked, "sTaxicnNSoDbmflwtrWe");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));

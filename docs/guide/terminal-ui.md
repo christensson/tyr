@@ -452,7 +452,9 @@ The model is changed with `tyr model --replace` or in the web UI.
 ## Everyday tasks
 
 `space` opens the actions for the focused item, in every perspective, each with its key.
-What cannot be done says why. `tyr tui --readonly` changes no file.
+What cannot be done says why. `tyr tui --readonly` changes no file: `e`
+opens no editor, and an assistant served with `--mcp` only reads. `e` opens none either on an
+external the model marks `readonly: true`.
 
 ### Add an item
 

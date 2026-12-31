@@ -261,7 +261,8 @@ impl App {
             // A finding in a file of the project.
             None => self.ws.project().model.root.join(&row.file),
         };
-        Action::Edit(path, row.line.max(1), 1)
+        let line = row.line.max(1);
+        self.edit_at(0, path, line, 1)
     }
 
     /// While files are named: take what was found of them, look at the files every

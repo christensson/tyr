@@ -635,24 +635,53 @@ impl App {
     }
 
     /// `e`: the item in focus in your editor at its line, or the heading or document selected.
-    pub(super) fn edit_selected(&self) -> Action {
+    pub(super) fn edit_selected(&mut self) -> Action {
         if let Some(NonItem::Heading { line, .. }) = self.selected_row()
             && let Some(d) = &self.doc
         {
-            return Action::Edit(d.stamp.0.clone(), line, 1);
+            let (project, path) = (d.project, d.stamp.0.clone());
+            return self.edit_at(project, path, line, 1);
         }
-        if let Some(NonItem::Document(k, path)) = self.selected_row()
-            && let Some(m) = self.ws.snapshot().world().member(k)
-        {
-            return Action::Edit(m.project.model.root.join(path), 1, 1);
-        }
-        match self.focus {
-            Some(f) => {
-                let it = self.ws.item_ref(f);
-                Action::Edit(it.path.clone(), it.line, it.col)
+        if let Some(NonItem::Document(k, path)) = self.selected_row() {
+            let root = (self.ws.snapshot().world().member(k)).map(|m| m.project.model.root.clone());
+            if let Some(root) = root {
+                return self.edit_at(k, root.join(path), 1, 1);
             }
-            None => Action::None,
         }
+        let Some(f) = self.focus else {
+            return Action::None;
+        };
+        let it = self.ws.item_ref(f);
+        let (path, line, col) = (it.path.clone(), it.line, it.col);
+        self.edit_at(f.project, path, line, col)
+    }
+
+    /// A file of `project` in your editor, which writes it: the only way there, refused where
+    /// tyr itself would write nothing.
+    pub(super) fn edit_at(
+        &mut self,
+        project: usize,
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    ) -> Action {
+        match self.edit_blocked(project) {
+            Some(why) => {
+                self.status = why;
+                Action::None
+            }
+            None => Action::Edit(path, line, col),
+        }
+    }
+
+    /// Why no file of `project` is opened in your editor: a read-only session, or an external
+    /// project this one's model marks `readonly: true`.
+    pub(super) fn edit_blocked(&self, project: usize) -> Option<String> {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            return Some(self.read_only());
+        }
+        let id = self.project_id(project).filter(|_| project != 0)?;
+        (self.ws.project().model.readonly_external(&id)).then(|| self.change_elsewhere(&id))
     }
 
     /// The next question for a new item at the wizard's spot, or the item to create: its

@@ -4,16 +4,17 @@
 use super::place::NonItem;
 use super::*;
 
-fn open_in_editor() -> MenuItem {
-    MenuItem {
-        on: None,
-        key: 'e',
-        label: "open in your editor".into(),
-        blocked: None,
-    }
-}
-
 impl App {
+    /// `e` in the menu of something in `project`.
+    fn open_in_editor(&self, project: usize) -> MenuItem {
+        MenuItem {
+            on: None,
+            key: 'e',
+            label: "open in your editor".into(),
+            blocked: self.edit_blocked(project),
+        }
+    }
+
     /// The actions menu: for the items chosen in Search when there are several, else for the
     /// focused item.
     pub(super) fn open_actions(&mut self) {
@@ -280,7 +281,7 @@ impl App {
                     && self.references().is_empty())
                 .then(|| "it has no web links, autolinks or references".to_string()),
             },
-            open_in_editor(),
+            self.open_in_editor(f.project),
             MenuItem {
                 on: None,
                 key: 'y',
@@ -337,7 +338,11 @@ impl App {
             NonItem::Other(_) => return,
         };
         items.extend(self.heading_actions(row));
-        items.push(open_in_editor());
+        let project = match row {
+            NonItem::Document(k, _) => *k,
+            _ => self.doc.as_ref().map_or(0, |d| d.project),
+        };
+        items.push(self.open_in_editor(project));
         self.mode = Mode::Actions(ActionsMenu {
             title,
             items,
@@ -387,7 +392,7 @@ impl App {
                 chapter,
                 rename,
                 text,
-                open_in_editor(),
+                self.open_in_editor(k),
                 MenuItem {
                     on: None,
                     key: 'p',
