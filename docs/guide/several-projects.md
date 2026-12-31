@@ -552,7 +552,7 @@ tells tyr of no changes (a network drive, WSL's `/mnt/c`), add up to 2 s, and fo
 gets its first item the time of `watch.walk_every`, 15 s unless you set another.
 
 Time and memory follow the number of projects and of items: plan about 10 MB for each 1,000
-items at the start and a quarter more later. On Windows and macOS, where the system manages freed
+items at the start and 13 MB later. On Windows and macOS, where the system manages freed
 memory in its own way, that wasn't measured. List the projects in the product only if you need
 their links, for its coverage or for what a change reaches. For more than 50, or on a small
 machine, use the command line for the whole family, or start `tyr webui --no-externals`,

@@ -3734,14 +3734,15 @@ mod tests {
         assert!(with_tui > 5);
     }
 
-    /// <tyr-item id="ea574d0b-9b31-4131-b1b3-32c3a5b5c964" type="unittest">
-    /// On Linux the program allocates with mimalloc, and none of its memory asks for huge
+    /// <tyr-item id="ea574d0b-9b31-4131-b1b3-32c3a5b5c964" type="unittest" runs_on="linux">
+    /// The program's allocator on Linux is mimalloc, and none of its memory asks for huge
     /// pages, also after a large allocation.
     /// <tyr-link type="verifies" target="618510f7-9e9f-45d1-83ac-ef499c010883"></tyr-link>
     /// </tyr-item>
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_memory() {
+        // Without its attribute the static is dead code, which clippy refuses.
         let _: &mimalloc::MiMalloc = &super::GLOBAL;
         let block = std::hint::black_box(vec![1u8; 64 << 20]);
         let maps = std::fs::read_to_string("/proc/self/smaps").unwrap();

@@ -27,14 +27,16 @@ becomes of the memory they leave is up to the allocator, and on Linux that is th
 - **The program alone.** `tyr-core` and the browser app don't depend on it. On Windows and macOS the
   system's allocator stays: neither was found slow, and neither was measured.
 
-Measured with 50 projects of 1,000 items, glibc builds, on a busy laptop:
+Measured with 50 projects of 1,000 items on a busy x86_64 laptop. The musl program was compiled
+there with a stand-in for the C compiler that `build.yml` installs; ARM wasn't measured:
 
-| | glibc's allocator | mimalloc |
-|---|---|---|
-| Start, processor time | 2.2 to 2.5 s | 1.5 to 2.0 s |
-| Memory at the start | 520 MB | 500 MB |
-| Two browsers, at rest after 30 writes | 1,740 MB | 610 MB |
-| At most until then | 1,750 MB | 670 MB |
+| | glibc, its own allocator | glibc, mimalloc | musl, mimalloc |
+|---|---|---|---|
+| Start, processor time | 2.2 to 2.5 s | 1.5 to 2.0 s | 2.3 to 2.5 s |
+| Memory at the start | 520 MB | 500 MB | 490 MB |
+| Two browsers, at rest after 30 writes | 1,740 MB | 610 MB | 620 MB |
+| At most until then | 1,750 MB | 670 MB | 680 MB |
+| `tyr check` of tyr's own repository | 0.08 s | 0.07 s | 0.07 s |
 
 ## Alternatives turned down
 
@@ -47,9 +49,10 @@ Measured with 50 projects of 1,000 items, glibc builds, on a busy laptop:
 
 ## Consequences
 
-- **The first C code in the Linux program**, compiled from the source in the crate `libmimalloc-sys`.
+- **The first dependency with C code**, compiled from the source in the crate `libmimalloc-sys`.
   `Cargo.lock` gains four crates (`mimalloc`, `libmimalloc-sys`, `cc`, `find-msvc-tools`), the
-  program 0.2 MB. `cargo deny` checks their licences and advisories as those of every other.
+  program 0.2 MB. `cargo deny` checks their licences, and reports advisories on
+  them, as for every other.
 - **Building on Linux needs a C compiler**, which Rust needs there to link; for musl one that has
   musl's headers (`musl-gcc`, installed by `build.yml`).
 - A program can have one `#[global_allocator]`. The one that counts allocations in tests
