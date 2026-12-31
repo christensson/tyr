@@ -105,15 +105,10 @@ pub(super) fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 };
                 let count = if r.not_checked() {
                     "not checked".to_string()
-                } else if r.none_needed() {
-                    "no item needs it".to_string()
-                } else if r.total == 0 {
-                    if app.scope_paths.is_empty() {
-                        "none written yet"
-                    } else {
-                        "none in scope"
-                    }
-                    .to_string()
+                } else if let Some(none) =
+                    crate::tui::model::none_words(r, !app.scope_paths.is_empty())
+                {
+                    none.to_string()
                 } else {
                     let linked = format!("{}/{}", r.covered, r.total);
                     let known = match r.known() {

@@ -10073,6 +10073,52 @@ fn model_rule_opens_search_with_uncovered() {
     assert_eq!(app.search.matches.len(), 2);
 }
 
+/// <tyr-item id="c1faa356-8bc5-4450-82c7-89e2dfc05c62" type="unittest">
+/// Enter on a rule that nothing could be missing from says the words of its row, not that every
+/// item has its link: `none written yet` of one without items, `no item needs it` of one that
+/// excepts all it has, `none in scope` where the paths given hold none.
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_rule_without_items_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let rule = |name: &str, to: &str, needs: &str| {
+        format!("  - {{name: {name}, from: test, to: {to}, require_incoming: {needs}}}\n")
+    };
+    let model = [
+        "items:\n  - name: req\n  - name: old\n  - name: test\nlinks:\n",
+        &rule("verifies", "req", "true"),
+        &rule(
+            "checks",
+            "old",
+            "{except: [{items: 'true', reason: Kept as it was.}]}",
+        ),
+    ];
+    std::fs::write(d.path().join("tyr-model.yaml"), model.concat()).unwrap();
+    let old = "<tyr-item id=\"99999999-9999-4999-8999-999999999999\" type=\"old\">\n\n# Old\n\n</tyr-item>\n";
+    std::fs::write(d.path().join("a.md"), old).unwrap();
+    std::fs::create_dir(d.path().join("empty")).unwrap();
+    let said = |app: &mut App| -> Vec<String> {
+        press(app, KeyCode::Char('8'));
+        let mut out = Vec::new();
+        for _ in 0..2 {
+            let row = screen(app, 160, 30);
+            press(app, KeyCode::Enter);
+            let words = app.status.strip_suffix(": nothing to search").unwrap();
+            assert!(row.contains(words), "{words}\n{row}");
+            out.push(words.to_string());
+            press(app, KeyCode::Char('j'));
+        }
+        out
+    };
+    let ws = || Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws(), None).unwrap();
+    assert_eq!(said(&mut app), ["none written yet", "no item needs it"]);
+    let mut app = App::new(ws(), None).unwrap();
+    app.scope_paths = vec!["empty".into()];
+    assert_eq!(said(&mut app)[0], "none in scope");
+}
+
 /// <tyr-item id="cafc04d9-8fe5-4325-be23-a987823c0252" type="unittest">
 /// At 70 columns the Model hides its outline, keeps every tab's number, wraps a sentence
 /// with its count under it and a field's marks under its value, and its footer ends in

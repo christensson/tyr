@@ -138,6 +138,10 @@ impl App {
                 self.status =
                     format!("not checked: {p} is not available (`tyr projects` says why)");
             }
+            // It holds of no item, which is not the same as every item having it.
+            Some(Stop::Rule { none: Some(n), .. }) => {
+                self.status = format!("{n}: nothing to search");
+            }
             Some(Stop::Rule { missing: 0, .. }) => {
                 self.status = "every item has its link: nothing to search".into();
             }

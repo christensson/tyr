@@ -44,6 +44,8 @@ pub enum Stop {
         query: Option<String>,
         /// How many of its items lack the link.
         missing: usize,
+        /// What its row says where it has no items ([`none_words`]).
+        none: Option<&'static str>,
         /// Nothing of it could be checked: a project is not available.
         unchecked: Option<String>,
         /// The link rule that asks for it, by its name and which of that name it is in the
@@ -545,6 +547,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                         sentence: rule.sentence.clone(),
                         query: (rule.uncovered_query.clone()).or_else(|| o.uncovered_query()),
                         missing: rule.total - rule.covered,
+                        none: none_words(&rule, !paths.is_empty()),
                         written: asked.get(k).cloned().flatten(),
                         unchecked: rule.not_checked().then(|| rule.unavailable.join(", ")),
                     },
@@ -972,6 +975,16 @@ fn chars(spans: &[Span]) -> usize {
     spans.iter().map(|s| s.content.chars().count()).sum()
 }
 
+/// What is said of a rule without items, in Check and Model; `None` where it has some.
+/// `scoped`: they are counted in the paths given.
+pub(super) fn none_words(r: &RuleCoverage, scoped: bool) -> Option<&'static str> {
+    (r.total == 0).then(|| match (r.none_needed(), scoped) {
+        (true, _) => "no item needs it",
+        (_, true) => "none in scope",
+        _ => "none written yet",
+    })
+}
+
 /// A rule's count, gauge and what is not linked, as `tyr coverage` says them.
 fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>> {
     let o = r.obligation();
@@ -981,17 +994,8 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
         out.push(Span::styled("not checked", Style::new().fg(Color::Yellow)));
         return out;
     }
-    if r.total == 0 {
-        out.push(Span::styled(
-            if r.none_needed() {
-                "no item needs it"
-            } else if scoped {
-                "none in scope"
-            } else {
-                "none written yet"
-            },
-            dim(),
-        ));
+    if let Some(none) = none_words(r, scoped) {
+        out.push(Span::styled(none, dim()));
         return out;
     }
     let accepted = r.known() == r.missing();
