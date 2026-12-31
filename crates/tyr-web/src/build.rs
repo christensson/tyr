@@ -186,15 +186,26 @@ pub fn ref_command(args: &Value) -> String {
     c.join(" ")
 }
 
-/// What is wrong with a table's columns in `model` (the model's JSON), by the rule
-/// `ref` and `check` apply (`tyr_core::refs::column_problem`).
-pub fn column_problem(model: &Value, columns: &[String]) -> Option<String> {
-    tyr_core::refs::column_problem_with(columns, |c| {
-        (model["items"].as_array().into_iter().flatten())
-            .flat_map(|t| t["fields"].as_array().into_iter().flatten())
-            .any(|f| f["name"] == c)
+/// The fields of any item type of a project's model (its JSON); none known while it is not read.
+pub fn field_names(model: &Value) -> Option<Vec<String>> {
+    let fields = (model["items"].as_array().into_iter().flatten())
+        .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+        .filter_map(|f| f["name"].as_str().map(str::to_string));
+    (!model.is_null()).then(|| fields.collect())
+}
+
+/// What is wrong with the columns of a table that asks the projects `asked` (`None`: the one
+/// shown), by the rule `ref` and `check` apply (ADR 0071): each is a field of one of them. While
+/// what one of them has is not known, none is refused here: `check` judges it.
+pub fn column_problem(asked: &[Option<&str>], columns: &[String], of: &Fields) -> Option<String> {
+    let known: Option<Vec<Vec<String>>> = asked.iter().map(|p| of(*p)).collect();
+    tyr_core::refs::column_problem_with(columns, asked, |c| {
+        (known.as_ref()).is_none_or(|all| all.iter().flatten().any(|f| f == c))
     })
 }
+
+/// The fields of a project's model ([`field_names`]), by its id; `None`: of the one shown.
+type Fields<'a> = dyn Fn(Option<&str>) -> Option<Vec<String>> + 'a;
 
 /// An item as a tag names it: its project when it is another one, and its id.
 type Named = (Option<String>, String);
@@ -202,12 +213,13 @@ type Named = (Option<String>, String);
 /// The tags a list or table of the builder's choices is written as, by tyr-core's
 /// `refs::new_block` (as `ref` writes a new one), in the data view (no comment prefix,
 /// `\n`): the items chosen by their ids (`id_of` one as named: its project, when another,
-/// and its id), then the query.
+/// and its id), then the query. A table's columns are fields of the projects these ask, by
+/// `fields`.
 /// What is missing or wrong is said instead.
 pub fn block_source(
     kind: Kind,
     s: &Spec,
-    model: &Value,
+    fields: &Fields,
     id_of: &dyn Fn(&str) -> Option<Named>,
 ) -> Result<String, String> {
     use tyr_core::refs::{Show, new_block, query_tag_in, ref_tag};
@@ -218,10 +230,11 @@ pub fn block_source(
     } else {
         Show::Key
     };
-    let mut tags = Vec::new();
+    let (mut tags, mut asked) = (Vec::new(), Vec::new());
     for t in &s.to {
         let (project, id) = id_of(t).ok_or_else(|| format!("No item {t}"))?;
         tags.push(ref_tag(&id, project.as_deref(), show));
+        asked.push(project);
     }
     let q = s.query.trim();
     if !q.is_empty() {
@@ -233,12 +246,20 @@ pub fn block_source(
             limit,
             s.key_title.then_some(Show::KeyTitle),
         ));
+        asked.push(Some(s.project.clone()).filter(|p| !p.is_empty()));
     }
     let columns = (kind == Kind::Table).then(|| words(&s.columns));
-    if let Some(c) = &columns
-        && let Some(m) = column_problem(model, c)
-    {
-        return Err(m);
+    if let Some(c) = &columns {
+        // Each project once, in the order the table asks them.
+        let mut once: Vec<Option<&str>> = Vec::new();
+        for p in asked.iter().map(Option::as_deref) {
+            if !once.contains(&p) {
+                once.push(p);
+            }
+        }
+        if let Some(m) = column_problem(&once, c, fields) {
+            return Err(m);
+        }
     }
     let joined = columns.map(|c| c.join(", "));
     Ok(new_block(&tags, joined.as_deref(), "", "\n").text)
@@ -446,7 +467,9 @@ fn refer_form_built(
             return Err(String::new());
         }
         let id_of = |name: &str| crate::finder::known(name).map(|i| (i.project, i.id));
-        spec.with(|sp| s.model.with(|m| block_source(kind.get(), sp, m, &id_of)))
+        // Judged again once the model of another project is read.
+        let fields = |p: Option<&str>| s.with_model(p, field_names);
+        spec.with(|sp| block_source(kind.get(), sp, &fields, &id_of))
     });
     // The query's items now: asked 300 ms after the query (or the kind) last changed.
     let preview = RwSignal::new(None::<Result<Vec<String>, String>>);
@@ -1166,7 +1189,7 @@ mod tests {
                 assert_eq!(a["query_project"].as_str().unwrap_or_default(), project);
                 let said = ref_command(&a).contains(" --query-project demo/oil");
                 assert_eq!(said, !own);
-                let src = block_source(kind, &s, &model, &|_| None).unwrap();
+                let src = block_source(kind, &s, &|_| None, &|_| None).unwrap();
                 assert_eq!(src.contains(" project=\"demo/oil\""), !own, "{src}");
                 assert_eq!(src.contains("project="), !own, "{src}");
             }
@@ -1185,6 +1208,86 @@ mod tests {
         assert!(form.contains(".filter(|p| others.contains(p))"));
     }
 
+    /// <tyr-item id="147623b2-3f66-48e3-8b6e-3e026938df34" type="unittest">
+    /// A new table takes a column that a project it asks has, by the item or the query chosen, of
+    /// two whose models contradict each other: the other project's own field over its items,
+    /// not over the project shown's alone, and the other way round; over both, either. One that
+    /// none of them has is refused and names them. Before the other model is read, or where it
+    /// can't be, none is refused, also where the project shown lacks it.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_table_takes_the_columns_of_the_projects_it_asks() {
+        use tyr_core::api::{Access, Workspace, ops};
+        let top = std::env::temp_dir().join(format!("tyr-web-columns-{}", std::process::id()));
+        crate::contradicting::contradicting(&top);
+        let model = |dir: &str| {
+            let model = top.join(dir).join("tyr-model.yaml");
+            let text = std::fs::read_to_string(&model).unwrap();
+            // A field that only this project has.
+            let own = format!(
+                "  - name: only\n    fields:\n      - {{name: {dir}_own, type: string}}\nlayouts:"
+            );
+            std::fs::write(&model, text.replacen("layouts:", &own, 1)).unwrap();
+            let mut ws = Workspace::open(&top.join(dir), Access::ReadOnly).unwrap();
+            let m = ops::find("model").unwrap().run(&mut ws, json!({}));
+            m.unwrap().to_json()
+        };
+        let (vehicle, platform) = (model("vehicle"), model("platform"));
+        std::fs::remove_dir_all(&top).ok();
+        let ids = |k: &str| match k {
+            "theirs" => Some((Some("t/other".to_string()), "1111aaaa".to_string())),
+            _ => Some((None, "2222bbbb".to_string())),
+        };
+        for (here, there, own, other) in [
+            (&vehicle, &platform, "vehicle_own", "platform_own"),
+            (&platform, &vehicle, "platform_own", "vehicle_own"),
+        ] {
+            let read = |p: Option<&str>| field_names(if p.is_some() { there } else { here });
+            let unread =
+                |p: Option<&str>| field_names(if p.is_some() { &Value::Null } else { here });
+            let table = |to: &[&str], q: &str, project: &str, c: &str, of: &Fields| {
+                let s = Spec {
+                    to: to.iter().map(|t| t.to_string()).collect(),
+                    query: q.into(),
+                    project: project.into(),
+                    columns: format!("key, grade, {c}"),
+                    ..Spec::default()
+                };
+                block_source(Kind::Table, &s, of, &ids)
+            };
+            for (to, q, project) in [
+                (&["theirs"][..], "", ""),
+                (&[], "true", "t/other"),
+                (&["theirs"], "true", "t/other"),
+            ] {
+                assert!(table(to, q, project, other, &read).is_ok());
+                let e = table(to, q, project, own, &read).unwrap_err();
+                let says = format!("column '{own}', which is no field of t/other nor one of");
+                assert!(e.contains(&says), "{e}");
+                for c in [own, other, "misspelt"] {
+                    assert!(table(to, q, project, c, &unread).is_ok());
+                }
+            }
+            // A project chosen for a query that is not given asks nothing.
+            for (q, project) in [("true", ""), ("", "t/other")] {
+                assert!(table(&["ours"], q, project, own, &read).is_ok());
+                assert!(table(&["ours"], q, project, own, &unread).is_ok());
+                let e = table(&["ours"], q, project, other, &read).unwrap_err();
+                assert!(e.contains("which is no field of this project nor"), "{e}");
+            }
+            for c in [own, other] {
+                assert!(table(&["theirs"], "true", "", c, &read).is_ok());
+            }
+            let e = table(&["theirs", "ours"], "", "", "misspelt", &read).unwrap_err();
+            assert!(e.contains("no field of t/other or this project nor"), "{e}");
+        }
+        let form = include_str!("build.rs");
+        let form = &form[form.find("fn refer_form_built(").unwrap()..];
+        assert!(form.contains("|p: Option<&str>| s.with_model(p, field_names)"));
+    }
+
     /// <tyr-item id="21006716-af67-4fe5-a892-0655b35a709b" type="unittest">
     /// Opened from the text editor, the builder writes the list's or table's tags as
     /// tyr-core's `new_block` writes a new one for `ref`: items by their ids, the query
@@ -1196,6 +1299,7 @@ mod tests {
     fn insert_mode_writes_the_block() {
         use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
         let model = json!({"items": [{"name": "req", "fields": [{"name": "asil"}]}]});
+        let model = |_: Option<&str>| field_names(&model);
         let ids = |k: &str| match k {
             "SW-1" => Some((None, "1111aaaa".to_string())),
             "SW-2" => Some((None, "2222bbbb".to_string())),

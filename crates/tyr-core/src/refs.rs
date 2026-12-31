@@ -1623,11 +1623,15 @@ pub fn new_block(tags: &[String], table: Option<&str>, prefix: &str, nl: &str) -
 pub(crate) const NO_COLUMNS: &str =
     "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\"";
 
-/// What is wrong with the columns of a table over the project shown alone, if anything: none
-/// given, or one that is neither a built-in name nor a field (`is_field`) of the model JSON, as
-/// the web UI's form asks before it sends them. Whose fields count for any other table:
-/// [`columns::judge`].
-pub fn column_problem_with(columns: &[String], is_field: impl Fn(&str) -> bool) -> Option<String> {
+/// What is wrong with the columns of a new table that asks the projects `asked` (`None`: the one
+/// it is written in), if anything: none given, or one that is neither a built-in name nor a field
+/// (`is_field`) of any of them. For the web UI's form, which has no [`World`] and asks before it
+/// inserts them, by the rule of [`columns::judge`].
+pub fn column_problem_with(
+    columns: &[String],
+    asked: &[Option<&str>],
+    is_field: impl Fn(&str) -> bool,
+) -> Option<String> {
     if columns.is_empty() {
         return Some(NO_COLUMNS.to_string());
     }
@@ -1635,8 +1639,10 @@ pub fn column_problem_with(columns: &[String], is_field: impl Fn(&str) -> bool) 
         .iter()
         .find(|c| !crate::api::list::TABLE_COLUMNS.contains(&c.as_str()) && !is_field(c))
         .map(|c| {
+            let asked: Vec<&str> = asked.iter().map(|p| p.unwrap_or("this project")).collect();
             format!(
-                "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
+                "<tyr-table> has column '{c}', which is no field of {} nor one of {}",
+                asked.join(" or "),
                 crate::api::list::TABLE_COLUMNS.join(", ")
             )
         })
@@ -3406,12 +3412,14 @@ mod tests {
         );
         assert_eq!(new_block(&[], None, "", "\n").first, None);
         assert_eq!(
-            column_problem_with(&["key".into(), "asil".into()], |c| c == "asil"),
+            column_problem_with(&["key".into(), "asil".into()], &[None], |c| c == "asil"),
             None
         );
         assert!(
-            column_problem_with(&["size".into()], |_| false)
-                .is_some_and(|m| m.contains("column 'size'"))
+            column_problem_with(&["size".into()], &[Some("t/platform"), None], |_| false)
+                .is_some_and(
+                    |m| m.contains("'size', which is no field of t/platform or this project nor")
+                )
         );
     }
 }

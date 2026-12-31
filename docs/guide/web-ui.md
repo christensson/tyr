@@ -907,7 +907,8 @@ In the text editor, `/` and **List of items…** or **Table of items…** open t
 whose **Insert** puts the list or table where the caret is, also in text not saved yet: it
 shows the Markdown it inserts, the editor shows the block saying that `tyr check --fix`
 fills it when you save, and saving runs it on the file (no rows with
-`write_results: false`).
+`write_results: false`). A table's columns are fields of
+[the projects it asks](items.md#tables), as `check` has it: of another project alone, its fields.
 
 In Document, **Remove** on a table or a list a query fills removes it (after a second click,
 which names the written references that go with it), and **Unlist** on an item a list names,
