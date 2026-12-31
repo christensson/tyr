@@ -205,7 +205,8 @@ fn failing_queries_by_item() {
 fn the_model_turns_perspectives_on() {
     let m = serde_json::json!({"vcs": "none", "links": [{"name": "refines"}]});
     assert_eq!(flags_of(&m), (false, false));
-    let m = serde_json::json!({"vcs": "git", "links": [{"name": "a"}, {"name": "b", "review": true}]});
+    let m =
+        serde_json::json!({"vcs": "git", "links": [{"name": "a"}, {"name": "b", "review": true}]});
     assert_eq!(flags_of(&m), (true, true));
 }
 
@@ -270,9 +271,7 @@ fn a_window_that_was_away_reads_all_again() {
         at[..at.find(to).unwrap()].to_string()
     };
     let hello = part("Event::Hello(h) =>", "Event::Changed");
-    assert!(
-        hello.contains("if new_instance || missed {\n                    self.read_anew()")
-    );
+    assert!(hello.contains("if new_instance || missed {\n                    self.read_anew()"));
     let anew = part("pub fn read_anew", "\n    }\n");
     assert!(anew.contains("self.vcs_rev.update") && anew.contains("self.model_changed()"));
     assert!(include_str!("../main.rs").contains("s.read_anew();"));
@@ -696,8 +695,7 @@ fn index_reads_rows_and_follows_changes() {
 /// </tyr-item>
 #[test]
 fn documents_are_read_again_when_a_change_concerns_them() {
-    let own =
-        json!({"parts": [{"line": 1, "text": "# A"}, {"line": 3, "item": {"item": "SW-1"}}]});
+    let own = json!({"parts": [{"line": 1, "text": "# A"}, {"line": 3, "item": {"item": "SW-1"}}]});
     let lists = json!({"parts": [{"line": 3, "item": {"item": "SW-9"}, "listed": true}]});
     let table = json!({"parts": [{"line": 3, "table": {"columns": ["key"], "rows": []}}]});
     let other = ["b.md".to_string()];

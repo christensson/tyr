@@ -235,9 +235,7 @@ fn a_model_that_cannot_be_read_is_said() {
     let chip = &shell[shell.find("class=\"chip-btn check-chip\"").unwrap()..];
     assert!(chip.find("Check is old").unwrap() < chip.find("\"Checked\"").unwrap());
     let check = crate::views::SOURCE;
-    assert!(
-        check.contains("None if broken.get() => (Icon::Warning, \"Not checked as it is now\"")
-    );
+    assert!(check.contains("None if broken.get() => (Icon::Warning, \"Not checked as it is now\""));
     let model = include_str!("../model.rs");
     assert!(model.contains("let _ = (s.rev.get(), broken.get(), again.get());"));
     assert!(model.contains("let _ = (s.rev.get(), broken.get());"));
@@ -918,9 +916,11 @@ fn loading_waits_and_spins_still_when_asked() {
         "it still turns under reduced motion"
     );
     let shell = crate::shell::SOURCE;
-    assert!(shell.contains(
-        r#"<span class="loading" role="status">{crate::icons::spinner()}{what}</span>"#
-    ));
+    assert!(
+        shell.contains(
+            r#"<span class="loading" role="status">{crate::icons::spinner()}{what}</span>"#
+        )
+    );
     let icons = include_str!("../icons.rs");
     let spinner = &icons[icons.find("pub fn spinner()").unwrap()..];
     assert!(
@@ -1270,9 +1270,7 @@ fn review_keeps_both_cards_in_view() {
     let split = "class=\"split\" style=crate::panes::Share::ReviewList";
     assert!(at(split) < at("class=\"review-cards\""));
     assert!(at("class=\"rcard item-card\"") < at("<crate::panes::ShareSplitter/>"));
-    assert!(
-        at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\" aria-label")
-    );
+    assert!(at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\" aria-label"));
 }
 
 /// <tyr-item id="541eaa2b-b175-46bd-aa2a-2eb91be551fd" type="unittest">
@@ -1329,9 +1327,7 @@ fn locate_key_is_listed() {
     assert!(
         flat.contains(r#"( "show-selected", "Show the selected item in the document (L)", ),"#)
     );
-    assert!(
-        flat.contains(r#""L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {"#)
-    );
+    assert!(flat.contains(r#""L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {"#));
     assert!(flat.contains(r#""show-selected" => {"#));
 }
 

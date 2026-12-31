@@ -669,8 +669,7 @@ fn a_first_document_is_asked_for() {
     let there = New::open(file(outline(&[(1, "Needs", 1, &[])])), Ask::File);
     assert!(!there.reading() && !there.makes_document());
     assert!(n.same(&there));
-    let a =
-        json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
+    let a = json!({"type": "need", "file": "reqs/a.md", "doc_title": "Our needs", "title": "Dry"});
     assert_eq!(
         command(&a, &|id: &str| id.to_string()),
         "tyr create need reqs/a.md --doc-title 'Our needs' --title Dry"

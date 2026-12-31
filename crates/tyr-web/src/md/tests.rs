@@ -407,8 +407,7 @@ fn references_and_blocks() {
 fn lists_start_where_the_marker_changes() {
     let md = |s: &str| render(s, &(), false);
     // A bullet, a blank line, then numbers with two spaces after the marker.
-    let steps =
-        "<ol><li>Step one: read the value.</li><li>Step two: compare the value.</li></ol>";
+    let steps = "<ol><li>Step one: read the value.</li><li>Step two: compare the value.</li></ol>";
     let text = "- Check the value against the limit in these steps:\n\n1.  Step one: read the value.\n2.  Step two: compare the value.\n";
     assert_eq!(
         md(text),
@@ -749,8 +748,7 @@ fn messages_show_commands_as_code() {
                     "{t.text}",
                 ];
                 assert!(
-                    !line.contains(class)
-                        || !raw.iter().any(|r| line.contains(&format!(">{r}<"))),
+                    !line.contains(class) || !raw.iter().any(|r| line.contains(&format!(">{r}<"))),
                     "{file}: {line}"
                 );
             }
@@ -940,8 +938,7 @@ fn unfilled_blocks_say_when_they_fill() {
         h.contains("Table of items · query <code>type == &#39;req&#39; &amp;&amp; a &lt; 2</code> · tyr check --fix fills it when you save"),
         "{h}"
     );
-    let list =
-        "<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n- <tyr-ref target=\"b\"/>\n\n</tyr-list>";
+    let list = "<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n- <tyr-ref target=\"b\"/>\n\n</tyr-list>";
     assert_eq!(
         unfilled(list).unwrap(),
         "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">List of items · 2 items named · tyr check --fix fills it when you save</div></div>"

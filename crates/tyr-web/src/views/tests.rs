@@ -270,8 +270,7 @@ fn a_group_is_asked_about_before_it_is_marked() {
         news(&l, &was(Some(1)), None, None, false, false),
         News::Nothing
     );
-    let group =
-        |now: &str, wrote, awaited| news(&l, &was(None), Some(now), wrote, false, awaited);
+    let group = |now: &str, wrote, awaited| news(&l, &was(None), Some(now), wrote, false, awaited);
     assert_eq!(group("g1", None, false), News::Nothing);
     assert_eq!(group("g0", None, false), News::Changed);
     assert_eq!(group("g0", None, true), News::Nothing);
@@ -303,8 +302,7 @@ fn a_group_is_asked_about_before_it_is_marked() {
     assert!(mark.find("waits(").unwrap() < mark.find("write_boxed(").unwrap());
     // The question has the keyboard, no button of it.
     assert!(
-        code.contains("keyboard::to(&[BOX])")
-            && code.contains("class=\"no-menu\" tabindex=\"-1\"")
+        code.contains("keyboard::to(&[BOX])") && code.contains("class=\"no-menu\" tabindex=\"-1\"")
     );
     assert!(body("fn ask(self").contains("self.list.another(key)"));
     assert!(include_str!("../views/review/no.rs").contains("self.list.another(\"x\")"));
@@ -938,9 +936,8 @@ fn a_chosen_link_stays_chosen() {
 fn no_offers_what_can_be_done() {
     use review::no::{blocked, link_words, stands};
     use tyr_core::api::review::card::{ANSWERS, Answer};
-    let all = |here: Option<&str>, there: Option<Option<&str>>| {
-        ANSWERS.map(|a| blocked(a, here, there))
-    };
+    let all =
+        |here: Option<&str>, there: Option<Option<&str>>| ANSWERS.map(|a| blocked(a, here, there));
     let why = |w: &str| Some(w.to_string());
     assert_eq!(all(None, None), [const { None }; 6]);
     assert_eq!(
@@ -1110,12 +1107,15 @@ fn document_tables_show_their_rows() {
     let html = table_html(&t);
     // The headings are the answer's, whatever the model of the project shown calls them.
     assert!(
+        html.contains("<th>Key</th><th>Title</th><th>Paint grade / Safety &lt;grade&gt;</th></tr>"),
+        "{html}"
+    );
+    assert!(
         html.contains(
-            "<th>Key</th><th>Title</th><th>Paint grade / Safety &lt;grade&gt;</th></tr>"
+            "data-item=\"SYS-BRK-1\">SYS-BRK-1</a></td><td>Stop &lt;fast&gt;</td><td>ASIL-D</td>"
         ),
         "{html}"
     );
-    assert!(html.contains("data-item=\"SYS-BRK-1\">SYS-BRK-1</a></td><td>Stop &lt;fast&gt;</td><td>ASIL-D</td>"), "{html}");
     assert!(html.contains("<td>CUS-1</td>"), "{html}");
     assert!(html.contains("<tr class=\"broken\""), "{html}");
     let none = table_html(&json!({"columns": ["key"], "rows": []}));
@@ -1206,9 +1206,8 @@ fn document_items_follow_the_layout() {
     assert_eq!(l.right.len(), 2);
     assert_eq!(l.after, [("asil".to_string(), json!("D"), None)]);
     // A value of several lines keeps its kind: it is drawn as a block.
-    let l = Laid::from(
-        &json!({"after": [{"name": "rationale", "value": "a\nb", "kind": "markdown"}]}),
-    );
+    let l =
+        Laid::from(&json!({"after": [{"name": "rationale", "value": "a\nb", "kind": "markdown"}]}));
     assert_eq!(l.after[0].2.as_deref(), Some("markdown"));
     assert!(l.before.is_empty());
     assert_eq!(Laid::from(&Value::Null), Laid::default());
@@ -1257,8 +1256,7 @@ fn diff_line_runs() {
         [true, false, true, false, true]
     );
     // An unchanged line, even with segments, is its text as one unchanged run.
-    let line =
-        json!({"op": "equal", "text": "same", "segments": [{"changed": true, "text": "x"}]});
+    let line = json!({"op": "equal", "text": "same", "segments": [{"changed": true, "text": "x"}]});
     assert_eq!(line_segments(&line), [("same".to_string(), false)]);
     assert_eq!(line_segments(&json!({})), [(String::new(), false)]);
     // A changed line without segments keeps its text.
@@ -1294,9 +1292,9 @@ fn diff_marks_stay_in_the_text() {
             continue;
         };
         let marks = sel.split(',').any(|s| {
-            s.split_whitespace().last().is_some_and(|w| {
-                w == "mark" || w.starts_with("mark:") || w.starts_with("mark.")
-            })
+            s.split_whitespace()
+                .last()
+                .is_some_and(|w| w == "mark" || w.starts_with("mark:") || w.starts_with("mark."))
         });
         if marks {
             for p in ["display", "float", "flex"] {
@@ -1525,8 +1523,7 @@ fn impact_says_what_changed() {
 #[test]
 fn impact_names_what_refers_to_a_change() {
     let says = |v: Value| impact::refers_words(&v);
-    let item =
-        json!({"item": {"title": "Hold"}, "file": "a.md", "line": 3, "to": ["R-1", "R-2"]});
+    let item = json!({"item": {"title": "Hold"}, "file": "a.md", "line": 3, "to": ["R-1", "R-2"]});
     assert_eq!(says(item), ("Hold".into(), "ref → R-1, R-2".into()));
     let line = json!({"file": "a.md", "line": 3, "to": ["R-1"]});
     assert_eq!(says(line), ("a.md:3".into(), "ref → R-1".into()));
@@ -2135,9 +2132,8 @@ fn whole_texts_give_the_markdown_hunks() {
         serde_json::to_value(hunks(&old, &new, &opts)).unwrap()
     };
     assert_eq!(whole_texts(&json!({"item": "a"}))["context"], 1_000_000);
-    let v = with_texts(
-        json!({"items": [{"text": {"hunks": server(1_000_000)}}, {"change": "added"}]}),
-    );
+    let v =
+        with_texts(json!({"items": [{"text": {"hunks": server(1_000_000)}}, {"change": "added"}]}));
     let t = &v["items"][0]["text"];
     assert_eq!(t["old"], old.as_str());
     assert_eq!(t["new"], new.as_str());
@@ -2145,9 +2141,7 @@ fn whole_texts_give_the_markdown_hunks() {
     assert_eq!(t["hunks"].as_array().unwrap().len(), 2);
     let css = include_str!("../../static/tyr.css");
     assert!(
-        css.contains(
-            "@media (max-width: 759.98px) { .diff-bar .seg.layout { display: none; } }"
-        )
+        css.contains("@media (max-width: 759.98px) { .diff-bar .seg.layout { display: none; } }")
     );
     assert!(!css.contains(".diff-bar { display: none"));
 }
@@ -2190,9 +2184,7 @@ fn edit_text_tops_the_item() {
     let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
     assert!(at("<div class=\"item-head\">") < at("<div class=\"item-meta\">"));
     // After the first line closes, inside the head.
-    assert!(
-        at("<div class=\"item-meta\">") < at("</div>\n            {action}\n        </div>")
-    );
+    assert!(at("<div class=\"item-meta\">") < at("</div>\n            {action}\n        </div>"));
     assert!(at("{action}") < at("<h1 class=\"item-title\">"));
     assert!(at("{action}") < at("field_blocks(&values"));
 }
@@ -2357,9 +2349,9 @@ fn outline_click_keeps_route() {
 #[test]
 fn doc_scroll_margin_clears_the_bar() {
     let css = include_str!("../../static/tyr.css");
-    assert!(css.contains(
-        "--doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));"
-    ));
+    assert!(
+        css.contains("--doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));")
+    );
     assert!(css.contains(
         ".doc-item, .doc .prose, .doc .doc-table, .doc .md-h, .doc .new-item { scroll-margin-top: var(--doc-scroll-margin); }"
     ));
@@ -2457,9 +2449,8 @@ fn narrow_main_clips_instead_of_scrolling() {
         .expect("the narrow block")..];
     let narrow = &narrow[..narrow.find("\n}").unwrap_or(narrow.len())];
     assert!(
-        narrow.starts_with(
-            ".app, .main { max-width: 100vw; overflow: visible; overflow-x: clip; }"
-        )
+        narrow
+            .starts_with(".app, .main { max-width: 100vw; overflow: visible; overflow-x: clip; }")
     );
     assert!(narrow.contains(".doc-bar .to-focus-name { display: none; }"));
     assert!(narrow.contains(".diff-bar, .rcard-body .diff-bar { top: 0; }"));
@@ -2527,14 +2518,11 @@ fn check_offers_review_on_link_warnings() {
     assert!(button.contains("s.go(review_at(&s.project(), n.clone()));"));
     assert!(button.contains("\"Review\""));
     assert!(
-        views
-            .contains("format!(\"Open {} in Review (5)\", shown.unwrap_or_else(|| n.clone()))")
+        views.contains("format!(\"Open {} in Review (5)\", shown.unwrap_or_else(|| n.clone()))")
     );
     // By key from the index, else by id while the item is not in it yet.
     assert!(
-        views.contains(
-            "target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code))"
-        )
+        views.contains("target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code))")
     );
     // Between the message and the place.
     let row = &views[views
