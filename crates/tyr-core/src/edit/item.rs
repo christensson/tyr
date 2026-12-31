@@ -463,9 +463,15 @@ pub fn insert_item(
                 // The anchor ends the file without a final newline.
                 (le, format!("{nl}{blank}"))
             };
+            // A tag block that far in would be read as text.
+            let tags = match doc.layout.markdown && !crate::parse::block_fits(&prefix, prefix.len())
+            {
+                true => TagStyle::Hidden,
+                false => doc.tags,
+            };
             let lines = item_lines(
                 &doc.layout,
-                doc.tags,
+                tags,
                 item,
                 avail(doc.line_width, &prefix, style.as_ref()),
             );

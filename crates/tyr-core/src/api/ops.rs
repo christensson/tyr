@@ -2313,6 +2313,7 @@ mod tests {
     /// over what another program saved between tyr's read of a file and its replacement, or to
     /// remove it: the save stays, a file made meanwhile too, and no other file changes. Several
     /// items at once, a chapter's move and a new document among them. Run again, each works.
+    /// `assign_ids` (`check --fix`) leaves such a file and names it.
     /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2372,16 +2373,25 @@ mod tests {
                 BEFORE_REPLACE.set(None);
                 if let Some((path, text)) = saved.take() {
                     met.insert(name);
-                    let e = r.err().unwrap_or_else(|| panic!("{name} {args}: written"));
-                    assert_eq!(e.kind, ErrorKind::Conflict, "{name} {args}: {e}");
-                    let rel = ws.project().model.rel_path(&path);
-                    assert!(
-                        e.message.contains(&format!("{rel} changed meanwhile")),
-                        "{e}"
-                    );
-                    let mut want = before.clone();
-                    want.insert(path.clone(), text);
-                    assert!(files_under(&root) == want, "{name} {args}");
+                    if name == "assign_ids" {
+                        // Each file on its own: this one is left and named.
+                        let rel = ws.project().model.rel_path(&path);
+                        let note = format!("not fixed: {rel} changed meanwhile");
+                        let notes = r.unwrap_or_else(|e| panic!("{e}")).to_json()["notes"].clone();
+                        assert!(notes.to_string().contains(&note), "{notes}");
+                        assert!(std::fs::read(&path).unwrap() == text);
+                    } else {
+                        let e = r.err().unwrap_or_else(|| panic!("{name} {args}: written"));
+                        assert_eq!(e.kind, ErrorKind::Conflict, "{name} {args}: {e}");
+                        let rel = ws.project().model.rel_path(&path);
+                        assert!(
+                            e.message.contains(&format!("{rel} changed meanwhile")),
+                            "{e}"
+                        );
+                        let mut want = before.clone();
+                        want.insert(path.clone(), text);
+                        assert!(files_under(&root) == want, "{name} {args}");
+                    }
                     match before.get(&path) {
                         Some(was) => std::fs::write(&path, was).unwrap(),
                         None => std::fs::remove_file(&path).unwrap(),

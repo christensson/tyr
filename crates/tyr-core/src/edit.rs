@@ -405,8 +405,48 @@ impl TextLines<'_> {
     }
 }
 
+/// A file whose edit fails, for the tests of what goes on without it: the `nth` load of it on
+/// this thread, counted from 0, ends as one that did not read back does.
+#[cfg(test)]
+pub(crate) mod failing {
+    use super::*;
+    use crate::ErrorKind;
+
+    thread_local! {
+        static FILE: std::cell::RefCell<Option<(PathBuf, usize, ErrorKind)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(crate) fn at(path: &Path, nth: usize, kind: ErrorKind) {
+        FILE.with_borrow_mut(|f| *f = Some((path.to_path_buf(), nth, kind)));
+    }
+
+    /// Whether the load came, and none to come fails.
+    pub(crate) fn ended() -> bool {
+        FILE.with_borrow_mut(|f| f.take()).is_none()
+    }
+
+    pub(super) fn look(path: &Path) -> Result<()> {
+        FILE.with_borrow_mut(|f| match f {
+            Some((file, 0, kind)) if file == path => {
+                let kind = *kind;
+                *f = None;
+                let what = format!("internal error: {} did not read back", path.display());
+                Err(crate::Error::new(kind, what))
+            }
+            Some((file, n, _)) if file == path => {
+                *n -= 1;
+                Ok(())
+            }
+            _ => Ok(()),
+        })
+    }
+}
+
 impl Doc {
     fn load(model: &Model, path: &Path) -> Result<Doc> {
+        #[cfg(test)]
+        failing::look(path)?;
         let text = read_text(path)
             .with_context(|| format!("cannot read {}", path.display()))?
             .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", path.display()))?;
@@ -1196,6 +1236,7 @@ fn parse_problems(doc: &Doc) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::WrittenStyle;
     use crate::scan::scan_text;
 
     const MODEL: &str =
@@ -2644,6 +2685,85 @@ More text
             )),
             "{t2}"
         );
+    }
+
+    /// <tyr-item id="06439fca-7604-46df-af26-101c86a56056" type="unittest">
+    /// Items indented by up to three spaces, or in a list whose content starts there, get tag
+    /// blocks; one with four or a tab, where no block is read, keeps its tags, beside items
+    /// that are rewritten in the same file. Hidden tags are written at any indentation.
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_block_only_where_it_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let (fenced, hidden) = (model(d.path()), hidden_model(d.path()));
+        let p = d.path().join("reqs.md");
+        let item = |id: &str, first: &str, indent: &str| {
+            format!(
+                "{first}<tyr-item id=\"{id}\" type=\"req\">\n{indent}One.\n\n{indent}<tyr-link type=\"refines\" target=\"{A}\"/>\n{indent}</tyr-item>\n\n"
+            )
+        };
+        let style = |m: &Model| {
+            let doc = Doc::load(m, &p).unwrap();
+            let views = doc.views();
+            let raw = &doc.parsed.raw;
+            (raw.iter().map(|r| r.written_style(&doc.text, &views))).collect::<Vec<_>>()
+        };
+        for (first, indent, fits) in [
+            ("", "", true),
+            ("   ", "   ", true),
+            ("- ", "  ", true),
+            ("1. ", "   ", true),
+            ("    ", "    ", false),
+            ("\t", "\t", false),
+            (" \t", " \t", false),
+            ("1.  ", "    ", false),
+            // The open tag would fit, the others not.
+            ("", "    ", false),
+        ] {
+            for beside in [false, true] {
+                let one = item(B, first, indent);
+                let other = if beside {
+                    item(C, "", "")
+                } else {
+                    String::new()
+                };
+                std::fs::write(&p, format!("{one}{other}")).unwrap();
+                let n = convert_tags(&fenced, &p).unwrap().items;
+                assert_eq!(n, usize::from(fits) + usize::from(beside), "{first:?}");
+                let now = std::fs::read_to_string(&p).unwrap();
+                assert_eq!(now.starts_with(&one), !fits, "{first:?}: {now}");
+                let want = |f| [WrittenStyle::Hidden, WrittenStyle::Fenced][usize::from(f)];
+                assert_eq!(style(&fenced)[0], want(fits), "{first:?}");
+                assert_eq!(convert_tags(&fenced, &p).unwrap().items, 0);
+                // Back: whatever is in a block is moved out of it.
+                convert_tags(&hidden, &p).unwrap();
+                assert!(style(&hidden).iter().all(|s| *s == WrittenStyle::Hidden));
+            }
+        }
+        // A new item after one that far in, in the same list, is written without blocks too.
+        for (indent, fits) in [("   ", true), ("    ", false), ("\t", false)] {
+            std::fs::write(&p, item(B, indent, indent)).unwrap();
+            let after = Placement::After {
+                path: p.clone(),
+                id: B.into(),
+            };
+            insert_item(&fenced, &after, &wide_item(C)).unwrap();
+            let now = std::fs::read_to_string(&p).unwrap();
+            assert_eq!(now.contains("```"), fits, "{now}");
+            let doc = Doc::load(&fenced, &p).unwrap();
+            assert!(!doc.item(C).unwrap().data.contains("```"), "{now}");
+        }
+        // One that cannot be rewritten, in a block with one that can: neither loses its block.
+        let shared = format!(
+            "```xml tyr\n<tyr-item id=\"{B}\" type=\"req\">\n```\nOne.\n    <tyr-link type=\"refines\" target=\"{A}\"/>\n\n```xml tyr\n</tyr-item>\n<tyr-item id=\"{C}\" type=\"req\">\n```\n\nTwo.\n\n</tyr-item>\n"
+        );
+        std::fs::write(&p, &shared).unwrap();
+        assert_eq!(convert_tags(&fenced, &p).unwrap().items, 1);
+        let now = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(style(&fenced), [WrittenStyle::Mixed, WrittenStyle::Fenced]);
+        assert!(now.contains("```xml tyr\n</tyr-item>\n"), "{now}");
+        assert!(now.contains("One.\n    <tyr-link"), "{now}");
     }
 
     /// <tyr-item id="f11ef1a7-e678-4b36-bf98-fcae368c0e11" type="unittest">

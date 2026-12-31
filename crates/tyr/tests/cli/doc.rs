@@ -614,7 +614,7 @@ fn doc_command() {
 /// Layouts of the document view: `tyr model` lists them, `tyr check` reports a
 /// `<tyr-doc>` naming an unknown layout, written in the wrong place or naming its layout
 /// with `layout` instead of `tyr-layout`, and `check --fix`
-/// leaves a `<tyr-doc>` block as written while it rewrites item tags.
+/// keeps the attributes of a `<tyr-doc>` as written while it rewrites tags in the other style.
 /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
 /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
 /// </tyr-item>

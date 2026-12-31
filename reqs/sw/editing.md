@@ -498,7 +498,7 @@ With `--instead-of OLD` (MCP `instead_of`), `tyr link` shall point the links of 
 
 ### Careful edits
 
-Every edit shall keep the file's line endings, indentation and comment markers, verify that the result parses back to the intended change, and replace the file atomically. It shall refuse, changing nothing and naming the file, to replace or remove a file that another program changed since it was read, and one reached through a link below the project's root (a symbolic link, on Windows a junction too), naming the real file, and one that its permissions mark read-only; `check --fix` shall leave a read-only file, repair the others and name it in a note. A write that fails shall leave no temporary file, and name the file that was to be written.
+Every edit shall keep the file's line endings, indentation and comment markers, verify that the result parses back to the intended change, and replace the file atomically. It shall refuse, changing nothing and naming the file, to replace or remove a file that another program changed since it was read, and one reached through a link below the project's root (a symbolic link, on Windows a junction too), naming the real file, and one that its permissions mark read-only; `check --fix` shall leave a read-only file and one changed meanwhile, repair the others and name it in a note. A write that fails shall leave no temporary file, and name the file that was to be written.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-1</tyr-field>
@@ -804,7 +804,7 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 
 ### One pass over a file for many changes
 
-A write that changes several items (`tyr review`, `tyr check --fix` where it writes fingerprints, `tyr set`, `tyr link` and `tyr unlink` of many items) shall write each file once, with the bytes that changing the items one by one would write, in every format and tag style, CRLF line endings, a byte order mark and tags in documentation comments included. The time shall grow with the size of the files, not with the items times the size of their file. When a file cannot be written, or would not read back as asked, every file written before it shall be put back as it was, byte for byte, and the error say that nothing was changed.
+A write that changes several items (`tyr review`, `tyr set`, `tyr link` and `tyr unlink` of many items) shall write each file once, as `tyr check --fix` does where it writes fingerprints, with the bytes that changing the items one by one would write, in every format and tag style, CRLF line endings, a byte order mark and tags in documentation comments included. The time shall grow with the size of the files, not with the items times the size of their file. When a file cannot be written, or would not read back as asked, every file written before it shall be put back (`tyr check --fix` keeps them: SW-CHECK-55) as it was, byte for byte, and the error say that nothing was changed.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-24</tyr-field>

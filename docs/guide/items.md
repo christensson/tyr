@@ -838,6 +838,9 @@ know stay as they are. In plain form, keep a blank line after the opening tag an
 Tags written as `inline code` alone on their line, as tyr did before tag blocks, are still
 read; `tyr check` reports them (`tag-style`) and `tyr check --fix` moves them into blocks.
 
+Markdown reads no fence behind four spaces or a tab, such as under a list item `1.  `. Tags
+there stay plain (or in code spans), and `tyr check` doesn't ask for blocks.
+
 ### Long opening tags
 
 An opening tag may span lines. With `line_width: N` on a file type (or at the top of the

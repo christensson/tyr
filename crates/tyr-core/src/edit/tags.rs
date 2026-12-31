@@ -18,12 +18,13 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<Restyled> {
     }
     let want = doc.tags;
     let off = |d: &Doc, raw: &RawItem| {
-        raw.convertible(&d.text) && !raw.written_style(&d.text, &d.views()).is(want)
+        raw.convertible(&d.text, &d.views(), want)
+            && !raw.written_style(&d.text, &d.views()).is(want)
     };
     // The document's `<tyr-doc>` follows the same style.
     let doc_off = |d: &Doc| {
         d.parsed.doc.as_ref().is_some_and(|t| {
-            t.convertible(&d.text) && !t.written_style(&d.text, &d.views()).is(want)
+            t.convertible(&d.text, want) && !t.written_style(&d.text, &d.views()).is(want)
         })
     };
     let count = doc.parsed.raw.iter().filter(|r| off(&doc, r)).count();
@@ -67,16 +68,24 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<Restyled> {
         let plain = Doc::from_text(model, path, out.clone())?;
         let views = plain.views();
         let mut groups: Vec<Vec<Range<usize>>> = Vec::new();
-        for raw in &plain.parsed.raw {
-            if !raw.convertible(&plain.text) || raw.written_style(&plain.text, &views).is(want) {
+        for (raw, was) in plain.parsed.raw.iter().zip(&doc.parsed.raw) {
+            // One that cannot be rewritten is wrapped again only where it lost a block.
+            let shared = || {
+                was.tags()
+                    .any(|t| blocks.iter().any(|b| b.contains(&t.start)))
+            };
+            if !(off(&plain, raw) || raw.movable(&plain.text) && shared()) {
                 continue;
             }
-            groups.extend(tag_groups(&plain.text, raw));
+            let fits = |g: &Vec<Range<usize>>| {
+                !views.in_tag_block(g[0].start) && crate::parse::block_fits(&plain.text, g[0].start)
+            };
+            groups.extend(raw.tag_groups(&plain.text).into_iter().filter(fits));
         }
         // The document's tag joins a group of tags right next to it (they shared a block),
         // else it gets a block of its own.
         if let Some(t) = &plain.parsed.doc
-            && t.convertible(&plain.text)
+            && t.convertible(&plain.text, want)
             && !t.written_style(&plain.text, &views).is(want)
         {
             let near = |a: usize, b: usize| plain.text[a..b].trim().is_empty();
@@ -314,24 +323,6 @@ pub(super) fn apply_edits(text: &str, mut edits: Vec<(Range<usize>, String)>) ->
     out
 }
 
-/// The item's tags in groups: tags with only whitespace between them belong together.
-fn tag_groups(text: &str, raw: &RawItem) -> Vec<Vec<Range<usize>>> {
-    let mut groups: Vec<Vec<Range<usize>>> = Vec::new();
-    for span in raw.tag_spans() {
-        match groups.last_mut() {
-            Some(g)
-                if text[g.last().map_or(0, |r| r.end)..span.start]
-                    .trim()
-                    .is_empty() =>
-            {
-                g.push(span)
-            }
-            _ => groups.push(vec![span]),
-        }
-    }
-    groups
-}
-
 /// The edit that puts a group of plain tags into one tag block, one tag per line, with the
 /// indentation of the group's first line. Text before or after the group on its lines stays
 /// there, on lines of its own.
@@ -345,7 +336,7 @@ fn wrap_group(doc: &Doc, group: &[Range<usize>]) -> (Range<usize>, String) {
     // In a list item, the block goes on the lines after the marker, lined up with the item's
     // content (`- ` → two spaces), so it stays in the item; tyr reads a fence only at the
     // start of a line.
-    let container = is_container_prefix(before.trim_start_matches('\u{feff}'));
+    let container = crate::parse::is_container_prefix(before.trim_start_matches('\u{feff}'));
     let indent: String = if container {
         doc.lines().continuation_prefix(first.start)
     } else {
@@ -411,16 +402,6 @@ fn wrap_group(doc: &Doc, group: &[Range<usize>]) -> (Range<usize>, String) {
         last.end + (after.len() - after.trim_start().len())
     };
     (start..end, rep)
-}
-
-/// Whether `before` (the text before a tag on its line) is one Markdown list marker (`-`,
-/// `*`, `+`, `1.`, `1)`) whose content starts within three columns, where tyr still reads a
-/// fence. Blockquotes are not containers here: tyr does not read fences inside them.
-fn is_container_prefix(before: &str) -> bool {
-    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"^(?:[-*+]|\d[.)]) {1,2}$").expect("valid regex")
-    });
-    RE.is_match(before)
 }
 
 /// The edit that turns the visible tag at `span` back into a plain tag.

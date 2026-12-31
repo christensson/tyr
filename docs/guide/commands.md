@@ -268,7 +268,8 @@ Of two items with one id (`duplicate-id`) it leaves the links as they are, and s
 reference to them; `tyr check` says what to settle first.
 
 A file that is read-only is left as it is: a note at the end names it (`not fixed: 'a.md' is
-read-only …`), and the other files are repaired. A fix that would write two
+read-only …`), and the other files are repaired. So it is with a file that cannot be fixed for
+another reason: one file never stops the others. A fix that would write two
 tags with code between them anew is left out, with such a note ([in source files](items.md#in-source-files)).
 
 **`--strict`** is the gate for CI:

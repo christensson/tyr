@@ -3323,7 +3323,7 @@
       "cases": [
         "link-by-key-shared-id"
       ],
-      "hash": "da55da48d54d65b0",
+      "hash": "d95407c3a3405376",
       "id": "eaede578-f54c-499c-a81b-9114fd9d7c3f",
       "key": "SW-CHECK-55",
       "title": "`check --fix` never guesses",
@@ -4577,7 +4577,7 @@
         "misplaced-doc-tag",
         "unknown-layout"
       ],
-      "hash": "13e3b86b7dfd850d",
+      "hash": "b5171acd19c0af7d",
       "id": "0ce1465f-f8ce-4256-afb6-9d33d78c0715",
       "key": "SW-PARSE-7",
       "title": "The document tag",

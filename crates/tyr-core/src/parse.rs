@@ -14,7 +14,7 @@ pub(crate) use unknown::{may_hold_tags, tag_name_at, underscored, unknown_in_tex
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
-use crate::model::WrittenStyle;
+use crate::model::{TagStyle, WrittenStyle};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawLink {
@@ -113,10 +113,40 @@ impl RawItem {
         })
     }
 
-    /// Whether the item's tags can be rewritten in another style: it is terminated, each tag
-    /// but the opening one (which may be wrapped) fits on one line, and no tag is in a
-    /// Markdown blockquote, where tyr does not read fences.
-    pub fn convertible(&self, text: &str) -> bool {
+    /// The item's tags in groups: tags with only whitespace between them belong together.
+    pub fn tag_groups(&self, text: &str) -> Vec<Vec<Range<usize>>> {
+        let mut groups: Vec<Vec<Range<usize>>> = Vec::new();
+        for span in self.tag_spans() {
+            match groups.last_mut() {
+                Some(g)
+                    if text[g.last().map_or(0, |r| r.end)..span.start]
+                        .trim()
+                        .is_empty() =>
+                {
+                    g.push(span)
+                }
+                _ => groups.push(vec![span]),
+            }
+        }
+        groups
+    }
+
+    /// Whether the item's tags can be rewritten in the style `want`: they can be moved
+    /// ([`Self::movable`]), and for `fenced` each group of them stands where a tag block is
+    /// read ([`block_fits`]) or is in one.
+    pub fn convertible(&self, text: &str, views: &Views, want: TagStyle) -> bool {
+        self.movable(text)
+            && (want != TagStyle::Fenced
+                || self
+                    .tag_groups(text)
+                    .iter()
+                    .all(|g| views.in_tag_block(g[0].start) || block_fits(text, g[0].start)))
+    }
+
+    /// Whether the item is terminated, each tag but the opening one (which may be wrapped)
+    /// fits on one line, and no tag is in a Markdown blockquote, where tyr does not read
+    /// fences.
+    pub fn movable(&self, text: &str) -> bool {
         self.close.is_some()
             && self
                 .tags()
@@ -136,6 +166,31 @@ pub fn span_style(text: &str, views: &Views, r: &Range<usize>) -> WrittenStyle {
     } else {
         WrittenStyle::Hidden
     }
+}
+
+/// Whether a tag block written for the tag at `at` would be read: it takes the indentation of
+/// the tag's line, or behind a list marker that of its content, and Markdown reads a fence
+/// after at most three spaces and no tab.
+pub fn block_fits(text: &str, at: usize) -> bool {
+    let ls = text[..at].rfind('\n').map_or(0, |p| p + 1);
+    let before = text[ls..at]
+        .trim_start_matches('\u{feff}')
+        .trim_end_matches('`');
+    let indent = match is_container_prefix(before) {
+        true => before.len(),
+        false => before.len() - before.trim_start_matches([' ', '\t']).len(),
+    };
+    indent <= 3 && !before[..indent].contains('\t')
+}
+
+/// Whether `before` (the text before a tag on its line) is one Markdown list marker (`-`,
+/// `*`, `+`, `1.`, `1)`). Blockquotes are not containers here: tyr does not read fences
+/// inside them.
+pub fn is_container_prefix(before: &str) -> bool {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:[-*+]|\d[.)]) {1,2}$").expect("valid regex")
+    });
+    RE.is_match(before)
 }
 
 /// Whether the tag at `r` is in a Markdown blockquote, where tyr does not read fences.
@@ -243,9 +298,12 @@ pub struct RawDoc {
 }
 
 impl RawDoc {
-    /// Whether the tag can be rewritten in another style: on one line, not in a blockquote.
-    pub fn convertible(&self, text: &str) -> bool {
-        !quoted(text, &self.span) && !text[self.span.clone()].contains('\n')
+    /// Whether the tag can be rewritten in the style `want`: on one line, not in a
+    /// blockquote, and for `fenced` where a tag block is read ([`block_fits`]).
+    pub fn convertible(&self, text: &str, want: TagStyle) -> bool {
+        !quoted(text, &self.span)
+            && !text[self.span.clone()].contains('\n')
+            && (want != TagStyle::Fenced || block_fits(text, self.span.start))
     }
 
     /// How it is written: in a tag block, as a code span, or plain.
@@ -1450,7 +1508,9 @@ Some text with <b>html</b> and a < b.
             assert_eq!(it.data, "### Title\n\nText.", "{t}");
             assert_eq!(it.fields[0].value, "K-1");
             assert_eq!(it.links[0].target.as_deref(), Some("b"));
-            assert!(it.convertible(t));
+            for want in [TagStyle::Hidden, TagStyle::Fenced] {
+                assert!(it.convertible(t, &views(t), want));
+            }
             styles.push(it.written_style(t, &views(t)));
         }
         assert_eq!(

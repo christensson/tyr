@@ -21,7 +21,8 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
         )
     };
     for f in fixes {
-        let raw = doc.parsed.raw_refs.get(f.nth).ok_or_else(conflict)?;
+        let same = (doc.parsed.refs.get(f.nth)).is_some_and(|r| r.target == f.was);
+        let raw = (doc.parsed.raw_refs.get(f.nth).filter(|_| same)).ok_or_else(conflict)?;
         match &raw.content {
             // Nothing to hold (a row of a table): `<tyr-ref target="…"/>`.
             Some(_) if f.content.is_empty() => {

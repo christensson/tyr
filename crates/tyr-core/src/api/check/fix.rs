@@ -27,13 +27,23 @@ fn in_conflict(p: &crate::scan::Project) -> std::collections::HashSet<String> {
 struct Left {
     /// Those with a merge conflict, which the check still reports.
     conflicts: std::collections::HashSet<String>,
-    /// Those that may not be written ([`crate::edit::writable`]), or not without changing
-    /// their code, by file, with why.
+    /// Those that may not be written ([`crate::edit::writable`]), or where a fix was not
+    /// made, by file, with the first reason.
     refused: BTreeMap<String, String>,
+    /// Those that another program saved since tyr read them: what the later steps know of
+    /// them is out of date.
+    saved: std::collections::HashSet<String>,
 }
 
 impl Left {
-    /// What a fix `done` to the file `rel` made; nothing where the file is left.
+    /// Whether the file `rel` is one to fix.
+    fn open(&self, scope: &Scope, rel: &str) -> bool {
+        scope.contains(rel) && !self.saved.contains(rel)
+    }
+
+    /// What a fix `done` to the file `rel` made; nothing where the file is left. Only a disk
+    /// that fails ends the whole: whatever else is wrong with one file, such as a text that
+    /// does not read back as meant, says nothing of the others.
     fn unless<T: Default>(&mut self, ws: &Workspace, rel: &str, done: Result<T>) -> Result<T> {
         use crate::ErrorKind;
         match done {
@@ -42,8 +52,24 @@ impl Left {
             }
             Err(e) if e.kind == ErrorKind::NotAllowed => {
                 if !self.refuses(ws, rel) {
-                    self.refused.insert(rel.to_string(), e.message);
+                    (self.refused.entry(rel.to_string())).or_insert(e.message);
                 }
+                Ok(T::default())
+            }
+            Err(e) if e.kind != ErrorKind::Io => {
+                if e.kind == ErrorKind::Conflict {
+                    self.saved.insert(rel.to_string());
+                }
+                let path = ws.project().model.root.join(rel);
+                let why = e.message.trim_start_matches("internal error: ");
+                // Said of a write of several files; this one may have had other fixes.
+                let why = why.trim_end_matches("; nothing was changed");
+                let why = why.replace(&path.display().to_string(), rel);
+                let why = match why.starts_with(rel) {
+                    true => why,
+                    false => format!("{rel}: {why}"),
+                };
+                (self.refused.entry(rel.to_string())).or_insert(why);
                 Ok(T::default())
             }
             done => done,
@@ -156,7 +182,10 @@ fn write_reviewed(
     left: &mut Left,
 ) -> Result<Vec<(String, usize)>> {
     let project = ws.project();
-    by_item.retain(|&i, _| !left.refuses(ws, &project.items[i].file));
+    by_item.retain(|&i, _| {
+        let file = &project.items[i].file;
+        !left.saved.contains(file) && !left.refuses(ws, file)
+    });
     let mut changes: BTreeMap<&str, Vec<_>> = BTreeMap::new();
     for (i, values) in by_item {
         let it = &project.items[i];
@@ -179,12 +208,27 @@ fn write_reviewed(
 }
 
 /// Write what `check --fix` writes in the files of `scope`: what it did in each, and the notes
-/// about what it left.
+/// about what it left. An error that ends it names the files written before.
 pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<String>)> {
     let mut fixed = Vec::new();
+    match steps(ws, scope, &mut fixed) {
+        Ok(notes) => Ok((fixed, notes)),
+        Err(mut e) => {
+            if !fixed.is_empty() {
+                let files: Vec<&str> = fixed.iter().map(|f| f.file.as_str()).collect();
+                e.message += &format!("; fixed before it, and kept: {}", files.join(", "));
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The steps of [`fix`], each over every file, and the notes.
+fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Vec<String>> {
     let mut left = Left {
         conflicts: Default::default(),
         refused: BTreeMap::new(),
+        saved: Default::default(),
     };
     let mut unfit = None;
     ws.require_write("assign ids")?;
@@ -194,7 +238,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
     for i in crate::check::items_without_id(ws.project()) {
         let it = ws.item(i);
-        if scope.contains(&it.file) {
+        if left.open(scope, &it.file) {
             files.insert(it.file.clone(), it.path.clone());
         }
     }
@@ -224,7 +268,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
                 continue;
             };
             for f in &it.raw_fields {
-                if scope.contains(&it.file)
+                if left.open(scope, &it.file)
                     && !it.id.is_empty()
                     && !alone.contains(&i)
                     && def.field(&f.name).is_some_and(|d| d.derive.is_some())
@@ -238,7 +282,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
         }
         for doc in &project.docs {
             for f in &doc.raw_fields {
-                if scope.contains(&doc.key)
+                if left.open(scope, &doc.key)
                     && (model.documents.field(&f.name)).is_some_and(|d| d.derive.is_some())
                 {
                     (written.entry(doc.key.clone()))
@@ -284,13 +328,13 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let project = ws.project();
     let mut restyle: BTreeMap<String, std::path::PathBuf> = (project.items.iter())
         .filter(|it| {
-            scope.contains(&it.file) && crate::check::wrong_tag_style(project, it).is_some()
+            left.open(scope, &it.file) && crate::check::wrong_tag_style(project, it).is_some()
         })
         .map(|it| (it.file.clone(), it.path.clone()))
         .collect();
     // Files whose `<tyr-doc>` alone is in the other style.
     for d in &project.docs {
-        if scope.contains(&d.key) && crate::check::wrong_doc_tag_style(project, d).is_some() {
+        if left.open(scope, &d.key) && crate::check::wrong_doc_tag_style(project, d).is_some() {
             restyle.insert(d.key.clone(), project.model.root.join(&d.key));
         }
     }
@@ -324,7 +368,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
         .project()
         .diagnostics
         .iter()
-        .filter(|d| d.code == crate::diagnostic::Code::LongTag && scope.contains(&d.file))
+        .filter(|d| d.code == crate::diagnostic::Code::LongTag && left.open(scope, &d.file))
         .map(|d| d.file.clone())
         .collect();
     let mut rewrapped_any = false;
@@ -357,7 +401,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     for (rel, mut list) in stale {
         // Two items with one id: which of them is to go, and its links with it, is not known.
         list.retain(|f| !ws.graph().shares_id(f.host));
-        if list.is_empty() || !scope.contains(&rel) {
+        if list.is_empty() || !left.open(scope, &rel) {
             continue;
         }
         let path = ws.project().model.root.join(&rel);
@@ -402,7 +446,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
         let files: Vec<String> = (ws.project().documents())
-            .filter(|f| scope.contains(f))
+            .filter(|f| left.open(scope, f))
             .map(str::to_string)
             .collect();
         let mut wrote = false;
@@ -436,7 +480,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let stale = crate::refs::fixes(&ws.snapshot().world());
     let mut rewrote = false;
     for (rel, list) in stale {
-        if !scope.contains(&rel) {
+        if !left.open(scope, &rel) {
             continue;
         }
         let path = ws.project().model.root.join(&rel);
@@ -479,7 +523,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let stale = crate::refs::query_fixes(&ws.snapshot().world());
     let mut rewrote = false;
     for (rel, list) in stale {
-        if !scope.contains(&rel) {
+        if !left.open(scope, &rel) {
             continue;
         }
         let path = ws.project().model.root.join(&rel);
@@ -507,7 +551,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let stale = crate::refs::table_fixes(&ws.snapshot().world());
     let mut rewrote = false;
     for (rel, list) in stale {
-        if !scope.contains(&rel) {
+        if !left.open(scope, &rel) {
             continue;
         }
         let path = ws.project().model.root.join(&rel);
@@ -560,7 +604,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     let mut by_item: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
     {
         let world = ws.snapshot().world();
-        let keep = |it: &crate::scan::Item| scope.contains(&it.file);
+        let keep = |it: &crate::scan::Item| left.open(scope, &it.file);
         let alone = left_alone(ws);
         let upgrades = crate::review::upgrades(&world, &keep);
         for (i, k, value) in upgrades.into_iter().filter(|u| !alone.contains(&u.0)) {
@@ -586,7 +630,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
         .project()
         .diagnostics
         .iter()
-        .filter(|d| d.code == crate::diagnostic::Code::SelfClosingTag && scope.contains(&d.file))
+        .filter(|d| d.code == crate::diagnostic::Code::SelfClosingTag && left.open(scope, &d.file))
         .map(|d| d.file.clone())
         .collect();
     let mut paired_any = false;
@@ -611,7 +655,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
     }
     // The list of known gaps at the very end: what the fixes before it wrote closed gaps.
     let file = crate::known_gaps::FILE;
-    if scope.contains(file)
+    if left.open(scope, file)
         && let Some((closed, now)) = crate::known_gaps::without_closed(&ws.snapshot().world())
     {
         let model = ws.project().model.clone();
@@ -641,7 +685,7 @@ pub(super) fn fix(ws: &mut Workspace, scope: &Scope) -> Result<(Vec<Fixed>, Vec<
             if n == 1 { "" } else { "s" }
         )
     }));
-    Ok((fixed, notes))
+    Ok(notes)
 }
 
 #[cfg(test)]
@@ -649,6 +693,7 @@ mod tests {
     use std::path::Path;
 
     use super::super::{CheckArgs, CheckResult, run};
+    use crate::ErrorKind;
     use crate::api::{Access, Workspace};
     use crate::diagnostic::Code;
 
@@ -951,7 +996,7 @@ mod tests {
             let a = item("test", &id(9), "T-1", &by);
             project(d.path(), "", &[("f.md", &f), ("a.md", &a)]);
             let e = set(d.path(), "F-1", "F-2").unwrap_err();
-            assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
+            assert_eq!(e.kind, ErrorKind::NotAllowed, "{e}");
             assert!(e.message.contains("a.md:2 names the item"), "{e}");
             assert!(e.message.contains("is 'foo', which is no UUID"), "{e}");
             assert_eq!((read(d.path(), "f.md"), read(d.path(), "a.md")), (f, a));
@@ -1014,6 +1059,202 @@ mod tests {
                 op(&mut ws, name, args).unwrap();
             }
         }
+    }
+
+    /// <tyr-item id="45e5eb6e-d153-4c1e-859a-86e06702fca0" type="unittest">
+    /// `check --fix` over files that need every kind of fix, one of which fails at one step, at
+    /// each in turn, the first, a middle or the last file: every other file is as without the
+    /// failure, the file is named once with why, and the next `--fix` does what was left, after
+    /// which another writes nothing. A disk error ends it, naming the files written before.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_file_stops_no_other() {
+        let model = concat!(
+            "files:\n  - {name: markdown, tags: fenced, line_width: 110}\n  - {name: rust}\n",
+            "link_text: true\nplain_keys: fix\nitems:\n  - name: req\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "      - {name: status, type: string, suspect: false}\n",
+            "      - {name: note, type: string}\n",
+            "      - {name: code, derive: 'C-{key}'}\n",
+            "  - name: test\n    fields: [{name: key, type: string, unique: true}]\n",
+            "links:\n  - {name: verifies, from: test, to: req, review: true}\n",
+        );
+        let shared = "Reviewed in the older form and unchanged: still reviewed, and `tyr check --fix` writes the current form.";
+        let build = || {
+            let d = tempfile::tempdir().unwrap();
+            let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
+            write("tyr-model.yaml", model);
+            let tag = format!("<tyr-item id=\"{}\" type=\"req\" key=\"R-1\">", id(1));
+            let block = |t: &str| format!("```xml tyr\n{t}\n```\n\n");
+            let s = block(&tag) + shared + "\n\n" + &block("</tyr-item>");
+            write("s.md", &s);
+            for (n, f) in ["a", "b", "c"].iter().enumerate() {
+                let n = 10 * (n as u32 + 1);
+                let long = "long ".repeat(20);
+                let mut t = format!(
+                    "<tyr-item type=\"req\" key=\"N-{n}\" note=\"{long}\">\nNone.\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\" key=\"L-{n}\" code=\"x\">\nSee R-1.\n</tyr-item>\n\n",
+                    id(n)
+                );
+                t += &format!(
+                    "<tyr-item id=\"{}\" type=\"test\" key=\"T-{n}\">\nA test.\n\n<tyr-link type=\"verifies\" target=\"{}\" reviewed=\"sha256:5250093fae27de05\"/>\n</tyr-item>\n\n",
+                    id(n + 1),
+                    id(1)
+                );
+                t += &format!(
+                    "<tyr-item id=\"{}\" type=\"test\" key=\"U-{n}\">\nBy key.\n\n<tyr-link type=\"verifies\" target=\"R-1\"/>\n</tyr-item>\n\n<tyr-ref target=\"R-1\"/>\n\n",
+                    id(n + 2)
+                );
+                t += "<tyr-list>\n<tyr-query q='key == \"R-1\"'/>\n</tyr-list>\n\n<tyr-table columns=\"key\">\n<tyr-query q='key == \"R-1\"'/>\n</tyr-table>\n";
+                write(&format!("{f}.md"), &t);
+                let rs = format!(
+                    "/// <tyr-item id=\"{}\" type=\"test\" key=\"V-{n}\">\n/// Paired.\n/// <tyr-link type=\"verifies\" target=\"{}\"/>\n/// </tyr-item>\nfn a() {{}}\n",
+                    id(n + 3),
+                    id(1)
+                );
+                write(&format!("{f}.rs"), &rs);
+            }
+            // Reviewed, and the text it saw is about to hold a reference.
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            for n in [10, 20, 30] {
+                let args = serde_json::json!({"from": format!("T-{n}"), "to": format!("L-{n}")});
+                op(&mut ws, "link", args).unwrap();
+            }
+            d
+        };
+        // New ids differ from run to run.
+        let prints = regex::Regex::new("v2:sha256:[0-9a-f]+").unwrap();
+        let new = regex::Regex::new("[0-9a-f]{8}-[0-9a-f-]{27}").unwrap();
+        let state = |d: &Path, f: &str| {
+            let t = read(d, f);
+            let same = |c: &regex::Captures| match c[0].starts_with("aaaaaaaa-0000") {
+                true => c[0].to_string(),
+                false => "NEW".to_string(),
+            };
+            new.replace_all(&t, same).to_string()
+        };
+        let files = ["a.md", "a.rs", "b.md", "b.rs", "c.md", "c.rs", "s.md"];
+        let whole = build();
+        let all = fix(whole.path());
+        let of = |f: &str| all.fixed.iter().find(|x| x.file == f).unwrap();
+        let (a, rs) = (of("a.md"), of("a.rs"));
+        for (step, n) in [
+            ("ids", a.ids.len()),
+            ("derived", a.derived),
+            ("restyled", a.restyled),
+            ("rewrapped", a.rewrapped),
+            ("targets", a.targets),
+            ("link_texts", a.link_texts),
+            ("plain_keys", a.plain_keys),
+            ("refs", a.refs),
+            ("reviewed", a.reviewed),
+            ("queries", a.queries),
+            ("tables", a.tables),
+            ("upgraded", a.upgraded),
+            ("paired or texts", rs.paired + rs.link_texts),
+        ] {
+            assert!(n > 0, "{step} is not tried");
+        }
+        assert!(fix(whole.path()).fixed.is_empty());
+        for failing in &files[..6] {
+            let mut steps = 0;
+            for nth in 0.. {
+                let what = format!("{failing} at load {nth}");
+                let d = build();
+                crate::edit::failing::at(&d.path().join(failing), nth, ErrorKind::Internal);
+                let r = fix(d.path());
+                let ended = crate::edit::failing::ended();
+                if !ended || r.notes.is_empty() {
+                    // Behind the last step: the check that follows reads the file too.
+                    assert_eq!(state(d.path(), failing), state(whole.path(), failing));
+                    break;
+                }
+                steps += 1;
+                for f in files.iter().filter(|f| *f != failing) {
+                    let (now, want) = (state(d.path(), f), state(whole.path(), f));
+                    assert_eq!(now, want, "{what}: {f}");
+                }
+                let named = format!("not fixed: {failing} did not read back");
+                assert_eq!(r.notes, [named], "{what}");
+                let again = fix(d.path());
+                // Where the key became a reference and the fingerprint could not follow, the
+                // link asks for a review.
+                let behind = (r.fixed.iter())
+                    .any(|f| f.file == *failing && f.plain_keys > 0 && f.reviewed == 0);
+                let suspect = said(&again, Code::SuspectLink).len();
+                assert_eq!(suspect, usize::from(behind), "{what}");
+                let print = |d: &Path| match behind {
+                    true => prints.replace_all(&state(d, failing), "F").to_string(),
+                    false => state(d, failing),
+                };
+                assert_eq!(print(d.path()), print(whole.path()), "{what}, again");
+                assert!(fix(d.path()).fixed.is_empty(), "{what}");
+            }
+            let least = if failing.ends_with(".md") { 10 } else { 1 };
+            assert!(steps >= least, "{failing}: {steps}");
+        }
+        // A disk that fails ends it, and says what is written.
+        let d = build();
+        crate::edit::failing::at(&d.path().join("b.md"), 0, ErrorKind::Io);
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let args = CheckArgs {
+            fix: true,
+            ..Default::default()
+        };
+        let e = run(&mut ws, &args).err().unwrap();
+        assert_eq!(e.kind, ErrorKind::Io);
+        assert!(
+            e.message.ends_with("fixed before it, and kept: a.md"),
+            "{e}"
+        );
+        assert!(state(d.path(), "a.md").contains("id=\"NEW\""));
+    }
+
+    /// <tyr-item id="4478a636-26d5-41f2-ad0e-3c6954c5ab3a" type="unittest">
+    /// A file that another program saves while `check --fix` works is left as it was saved, by
+    /// the later steps too, and named; the others are fixed. A reference or link that another
+    /// stands in the place of by now is never written: the write is refused.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_file_saved_meanwhile_is_left() {
+        let d = tempfile::tempdir().unwrap();
+        let reqs = item("req", &id(1), "R-1", "one") + &item("req", &id(2), "R-2", "two");
+        let text = |n: u32| {
+            item("test", &id(n), &format!("T-{n}"), &link("R-1")) + "<tyr-ref target=\"R-1\"/>\n"
+        };
+        let (a, b) = (text(8), text(9));
+        project(d.path(), "", &[("r.md", &reqs), ("a.md", &a), ("b.md", &b)]);
+        // Saved with a reference and a link before those read.
+        let saved = "<tyr-ref target=\"R-2\"/>\n\n".to_string()
+            + &a.replace(&link("R-1"), &(link("R-2") + "\n" + &link("R-1")));
+        let (to, new) = (d.path().join("a.md"), saved.clone());
+        crate::store::BEFORE_REPLACE.set(Some(Box::new(move |p| {
+            if p.ends_with("a.md") {
+                std::fs::write(&to, &new).unwrap();
+            }
+        })));
+        let r = fix(d.path());
+        crate::store::BEFORE_REPLACE.set(None);
+        assert_eq!(read(d.path(), "a.md"), saved);
+        assert_eq!(r.notes, ["not fixed: a.md changed meanwhile"]);
+        assert_eq!(r.fixed.len(), 1);
+        assert!(!read(d.path(), "b.md").contains("target=\"R-1\""));
+
+        // Read before the save, written after it.
+        std::fs::write(d.path().join("a.md"), &a).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let world = ws.snapshot().world();
+        let (refs, links) = (crate::refs::fixes(&world), crate::linktext::fixes(&world));
+        let path = ws.project().model.root.join("a.md");
+        std::fs::write(&path, &saved).unwrap();
+        let model = &ws.project().model;
+        let by_ref = crate::edit::update_refs(model, &path, &refs["a.md"]);
+        let by_link = crate::edit::update_links(model, &path, &links["a.md"]);
+        for e in [by_ref, by_link] {
+            assert_eq!(e.unwrap_err().kind, ErrorKind::Conflict);
+        }
+        assert_eq!(read(d.path(), "a.md"), saved);
     }
 
     /// <tyr-item id="55c73aaa-1891-401b-9d10-918561cb58ce" type="unittest">

@@ -205,7 +205,7 @@ In Markdown, tyr shall read the content of a fenced code block whose info string
 
 ### The document tag
 
-A document shall be able to carry one self-closing `<tyr-doc tyr-layout="…"/>` outside its items, in an `xml tyr` block or as a plain tag, naming the layout of the document view with its built-in attribute `tyr-layout` (the prefix `tyr-` keeps built-in attributes apart from field names). The document view shall show neither it nor any other tyr tag, and `tyr check` shall report one inside an item, a second one or one not self-closing (`misplaced-doc-tag`), and a layout the model does not define (`unknown-layout`). Rewrites of item tags shall leave it as written.
+A document shall be able to carry one self-closing `<tyr-doc tyr-layout="…"/>` outside its items, in an `xml tyr` block or as a plain tag, naming the layout of the document view with its built-in attribute `tyr-layout` (the prefix `tyr-` keeps built-in attributes apart from field names). The document view shall show neither it nor any other tyr tag, and `tyr check` shall report one inside an item, a second one or one not self-closing (`misplaced-doc-tag`), and a layout the model does not define (`unknown-layout`). Where item tags are rewritten in the model's style, so shall it be, with its attributes as written.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-7</tyr-field>

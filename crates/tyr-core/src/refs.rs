@@ -2507,6 +2507,8 @@ pub fn referrers<'a>(w: &World<'a>, t: ItemRef) -> Vec<&'a Ref> {
 pub struct RefFix {
     /// The reference's place among the file's references, in file order.
     pub nth: usize,
+    /// The target as read.
+    pub was: String,
     /// The id to write as `target`, when the reference names its target by key or short id.
     pub target: Option<String>,
     pub content: String,
@@ -2536,6 +2538,7 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<RefFix>> {
         let content = expected(w, r, item);
         if !w.other_version(item.project) && (by_key || !holds(r, &content)) {
             out.entry(r.file.clone()).or_default().push(RefFix {
+                was: r.target.clone(),
                 nth: n,
                 target: by_key.then(|| w.item(item).id.clone()),
                 content,

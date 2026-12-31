@@ -1057,7 +1057,8 @@ pub(crate) fn scan_text_views(
             title,
             terminated: raw.close.is_some(),
             // Only Markdown items have a tag style; check.rs compares it with the model.
-            tag_style: (markdown && raw.convertible(text)).then(|| raw.written_style(text, &views)),
+            tag_style: (markdown && raw.convertible(text, &views, ft.tags))
+                .then(|| raw.written_style(text, &views)),
             short: String::new(),
             anchor: None,
             ref_targets: Vec::new(),
@@ -1293,7 +1294,7 @@ pub(crate) fn scan_text_views(
         .map_or((1, 1), |d| idx.pos(text, d.span.start));
     // As for items: Markdown only, and only a tag that can be rewritten.
     let doc_style = (parsed.doc.as_ref())
-        .filter(|d| markdown && d.convertible(text))
+        .filter(|d| markdown && d.convertible(text, ft.tags))
         .map(|d| d.written_style(text, &views));
     let doc_title = markdown
         .then(|| {
