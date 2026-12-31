@@ -1454,7 +1454,10 @@ fn a_mark_saved_while_a_server_runs_counts() {
         let (status, answer) = browser("Refused");
         assert_eq!(status, 403, "{answer}");
         let own = |c: &str| tyr_core::api::projects::in_own_directory(&ext, c);
-        assert!(answer.contains(&own("webui")), "{answer}");
+        // Read as JSON: a Windows path stands there with its backslashes doubled.
+        let refused = body(&answer);
+        let said = refused["error"]["message"].as_str().unwrap();
+        assert!(said.contains(&own("webui")), "{answer}");
         let r = agent("Refused");
         let e = &r["structuredContent"]["error"];
         assert_eq!(e["kind"], "read-only", "{r}");
