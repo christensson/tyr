@@ -15,7 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use tyr_core::api::document::{lay_item, lay_item_shown, layout_of_file};
+use tyr_core::api::document::{Page, lay_item, lay_item_shown, layout_of_file};
 use tyr_core::api::list::{ListArgs, list};
 use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::graph::{ItemRef, value_text};
@@ -755,9 +755,13 @@ fn lay_items(app: &App, read: &[ItemRef], width: usize) -> Laid {
             let it = &p.items[r.item];
             let choice =
                 layout_of_file(p, &it.file).unwrap_or_else(|_| model.layout_choice(&it.file, None));
+            let page = Page {
+                model,
+                choice: &choice,
+            };
             let laid = match app.rendered {
-                true => lay_item_shown(model, &choice, it),
-                false => lay_item(model, &choice, it),
+                true => lay_item_shown(page, &w, r),
+                false => lay_item(page, &w, r),
             };
             One {
                 r,

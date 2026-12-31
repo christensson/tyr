@@ -164,6 +164,10 @@ change needs, common pitfalls.
 - Documents (`Project::docs`) are not in `project.items`: an operation that offers them
   (list `tyr-doc`, `set PATH`, `show`'s `doc`) does so on purpose. Names starting with
   `tyr-` are tyr's own (types, link types, fields, `<tyr-doc>` attributes).
+- What an item is (key, kinds, names and values of its fields, its default layout) is said by its
+  own project's model, never by the opened one's (ADR 0070): take an `ItemRef` with the `World`
+  and read `w.member(r.project)`, not a model beside an `&Item`. Tests:
+  `crates/tyr-core/tests/common/contradicting.rs`, two models that contradict each other.
 - `vcs::once()` keeps git's answers for one command or request: hold it on the stack of that, never
   in a value that outlives it, and in a UI only after the state of the history
   (`vcs::Watched`) that its answer is kept by was noted (ADR 0007, "Each question once").

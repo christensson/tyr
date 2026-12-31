@@ -573,6 +573,10 @@ status on the right. An item with nothing in the left margin shows its short id 
 unless its layout shows the id elsewhere. `tyr check` reports a layout the model does not
 define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
 
+An item of another project that a list shows is placed by the document's layout too, by its
+rules for a type of that name; its key, its values' texts and, without such a rule, the built-in
+layout come from its own project's model ([ADR 0070](../adr/0070-an-item-is-read-by-its-own-model.md)).
+
 ## Names in plain words
 
 Field names such as `latency_ms`, `latencyMs` or `latency-ms` read "Latency ms" where tyr

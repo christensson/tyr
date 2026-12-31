@@ -758,10 +758,12 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             // Where its own document's layout places its values.
                             "laid" => super::document::layout_of_file(p, &it.file).ok().and_then(
                                 |choice| {
-                                    serde_json::to_value(super::document::lay_item_named(
-                                        &p.model, &choice, it,
-                                    ))
-                                    .ok()
+                                    let page = super::document::Page {
+                                        model: &p.model,
+                                        choice: &choice,
+                                    };
+                                    let laid = super::document::lay_item_named(page, &w, at(i));
+                                    serde_json::to_value(laid).ok()
                                 },
                             ),
                             // Outgoing links as `type KEY`, across projects too.

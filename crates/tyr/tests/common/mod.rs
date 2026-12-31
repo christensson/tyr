@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+#[path = "../../../tyr-core/tests/common/contradicting.rs"]
+pub mod contradicting;
+
 use std::path::{Path, PathBuf};
 use std::process::Output;
 

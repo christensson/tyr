@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::chapter::{Change, ChapterMove, LostLink, Step, Texts};
 use crate::formats::Views;
 use crate::graph::{ItemRef, World};
-use crate::model::{LayoutChoice, Model};
+use crate::model::{ItemLayout, LayoutChoice, Model};
 use crate::scan::{Item, LineIndex, Project};
 use crate::{Result, bail};
 
@@ -181,20 +181,43 @@ fn layout_value(model: &Model, it: &Item, n: &str) -> Option<Value> {
     }
 }
 
-/// The values of `it` placed by its rules under the layout `choice`.
-pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
-    lay(model, choice, it, false)
+/// The layout a page shows its items with: `choice` among the layouts of `model`, the model of
+/// the project the page belongs to. Which fields go where is the page's to say; what they are,
+/// with the item's key and default layout, is said by the model of the item's own project,
+/// which the functions below find by its [`ItemRef`](crate::graph::ItemRef) (ADR 0070).
+#[derive(Clone, Copy)]
+pub struct Page<'a> {
+    pub model: &'a Model,
+    pub choice: &'a LayoutChoice,
+}
+
+impl Page<'_> {
+    /// The item `r`, its own project's model, and where this page puts its values.
+    fn of<'w>(&self, w: &World<'w>, r: ItemRef) -> (&'w Item, &'w Model, ItemLayout) {
+        let it = w.item(r);
+        let own = &w.member(r.project).expect("a loaded project").project.model;
+        (
+            it,
+            own,
+            self.model.item_layout(self.choice, own, &it.item_type),
+        )
+    }
+}
+
+/// The values of the item `r` placed by its rules on `page`.
+pub fn lay_item(page: Page, w: &World, r: ItemRef) -> LaidItem {
+    lay(page, w, r, false)
 }
 
 /// [`lay_item`] for a reading view: the values of enum and bool fields as the model's
 /// `display:` shows them (ADR 0037), a converted value a string. Names stay as written:
-/// the view names them with [`Model::field_name`].
-pub fn lay_item_shown(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
-    lay(model, choice, it, true)
+/// the view names them with [`Model::field_name`] of the item's own project.
+pub fn lay_item_shown(page: Page, w: &World, r: ItemRef) -> LaidItem {
+    lay(page, w, r, true)
 }
 
-fn lay(model: &Model, choice: &LayoutChoice, it: &Item, shown: bool) -> LaidItem {
-    let lay = model.item_layout(choice, &it.item_type);
+fn lay(page: Page, w: &World, r: ItemRef, shown: bool) -> LaidItem {
+    let (it, model, lay) = page.of(w, r);
     let value = |n: &str| {
         let v = layout_value(model, it, n)?;
         if !shown {
@@ -224,11 +247,11 @@ fn lay(model: &Model, choice: &LayoutChoice, it: &Item, shown: bool) -> LaidItem
     }
 }
 
-/// The values of `it` placed by its rules under the layout `choice`, each with its name, as
+/// The values of the item `r` placed by its rules on `page`, each with its name, as
 /// `doc` gives them: the short id (named `id`) on the left when the layout puts nothing
 /// there and places the id nowhere.
-pub fn lay_item_named(model: &Model, choice: &LayoutChoice, it: &Item) -> DocLaid {
-    let lay = model.item_layout(choice, &it.item_type);
+pub fn lay_item_named(page: Page, w: &World, r: ItemRef) -> DocLaid {
+    let (it, model, lay) = page.of(w, r);
     let named = |names: &[String]| {
         names
             .iter()
@@ -707,16 +730,14 @@ pub struct DocValue {
     pub kind: Option<String>,
 }
 
-/// What `it` shows in a document: its key or short id, title and type; with `text` also its
-/// full id and text, and with `placed` the values the layout chosen there places (by the document's
-/// project's model, also for an item of another project a list shows).
-fn doc_item(
-    project: &Project,
-    it: &Item,
-    external: Option<String>,
-    text: bool,
-    placed: Option<(&Model, LayoutChoice)>,
-) -> DocItem {
+/// What the item `r` shows in a document of the opened project: its key or short id, title and
+/// type; with `text` also its full id and text, and with `placed` the values that the layout
+/// chosen there, one of the opened project's, places.
+fn doc_item(w: &World, r: ItemRef, text: bool, placed: Option<LayoutChoice>) -> DocItem {
+    let it = w.item(r);
+    let project = w.member(r.project).expect("a found item").project;
+    let external = (r.project != 0).then(|| project.model.id.clone()).flatten();
+    let page = &w.own().project.model;
     DocItem {
         item: crate::graph::key_or_short(project, it),
         id: text.then(|| it.id.clone()),
@@ -726,7 +747,13 @@ fn doc_item(
         obsolete: it.obsolete,
         file: text.then(|| it.file.clone()),
         text: text.then(|| it.data.clone()),
-        placed: placed.map(|(model, choice)| lay_item_named(model, &choice, it)),
+        placed: placed.map(|choice| {
+            let page = Page {
+                model: page,
+                choice: &choice,
+            };
+            lay_item_named(page, w, r)
+        }),
     }
 }
 
@@ -809,7 +836,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
     let list_name = |l: Option<usize>| l.and_then(|k| project.lists[k].layout.as_deref());
     let laid = |list: Option<&str>| {
         args.item_text
-            .then(|| (model, listed_layout(model, list, &doc.layout)))
+            .then(|| listed_layout(model, list, &doc.layout))
     };
     let failing: std::collections::HashSet<usize> = (doc.parts.iter())
         .filter_map(|p| match p {
@@ -833,32 +860,29 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 DocPart {
                     line: it.line,
                     end_line: it.end_line,
-                    item: Some(doc_item(project, it, None, args.item_text, laid(None))),
+                    item: Some(doc_item(
+                        &world,
+                        ItemRef::local(index),
+                        args.item_text,
+                        laid(None),
+                    )),
                     ..DocPart::default()
                 }
             }
             Part::Listed { r } => {
                 let rf = &project.refs[r];
-                let w = snap.world();
-                match crate::refs::target_in(&w, 0, &rf.target, rf.project.as_deref()) {
-                    crate::refs::Target::Found { item, .. } => {
-                        let m = w.member(item.project).expect("a found target");
-                        let external = (item.project != 0)
-                            .then(|| m.project.model.id.clone())
-                            .flatten();
-                        DocPart {
-                            line: rf.line,
-                            item: Some(doc_item(
-                                m.project,
-                                w.item(item),
-                                external,
-                                args.item_text,
-                                laid(list_name(rf.list)),
-                            )),
-                            listed: true,
-                            ..DocPart::default()
-                        }
-                    }
+                match crate::refs::target_in(&world, 0, &rf.target, rf.project.as_deref()) {
+                    crate::refs::Target::Found { item, .. } => DocPart {
+                        line: rf.line,
+                        item: Some(doc_item(
+                            &world,
+                            item,
+                            args.item_text,
+                            laid(list_name(rf.list)),
+                        )),
+                        listed: true,
+                        ..DocPart::default()
+                    },
                     _ => DocPart {
                         line: rf.line,
                         text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
@@ -867,25 +891,18 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     },
                 }
             }
-            Part::Found { q, item } => {
-                let m = world.member(item.project).expect("a found item");
-                let external = (item.project != 0)
-                    .then(|| m.project.model.id.clone())
-                    .flatten();
-                DocPart {
-                    line: project.queries[q].line,
-                    item: Some(doc_item(
-                        m.project,
-                        world.item(item),
-                        external,
-                        args.item_text,
-                        laid(list_name(Some(project.queries[q].list))),
-                    )),
-                    listed: true,
-                    found: true,
-                    ..DocPart::default()
-                }
-            }
+            Part::Found { q, item } => DocPart {
+                line: project.queries[q].line,
+                item: Some(doc_item(
+                    &world,
+                    item,
+                    args.item_text,
+                    laid(list_name(Some(project.queries[q].list))),
+                )),
+                listed: true,
+                found: true,
+                ..DocPart::default()
+            },
             Part::QueryNote { q, text } => DocPart {
                 line: project.queries[q].line,
                 text: Some(text),
@@ -902,24 +919,12 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     .zip(cells)
                     .zip(named.into_iter().chain(std::iter::repeat(false)))
                     .map(|((r, cells), named)| match r {
-                        crate::refs::Row::Item(item) => {
-                            let m = world.member(item.project).expect("a found item");
-                            let external = (item.project != 0)
-                                .then(|| m.project.model.id.clone())
-                                .flatten();
-                            DocRow {
-                                item: Some(doc_item(
-                                    m.project,
-                                    world.item(*item),
-                                    external,
-                                    args.item_text,
-                                    None,
-                                )),
-                                text: None,
-                                cells,
-                                named,
-                            }
-                        }
+                        crate::refs::Row::Item(item) => DocRow {
+                            item: Some(doc_item(&world, *item, args.item_text, None)),
+                            text: None,
+                            cells,
+                            named,
+                        },
                         crate::refs::Row::Broken(b) => DocRow {
                             item: None,
                             text: Some(b.clone()),
@@ -1475,6 +1480,10 @@ pub(super) fn prose_edit(
 }
 
 #[cfg(test)]
+#[path = "../../tests/common/contradicting.rs"]
+mod contradicting;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::graph::Graph;
@@ -1609,14 +1618,14 @@ mod tests {
 
         // The rules for an item type under each choice.
         let m = &p.model;
-        let spec = m.item_layout(&LayoutChoice::Paths("spec".into()), "req");
+        let spec = m.item_layout(&LayoutChoice::Paths("spec".into()), m, "req");
         assert_eq!(
             (spec.left, spec.after),
             (vec!["key".to_string()], vec!["status".to_string()])
         );
-        let other = m.item_layout(&LayoutChoice::Tag("other".into()), "req");
+        let other = m.item_layout(&LayoutChoice::Tag("other".into()), m, "req");
         assert_eq!(other.right, ["key"]);
-        let builtin = m.item_layout(&LayoutChoice::Builtin, "req");
+        let builtin = m.item_layout(&LayoutChoice::Builtin, m, "req");
         assert_eq!(
             (builtin.left, builtin.right),
             (vec!["key".to_string()], vec!["status".to_string()])
@@ -1654,29 +1663,38 @@ mod tests {
         let r1 = p
             .items
             .iter()
-            .find(|it| it.file == "specs/b.md" && it.fields["key"] == "R-1")
+            .position(|it| it.file == "specs/b.md" && it.fields["key"] == "R-1")
             .unwrap();
-        let ids = lay_item(&p.model, &layout_of_file(&p, "specs/b.md").unwrap(), r1);
+        let graph = Arc::new(Graph::new(&p));
+        let w = World::single(&p, &graph);
+        let lay = |choice: LayoutChoice| {
+            let page = Page {
+                model: &p.model,
+                choice: &choice,
+            };
+            lay_item(page, &w, ItemRef::local(r1))
+        };
+        let ids = lay(layout_of_file(&p, "specs/b.md").unwrap());
         assert_eq!(
             ids,
             LaidItem {
                 left: vec![],
                 right: vec![],
                 before: vec![
-                    ("id".into(), Value::from(r1.id.clone())),
+                    ("id".into(), Value::from(p.items[r1].id.clone())),
                     ("key".into(), Value::from("R-1"))
                 ],
                 after: vec![("type".into(), Value::from("req"))],
                 margin_id: false,
             }
         );
-        let spec = lay_item(&p.model, &LayoutChoice::Tag("spec".into()), r1);
+        let spec = lay(LayoutChoice::Tag("spec".into()));
         assert_eq!(
             (spec.left, spec.margin_id),
             (vec![Value::from("R-1")], false)
         );
         // Nothing on the left and the id not placed: the margin shows the short id.
-        let other = lay_item(&p.model, &LayoutChoice::Tag("other".into()), r1);
+        let other = lay(LayoutChoice::Tag("other".into()));
         assert_eq!(
             (other.right, other.margin_id),
             (vec![Value::from("R-1")], true)
@@ -1800,6 +1818,91 @@ mod tests {
                 "é <tyr-item> `<tyr-doc>` </tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
             ),
             "é &lt;tyr-item> `<tyr-doc>` &lt;/tyr-field> <tyr-ref target=\"a\"/>\n\n```\n<tyr-link>\n```\n"
+        );
+    }
+
+    /// <tyr-item id="900a8a36-790c-4af9-b0e6-9440a6d98b99" type="unittest">
+    /// An item of another project that a list or its query shows is placed with its key, its
+    /// fields' kinds and its default layout by its own project's model, where the document's
+    /// project has a type of that name with other fields and where it has none, in both
+    /// directions; the document's layout for a type of that name goes on applying; the
+    /// project's own items are placed by its own model.
+    /// <tyr-link type="verifies" target="bddbb086-978a-4e8f-9e4b-274d2abc0ee1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn listed_items_by_their_own_model() {
+        let d = tempfile::tempdir().unwrap();
+        super::contradicting::contradicting(d.path());
+        let placed = |dir: &str, file: &str| -> Vec<String> {
+            let ws = crate::api::Workspace::open(&d.path().join(dir), crate::api::Access::ReadOnly)
+                .unwrap();
+            let args = DocArgs {
+                file: Some(file.into()),
+                item_text: true,
+                ..DocArgs::default()
+            };
+            let r = run_doc(&ws, &args).unwrap();
+            let line = |vs: &[DocValue]| -> String {
+                (vs.iter())
+                    .map(|v| {
+                        let kind = v
+                            .kind
+                            .as_deref()
+                            .map_or(String::new(), |k| format!(" ({k})"));
+                        format!("{}={}{kind}", v.name, crate::graph::value_text(&v.value))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            (r.parts.iter())
+                .filter_map(|p| p.item.as_ref())
+                .map(|i| {
+                    let l = i.placed.as_ref().unwrap();
+                    let at = [&l.left, &l.right, &l.before, &l.after].map(|v| line(v));
+                    format!("{}: {}", i.item, at.join(" | "))
+                })
+                .collect()
+        };
+        let prd = "PRD-4: key=PRD-4 | status=in_review |  | ";
+        let rig = "RIG-7: code=RIG-7 | status=new |  | ";
+        let bay = "bay nine: site=bay nine | status=in_review |  | ";
+        let note = "NOTE-1: key=NOTE-1 | status=new |  | ";
+        for dir in ["vehicle", "platform"] {
+            assert_eq!(placed(dir, "list.md"), [prd, rig, bay, note], "{dir}");
+        }
+        // A query's list with a layout for every type.
+        assert_eq!(
+            placed("vehicle", "found.md"),
+            [
+                "PRD-4: status=in_review | key=PRD-4 |  | ",
+                "RIG-7: status=new | key=RIG-7 |  | "
+            ]
+        );
+        assert_eq!(
+            placed("platform", "found.md"),
+            [
+                "bay nine: status=in_review | key=bay nine |  | ",
+                "NOTE-1: status=new | key=NOTE-1 |  | "
+            ]
+        );
+        // The page's layout for `prd_req`, whose items' values are their own.
+        assert_eq!(
+            placed("vehicle", "full.md"),
+            [
+                "PRD-4: key=PRD-4 | status=in_review | grade=asil_b | test_field=Some **bold** text (markdown), notes=Plain **stars** kept (text)",
+                rig,
+                "bay nine: key=bay nine | status=in_review | grade=asil_b | test_field=on, notes=Own **bold** notes (markdown)",
+                note,
+            ]
+        );
+        assert_eq!(
+            placed("platform", "full.md"),
+            [
+                "PRD-4: id=aaaaaaaa-0000-4000-8000-000000000001 | grade=asil_b |  | key=PRD-4",
+                rig,
+                "bay nine: id=bbbbbbbb-0000-4000-8000-000000000001 | grade=asil_b |  | key=bay nine",
+                note,
+            ]
         );
     }
 }

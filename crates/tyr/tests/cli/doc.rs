@@ -1380,3 +1380,78 @@ fn a_document_from_a_line() {
     let r = tyr(p, &how.split(' ').skip(1).collect::<Vec<_>>());
     assert_eq!(r.code, 0, "{}", r.stderr);
 }
+
+/// <tyr-item id="f994d451-c31f-415f-85e9-7ea67f3001c9" type="integrationtest">
+/// `tyr doc FILE` and `tyr show FILE --use-layout` head an item of another project by its own
+/// project's key, never by a field that is unique only here nor by its short id, and, rendered,
+/// name its fields and values as that project does, also where a layout of the document
+/// places them; the project's own items of the same type name keep their names, values and key.
+/// <tyr-link type="verifies" target="bddbb086-978a-4e8f-9e4b-274d2abc0ee1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn listed_items_read_as_in_their_own_project() {
+    let d = tempfile::tempdir().unwrap();
+    contradicting::contradicting(d.path());
+    // Each item as its first line's margin and right edge, then its lines of values.
+    let shown = |dir: &str, args: &[&str]| -> Vec<String> {
+        let r = tyr(&d.path().join(dir), args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        (r.stdout.lines())
+            .filter(|l| l.contains('╎'))
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| l != "╎" && l != "╎ It shall." && !l.starts_with("╎ from "))
+            .collect()
+    };
+    let plain = [
+        "PRD-4 ╎ ## Interval in_review",
+        "RIG-7 ╎ ## Rig new",
+        "bay nine ╎ ## Bay in_review",
+        "NOTE-1 ╎ ## Note new",
+    ];
+    let rendered = [
+        "PRD-4 ╎ Interval Under review",
+        "RIG-7 ╎ Rig Being built",
+        "bay nine ╎ Bay Waiting for customer",
+        "NOTE-1 ╎ Note Just in",
+    ];
+    // `own.md` holds items and lists the other project's: its lines with a dashed bar.
+    for (dir, others) in [("vehicle", 0..2), ("platform", 2..4)] {
+        for (args, rows) in [
+            (&["doc", "list.md"][..], 0..4),
+            (&["doc", "own.md"], others.clone()),
+            (&["show", "own.md", "--use-layout"], others.clone()),
+        ] {
+            let with = |mode| [args, &[mode]].concat();
+            let at = format!("{dir} {args:?}");
+            assert_eq!(shown(dir, &with("--plain")), plain[rows.clone()], "{at}");
+            if cfg!(feature = "tui") {
+                assert_eq!(shown(dir, &with("--rendered")), rendered[rows], "{at}");
+            }
+        }
+    }
+    assert_eq!(
+        shown("vehicle", &["doc", "found.md", "--plain"]),
+        ["in_review ╎ ## Interval PRD-4", "new ╎ ## Rig RIG-7"]
+    );
+    if cfg!(feature = "tui") {
+        let full = shown("vehicle", &["doc", "full.md", "--rendered"]);
+        for want in [
+            "╎ Safety grade ASIL B",
+            "PRD-4 ╎ Interval Under review",
+            "╎ Paint grade Bee",
+            "bay nine ╎ Bay Waiting for customer",
+        ] {
+            assert!(full.iter().any(|l| l == want), "{want}\n{full:#?}");
+        }
+        assert!(full.iter().any(|l| l.contains("Switched on")), "{full:#?}");
+    }
+    let j = tyr(
+        &d.path().join("vehicle"),
+        &["show", "own.md", "--use-layout", "--format", "json"],
+    )
+    .json();
+    let left: Vec<_> = (j["items"].as_array().unwrap().iter())
+        .map(|i| i["left"][0].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["bay nine", "NOTE-1", "PRD-4", "RIG-7"]);
+}

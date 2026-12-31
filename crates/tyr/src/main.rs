@@ -1481,7 +1481,7 @@ fn layout_items(
     rendered: bool,
 ) -> Result<Vec<crate::render::LayoutItem>> {
     use std::collections::HashMap;
-    use tyr_core::api::document::{lay_item, lay_item_shown, layout_of_file};
+    use tyr_core::api::document::{Page, lay_item, lay_item_shown, layout_of_file};
     let snap = ws.snapshot();
     let w = snap.world();
     let mut layouts: HashMap<(usize, String), tyr_core::model::LayoutChoice> = HashMap::new();
@@ -1507,15 +1507,20 @@ fn layout_items(
             list.and_then(|l| l.layout.as_deref()),
             &layouts[&key],
         );
-        let model = if list.is_some() {
-            &ws.project().model
-        } else {
-            &m.project.model
+        // The page chooses the layout; the item's own project says what its values are and
+        // how they are named (ADR 0070).
+        let model = &m.project.model;
+        let page = Page {
+            model: match list {
+                Some(_) => &ws.project().model,
+                None => model,
+            },
+            choice,
         };
         let summary = ws.summary_ref(r);
         let mut l = match rendered {
-            true => lay_item_shown(model, choice, it),
-            false => lay_item(model, choice, it),
+            true => lay_item_shown(page, &w, r),
+            false => lay_item(page, &w, r),
         };
         if l.margin_id {
             l.left = vec![summary.short_id.clone().into()];

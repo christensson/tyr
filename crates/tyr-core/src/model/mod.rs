@@ -1240,11 +1240,17 @@ impl Model {
         }
     }
 
-    /// Where the document view shows the fields of an item type under a layout: the
+    /// Where a document of this project shows the fields of an item type under a layout: the
     /// layout's rules for the type (or for `"*"`), else the built-in ones: the type's
     /// key field (`key`, else its first unique field) on the left, `status` on the right if
-    /// it has one.
-    pub fn item_layout(&self, choice: &LayoutChoice, item_type: &str) -> ItemLayout {
+    /// it has one. `own` is the model of the item's project, which says what fields the type
+    /// has: another one for an item of another project that a list shows (ADR 0070).
+    pub(crate) fn item_layout(
+        &self,
+        choice: &LayoutChoice,
+        own: &Model,
+        item_type: &str,
+    ) -> ItemLayout {
         let named = match choice {
             LayoutChoice::Tag(n) | LayoutChoice::Paths(n) => self.layout(n),
             LayoutChoice::Builtin => None,
@@ -1252,7 +1258,7 @@ impl Model {
         if let Some(l) = named.and_then(|l| l.for_type(item_type)) {
             return l.clone();
         }
-        let Some(def) = self.item_type(item_type) else {
+        let Some(def) = own.item_type(item_type) else {
             return ItemLayout::default();
         };
         ItemLayout {
@@ -1664,7 +1670,7 @@ mod tests {
             "{base}layouts:\n  - name: x\n    items:\n      a: {{before: [id, type], left: [file, line]}}\n      \"*\": {{after: [id]}}\n"
         ))
         .unwrap();
-        let a = m.item_layout(&LayoutChoice::Tag("x".into()), "a");
+        let a = m.item_layout(&LayoutChoice::Tag("x".into()), &m, "a");
         assert_eq!(a.before, ["id", "type"]);
         assert!(a.names("id") && a.names("line") && !a.names("k"));
         let m = load(&format!(

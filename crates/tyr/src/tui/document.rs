@@ -7,11 +7,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::document::{Document, LaidItem, Part, lay_item, lay_item_shown};
+use tyr_core::api::document::{Document, LaidItem, Page, Part, lay_item, lay_item_shown};
 use tyr_core::graph::{ItemRef, value_text};
 use tyr_core::model::WebLink;
 use tyr_core::refs::Row;
-use tyr_core::scan::Item;
 
 const ACCENT: Color = Color::Cyan;
 /// The widest left margin; longer values are cut.
@@ -709,10 +708,12 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
         tyr_core::api::document::listed_layout(model, list, &v.doc.layout)
     };
     // Rendered, names and fixed values read as the model shows them (ADR 0037).
-    let laid_of = |it: &Item, from: Option<usize>| -> LaidItem {
+    let laid_of = |r: ItemRef, from: Option<usize>| -> LaidItem {
+        let choice = &choice_of(from);
+        let page = Page { model, choice };
         match s.rendered {
-            true => lay_item_shown(model, &choice_of(from), it),
-            false => lay_item(model, &choice_of(from), it),
+            true => lay_item_shown(page, &w, r),
+            false => lay_item(page, &w, r),
         }
     };
     let shown_text = |k: usize, data: &str| -> String {
@@ -724,7 +725,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     };
     let left_label = |r: ItemRef, from: Option<usize>| -> String {
         // The short id by default, unless the layout shows the id elsewhere.
-        margin_label(s.ws, r, &laid_of(s.ws.item_ref(r), from))
+        margin_label(s.ws, r, &laid_of(r, from))
     };
     let shown_items: Vec<(ItemRef, Option<usize>)> = v
         .doc
@@ -913,7 +914,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 });
                 let one = One {
                     r,
-                    laid: laid_of(it, from),
+                    laid: laid_of(r, from),
                     label: left_label(r, from),
                     held,
                     markdown: v.doc.markdown,

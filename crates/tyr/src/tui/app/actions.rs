@@ -44,11 +44,10 @@ impl App {
         let sum = self.ws.summary_ref(f);
         let name = sum.key.clone().unwrap_or(sum.short_id.clone());
         let blocked = self.write_blocked();
-        let fields: Vec<String> = self
-            .ws
-            .project()
-            .model
-            .item_type(&it.item_type)
+        // The fields its own project gives it, also where that isn't the opened one (ADR 0070).
+        let def = (self.ws.snapshot().world().member(f.project))
+            .and_then(|m| m.project.model.item_type(&it.item_type));
+        let fields: Vec<String> = def
             .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
             .unwrap_or_default();
         let field_list = match fields.len() {
@@ -67,8 +66,7 @@ impl App {
         };
         let w = |b: Option<String>| blocked.clone().or(b);
         // Only for a type with fields of several lines (ADR 0027).
-        let long = (self.ws.project().model.item_type(&it.item_type))
-            .is_some_and(|d| d.fields.iter().any(|f| f.kind.is_long()));
+        let long = def.is_some_and(|d| d.fields.iter().any(|f| f.kind.is_long()));
         let undo = tyr_core::api::split::undo::of(&self.ws, &it.id);
         let mut items = vec![
             MenuItem {

@@ -455,3 +455,18 @@ A flag that says what `tyr doc` shows (`--all`, `--plain`, `--rendered`, `--cont
 <tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bddbb086-978a-4e8f-9e4b-274d2abc0ee1" type="sw-req" status="implemented">
+```
+
+### Listed items by their own definitions
+
+An item of another project that a `<tyr-list>` or its query shows in a document shall be placed by the layout that the list or its document names, where that has rules for a type of its name. Its key, the names of its fields, the texts of their values and, without such rules, its default layout shall be read from the model of its own project, also when the model of the document's project has a type or a field of the same name (ADR 0070). `tyr doc FILE`, `tyr show FILE --use-layout`, `placed` in the JSON of `doc` and the Document perspective of the terminal UI shall agree on it; `placed` and the terminal UI shall read the kinds of its long fields, text or Markdown, from that model too. The terminal UI shall name, in the actions of an item of another project, the fields that project gives it.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-32</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

@@ -74,5 +74,6 @@ whether it holds and which later decision amends or replaces it.
 - [0066: A diff limited by a query](0066-a-diff-limited-by-a-query.md)
 - [0067: Links that lead nowhere are told where a project asks](0067-broken-links-are-told-where-asked.md)
 - [0068: What a merge did not keep is told, not joined](0068-what-a-merge-did-not-keep.md)
+- [0070: An item is read by its own project's model](0070-an-item-is-read-by-its-own-model.md)
 
 <!-- End of the generated list -->
