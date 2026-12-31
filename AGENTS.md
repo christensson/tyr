@@ -143,8 +143,15 @@ is in `docs/architecture.md` and `docs/adr/`.
   the issue too early.
 
 ## Pitfalls
-- Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
-  (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
+- Paths in tyr's code, the same on Windows: one inside the project is shown with `/`
+  (`Model::rel_path`, `slashed`), a whole one as the system writes it, without the `\\?\` of
+  `canonicalize` (`shown_dir`; in a hint `in_own_directory`). Files are compared as paths,
+  never as text: one file has several spellings.
+- Paths in tests: they come from `example()`, `top()` or `common::real_path`, never a raw
+  tempdir (macOS `/private`, Windows `RUNNER~1`, `\\?\`). Parse JSON before looking for a path
+  in it, and never look in `{:?}` text: both double Windows' `\`. A path that is compared is
+  joined name by name (`join("a").join("b")`, not `join("a/b")`), and the expected text comes
+  from the function tyr uses, since tyr shortens and quotes.
 - A dev-dependency that turns on features of a normal dependency (tempfile: rustix
   `fs`, `default`) makes `cargo test` build a second tyr; `verify --full` names the
   package: give it the same features in the workspace `Cargo.toml`.
