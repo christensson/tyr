@@ -1500,7 +1500,7 @@ mod tests {
     /// A table part of `doc` is drawn as a table: a heading per column, each row's cells,
     /// the key cell a link to its item (not for another project's item), a broken
     /// reference's row marked, its text escaped; and a note when no row or no valid column.
-    /// Headings read as the model shows the names: its style, words and labels.
+    /// Headings are those of `doc`'s answer, also of another project's field.
     /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
     /// <tyr-link type="verifies" target="54bc24c9-040d-4004-b714-ebfa9a32a705"></tyr-link>
     /// </tyr-item>
@@ -1508,6 +1508,7 @@ mod tests {
     fn document_tables_show_their_rows() {
         let t = json!({
             "columns": ["key", "title", "safety_level"],
+            "headings": ["Key", "Title", "Paint grade / Safety <grade>"],
             "rows": [
                 {"item": {"item": "SYS-BRK-1", "type": "sys_req", "title": "Stop"},
                  "cells": ["SYS-BRK-1", "Stop <fast>", "ASIL-D"]},
@@ -1516,30 +1517,21 @@ mod tests {
                 {"text": "9c3ce621", "cells": ["9c3ce621", "", ""]},
             ]
         });
-        let d = tyr_core::display::ModelDisplay::default();
-        let html = table_html(&t, &d);
+        let html = table_html(&t);
+        // The headings are the answer's, whatever the model of the project shown calls them.
         assert!(
-            html.contains("<th>Key</th><th>Title</th><th>Safety level</th>"),
+            html.contains(
+                "<th>Key</th><th>Title</th><th>Paint grade / Safety &lt;grade&gt;</th></tr>"
+            ),
             "{html}"
         );
         assert!(html.contains("data-item=\"SYS-BRK-1\">SYS-BRK-1</a></td><td>Stop &lt;fast&gt;</td><td>ASIL-D</td>"), "{html}");
         assert!(html.contains("<td>CUS-1</td>"), "{html}");
         assert!(html.contains("<tr class=\"broken\""), "{html}");
-        // Headings as the model shows the names: its style, words and labels.
-        let m = json!({"display": {"words": ["ASIL"]}, "items": [{"name": "req", "fields": [
-            {"name": "latencyMs", "type": "float", "label": "Latency (ms)"}]}]});
-        let shown = tyr_core::display::ModelDisplay::from_model_json(&m);
-        let t2 = json!({"columns": ["key", "latencyMs", "asil_level"],
-            "rows": [{"item": {"item": "R-1"}, "cells": ["R-1", "2", "x"]}]});
-        let html = table_html(&t2, &shown);
-        assert!(
-            html.contains("<th>Key</th><th>Latency (ms)</th><th>ASIL level</th>"),
-            "{html}"
-        );
-        let none = table_html(&json!({"columns": ["key"], "rows": []}), &d);
+        let none = table_html(&json!({"columns": ["key"], "rows": []}));
         // Where a query of it fails, the note after it says why.
         assert_eq!(
-            table_html(&json!({"columns": ["key"], "rows": [], "fails": true}), &d),
+            table_html(&json!({"columns": ["key"], "rows": [], "fails": true})),
             ""
         );
         assert!(none.contains("No item matches the table"));
@@ -1547,7 +1539,7 @@ mod tests {
         let asks = "where a == \"<b>\" && title.contains(\"a long, long, long, long, long, long, long, long, long, long title\") && c";
         let mut t = json!({"columns": ["key"], "rows": [],
             "caption": {"finds": "nothing found", "asks": asks}});
-        let html = table_html(&t, &d);
+        let html = table_html(&t);
         assert!(!html.contains("No item") && !html.contains("<b>"), "{html}");
         let whole = crate::md::escape(asks);
         assert!(
@@ -1558,10 +1550,10 @@ mod tests {
         );
         assert!(html.contains(" &amp;&amp; …</span>"), "{html}");
         t["rows"] = json!([{"item": {"item": "R-1"}, "cells": ["R-1"]}]);
-        let html = table_html(&t, &d);
+        let html = table_html(&t);
         assert!(html.find("nothing found").unwrap() < html.find("<table").unwrap());
         assert!(
-            table_html(&json!({"columns": [], "rows": []}), &d).contains("without valid columns")
+            table_html(&json!({"columns": [], "rows": []})).contains("without valid columns")
         );
     }
 

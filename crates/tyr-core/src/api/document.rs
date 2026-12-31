@@ -645,8 +645,7 @@ pub struct DocPart {
 pub struct DocTable {
     /// The column names, as `tyr list --select` takes them.
     pub columns: Vec<String>,
-    /// The columns' headings, as the table's text writes them. Not in the JSON.
-    #[serde(skip)]
+    /// The columns' headings, as the table's text writes them.
     pub headings: Vec<String>,
     /// What its queries ask and how many items they find; left out without a query.
     #[serde(default, skip_serializing_if = "Option::is_none")]

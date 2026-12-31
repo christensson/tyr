@@ -1357,7 +1357,7 @@ fn doc_body(
                             });
                             return view! { <div class="doc-table" id=format!("l{line}")>
                                 {remove}
-                                <div class="md" inner_html=table_html(t, &store().display.get())></div>
+                                <div class="md" inner_html=table_html(t)></div>
                                 {unlist}
                             </div> }.into_any();
                         }
@@ -1553,17 +1553,18 @@ pub(super) fn doc_item_id(it: &Value) -> String {
     OwnId::or_empty(OwnId::of_item(it).as_ref()).to_string()
 }
 
-/// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a
-/// heading per column, a row per item, its key (or else first) cell a link to the item, a
-/// broken reference's row marked; a note where no item matches or the columns are not
-/// valid, as in the TUI. Headings as the model shows the names, as the table's text writes
-/// them (ADR 0037).
-pub(super) fn table_html(t: &Value, display: &tyr_core::display::ModelDisplay) -> String {
+/// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns, their headings and
+/// its rows): a heading per column, a row per item, its key (or else first) cell a link to the
+/// item, a broken reference's row marked; a note where no item matches or the columns are not
+/// valid, as in the TUI. The headings are the core's, as the table's text writes them
+/// (ADR 0071): the model of the project shown does not know another project's names.
+pub(super) fn table_html(t: &Value) -> String {
     use crate::md::escape;
-    let columns: Vec<&str> = t["columns"]
-        .as_array()
-        .map(|c| c.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+    let words = |v: &Value| -> Vec<String> {
+        let of = v.as_array().into_iter().flatten();
+        of.filter_map(|c| c.as_str().map(str::to_string)).collect()
+    };
+    let columns = words(&t["columns"]);
     let rows = t["rows"].as_array().cloned().unwrap_or_default();
     let note = |n: &str| format!("<p class=\"muted\">{}</p>", escape(n));
     if columns.is_empty() {
@@ -1595,8 +1596,8 @@ pub(super) fn table_html(t: &Value, display: &tyr_core::display::ModelDisplay) -
         .or_else(|| columns.iter().position(|c| *c == "id"))
         .unwrap_or(0);
     let mut out = above + "<div class=\"table-wrap\"><table><thead><tr>";
-    for c in &columns {
-        out.push_str(&format!("<th>{}</th>", escape(&display.column(c))));
+    for h in words(&t["headings"]) {
+        out.push_str(&format!("<th>{}</th>", escape(&h)));
     }
     out.push_str("</tr></thead><tbody>");
     for r in &rows {

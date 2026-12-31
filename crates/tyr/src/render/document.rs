@@ -88,6 +88,10 @@ impl Text for DocResult {
 pub fn doc_part(p: &tyr_core::api::document::DocPart, s: &Styles) -> String {
     let mut out = String::new();
     if let Some(t) = &p.table {
+        if t.columns.is_empty() {
+            let note = "a table without valid columns (see `tyr check`)";
+            return format!("{:>4}  {note}\n\n", p.line);
+        }
         // The table as a grid, its rows as they are now.
         let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
         let mut lines = tyr_core::refs::grid(&t.headings, &cells, false);

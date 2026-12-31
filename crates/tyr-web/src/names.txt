@@ -173,6 +173,7 @@ DocPart.text
 DocResult.documents
 DocResult.fields
 DocResult.file
+DocResult.headings
 DocResult.id
 DocResult.layout
 DocResult.lines
@@ -184,6 +185,7 @@ DocRow.text
 DocTable.caption
 DocTable.columns
 DocTable.fails
+DocTable.headings
 DocTable.rows
 DocTable.written
 DocValue.kind

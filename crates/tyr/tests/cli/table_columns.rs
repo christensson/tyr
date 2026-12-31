@@ -249,6 +249,52 @@ fn a_new_table_takes_the_columns_of_the_projects_asked() {
     assert_eq!(text.matches("| [PRD-4](").count(), 2, "{text}");
 }
 
+/// <tyr-item id="9ce03cb8-96a6-463f-b2b6-3b58aa3b918f" type="integrationtest">
+/// `doc` gives a table's headings in JSON, those its text has; in text, a table with a wrong
+/// column is a note that says so, not rows without columns.
+/// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+/// </tyr-item>
+#[test]
+fn doc_gives_the_headings_of_a_table() {
+    let d = tempfile::tempdir().unwrap();
+    contradicting(d.path());
+    for (dir, grade) in [
+        ("vehicle", "Safety grade / Paint grade"),
+        ("platform", "Paint grade / Safety grade"),
+    ] {
+        let p = d.path().join(dir);
+        let r = tyr(&p, &["doc", "table.md", "--outline", "--format", "json"]);
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        let parts = v["parts"].as_array().unwrap();
+        let t = &parts.iter().find(|x| !x["table"].is_null()).unwrap()["table"];
+        assert_eq!(
+            t["columns"],
+            json!(["key", "grade", "status", "site", "code"])
+        );
+        assert_eq!(
+            t["headings"],
+            json!(["Key", grade, "Status", "Site", "Code"])
+        );
+        assert_eq!(tyr(&p, &["check", "--fix"]).code, 0);
+        let text = read(&p, "table.md");
+        let head =
+            (text.lines().find(|l| l.starts_with("| Key"))).unwrap_or_else(|| panic!("{text}"));
+        let written: Vec<&str> = head.trim_matches('|').split('|').map(str::trim).collect();
+        assert_eq!(json!(written), t["headings"]);
+    }
+    let p = d.path().join("vehicle");
+    let text = read(&p, "table.md").replace("site, code", "site, cod");
+    write_file(&p, "table.md", &text);
+    let r = tyr(&p, &["doc", "table.md", "--outline"]);
+    assert!(
+        r.stdout
+            .contains("   3  a table without valid columns (see `tyr check`)\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("not known"), "{}", r.stdout);
+}
+
 /// <tyr-item id="0390fbb6-73c0-46f8-8cad-479c18d96388" type="integrationtest">
 /// A selection whose table shows a column of the product selects what it selects without it:
 /// `events` judges the same. With a misspelt one the selection is not known, as its rows wait,

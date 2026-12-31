@@ -2363,6 +2363,11 @@ fn references_over_mcp() {
         "{r}"
     );
     assert_eq!(
+        listed[4]["table"]["headings"],
+        json!(["Key", "Title", "Asil"]),
+        "{r}"
+    );
+    assert_eq!(
         listed[4]["table"]["rows"][1]["cells"],
         json!(["SYS-BRK-2", "Brake light", "B"]),
         "{r}"
