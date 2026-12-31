@@ -24,12 +24,11 @@ fn main() {
     // With `TYR_NO_WEB`, the placeholder, as without the assets; assets/ is then not
     // watched.
     let app = !without && dir.join("index.html").is_file();
-    // Watch assets/ when it exists, else the crate's directory, whose time changes when
-    // `cargo xtask web` creates assets/: a path that does not exist would rerun this
-    // script, and rebuild tyr-server and tyr, on every build.
+    // assets/ is in git, with a `.gitignore` alone until `cargo xtask web` fills it: a path
+    // that does not exist would rerun this script, and rebuild tyr-server and tyr, on every
+    // build, and watching the crate's directory instead on every edit in src/.
     if !without {
-        let watched = if dir.is_dir() { "assets" } else { "." };
-        println!("cargo:rerun-if-changed={watched}");
+        println!("cargo:rerun-if-changed=assets");
     }
     // `TYR_REQUIRE_WEB` changes nothing when the app is embedded: watched only when it is
     // not, else each switch (verify builds tyr with it, tests without) reruns this script
@@ -119,6 +118,8 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
         let p = e.path();
         if p.is_dir() {
             collect(root, &p, out);
+        } else if e.file_name() == ".gitignore" {
+            // Keeps assets/ in git; no file of the app.
         } else {
             let rel = p
                 .strip_prefix(root)

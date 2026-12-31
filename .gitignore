@@ -27,5 +27,6 @@ rustc-ice-*.txt
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 
-# Built by `cargo xtask web`
-crates/tyr-server/assets/
+# Built by `cargo xtask web`; the folder itself is kept (crates/tyr-server/build.rs)
+crates/tyr-server/assets/*
+!crates/tyr-server/assets/.gitignore

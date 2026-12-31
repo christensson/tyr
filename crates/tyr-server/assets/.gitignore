@@ -1,0 +1,4 @@
+# The browser app, built here by `cargo xtask web`. The folder is in git so that build.rs can
+# watch it before the first build.
+*
+!.gitignore

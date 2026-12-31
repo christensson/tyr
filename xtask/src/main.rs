@@ -453,7 +453,8 @@ pub(crate) fn gzip_size(bytes: &[u8]) -> usize {
 /// Makes `to` hold what `from` holds: writes the files whose bytes differ or that are
 /// missing (through a temporary file, so that an interrupted run leaves no half file),
 /// leaves the others (and their times) alone, and removes what `from` has not. An
-/// entry of another kind (a file where a directory belongs, a link) is replaced.
+/// entry of another kind (a file where a directory belongs, a link) is replaced. A
+/// `.gitignore` stays: it keeps the assets' folder in git.
 fn sync_dir(from: &Path, to: &Path) -> Result<(), String> {
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let remove = |p: &Path| -> Result<(), String> {
@@ -491,7 +492,8 @@ fn sync_dir(from: &Path, to: &Path) -> Result<(), String> {
     }
     for entry in std::fs::read_dir(to).map_err(|e| at(to, e))? {
         let entry = entry.map_err(|e| at(to, e))?;
-        if !keep.contains(&entry.file_name()) {
+        let name = entry.file_name();
+        if !keep.contains(&name) && name != ".gitignore" {
             remove(&entry.path())?;
         }
     }
@@ -580,9 +582,35 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="abf467ea-2d0b-4d4f-8dfd-1b1976b970b0" type="unittest">
+    /// tyr-server's build script watches the assets' folder and never the whole crate, so
+    /// that a change to a test there builds no library again; git keeps the folder, whose
+    /// `.gitignore` is not embedded.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_servers_build_script_watches_the_assets_alone() {
+        let script = include_str!("../../crates/tyr-server/build.rs");
+        let watched: Vec<&str> = (script.split("cargo:rerun-if-changed=").skip(1))
+            .map(|s| s.split('"').next().unwrap())
+            .collect();
+        // The last is the favicon's path.
+        assert_eq!(watched, ["src/gz.rs", "assets", "{}"]);
+        assert!(script.contains("e.file_name() == \".gitignore\""));
+        // Compiling this needs the file, which git keeps for the folder's sake.
+        let kept = include_str!("../../crates/tyr-server/assets/.gitignore");
+        assert!(kept.ends_with("\n*\n!.gitignore\n"), "{kept}");
+        let root = include_str!("../../.gitignore");
+        assert!(
+            root.lines()
+                .any(|l| l == "!crates/tyr-server/assets/.gitignore")
+        );
+    }
+
     /// <tyr-item id="e5c920a7-067b-43ae-ba5e-7b321eaacc6b" type="unittest">
     /// `xtask web` writes only the assets that changed, so that tyr-server is not rebuilt
-    /// for the same bytes, and removes those the app no longer has.
+    /// for the same bytes, and removes those the app no longer has, but not the
+    /// `.gitignore` that keeps their folder in git.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -599,6 +627,7 @@ mod tests {
         write(out.join("a"), "same");
         write(out.join("d/b"), "old");
         write(out.join("stale"), "x");
+        write(out.join(".gitignore"), "*");
         write(out.join("old/x"), "x");
         // A directory where the stage has a file, a file where it has a directory.
         write(stage.join("f"), "file");
@@ -625,7 +654,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(names, ["a", "d", "e", "f"]);
+        assert_eq!(names, [".gitignore", "a", "d", "e", "f"]);
         assert_eq!(std::fs::read_to_string(out.join("f")).unwrap(), "file");
         assert_eq!(std::fs::read_to_string(out.join("e/c")).unwrap(), "c");
         let modified = std::fs::metadata(out.join("a"))

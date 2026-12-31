@@ -194,8 +194,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   `validation/index.json` (read the diff: a changed report is a changed decision). A new
   diagnostic code needs a case, a new case its `case` item.
 - Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`
-  (git-ignored), which build.rs embeds: rebuild tyr after it. `verify --web` leaves the
-  larger `--quick` build embedded: run `cargo xtask web` before a release build of tyr.
+  (git keeps only the folder), which build.rs embeds: rebuild tyr after it. `verify --web`
+  leaves the larger `--quick` build embedded: run `cargo xtask web` before a release build of
+  tyr.
   Without assets a placeholder page is served (`TYR_REQUIRE_WEB=1` fails the build
   instead). tyr-core must keep compiling to wasm32.
 - CI builds tyr-server without the web app; locally `assets/` usually holds one, so a
