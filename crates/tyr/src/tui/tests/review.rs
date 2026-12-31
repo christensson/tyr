@@ -765,3 +765,30 @@ fn reviewed_links_are_listed_when_asked() {
         "where it is shown"
     );
 }
+
+/// <tyr-item id="a0e46cc8-9ef4-4844-9531-4a991e9aacc8" type="unittest">
+/// With nothing to review, the keys that go through the list in Review do nothing and end nothing.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn keys_in_an_empty_review_do_nothing() {
+    let (d, _) = example();
+    let reviewed = std::fs::read_to_string(d.path().join("tyr-model.yaml")).unwrap();
+    assert!(reviewed.contains("review: true"));
+    for dir in ["requirements", "src", "tests"] {
+        std::fs::remove_dir_all(d.path().join(dir)).unwrap();
+    }
+    let one = "<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"note\">\n\n# One\n\n</tyr-item>\n";
+    std::fs::write(d.path().join("a.md"), one).unwrap();
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    assert_eq!(app.perspective, app::Perspective::Review);
+    for c in "jkgG,.JK[]".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    for c in [KeyCode::Down, KeyCode::Up, KeyCode::Home, KeyCode::End] {
+        press(&mut app, c);
+    }
+    assert_eq!(app.perspective, app::Perspective::Review);
+}

@@ -621,7 +621,9 @@ impl ReviewView {
 
     /// Select the row `by` rows away (headings skipped). False when there is none that way.
     pub fn step(&mut self, by: isize) -> bool {
-        let to = (self.sel as isize + by).clamp(0, self.rows.len() as isize - 1) as usize;
+        // Nothing left to review: no row to go to.
+        let last = self.rows.len().saturating_sub(1);
+        let to = self.sel.saturating_add_signed(by).min(last);
         let found = if by >= 0 {
             self.stop(to, true).or_else(|| self.stop(to, false))
         } else {
