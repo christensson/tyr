@@ -51,6 +51,10 @@ pub struct Views {
     /// The other fences of Markdown, closed, that hold the tag of an item: examples. In the
     /// order of the text and disjoint.
     pub examples: Vec<Example>,
+    /// Where the opening tags of tyr's start, outside code, that do not parse with the code
+    /// spans in them as written, in the order of the text. One that parses in [`Views::scan`]
+    /// is read without what stood there.
+    pub cut: Vec<usize>,
 }
 
 /// A code fence that is no tag block ([`Views::examples`]).
@@ -333,6 +337,7 @@ pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: 
         tag_blocks: m.tag_blocks,
         unclosed: m.unclosed.map(|at| Unclosed { at, fence: true }),
         examples: m.examples,
+        cut: m.cut,
     }
 }
 

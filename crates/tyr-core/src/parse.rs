@@ -440,6 +440,38 @@ pub fn attr_spans(scan: &str, open: Range<usize>) -> Option<(Vec<AttrSpan>, usiz
     (end == open.end).then_some((attrs, end - if self_closing { 2 } else { 1 }))
 }
 
+/// Where the opening tag of tyr's that starts at `at` (its `<`) of `s` ends; `None` where
+/// none starts, `Some(None)` where it does not parse.
+pub(crate) fn known_tag_end(s: &str, at: usize) -> Option<Option<usize>> {
+    let rest = s[at + 1..].strip_prefix("tyr-")?;
+    // A code span right behind the name ends it once it is masked.
+    let len = rest.find(|c| ends_name(c) || c == '`')?;
+    let after = at + 1 + "tyr-".len() + len;
+    let name = &s[at + 1..after];
+    TAGS.iter().find(|(n, t)| *n == name && t.is_some())?;
+    Some(parse_attrs(s, after, false).ok().map(|(_, _, end)| end))
+}
+
+/// Why the tag at `span`, which parses only with its code spans masked, is not read.
+fn cut_by_code(views: &Views, span: &Range<usize>) -> String {
+    let (attrs, _) = attr_spans(&views.scan, span.clone()).unwrap_or_default();
+    let held = attrs.iter().find_map(|a| {
+        let written = &views.data[a.span.clone()];
+        let quote = written.chars().next_back()?;
+        // One closes the value, one opens it.
+        (written.matches(quote).count() > 2).then_some((a, quote))
+    });
+    match held {
+        Some((a, quote)) => format!(
+            "the value of attribute '{}' holds a {quote} between backticks, which ends it: write it \
+             {} there",
+            a.name,
+            if quote == '"' { "&quot;" } else { "&apos;" }
+        ),
+        None => "code between backticks stands in the tag, outside the quotes of a value".into(),
+    }
+}
+
 pub(crate) fn parse_attrs(
     s: &str,
     mut i: usize,
@@ -543,6 +575,12 @@ pub fn parse(views: &Views) -> Parsed {
 
     while let Some(tag) = next_tag(s, pos, &mut out) {
         pos = tag.span.end;
+        // Read as it is, a value would lack what stands between the backticks.
+        if !tag.closing && views.cut.binary_search(&tag.span.start).is_ok() {
+            let why = cut_by_code(views, &tag.span);
+            issue(&mut out, tag.span.start, Code::MalformedTag, why);
+            continue;
+        }
         if !tag.closing
             && let Some((name, known)) = known_attributes(tag.name)
         {

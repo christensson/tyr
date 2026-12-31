@@ -122,6 +122,17 @@ pub(super) struct Masked {
     pub unclosed: Option<usize>,
     /// The other fences that hold the tag of an item, which is an example there.
     pub examples: Vec<super::Example>,
+    /// Where the tags start that do not parse as written ([`Views::cut`]).
+    pub cut: Vec<usize>,
+}
+
+/// What [`mask_inline_code`] finds, a line after the other.
+struct Marks {
+    keep: Vec<bool>,
+    delimiters: Vec<Range<usize>>,
+    cut: Vec<usize>,
+    /// Where the last tag ends that was stepped over: maybe on a line below.
+    tag_end: usize,
 }
 
 /// Whether a fence's info string marks a tag block: `xml` first, then `tyr` among the
@@ -144,15 +155,27 @@ pub fn tag_block_fence(n: usize) -> String {
 /// markers.
 pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks: bool) -> Masked {
     let bytes = text.as_bytes();
-    let mut keep = vec![true; bytes.len()];
+    let mut marks = Marks {
+        keep: vec![true; bytes.len()],
+        delimiters: Vec::new(),
+        cut: Vec::new(),
+        tag_end: 0,
+    };
     let mut pos = 0;
     // (char, length, is a tag block, where its content starts, where it opens)
     let mut fence: Option<(u8, usize, bool, usize, usize)> = None;
     let mut examples = Vec::new();
-    let mut delimiters = Vec::new();
     let mut blocks = Vec::new();
     while pos < bytes.len() {
         let end = memchr_nl(bytes, pos);
+        // A tag that began above goes on: no fence opens within it.
+        if marks.tag_end > pos {
+            if marks.tag_end < end {
+                mask_inline_code(text, pos..end, &mut marks);
+            }
+            pos = end + 1;
+            continue;
+        }
         // A byte order mark before the first line is the file's: the line starts after it.
         let at = if pos == 0 && text.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
@@ -179,13 +202,13 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                 // An opening backtick fence may not contain backticks in its info string.
                 let info = trimmed[f.1..].trim_end_matches('\r');
                 if f.0 == b'`' && info.contains('`') {
-                    mask_inline_code(bytes, at, end, &mut keep, &mut delimiters);
+                    mask_inline_code(text, at..end, &mut marks);
                 } else {
                     let tags = tag_blocks && is_tag_block_info(info);
                     fence = Some((f.0, f.1, tags, (end + 1).min(bytes.len()), at + indent));
-                    keep[at..end].iter_mut().for_each(|k| *k = false);
+                    marks.keep[at..end].iter_mut().for_each(|k| *k = false);
                     if tags {
-                        delimiters.push(at..end);
+                        marks.delimiters.push(at..end);
                     }
                 }
             }
@@ -195,9 +218,9 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                     && trimmed[close.1..].trim().is_empty() =>
             {
                 fence = None;
-                keep[at..end].iter_mut().for_each(|k| *k = false);
+                marks.keep[at..end].iter_mut().for_each(|k| *k = false);
                 if open.2 {
-                    delimiters.push(at..end);
+                    marks.delimiters.push(at..end);
                     blocks.push(open.3..pos);
                 } else if memchr::memmem::find(&bytes[open.3..pos], b"tyr-item").is_some() {
                     examples.push(super::Example {
@@ -207,8 +230,8 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                 }
             }
             (Some((_, _, true, _, _)), _) => {}
-            (Some(_), _) => keep[at..end].iter_mut().for_each(|k| *k = false),
-            (None, None) => mask_inline_code(bytes, at, end, &mut keep, &mut delimiters),
+            (Some(_), _) => marks.keep[at..end].iter_mut().for_each(|k| *k = false),
+            (None, None) => mask_inline_code(text, at..end, &mut marks),
         }
         pos = end + 1;
     }
@@ -220,29 +243,47 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
         None => {}
     }
     Masked {
-        scan: apply_mask(text, &keep),
-        delimiters,
+        scan: apply_mask(text, &marks.keep),
+        delimiters: marks.delimiters,
         tag_blocks: blocks,
         unclosed,
         examples,
+        cut: marks.cut,
     }
 }
 
 /// Mask `code spans` within one line. A span opened by N backticks closes at the next run of
 /// exactly N backticks; an unclosed run is literal text. A visible tag keeps its content and
-/// only its delimiters are masked (and recorded in `delimiters`).
-fn mask_inline_code(
-    bytes: &[u8],
-    start: usize,
-    end: usize,
-    keep: &mut [bool],
-    delimiters: &mut Vec<Range<usize>>,
-) {
-    let mut i = start;
+/// only its delimiters are masked (and recorded in `delimiters`). Of a tag and a code span,
+/// what starts first wins: a tag of tyr's is stepped over whole, backticks in its values and
+/// all. One that does not parse as written has its code masked, and is told ([`Views::cut`]).
+fn mask_inline_code(text: &str, line: Range<usize>, marks: &mut Marks) {
+    let bytes = text.as_bytes();
+    let Range { start, end } = line;
+    let Marks {
+        keep,
+        delimiters,
+        cut,
+        tag_end,
+    } = marks;
+    // Behind the end of a tag that began above, if one did.
+    let mut i = start.max(*tag_end);
     while i < end {
-        if bytes[i] == b'\\' {
+        // The parser reads a tag behind a backslash too.
+        if bytes[i] == b'\\' && bytes.get(i + 1) != Some(&b'<') {
             i += 2;
             continue;
+        }
+        if bytes[i] == b'<' {
+            match crate::parse::known_tag_end(text, i) {
+                Some(Some(e)) => {
+                    *tag_end = e;
+                    i = e;
+                    continue;
+                }
+                Some(None) => cut.push(i),
+                None => {}
+            }
         }
         if bytes[i] != b'`' {
             i += 1;
@@ -376,6 +417,122 @@ mod tests {
         assert!(v.data.starts_with(" <tyr-item"));
         assert!(v.data.contains("`<tyr-link/>`"));
         assert!(v.data.contains("`</tyr-item>` text"));
+    }
+
+    /// <tyr-item id="13c0516c-d919-4de7-b85c-e925eea2303d" type="unittest">
+    /// Backticks in the value of a tag are read with it: one span, two, a lone one, in each kind
+    /// of tag, over several lines, in Markdown and in comments of Rust, Python and C; after a
+    /// backslash too. A tag in a code span stays an example, and so does the code after a tag.
+    /// <tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"></tyr-link>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn backticks_in_values() {
+        let parse = |name: &str, t: &str| crate::parse::parse(&views(name, t));
+        let values = |name: &str, t: &str| -> Vec<String> {
+            let p = parse(name, t);
+            assert!(p.issues.is_empty(), "{t}: {:?}", p.issues);
+            (p.items.iter())
+                .flat_map(|i| &i.attrs)
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
+        for v in ["`x`", "use `x` and `y`", "a ` b", "``a`b``", "```", "<`x`"] {
+            for t in [
+                format!("<tyr-item k=\"{v}\"/>\n"),
+                format!("say `a` <tyr-item k='{v}'/> and `<tyr-item k=\"b\"/>`\n"),
+                format!("<tyr-item\n  k=\"{v}\"\n/> `<tyr-item k=\"b\"/>`\n"),
+                format!("\\<tyr-item k=\"{v}\"/>\n"),
+            ] {
+                assert_eq!(values("markdown", &t), [v], "{t}");
+                for (name, mark) in [("rust", "/// "), ("py", "# "), ("c", "// ")] {
+                    let commented: String = t.lines().map(|l| format!("{mark}{l}\n")).collect();
+                    assert_eq!(values(name, &commented), [v], "{commented}");
+                }
+                assert_eq!(values("c", &format!("/* {t} */\n")), [v], "{t}");
+            }
+        }
+        // A fence's line within a value is part of it, and the one after it is a fence.
+        let t = "<tyr-item k=\"a\n```\nb\"/>\n```\n<tyr-item k=\"c\"/>\n```\n";
+        assert_eq!(values("markdown", t), ["a\n```\nb"]);
+        // Every kind of tag.
+        let t = "<tyr-doc x=\"`a`\"/>\n<tyr-item id=\"1\">\n<tyr-link type=\"`b`\" target=\"2\"/>\n\
+                 <tyr-field name=\"n\" value=\"`c`\"/>\n</tyr-item>\n<tyr-list layout=\"`d`\">\n\
+                 <tyr-ref target=\"`e`\"/>\n<tyr-query q='text.contains(\"`f`\")'/>\n</tyr-list>\n";
+        let p = parse("markdown", t);
+        assert!(p.issues.is_empty(), "{:?}", p.issues);
+        assert_eq!(p.doc.unwrap().attrs[0].1, "`a`");
+        assert_eq!(p.items[0].links[0].link_type.as_deref(), Some("`b`"));
+        assert_eq!(p.items[0].fields[0].value, "`c`");
+        assert_eq!(p.lists[0].layout.as_deref(), Some("`d`"));
+        assert_eq!(p.refs[0].target.as_deref(), Some("`e`"));
+        assert_eq!(p.queries[0].attr("q"), Some("text.contains(\"`f`\")"));
+        // What starts first wins.
+        for t in [
+            "`<tyr-item k=\"a\"/>` x\n",
+            "a ` b <tyr-item k=\"`c\"/>\n",
+            "<tyr-foo `<tyr-item k=\"a\"/>` x>\n",
+            "```\n<tyr-item k=\"`a`\"/>\n```\n",
+        ] {
+            assert!(parse("markdown", t).items.is_empty(), "{t}");
+        }
+    }
+
+    /// <tyr-item id="d931b12d-4f89-49eb-9f56-0cf86ebd3246" type="unittest">
+    /// A tag that would be read only without a code span in it is not read, but told, at the tag:
+    /// a quote between backticks, naming the attribute and how to write that quote, in one that
+    /// goes on over lines too; code outside of the values. A closing tag, and a tag that does not
+    /// parse either way, are told or read as without backticks.
+    /// <tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_tag_that_code_cuts_is_told() {
+        let told = |t: &str| {
+            let p = crate::parse::parse(&views("markdown", t));
+            assert!(p.items.is_empty(), "{t}");
+            let i = &p.issues[0];
+            assert_eq!(i.code, crate::diagnostic::Code::MalformedTag, "{t}");
+            assert_eq!(i.offset, t.find("<tyr-item").unwrap(), "{t}");
+            i.message.clone()
+        };
+        for t in [
+            "x <tyr-item id=\"1\" prio=\"use `\"x\"` y\">\n",
+            "<tyr-item id=\"1\"\n  prio=\"use `\"x\"` y\"\n>\n",
+        ] {
+            let m = told(t);
+            assert!(m.contains("'prio' holds a \" between backticks"), "{m}");
+            assert!(m.contains("&quot;"), "{m}");
+        }
+        assert!(told("<tyr-item k='`it's`'/>\n").contains("&apos;"));
+        for t in ["<tyr-item `x` id=\"1\"/>\n", "<tyr-item`x` id=\"1\"/>\n"] {
+            assert!(told(t).contains("outside the quotes"), "{t}");
+        }
+        assert_eq!(
+            told("<tyr-item id=`1`/>\n"),
+            "the value of attribute 'id' must be quoted"
+        );
+    }
+
+    /// <tyr-item id="7e099b36-9dbd-496e-9acc-323dcafd473d" type="unittest">
+    /// Looking for the end of each tag before its code is masked takes steps in line with the text,
+    /// also for many tags on a line none of which ends.
+    /// <tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn stepping_over_tags_grows_linearly() {
+        for tag in [
+            "<tyr-item id=\"",
+            "<tyr-item id=\"`a`\" ",
+            "<tyr-item k='`\" ",
+        ] {
+            let (small, large) = (tag.repeat(500), tag.repeat(8_000));
+            let g = crate::growth::growth(
+                500,
+                || drop(views("markdown", &small)),
+                || drop(views("markdown", &large)),
+            );
+            assert!(g.ratio() < crate::growth::LIMIT, "{tag}: {g}");
+        }
     }
 
     /// <tyr-item id="41488c8c-1a0e-4b71-8ee4-77b2d78f2c9b" type="unittest">

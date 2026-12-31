@@ -281,14 +281,15 @@ fn op(dir: &Path, name: &str, args: Value) -> crate::Result<Value> {
 /// In every format and every comment style it offers, create, link, unlink and id
 /// assignment round-trip: the new item is written in the style, its text has no comment
 /// markers, the file parses back, unlink after link restores it byte for byte, fields set,
-/// changed and removed again restore it too (a link in a field tag as plain title <url>),
-/// and CRLF is kept.
+/// changed and removed again restore it too (a link in a field tag as plain title <url>, a
+/// value with backticks as given), and CRLF is kept.
 /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
 /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"></tyr-link>
 /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
 /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"></tyr-link>
 /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"></tyr-link>
 /// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"></tyr-link>
 /// </tyr-item>
 #[test]
 fn edits_round_trip_in_every_format() {
@@ -503,11 +504,12 @@ fn in_parallel(cases: Vec<Case>, case: impl Fn(Case) + Sync) {
 /// <tyr-item id="09a4d77a-6b1d-4b03-808e-33c5e4ecc487" type="unittest">
 /// In Markdown, with `tags: fenced` and `tags: hidden`, create, create after, unlink and link
 /// round-trip with CRLF kept, write the tags in the model's style, and leave `check` clean;
-/// so do fields set as attributes and as nodes, changed and removed.
+/// so do fields set as attributes and as nodes, changed and removed, backticks in them too.
 /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
 /// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
 /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
 /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
+/// <tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"></tyr-link>
 /// </tyr-item>
 #[test]
 fn markdown_edits_round_trip_in_both_tag_styles() {
@@ -771,10 +773,11 @@ fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: 
         .is_err()
     );
     set(&["source=", "spec="]);
-    set(&["owner=bob", "note=a < b & c"]);
-    assert_eq!(field("owner").as_deref(), Some("bob"), "{what}");
-    assert_eq!(field("note").as_deref(), Some("a < b & c"), "{what}");
-    let r = set(&["owner=bob"]);
+    set(&["owner=`b` and \"`ob\"`", "note=a < b & `c`"]);
+    let owner = "`b` and \"`ob\"`";
+    assert_eq!(field("owner").as_deref(), Some(owner), "{what}");
+    assert_eq!(field("note").as_deref(), Some("a < b & `c`"), "{what}");
+    let r = set(&["owner=`b` and \"`ob\"`"]);
     assert_eq!(
         r["changed"].as_array().unwrap().len(),
         0,

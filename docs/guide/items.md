@@ -70,7 +70,12 @@ and only tags belong inside a block (`text-in-tag-block` warns otherwise).
 
 Any other fenced code block, and `inline code`, is an example, in Markdown files and in
 source comments alike, so documentation can show tags without making items. An `xml tyr`
-block only holds tags in Markdown files, not in source comments.
+block only holds tags in Markdown files, not in source comments. An item in an HTML comment
+(`<!-- … -->`) or in an indented code block is no example: it is read and counted.
+
+Of a tag and a code span, the one that starts first counts. So backticks within the quotes of a
+value are part of it: ``key="`can0`"`` reads as `` `can0` ``. A `"` between them would end the
+value: write it `&quot;`, or `tyr check` gives a `malformed-tag` error.
 
 An example stands in one block, whole. In Markdown, a `<tyr-item>` with an id that opens in
 another code block, such as an `xml` one, and closes outside it is most likely an item whose

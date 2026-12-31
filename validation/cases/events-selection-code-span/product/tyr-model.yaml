@@ -1,0 +1,18 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: feature, type: enum, values: [rain, heated_nozzle]}
+items:
+  - name: prd_req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: needs, type: feature, multiple: true}   # applies only with all of these
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: prd_req}
+documents:
+  fields:
+    - {name: needs, type: feature, multiple: true}     # the whole document

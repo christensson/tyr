@@ -18,6 +18,25 @@
       ]
     },
     {
+      "case": "attribute-code-span",
+      "hash": "84474d33d63e54d9",
+      "id": "a63f1e2a-d208-4363-a315-3700d9cc041c",
+      "title": "A value in backticks is read with them",
+      "verifies": [
+        "SW-PARSE-10",
+        "SW-SYN-1"
+      ]
+    },
+    {
+      "case": "attribute-code-span-unread",
+      "hash": "ad22833e31f988ae",
+      "id": "73f1c9c5-1059-48fa-9442-923564203423",
+      "title": "A quote between backticks ends the value, and is told",
+      "verifies": [
+        "SW-PARSE-10"
+      ]
+    },
+    {
       "case": "blank-unique-values",
       "hash": "1ad5cbb1ca07ac00",
       "id": "bb1135d3-65fc-4a9e-b48f-b2c8c81e7e86",
@@ -1213,6 +1232,17 @@
       "id": "afa2af03-2a6c-4210-968d-a86a915e9cb4",
       "title": "A project's selection of a product puts the rest out of scope, never a failure",
       "verifies": [
+        "SW-LIST-15",
+        "SW-EVT-9"
+      ]
+    },
+    {
+      "case": "events-selection-code-span",
+      "hash": "2e0070a0348186fd",
+      "id": "49642c71-3348-41e6-92f8-dc91330cd009",
+      "title": "A selection's query that compares with a code span",
+      "verifies": [
+        "SW-PARSE-10",
         "SW-LIST-15",
         "SW-EVT-9"
       ]
@@ -3830,6 +3860,7 @@
         "events-runs-scope",
         "events-runs-strict",
         "events-selection",
+        "events-selection-code-span",
         "invalid-out-of-scope",
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type"
@@ -4394,9 +4425,10 @@
     },
     {
       "cases": [
+        "attribute-code-span",
         "unclosed-code"
       ],
-      "hash": "a4743b892256e9e2",
+      "hash": "29a36e9bd9047846",
       "id": "ad0bc157-46fd-45e4-8864-f08fc43fec0e",
       "key": "SW-SYN-1",
       "title": "Code in Markdown ignored",
@@ -4545,6 +4577,22 @@
       "title": "Document fields in the document tag",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "attribute-code-span",
+        "attribute-code-span-unread",
+        "events-selection-code-span"
+      ],
+      "hash": "7bf9a31a542e6ef0",
+      "id": "98528988-7c72-4855-aa67-73ae704a90df",
+      "key": "SW-PARSE-10",
+      "title": "Values read as written",
+      "uses": [
+        "U2",
+        "U3",
+        "U7"
       ]
     },
     {
@@ -4715,7 +4763,8 @@
     },
     {
       "cases": [
-        "events-selection"
+        "events-selection",
+        "events-selection-code-span"
       ],
       "hash": "ef18539af174fecf",
       "id": "a1b83ea4-db0f-47f9-afb2-e1032b3038c9",
@@ -5090,6 +5139,7 @@
         "SW-PARSE-6",
         "SW-PARSE-7",
         "SW-PARSE-9",
+        "SW-PARSE-10",
         "SW-PLAT-1",
         "SW-PROJ-1",
         "SW-PROJ-2",
@@ -5122,6 +5172,7 @@
         "SW-MODEL-33",
         "SW-MODEL-25",
         "SW-OBS-3",
+        "SW-PARSE-10",
         "SW-PROJ-6",
         "SW-PROJ-10",
         "SW-PROJ-11",
@@ -5215,6 +5266,7 @@
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",
+        "SW-PARSE-10",
         "SW-PROJ-14",
         "SW-PROJ-15",
         "SW-LIST-15",

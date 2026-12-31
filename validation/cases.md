@@ -2302,6 +2302,28 @@ Malfunction it reveals: A selection that hides a failure, or that excuses a requ
 ```
 
 ```xml tyr
+<tyr-item id="49642c71-3348-41e6-92f8-dc91330cd009" type="case">
+```
+
+### A selection's query that compares with a code span
+
+Fault: The second query of `SCOPE-1` selects the requirements whose text holds `` `can0` ``, with its backticks: `PRD-6`, whose test has no event.
+
+Near miss: `PRD-5` holds no such text, no query selects it, and its test has no event either.
+
+Expected: `PRD-6` is `none`, so the gate fails; `PRD-5` is `out of scope`; `check` finds the rows of the selection current.
+
+Malfunction it reveals: A query read without what stands between its backticks, which selects nothing, so that a requirement without a result is out of scope, and nothing asks for it once the rows are written.
+
+```xml tyr
+<tyr-field name="case">events-selection-code-span</tyr-field>
+<tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"/>
+<tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"/>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="89956a5e-3adf-4415-8374-e01dd83839cf" type="case">
 ```
 
@@ -2894,6 +2916,47 @@ Malfunction it reveals: A malformed tag read as an item, or the scan stopping be
 ```xml tyr
 <tyr-field name="case">malformed-tag</tyr-field>
 <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a63f1e2a-d208-4363-a315-3700d9cc041c" type="case">
+```
+
+### A value in backticks is read with them
+
+Fault: Two `req` items share the unique key `` `f` ``, written with its backticks.
+
+Near miss: The third has the key `` `g` ``.
+
+Expected: One `duplicate-unique-value` error on the second item, naming the key with its backticks; the report names all three by their keys.
+
+Malfunction it reveals: What stands between backticks in an attribute read as blank, so that a value, and what a check would find in it, is missing without a word.
+
+```xml tyr
+<tyr-field name="case">attribute-code-span</tyr-field>
+<tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"/>
+<tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="73f1c9c5-1059-48fa-9442-923564203423" type="case">
+```
+
+### A quote between backticks ends the value, and is told
+
+Fault: The `rationale` of `R-1` holds `"on"` between backticks, whose first quote ends the value.
+
+Near miss: `R-2` has the same value with its quotes written `&quot;`.
+
+Expected: A `malformed-tag` error at `r.md:1`, naming `rationale` and `&quot;`, and a `stray-close` error at `r.md:3`; only `R-2` is read.
+
+Malfunction it reveals: An item read with a value that lacks what is written between the backticks.
+
+```xml tyr
+<tyr-field name="case">attribute-code-span-unread</tyr-field>
+<tyr-link type="verifies" target="98528988-7c72-4855-aa67-73ae704a90df"/>
 </tyr-item>
 ```
 

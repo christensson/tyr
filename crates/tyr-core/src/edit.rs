@@ -748,6 +748,7 @@ impl Doc {
             tag_blocks: self.tag_blocks.clone(),
             unclosed: None,
             examples: Vec::new(),
+            cut: Vec::new(),
         }
     }
 

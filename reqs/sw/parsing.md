@@ -49,7 +49,7 @@ tyr shall report malformed tags, nested or unterminated items, stray closing tag
 
 ### Code in Markdown ignored
 
-Tags inside fenced code blocks and inline code spans shall be ignored, in Markdown files and in source comments, except in Markdown `xml tyr` blocks and code spans that hold a whole-line tag.
+Tags inside fenced code blocks and inline code spans shall be ignored, in Markdown files and in source comments, except in Markdown `xml tyr` blocks and code spans that hold a whole-line tag. Of a tag and a code span, the one that starts first shall count: a tag inside a code span is an example, and backticks in the value of a tag are part of the value (SW-PARSE-10). A tag in an HTML comment or in an indented code block, or behind a backslash, shall be read like any other.
 
 ```xml tyr
 <tyr-field name="key">SW-SYN-1</tyr-field>
@@ -238,5 +238,21 @@ A document's fields shall be written as attributes of its `<tyr-doc>` tag beside
 ```xml tyr
 <tyr-field name="key">SW-PARSE-9</tyr-field>
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="98528988-7c72-4855-aa67-73ae704a90df" type="sw-req"
+  status="implemented"
+  uses="U2, U3, U7">
+```
+
+### Values read as written
+
+The value of an attribute, in every tag of tyr's, shall be read as it is written, backticks and what stands between them included, in Markdown files and in source comments and also where the tag goes on over several lines. Where the tag of an item or of the text could be read only without a code span in it, such as one that holds the quote the value ends with, it shall not be read, and shall be reported as `malformed-tag`, naming the attribute and how to write the quote (`&quot;`): no value shall be read as less than what is written.
+
+```xml tyr
+<tyr-field name="key">SW-PARSE-10</tyr-field>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
 </tyr-item>
 ```

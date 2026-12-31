@@ -31,6 +31,12 @@ item's tags shown together, apart from its text.
 - Code-span tags are still read. `tyr check` reports them, and items mixing styles, as
   `tag-style`, and `tyr check --fix` rewrites each run of adjacent tags as one block. Every
   attribute is kept byte for byte (ADR 0006).
+- **Of a tag and a code span, what starts first wins**, as in CommonMark. Backticks in a value
+  are part of it; a tag inside a code span is an example. Code used to be blanked before tags
+  were read, which left values with spaces where the code stood: a key that was none, a query
+  that asked for something else. Where a tag parses only with its code blanked (a `"` between
+  the backticks), it is told as `malformed-tag`, not read: a selection with such a query is
+  then not known, instead of empty.
 - Text inside a tag block that is not a tag still counts as item text, but `check` warns
   (`text-in-tag-block`), since renderers show it as code.
 
