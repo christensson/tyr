@@ -456,7 +456,7 @@ pub fn form(f: Form) -> AnyView {
         }
     };
     view! {
-        <form class="edit-form point-form" aria-label=format!("{label}: point it at another item")
+        <form class="edit-form point-form" data-form="point" aria-label=format!("{label}: point it at another item")
             on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
                 ev.prevent_default();
                 ev.stop_propagation();

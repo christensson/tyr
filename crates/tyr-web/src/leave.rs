@@ -245,4 +245,31 @@ mod tests {
         assert!(make.contains("\"data-title\").is_some() && focus_text()"));
         assert!(make.contains("(true, true) => \"Create it (Ctrl+Enter)\""));
     }
+
+    /// <tyr-item id="f6745be1-7acf-4045-9f0e-6fc9dad3696e" type="unittest">
+    /// Each form that Ctrl+Enter saves, however it is reached, says that it is a form, without which
+    /// the key would find no button: also the one that points a link at another item.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// <tyr-link type="verifies" target="96f0fc87-55c2-4079-ad08-44d40c85ee0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_form_that_saves_is_found() {
+        let mut forms = 0;
+        for (file, code) in crate::writes::sources() {
+            for (at, _) in code.match_indices("leave::saves(&ev)") {
+                // The element the key is heard on: the nearest one before it that hears keys.
+                let heard = code[..at]
+                    .rfind("on:keydown=")
+                    .unwrap_or_else(|| panic!("{file}"));
+                let tag = code[..heard].rfind(['<']).unwrap();
+                assert!(
+                    code[tag..heard].contains("data-form="),
+                    "{file}: {}",
+                    &code[tag..heard]
+                );
+                forms += 1;
+            }
+        }
+        assert!(forms >= 6, "{forms}");
+    }
 }
