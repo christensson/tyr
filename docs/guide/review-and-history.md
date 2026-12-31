@@ -327,6 +327,13 @@ resolve it in your editor, before any other change to the file. For a table tyr 
 by a second run. This needs no version control. To show a conflict in a document, put it in a
 code fence or indent it.
 
+A conflict that git left in a code block, or in a string of a source file, looks like such an
+example. With `vcs: git` in the model `tyr check` tells the two apart by what the branches have: one
+that neither has is an error while the file is unmerged (in a rebase until `git add`) or the merge
+waits for its commit. Afterwards, as long as the merge is the last commit, a line beside the report
+names it and the exit status stays. An example of your own that you add to a file during a merge is
+taken for one until you commit. Without `vcs: git` a conflict in code is not found.
+
 While a conflict is open, `check` reports the links it may break and names the file to resolve
 in place of a command: an item inside a conflict is not read, so a link to it looks like one to
 nothing, and is right again once the conflict is resolved. `tyr review` confirms no link to an

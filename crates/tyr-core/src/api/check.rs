@@ -8,6 +8,7 @@ use super::scope::Scope;
 use crate::diagnostic::{Diagnostic, Severity};
 
 mod fix;
+pub(super) mod in_code;
 pub mod shown;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -469,7 +470,7 @@ impl Checked {
 /// What `check` reports in `scope` without fixing anything (also the TUI's Check):
 /// `strict` adds the wording checks, `require_externals` makes an unavailable external
 /// project an error. Problems of the model are kept whatever the scope. From the
-/// snapshot's check, computed once ([`Checked`]).
+/// snapshot's check, computed once ([`Checked`]), but for the conflicts in code ([`in_code`]).
 pub fn diagnostics(
     ws: &Workspace,
     scope: &Scope,
@@ -492,6 +493,11 @@ pub fn diagnostics(
                 d.severity = Severity::Error;
             }
         }
+    }
+    let left = in_code::left(ws, scope);
+    if !left.is_empty() {
+        diagnostics.extend(left);
+        crate::diagnostic::sort_diagnostics(&mut diagnostics);
     }
     if let Some(d) = no_items(&snap.project, scope) {
         diagnostics.push(d);

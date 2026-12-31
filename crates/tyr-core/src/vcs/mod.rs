@@ -506,6 +506,9 @@ pub trait Vcs {
     /// The commits that a merge joins which waits for its commit in the work tree, the last
     /// commit first; `None` without one ([`merging`]).
     fn joining(&self) -> Result<Option<Vec<String>>>;
+    /// For each of `paths` that a merge under way joins (also one of a rebase, a cherry-pick or a
+    /// stash, until its result is added): what each branch has there. Not one that no branch has.
+    fn joined_files(&self, paths: &[String]) -> Result<Vec<(String, Vec<String>)>>;
     /// The commits that the histories of `a` and `b` have in common, but for those in the
     /// history of another such: where the two went apart, more than one after merges both ways,
     /// none for histories that never met. `None` where it cannot be told: a history cut off (a

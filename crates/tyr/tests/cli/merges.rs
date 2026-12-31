@@ -1118,3 +1118,115 @@ fn a_look_before_a_merge_is_committed() {
         }
     }
 }
+
+/// <tyr-item id="045bc66b-8f44-4421-81ab-eaa3a096ae7d" type="integrationtest">
+/// A conflict in a code fence and in a string literal fails the check while git joins the file,
+/// after `git add` too as long as the merge waits for its commit; a guide's example of a
+/// conflict, old or new on a branch, never does, nor any without version control. Once
+/// committed, a line beside the report names those left, until they are gone or another commit
+/// follows, and the report is sound.
+/// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+/// <tyr-link type="verifies" target="48f7b1d0-a075-4faf-b5dd-9597f56a869d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_conflict_in_a_code_block() {
+    let Some((_d, p)) = repository() else { return };
+    let write = |name: &str, text: &str| std::fs::write(p.join(name), text).unwrap();
+    let guide = |port: &str| format!("# G\n\n{}\n```\nport = {port}\n```\n", item(5, "Five", ""));
+    let source = |port: &str| {
+        let item = item(6, "Six", "")
+            .replace("```xml tyr\n", "")
+            .replace("```\n", "");
+        let item = item.trim_end().replace('\n', "\n# ").replace("# \n", "#\n");
+        format!("# {item}\nUSAGE = \"\"\"\nport = {port}\n\"\"\"\n")
+    };
+    let example = |n: usize| {
+        let c = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> side\n";
+        format!("# E\n\n{}\n```\n{c}```\n", item(n, "Shown", ""))
+    };
+    write("guide.md", &guide("1"));
+    write("a.py", &source("1"));
+    write("example.md", &example(7));
+    commit(&p, "Code");
+    let r = tyr(&p, &["check"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{}", r.stdout);
+    git_ok(&p, &["switch", "-q", "-c", "side"]);
+    write("guide.md", &guide("2"));
+    write("a.py", &source("2"));
+    write("new.md", &example(8));
+    commit(&p, "Theirs");
+    git_ok(&p, &["switch", "-q", "main"]);
+    write("guide.md", &guide("3"));
+    write("a.py", &source("3"));
+    commit(&p, "Ours");
+    let main = git_out(&p, &["rev-parse", "HEAD"]);
+
+    // Where a file has its first marker line, and what the check says there.
+    let line = |name: &str| {
+        let text = std::fs::read_to_string(p.join(name)).unwrap();
+        1 + text.lines().position(|l| l.starts_with("<<<<<<<")).unwrap()
+    };
+    let error = |name: &str| {
+        let at = line(name);
+        let to = at + 4;
+        format!(
+            "{name}:{at}:1: error[conflict-marker]: a merge conflict in code is not resolved (to \
+             line {to}): keep one side, or both joined, and delete the marker lines; an example \
+             of your own is none once the merge is committed\n"
+        )
+    };
+    let fails = |names: &[&str], when: &str| {
+        let r = tyr(&p, &["check"]);
+        assert_eq!(r.code, i32::from(!names.is_empty()), "{when}: {}", r.stdout);
+        for name in names {
+            assert!(r.stdout.contains(&error(name)), "{when}: {}", r.stdout);
+        }
+        let n = r.stdout.matches("conflict-marker").count();
+        assert_eq!(n, names.len(), "{when}: {}", r.stdout);
+        r.stderr
+    };
+    let both = ["guide.md", "a.py"];
+    assert!(!git(&p, &["merge", "-q", "side"]), "no conflict");
+    fails(&both, "open");
+    // One path only.
+    let r = tyr(&p, &["check", "guide.md"]);
+    assert!(r.stdout.contains(&error("guide.md")) && !r.stdout.contains("a.py"));
+    // Without version control as before.
+    std::fs::write(p.join("tyr-model.yaml"), MODEL.replace("vcs: git\n", "")).unwrap();
+    assert_eq!(fails(&[], "no vcs"), "");
+    std::fs::write(p.join("tyr-model.yaml"), MODEL).unwrap();
+    git_ok(&p, &["add", "-A"]);
+    fails(&both, "added");
+    let left = std::fs::read_to_string(p.join("a.py")).unwrap();
+    write("guide.md", &guide("4"));
+    fails(&["a.py"], "one resolved");
+
+    commit(&p, "Merge side");
+    let merge = git_out(&p, &["rev-parse", "HEAD"]);
+    let hint = |places: &str| {
+        format!(
+            "warning: the last commit, merge {}, has a conflict in code that no branch had: \
+             {places}; resolve it, or leave an example as it is\n",
+            &merge[..8]
+        )
+    };
+    let at = |shift: usize| format!("a.py:{}", line("a.py") + shift);
+    assert_eq!(fails(&[], "committed"), hint(&at(0)));
+    assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
+    assert_eq!(tyr(&p, &["check", "--format", "json"]).stderr, "");
+    // An example written since is none of the merge.
+    write("later.md", &example(9).replace("side", "topic"));
+    let own = "\n```\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> topic\n```\n";
+    write("guide.md", &(guide("4") + own));
+    assert_eq!(fails(&[], "written since"), hint(&at(0)));
+    write("a.py", &source("4"));
+    assert_eq!(fails(&[], "resolved"), "");
+    write("a.py", &left);
+    commit(&p, "One later");
+    assert_eq!(fails(&[], "one commit later"), "");
+
+    // In a rebase while git has the file unmerged.
+    git_ok(&p, &["reset", "-q", "--hard", &main]);
+    assert!(!git(&p, &["rebase", "-q", "side"]), "no conflict");
+    fails(&both, "rebase");
+}

@@ -1,7 +1,7 @@
 //! Merge conflicts left in a file: the three marker lines that `git merge` and other merge
 //! programs write around the two sides.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::formats::Format;
@@ -62,6 +62,80 @@ fn triples(text: &str) -> Vec<Range<usize>> {
             (Some('>'), Some((start, true))) => {
                 out.push(*start..end);
                 open = None;
+            }
+            _ => {}
+        }
+        at += line.len();
+    }
+    out
+}
+
+/// Whether `text` holds a conflict that is not in `found`, its [`conflicts`]: one in code.
+pub(crate) fn in_code(text: &str, found: &[Range<usize>]) -> bool {
+    memchr::memmem::find(text.as_bytes(), b"<<<<<<<").is_some() && triples(text).len() > found.len()
+}
+
+/// The conflicts in `text`, a file that a merge wrote, that no branch had in its version of the
+/// file (`sides`), by their first and last line: what the merge could not join, in code too. One
+/// that a side has word for word is that side's example. So is one that both changed, which no
+/// side has so: there are no more with its first and last line in `text` than in a side.
+pub(crate) fn in_neither(text: &str, sides: &[String]) -> Vec<(usize, usize)> {
+    // A checkout may write other line ends than the repository holds.
+    let lf = |t: &str| t.replace("\r\n", "\n");
+    let text = lf(text);
+    let sides: Vec<String> = sides.iter().map(|t| lf(t)).collect();
+    let blocks = nested(&text);
+    let ends = |t: &str| -> (String, String) {
+        let line = |l: Option<&str>| l.unwrap_or_default().to_string();
+        (line(t.lines().next()), line(t.lines().next_back()))
+    };
+    let mut known: HashSet<&str> = HashSet::new();
+    let mut most: HashMap<(String, String), usize> = HashMap::new();
+    for side in &sides {
+        let mut here: HashMap<(String, String), usize> = HashMap::new();
+        for r in nested(side) {
+            known.insert(&side[r.clone()]);
+            *here.entry(ends(&side[r])).or_default() += 1;
+        }
+        for (k, n) in here {
+            let m = most.entry(k).or_default();
+            *m = n.max(*m);
+        }
+    }
+    let mut count: HashMap<(String, String), usize> = HashMap::new();
+    for r in &blocks {
+        *count.entry(ends(&text[r.clone()])).or_default() += 1;
+    }
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(memchr::memchr_iter(b'\n', text.as_bytes()).map(|n| n + 1))
+        .collect();
+    let line = |at: usize| starts.partition_point(|&s| s <= at);
+    (blocks.iter())
+        .filter(|r| {
+            let t = &text[(*r).clone()];
+            let k = ends(t);
+            !known.contains(t) && count[&k] > most.get(&k).copied().unwrap_or(0)
+        })
+        .map(|r| (line(r.start), line(r.end)))
+        .collect()
+}
+
+/// [`triples`], also those around others: an example that both branches changed stands whole on
+/// each side of the conflict. In the order of their last lines.
+fn nested(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        #[cfg(test)]
+        crate::growth::step();
+        let t = line.trim_end_matches(['\n', '\r']);
+        match (marker(t), open.last_mut()) {
+            (Some('<'), _) => open.push((at, false)),
+            (Some('='), Some((_, parted))) => *parted = true,
+            (Some('>'), Some((start, true))) => {
+                out.push(*start..at + t.len());
+                open.pop();
             }
             _ => {}
         }
@@ -171,6 +245,71 @@ impl super::Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a5b9c1b3-1cc1-4540-8009-b1d728cf3c94" type="unittest">
+    /// What a merge left in code is told from an example: one that a branch has, that both
+    /// changed, that each added, or that stands with other line ends is none; a new one is, also
+    /// around an example and beside one with the same first and last line.
+    /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_conflict_that_no_branch_had() {
+        let c = |a: &str, b: &str| format!("<<<<<<< HEAD\n{a}\n=======\n{b}\n>>>>>>> side\n");
+        let fence = |t: &str| format!("# T\n\n```\n{t}```\n");
+        let of = |text: &str, sides: &[&str]| {
+            in_neither(
+                text,
+                &sides.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        let (one, two) = (c("a", "b"), c("x", "y"));
+        // An example.
+        let guide = fence(&one);
+        assert_eq!(of(&guide, &[&guide, &guide]), []);
+        assert_eq!(of(&guide, &[&guide, "# T\n"]), []);
+        assert_eq!(of(&guide, &["# T\n", &guide]), []);
+        assert_eq!(of(&guide.replace('\n', "\r\n"), &[&guide, "# T\n"]), []);
+        assert_eq!(of(&guide, &[&guide.replace('\n', "\r\n"), "# T\n"]), []);
+        assert_eq!(
+            of(&fence(&(one.clone() + &two)), &[&fence(&one), &fence(&two)]),
+            []
+        );
+        let both = fence(&c("A", "B"));
+        assert_eq!(of(&both, &[&fence(&c("A", "b")), &fence(&c("a", "B"))]), []);
+        // One that the merge left.
+        assert_eq!(of(&guide, &[&fence("a\n"), &fence("b\n")]), [(4, 8)]);
+        let windows = guide.replace('\n', "\r\n");
+        assert_eq!(of(&windows, &[&fence("a\n"), &fence("b\n")]), [(4, 8)]);
+        let sides = [fence(&(one.clone() + "a\n")), fence(&(one.clone() + "b\n"))];
+        let beside = fence(&(one.clone() + &two));
+        assert_eq!(of(&beside, &[&sides[0], &sides[1]]), [(9, 13)]);
+        let around = fence(&c(one.trim_end(), two.trim_end()));
+        assert_eq!(of(&around, &[&guide, &fence(&two)]), [(4, 16)]);
+        let old = around.replace("=======\n<", "||||||| 1a2b3c4\nold\n=======\n<");
+        assert_eq!(of(&old, &[&guide, &fence(&two)]), [(4, 18)]);
+    }
+
+    /// <tyr-item id="87003297-eb7e-4743-87f4-be449e12c219" type="unittest">
+    /// Telling a merge's conflicts from examples takes time in step with their number, whether
+    /// they stand below or within one another.
+    /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn conflicts_no_branch_had_grow_with_the_file() {
+        let steps = |n: usize, within: bool| {
+            let (a, b) = ("<<<<<<< a\nx\n", "=======\ny\n>>>>>>> b\n");
+            let text = match within {
+                true => a.repeat(n) + &b.repeat(n),
+                false => format!("{a}{b}").repeat(n),
+            };
+            let sides = [text.clone(), text.replace('x', "z")];
+            crate::growth::steps(|| assert_eq!(in_neither(&text, &sides), [])).1
+        };
+        for within in [true, false] {
+            let (few, many) = (steps(100, within), steps(1000, within));
+            assert!(many <= few * 11, "{few} {many}");
+        }
+    }
 
     /// <tyr-item id="d4a1f0b7-52c6-4e39-8b7d-0c61e2a95f13" type="unittest">
     /// What an unresolved merge conflict is and what only looks like one: a setext heading,

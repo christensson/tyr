@@ -95,7 +95,7 @@ change needs, common pitfalls.
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030; `scan/broken_links.rs` links between documents that lead nowhere, found with the
   scan where the model has `broken_links:`: what another copy may see otherwise is not judged, ADR
-  0067; `scan/conflict.rs` merge conflicts, `conflict/sides.rs` what to do by what
+  0067; `scan/conflict.rs` merge conflicts (in code by `api/check/in_code.rs`), `conflict/sides.rs` what to do by what
   their sides hold), `alloc_count.rs` (tests count a scan's allocations),
   `growth.rs` (tests compare the steps and allocations of a small and a large run, never the time), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;

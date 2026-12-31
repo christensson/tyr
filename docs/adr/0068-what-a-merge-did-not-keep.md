@@ -39,6 +39,11 @@ waits for its commit or is the last one; the report, JSON and the exit status, a
 are the same without it. `tyr diff --commit MERGE` lists it at any time (`not_kept`), for a script
 that wants to fail.
 
+A conflict in a code block is told the same way (2026-12): only the branches' versions say whether
+it is a guide's example. While the merge waits it can still be resolved in the merge, so there it is
+an error of the check; once committed it is a line beside it. Git is asked only where a file holds
+such a block.
+
 `check` asks git each time whether the last commit is a merge: one run of git, about 3 ms. At a merge
 it takes about seven runs, 12 to 22 ms in a project of 3,600 items and 10,000 commits; the
 length of the history does not matter, since only these versions are read, and of them only the files
@@ -57,7 +62,7 @@ at most two git runs each, and only what is left is compared in full.
 - One commit later `check` is silent; `diff --commit` still tells.
 - Compared with a plain comparison of the versions over random merges, tyr tells just the same.
 - `Vcs` gains `made_on` (the commits one was made on, also where a shallow clone hides them),
-  `joining` and `common`.
+  `joining`, `common` and `joined_files`.
 
 ## Turned down
 

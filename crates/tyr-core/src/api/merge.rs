@@ -56,6 +56,10 @@ pub struct NotKept {
     /// Obsolete or gone in the merge by one branch, though another one changed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<Retired>,
+    /// Conflicts in code that no branch had, by file and line; `check` alone asks.
+    #[serde(skip)]
+    #[schemars(skip)]
+    in_code: Vec<(String, usize)>,
     /// Why it is not known whether the merge kept everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unknown: Option<String>,
@@ -131,6 +135,7 @@ impl NotKept {
         self.sides.is_empty()
             && self.dropped.is_empty()
             && self.retired.is_empty()
+            && self.in_code.is_empty()
             && self.unknown.is_none()
     }
 
@@ -372,6 +377,25 @@ impl NotKept {
                 "warning: {names} {are} gone by {by} and the other branch changed {them}; {how}"
             ));
         }
+        if !self.in_code.is_empty() {
+            let all = &self.in_code;
+            let places: Vec<String> = (all.iter().take(NAMED))
+                .map(|(file, line)| format!("{file}:{line}"))
+                .collect();
+            let more = match all.len() > NAMED {
+                true => format!(" and {} more", all.len() - NAMED),
+                false => String::new(),
+            };
+            let (is, them) = match all.len() {
+                1 => ("a conflict", "it"),
+                _ => ("conflicts", "them"),
+            };
+            out.push(format!(
+                "warning: {this} has {is} in code that no branch had: {}{more}; resolve {them}, or \
+                 leave an example as it is",
+                places.join(", ")
+            ));
+        }
         out
     }
 }
@@ -420,7 +444,16 @@ fn of_commit(ws: &Workspace, made: &(String, Vec<String>)) -> Option<NotKept> {
     let vcs = ws.vcs().ok()?;
     let mut look = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
     look.beside = true;
-    told(look.run())
+    let kept = told(look.run());
+    let in_code =
+        super::check::in_code::committed(ws, vcs.as_ref(), &made.0, &made.1).unwrap_or_default();
+    if in_code.is_empty() {
+        return kept;
+    }
+    let mut out = kept.unwrap_or_default();
+    out.merge = Some(made.0.clone());
+    out.in_code = in_code;
+    Some(out)
 }
 
 /// [`of_the_last`] for the project in `root`, which a caller without its workspace asks about:
@@ -496,6 +529,10 @@ impl Watching {
         };
         let found = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
         match told(found.run()) {
+            // What a file holds in code may change without a commit.
+            None if !ws.project().marked.is_empty() => {
+                of_commit(ws, made).map_or(Vec::new(), |n| n.warnings())
+            }
             None => {
                 seen.kept.insert(model.root.clone());
                 Vec::new()

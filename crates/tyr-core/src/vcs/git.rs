@@ -1502,6 +1502,43 @@ impl Vcs for Git {
         Ok(Some(std::iter::once(ours).chain(theirs).collect()))
     }
 
+    fn joined_files(&self, paths: &[String]) -> Result<Vec<(String, Vec<String>)>> {
+        // `MODE OID STAGE\tPATH`: 2 is the version of this branch, 3 of the other.
+        let listed = self.run(&["ls-files", "--unmerged", "-z"])?;
+        let mut unmerged: HashMap<&str, Vec<&str>> = HashMap::new();
+        for entry in listed.split('\0') {
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            let of = unmerged.entry(path).or_default();
+            let mut meta = meta.split(' ').skip(1);
+            if let (Some(id), Some("2" | "3")) = (meta.next(), meta.next()) {
+                of.push(id);
+            }
+        }
+        let joining = self.joining()?.unwrap_or_default();
+        let mut out = Vec::new();
+        for path in paths {
+            let mut sides = Vec::new();
+            match unmerged.get(path.as_str()) {
+                Some(ids) => {
+                    for id in ids {
+                        sides.extend(self.cat(id)?);
+                    }
+                }
+                None => {
+                    for side in &joining {
+                        sides.extend(self.read_at(Some(side), path)?);
+                    }
+                }
+            }
+            if !sides.is_empty() {
+                out.push((path.clone(), sides));
+            }
+        }
+        Ok(out)
+    }
+
     fn common(&self, a: &str, b: &str) -> Result<Option<Vec<String>>> {
         if [a, b].iter().any(|c| c.starts_with('-')) {
             bail!(InvalidInput, "invalid revision");

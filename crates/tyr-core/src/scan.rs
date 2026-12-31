@@ -21,7 +21,7 @@ mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
 use broken_links::{Targets, Tree};
-pub(crate) use conflict::conflicts;
+pub(crate) use conflict::{conflicts, in_neither};
 pub(crate) use example::{OLD_MAC, old_mac};
 pub use unread::Unread;
 pub(crate) use unread::may_be as may_be_selection;
@@ -397,6 +397,9 @@ pub struct Project {
     pub diagnostics: Vec<Diagnostic>,
     /// Where an item is not read that may be of a selection type (ADR 0047), by file and line.
     pub unread: Vec<Unread>,
+    /// The files with the marker lines of a merge conflict in code, by path: an example, unless
+    /// a merge left it there ([`crate::api::check::in_code`]).
+    pub(crate) marked: Vec<String>,
     /// The files the scan found `<tyr-` in, documents or not, and those it could not read
     /// (not UTF-8, unreadable): project-relative with `/`, sorted. A long-running front end
     /// looks at these often and walks the tree for the others rarely (ADR 0030).
@@ -683,6 +686,8 @@ pub struct FileScan {
     pub diagnostics: Vec<Diagnostic>,
     /// [`Project::unread`], of this file.
     pub unread: Vec<Unread>,
+    /// Whether it is of [`Project::marked`].
+    pub(crate) marked: bool,
     /// The links and anchors of a Markdown file, where the model has them judged
     /// (`broken_links:`; ADR 0067).
     pub prose: Option<std::sync::Arc<Prose>>,
@@ -718,6 +723,7 @@ impl FileScan {
             raw_queries: _,
             diagnostics,
             unread,
+            marked,
             prose,
         } = self;
         *items == other.items
@@ -731,6 +737,7 @@ impl FileScan {
             && *queries == other.queries
             && *diagnostics == other.diagnostics
             && *unread == other.unread
+            && *marked == other.marked
             && *prose == other.prose
     }
 
@@ -753,6 +760,7 @@ impl FileScan {
             raw_queries: Vec::new(),
             diagnostics: self.diagnostics.clone(),
             unread: self.unread.clone(),
+            marked: self.marked,
             prose: self.prose.clone(),
         }
     }
@@ -800,6 +808,7 @@ impl FileScan {
             raw_queries: Vec::new(),
             diagnostics: Vec::new(),
             unread: Vec::new(),
+            marked: false,
             prose: None,
         }
     }
@@ -878,6 +887,7 @@ pub(crate) fn scan_text_views(
         })
         .collect();
     let open = conflicts(text, Some(&views.scan), &*ft.format);
+    let marked = conflict::in_code(text, &open);
     let multiple =
         |name: &str| (model.items.iter()).any(|t| t.field(name).is_some_and(|f| f.multiple));
     let remedies = conflict::remedies(text, &*ft.format, &open, &multiple);
@@ -1329,6 +1339,7 @@ pub(crate) fn scan_text_views(
         raw_queries: parsed.queries,
         diagnostics,
         unread,
+        marked,
     };
     Some((fs, views))
 }
@@ -1758,7 +1769,11 @@ impl Found {
         let mut diagnostics = self.errors.into_inner().unwrap();
         let mut unread = self.unread.into_inner().unwrap();
         unread.extend((diagnostics.iter()).filter_map(|d| unread::of_path(&model, d)));
+        let mut marked = Vec::new();
         for (rel, mut fs) in results {
+            if fs.marked {
+                marked.push(rel.clone());
+            }
             let (base, list_base) = (items.len(), lists.len());
             if fs.is_document() {
                 let range = base..base + fs.items.len();
@@ -1797,6 +1812,7 @@ impl Found {
             docs,
             diagnostics,
             unread,
+            marked,
             known_files,
             files_scanned: files,
             bytes_scanned: self.bytes.into_inner(),
