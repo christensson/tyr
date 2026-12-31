@@ -592,7 +592,10 @@ fn not_in_a_macro(model: &Model, doc: &Doc, anchor: &RawItem, at: usize, out: &s
     if leaving::code_differs(&*doc.format, &doc.text, out).is_none() {
         return Ok(());
     }
-    let first = (0..last).rev().take_while(|k| goes_on(*k)).last();
+    // A line that ends within a comment goes on too.
+    let in_comment = |k: usize| in_string(&doc.comments().0, starts[k + 1] - 1);
+    let above = (0..last).rev();
+    let first = above.take_while(|k| goes_on(*k) || in_comment(*k)).last();
     let first = first.unwrap_or(last) + 1;
     bail!(
         NotAllowed,

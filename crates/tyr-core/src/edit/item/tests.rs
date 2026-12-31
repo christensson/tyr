@@ -74,6 +74,13 @@ fn no_item_ends_a_macro() {
         ("a.c", inside, b, 3, 2),
         ("a.h", inside, a, 4, 2),
         ("a.c", "#define M \\\n  /* <A x >> */ \\ \n  b\n", a, 2, 1),
+        (
+            "a.c",
+            "int z;\n#define M \\\n  /* <A x\n   * >> */ \\\n  b\n",
+            a,
+            4,
+            2,
+        ),
     ] {
         for nl in ["\n", "\r\n"] {
             let text = tags(text).replace('\n', nl);

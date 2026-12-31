@@ -501,6 +501,7 @@ fn lex(
         for bc in &spec.block {
             if b[i..].starts_with(bc.open.as_bytes()) {
                 let end = block_comment(b, i, bc, keep);
+                reading.comment(b, i..end);
                 found(Part::Comment, i..end);
                 i = end;
                 continue 'outer;
@@ -516,6 +517,7 @@ fn lex(
                     s += 1;
                 }
                 keep[s.min(end)..end].iter_mut().for_each(|k| *k = true);
+                reading.comment(b, i..end);
                 found(Part::Comment, i..end);
                 i = end;
                 continue 'outer;
@@ -547,9 +549,29 @@ struct Reading {
     bodies: Vec<Range<usize>>,
     /// The tag that MySQL's `DELIMITER` names.
     delimiter: Option<Range<usize>>,
+    /// The last comment, with those before it that only blanks part from it.
+    comments: Range<usize>,
 }
 
 impl Reading {
+    fn comment(&mut self, b: &[u8], new: Range<usize>) {
+        let joined = b[self.comments.end..new.start]
+            .iter()
+            .all(u8::is_ascii_whitespace);
+        let start = if joined {
+            self.comments.start
+        } else {
+            new.start
+        };
+        self.comments = start..new.end;
+    }
+
+    /// Where the code before `i` ends, a comment between them left out.
+    fn code_before(&self, b: &[u8], i: usize) -> usize {
+        let blank = b[self.comments.end..i].trim_ascii_start().is_empty();
+        if blank { self.comments.start } else { i }
+    }
+
     /// [`StringRule::Dollars`] at `i`: a string whole, of a body only its opening or closing tag.
     /// A body is one that reads as code: with no quote left open (`AS $$it's$$`).
     fn dollars(
@@ -577,7 +599,7 @@ impl Reading {
             return Some((i + tag, true));
         }
         let end = strings::dollars(b, i, tag, &mut self.spent)?;
-        let code = strings::is_body(b, i) && {
+        let code = strings::is_body(b, self.code_before(b, i)) && {
             let mut closed = true;
             // A body within a body is taken for code, else it would be read once per level.
             if !within && self.bodies.is_empty() {

@@ -149,6 +149,9 @@ fn unclosed_openers_stay_linear() {
         ("lua", "[=[a "),
         ("sql", "AS $a$ $b$ "),
         ("sql", ";$$a$$"),
+        ("sql", "/**/ $$ $$"),
+        ("csharp", "$@\"{a"),
+        ("csharp", "$@\"\" {{ {\"a"),
         ("csharp", "@$"),
         ("js", "`${ ,/[a"),
     ] {
@@ -194,8 +197,9 @@ fn openers_that_all_differ_stay_linear() {
 /// <tyr-item id="7d4a9c02-e5b8-4f31-8c67-2a0f9b6e1d58" type="unittest">
 /// The strings of C# (`@"…"`, as many quotes as opened it), Lua (`[[…]]`, `[=[…]=]`) and SQL
 /// (`$tag$…$tag$`) are skipped whole, and the comments after them read. What only looks like one
-/// is code: an index, a parameter, a tag without its end. The body of a function or a `DO`
-/// block of SQL is code, and its comments are read, unless a quote in it stays open.
+/// is code: an index, a parameter, a tag without its end, Oracle's `$$PLSQL_UNIT`; so is a `{…}` of
+/// C#'s `$@"…"`, with its strings. The body of a function (also below a comment), of a `DO`
+/// block or of `EXECUTE IMMEDIATE` in SQL is code, and its comments are read, unless a quote in it stays open.
 /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -210,6 +214,8 @@ fn csharp_lua_and_sql_strings() {
             "var a = $$\"\"\"\n  // no {{b}} \"\" \"\"\"; // yes\n",
             "var a = \"\"; var b = \"\\\"\"; @if(a); // yes\n",
             "var a = @\"open; // no\n// yes\n",
+            "var a = $@\"{d[\"k\"]}\n// no\n\"; // yes\n// yes\n",
+            "var a = @$\"{{ {(b ? \"}\" : @\"\"\"\") + '\"'} \"\" // no {\n\"; // yes\n// yes\n",
         ],
     );
     reads(
@@ -233,6 +239,10 @@ fn csharp_lua_and_sql_strings() {
             "CREATE FUNCTION f() AS $f$\n  x := $q$it's -- no\n$q$; -- yes\n$f$; -- yes\n",
             "do language plpgsql $$ BEGIN /* yes */ END $$; DO $x$ DO $y$ -- yes\n $y$ $x$; -- yes\n",
             "DELIMITER $$\nCREATE PROCEDURE f() BEGIN\n  -- yes\n  /* yes */ SELECT 'a';\nEND$$\nCALL f() $$ -- yes\nDELIMITER ;\n-- yes\n",
+            "CREATE FUNCTION f() AS -- yes, the body\n -- yes\n$$ -- yes\n$$;\nDO/* yes */$$ -- yes\n$$;\n-- yes\n",
+            "SELECT 1 -- yes as\n, $$ -- no\n$$; -- yes\n",
+            "EXECUTE IMMEDIATE $$\nBEGIN\n  -- yes\nEND; $$; -- yes\n",
+            "f($$PLSQL_UNIT, $$plsql_line); -- yes\ng($$PLSQL_UNIT); SELECT $$plsql_x$$; -- yes\n",
             "DO $$ -- yes\n x := E'it\\'s -- no'; -- yes\n$$; SELECT e'\\'', name'a' -- yes\n",
             "COMMENT ON x IS 'a'; CREATE FUNCTION f() AS $$ x = it's -- no\n$$ LANGUAGE x; -- yes\n",
         ],

@@ -171,7 +171,8 @@ impl Lines {
                 b'-' | b'?' if start && !flow && !self.key && blank(i) => self.node = column,
                 b':' if blank(i) || flow && matches!(b[i], b',' | b']' | b'}') => {
                     if !flow && !self.key && !inside {
-                        self.key = true;
+                        // Without a key before it, it is the value of a `? key`: a node as after a dash.
+                        self.key = self.first.is_some();
                         self.node = self.first.unwrap_or(column);
                     }
                     (self.open, start) = (Open::Nothing, true);
@@ -218,6 +219,7 @@ mod tests {
         "a: \"x\n  # y\n\n  z\"\nb: 'it''s\n  so' # c\nc: don't\nd: \"p\\\"q\"\n",
         "- a: foo\n  b: bar\n    baz\n- c\n  d\n- - e\n  - f\n   g\n- # h\n  i\n",
         "? a\n: b\n? c\n  d\n: e\n",
+        "? c\n: - d\n  - e\n   f\n? g\n: i: 1\n  j: k\n   l\n",
         "foo\nbar\n",
         "--- foo\n  bar\n",
         "%YAML 1.2\n---\na: http://x.y/#z\nb: c:d\n  e\n",

@@ -4,7 +4,7 @@
     "diagnostics": [],
     "errors": 0,
     "files_scanned": 8,
-    "items": 15,
+    "items": 16,
     "links": 0,
     "ok": true,
     "warnings": 0
@@ -32,9 +32,9 @@
       "without_items": 0
     },
     "files_scanned": 8,
-    "items": 15,
+    "items": 16,
     "items_by_type": {
-      "req": 15
+      "req": 16
     },
     "links": 0,
     "links_by_type": {},
@@ -42,7 +42,7 @@
   },
   "report": {
     "items": {
-      "count": 15,
+      "count": 16,
       "rows": [
         {
           "file": "a.sh",
@@ -154,6 +154,14 @@
           "id": "0000000d-0000-4000-8000-0000000000e1",
           "line": 14,
           "title": "After the function",
+          "type": "req"
+        },
+        {
+          "file": "f.sql",
+          "hash": "9ff2ca594db6eb6c",
+          "id": "00000010-0000-4000-8000-0000000000e1",
+          "line": 20,
+          "title": "In a block below a comment",
           "type": "req"
         },
         {

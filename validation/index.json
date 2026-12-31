@@ -1800,7 +1800,7 @@
     },
     {
       "case": "items-after-quotes",
-      "hash": "993c09caf661dbcf",
+      "hash": "1e1a266a825f8856",
       "id": "bcf5fef6-3891-4c07-b35b-f58f61a31b05",
       "title": "Items after strings that hold quotes",
       "verifies": [
@@ -4295,7 +4295,7 @@
         "coverage-every-format",
         "items-after-quotes"
       ],
-      "hash": "025127ec0d3a6b25",
+      "hash": "fcdc14d0eb609645",
       "id": "987ccdba-1c4d-4dc8-a183-51b9bbe9833f",
       "key": "SW-FMT-2",
       "title": "Built-in comment languages",

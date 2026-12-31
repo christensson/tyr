@@ -143,6 +143,16 @@ static SHELL_PLAIN: Inside = text(b"'", false);
 /// `$'…'`.
 pub(super) static SHELL_ESCAPED: Inside = text(b"'", true);
 
+/// `"…"` and `'…'` that end on their line.
+static ON_A_LINE: Inside = Inside {
+    ends: Ends::Broken,
+    ..text(b"\"", true)
+};
+static ON_A_LINE_SINGLE: Inside = Inside {
+    ends: Ends::Broken,
+    ..text(b"'", true)
+};
+
 /// A template of JavaScript.
 pub(super) static TEMPLATE: Inside = Inside {
     opens: &[(b"${", &JS_CODE)],
@@ -153,22 +163,21 @@ static JS_CODE: Inside = Inside {
     opens: &[
         (b"{", &JS_CODE),
         (b"`", &TEMPLATE),
-        (
-            b"\"",
-            &Inside {
-                ends: Ends::Broken,
-                ..text(b"\"", true)
-            },
-        ),
-        (
-            b"'",
-            &Inside {
-                ends: Ends::Broken,
-                ..text(b"'", true)
-            },
-        ),
+        (b"\"", &ON_A_LINE),
+        (b"'", &ON_A_LINE_SINGLE),
         (b"//", &TO_LINE_END),
         (b"/*", &text(b"*/", false)),
+    ],
+    ..text(b"}", false)
+};
+
+/// The code of `{…}` in a `$@"…"` of C#.
+static CSHARP_CODE: Inside = Inside {
+    opens: &[
+        (b"{", &CSHARP_CODE),
+        (b"@\"", &text(b"\"", false)),
+        (b"\"", &ON_A_LINE),
+        (b"'", &ON_A_LINE_SINGLE),
     ],
     ..text(b"}", false)
 };
@@ -362,7 +371,7 @@ fn find(b: &[u8], from: usize, what: &[u8], spent: &mut Spent) -> Option<usize> 
 }
 
 /// The index after a C# string that starts at `i`: `@"…"`, where `""` is a quote, or as many
-/// quotes as open it, three or more; with any `$` before.
+/// quotes as open it, three or more; with any `$` before, which makes the `{…}` of `@"…"` code.
 pub(super) fn csharp(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
     if i > 0 && b"@$".contains(&b[i - 1]) {
         return None;
@@ -385,10 +394,22 @@ pub(super) fn csharp(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
         return None;
     }
     let mut k = if verbatim { open + 1 } else { open + n };
+    let holes = verbatim && b[i..open].contains(&b'$');
     let end = loop {
-        let Some(at) = b[k..].iter().position(|c| *c == b'"') else {
+        let special = |c: &u8| *c == b'"' || holes && *c == b'{';
+        let Some(at) = b[k..].iter().position(special) else {
             break None;
         };
+        if b[k + at] == b'{' {
+            k += at + 1;
+            // `{{` is a brace.
+            if b.get(k) == Some(&b'{') {
+                k += 1;
+            } else if let Some(end) = nested(b, k, &CSHARP_CODE, spent) {
+                k = end;
+            }
+            continue;
+        }
         let run = quotes(k + at);
         k += at + run;
         if if verbatim { run % 2 == 1 } else { run >= n } {
@@ -409,13 +430,21 @@ pub(super) fn long_brackets(b: &[u8], i: usize, spent: &mut Spent) -> Option<usi
     Some(end + close.len())
 }
 
-/// The length of the `$tag$` at `i`.
+/// The length of the `$tag$` at `i`. Oracle's `$$PLSQL_UNIT` is a name, no string.
 pub(super) fn dollar_tag(b: &[u8], i: usize) -> Option<usize> {
     let name = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_' || *c >= 0x80;
     if b[i] != b'$' || i > 0 && (name(&b[i - 1]) || b[i - 1] == b'$') {
         return None;
     }
     let len = b[i + 1..].iter().take_while(|c| name(c)).count() + 2;
+    let after = &b[(i + len).min(b.len())..];
+    if len == 2 && (after.get(..6)).is_some_and(|w| w.eq_ignore_ascii_case(b"plsql_")) {
+        // But `$$plsql_x$$` is one.
+        let end = after.iter().position(|c| !name(c)).unwrap_or(after.len());
+        if !after[end..].starts_with(b"$$") {
+            return None;
+        }
+    }
     (b.get(i + len - 1) == Some(&b'$') && !b[i + 1].is_ascii_digit()).then_some(len)
 }
 
@@ -439,11 +468,12 @@ fn is_one(word: &[u8], names: &[&str]) -> bool {
     (names.iter()).any(|n| word.eq_ignore_ascii_case(n.as_bytes()))
 }
 
-/// Whether the string at `i` is the body of a function (`AS $$`) or a block (`DO $$`,
-/// `DO LANGUAGE plpgsql $$`): code, whose comments are comments.
+/// Whether the string whose code before it ends at `i` is the body of a function (`AS $$`) or a
+/// block (`DO $$`, `DO LANGUAGE plpgsql $$`, Snowflake's `EXECUTE IMMEDIATE $$`): code, whose
+/// comments are comments.
 pub(super) fn is_body(b: &[u8], i: usize) -> bool {
     let mut words = words_before(b, i).skip(1);
-    word_before(b, i, &["as", "do"])
+    word_before(b, i, &["as", "do", "immediate"])
         || words.next().is_some_and(|w| is_one(w, &["language"]))
             && words.next().is_some_and(|w| is_one(w, &["do"]))
 }
