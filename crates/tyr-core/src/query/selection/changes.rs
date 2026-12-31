@@ -149,7 +149,8 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
     let mut projects: HashSet<usize> = s.selected.iter().map(|r| r.project).collect();
     let mut references: Vec<ItemRef> = Vec::new();
     for (li, l) in (own.lists.iter().enumerate()).filter(|(_, l)| l.item == Some(s.item)) {
-        if let Some(columns) = l.columns.as_ref().filter(|c| !c.is_empty()) {
+        let columns = crate::refs::columns(world, 0, li);
+        if !columns.names.is_empty() {
             let current = table_current(world, li);
             stale |= !current;
             if !current {
@@ -158,13 +159,9 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
                     crate::refs::table_left_as_written(world, li),
                 );
             }
-            let headings: Vec<String> = (columns.iter())
-                .map(|c| crate::refs::heading_in(&own.model, c))
-                .collect();
-            let key = columns
-                .iter()
-                .position(|c| c.trim() == "key" || c.trim() == "id");
-            let have = rows_in(&l.content, &headings, key);
+            let headings = &columns.headings;
+            let key = (columns.names.iter()).position(|c| c.trim() == "key" || c.trim() == "id");
+            let have = rows_in(&l.content, headings, key);
             match key {
                 Some(ix) => cells.extend(
                     have.into_iter()
@@ -174,8 +171,8 @@ fn changes(world: &World, sel: &Selections, s: &Selecting) -> Option<Changes> {
                 None => {
                     let rows = crate::refs::table_rows(world, 0, li);
                     if !current {
-                        let now = crate::refs::table_lines(world, l, &rows);
-                        let now = rows_in(&crate::refs::compared(&now), &headings, None);
+                        let now = crate::refs::table_lines(world, l, &columns, &rows);
+                        let now = rows_in(&crate::refs::compared(&now), headings, None);
                         let mut now_by_row: HashMap<Vec<String>, usize> = HashMap::new();
                         for r in now {
                             *now_by_row.entry(r).or_default() += 1;
@@ -355,6 +352,14 @@ fn rows_in(lines: &[String], headings: &[String], full: Option<usize>) -> Vec<Ve
             })
             .collect();
     }
+    // A grid has a rule of dashes for each column, at least as wide as its heading.
+    let rule = lines.get(1).copied().unwrap_or_default();
+    let grid = rule.chars().all(|c| c == '-' || c == ' ')
+        && rule.split_whitespace().count() == headings.len()
+        && (headings.len() > 1 || rule.len() >= first.chars().count());
+    if !grid && let Some(rows) = records_in(&lines, headings.len()) {
+        return rows;
+    }
     let starts = |l: &str, h: &String| {
         l.strip_prefix(h.as_str())
             .is_some_and(|r| r.starts_with(':'))
@@ -382,6 +387,46 @@ fn rows_in(lines: &[String], headings: &[String], full: Option<usize>) -> Vec<Ve
         .map(str::len)
         .collect();
     body.iter().map(|l| grid_row(l, &widths, full)).collect()
+}
+
+/// The rows of a table's text written as records of `n` lines `Heading: value`, by where the
+/// values start, whatever the headings read: another project may have given its field a new
+/// name since. `None` where the lines are not `n` such lines a record.
+fn records_in(lines: &[&str], n: usize) -> Option<Vec<Vec<String>>> {
+    // Where a line has its value when values start at `at`; a value may be empty.
+    let value = |l: &str, at: usize| -> Option<String> {
+        let chars: Vec<char> = l.chars().collect();
+        let head: String = chars[..at.min(chars.len())].iter().collect();
+        let blank = chars.len() < at || chars[at - 1] == ' ';
+        let starts = blank && chars.get(at) != Some(&' ') && head.trim_end().ends_with(':');
+        starts.then(|| chars.get(at..).unwrap_or_default().iter().collect())
+    };
+    let read = |at: usize| -> Option<Vec<Vec<String>>> {
+        (lines.split(|l| *l == "---"))
+            .map(|record| {
+                let mut row: Vec<String> = Vec::new();
+                for l in record {
+                    match value(l, at) {
+                        Some(v) => row.push(v),
+                        None => row.last_mut()?.extend([" ", l]),
+                    }
+                }
+                (row.len() == n).then(|| row.iter().map(|c| label(c)).collect())
+            })
+            .collect()
+    };
+    // The longest heading has one blank before its value: no other place fits every line.
+    let first = lines.split(|l| *l == "---").next()?;
+    let places: BTreeSet<usize> = (first.iter())
+        .flat_map(|l| {
+            let chars: Vec<char> = l.chars().collect();
+            (1..chars.len())
+                .filter(|&i| chars[i - 1] == ':' && chars[i] == ' ')
+                .map(|i| i + 1)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    places.into_iter().find_map(read)
 }
 
 /// The cells of row `line` of a grid with columns of `widths`, two spaces apart. The scan
@@ -521,6 +566,49 @@ mod tests {
             "PRD-1"
         );
         assert_eq!(super::key_of_line("- PRD-1"), "PRD-1");
+    }
+
+    /// <tyr-item id="bdf1f6e2-41f8-40e3-be81-00212f96617d" type="unittest">
+    /// Records are read under headings that were renamed since, by where their values start:
+    /// wrapped and empty values, a value that reads like a heading, a heading with a colon, one
+    /// column alone. A grid is never taken for records.
+    /// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn records_are_read_under_new_headings() {
+        let s = |v: &[&str]| -> Vec<String> { v.iter().map(|x| x.to_string()).collect() };
+        let new = s(&["New one", "Number", "Text"]);
+        let records = s(&[
+            "For: a: low",
+            "Key:    A-1",
+            "Title:  Title: see",
+            "Key: B-2, and more:",
+            "---",
+            "For: a:",
+            "Key:    A-2",
+            "Title:",
+        ]);
+        let rows = [
+            s(&["low", "A-1", "Title: see Key: B-2, and more:"]),
+            s(&["", "A-2", ""]),
+        ];
+        assert_eq!(super::rows_in(&records, &new, Some(1)), rows);
+        let one = s(&["Number"]);
+        let keys = [s(&["A-1"]), s(&["A-2"])];
+        assert_eq!(
+            super::rows_in(&s(&["Key: A-1", "---", "Key: A-2"]), &one, Some(0)),
+            keys
+        );
+        for (grid, heads, rows) in [
+            (s(&["Key: x", "------", "A-1", "A-2"]), &one, &keys[..]),
+            (
+                s(&["No.: a  T: b", "------  ----", "A-1     x: y"]),
+                &s(&["K", "T"]),
+                &[s(&["A-1", "x: y"])],
+            ),
+        ] {
+            assert_eq!(super::rows_in(&grid, heads, Some(0)), rows);
+        }
     }
 
     /// <tyr-item id="7e0b5c93-d2a8-4f16-8b4d-a6c1f39e2705" type="unittest">

@@ -73,7 +73,9 @@ pub const NOTE: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
 /// Write `vehicle` and `platform` into `top`. Each holds two items in `own.md`, where a list
 /// shows the other's two, and lists all four in `list.md` and in `full.md` with its layout
-/// `full`. In `found.md` a query finds the other's two, in a list with the layout `any`.
+/// `full`. In `found.md` a query finds the other's two, in a list with the layout `any`; in
+/// `table.md` two queries find the other's `prd_req`, then the own one, in a table with the
+/// columns of each and `code`, a field of `rig` alone.
 pub fn contradicting(top: &Path) {
     let item = |id: &str, ty: &str, title: &str, fields: &[(&str, &str)]| {
         let fields: String = (fields.iter())
@@ -153,6 +155,12 @@ pub fn contradicting(top: &Path) {
         write(
             "full.md",
             &format!("# Full\n\n<tyr-doc tyr-layout=\"full\"/>\n\n{list}"),
+        );
+        write(
+            "table.md",
+            &format!(
+                "# Table\n\n<tyr-table columns=\"key, grade, status, site, code\">\n<tyr-query project=\"{other}\" q='type == \"prd_req\"'/>\n<tyr-query q='type == \"prd_req\"'/>\n</tyr-table>\n"
+            ),
         );
         write(
             "found.md",

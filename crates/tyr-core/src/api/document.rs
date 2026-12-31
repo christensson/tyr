@@ -645,7 +645,7 @@ pub struct DocPart {
 pub struct DocTable {
     /// The column names, as `tyr list --select` takes them.
     pub columns: Vec<String>,
-    /// The columns' headings, as the table's text writes them (ADR 0037). Not in the JSON.
+    /// The columns' headings, as the table's text writes them. Not in the JSON.
     #[serde(skip)]
     pub headings: Vec<String>,
     /// What its queries ask and how many items they find; left out without a query.
@@ -911,8 +911,8 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
             },
             Part::Table { li, rows } => {
                 let l = &project.lists[li];
-                let columns = l.columns.clone().unwrap_or_default();
-                let cells = crate::refs::table_cells(&world, &columns, &rows);
+                let columns = crate::refs::columns(&world, 0, li);
+                let cells = crate::refs::table_cells(&world, &columns.names, &rows);
                 let named = crate::refs::table_named(&world, 0, li);
                 let rows = rows
                     .iter()
@@ -938,11 +938,9 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     end_line: l.end_line,
                     listed: true,
                     table: Some(DocTable {
-                        headings: (columns.iter())
-                            .map(|c| crate::refs::heading_in(&project.model, c))
-                            .collect(),
+                        columns: columns.names,
+                        headings: columns.headings,
                         caption: crate::refs::caption(&world, 0, li),
-                        columns,
                         rows,
                         written: crate::refs::written_in(project, li),
                         fails: failing.contains(&li),
@@ -1481,7 +1479,7 @@ pub(super) fn prose_edit(
 
 #[cfg(test)]
 #[path = "../../tests/common/contradicting.rs"]
-mod contradicting;
+pub(crate) mod contradicting;
 
 #[cfg(test)]
 mod tests {

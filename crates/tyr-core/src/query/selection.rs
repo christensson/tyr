@@ -262,6 +262,10 @@ fn compute(world: &World) -> Selections {
                     why,
                 });
             };
+            // With a wrong column its rows wait, so a change of what it selects would pass unseen.
+            if let Some(why) = crate::refs::column_problem(world, li) {
+                cannot(None, l.line, l.col, why);
+            }
             for c in crate::refs::children(p, li) {
                 match c {
                     Child::Ref(r) => {

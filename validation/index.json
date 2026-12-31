@@ -1218,6 +1218,16 @@
       ]
     },
     {
+      "case": "events-selection-column",
+      "hash": "772e25c56384975b",
+      "id": "2a806830-7370-4b4c-b094-518dbd29b90f",
+      "title": "A selection with a wrong column excuses nothing",
+      "verifies": [
+        "SW-TREF-28",
+        "SW-LIST-19"
+      ]
+    },
+    {
       "case": "events-selection-document-gone",
       "hash": "245860d5e684663d",
       "id": "6b21acec-0212-49ef-9693-57f1d3da7f93",
@@ -2555,6 +2565,44 @@
       "title": "A closing item tag without an opening one is an error",
       "verifies": [
         "SW-PARSE-3"
+      ]
+    },
+    {
+      "case": "table-column-external",
+      "hash": "c8761bb1545b3328",
+      "id": "0474976f-cdf0-497d-999b-adb3a376fdae",
+      "title": "A column is one of the project that a table asks",
+      "verifies": [
+        "SW-TREF-28"
+      ]
+    },
+    {
+      "case": "table-column-not-asked",
+      "hash": "952208bbe9d8430c",
+      "id": "daf208db-582b-4fdb-8854-d9d3ae687380",
+      "title": "A column of a project that the table does not ask is an error",
+      "verifies": [
+        "SW-TREF-28"
+      ]
+    },
+    {
+      "case": "table-column-unavailable",
+      "hash": "3af5e0a3e571107e",
+      "id": "04b63191-4a78-41e1-83a3-5a159f8c1b13",
+      "title": "A column of a project that is not there is counted, not judged",
+      "verifies": [
+        "SW-TREF-28",
+        "SW-PROJ-4"
+      ]
+    },
+    {
+      "case": "table-heading-external",
+      "hash": "c919acb0dbd02480",
+      "id": "7c3b136e-6b52-4695-97e7-9f128b904803",
+      "title": "A column is headed by the project whose values it shows",
+      "verifies": [
+        "SW-TREF-28",
+        "SW-TREF-25"
       ]
     },
     {
@@ -4553,6 +4601,7 @@
         "external-unavailable",
         "external-unavailable-required",
         "fingerprint-across-projects",
+        "table-column-unavailable",
         "unknown-project"
       ],
       "hash": "bdcbe054c1220b31",
@@ -4678,6 +4727,7 @@
     },
     {
       "cases": [
+        "events-selection-column",
         "events-selection-item-not-read",
         "events-selection-one-of-two",
         "events-selection-tag-not-closed",
@@ -4715,6 +4765,22 @@
       "id": "e623cc2d-7e75-4e4a-a8fa-02f73210ff3a",
       "key": "SW-TREF-12",
       "title": "Queries in lists",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
+        "events-selection-column",
+        "table-column-external",
+        "table-column-not-asked",
+        "table-column-unavailable",
+        "table-heading-external"
+      ],
+      "hash": "4870d70ae88be1da",
+      "id": "1c7e82d7-4a42-4809-814b-7b64fa40c887",
+      "key": "SW-TREF-28",
+      "title": "Columns of another project's items",
       "uses": [
         "U2"
       ]
@@ -5030,7 +5096,8 @@
         "SW-PROJ-4",
         "SW-PROJ-14",
         "SW-TREF-3",
-        "SW-TREF-12"
+        "SW-TREF-12",
+        "SW-TREF-28"
       ],
       "use": "U2"
     },

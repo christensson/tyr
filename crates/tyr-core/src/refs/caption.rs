@@ -6,8 +6,8 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{
-    Child, QueryError, QuerySpec, children, query_project, refusal, rows_of, table_current,
-    target_in, unread_tag, writes_rows,
+    Child, QueryError, QuerySpec, children, column_problem, query_project, refusal, rows_of,
+    table_current, target_in, unread_tag, writes_rows,
 };
 use crate::graph::{ItemRef, World};
 use crate::scan::Project;
@@ -277,7 +277,8 @@ pub fn written(w: &World) -> Vec<Written> {
         };
         let rows = match writes_rows(w, l.item, &l.file, l.line) {
             false => Some("no rows are written here (write_results: false)"),
-            true if table_current(w, li) => None,
+            // (With a wrong column its text stays, whatever its queries find.)
+            true if column_problem(w, li).is_none() && table_current(w, li) => None,
             // Nor are they to be written while a query has no answer.
             true if l.content.is_empty() => (asked.iter())
                 .all(|a| a.found.is_ok())
@@ -585,6 +586,17 @@ mod tests {
         assert!(none.is_empty(), "{none:?}");
         let lines = "<tyr-query q='type == \"r\" // all\n && true'/>";
         assert!(one(lines, "", true).contains("where type == \"r\" // all ⏎  && true"));
+        // With a wrong column nobody writes its rows.
+        project(&[&new], "", true);
+        let text = std::fs::read_to_string(d.path().join("a.md")).unwrap();
+        std::fs::write(
+            d.path().join("a.md"),
+            text.replace("\"type\">\n<", "\"tpye\">\n<"),
+        )
+        .unwrap();
+        let snap = crate::api::Snapshot::load(d.path()).unwrap();
+        let all = written(&snap.world());
+        assert_eq!(all[0].caption.whole(), line.to_string() + old);
     }
 
     /// <tyr-item id="48b2e500-9198-494e-a185-15f261aac7bd" type="unittest">

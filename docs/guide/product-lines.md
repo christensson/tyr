@@ -100,8 +100,9 @@ heated nozzle.
 ```
 
 `tyr ref SCOPE-1 --table -q 'QUERY' --query-project wiper-platform` writes such a query;
-a `<tyr-ref>` in the table adds one requirement by hand. A table's columns are the
-project's own fields and the built-in ones (`key`, `title`, …), not the product's.
+a `<tyr-ref>` in the table adds one requirement by hand. Its columns are the
+built-in ones (`key`, `title`, …) and the product's fields, such as `needs`, under the names the
+product gives them.
 
 Several selection types keep several kinds of scope apart in one project (the platform's,
 a supplier's component). `selected("platform_scope")` reads one of them anywhere a query

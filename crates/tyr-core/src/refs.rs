@@ -23,7 +23,11 @@ use crate::parse::Parsed;
 use crate::scan::{Item, LineIndex, Project, Ref, RefList, RefQuery};
 
 mod caption;
+mod columns;
 pub use caption::{Caption, Written, caption, likely_project, likely_projects, table_key, written};
+use columns::Asks;
+pub(crate) use columns::problem as column_problem;
+pub use columns::{ColumnNames, Columns, columns, refused as columns_refused};
 
 /// How a reference shows its target (`show="…"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, schemars::JsonSchema)]
@@ -391,11 +395,8 @@ pub(crate) fn scan_refs(
         }
         lists.push(RefList {
             columns: l.columns.as_deref().map(|c| {
-                c.split(',')
-                    .map(str::trim)
-                    .filter(|c| !c.is_empty())
-                    .map(str::to_string)
-                    .collect()
+                let names = c.split(',').map(str::trim).filter(|c| !c.is_empty());
+                ColumnNames(names.map(str::to_string).collect())
             }),
             content: l
                 .rows()
@@ -1429,13 +1430,21 @@ pub enum Row {
 /// The rows of table `li` of project `k`: the targets of its references and the items its
 /// queries find, in file order. A query that fails adds none (`tyr check` reports it).
 pub fn table_rows(w: &World, k: usize, li: usize) -> Vec<Row> {
+    match w.member(k) {
+        Some(m) => rows_of_children(w, k, &children(m.project, li)),
+        None => Vec::new(),
+    }
+}
+
+/// [`table_rows`] of the table with the children `of`.
+fn rows_of_children(w: &World, k: usize, of: &[Child]) -> Vec<Row> {
     let Some(m) = w.member(k) else {
         return Vec::new();
     };
     let p = m.project;
     let mut rows = Vec::new();
-    for c in children(p, li) {
-        match c {
+    for c in of {
+        match *c {
             Child::Ref(r) => {
                 let x = &p.refs[r];
                 match target_in(w, k, &x.target, x.project.as_deref()) {
@@ -1610,22 +1619,17 @@ pub fn new_block(tags: &[String], table: Option<&str>, prefix: &str, nl: &str) -
     NewBlock { text, first }
 }
 
-/// What is wrong with a table's columns, if anything: none given, or one that is neither
-/// a name `tyr list --select` takes nor a field of the model.
-pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option<String> {
-    column_problem_with(columns, |c| {
-        model.items.iter().any(|t| t.field(c).is_some())
-    })
-}
+/// What is said of a table that names no columns.
+pub(crate) const NO_COLUMNS: &str =
+    "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\"";
 
-/// [`column_problem`] with `is_field` saying whether a name is a field of the model: the
-/// web UI checks its model JSON by the same rule.
+/// What is wrong with the columns of a table over the project shown alone, if anything: none
+/// given, or one that is neither a built-in name nor a field (`is_field`) of the model JSON, as
+/// the web UI's form asks before it sends them. Whose fields count for any other table:
+/// [`columns::judge`].
 pub fn column_problem_with(columns: &[String], is_field: impl Fn(&str) -> bool) -> Option<String> {
     if columns.is_empty() {
-        return Some(
-            "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\""
-                .to_string(),
-        );
+        return Some(NO_COLUMNS.to_string());
     }
     columns
         .iter()
@@ -1643,7 +1647,7 @@ pub fn column_problem_with(columns: &[String], is_field: impl Fn(&str) -> bool) 
 /// Without `display.names` or `display.words` in the model, a heading without a label is what tyr wrote
 /// before (`heading`), so that no table already written goes stale; so is a name the
 /// style leaves as written (`doc.x`, style `off`).
-pub fn heading_in(model: &crate::model::Model, column: &str) -> String {
+pub(crate) fn heading_in(model: &crate::model::Model, column: &str) -> String {
     if let Some(l) = model.column_label(column) {
         return l.to_string();
     }
@@ -1734,14 +1738,15 @@ pub fn table_cells(w: &World, columns: &[String], rows: &[Row]) -> Vec<Vec<Strin
         .collect()
 }
 
-/// The lines tyr writes as table `l`'s text, for its rows. In a Markdown file: a pipe table,
+/// The lines tyr writes as the text of table `l` of the opened project, for its columns and
+/// rows. In a Markdown file: a pipe table,
 /// its `key` column a link to each item. In a source comment (ASCII): a grid of columns
 /// two spaces apart under a row of dashes when it fits in `width` after the rows' prefix,
 /// else one record per row (`Heading: value`, values aligned and wrapped, `---` between
 /// records). None when `write_results` is false for the file, or the columns are invalid.
-pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
+pub(crate) fn table_lines(w: &World, l: &RefList, of: &Columns, rows: &[Row]) -> Vec<String> {
     let own = w.own().project;
-    let columns = l.columns.as_deref().unwrap_or_default();
+    let columns = of.names.as_slice();
     if !writes_rows(w, l.item, &l.file, l.line) || columns.is_empty() {
         return Vec::new();
     }
@@ -1751,7 +1756,7 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
         .and_then(|f| f.line_width)
         .unwrap_or(crate::model::TABLE_WIDTH);
     let mut cells = table_cells(w, columns, rows);
-    let headings: Vec<String> = columns.iter().map(|c| heading_in(&own.model, c)).collect();
+    let headings = &of.headings;
     if markdown {
         for (row, r) in cells.iter_mut().zip(rows) {
             for (c, v) in row.iter_mut().enumerate() {
@@ -1765,7 +1770,10 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
                 }
             }
         }
-        return grid(&headings, &cells, true);
+        // (A table of its own items alone keeps every byte it had.)
+        let escaped = headings.iter().map(|h| h.replace('|', "\\|")).collect();
+        let headings = if of.own { headings } else { &escaped };
+        return grid(headings, &cells, true);
     }
     // A tag in a value (a title quoting `<tyr-ref>`) is text, not a tag, in a comment too.
     for v in cells.iter_mut().flatten() {
@@ -1775,12 +1783,12 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
                 .replace("</tyr-", "&lt;/tyr-");
         }
     }
-    let lines = grid(&headings, &cells, false);
+    let lines = grid(headings, &cells, false);
     let longest = lines.iter().map(|x| x.chars().count()).max().unwrap_or(0);
     let lines = if l.indent + longest <= width {
         lines
     } else {
-        records(&headings, &cells, width.saturating_sub(l.indent))
+        records(headings, &cells, width.saturating_sub(l.indent))
     };
     if !l.fenced {
         return lines;
@@ -1913,17 +1921,18 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
     let mut out: BTreeMap<String, Vec<TableFix>> = BTreeMap::new();
     let mut nth = 0;
     let mut file = "";
-    for (li, l) in own.lists.iter().enumerate() {
+    for ((li, l), of) in (own.lists.iter().enumerate()).zip(columns::all_children(own)) {
         if l.file != file {
             file = &l.file;
             nth = 0;
         }
         let n = nth;
         nth += 1;
-        if l.columns.as_ref().is_none_or(|c| c.is_empty()) {
+        let (columns, ..) = columns::columns_of(w, 0, li, &of);
+        if columns.names.is_empty() {
             continue;
         }
-        let lines = table_lines(w, l, &table_rows(w, 0, li));
+        let lines = table_lines(w, l, &columns, &rows_of_children(w, 0, &of));
         if compared(&lines) != l.content
             && (!writes_rows(w, l.item, &l.file, l.line) || !table_waits(w, li))
         {
@@ -1935,11 +1944,14 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
     out
 }
 
-/// Whether table `li` of the opened project holds the text tyr writes for it.
+/// Whether table `li` of the opened project holds the text tyr writes for it; none is written
+/// where a column is wrong.
 pub fn table_current(w: &World, li: usize) -> bool {
-    let l = &w.own().project.lists[li];
-    l.columns.as_ref().is_none_or(|c| c.is_empty())
-        || compared(&table_lines(w, l, &table_rows(w, 0, li))) == l.content
+    let own = w.own().project;
+    let of = children(own, li);
+    let (columns, ..) = columns::columns_of(w, 0, li, &of);
+    let lines = || table_lines(w, &own.lists[li], &columns, &rows_of_children(w, 0, &of));
+    columns.names.is_empty() || compared(&lines()) == own.lists[li].content
 }
 
 /// What a stale text in `item` says when that is a selection item which selects something else
@@ -1953,17 +1965,40 @@ fn selection_changed(w: &World, item: Option<usize>, told: &mut HashSet<usize>) 
     ))
 }
 
-/// The diagnostics about the tables of the opened project: text not what tyr writes. Leaves out
-/// the changes of the selection items `told` already.
-pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>, told: &mut HashSet<usize>) {
+/// The diagnostics about the tables of the opened project: a column that no project it asks has,
+/// text not what tyr writes. Leaves out the changes of the selection items `told` already. Adds
+/// to `unchecked` the columns that cannot be judged without each project that is not loaded.
+pub fn check_tables(
+    w: &World,
+    out: &mut Vec<Diagnostic>,
+    unchecked: &mut BTreeMap<String, usize>,
+    told: &mut HashSet<usize>,
+) {
     let own = w.own().project;
-    for (li, l) in own.lists.iter().enumerate() {
-        if l.columns.as_ref().is_none_or(|c| c.is_empty()) {
+    for ((li, l), of) in (own.lists.iter().enumerate()).zip(columns::all_children(own)) {
+        let (columns, judged, asks) = columns::columns_of(w, 0, li, &of);
+        if judged.open > 0 {
+            for p in asks.away {
+                *unchecked.entry(p).or_insert(0) += judged.open;
+            }
+        }
+        if let Some(message) = judged.wrong {
+            out.push(Diagnostic {
+                item: None,
+                file: l.file.clone(),
+                line: l.line,
+                col: l.col,
+                severity: Severity::Error,
+                code: Code::MalformedTag,
+                message,
+            });
+        }
+        if columns.names.is_empty() {
             continue;
         }
         // As `table_current`, the rows found once.
-        let rows = table_rows(w, 0, li);
-        if compared(&table_lines(w, l, &rows)) == l.content {
+        let rows = rows_of_children(w, 0, &of);
+        if compared(&table_lines(w, l, &columns, &rows)) == l.content {
             continue;
         }
         let writes = writes_rows(w, l.item, &l.file, l.line);
@@ -2238,6 +2273,8 @@ fn display_tables<'a>(
         let mut rows = Vec::new();
         let mut failed: Vec<String> = Vec::new();
         let (mut asked, mut named) = (Vec::new(), 0);
+        // The projects it asks, whose names stand above the columns.
+        let mut projects: Vec<Option<String>> = Vec::new();
         for m in CHILD.captures_iter(body) {
             let node = m.get(0).expect("whole").as_str();
             let open_end = node.find('>').map_or(node.len(), |p| p + 1);
@@ -2251,6 +2288,7 @@ fn display_tables<'a>(
                 };
                 let target = crate::scan::canonical_id(&get("target").unwrap_or_default());
                 let project = get("project").filter(|p| !p.is_empty());
+                projects.push(project.clone());
                 named += usize::from(!target.is_empty());
                 match target_in(w, k, &target, project.as_deref()) {
                     Target::Found { item, .. } => rows.push(Row::Item(item)),
@@ -2263,6 +2301,7 @@ fn display_tables<'a>(
                 );
                 let found = (spec.clone().map_err(QueryError::Invalid))
                     .and_then(|spec| shown_rows(w, k, &spec, selection));
+                projects.extend(spec.as_ref().ok().map(|s| s.project.clone()));
                 asked.push(match spec {
                     Ok(spec) => caption::Asked::new(w, k, spec, found.clone()),
                     Err(_) => caption::Asked::malformed(),
@@ -2311,8 +2350,10 @@ fn display_tables<'a>(
                 }
             }
         }
-        let model = &w.member(k).unwrap_or_else(|| w.own()).project.model;
-        let headings: Vec<String> = columns.iter().map(|c| heading_in(model, c)).collect();
+        let asks = Asks::of(w, k, projects.iter().map(Option::as_deref));
+        let headings: Vec<String> = (columns::headings(w, &asks, &columns).into_iter())
+            .map(|h| h.replace('|', "\\|"))
+            .collect();
         let table = grid(&headings, &cells, true).join("\n");
         match failed.is_empty() {
             true => format!("{above}\n{table}\n"),

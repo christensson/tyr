@@ -129,14 +129,6 @@ fn a_refused_query_is_asked_again() {
     let before = std::fs::read_to_string(d.path().join(SW)).unwrap();
     app.focus_key_for_test("SW-BRK-2");
     act(&mut app, 't');
-    answer(&mut app, "key, titel");
-    let (title, value, error) = question(&app);
-    assert_eq!(
-        (title.as_str(), value.as_str()),
-        ("Table columns", "key, titel")
-    );
-    assert!(error.is_some_and(|e| e.contains("titel")));
-    answer(&mut app, "key, title");
     assert_eq!(question(&app).0, "Items of");
     let all: Vec<_> = (picker(&app).options.iter())
         .map(|o| (o.label.clone(), o.value.clone()))
@@ -146,6 +138,14 @@ fn a_refused_query_is_asked_again() {
     assert_eq!(all, want.map(|(l, v)| (l.to_string(), v.to_string())));
     // This project is offered first.
     press(&mut app, KeyCode::Enter);
+    answer(&mut app, "key, titel");
+    let (title, value, error) = question(&app);
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("Table columns", "key, titel")
+    );
+    assert!(error.is_some_and(|e| e.contains("titel")));
+    answer(&mut app, "key, title");
     for q in ["type == \"sys_req", "statsu == \"draft\"", ""] {
         answer(&mut app, q);
         let (title, value, error) = question(&app);
@@ -192,8 +192,12 @@ fn a_table_asks_the_project_chosen() {
     let other = "tyr/brake-customer-reqs";
     app.focus_key_for_test("SW-BRK-2");
     act(&mut app, 't');
-    answer(&mut app, "key, title");
     answer(&mut app, other);
+    assert_eq!(
+        question(&app).0,
+        format!("Table columns for items of {other}")
+    );
+    answer(&mut app, "key, title");
     assert_eq!(question(&app).0, format!("Items of {other} where"));
     let s = screen(&app, 160, 40);
     assert!(s.contains("type == \"customer_req\""), "{s}");
@@ -234,6 +238,46 @@ fn a_table_asks_the_project_chosen() {
     press_key(&mut app, ctrl('u'));
     answer(&mut app, "this project");
     assert_eq!(question(&app).0, "Items where");
+}
+
+/// <tyr-item id="f5869187-d783-479b-a754-de059b3e73b4" type="unittest">
+/// The form for a table asks whose items first, so that a column that only that project has is
+/// taken and written; its fields are named as an example. One that this project alone has is
+/// refused at its own question, with what was typed, and nothing is written.
+/// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+/// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_table_takes_the_columns_of_the_project_chosen() {
+    let (d, mut app) = example();
+    let other = "tyr/brake-customer-reqs";
+    let model = d.path().join("../brake-customer-reqs/tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let field = "    fields:\n";
+    assert!(text.contains(field), "{text}");
+    let more = format!("{field}      - {{name: market, label: Sold in, type: string}}\n");
+    std::fs::write(&model, text.replacen(field, &more, 1)).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-2");
+    let before = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    act(&mut app, 't');
+    answer(&mut app, other);
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("separated by commas: fields (market"), "{s}");
+    answer(&mut app, "key, asil");
+    let (title, value, error) = question(&app);
+    assert_eq!(title, format!("Table columns for items of {other}"));
+    assert_eq!(value, "key, asil");
+    let error = error.unwrap();
+    assert!(error.contains("this project has it"), "{error}");
+    assert_eq!(std::fs::read_to_string(d.path().join(SW)).unwrap(), before);
+    answer(&mut app, "key, market");
+    answer(&mut app, "type == \"customer_req\"");
+    answer(&mut app, "file");
+    answer(&mut app, "");
+    assert!(app.status.starts_with("wrote a table"), "{}", app.status);
+    let text = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    assert!(text.contains("| Sold in |"), "{text}");
 }
 
 /// <tyr-item id="aa4cdbf5-3dcc-4319-89c3-7aa802685c14" type="unittest">

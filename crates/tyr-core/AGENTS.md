@@ -120,7 +120,7 @@ change needs, common pitfalls.
   `query/selection.rs` `selected()`, ADR 0047; `query/selection/changes.rs` what came into one
   since its rows were written, for `events`, `check` and `--fix`), `query_builder.rs` (Search's builder; ADR 0025),
   `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`
-  serve every front end; ADR 0015; `refs/caption.rs` the line above a table, and the project a new
+  serve every front end; ADR 0015; `refs/columns.rs` a table's columns and headings, by the projects it asks, ADR 0071; `refs/caption.rs` the line above a table, and the project a new
   query most likely asks),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per

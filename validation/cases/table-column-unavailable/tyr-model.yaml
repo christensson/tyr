@@ -1,0 +1,11 @@
+id: down
+externals:
+  - {id: lib, path: missing}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: owner, type: string}
+

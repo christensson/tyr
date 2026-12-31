@@ -1020,7 +1020,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unchecked_queries = std::collections::BTreeMap::new();
     let mut told = HashSet::new();
     crate::refs::check_queries(w, &mut out, &mut unchecked_queries, &mut told);
-    crate::refs::check_tables(w, &mut out, &mut told);
+    let mut unchecked_columns = std::collections::BTreeMap::new();
+    crate::refs::check_tables(w, &mut out, &mut unchecked_columns, &mut told);
     if model.plain_keys.is_some() {
         out.extend(plain_keys(project));
     }
@@ -1050,6 +1051,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 let n = unchecked.get(x.id.as_str()).copied().unwrap_or(0);
                 let r = unchecked_refs.get(&x.id).copied().unwrap_or(0);
                 let q = unchecked_queries.get(&x.id).copied().unwrap_or(0);
+                let c = unchecked_columns.get(&x.id).copied().unwrap_or(0);
                 let count = |n: usize, one: &str, many: &str| {
                     format!("{n} {}", if n == 1 { one } else { many })
                 };
@@ -1060,13 +1062,16 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 if q > 0 {
                     parts.push(count(q, "query", "queries"));
                 }
+                if c > 0 {
+                    parts.push(count(c, "table column", "table columns"));
+                }
                 let last = parts.pop().expect("one part");
                 let what = if parts.is_empty() {
                     last
                 } else {
                     format!("{} and {last}", parts.join(", "))
                 };
-                let r = r + q;
+                let r = r + q + c;
                 out.push(model_diag(
                     model,
                     Severity::Warning,

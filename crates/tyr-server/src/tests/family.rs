@@ -1510,3 +1510,52 @@ async fn check_shows_what_a_merge_did_not_keep() {
     f.git(&["commit", "-q", "--allow-empty", "-m", "next"]);
     assert_eq!(shown().await, []);
 }
+
+/// <tyr-item id="ff5040a1-e331-4cd8-a259-2cbd99c2763c" type="integrationtest">
+/// A served project's table follows the model of the product whose items it lists, with no file
+/// of its own changed: a column is wrong until the product has the field, its heading is the
+/// label the product gives it now, and the column is wrong again when the field is gone.
+/// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tables_columns_follow_the_products_model() {
+    let f = Family::new(1);
+    f.write(
+        "v1/t.md",
+        "<tyr-table columns=\"key, owner\">\n<tyr-query project=\"x/product\" q='true'/>\n</tyr-table>\n",
+    );
+    let hub = f.serve().await;
+    let known = || {
+        let v1 = hub.projects().into_iter().find(|p| p.id == "x/v1").unwrap();
+        let (ws, _) = v1.workspace().unwrap();
+        let r = tyr_core::api::check::run(&mut ws.clone(), &Default::default()).unwrap();
+        let said: Vec<String> = (r.diagnostics.iter().flatten())
+            .filter(|d| d.file == "t.md")
+            .map(|d| d.code.to_string())
+            .collect();
+        let snap = ws.snapshot();
+        let w = snap.world();
+        let headings = tyr_core::refs::columns(&w, 0, 0).headings;
+        (said, headings)
+    };
+    let wrong = (vec!["malformed-tag".to_string()], Vec::<String>::new());
+    let right = |heading: &str| {
+        let headings = vec!["Key".to_string(), heading.to_string()];
+        (vec!["stale-table".to_string()], headings)
+    };
+    assert_eq!(known(), wrong);
+    let (status, model) = (
+        "      - {name: status, type: status, required: true}\n",
+        "product/tyr-model.yaml",
+    );
+    let with = |label: &str| format!("{status}      - {{name: owner{label}, type: string}}\n");
+    f.edit(model, status, &with(""));
+    hub.rescan(Source::Disk).await;
+    assert_eq!(known(), right("Owner"));
+    f.edit(model, &with(""), &with(", label: Kept by"));
+    hub.rescan(Source::Disk).await;
+    assert_eq!(known(), right("Kept by"));
+    f.edit(model, &with(", label: Kept by"), status);
+    hub.rescan(Source::Disk).await;
+    assert_eq!(known(), wrong);
+}

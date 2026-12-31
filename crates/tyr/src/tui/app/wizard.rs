@@ -441,22 +441,21 @@ impl App {
         }
     }
 
-    /// The answers for a list or `table` by a query: the table's columns, the project whose items
-    /// are asked for (empty: this one; asked only where the model lists others), and the rest.
+    /// The answers for a list or `table` by a query: the project whose items are asked for
+    /// (empty: this one; asked only where the model lists others), the table's columns, which
+    /// are that project's, and the rest.
     fn query_answers<'a>(
         &self,
         table: bool,
         a: &'a [String],
     ) -> (Option<&'a String>, Option<&'a String>, &'a [String]) {
-        let (columns, a) = match a.split_first() {
-            Some((c, rest)) if table => (Some(c), rest),
+        let (project, a) = match a.split_first() {
+            Some((p, rest)) if !self.ws.project().model.externals.is_empty() => (Some(p), rest),
             _ => (None, a),
         };
         match a.split_first() {
-            Some((p, rest)) if !self.ws.project().model.externals.is_empty() => {
-                (columns, Some(p), rest)
-            }
-            _ => (columns, None, a),
+            Some((c, rest)) if table => (project, Some(c), rest),
+            _ => (project, None, a),
         }
     }
 
@@ -561,13 +560,7 @@ impl App {
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let table = w.kind == WizardKind::RefTable;
-                let (columns, project, a) = self.query_answers(table, a);
-                if let Some(c) = columns {
-                    let columns: Vec<String> = columns_of(c);
-                    if let Some(why) = tyr_core::refs::column_problem(model, &columns) {
-                        anyhow::bail!("{why}");
-                    }
-                }
+                let (project, columns, a) = self.query_answers(table, a);
                 let other = project.filter(|p| !p.is_empty()).map(String::as_str);
                 let snap = self.ws.snapshot();
                 let world = snap.world();
@@ -575,8 +568,15 @@ impl App {
                 if let (Some(p), None) = (other, asked) {
                     anyhow::bail!("project {p} is not available (see `tyr projects`)");
                 }
+                if let Some(c) = columns
+                    && let Some(why) =
+                        tyr_core::refs::columns_refused(&world, &[other], &columns_of(c))
+                {
+                    anyhow::bail!("{why}");
+                }
                 // The example names a type that the model asked has.
-                let first = asked.map_or(model, |m| &m.project.model).items.first();
+                let asked = asked.map_or(model, |m| &m.project.model);
+                let first = asked.items.first();
                 let example = first.map_or("sw_req", |t| t.name.as_str());
                 let query = Prompt::Input(Input {
                     title: match other {
@@ -597,14 +597,6 @@ impl App {
                     limit_of(l)?;
                 }
                 Ok(match a.len() {
-                    0 if table && columns.is_none() => Some(Prompt::Input(Input {
-                        title: "Table columns".into(),
-                        hint: format!(
-                            "separated by commas: fields, or {}",
-                            tyr_core::api::list::TABLE_COLUMNS.join(", ")
-                        ),
-                        value: "key, title".into(),
-                    })),
                     0 if project.is_none() && !model.externals.is_empty() => {
                         let own = model.id.as_deref().unwrap_or_default();
                         let mut all = vec![Opt::new(format!("this project {own}").trim_end(), "")];
@@ -617,6 +609,18 @@ impl App {
                         p.choose(likely.unwrap_or_default());
                         Some(Prompt::Pick(p))
                     }
+                    0 if table && columns.is_none() => Some(Prompt::Input(Input {
+                        title: match other {
+                            Some(p) => format!("Table columns for items of {p}"),
+                            None => "Table columns".into(),
+                        },
+                        hint: format!(
+                            "separated by commas: fields{}, or {}",
+                            some_fields(asked),
+                            tyr_core::api::list::TABLE_COLUMNS.join(", ")
+                        ),
+                        value: "key, title".into(),
+                    })),
                     0 => Some(query),
                     1 => Some(Prompt::Pick(Picker::new(
                         format!("Order of the {} it finds", counted(found, "item")),
@@ -1229,7 +1233,7 @@ impl App {
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let table = w.kind == WizardKind::RefTable;
-                let (columns, project, a) = self.query_answers(table, a);
+                let (project, columns, a) = self.query_answers(table, a);
                 let project = project.filter(|p| !p.is_empty()).cloned();
                 let limit = limit_of(&a[2])?;
                 let host = self.origin(w);
@@ -1525,6 +1529,24 @@ fn columns_of(typed: &str) -> Vec<String> {
         .filter(|c| !c.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+/// ` (site, status, grade, …)`: the first fields of `model` that a table may show, as an example;
+/// nothing where it has none.
+fn some_fields(model: &tyr_core::model::Model) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for f in model.items.iter().flat_map(|t| &t.fields) {
+        let name = f.name.as_str();
+        if !names.contains(&name) && !tyr_core::api::list::TABLE_COLUMNS.contains(&name) {
+            names.push(name);
+        }
+    }
+    let more = if names.len() > 3 { ", …" } else { "" };
+    names.truncate(3);
+    match names.is_empty() {
+        true => String::new(),
+        false => format!(" ({}{more})", names.join(", ")),
+    }
 }
 
 /// The limit typed for a list or table; empty: none.

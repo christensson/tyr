@@ -415,7 +415,7 @@ fn lay_table(
     out: &mut Laid,
     w: &tyr_core::graph::World,
     s: &Shown,
-    (k, project): (usize, &tyr_core::scan::Project),
+    k: usize,
     li: usize,
     rows: &[Row],
     fails: bool,
@@ -423,7 +423,11 @@ fn lay_table(
     width: usize,
 ) {
     let dim = Style::new().fg(Color::DarkGray);
-    let columns = project.lists[li].columns.clone().unwrap_or_default();
+    let tyr_core::refs::Columns {
+        names: columns,
+        headings,
+        ..
+    } = tyr_core::refs::columns(w, k, li);
     let pad = || Span::raw(" ".repeat(margin + 1));
     let bar = || Span::styled("╎ ", dim);
     let all = rows.len();
@@ -462,9 +466,6 @@ fn lay_table(
         out.lines.push(Line::default());
         return;
     }
-    let headings: Vec<String> = (columns.iter())
-        .map(|c| tyr_core::refs::heading_in(&project.model, c))
-        .collect();
     let cells = tyr_core::refs::table_cells(w, &columns, &rows);
     let lines = tyr_core::refs::grid(&headings, &cells, false);
     let clip = |l: &str| -> String {
@@ -851,17 +852,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
             Part::Table { li, rows } => {
                 flush_hidden(&mut hidden_run, &mut out);
                 let fails = tyr_core::api::document::table_fails(project, &v.doc.parts, *li);
-                lay_table(
-                    &mut out,
-                    &w,
-                    s,
-                    (v.project, project),
-                    *li,
-                    rows,
-                    fails,
-                    margin,
-                    width,
-                );
+                lay_table(&mut out, &w, s, v.project, *li, rows, fails, margin, width);
             }
             Part::Item { .. } | Part::Listed { .. } | Part::Found { .. } => {
                 let (r, from) = match p {

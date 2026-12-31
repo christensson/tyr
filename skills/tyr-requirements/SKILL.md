@@ -405,7 +405,7 @@ queries find, one row each:
 </tyr-table>
 ```
 
-Columns are the names `select` takes and the model's fields. Write them with
+Columns are the names `select` takes and the fields of the projects whose items it lists. Write them with
 `tyr_ref {from, query, sort: "key"}` (a list) or `tyr_ref {from, query, columns: ["key",
 "title"]}` (a table; `to` adds named rows, `table: true` adds to the last table). Elsewhere
 in a text, a list or table is written as its tags with `tyr_set {item, replace, with}` or

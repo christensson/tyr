@@ -4041,6 +4041,88 @@ Malfunction it reveals: A table whose rows were never written passing as current
 ```
 
 ```xml tyr
+<tyr-item id="0474976f-cdf0-497d-999b-adb3a376fdae" type="case">
+```
+
+### A column is one of the project that a table asks
+
+Fault: The first table asks `lib` for its needs and names the column `neds`, which no type of `lib` has.
+
+Near miss: The second table asks the same and names `needs`, a field that only `lib` has, not the opened project.
+
+Expected: One `malformed-tag` error at `r.md:5` that names `lib` and `needs` as the nearest name; its written rows stay. Nothing on the second table.
+
+Malfunction it reveals: A misspelt column taken since it is of another project, or a right one refused since the opened model lacks it.
+
+```xml tyr
+<tyr-field name="case">table-column-external</tyr-field>
+<tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="daf208db-582b-4fdb-8854-d9d3ae687380" type="case">
+```
+
+### A column of a project that the table does not ask is an error
+
+Fault: The first table lists only items of `lib` and names `owner`, a field of the opened project alone: every cell would be empty. The second names `needs`, a field of `lib`, and its query asks no project, so it lists the opened one.
+
+Near miss: The third table asks both projects and names both columns; each item has an empty cell where its project has no such field.
+
+Expected: Two `malformed-tag` errors, at `r.md:5` (this project has it) and `r.md:9` (`lib` has it, with the `project` to write). Nothing on the third table.
+
+Malfunction it reveals: A column that stays empty without a word, or one accepted because some project has it.
+
+```xml tyr
+<tyr-field name="case">table-column-not-asked</tyr-field>
+<tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="04b63191-4a78-41e1-83a3-5a159f8c1b13" type="case">
+```
+
+### A column of a project that is not there is counted, not judged
+
+Fault: The first table asks `lib`, whose `path` does not exist, for the column `needs`; its rows were written while it was there.
+
+Near miss: The second table names `neds` and asks only the opened project, which is there.
+
+Expected: One `external-unavailable` warning that counts 1 query and 1 table column, no `stale-table`, and one `malformed-tag` error for the second table alone.
+
+Malfunction it reveals: A column called wrong, or passed without a word, since its project is not at hand; written rows called out of date for the same reason.
+
+```xml tyr
+<tyr-field name="case">table-column-unavailable</tyr-field>
+<tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"/>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7c3b136e-6b52-4695-97e7-9f128b904803" type="case">
+```
+
+### A column is headed by the project whose values it shows
+
+Fault: Above the grades of `lib`, which calls them "Safety grade", the first table has "Paint grade", the name of the opened project for its own field `grade`.
+
+Near miss: The second table has "Safety grade" there; the third asks both projects and has "Safety grade / Paint grade".
+
+Expected: One `stale-table` warning, at `r.md:5`.
+
+Malfunction it reveals: The value of one project read as what another project means by the same name.
+
+```xml tyr
+<tyr-field name="case">table-heading-external</tyr-field>
+<tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"/>
+<tyr-link type="verifies" target="0ed77831-e271-41c6-8494-ac56f34c3bd1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="73cf8872-b0e2-448b-9cb5-142b8da49a76" type="case">
 ```
 
@@ -5514,6 +5596,27 @@ Malfunction it reveals: A requirement excused as not ordered because the query t
 <tyr-field name="case">events-selection-unknown-value</tyr-field>
 <tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
 <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2a806830-7370-4b4c-b094-518dbd29b90f" type="case">
+```
+
+### A selection with a wrong column excuses nothing
+
+Fault: The table of `SCOPE-1` names the column `neds`, which the product does not have, so its rows wait and a change of the selection would not be seen in them.
+
+Near miss: The table of `BENCH-1`, of another selection type, names `needs`, a field that only the product has: its rule is judged as without the column and puts `PRD-5` out of scope.
+
+Expected: `events` fails without `--strict`: an `invalid-query` error at `scope.md:5` naming the column and saying that nothing is left out of the run by it; its rule puts 0 items out of scope and `PRD-6` is `none`. `check` gives `malformed-tag` once. No `items-not-read`.
+
+Malfunction it reveals: A requirement excused by a selection whose written rows nobody can trust, or a run judged by none since a selection shows a field of the product.
+
+```xml tyr
+<tyr-field name="case">events-selection-column</tyr-field>
+<tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"/>
+<tyr-link type="verifies" target="eeff6881-84dc-40f4-99e1-336ee13d4cc5"/>
 </tyr-item>
 ```
 

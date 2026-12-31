@@ -482,7 +482,8 @@ file: then its text outside items. A reference is not a link: it counts for no c
   text, where documents show them as blocks.
 - `--query` writes a `<tyr-query>`, which shows the items a CEL query finds, kept up to date
   by `tyr check --fix` (over an external project with `--query-project ID`).
-- `--table` or `--columns` puts the items and the query into a `<tyr-table>`, a row each.
+- `--table` or `--columns` puts the items and the query into a `<tyr-table>`, a row each. The
+  columns are built-in names and fields of the projects whose items it lists.
 - `--before`/`--after` an item or a heading places a new list or table in a document; else it
   goes at the end. `--line N` tells equal
   headings apart.

@@ -39,6 +39,6 @@ without such a type, under the short id.
   layout places other fields.
 - Tests list items of two projects whose models contradict each other
   (`crates/tyr-core/tests/common/contradicting.rs`).
-- Not covered yet: the columns and headings of a `<tyr-table>`, which are read by the model of the
-  document's project, and the web app's own names and values, which it looks up in the model of the
+- The columns and headings of a `<tyr-table>` follow the projects it asks (ADR 0071).
+- Not covered yet: the web app's own names and values, which it looks up in the model of the
   project shown.

@@ -116,3 +116,37 @@ fn actions_name_the_fields_of_the_items_project() {
     let rig = menu(1, contradicting::RIG);
     assert!(rig.contains("set a field (code, status)"), "{rig}");
 }
+
+/// <tyr-item id="585229bf-c990-4b4c-a143-b150f9e3f591" type="unittest">
+/// The Document perspective heads a table's columns by the names of the projects it asks, in
+/// both directions; with a column none of them has it says that the table has no valid columns.
+/// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_table_is_headed_by_the_projects_it_asks() {
+    let d = tempfile::tempdir().unwrap();
+    contradicting(d.path());
+    let shown = |dir: &str, item: &str, k: usize| {
+        let mut app = open(&d.path().join(dir), item);
+        app.set_perspective(app::Perspective::Document);
+        assert!(app.open_doc(k, "table.md"), "{}", app.status);
+        screen(&app, 200, 60)
+    };
+    let (theirs, ours) = ("Safety grade / Paint grade", "Paint grade / Safety grade");
+    // The other project's document, opened from here, too.
+    for (dir, item, k, grade) in [
+        ("vehicle", BAY, 0, theirs),
+        ("platform", PRD, 0, ours),
+        ("vehicle", BAY, 1, ours),
+    ] {
+        let s = shown(dir, item, k);
+        let head = s.lines().find(|l| l.contains("╎ Key"));
+        let head = head.unwrap_or_else(|| panic!("{dir}\n{s}"));
+        assert!(head.contains(grade) && head.contains("Code"), "{head}");
+    }
+    let table = d.path().join("vehicle/table.md");
+    let text = std::fs::read_to_string(&table).unwrap();
+    std::fs::write(&table, text.replace("site, code", "site, cod")).unwrap();
+    let s = shown("vehicle", BAY, 0);
+    assert!(s.contains("a table without valid columns"), "{s}");
+}

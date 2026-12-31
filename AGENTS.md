@@ -214,8 +214,7 @@ is in `docs/architecture.md` and `docs/adr/`.
 - Two trailing spaces as a hard break are lost (text is trimmed).
 - An external project unavailable at TUI start is found only after `r`: the walk does not
   look for it.
-- Tables in comments: non-ASCII titles are copied as is; a column only an external model
-  has is refused.
+- Tables in comments: non-ASCII titles are copied as is.
 - `/**` in Java/JS/C# also gets the table fence and paired tags, though classic Javadoc
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as `none in scope`.

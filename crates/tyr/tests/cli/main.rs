@@ -48,6 +48,7 @@ mod selftest;
 mod set;
 mod show;
 mod source_code;
+mod table_columns;
 mod taken;
 mod titles;
 mod tui;

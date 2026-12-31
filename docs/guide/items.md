@@ -670,8 +670,8 @@ whatever `write_results` says: they are what was reviewed.
 
 A `<tyr-table columns="…">` shows the items its references name and its queries find, in
 file order, one row each, with the columns it names: those `tyr list --select` takes
-(`key`, the key or else the short id; `title`, `type`, `file`, `links`, …) and the model's
-fields. References and queries in a table hold no text; `tyr check --fix` writes the rows
+(`key`, the key or else the short id; `title`, `type`, `file`, `links`, …) and the fields
+of the project it lists items of. References and queries in a table hold no text; `tyr check --fix` writes the rows
 after them. In a Markdown file they are a pipe table, the key a link to the item:
 
 ```markdown
@@ -685,6 +685,13 @@ after them. In a Markdown file they are a pipe table, the key a link to the item
 
 </tyr-table>
 ```
+
+A table of [another project's](several-projects.md) items takes that project's fields, under the
+names that project gives them. One that lists items of several projects takes the fields of each:
+an item whose project has no such field has an empty cell, and where the projects name a field
+differently both names stand above it (`Paint grade / Safety grade`). A column that none of them
+has is an error, and the table's text stays as it is. While a project it asks isn't on this
+machine, `tyr check` counts the columns it can't judge in the warning about that project.
 
 Where a table is shown (`tyr doc`, `tyr show` on a terminal, both UIs), a line above it says what
 its queries ask and how many items they find now:

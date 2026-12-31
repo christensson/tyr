@@ -163,7 +163,7 @@ pub struct Ref {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefList {
     /// For a table: its columns, as `tyr list --select` names them.
-    pub columns: Option<Vec<String>>,
+    pub columns: Option<crate::refs::ColumnNames>,
     /// For a table: the lines of its text (the rows tyr writes), trimmed, without comment
     /// markers, a blockquote's `>` or empty lines.
     pub content: Vec<String>,
@@ -1071,7 +1071,8 @@ pub(crate) fn scan_text_views(
     }
     let (refs, mut lists, queries) =
         crate::refs::scan_refs(&parsed, &views, text, rel, &idx, &mut diagnostics);
-    // Tables: the prefix their rows take, and columns the model knows.
+    // Tables: the prefix their rows take. Whether their columns are right takes the projects
+    // they ask, which one file does not know (`refs::check_tables`).
     if parsed.lists.iter().any(|l| l.columns.is_some()) {
         let styles = ft.format.comment_styles();
         let lines = crate::edit::TextLines::new(text, &views.scan, &styles, &*ft.format);
@@ -1079,7 +1080,7 @@ pub(crate) fn scan_text_views(
             let Some(columns) = &l.columns else { continue };
             if views.in_tag_block(raw.open.start) {
                 // Misplaced (reported as such): rows written there would show as code.
-                l.columns = Some(Vec::new());
+                l.columns = Some(crate::refs::ColumnNames::none());
                 continue;
             }
             let ls = text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
@@ -1088,8 +1089,7 @@ pub(crate) fn scan_text_views(
                 .map_or(raw.open.start, |p| ls + p);
             l.indent = lines.continuation_prefix(first).chars().count();
             l.fenced = lines.style_at(first).is_some_and(|s| s.is_doc());
-            let message = crate::refs::column_problem(model, columns);
-            if let Some(message) = message {
+            if columns.is_empty() {
                 let (line, col) = idx.pos(text, raw.open.start);
                 diagnostics.push(Diagnostic {
                     item: None,
@@ -1098,9 +1098,8 @@ pub(crate) fn scan_text_views(
                     col,
                     severity: Severity::Error,
                     code: Code::MalformedTag,
-                    message,
+                    message: crate::refs::NO_COLUMNS.to_string(),
                 });
-                l.columns = Some(Vec::new());
             }
         }
     }

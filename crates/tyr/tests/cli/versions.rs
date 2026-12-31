@@ -767,3 +767,37 @@ fn no_link_is_reviewed_against_another_version() {
         assert_ne!(line(&read()), line(&bare));
     }
 }
+
+/// <tyr-item id="7a4535c7-a40a-45de-9b2f-51364e76f599" type="integrationtest">
+/// A table with a column that the copy of the other project lacks says to get the version that
+/// the model names first, which may have it, and `--fix` leaves its rows; with that version out
+/// the column is right.
+/// <tyr-link type="verifies" target="1c7e82d7-4a42-4809-814b-7b64fa40c887"></tyr-link>
+/// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_column_waits_for_the_version() {
+    let Some((_d, lib, app)) = two(", version: v1.0") else {
+        return;
+    };
+    // `v1.0` has the field, the copy out has not.
+    let with = lib_model("low, high") + "      - {name: market, type: string}\n";
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    write_file(&lib, "tyr-model.yaml", &with);
+    assert!(git(&lib, &["commit", "-qam", "market"]) && git(&lib, &["tag", "-f", "v1.0"]));
+    let table = "<tyr-table columns=\"key, market\">\n<tyr-query project=\"x/lib\" q='type == \"need\"'/>\n</tyr-table>\n";
+    write_file(&app, "table.md", table);
+    assert_eq!(tyr(&app, &["check", "--fix"]).code, 0);
+    let read = || std::fs::read_to_string(app.join("table.md")).unwrap();
+    let written = read();
+    assert!(written.contains("| Market |"), "{written}");
+
+    assert!(git(&lib, &["checkout", "-q", "v2.0"]));
+    let r = tyr(&app, &["check", "--fix"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let says = "column 'market', which is no field of x/lib; first get the version of it that this model names";
+    assert!(r.stdout.contains(says), "{}", r.stdout);
+    assert_eq!(read(), written);
+    assert!(git(&lib, &["checkout", "-q", "v1.0"]));
+    assert!(!tyr(&app, &["check"]).stdout.contains("table.md"));
+}

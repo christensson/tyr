@@ -45,7 +45,8 @@ pub struct RefArgs {
     /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).
     #[serde(default)]
     pub table: bool,
-    /// A new table's columns (implies `table`), as `list` `select` names them.
+    /// A new table's columns (implies `table`), as `list` `select` names them, or fields of its
+    /// items' projects.
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub columns: Vec<String>,
@@ -434,10 +435,8 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())
         .collect();
-    if !args.columns.is_empty()
-        && let Some(m) = crate::refs::column_problem(&ws.project().model, &columns)
-    {
-        bail!(InvalidInput, "{m}");
+    if !args.columns.is_empty() && columns.is_empty() {
+        bail!(InvalidInput, "{}", crate::refs::NO_COLUMNS);
     }
     // Where: an existing file is a document, else an item of this project.
     let as_file = ws.locate(&args.from);
@@ -528,6 +527,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     }
     let summaries: Vec<ItemSummary> = targets.iter().map(|&t| ws.summary_ref(t)).collect();
     let from = host_item.map(|i| ws.summary(i));
+    let mut query_project = None;
     // The query, checked before anything is written.
     let query = match &args.query {
         None => None,
@@ -574,6 +574,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             }
             let spec = crate::refs::QuerySpec::from_attrs(attrs)
                 .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
+            query_project = Some(project.clone());
             let found = finds(ws, host_item, q, &spec)?;
             let found = args.limit.map_or(found, |n| found.min(n));
             let tag = crate::refs::query_tag_in(
@@ -593,6 +594,18 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             ))
         }
     };
+    // A new table's columns, by the projects it will ask.
+    if !columns.is_empty() {
+        let named = targets
+            .iter()
+            .map(|t| w.ids[t.project].filter(|_| t.project != 0));
+        let asked: Vec<Option<&str>> = named
+            .chain(query_project.iter().map(Option::as_deref))
+            .collect();
+        if let Some(m) = crate::refs::columns_refused(&w, &asked, &columns) {
+            bail!(InvalidInput, "{m}");
+        }
+    }
     if targets.is_empty() && query.is_none() {
         return Ok(RefResult {
             file: rel,

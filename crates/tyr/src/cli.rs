@@ -1306,7 +1306,7 @@ pub struct RefCli {
     #[arg(long, conflicts_with = "mention")]
     pub table: bool,
     /// The columns of a new table (implies --table), as `tyr list --select` names them, or
-    /// fields: --columns key,title,status.
+    /// fields of a project whose items it lists: --columns key,title,status.
     #[arg(
         long,
         value_name = "COLUMN",

@@ -8367,6 +8367,8 @@ fn queries_and_tables_from_the_actions_menu() {
     );
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Char('t'));
+    // Items of this project, then its columns.
+    press(&mut app, KeyCode::Enter);
     let Mode::Wizard(w) = &app.mode else {
         panic!("no wizard: {}", app.status)
     };
@@ -8374,7 +8376,11 @@ fn queries_and_tables_from_the_actions_menu() {
         panic!("not an input")
     };
     assert_eq!(i.value, "key, title");
-    press(&mut app, KeyCode::Enter);
+    assert!(
+        (i.hint).starts_with("separated by commas: fields (asil, status, standard, …), or key"),
+        "{}",
+        i.hint
+    );
     press(&mut app, KeyCode::Enter);
     typed(&mut app, "asil == \"D\"");
     press(&mut app, KeyCode::Enter);

@@ -216,7 +216,7 @@ The text between a query's tags shall be tyr's: `tyr check --fix` shall write th
 
 ### Tables
 
-A `<tyr-table columns="key, title, status">` in a Markdown file or a source comment shall hold `<tyr-ref>` and `<tyr-query>` children, mixed, and show one row per item they name or find, in file order. Its columns shall take the model's fields and the names `tyr list --select` takes but `end_line`, `hash`, `link_ids`, `laid` and `tyr-found-in`; `key` shall be the key, else the short id. A table without columns, with an unknown column, or holding a list or a table, shall be reported with what it takes. A reference in a table shall hold no text: the table shows its item. Prose added with `edit_doc` and text set with `set` may hold tables and queries.
+A `<tyr-table columns="key, title, status">` in a Markdown file or a source comment shall hold `<tyr-ref>` and `<tyr-query>` children, mixed, and show one row per item they name or find, in file order. Its columns shall take fields, as SW-TREF-28 says whose, and the names `tyr list --select` takes but `end_line`, `hash`, `link_ids`, `laid` and `tyr-found-in`; `key` shall be the key, else the short id. A table without columns, with an unknown column, or holding a list or a table, shall be reported with what it takes. A reference in a table shall hold no text: the table shows its item. Prose added with `edit_doc` and text set with `set` may hold tables and queries.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-15</tyr-field>
@@ -272,7 +272,7 @@ A file type's `write_results` shall override the model's for its files, and `tyr
 
 ### Writing queries and tables
 
-The `ref` operation shall take `query` (with `sort` and `limit`): a `<tyr-query>` added after the items, to the last list in FROM or a new one (it implies `list`), with its items written as `check` with `fix` writes them; and `table` (implied by `columns`): the items and the query added to the last `<tyr-table>` in FROM, or with `columns` to a new table with those columns (`key, title` by default), with its rows written. Named items and a query shall mix. A query that fails, unknown columns, or `sort` and `limit` without a query shall be refused before anything is written. In Markdown a blank line shall stand before a query and before an item after one, so that the list renders.
+The `ref` operation shall take `query` (with `sort` and `limit`): a `<tyr-query>` added after the items, to the last list in FROM or a new one (it implies `list`), with its items written as `check` with `fix` writes them; and `table` (implied by `columns`): the items and the query added to the last `<tyr-table>` in FROM, or with `columns` to a new table with those columns (`key, title` by default), with its rows written. Named items and a query shall mix. A query that fails, a column that is wrong for the projects of the items and the query (SW-TREF-28), or `sort` and `limit` without a query shall be refused before anything is written. In Markdown a blank line shall stand before a query and before an item after one, so that the list renders.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-19</tyr-field>
@@ -286,7 +286,7 @@ The `ref` operation shall take `query` (with `sort` and `limit`): a `<tyr-query>
 
 ### Writing queries and tables in the terminal UI
 
-The terminal UI's actions menu shall offer to list the items a query finds (asking whose items where the model lists other projects, then the query, with an example naming the first item type of the project asked) and to add a table of them (asking for the columns, `key, title` filled in, then the same), then in both for the order, in file order or by key, and a limit, saying how many items the query finds; this project is offered first, unless every query of the item asks one other project already, and the project chosen shall stand in the question for the query; an unknown column, a project that is not available, a query that fails and a limit that is no number shall be refused at their own question, with what was typed kept; through the `ref` operation, saying in the status line what was written, how many items the query finds and where.
+The terminal UI's actions menu shall offer to list the items a query finds (asking whose items where the model lists other projects, then the query, with an example naming the first item type of the project asked) and to add a table of them (asking whose items, then for the columns, `key, title` filled in, with some fields of the project asked named, then the query), then in both for the order, in file order or by key, and a limit, saying how many items the query finds; this project is offered first, unless every query of the item asks one other project already, and the project chosen shall stand in the question for the query; a column that the project asked has not (SW-TREF-28), a project that is not available, a query that fails and a limit that is no number shall be refused at their own question, with what was typed kept; through the `ref` operation, saying in the status line what was written, how many items the query finds and where.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-20</tyr-field>
@@ -342,7 +342,7 @@ Text as a reader sees it (an item's text, its `markdown` fields and a document's
 
 ### Table headings in plain words
 
-A `<tyr-table>`'s headings, written into files and shown in every view, shall be its columns' names as the model's `display.names` gives them, or a field's `label`; its cells shall keep values as written. A model that sets neither `display.names` nor `display.words` shall keep the headings written before (first letter capital, `_` a space; a `label` still applies), as shall a name the style leaves as written; a table whose headings a model change alters shall be `stale-table` until `tyr check --fix` writes them.
+A `<tyr-table>`'s headings, written into files and shown in every view, shall be its columns' names as `display.names` gives them in the model of each project it asks (SW-TREF-28), or a field's `label`; its cells shall keep values as written. A model that sets neither `display.names` nor `display.words` shall keep the headings written before (first letter capital, `_` a space; a `label` still applies), as shall a name the style leaves as written; a table whose headings a model change alters shall be `stale-table` until `tyr check --fix` writes them.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-25</tyr-field>
@@ -379,5 +379,20 @@ The web UI shows an item's table as its rows are written: where those are not th
 ```xml tyr
 <tyr-field name="key">SW-TREF-27</tyr-field>
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1c7e82d7-4a42-4809-814b-7b64fa40c887" type="sw-req" status="implemented" uses="U2">
+```
+
+### Columns of another project's items
+
+A table asks the projects of its references and queries: its own where a child names none, or where it has no child. A column shall be accepted when it is one of the built-in names or a field of a project the table asks, in any item type. Any other shall be an error at the table that names the projects asked, the nearest name, and a linked project that has the field; the text of the table shall stay as it is written. Where no project asked that is there has the column, and one is not available, the column shall not be judged: the warning about that project shall count it. Nor shall it be judged beside a query, reference or tag of the table that has an error of its own. A heading shall be the name that the projects asked which have the column give it, each different name once, in the order they are asked (`Paint grade / Safety grade`); names that differ only in case, blanks, `_` or `-` shall count as one. An item whose project has no such field shall have an empty cell. A wrong column shall not count as a place where items may be missing; in an item of a selection type it shall leave the selection not known. A table that asks its own project alone shall keep the headings it had. Every front end shall show the headings that the core gives.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-28</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
