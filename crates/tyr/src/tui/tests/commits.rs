@@ -98,7 +98,11 @@ fn commits_of_another_project() {
         assert!(s.contains("[tyr/fan] ") || s.contains("[fan]"), "{w}: {s}");
     }
     call_it(&mut app, "tyr/brake-customer-reqs");
-    for _ in 0..2 {
+    // Where it stands depends on whether the commits were made within one second.
+    let rows = &app.hist.as_ref().unwrap().log.rows;
+    let theirs =
+        |r: &crate::tui::log::Row| (r.commit.as_ref()).is_some_and(|c| c.summary == "Their text");
+    for _ in 0..rows.iter().position(theirs).unwrap() {
         press(&mut app, KeyCode::Down);
     }
     for w in [160, 100, 80] {
