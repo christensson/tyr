@@ -123,7 +123,9 @@ contain and how it is checked, whoever writes it.
 - **Version control:** git, hosted at github.com/christensson/tyr. Changes are made on
   branches and land on main by fast-forward (one merge commit in the whole history, from
   before the rule). Commit messages say what changed and why (AGENTS.md, "Commit messages").
-- **Dependencies:** `Cargo.lock` is committed and every build uses `--locked`.
+- **Dependencies:** `Cargo.lock` is committed and every build uses `--locked`. All are Rust but
+  one: the Linux program has mimalloc, an allocator in C, compiled with it from the source that
+  `Cargo.lock` pins ([ADR 0072](adr/0072-the-linux-program-brings-its-allocator.md)).
 - **Releases** are prepared and not yet made: a signed tag `vX.Y.Z` on main, after CI passed
   on its commit, runs `.github/workflows/release.yml` (publishing in the protected environment
   `release`), which refuses a version without its

@@ -69,7 +69,8 @@ command-line, terminal, MCP or async crate; a unit test and a CI step enforce th
 binary crate `tyr` holds the CLI, the TUI and the MCP server; the web UI is `tyr-server` and `tyr-web`
 ([ADR 0020](adr/0020-web-ui.md)), which `tyr webui` serves. Four cargo features are on by
 default (`tui`, `mcp`, `mcp-http`, `webui`); `cargo build -p tyr --no-default-features`
-gives a small CLI.
+gives a small CLI. On Linux the program allocates with mimalloc, the one dependency with C code
+([ADR 0072](adr/0072-the-linux-program-brings-its-allocator.md)); the crates below it don't know of it.
 
 ## Crates and modules
 

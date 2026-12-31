@@ -31,7 +31,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `tyr tui --mcp` takes the server's events instead.
 - Version control is optional (`vcs: git|none`); only through `tyr_core::vcs` (0007).
 - Features are opt-in per project and absent when off, e.g. `review: true` (0006).
-- Few, widely used dependencies: own Markdown renderer, the `git` program, no git library.
+- Few, widely used dependencies: own Markdown renderer, the `git` program, no git library. One
+  has C code: the allocator of the Linux program (0072).
 - Edits keep every other byte (CRLF, BOM, attributes), are re-parsed and written atomically.
 - Ids are random UUIDs, short id = unique prefix ≥ 8 (0010); tags sit in ```` ```xml tyr ````
   fences (0008); external projects (0009, 0013); performance matters (`tyr info` times it).

@@ -85,7 +85,8 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
 ## Consequences
 
 - Memory: about 5 MB for each project of 1,000 items, and a part that grows with the square of
-  their number (links joined, times of files), as much again at 50 projects.
+  their number (links joined, times of files), as much again at 50 projects. What the allocator
+  keeps of freed copies comes on top; on Linux ADR 0072 keeps that small.
 - **A write goes before the rest of a look.** A look over many projects takes a second or more,
   and it holds the gate that writes wait for. While one waits, the look lets the gate go between
   two projects, and goes on behind the write in a new round: a copy never stands for a read across

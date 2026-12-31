@@ -42,6 +42,11 @@ unicode-width.workspace = true
 rustix = { workspace = true, optional = true }
 signal-hook = { workspace = true, optional = true }
 
+# The allocator of the Linux program (`main.rs`), in every build (ADR 0072). The one
+# dependency with C code: building needs a C compiler, for musl too.
+[target.'cfg(target_os = "linux")'.dependencies]
+mimalloc.workspace = true
+
 # Whether a registered UI's process still runs (`webui.rs`); already in the tree.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", optional = true, features = [

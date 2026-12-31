@@ -150,7 +150,8 @@ One core does all of this, and every front end goes through it with the same wor
 
 ## Install
 
-With a [Rust toolchain](https://rustup.rs), 1.93 or newer:
+With a [Rust toolchain](https://rustup.rs), 1.93 or newer, and on Linux a C compiler (`cc`,
+which Rust needs there to link anyway):
 
 ```sh
 cargo install --path crates/tyr

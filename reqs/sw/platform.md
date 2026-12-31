@@ -143,3 +143,17 @@ The record shall be one small file outside the project, in the state directory, 
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="618510f7-9e9f-45d1-83ac-ef499c010883" type="sw-req" status="implemented">
+```
+
+### Memory given back on Linux
+
+On Linux tyr shall use an allocator that serves its threads side by side and gives freed memory back, the same in every build, and that asks for no transparent huge pages.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-11</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

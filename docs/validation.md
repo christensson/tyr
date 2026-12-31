@@ -279,7 +279,9 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
    may be, and every case whose expected report changed since the previous release is named in that section (`cargo xtask
    release-check`);
 2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
-   (universal), with the commit built into `tyr --version`;
+   (universal), with the commit built into `tyr --version`; those for Linux hold C code, the
+   allocator mimalloc, compiled in the same step ([ADR
+   0072](adr/0072-the-linux-program-brings-its-allocator.md));
 3. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
    binary), writing its events too; a failure stops the release;
 4. takes the results of tyr's own tests that CI kept for the commit (the default lane on

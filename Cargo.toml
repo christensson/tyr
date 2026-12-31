@@ -29,6 +29,9 @@ globset = "0.4.22"
 ignore = "0.4.35"
 # Already in the tree through ignore and regex; tyr-core searches skipped files with it.
 memchr = "2.8.3"
+# The allocator of the program on Linux, there alone. `no_thp`: it doesn't ask for huge pages,
+# which cost a server of 50 projects many seconds of processor time as it starts (ADR 0072).
+mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"] }
 notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
 # The web UI's files gzipped at build time (tyr-server; never in tyr-core).
 miniz_oxide = "0.9.1"

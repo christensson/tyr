@@ -110,6 +110,13 @@ jobs:
         with:
           name: web-assets
           path: crates/tyr-server/assets
+      # The allocator is C code (ADR 0072), compiled for musl.
+      - name: C compiler for musl
+        if: contains(matrix.targets, 'linux-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_${TARGETS//-/_}=musl-gcc" >> "$GITHUB_ENV"
       - name: Build
         shell: bash
         env:

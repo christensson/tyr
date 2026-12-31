@@ -39,6 +39,12 @@ use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
 
+/// The allocator on Linux, whichever C library tyr is built for (ADR 0072): musl's has one lock
+/// for all threads, and glibc's keeps what a server of many projects has freed.
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Standard input as a command read it before taking the write lock ([`stdin_first`]),
 /// until the argument it is for takes it.
 static STDIN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -3726,6 +3732,25 @@ mod tests {
             }
         }
         assert!(with_tui > 5);
+    }
+
+    /// <tyr-item id="ea574d0b-9b31-4131-b1b3-32c3a5b5c964" type="unittest">
+    /// On Linux the program allocates with mimalloc, and none of its memory asks for huge
+    /// pages, also after a large allocation.
+    /// <tyr-link type="verifies" target="618510f7-9e9f-45d1-83ac-ef499c010883"></tyr-link>
+    /// </tyr-item>
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_memory() {
+        let _: &mimalloc::MiMalloc = &super::GLOBAL;
+        let block = std::hint::black_box(vec![1u8; 64 << 20]);
+        let maps = std::fs::read_to_string("/proc/self/smaps").unwrap();
+        let mut flags = maps.lines().filter_map(|l| l.strip_prefix("VmFlags:"));
+        assert!(flags.clone().count() > 0, "{maps}");
+        // `hg`: madvise(MADV_HUGEPAGE), which mimalloc calls without its feature `no_thp`.
+        let huge = flags.find(|f| f.split_whitespace().any(|f| f == "hg"));
+        assert_eq!(huge, None);
+        drop(block);
     }
 
     /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">
