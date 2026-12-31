@@ -2607,6 +2607,7 @@ fn run_project(
                 context: a.opts.context,
                 ignore_whitespace: a.opts.ignore_whitespace,
                 summary: a.summary,
+                test_code: Default::default(),
             };
             let r = match diff::diff(ws, &args) {
                 Err(e) if e.kind == tyr_core::ErrorKind::NotFound => {

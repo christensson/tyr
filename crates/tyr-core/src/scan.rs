@@ -227,6 +227,17 @@ impl Item {
         self.hashed.0.get_or_init(|| self.compute_hash()).clone()
     }
 
+    /// Whether `other`, another version of the item, is the same but for the reviews its links
+    /// record.
+    pub(crate) fn same_but_reviews(&self, other: &Item) -> bool {
+        let without = |it: &Item| {
+            let mut it = it.clone();
+            it.links.iter_mut().for_each(|l| l.reviewed = None);
+            it.compute_hash()
+        };
+        self.hash() == other.hash() || without(self) == without(other)
+    }
+
     /// The item, its fields and its links are taken apart by name, without `..`: a new part
     /// does not compile until it is decided here whether it counts. One that few items have
     /// is added at the end and only where it is there, as `unknown` is, so that the hash of

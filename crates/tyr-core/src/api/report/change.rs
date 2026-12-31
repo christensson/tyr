@@ -299,6 +299,7 @@ pub(super) fn change(
             head: args.head.clone(),
             paths: args.paths.clone(),
             context: Some(0),
+            test_code: test_types(&head_ws),
             ..Default::default()
         },
     )?;
@@ -544,11 +545,11 @@ pub(super) fn change(
             gaps_no_longer_asked: gaps_count(|g| g.no_longer_asked.count),
             made_suspect: made_suspect.len(),
             reviews_done: reviews.len(),
-            reviews_removed,
             reviews_after: (reviews.iter()).fold(BTreeMap::new(), |mut all, r| {
                 *all.entry(r.after).or_default() += 1;
                 all
             }),
+            reviews_removed,
             only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
@@ -558,6 +559,7 @@ pub(super) fn change(
     }
     if wants(Section::Changed) {
         r.changed = Some(Rows::new(changed, size));
+        r.test_code_changed = test_code_changed(&d, size);
         r.only_reviewed = reviewed;
     }
     if wants(Section::Impact) {

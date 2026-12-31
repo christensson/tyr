@@ -7,7 +7,7 @@ use crate::edit::TextLines;
 
 /// Code that is left out, from the line of its directive.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Region {
+pub(in crate::edit::places) struct Region {
     pub start: usize,
     /// Where the directive that ends it starts.
     pub end: usize,
@@ -32,7 +32,7 @@ pub(super) fn at(regions: &[Region], at: usize) -> Option<&Region> {
 
 /// Those of `doc`, in order, none inside another. One without its `#endif` is none: no compiler
 /// takes such a file.
-pub(super) fn regions(doc: &TextLines) -> Vec<Region> {
+pub(in crate::edit::places) fn regions(doc: &TextLines) -> Vec<Region> {
     let language = doc.format.name();
     let never: &[&str] = match language {
         "c" => &["0"],

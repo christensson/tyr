@@ -106,6 +106,11 @@ links as *suspect* until someone confirms them.
   moved records nothing. It is called what it is, the commit that recorded the review, never the
   person or the day that judged; where it is not known, the reason stands there and no commit.
   The history is read once for all links of a project.
+- The source is not watched. A change of the item a link starts from, or of the code of a
+  test, marks nothing: each edited sentence and each repaired test would ask for a review of
+  links nobody doubts, and people would learn to confirm unread (in 200 commits of tyr, 142 of
+  1,620 tests had other code below an unchanged item). The report of a change says it instead:
+  what each review followed, and which tests have other code below an item that stayed.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

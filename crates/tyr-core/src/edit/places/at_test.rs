@@ -5,13 +5,13 @@
 //! must be none.
 
 use super::super::item::{
-    Codes, after_arguments, after_attributes, attributes_over, code_from, comment_line, line_at,
-    line_starts,
+    Attribute, Codes, after_arguments, after_attributes, attributes_over, code_from, comment_line,
+    line_at, line_starts,
 };
 use super::source::{first_in_body, test_on};
 use super::*;
 
-mod off;
+pub(super) mod off;
 
 /// Where an item stands that shall stand at a test function and does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum NoTest {
 
 /// The languages whose test functions tyr knows, by the names of their formats. In any other
 /// (a script, a data file, a language declared in the model) nothing is said.
-const LANGUAGES: [&str; 11] = [
+pub(super) const LANGUAGES: [&str; 11] = [
     "rust", "c", "cpp", "py", "java", "kotlin", "csharp", "swift", "go", "js", "ts",
 ];
 
@@ -124,20 +124,47 @@ fn plainly_above_a_test(doc: &TextLines, close: usize) -> Option<usize> {
     plain.then_some(ls)
 }
 
-struct Tests<'a> {
+pub(super) struct Tests<'a> {
     doc: &'a TextLines<'a>,
     starts: Vec<usize>,
     codes: Codes,
 }
 
 impl<'a> Tests<'a> {
-    fn of(doc: &'a TextLines<'a>) -> Tests<'a> {
+    pub(super) fn of(doc: &'a TextLines<'a>) -> Tests<'a> {
         let starts = line_starts(doc.text);
         Tests {
             codes: Codes::of(doc, &starts),
             doc,
             starts,
         }
+    }
+
+    /// Where the code of the test starts that item `it` stands at, with its attributes: more
+    /// than one place where some stand above the item's comment, the last with the test itself.
+    /// `None` for an item at no test.
+    pub(super) fn code_at(&self, it: &RawItem, off: &[off::Region]) -> Option<Vec<usize>> {
+        let close = it.close.as_ref()?;
+        let own = self.comment_start(it.open.start);
+        let (first, why) = self.below(close, off);
+        let (test, from) = if why.is_none() {
+            let from = self.doc.line_end(self.comment_end(close)) + 1;
+            (self.line_of(first), from)
+        } else {
+            let k = match self.on_its_line(it.open.start) {
+                true => self.line_of(own),
+                false => self.test_around(it.open.start)?,
+            };
+            (k, self.starts[k])
+        };
+        let above = from.min(own);
+        let mut out: Vec<usize> = (self.attributes_above(test).into_iter())
+            .map(|a| self.starts[a.first])
+            .filter(|&at| at < above)
+            .collect();
+        out.reverse();
+        out.push(from);
+        Some(out)
     }
 
     fn next_line(&self, at: usize) -> usize {
@@ -240,11 +267,16 @@ impl<'a> Tests<'a> {
     /// Whether the item at `at` is first in the body of a test: a function's head is not
     /// looked for further above than any is long.
     fn first_in_a_test(&self, at: usize) -> bool {
+        self.test_around(at).is_some()
+    }
+
+    /// The line of the test that the item at `at` is first in the body of.
+    fn test_around(&self, at: usize) -> Option<usize> {
         let start = self.comment_start(at);
         let k = self.line_of(start);
         // `{ // …` below the head of a function in C stands at the edge too.
         if !line_at(self.doc.text, self.starts[k]).starts_with([' ', '\t', '{']) {
-            return false;
+            return None;
         }
         (k.saturating_sub(200)..k)
             .rev()
@@ -254,7 +286,7 @@ impl<'a> Tests<'a> {
                 #[cfg(test)]
                 crate::growth::step();
             })
-            .any(|k| self.is_test(k) && first_in_body(self.doc, &self.starts, k, at))
+            .find(|&k| self.is_test(k) && first_in_body(self.doc, &self.starts, k, at))
     }
 
     /// Whether line `k` is one that has the compiler leave code out or treat it otherwise,
@@ -306,11 +338,17 @@ impl<'a> Tests<'a> {
         }
         test_attribute(&whole[..whole.len() - t.len()])
             || test_name(t, self.doc.format.name())
-            || self.attributes_above(k).iter().any(|a| test_attribute(a))
+            || (self.attributes_above(k).iter())
+                .any(|a| test_attribute(&self.doc.text[self.lines_of(a)]))
+    }
+
+    /// The text an attribute's lines have.
+    fn lines_of(&self, a: &Attribute) -> Range<usize> {
+        self.starts[a.first]..self.doc.line_end(self.starts[a.last])
     }
 
     /// The attributes above the code on line `k`, also those with comments between.
-    fn attributes_above(&self, k: usize) -> Vec<&str> {
+    fn attributes_above(&self, k: usize) -> Vec<Attribute> {
         let (text, attributes) = (self.doc.text, &self.codes.attributes);
         let mut out = Vec::new();
         let mut top = k;
@@ -319,7 +357,7 @@ impl<'a> Tests<'a> {
         while k - top < FAR {
             for a in attributes_over(attributes, top) {
                 top = a.first;
-                out.push(&text[self.starts[a.first]..self.doc.line_end(self.starts[a.last])]);
+                out.push(a);
             }
             let mut above = top;
             while let Some(k) = above.checked_sub(1)

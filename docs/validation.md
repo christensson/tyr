@@ -157,7 +157,8 @@ Every classified requirement has at least one committed case. A case that cannot
 system (symbolic links on Windows, unreadable paths as root) leaves no requirement without
 one, but the change cases do where git cannot be run. Without git none is tested of
 SW-CLI-26, SW-CLI-27, SW-CLI-29, SW-EVT-17, SW-EVT-19, SW-EVT-22, SW-REP-3, SW-REP-4,
-SW-REP-5, SW-REP-6, SW-REP-9, SW-REP-11, SW-REP-12, SW-REP-14, SW-VCS-22 and SW-VCS-23. The self-test
+SW-REP-5, SW-REP-6, SW-REP-9, SW-REP-11, SW-REP-12, SW-REP-14, SW-REP-15, SW-VCS-22 and
+SW-VCS-23. The self-test
 still passes then, since tyr needs no git, and says so first and last: "passed, but … requirements not tested",
 with the reason and their keys. Run it where git is, if you use what they are about.
 

@@ -448,6 +448,24 @@ impl Code {
 /// on, up to its closing bracket, or where it has none, to the next code at its depth.
 /// `None` when a blank line comes first: the comment stands on no code.
 pub fn code(below: &Below) -> Option<Code> {
+    let end = code_lines(below)?;
+    let all: Vec<&str> = below.text.lines().collect();
+    let depth = |l: &str| l.len() - l.trim_start().len();
+    let own = depth(all[0]);
+    let own_cut = |l: &str| match l.get(own.min(depth(l))..) {
+        Some(rest) => rest.trim_end().replace('\t', "    "),
+        None => l.to_string(),
+    };
+    let shown = end.min(CODE_SHOWN);
+    Some(Code {
+        line: below.line,
+        lines: all[..shown].iter().map(|l| own_cut(l)).collect(),
+        more: end - shown,
+    })
+}
+
+/// How many lines at the start of `below` the code of [`code`] has.
+pub(crate) fn code_lines(below: &Below) -> Option<usize> {
     let all: Vec<&str> = below.text.lines().collect();
     let first = all.first().filter(|l| !l.trim().is_empty())?;
     let depth = |l: &str| l.len() - l.trim_start().len();
@@ -522,16 +540,7 @@ pub fn code(below: &Below) -> Option<Code> {
             && !t.ends_with(':')
             && (t.ends_with(['}', ';']) || t == "end" || one_line || (braces && !attribute));
     }
-    let own_cut = |l: &str| match l.get(own.min(depth(l))..) {
-        Some(rest) => rest.trim_end().replace('\t', "    "),
-        None => l.to_string(),
-    };
-    let shown = end.min(CODE_SHOWN);
-    Some(Code {
-        line: below.line,
-        lines: all[..shown].iter().map(|l| own_cut(l)).collect(),
-        more: end - shown,
-    })
+    Some(end)
 }
 
 /// The text `below` with its lines and bytes where they are, a space for each byte of a

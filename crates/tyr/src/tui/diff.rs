@@ -825,6 +825,7 @@ mod tests {
         v.result = Some(DiffResult {
             narrowed: None,
             not_kept: None,
+            test_code: Vec::new(),
             vcs: "git".into(),
             base: version("old"),
             head: version("new"),

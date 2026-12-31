@@ -2242,6 +2242,17 @@
       ]
     },
     {
+      "case": "report-change-test-code",
+      "hash": "bc71a4f3cce114a3",
+      "id": "c983047f-b875-41cd-b78a-8ab145b0d0f8",
+      "title": "A test's code changed below an unchanged item",
+      "verifies": [
+        "SW-REP-15",
+        "SW-REP-3",
+        "SW-REP-4"
+      ]
+    },
+    {
       "case": "report-change-why",
       "hash": "dd2e6cf28f1ed834",
       "id": "a2ee6a59-44c9-4eb0-b570-3c6d6b3af061",
@@ -2749,7 +2760,7 @@
       "id": "48965f9a-5a26-4967-a3b2-9bdfe43fe49c",
       "key": "KI-1",
       "kind": "limit",
-      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `<tyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
+      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `\u003ctyr-item` as an `unscanned-tag` error. A command that would write through such a link is refused, naming the real file. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
       "title": "Symbolic links are not followed",
       "uses": [
         "U2",
@@ -2892,7 +2903,7 @@
       "id": "92d99463-e92f-4482-a22f-744092255981",
       "key": "KI-13",
       "kind": "limit",
-      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`<tyr-event-source …>` first, `</tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
+      "text": "A test passes when one of its events passes and none fails, so `tyr events` over several files does not notice a run that stopped halfway, wrote an empty file or never came when another run has a result of the same tests. A test skipped on one machine and passed on another passes too. That holds for a model that does not say what makes its runs different. Workaround: name it, `expect_each: [machine]` at the event source: a test then needs a result from each, and `tyr events` names the runs without one. Without it, write the source as a wrapping tag, in a log too (`\u003ctyr-event-source …>` first, `\u003c/tyr-event-source>` last), so that a run cut short is an `event-source-unclosed` error; check in CI that each expected file is there, and judge each alone with `--strict`.",
       "title": "A run that stopped or never came is not missed without `expect_each`",
       "uses": [
         "U7"
@@ -2904,11 +2915,11 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "b43c54f618d0387b",
+      "hash": "3a35e156323c7438",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. That a test's own code changed, or was emptied, below an item that stayed as it was makes no link suspect and fails no gate; `tyr report --since` and `--base` name such tests in a line. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
       "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
@@ -4723,7 +4734,8 @@
         "report-change-in-force",
         "report-change-obsolete",
         "report-change-review-lost",
-        "report-change-reviewed"
+        "report-change-reviewed",
+        "report-change-test-code"
       ],
       "hash": "363f845f7853a10b",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
@@ -4738,6 +4750,7 @@
         "report-change-document",
         "report-change-findings",
         "report-change-reviewed",
+        "report-change-test-code",
         "report-change-why"
       ],
       "hash": "a6e71b5969c50b0e",
@@ -4867,6 +4880,18 @@
       "id": "43b22810-b5ab-4899-83c3-269cab12358e",
       "key": "SW-REP-14",
       "title": "What a review followed",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-test-code"
+      ],
+      "hash": "fc7d9dcc422608be",
+      "id": "ece980a0-5ada-4d14-ab0b-f40f3dd2d080",
+      "key": "SW-REP-15",
+      "title": "Tests whose code changed",
       "uses": [
         "U5"
       ]
@@ -5044,6 +5069,7 @@
         "SW-REP-12",
         "SW-REP-13",
         "SW-REP-14",
+        "SW-REP-15",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

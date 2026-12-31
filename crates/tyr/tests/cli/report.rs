@@ -882,3 +882,51 @@ fn report_says_what_a_review_followed() {
     let r = tyr(p, &["report", "--base", "HEAD", "--summary"]);
     assert!(r.stdout.contains(counts), "{}", r.stdout);
 }
+
+/// <tyr-item id="78d25652-e5d3-4e1d-9c60-626ee1b1ae0a" type="integrationtest">
+/// `report --base` and `--since` name in one line a test whose code changed below an item that
+/// did not, also committed, with `--head` and when its link was reviewed meanwhile, in few words
+/// with `--summary`; with `--strict` too the check stays ok, and nothing waits for review by it.
+/// A test whose file has other line ends or whose helper changed is not named, nor one outside
+/// the paths given; without such a test there is no line.
+/// <tyr-link type="verifies" target="ece980a0-5ada-4d14-ab0b-f40f3dd2d080"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_names_tests_whose_code_changed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !case_with_base(p, "report-change-test-code") {
+        return;
+    }
+    let line = "\nThe code below 1 test changed, its item did not: T-1\n";
+    let of = |args: &[&str]| {
+        let r = tyr(p, &[&["report"], args].concat());
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{args:?}");
+        r.stdout
+    };
+    for args in [&["--base", "HEAD"], &["--since", "HEAD"]] {
+        let out = of(&[&args[..], &["--strict"]].concat());
+        assert!(out.contains(line), "{args:?}\n{out}");
+        assert!(out.contains("**Check --strict:** ok"), "{out}");
+        let out = of(&[&args[..], &["--summary"]].concat());
+        assert!(
+            out.contains("The code below 1 test changed, its item did not\n"),
+            "{out}"
+        );
+        let out = of(&[&args[..], &["b.rs"]].concat());
+        assert!(!out.contains("The code below"), "{out}");
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "head"]));
+    for args in [
+        &["--base", "HEAD~1", "--head", "HEAD"],
+        &["--since", "HEAD~1", "--head", "HEAD"],
+    ] {
+        assert!(of(args).contains(line), "{args:?}");
+    }
+    let text = std::fs::read_to_string(p.join("a.rs")).unwrap();
+    let text = text
+        .replace("-> i32 { 1 }", "-> i32 { 2 }")
+        .replace('\n', "\r\n");
+    write_file(p, "a.rs", &text);
+    assert!(!of(&["--base", "HEAD"]).contains("The code below"));
+}

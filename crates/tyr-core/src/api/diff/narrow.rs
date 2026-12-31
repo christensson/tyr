@@ -590,6 +590,7 @@ pub(super) fn diff(
             incomplete: out.incomplete.lines(),
         }),
         notes,
+        test_code: Vec::new(),
     })
 }
 

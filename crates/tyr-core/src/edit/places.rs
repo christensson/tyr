@@ -10,6 +10,7 @@ use super::*;
 mod at_test;
 mod chapters;
 mod source;
+mod test_code;
 
 pub use at_test::NoTest;
 pub(crate) use at_test::no_test;
@@ -18,6 +19,7 @@ pub use chapters::{
     ChapterArgs, ChapterAt, ChapterOf, ChapterPlace, ChapterPlaces, Stays, is_title,
 };
 pub use source::{Code, tests_left};
+pub(crate) use test_code::test_code;
 
 /// Where an item is or would go: in words, and as data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -3465,6 +3465,28 @@ Malfunction it reveals: A review said to follow a change of the requirement alon
 ```
 
 ```xml tyr
+<tyr-item id="c983047f-b875-41cd-b78a-8ab145b0d0f8" type="case">
+```
+
+### A test's code changed below an unchanged item
+
+Fault: Between the base and the head the body of the test at `T-1` is emptied, and its item says the same.
+
+Near miss: only comments of the code at `T-3` change, and its place; `T-2` and its test move, indented, to another file with a blank line more. `T-4` loses an assertion, and its own text changes with it.
+
+Expected: `report --base HEAD` and `report --since HEAD` name `T-1` alone as a test whose code changed; `T-2` is a changed item since it stands in another file, and `T-4` since its text did. No finding is introduced.
+
+Malfunction it reveals: A test that checks nothing any more and still reads as it was, or tests told as changed that only stand elsewhere.
+
+```xml tyr
+<tyr-field name="case">report-change-test-code</tyr-field>
+<tyr-link type="verifies" target="ece980a0-5ada-4d14-ab0b-f40f3dd2d080"/>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0463f516-a918-4e41-8c59-a1ef88e6d0ea" type="case">
 ```
 

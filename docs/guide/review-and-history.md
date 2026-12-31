@@ -594,6 +594,7 @@ the working tree, or with `--head REV`:
   T-1 did not`, `both changed: SW-4 (text), T-1 (text)`, `the link is new`. A test that changed
   beside its requirement may have changed after the review too. The first lines count them, as in
   `3 reviews done (2 after a change of the target alone, 1 of a new link)`;
+- in a line, the tests whose code changed though their items did not (below);
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
   required, unique or suspect, an enum or pattern field that takes any text, a wording rule that asks
@@ -613,6 +614,22 @@ the working tree, or with `--head REV`:
 A finding is the same at both versions when its code, item and message without places are,
 leaving out what a missing incoming link's message says of other projects. A note names each
 project not available whose links at the base are not known.
+
+### Tests whose code changed
+
+A link says that its requirement was as it is now when the link was reviewed. It says nothing of
+the test's own code: a test can be emptied below an item that still promises everything. Where the
+model says that a type's items stand at a [test function](model.md) (`test_function: true`), `--since`
+and `--base` name those tests in a line:
+
+```text
+The code below 4 tests changed, their items did not: T-1, T-7, T-8, T-20
+```
+
+It is no warning, makes no link suspect and fails no gate, since most such changes are honest
+upkeep. Look at the ones you don't expect. tyr compares the function with its attributes, not what
+it calls. Comments, blank lines, indentation and the place where the test stands are no change. A
+test whose item changed too is among the changed items.
 
 ### How it was made
 

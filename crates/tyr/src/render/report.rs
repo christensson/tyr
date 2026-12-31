@@ -1191,6 +1191,7 @@ impl Text for ReportResult {
                 }
                 t.push_str(&more(&s.changed));
             }
+            t.push_str(&test_code(s.test_code_changed.as_ref()));
             t.push_str(&affected_text(&s.affected, s.upstream.as_ref()));
             t.push_str(&model_text(&s.model));
             section(
@@ -1218,6 +1219,7 @@ impl Text for ReportResult {
                 t.push('\n');
             }
             t.push_str(&more(c));
+            t.push_str(&test_code(self.test_code_changed.as_ref()));
             let reviewed = match self.only_reviewed {
                 0 => String::new(),
                 n => format!(", and {n} with only a review"),
@@ -1719,11 +1721,11 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
     }
 }
 
-/// What the last column of the items' table says, and what it does not.
-const REVIEW_RECORDED: &str = "Of each link from a test, the last column names the commit that recorded its review, as the link stands now. It does not say who judged it, or when before that commit.\n\n";
 /// What the last column of the reviews done rests on.
 const REVIEW_WHY: &str = "Why is told from the base and the head. The item itself may have changed after its review.\n\n";
 
+/// What the last column of the items' table says, and what it does not.
+const REVIEW_RECORDED: &str = "Of each link from a test, the last column names the commit that recorded its review, as the link stands now. It does not say who judged it, or when before that commit.\n\n";
 
 /// The commit that recorded the review of the link from each of `targets`, or that it waits for
 /// one: a line for each, named where there are several.
@@ -1756,6 +1758,23 @@ fn more_inline<T>(rows: &Rows<T>) -> String {
         0 => String::new(),
         n => format!(" … and {n} more"),
     }
+}
+
+/// The tests whose code changed and whose item did not, in a line; nothing without one.
+fn test_code(rows: Option<&Rows<Named>>) -> String {
+    let Some(rows) = rows else {
+        return String::new();
+    };
+    let items = match rows.count {
+        1 => "its item did not",
+        _ => "their items did not",
+    };
+    let named = match rows.rows.is_empty() {
+        true => String::new(),
+        false => format!(": {}{}", names(&rows.rows), more_inline(rows)),
+    };
+    let tests = count(rows.count, "test");
+    format!("\nThe code below {tests} changed, {items}{named}\n")
 }
 
 /// The items affected downstream, then the upstream ones linked to a change.

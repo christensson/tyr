@@ -693,6 +693,10 @@ pub struct Since {
     pub now_obsolete: usize,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub in_force: usize,
+    /// Items at a test function (`test_function: true` of their type) whose code below changed
+    /// and that did not change themselves: said, never a problem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_code_changed: Option<Rows<Named>>,
     /// How many of `changed` have a review as their only change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
@@ -874,6 +878,10 @@ pub struct ReportResult {
     pub since: Option<Since>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Rows<ChangedItem>>,
+    /// Items at a test function (`test_function: true` of their type) whose code below changed
+    /// and that did not change themselves: said, never a problem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_code_changed: Option<Rows<Named>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact: Option<Impact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1002,6 +1010,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         events: None,
         since: None,
         changed: None,
+        test_code_changed: None,
         impact: None,
         findings: None,
         gaps: None,
@@ -1442,6 +1451,7 @@ fn baseline(
                 head: head.clone(),
                 paths: args.paths.clone(),
                 context: Some(0),
+                test_code: test_types(ws),
                 ..Default::default()
             },
         )?;
@@ -1500,6 +1510,7 @@ fn baseline(
         });
         r.since = Some(Since {
             changed: Rows::new(changed, size),
+            test_code_changed: test_code_changed(&d, size),
             now_obsolete,
             in_force,
             only_reviewed,
@@ -1510,6 +1521,21 @@ fn baseline(
         });
     }
     Ok(())
+}
+
+/// The item types whose items stand at a test function, by the model of `ws`.
+fn test_types(ws: &Workspace) -> BTreeSet<String> {
+    (ws.project().model.items.iter())
+        .filter(|t| t.test_function)
+        .map(|t| t.name.clone())
+        .collect()
+}
+
+/// The tests whose code changed and whose item did not; `None` without one.
+fn test_code_changed(d: &super::diff::DiffResult, size: Size) -> Option<Rows<Named>> {
+    let mut all: Vec<Named> = d.test_code.iter().map(named_summary).collect();
+    all.sort();
+    (!all.is_empty()).then(|| Rows::new(all, size))
 }
 
 fn model_stamp(m: &crate::model::Model) -> ModelStamp {

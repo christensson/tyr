@@ -5,7 +5,7 @@
 //! name, links as a set, and the text line by line (see [`crate::diff`]). Nothing here
 //! reads a version control system's diff, so every backend gives the same result.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -95,6 +95,10 @@ pub struct DiffArgs {
     /// One row per item, without values and text. For many items.
     #[serde(default)]
     pub summary: bool,
+    /// Set by `report`, so in no schema: the item types whose items stand at a test, for
+    /// [`DiffResult::test_code`].
+    #[serde(skip)]
+    pub test_code: BTreeSet<String>,
 }
 
 /// One of the two versions compared.
@@ -307,6 +311,10 @@ pub struct DiffResult {
     /// External projects whose changes could not be compared, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// Of the types that the arguments' `test_code` names: this project's items that are the
+    /// same in both versions but for reviews, and the code of whose test is not.
+    #[serde(skip)]
+    pub test_code: Vec<ItemSummary>,
 }
 
 impl DiffResult {
@@ -545,6 +553,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         }
     }
 
+    let test_code = test_code_changed(ws, &v, &args.test_code, &scope, working_tree);
     let mut last_change = None;
     // Only when everything was compared: otherwise there may be changes not looked at.
     if let Some(i) = own
@@ -568,7 +577,70 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         narrowed: None,
         not_kept: lost,
         notes,
+        test_code,
     })
+}
+
+/// The items in `scope` of the types `types` in the changed files that are the same in both
+/// versions but for the reviews of their links, wherever they stand, and at a test whose code
+/// is not. Each file is read once for all of its items.
+fn test_code_changed(
+    ws: &Workspace,
+    v: &Versions,
+    types: &BTreeSet<String>,
+    scope: &Scope,
+    working_tree: bool,
+) -> Vec<ItemSummary> {
+    if types.is_empty() {
+        return Vec::new();
+    }
+    let project = ws.project();
+    let mut all: Vec<(&Item, &Item)> = Vec::new();
+    // The items looked at in each file, before and now.
+    let mut files: [BTreeMap<&str, (&str, BTreeSet<&str>)>; 2] = Default::default();
+    for (id, (now, new)) in &v.now {
+        let Some((was, old)) = v.before.get(id) else {
+            continue;
+        };
+        if !types.contains(&now.item_type)
+            || now.obsolete
+            || !scope.contains(&now.file)
+            || !was.same_but_reviews(now)
+        {
+            continue;
+        }
+        all.push((was, now));
+        for (k, it, text) in [(0, was, &old.text), (1, now, &new.text)] {
+            let file = files[k].entry(&it.file);
+            file.or_insert((text, BTreeSet::new())).1.insert(id);
+        }
+    }
+    let [was, is] = files.map(|files| {
+        let mut out: HashMap<String, String> = HashMap::new();
+        for (file, (text, ids)) in files {
+            crate::stop::here();
+            let path = project.model.root.join(file);
+            let asked = |id: &str| ids.contains(id);
+            out.extend(crate::edit::places::test_code(
+                &project.model,
+                &path,
+                text,
+                &asked,
+            ));
+        }
+        out
+    });
+    (all.into_iter())
+        .filter(|(_, it)| match (was.get(&it.id), is.get(&it.id)) {
+            (Some(a), Some(b)) => a != b,
+            // At no test in one of them: `check` says so.
+            _ => false,
+        })
+        .map(|(_, it)| match ws.graph().by_id.get(&it.id) {
+            Some(&i) if working_tree => ws.summary(i),
+            _ => ItemSummary::new(project, it),
+        })
+        .collect()
 }
 
 /// What the commit `args` names, when it is a merge, did not keep, of the parts asked for.
@@ -712,6 +784,7 @@ fn external_item(
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),
+        test_code: Vec::new(),
     })
 }
 
@@ -817,6 +890,7 @@ fn external_doc(
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),
+        test_code: Vec::new(),
     })
 }
 

@@ -1,0 +1,285 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9459c9294b7b7f7b6c2877473ae23025239658a578fd444df49d21f2c623a2cf"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 2,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 22,
+            "file": "a.rs",
+            "id": "aaaaaaaa-0000-4000-8000-000000000014",
+            "key": "T-4",
+            "line": 20,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+            "title": "Beeps once.",
+            "type": "test"
+          },
+          "text": {
+            "added": 2,
+            "removed": 1,
+            "words": [
+              {
+                "op": "delete",
+                "text": "Beeps."
+              },
+              {
+                "op": "insert",
+                "text": "Beeps once."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 4,
+            "file": "b.rs",
+            "id": "aaaaaaaa-0000-4000-8000-000000000012",
+            "key": "T-2",
+            "line": 2,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+            "title": "Releases.",
+            "type": "test"
+          },
+          "moved": {
+            "from": "a.rs",
+            "to": "b.rs"
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9459c9294b7b7f7b6c2877473ae23025239658a578fd444df49d21f2c623a2cf"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9459c9294b7b7f7b6c2877473ae23025239658a578fd444df49d21f2c623a2cf"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "options": [
+      "--base HEAD"
+    ],
+    "reviews": {
+      "count": 0
+    },
+    "test_code_changed": {
+      "count": 1,
+      "rows": [
+        {
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "name": "T-1",
+          "title": "Holds with more than 5000 N."
+        }
+      ]
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9459c9294b7b7f7b6c2877473ae23025239658a578fd444df49d21f2c623a2cf"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "a.rs",
+          "hash": "8809afcfa5fee2fe",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 3,
+          "title": "Lights.",
+          "type": "test"
+        },
+        {
+          "file": "a.rs",
+          "hash": "357e054b07c76e71",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 13,
+          "title": "Holds with more than 5000 N.",
+          "type": "test"
+        },
+        {
+          "file": "a.rs",
+          "hash": "851c8fde8bb70233",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 20,
+          "title": "Beeps once.",
+          "type": "test"
+        },
+        {
+          "file": "b.rs",
+          "hash": "4a6ae24c31d44890",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 2,
+          "title": "Releases.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9459c9294b7b7f7b6c2877473ae23025239658a578fd444df49d21f2c623a2cf"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--since HEAD"
+    ],
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 2,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 22,
+              "file": "a.rs",
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "key": "T-4",
+              "line": 20,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "title": "Beeps once.",
+              "type": "test"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 4,
+              "file": "b.rs",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 2,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Releases.",
+              "type": "test"
+            },
+            "parts": [
+              "file"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      },
+      "test_code_changed": {
+        "count": 1,
+        "rows": [
+          {
+            "id": "aaaaaaaa-0000-4000-8000-000000000011",
+            "name": "T-1",
+            "title": "Holds with more than 5000 N."
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

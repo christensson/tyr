@@ -216,3 +216,19 @@ It shall be told from the two versions and the fingerprints the link has in them
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ece980a0-5ada-4d14-ab0b-f40f3dd2d080" type="sw-req" status="implemented" uses="U5">
+```
+
+### Tests whose code changed
+
+With `--base` and `--since`, the report shall name in one line the items at a test function (`test_function: true` of their type, SW-CHECK-38) whose code below changed and that did not change themselves but for their reviews: `The code below 4 tests changed, their items did not: T-1, …` (`test_code_changed` in JSON), nothing without one. The code compared shall be the test function with its attributes, those above the item's comment too, whether the item stands above it or first in its body; in a language whose tests tyr does not know, the code that Review shows below the comment. Comments, blank lines, line ends, indentation, spaces that part no words and the place of the test, also in another file, shall be no change; in Python, where indentation says what belongs to a condition, that shall be one. An item at no test in one of the versions shall not be named: `check` says so (SW-CHECK-38).
+
+The line shall be no finding: no link shall be suspect by it, and no exit status or verdict differ. Only the files that changed shall be read for it, each once, and the work shall grow with their length.
+
+```xml tyr
+<tyr-field name="key">SW-REP-15</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
