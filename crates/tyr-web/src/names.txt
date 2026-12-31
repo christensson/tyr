@@ -618,6 +618,7 @@ ReviewGroup.links
 ReviewGroup.targets
 ReviewGroup.words
 ReviewLink.changed
+ReviewLink.diff
 ReviewLink.first
 ReviewLink.group
 ReviewLink.history

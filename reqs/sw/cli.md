@@ -294,6 +294,22 @@ Where the commit is not known, the reason shall stand in its place and no commit
 ```
 
 ```xml tyr
+<tyr-item id="50d3fd8a-c16d-4d20-bf2b-b84837ca209b" type="sw-req" status="implemented">
+```
+
+### What a review confirmed
+
+With version control, `tyr review ITEM…` shall say of each suspect link it marked what was confirmed: the parts of the target that changed since the review before (`(was suspect: text)`; `changed` in JSON) and the command that shows them, `tyr diff TARGET --base COMMIT` (`diff`), which shall work as written, for a target of another project too, and never name another version than the one the link was reviewed against (SW-CLI-14). It shall ask nothing: the links are marked by the one command.
+
+Where that version is not found (a review of an uncommitted text, a shallow clone, no version control), the answer shall say `(was suspect)` alone, and a history that cannot be read shall stop no review. The history shall be read for the suspect links of items named, by a fixed number of calls of the version control for each target, and not for the items of a path or a query, for a group, whose list showed the change, for the UIs' own marks, which show it before, or with `--no-reviewed-version`. No commit's author shall be named.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-31</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e901bcb1-be1e-4b07-93c9-62fe693cefc2" type="sw-req" status="implemented">
 ```
 

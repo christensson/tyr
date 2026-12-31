@@ -221,6 +221,7 @@ impl App {
             items: vec![l.item.id.clone()],
             link_type: Some(l.link_type.clone()),
             to: Some(super::review::target(&l)),
+            reviewed_version: false,
             ..Default::default()
         };
         let done = self.locked(&Seen::Hash(vec![read]), |app, read| {

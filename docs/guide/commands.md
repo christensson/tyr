@@ -609,11 +609,13 @@ value renamed in the model, the key, the heading level, line breaks) are listed 
 ([more](review-and-history.md#many-links-at-once)). After each suspect link the list says what
 changed in the target: `(suspect: grade, text)`.
 
-It confirms the links written in ITEM. When those are all current and links *to* ITEM wait, it
+It confirms the links written in ITEM at once, and says what was confirmed: with version control
+`(was suspect: text)` with the `tyr diff` command that shows what changed since the review before.
+That is looked up for the items you name, not for those of a path or a query. When those are all current and links *to* ITEM wait, it
 says so with the command that lists them.
 
 - With version control a suspect link names the version it was reviewed against, which
-  `--no-reviewed-version` leaves out, reading no history.
+  `--no-reviewed-version` leaves out, reading no history; so does the answer of a review with it.
 - `--all` lists the reviewed links too, after the others, each with the commit that recorded its
   review ([when a link was reviewed](review-and-history.md#when-a-link-was-reviewed)). The counts
   of what waits and `--strict` stay as they are.

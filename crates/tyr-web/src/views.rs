@@ -1189,7 +1189,8 @@ mod tests {
             "reviewed_version": {"id": "abc"}});
         assert_eq!(
             to_mark(&l, "h1"),
-            json!({"items": ["i1"], "to": "lib:t2", "link": "refines", "expected": "h1"})
+            json!({"items": ["i1"], "to": "lib:t2", "link": "refines", "expected": "h1",
+                "reviewed_version": false})
         );
         let (was, now) = (diff_args(&l, Some("h1")), diff_args(&l, Some("h2")));
         assert_eq!(

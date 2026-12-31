@@ -672,7 +672,7 @@ fn a_moved_chapter_is_no_reviewed_version() {
 /// `tyr review --list --no-reviewed-version` lists the suspect links without the version
 /// each was reviewed against and without the diff hints, in text and JSON (`history`
 /// still given), while the one-link form names the version; without version control the
-/// flag changes nothing, and marking links refuses it.
+/// flag changes nothing, and where links are marked it leaves out what was confirmed.
 /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -742,13 +742,10 @@ fn review_list_without_versions() {
     ];
     let j = tyr(p, &one).json();
     assert_eq!(j["links"][0]["reviewed_version"]["summary"], "First", "{j}");
-    // Marking lists nothing: the flag is refused there.
+    // Marked without a look at what was confirmed.
     let r = tyr(p, &["review", "SW-BRK-1", "--no-reviewed-version"]);
-    assert!(
-        r.code != 0 && r.stderr.contains("add --list"),
-        "{}",
-        r.stderr
-    );
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    assert!(r.stdout.contains("(was suspect)\n"), "{}", r.stdout);
 }
 
 /// <tyr-item id="7a2fa12c-f339-483c-87bf-cc5734adfd15" type="integrationtest">
@@ -1369,4 +1366,283 @@ fn review_list_all_names_the_commit() {
         "{}",
         r.stdout
     );
+}
+
+/// The command that the answer of `tyr review` gives on its line for `target`.
+fn command_of(stdout: &str, target: &str) -> Vec<String> {
+    let line = (stdout.lines())
+        .find(|l| l.contains(&format!("→ {target} ")))
+        .expect(stdout);
+    let command = line.split('`').nth(1).expect(line);
+    // As a shell reads it: quotes hold a word with spaces.
+    (command.split('"').enumerate())
+        .flat_map(|(k, part)| match k % 2 {
+            0 => part.split_whitespace().map(str::to_string).collect(),
+            _ => vec![part.to_string()],
+        })
+        .skip(1)
+        .collect()
+}
+
+/// <tyr-item id="2bd22b41-de27-40e4-9c9b-0ec4f9699213" type="integrationtest">
+/// `tyr review ITEM` says of a suspect link what changed since the review before and gives the
+/// `tyr diff` command that shows it, which works as written: after commits in between, a
+/// changed key (one with a space or a leading `-` too), in a project in a folder of its
+/// repository, and with changes not committed. The links are marked at once, and nobody is
+/// named. A link never reviewed, one reviewed before its target was committed and one of a
+/// path, a query or a group say only how they stood.
+/// <tyr-link type="verifies" target="50d3fd8a-c16d-4d20-bf2b-b84837ca209b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_says_what_was_confirmed() {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    let p = top.join("specs/pump");
+    std::fs::create_dir_all(&p).unwrap();
+    let model = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields: [{name: key, type: string, unique: true}, {name: level, type: string}]\n  - name: test\n    fields: [{name: key, type: string, unique: true}]\nlinks:\n  - {name: verifies, from: test, to: [req], review: true}\n";
+    write_file(&p, "tyr-model.yaml", model);
+    let id = |n: usize| format!("{n:08}-1111-4111-8111-111111111111");
+    let req = |n: usize, key: &str, level: &str, text: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"{key}\" level=\"{level}\">\n{text}\n</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let reqs = |text: &str, keys: [&str; 3]| {
+        let all: String = (keys.iter().enumerate())
+            .map(|(k, key)| req(k + 1, key, "low", text))
+            .collect();
+        write_file(&p, "r.md", &all);
+    };
+    let keys = ["R-1", "R-2", "R-3"];
+    reqs("Close.", keys);
+    let test = |n: usize, to: &[usize]| -> String {
+        let links: String = (to.iter())
+            .map(|t| format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(*t)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"test\" key=\"T-{n}\">\nTry {n}.\n{links}</tyr-item>\n\n",
+            id(10 + n)
+        )
+    };
+    write_file(&p, "t.md", &(test(1, &[1, 2, 3]) + &test(2, &[1])));
+    if !git(&top, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let who = [
+        "-c",
+        "user.name=Zoe Zebra",
+        "-c",
+        "user.email=zoe@zebra.example",
+    ];
+    let commit = |name: &str| {
+        assert!(git(&top, &["add", "-A"]));
+        assert!(git(&top, &[&who[..], &["commit", "-qm", name]].concat()));
+        (git_out(&top, &["log", "-1", "--format=%H"]).trim()[..8]).to_string()
+    };
+    let review = |args: &[&str]| {
+        let r = tyr(&p, &[&["review"], args].concat());
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{args:?}");
+        assert!(!r.stdout.to_lowercase().contains("zebra"), "{}", r.stdout);
+        r.stdout
+    };
+    let shows = |out: &str, target: &str, base: &str, old: &str, new: &str| {
+        let command = command_of(out, target);
+        assert!(command.contains(&base.to_string()), "{command:?} {base}");
+        let args: Vec<&str> = command.iter().map(String::as_str).collect();
+        let r = tyr(&p, &args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        for text in [old, new] {
+            assert!(r.stdout.contains(text), "{args:?} no {text}\n{}", r.stdout);
+        }
+    };
+
+    // Never reviewed.
+    let out = review(&["T-1"]);
+    assert_eq!(out.matches("(was unreviewed)\n").count(), 3, "{out}");
+    let first = commit("Made by Zoe Zebra");
+    // Changed in two commits: against the version reviewed, not the last one.
+    reqs("Close soon.", keys);
+    commit("Soon");
+    reqs("Close at once.", keys);
+    let second = commit("At once");
+    let before = read(&p, "t.md");
+    let out = review(&["T-1", "--to", "R-1"]);
+    let line =
+        format!("Close at once. (was suspect: text) what changed: `tyr diff R-1 --base {first}`\n");
+    assert!(out.contains(&line), "{out}");
+    assert!(before != read(&p, "t.md") && out.ends_with("reviewed 1 link\n"));
+    shows(&out, "R-1", &first, "Close.", "Close at once.");
+    commit("Judged");
+    // Not committed, with keys changed to ones that a shell or tyr reads otherwise.
+    reqs("Close now.", ["-1", "R 2", "R-3"]);
+    let j = tyr(&p, &["review", "T-1", "--list", "--format", "json"]).json();
+    assert_eq!(j["links"].as_array().unwrap().len(), 3, "{j}");
+    let out = review(&["T-1"]);
+    assert_eq!(out.matches("(was suspect: ").count(), 3, "{out}");
+    shows(&out, "-1", &second, "Close at once.", "Close now.");
+    shows(&out, "R 2", &first, "Close.", "Close now.");
+    shows(&out, "R-3", &first, "Close.", "Close now.");
+    // Reviewed before its target was committed, then changed again: in no commit.
+    reqs("Close later.", keys);
+    let out = review(&["T-1", "--to", "R-3"]);
+    assert!(out.contains("(was suspect)\n"), "{out}");
+    // A path, a query: a whole project's history is not read for them.
+    commit("Later");
+    for args in [&["t.md"][..], &["-q", "key == 'T-1'", "T-1"]] {
+        reqs(&format!("Close {}.", args[0]), keys);
+        let out = review(args);
+        assert!(out.contains("(was suspect)\n"), "{out}");
+        assert!(!out.contains("tyr diff"), "{out}");
+        commit("Next");
+    }
+    reqs("Close.", keys);
+    let j = tyr(&p, &["review", "T-1", "--to", "R-2", "--format", "json"]).json();
+    let l = &j["links"][0];
+    assert_eq!(l["changed"], serde_json::json!(["text"]), "{j}");
+    assert!(
+        l["diff"]
+            .as_str()
+            .unwrap()
+            .starts_with("tyr diff R-2 --base ")
+    );
+    assert!(l.get("reviewed_version").is_none(), "{j}");
+    assert!(!j.to_string().contains("Zebra"), "{j}");
+
+    // A clone without the commit, and one with a broken history: marked all the same.
+    commit("Last");
+    let url = format!("file://{}", top.display());
+    let shallow = top.join("shallow");
+    let to = shallow.to_str().unwrap();
+    assert!(git(&top, &["clone", "-q", "--depth", "1", &url, to]));
+    let r = tyr(
+        &shallow.join("specs/pump"),
+        &["review", "T-1", "--to", "R-1"],
+    );
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    assert!(r.stdout.contains("(was suspect)\n"), "{}", r.stdout);
+    std::fs::rename(top.join(".git"), top.join("no-git")).unwrap();
+    let r = tyr(&p, &["review", "T-1", "--to", "R-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("(was suspect)\n"), "{}", r.stdout);
+}
+
+/// <tyr-item id="6ef5d0a5-649f-479e-96fe-d1b1e741c429" type="integrationtest">
+/// For a target of another project the command that `tyr review ITEM` gives works as written
+/// too, in one repository and where that project has its own.
+/// <tyr-link type="verifies" target="50d3fd8a-c16d-4d20-bf2b-b84837ca209b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_says_what_was_confirmed_in_another_project() {
+    for apart in [false, true] {
+        let d = example();
+        let (p, other) = (d.path(), d.top().join("brake-customer-reqs"));
+        let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        let at = if apart { &other } else { d.top() };
+        if !git(at, &["init", "-q"]) {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        if apart {
+            let model = read(&other, "tyr-model.yaml") + "vcs: git\n";
+            std::fs::write(other.join("tyr-model.yaml"), model).unwrap();
+            assert!(git(p, &["init", "-q"]));
+            assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+        }
+        assert!(git(at, &["add", "-A"]) && git(at, &["commit", "-qm", "First"]));
+        let r = tyr(&other, &["set", "CUS-BRK-2", "--text", "Within 90 ms."]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let r = tyr(p, &["review", "SYS-BRK-1", "--to", "CUS-BRK-2"]);
+        assert!(r.stdout.contains("(was suspect: text)"), "{}", r.stdout);
+        let command = command_of(&r.stdout, "CUS-BRK-2");
+        let args: Vec<&str> = command.iter().map(String::as_str).collect();
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{args:?} {}", r.stderr);
+        assert!(r.stdout.contains("Within 90 ms."), "{}", r.stdout);
+    }
+}
+
+/// <tyr-item id="c8c7d201-ee8a-47f9-bff4-64af410d98ff" type="integrationtest" runs_on="linux, macos">
+/// `tyr review ITEM` asks git as often for an item with one link as for one with forty to
+/// targets of one file, and `tyr review PATH` not for the versions of any.
+/// <tyr-link type="verifies" target="50d3fd8a-c16d-4d20-bf2b-b84837ca209b"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn review_reads_the_history_of_named_items_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n  - {name: test, fields: [{name: key, type: string, unique: true}]}\nlinks:\n  - {name: verifies, from: test, to: [req], review: true}\n";
+    write_file(p, "tyr-model.yaml", model);
+    let id = |n: usize| format!("{n:08}-1111-4111-8111-111111111111");
+    let reqs = |text: &str| {
+        let all: String = (1..=40)
+            .map(|n| {
+                format!(
+                    "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n{text} {n}.\n</tyr-item>\n\n",
+                    id(n)
+                )
+            })
+            .collect();
+        write_file(p, "r.md", &all);
+    };
+    reqs("Close");
+    let test = |n: usize, to: usize| -> String {
+        let links: String = (1..=to)
+            .map(|t| format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(t)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"test\" key=\"T-{n}\">\nTry {n}.\n{links}</tyr-item>\n\n",
+            id(100 + n)
+        )
+    };
+    write_file(p, "t.md", &(test(1, 1) + &test(2, 40) + &test(3, 40)));
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert_eq!(tyr(p, &["review", "."]).code, 0);
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    reqs("Close soon");
+    assert!(git(p, &["commit", "-qam", "Second"]));
+
+    // A git that notes each call.
+    let bin = tempfile::tempdir().unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let log = bin.path().join("calls");
+    let real = (std::env::split_paths(&path).map(|d| d.join("git")))
+        .find(|g| g.is_file())
+        .unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real.display()
+    );
+    let shim = bin.path().join("git");
+    std::fs::write(&shim, script).unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{path}", bin.path().display());
+    let calls = |args: &[&str], links: usize| {
+        let _ = std::fs::remove_file(&log);
+        let r = tyr_env(p, args, &[("PATH", &path)]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(
+            r.stdout.matches("(was suspect").count(),
+            links,
+            "{}",
+            r.stdout
+        );
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let one = calls(&["review", "T-1"], 1);
+    let forty = calls(&["review", "T-2"], 40);
+    let path = calls(&["review", "t.md"], 40);
+    assert!(one > 0 && forty <= one + 2, "{one} {forty}");
+    assert!(path < one, "{path} {one}");
 }

@@ -63,7 +63,7 @@ pub fn target_of(l: &Value) -> String {
 
 /// The write that marks link `l` reviewed for its target as it was read, at `hash`.
 pub fn to_mark(l: &Value, hash: &str) -> Value {
-    json!({"items": [l["item"]["id"]], "to": target_of(l), "link": l["type"], "expected": hash})
+    json!({"items": [l["item"]["id"]], "to": target_of(l), "link": l["type"], "expected": hash, "reviewed_version": false})
 }
 
 /// The diff of link `l`'s target since its review, whose target was read at `hash` before:

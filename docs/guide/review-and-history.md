@@ -68,7 +68,18 @@ the new text. A script or an assistant gets the same with `--expected` (MCP `exp
 tyr review SW-BRK-1 --to SYS-BRK-1 --expected 9f2c41d07be3a856
 ```
 
-Without it, `tyr review` confirms the target as it is when the command runs.
+Without it, `tyr review` confirms the target as it is when the command runs. For each suspect link
+of an item you name it then says what that was, so that a change you had not read is still seen:
+
+```
+$ tyr review SW-BRK-1 --to SYS-BRK-1
+reviewed: SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency
+  refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (was suspect: text) what changed: `tyr diff SYS-BRK-1 --base 9b0d7e2a`
+reviewed 1 link
+```
+
+If the link doesn't hold, take the review off again by undoing the change of the file (`git diff`
+shows the one attribute).
 
 Review in the [terminal UI](terminal-ui.md#review) and the [web UI](web-ui.md#review) (`5`) goes
 through them one link at a time: the item, for a test with its code, over that diff, the rest of the target and

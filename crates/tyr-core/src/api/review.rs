@@ -55,7 +55,7 @@ pub struct ReviewArgs {
     /// At most this many links listed, `groups` whole; `count` has all.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// False: no `reviewed_version`, no history read.
+    /// False: no history read, for no `reviewed_version`.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
     /// With a list: the versions of tyr, model and commit.
@@ -117,10 +117,15 @@ pub struct ReviewLink {
     /// the review cannot be shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<bool>,
-    /// With `reviewed_version`: what of the target changed since: `type`, `text`, names of
-    /// fields.
+    /// With `reviewed_version`, or once marked: what of the target changed since: `type`,
+    /// `text`, names of fields.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
+    /// Once a suspect link is marked, of an item named: the command that shows what changed in
+    /// the target since the review before, and so what was confirmed. Absent where that
+    /// version is not found, as `reviewed_version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
     /// The one of `groups` it is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -579,6 +584,7 @@ pub const OPT_IN: &str =
 
 /// A link that needs review: the item it is written in, its index there, its target, its
 /// state.
+#[derive(Clone)]
 struct Pending {
     item: usize,
     link: usize,
@@ -777,6 +783,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             reviewed_version,
             history,
             changed: j.as_ref().map(|j| j.changed.clone()).unwrap_or_default(),
+            diff: None,
             group: group_of.get(&k).map(|g| g.to_string()),
             first: list.then(|| first(&w, p.target)).flatten(),
             against: (!list).then(|| other_version(&w, p.target)).flatten(),
@@ -843,6 +850,11 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         .iter()
         .map(|(i, _)| ws.item(*i).id.clone())
         .collect();
+    // Before the write, which takes the fingerprints of the reviews before.
+    let seen = match args.reviewed_version && args.group.is_none() && args.query.is_none() {
+        true => confirmed(ws, &pending, &named),
+        false => HashMap::new(),
+    };
     let before = ws.findings_around(&ids, &[])?;
     let changes = (by_item.into_iter())
         .map(|(i, values)| {
@@ -860,12 +872,16 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         ws.findings_around(&ids, &[])
     })?;
     let findings = super::new_findings(&before, after);
-    let links = links
-        .into_iter()
-        .map(|l| ReviewLink {
-            was: Some(l.state),
-            state: "reviewed".into(),
-            ..l
+    let links = (links.into_iter().enumerate())
+        .map(|(k, l)| {
+            let (changed, diff) = seen.get(&k).cloned().unzip();
+            ReviewLink {
+                was: Some(l.state),
+                state: "reviewed".into(),
+                changed: changed.unwrap_or_default(),
+                diff,
+                ..l
+            }
         })
         .collect();
     Ok(ReviewResult {
@@ -883,6 +899,44 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         note: None,
         stamp: None,
     })
+}
+
+/// What marking the suspect links among `pending` that are written in the items `named` confirms,
+/// by their places: the parts of the target that changed since the review before, and the
+/// command that shows them. Those of a path are not looked up, which may be a whole project's;
+/// where the history does not tell, there is nothing: it stops no review.
+fn confirmed(
+    ws: &Workspace,
+    pending: &[Pending],
+    named: &[usize],
+) -> HashMap<usize, (Vec<String>, String)> {
+    let named: std::collections::HashSet<usize> = named.iter().copied().collect();
+    let asked: Vec<usize> = (0..pending.len())
+        .filter(|&k| pending[k].state == LinkReview::Suspect && named.contains(&pending[k].item))
+        .collect();
+    let these: Vec<Pending> = asked.iter().map(|&k| pending[k].clone()).collect();
+    let found = same::judged(ws, &these).unwrap_or_default();
+    (asked.into_iter().zip(found))
+        .filter_map(|(k, j)| {
+            let j = j?;
+            let name = ws.summary_ref(pending[k].target).name();
+            Some((
+                k,
+                (j.changed.clone(), diff_command(ws, &name, &j.commit.id)),
+            ))
+        })
+        .collect()
+}
+
+/// The command that shows what changed in item `name` since `commit`.
+pub fn diff_command(ws: &Workspace, name: &str, commit: &str) -> String {
+    let short = commit.get(..8).unwrap_or(commit);
+    let name = super::command_word(name);
+    let tyr = tyr_here(ws);
+    match super::operands(&[&name]).starts_with("-- ") {
+        true => format!("{tyr} diff --base {short} -- {name}"),
+        false => format!("{tyr} diff {name} --base {short}"),
+    }
 }
 
 /// That the copy `target` is read from is another version than the model names, in words; `None`
@@ -942,6 +996,7 @@ fn current(
             reviewed_version: None,
             history: None,
             changed: Vec::new(),
+            diff: None,
             group: None,
             first: first(&w, m.target),
             against: None,
@@ -1045,6 +1100,7 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 reviewed_version: None,
                 history: None,
                 changed: Vec::new(),
+                diff: None,
                 group: None,
                 first: None,
                 against: None,

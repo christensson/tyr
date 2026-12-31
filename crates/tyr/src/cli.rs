@@ -604,8 +604,9 @@ pub enum Command {
     /// point at the item meant or, last, to remove. Nor is one to an item whose file holds an
     /// unresolved merge conflict; a review of ITEM itself is then refused. When the items'
     /// own links are current and links to them wait, it says so (`to_these` in JSON).
-    /// Marking ends with what the write changed in `tyr check`'s
-    /// report about the items reviewed (`findings` in JSON). A listing ends with the links
+    /// Marking says of each suspect link of an ITEM what was confirmed: the parts of the target
+    /// that changed and the `tyr diff` command that shows them. It ends with what the write
+    /// changed in `tyr check`'s report about the items reviewed (`findings` in JSON). A listing ends with the links
     /// external projects write to these items that wait for review there, one line per
     /// project with the command that lists them (`elsewhere` in JSON): they are reviewed
     /// in their own project. In a model that reviews no link type, a listing says so and
@@ -1515,8 +1516,8 @@ pub struct ReviewCli {
     /// listed whole and the counts stay those of all.
     #[arg(long, value_name = "N", conflicts_with_all = ["group", "tui"])]
     pub limit: Option<usize>,
-    /// When listing: leave out the version each link was reviewed against, reading no
-    /// history.
+    /// Leave out the version each link was reviewed against and what changed since, in a list
+    /// and in the answer of a review: no history is read.
     #[arg(long, conflicts_with = "tui")]
     pub no_reviewed_version: bool,
     /// When listing: name the list's source, as `tyr check --stamp` does.

@@ -2484,13 +2484,6 @@ fn run_project(
                     return Err(e);
                 }
             }
-            if no_reviewed_version && !targets.is_empty() && !list {
-                return Err(tyr_core::err!(
-                    InvalidInput,
-                    "--no-reviewed-version leaves the versions out of a list: add --list"
-                )
-                .into());
-            }
             if all && !targets.is_empty() && !list {
                 return Err(tyr_core::err!(
                     InvalidInput,
@@ -2542,12 +2535,12 @@ fn run_project(
                 match seen.as_slice() {
                     [] => {}
                     [(name, short)] => eprintln!(
-                        "hint: what changed in {name} since {short}, the version reviewed: `{tyr} diff {} --base {short}`",
-                        api::command_word(name)
+                        "hint: what changed in {name} since {short}, the version reviewed: `{}`",
+                        review::diff_command(ws, name, short)
                     ),
                     [(name, short), ..] => eprintln!(
-                        "hint: what changed in a target since the version its row names: `{tyr} diff TARGET --base VERSION`, such as `{tyr} diff {} --base {short}`",
-                        api::command_word(name)
+                        "hint: what changed in a target since the version its row names: `{tyr} diff TARGET --base VERSION`, such as `{}`",
+                        review::diff_command(ws, name, short)
                     ),
                 }
             }

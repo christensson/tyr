@@ -120,7 +120,15 @@ impl Text for ReviewResult {
                 last = Some(&l.item.id);
             }
             let mut mark = if let Some(was) = &l.was {
-                s.dim(&format!("(was {was})"))
+                let what = match l.changed.as_slice() {
+                    [] => String::new(),
+                    parts => format!(": {}", parts.join(", ")),
+                };
+                let mut mark = s.dim(&format!("(was {was}{what})"));
+                if let Some(diff) = &l.diff {
+                    mark.push_str(&format!(" what changed: {}", s.cmd(&format!("`{diff}`"))));
+                }
+                mark
             } else {
                 review_mark_with(s, &l.state, &l.changed)
             };
