@@ -179,7 +179,7 @@ change needs, common pitfalls.
 - Bumping `cel` (pinned `=` in the workspace `Cargo.toml`): `query::check_syntax`, the
   web UI's syntax check while typing, uses cel's `#[doc(hidden)]`, unfinished
   `PrattParser` (feature `parser_pratt`), which a release may change or remove. Run
-  `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
+  `cargo test -p tyr-core -p tyr --lib syntax_check_agrees_with_compile` (accept/refuse as
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
   parser is gone or differs, use the fallback named at `check_syntax`. `query/steps.rs`
   uses its `Interrupt` and `ExecutionError::Interrupted`, which are public: polled at each

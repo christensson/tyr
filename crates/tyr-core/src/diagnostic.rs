@@ -337,7 +337,7 @@ pub fn reference_markdown() -> String {
          `stale-selection`). They are shown as `severity[code]` in text and as `code` in JSON. \
          Codes are stable: scripts and CI may match on them.\n\n\
          This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run \
-         `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.\n\n\
+         `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib diagnostics_reference`.\n\n\
          | Code | Meaning |\n|---|---|\n",
     );
     for c in Code::ALL {

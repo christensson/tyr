@@ -8,9 +8,9 @@
 //! `--query Q`, `--group-by F`, `--head REV`, `--field F` and paths, each operation taking those it
 //! knows) and the four reports, compared whole,
 //! with `review`, the list of links to review, where the case's model reviews a link
-//! type, and `events`, what `events` gives on the files of `--events` (ADR 0044). `TYR_BLESS=1 cargo test
-//! -p tyr-core cases` rewrites the reports and keeps `args`. Absolute paths are written
-//! `<case>`, so the files are the same on every system.
+//! type, and `events`, what `events` gives on the files of `--events` (ADR 0044).
+//! `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib cases` rewrites the reports and keeps
+//! `args`. Absolute paths are written `<case>`, so the files are the same on every system.
 
 use std::path::{Path, PathBuf};
 
@@ -1008,7 +1008,7 @@ mod tests {
             "about": "The classified uses of tyr, the requirements each relies on and the \
                 cases that verify them, by key and hash, from validation/cases.md and reqs/, \
                 and the known issues, from docs/known-issues.md; written by \
-                `TYR_BLESS=1 cargo test -p tyr-core cases`.",
+                `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib cases`.",
             "uses": uses, "requirements": requirements, "cases": cases,
             "known_issues": known_issues,
         });
@@ -1027,8 +1027,8 @@ mod tests {
         } else {
             assert!(
                 want == have,
-                "validation/index.json is stale:\n{}(TYR_BLESS=1 cargo test -p tyr-core cases \
-                 rewrites it)",
+                "validation/index.json is stale:\n{}(TYR_BLESS=1 cargo test \
+                 -p tyr-core -p tyr --lib cases rewrites it)",
                 diff(&have, &want)
             );
         }
@@ -1037,7 +1037,8 @@ mod tests {
     fn assert_passed(failed: &str) {
         assert!(
             failed.is_empty(),
-            "{failed}(TYR_BLESS=1 cargo test -p tyr-core cases rewrites expected.json)"
+            "{failed}(TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib cases rewrites \
+             expected.json)"
         );
     }
 

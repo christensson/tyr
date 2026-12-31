@@ -84,7 +84,8 @@ lane with `--web`); when several agents verify at once, the orchestrator gives e
 `TYR_VERIFY_JOBS` = cores ÷ agents. It limits cargo's build jobs; each lane's tests run on 8
 threads (or its jobs, if more), since most tests wait rather than compute;
 `TYR_TEST_THREADS` sets that count. Rerun one test with `cargo test -p tyr --bin tyr NAME`
-or `--test cli NAME`. Never verify inside `git rebase --exec` or with
+or `--test cli NAME`, one of a library with `cargo test -p tyr-core -p tyr --lib NAME` (with
+`-p tyr`, so that cargo reuses the dependencies the workspace's tests are built with). Never verify inside `git rebase --exec` or with
 `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md Pitfalls): rebase first, then verify the
 result; spawn git or tyr in a test through `tyr_core::vcs::command_outside_repository`. A
 change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after;

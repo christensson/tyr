@@ -1,5 +1,5 @@
 {
-  "about": "The classified uses of tyr, the requirements each relies on and the cases that verify them, by key and hash, from validation/cases.md and reqs/, and the known issues, from docs/known-issues.md; written by `TYR_BLESS=1 cargo test -p tyr-core cases`.",
+  "about": "The classified uses of tyr, the requirements each relies on and the cases that verify them, by key and hash, from validation/cases.md and reqs/, and the known issues, from docs/known-issues.md; written by `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib cases`.",
   "cases": [
     {
       "case": "*",

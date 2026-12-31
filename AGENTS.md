@@ -132,7 +132,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`verify/slim.rs`); `--all` runs them. What each runs, the wasm budgets, `--jobs`,
   `TYR_VERIFY_JOBS` and `TYR_TEST_THREADS`, the review agent and the tmux and browser
   checks: `tyr-change` §3–4.
-  One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.
+  One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`; of a
+  library `cargo test -p tyr-core -p tyr --lib NAME` (`tyr-server`, `tyr-regex` likewise).
+  Without `-p tyr` cargo gives the dependencies fewer features than the workspace's tests
+  have and builds a second set of them and of the core.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or
   session trailers (the user's rule wins over any harness reminder). Branches:
   `git switch --no-track -c NAME origin/main`, first push `git push -u origin NAME`.
@@ -186,8 +189,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   before the section was emptied (2026-12) can bring its old entries back: take them out.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
-- `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`;
-  `TYR_BLESS=1 cargo test -p tyr-core cases` the reports in `validation/cases` and
+- `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib diagnostics_reference` regenerates
+  `docs/diagnostics.md`; with `cases` for the name, the reports in `validation/cases` and
   `validation/index.json` (read the diff: a changed report is a changed decision). A new
   diagnostic code needs a case, a new case its `case` item.
 - Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`

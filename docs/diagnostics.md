@@ -2,7 +2,7 @@
 
 Every problem `tyr check` reports has one of these codes, and so has every problem `tyr events` finds in a run's events (`event-…`, `events-other-commit`, `external-version-unnamed`, `stale-selection`). They are shown as `severity[code]` in text and as `code` in JSON. Codes are stable: scripts and CI may match on them.
 
-This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.
+This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run `TYR_BLESS=1 cargo test -p tyr-core -p tyr --lib diagnostics_reference`.
 
 | Code | Meaning |
 |---|---|
