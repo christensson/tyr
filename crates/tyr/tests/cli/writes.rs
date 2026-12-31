@@ -2126,9 +2126,14 @@ fn a_shared_runtime_directory_is_refused_and_a_bare_environment_writes() {
     let args = ["set", "SW-BRK-1", "--title", "Shared"];
     let r = tyr_env(p, &args, &env);
     assert_eq!(r.code, 2, "{}", r.stderr);
-    let rt = rt.display();
+    let rt = rt.display().to_string();
+    // In quotes where the folder's name needs them.
+    let word = match rt.contains('\\') {
+        true => format!("'{rt}'"),
+        false => rt.clone(),
+    };
     let cause = format!(
-        "{rt} is not a private directory (writable by others): `chmod 700 {rt}` makes it \
+        "{rt} is not a private directory (writable by others): `chmod 700 {word}` makes it \
          one, or set `TYR_RUNTIME_DIR` to a private directory, the same for every tyr\n"
     );
     assert_eq!(

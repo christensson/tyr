@@ -43,6 +43,11 @@
 //! else [`TEST_THREADS`] or the lane's share if more): most of them wait (sleeps, child
 //! processes, watchers) rather than compute.
 //!
+//! On Linux and macOS the tests of the default and the slim lane keep their temporary files in
+//! a folder with a backslash in its name ([`BACKSLASH`]): a test that looks for a path in JSON
+//! or in `{:?}` text, where Windows' backslashes stand doubled, fails here already and not only
+//! in CI. CI's lanes use the system's own folder.
+//!
 //! One line per step; a failing step's output is shown trimmed to its end, the whole of
 //! it is in `<target>/verify/<step>.log`.
 
@@ -351,6 +356,11 @@ fn run_step(step: Step) -> Done {
     }
 }
 
+/// How the name of the folder for the tests' temporary files begins; the process's number
+/// follows, for several runs at once. No letter after the backslash: `echo` in a test's script
+/// makes a tab of `\t`.
+const BACKSLASH: &str = r"tyr\-verify-";
+
 /// The repository's paths and the commands run in them.
 struct Env {
     root: PathBuf,
@@ -358,6 +368,8 @@ struct Env {
     target: PathBuf,
     slim: PathBuf,
     runtime: PathBuf,
+    /// The folder of the tests' temporary files, where it is not the system's.
+    tmp: Option<PathBuf>,
     /// The run's budget, for the commands run one after another.
     jobs: usize,
     /// `TYR_TEST_THREADS`, if set.
@@ -374,7 +386,12 @@ impl Env {
         let runtime = std::env::var_os("TYR_RUNTIME_DIR")
             .map(|t| root.join(t))
             .unwrap_or_else(|| target.join("tyr-runtime"));
+        let tmp = (cfg!(unix)).then(|| {
+            let name = format!("{BACKSLASH}{}", std::process::id());
+            std::env::temp_dir().join(name)
+        });
         Env {
+            tmp,
             slim: target.join("slim"),
             root,
             cargo,
@@ -383,6 +400,14 @@ impl Env {
             jobs,
             threads,
         }
+    }
+
+    /// `cmd`, a run of tests, with its temporary files in [`Env::tmp`].
+    fn in_tmp(&self, mut cmd: Command) -> Command {
+        if let Some(tmp) = &self.tmp {
+            cmd.env("TMPDIR", tmp);
+        }
+        cmd
     }
 
     /// `cargo ARGS` in `dir`.
@@ -432,7 +457,7 @@ impl Env {
                     ],
                 ),
             ),
-            Env::step("test", self.cargo(r, &["test", "--locked"])),
+            Env::step("test", self.in_tmp(self.cargo(r, &["test", "--locked"]))),
         ];
         if full {
             if let Some(v) = pinned {
@@ -489,7 +514,7 @@ impl Env {
         clippy.args(["--", "-D", "warnings"]);
         let mut args = of("test");
         args.extend(["--no-default-features", "--locked"]);
-        let mut test = slim(&args);
+        let mut test = self.in_tmp(slim(&args));
         if let Some(same) = same.filter(|s| !s.is_empty()) {
             test.args(["--", "--exact"]);
             test.args(same.iter().flat_map(|t| ["--skip", t]));
@@ -1171,6 +1196,9 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     let (jobs, from) = budget(opts.jobs)?;
     let threads = test_threads()?;
     let env = Env::new(root, jobs, threads);
+    if let Some(tmp) = &env.tmp {
+        std::fs::create_dir_all(tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    }
     let log_dir = env.target.join("verify");
     std::fs::create_dir_all(&log_dir)
         .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
@@ -1241,6 +1269,11 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
             .map(|h| h.join().unwrap_or(false))
             .collect()
     });
+
+    if let Some(tmp) = &env.tmp {
+        // Made above for this run alone; a test that was ended may have left files there.
+        let _ = std::fs::remove_dir_all(tmp);
+    }
 
     // The web lane's wasm build is what `xtask web` needs; without it, its tail is skipped.
     if passed[3] {
@@ -1626,5 +1659,35 @@ mod tests {
             !full.contains("--skip") && !full.contains("-p tyr"),
             "{full}"
         );
+    }
+
+    /// <tyr-item id="e6cbbad8-25ab-4db9-ab8b-14b288dc7f46" type="unittest" runs_on="linux, macos">
+    /// The tests of the default lane and of the one without the front ends keep their temporary
+    /// files in a folder with a backslash in its name, of this run alone; no other step does.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn tests_run_in_a_folder_with_a_backslash() {
+        let env = Env::new(crate::root(), 2, None);
+        let opts = Options {
+            web: true,
+            full: true,
+            all: false,
+            jobs: None,
+        };
+        let plan = env.plan(&opts, changed::ALL, None, None, None);
+        let mut there = Vec::new();
+        for s in plan.lanes.iter().flatten().chain(&plan.web_tail) {
+            let Action::Cmd(c) = &s.action else { continue };
+            let Some((_, Some(tmp))) = c.get_envs().find(|(k, _)| *k == "TMPDIR") else {
+                continue;
+            };
+            let name = Path::new(tmp).file_name().unwrap().to_str().unwrap();
+            assert!(name.contains('\\'), "{name}");
+            assert!(name.ends_with(&std::process::id().to_string()), "{name}");
+            there.push(s.name.as_str());
+        }
+        assert_eq!(there, ["test", "test --no-default-features"]);
     }
 }

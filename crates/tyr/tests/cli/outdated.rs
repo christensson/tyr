@@ -227,9 +227,8 @@ fn a_checkout_is_no_change() {
     assert!(git(p, &["switch", "-q", "main"]));
     assert!(git(p, &["merge", "-q", "--no-ff", "-m", "m", "side"]));
     let last = git_out(p, &["rev-parse", "HEAD"]).trim().to_string();
-    // `file://` for a shallow clone of a local repository; `C:/…` takes a third slash.
-    let path = p.to_string_lossy().replace('\\', "/");
-    let url = format!("file:///{}", path.trim_start_matches('/'));
+    // `file://` for a shallow clone of a local repository.
+    let url = file_url(p);
     let clone = |name: &str, options: &[&str]| {
         let to = top.join(name);
         let args = [

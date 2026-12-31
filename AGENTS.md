@@ -151,7 +151,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   tempdir (macOS `/private`, Windows `RUNNER~1`, `\\?\`). Parse JSON before looking for a path
   in it, and never look in `{:?}` text: both double Windows' `\`. A path that is compared is
   joined name by name (`join("a").join("b")`, not `join("a/b")`), and the expected text comes
-  from the function tyr uses, since tyr shortens and quotes.
+  from the function tyr uses, since tyr shortens and quotes. `xtask verify` runs the tests with
+  a backslash in the name of their temporary folder; one test so: `TMPDIR='/tmp/a\-b'` (made
+  first). Drives, `\\?\` and short names only CI on Windows tries.
 - A dev-dependency that turns on features of a normal dependency (tempfile: rustix
   `fs`, `default`) makes `cargo test` build a second tyr; `verify --full` names the
   package: give it the same features in the workspace `Cargo.toml`.

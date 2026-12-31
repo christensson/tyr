@@ -111,7 +111,7 @@ mod tests {
             let script = d.path().join("browser.sh");
             std::fs::write(
                 &script,
-                format!("#!/bin/sh\nprintf '%s' \"$1\" > {}\n", got.display()),
+                format!("#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n", got.display()),
             )
             .unwrap();
             use std::os::unix::fs::PermissionsExt;

@@ -1478,7 +1478,10 @@ fn result_files_as_given() {
     };
     let given = top.join("out/a.log");
     let given = given.to_str().unwrap();
-    let whole = given.replace('\\', "/");
+    let whole = match cfg!(windows) {
+        true => given.replace('\\', "/"),
+        false => given.to_string(),
+    };
     assert_eq!(names(p, &["out/a.log"]), ["out/a.log"]);
     assert_eq!(names(p, &["./out/a.log"]), ["out/a.log"]);
     assert_eq!(names(p, &[given]), [whole.as_str()]);

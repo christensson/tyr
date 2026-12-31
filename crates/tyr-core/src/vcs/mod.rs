@@ -929,8 +929,12 @@ pub(crate) mod testing {
     /// `file:///C:/…` for a Windows path, also for one that `canonicalize` gave (`\\?\C:\…`),
     /// which git finds nothing at.
     pub fn file_url(dir: &Path) -> String {
-        let path = crate::store::shown_dir(dir).replace('\\', "/");
-        format!("file:///{}", path.trim_start_matches('/'))
+        let path = crate::store::shown_dir(dir);
+        // Elsewhere a backslash is a character of a name.
+        match cfg!(windows) {
+            true => format!("file:///{}", path.replace('\\', "/")),
+            false => format!("file://{path}"),
+        }
     }
 
     /// Whether git can be run; tests that need it are skipped without it.
