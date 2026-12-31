@@ -38,7 +38,7 @@ change needs, common pitfalls.
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a
   document's text, `check.rs` `Checked`, a snapshot's check computed once
-  (`check/shown.rs` what the UIs' Check shows: also what only `--strict` finds, `ops/shown`);
+  (`check/fix.rs` what `--fix` writes, step by step; `check/shown.rs` what the UIs' Check shows: also what only `--strict` finds, `ops/shown`);
   `used.rs` what `obsolete` and `delete` say of those projects' links;
   `projects/opener.rs` what the model of the project that opened this one says of it now, asked before a write (ADR 0013);
   `images.rs` the images a text names: which file, its size, its bytes, and all that is refused
