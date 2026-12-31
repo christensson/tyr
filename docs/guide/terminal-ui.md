@@ -365,10 +365,11 @@ changed themselves. An item only reviewed can stand in both groups. Then come up
 them any external project the comparison leaves out, and why. An item of another project is
 named with it, and can be read beside the list. Only with `vcs:` in the model.
 
-`b` picks the version to compare with: the last commit, a commit that changed items, a tag or a
-branch. Type to find one: a name typed in full comes first, so `v1.2` and `Enter` takes that tag
-and not a commit that mentions it. The last row compares with what you typed as it stands, such
-as `HEAD~3`. The status line names what was taken: `3 items changed since v1.2 (tag, bfd50c4e)`.
+`b` picks the version to compare with: the last commit, a commit that changed items of this
+project or its model, a tag or a branch. Type to find one: a name typed in full comes first, so
+`v1.2` and `Enter` takes that tag and not a commit that mentions it. The last row compares with
+what you typed as it stands, such as `HEAD~3`. The status line names what was taken:
+`3 items changed since v1.2 (tag, bfd50c4e)`.
 
 `d` shows what changed in the selected item, in the Log.
 

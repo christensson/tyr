@@ -2697,6 +2697,7 @@ fn run_project(
                 fields: opts.fields.clone(),
                 context: opts.context,
                 ignore_whitespace: opts.ignore_whitespace,
+                own: false,
             };
             if !matches!(f, Format::Text) {
                 let r = history::log(ws, &args).map_err(or_a_path)?;

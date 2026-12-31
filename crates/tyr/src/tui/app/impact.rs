@@ -77,8 +77,8 @@ impl App {
         Some(Action::None)
     }
 
-    /// The versions the Impact can compare with: the last commit, the commits that changed
-    /// items in its scope, the tags and the branches (each newest first), and last what is
+    /// The versions the Impact can compare with: the last commit, this project's commits that
+    /// changed items in its scope, not those that changed only another project's, the tags and the branches (each newest first), and last what is
     /// typed; the current one marked and selected.
     pub(super) fn base_options(&self) -> tyr_core::Result<Picker> {
         let log = tyr_core::api::history::log(
@@ -86,6 +86,7 @@ impl App {
             &tyr_core::api::history::LogArgs {
                 paths: self.scope_paths.clone(),
                 limit: Some(BASE_COMMITS),
+                own: true,
                 ..Default::default()
             },
         )?;
@@ -95,6 +96,18 @@ impl App {
         let (refs, below) = match vcs.refs() {
             Ok(refs) => (refs, None),
             Err(e) => (Vec::new(), Some(format!("no tags and branches: {e}"))),
+        };
+        // A list without commits says that there is none, and how far that was looked for.
+        let none = log.commits.is_empty().then(|| match log.next {
+            Some(_) => format!(
+                "no commit changed an item here in the last {} looked at",
+                log.looked_at
+            ),
+            None => "no commit changed an item here".into(),
+        });
+        let below = match (none, below) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (a, b) => a.or(b),
         };
         let base = self.impact.as_ref().and_then(|r| r.base.clone());
         // The base is a tag or branch (as chosen, else by its name, a tag before a branch, as

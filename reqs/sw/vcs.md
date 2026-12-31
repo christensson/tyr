@@ -440,3 +440,21 @@ The search shall take 2 s at most: where time ends it, the answer shall say that
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9e13d790-2e51-4f75-8e2c-0f75b366b139" type="sw-req" status="implemented">
+```
+
+### Commits offered as a version to compare with
+
+Where the terminal UI offers this project's commits as a version to compare with (SW-TUI-17), it shall offer those that changed an item of this project, in the paths it was given, or its model with the definitions it takes from other projects, wherever the project lies in its repository: a commit that changed another project too, a merge that differs from every side and one that only renamed a file among them, each with the number of this project's items it changed.
+
+- A commit that changed only another project shall not be offered, whether it is in this repository or in another one, where it is no version of this project.
+- Where no such commit was found, the list shall say so, and how many commits were looked at when that was not all of the history.
+- Other projects in repositories of their own shall cost the list no command of the version control, however many the model lists.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-29</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

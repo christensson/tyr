@@ -1277,6 +1277,10 @@ pub struct LogArgs {
     /// Ignore changes in whitespace only.
     #[serde(default)]
     pub ignore_whitespace: bool,
+    /// The project's log for a choice of its versions: only commits that changed an item of this
+    /// project or its model, with those items alone. No argument of a front end.
+    #[serde(skip)]
+    pub own: bool,
 }
 
 /// How far back a log looks: at most this many commits, or `all` of the history.
@@ -1958,6 +1962,12 @@ pub fn project_log_each(
             if !listed.names(&w, pid) {
                 continue;
             }
+            // A definition this model takes there is this project's too.
+            let takes =
+                |t: &crate::model::shared::Taken| t.home == pid || t.through().contains(&pid);
+            if args.own && !model.taken.iter().any(takes) {
+                continue;
+            }
             let Some(m) = w.member(k) else {
                 notes.push(format!(
                     "project '{pid}': its commits are not listed: it is not available ({})",
@@ -1982,6 +1992,10 @@ pub fn project_log_each(
     } else {
         vcs.repository()
     };
+    // A commit of another repository is no version of this project.
+    if args.own {
+        opened.retain(|(_, _, v)| own_repository.is_some() && v.repository() == own_repository);
+    }
     // What this model takes is compared in the external projects' commits: in this
     // repository as each commit had both models, in another by what this model takes now
     // (the two histories cannot be matched).
@@ -2028,7 +2042,7 @@ pub fn project_log_each(
                 }
             }
         };
-        let started = if at.is_some() {
+        let started = if at.is_some() || args.own {
             Ok((Vec::new(), Vec::new()))
         } else {
             external_working_tree(ws, args, *k, project, ev.as_ref())
@@ -2473,7 +2487,7 @@ impl ExternalLog<'_> {
             let mut sides = vec![cc.files];
             sides.extend(cc.other_sides);
             for files in &mut sides {
-                files.retain(|c| in_project(&self.project.model, &c.path));
+                files.retain(|c| !args.own && in_project(&self.project.model, &c.path));
             }
             if sides[0].is_empty() && model.is_empty() {
                 continue;

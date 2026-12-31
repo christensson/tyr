@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod became;
 mod chapter;
+mod commits;
 mod document_fields;
 mod gone;
 mod groups;
