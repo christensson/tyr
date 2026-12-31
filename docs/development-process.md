@@ -80,7 +80,7 @@ contain and how it is checked, whoever writes it.
   results of the tests it ran as CI's gate does (below), strictly with `--web`.
 - **tyr's own results** ([ADR 0045](adr/0045-own-tests-as-events.md)): each lane of tests in
   CI (default features on Linux, macOS and Windows; without the optional front ends, the
-  build tasks and the web app on Linux) runs through `cargo xtask test-events run`, which
+  build tasks, the web app and, in a headless Chrome, its writes on Linux) runs through `cargo xtask test-events run`, which
   keeps its output after a `test-run` source (the commit, uncommitted changes, the lane, the
   system and Rust). A job after all of them, the gate, writes an event per test item from
   those outputs (the `fn` below the item, by its test binary and module path) and per case

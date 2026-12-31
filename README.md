@@ -323,7 +323,8 @@ cargo xtask test-events --check             # their events per test item, checke
 parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` (or
 `TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores (with
 `--web`, half of them go to the browser app's checks), while each lane's tests run on 8
-threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
+threads, or its jobs if more (`TYR_TEST_THREADS` to change it). On Linux `--web` ends with the browser tests, in a headless
+Chrome of their own; where there is none, it says that they are left out.
 It leaves out, and names, what a change cannot touch: clippy, the lane without default
 features and the browser app's clippy and build, when no file changed since `main` is built
 into them (a file it does not know, a removed one or a changed `Cargo.toml` runs every step),

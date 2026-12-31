@@ -17,8 +17,9 @@
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
 //! the wasm's size, raw and gzipped (the budgets checked on the release build, with
-//! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown) and tyr
-//! rebuilt with the app; `tyr check --strict --unscanned` and
+//! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown), tyr
+//! rebuilt with the app and the browser tests on it (`crates/tyr/tests/browser`: Linux only,
+//! and left out, and named, where there is no Chrome); `tyr check --strict --unscanned` and
 //! `tyr coverage` (100 %) on the repository; "test events": the outputs of this run's
 //! test steps (their logs keep cargo's order: stdout and stderr through one pipe) and
 //! the self-test's events, the events of the test items written and checked as `cargo
@@ -63,6 +64,8 @@ use crate::{WebProfile, binaryen_pin, gzip_size, wasm_opt_hint, wasm_opt_version
 
 mod changed;
 mod growth;
+#[path = "../../crates/tyr/tests/browser/program.rs"]
+mod program;
 mod slim;
 
 use changed::Needs;
@@ -100,6 +103,13 @@ const TEST_CALLS: [(&str, &str, &[&str]); 2] = [
         &["--bins", "--test", "*"],
     ),
 ];
+/// The step of the browser tests, its lane and its arguments: ignored in the other lanes, since
+/// they need Chrome and tyr built with the app.
+const BROWSER: (&str, &str, &[&str]) = (
+    "test: browser",
+    "browser",
+    &["--test", "browser", "--", "--ignored"],
+);
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -744,6 +754,8 @@ impl Env {
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");
         let root = self.root.clone();
+        let mut browser = self.cargo(&self.root, &["test", "--locked"]);
+        browser.args(BROWSER.2);
         vec![
             Env::step("xtask web", web),
             Env::check("wasm size", move || {
@@ -791,6 +803,7 @@ impl Env {
             })
             .shown(),
             Env::step("build with the web UI", build),
+            Env::step(BROWSER.0, browser),
         ]
     }
 
@@ -906,11 +919,22 @@ struct Plan {
     lanes: [Vec<Step>; 4],
     web_tail: Vec<Step>,
     left_out: Vec<String>,
+    /// The browser tests, where they can't run, and why.
+    without: Option<String>,
+}
+
+/// Why the browser tests can't run here, if they can't.
+fn no_browser() -> Option<String> {
+    match cfg!(target_os = "linux") {
+        true => program::program().err(),
+        false => Some("they run on Linux only".into()),
+    }
 }
 
 impl Env {
     /// The run's steps: those of `opts`, without the ones that `needs` says nothing changed
-    /// for. `same`: the tests the slim lane leaves to the default one ([`Env::slim_lane`]).
+    /// for. `same`: the tests the slim lane leaves to the default one ([`Env::slim_lane`]);
+    /// `no_browser`: why the browser tests can't run.
     fn plan(
         &self,
         opts: &Options,
@@ -918,6 +942,7 @@ impl Env {
         same: Option<&[String]>,
         pinned: Option<&str>,
         ci_wasm: Option<&str>,
+        no_browser: Option<String>,
     ) -> Plan {
         // With `full`, the cross-target lints go one to each building lane, which take
         // about as long without them: after CI's clippy in the default lane, at the end of
@@ -961,10 +986,17 @@ impl Env {
         let app = |s: &str| needs.web || matches!(s, "web: fmt" | "web: test");
         leave_out(&mut web, &mut left_out, app);
         leave_out(&mut web_tail, &mut left_out, |_| needs.web);
+        // Said by itself: `--all` can't run them either.
+        let mut without = None;
+        if opts.web && needs.web {
+            without = no_browser.map(|why| format!("{}: {why}", BROWSER.0));
+            web_tail.retain(|s| without.is_none() || s.name != BROWSER.0);
+        }
         Plan {
             lanes: [fmt, default, slim, web],
             web_tail,
             left_out,
+            without,
         }
     }
 }
@@ -1300,9 +1332,19 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         .filter(|v| !installed_targets(v, &[("wasm32", "wasm32-unknown-unknown")]).is_empty());
     // The tests of the command line that need no second run without the front ends.
     let same = (!opts.full && !opts.all).then(|| slim::same_tests(&env.root));
-    let plan = env.plan(&opts, needs, same.as_deref(), pinned.as_deref(), ci_wasm);
+    let plan = env.plan(
+        &opts,
+        needs,
+        same.as_deref(),
+        pinned.as_deref(),
+        ci_wasm,
+        no_browser(),
+    );
     if !plan.left_out.is_empty() {
         println!("left out: {} (--all runs them)", plan.left_out.join(", "));
+    }
+    if let Some(without) = &plan.without {
+        println!("left out: {without}");
     }
     if let Some(same) = same.as_ref().filter(|_| needs.slim) {
         println!(
@@ -1364,7 +1406,8 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
             None => "cargo test --no-default-features --locked",
             Some(_) => "cargo test -p tyr --no-default-features --locked -- --exact --skip …",
         };
-        let calls = TEST_CALLS.map(|(step, lane, args)| {
+        let [libraries, program] = TEST_CALLS;
+        let calls = [libraries, program, BROWSER].map(|(step, lane, args)| {
             (
                 step,
                 lane,
@@ -1678,7 +1721,7 @@ mod tests {
             let steps = plan.lanes.iter().flatten().chain(&plan.web_tail);
             steps.map(|s| s.name.clone()).collect()
         };
-        let every = env.plan(&opts(false), changed::ALL, Some(&same), None, None);
+        let every = env.plan(&opts(false), changed::ALL, Some(&same), None, None, None);
         assert!(every.left_out.is_empty(), "{:?}", every.left_out);
         let app = [
             "web: clippy",
@@ -1687,6 +1730,7 @@ mod tests {
             "xtask web",
             "wasm size",
             "build with the web UI",
+            "test: browser",
         ];
         let without = ["clippy --no-default-features", "test --no-default-features"];
         for (file, left_out) in [
@@ -1698,7 +1742,14 @@ mod tests {
             ("crates/tyr/src/main.rs", app.to_vec()),
             ("Cargo.lock", Vec::new()),
         ] {
-            let plan = env.plan(&opts(false), changed::needs(file), Some(&same), None, None);
+            let plan = env.plan(
+                &opts(false),
+                changed::needs(file),
+                Some(&same),
+                None,
+                None,
+                None,
+            );
             assert_eq!(plan.left_out, left_out, "{file}");
             let mut both = steps(&plan);
             for always in [
@@ -1730,7 +1781,14 @@ mod tests {
         let some = test(&every);
         assert!(some.contains(" -p tyr "), "{some}");
         assert!(some.ends_with(" -- --exact --skip list::one"), "{some}");
-        let full = test(&env.plan(&opts(true), changed::ALL, None, None, None));
+        // Without Chrome only the browser tests are missing, and the run says why.
+        let why = Some("no Chrome".to_string());
+        let plan = env.plan(&opts(false), changed::ALL, Some(&same), None, None, why);
+        assert_eq!(plan.without.as_deref(), Some("test: browser: no Chrome"));
+        let mut fewer = steps(&every);
+        fewer.retain(|s| *s != "test: browser");
+        assert_eq!(steps(&plan), fewer);
+        let full = test(&env.plan(&opts(true), changed::ALL, None, None, None, None));
         assert!(
             !full.contains("--skip") && !full.contains("-p tyr"),
             "{full}"
@@ -1752,7 +1810,7 @@ mod tests {
             all: false,
             jobs: None,
         };
-        let plan = env.plan(&opts, changed::ALL, None, None, None);
+        let plan = env.plan(&opts, changed::ALL, None, None, None, None);
         let mut there = Vec::new();
         for s in plan.lanes.iter().flatten().chain(&plan.web_tail) {
             let Action::Cmd(c) = &s.action else { continue };

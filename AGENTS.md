@@ -65,7 +65,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   TUI's in `tui/tests.rs`);
   `crates/tyr/tests/cli/<topic>.rs` (one binary `cli`; a module per command or theme, shared
   helpers and the `mod` lines in `cli/main.rs`), `crates/tyr/tests/{mcp,webui}.rs` (webui:
-  servers started as the user starts them), with `tests/common` (`example()`, `tyr()`).
+  servers started as the user starts them), with `tests/common` (`example()`, `tyr()`);
+  `crates/tyr/tests/browser` (Linux): the browser app's writes in a headless Chrome, a lane of
+  its own, ignored in the others. Writes only, never more than about ten.
   `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown,
   wiper-vehicle (+ wiper-platform: a product line, ADR 0047). `validation/cases/<code or
   shape>/`: a tiny project per diagnostic code and coverage rule shape, its fault beside a
@@ -127,7 +129,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `guide_web_keys`; ADR 0034); every relative link of the documentation resolves
   (`documentation_links_resolve`).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
-  (`--web --full` for a web change). Without `--full` it leaves out, and names, the compiling
+  (`--web --full` for a web change). `--web` runs the browser tests too, where there is a
+  Chrome (else it says so). Without `--full` it leaves out, and names, the compiling
   steps that no file changed since `main` is built into (`xtask/src/verify/changed.rs`) and,
   without default features, the CLI tests that end the same in both builds
   (`verify/slim.rs`); `--all` runs them. What each runs, the wasm budgets, `--jobs`,

@@ -56,6 +56,10 @@ default features, and in parallel without them (`target/slim`, so `target/debug/
 stays the full build). With default features the libraries' tests run beside the program's
 (`TEST_CALLS` in `xtask/src/verify.rs`). Then `tyr check --strict
 --unscanned` and coverage at 100 %.
+`--web` then also runs the browser tests (`crates/tyr/tests/browser`, on Linux): saving and
+removing in a headless Chrome of their own, left out and named where there is no Chrome
+(`TYR_CHROME` names one). A renamed button breaks them: they find a control by the name a screen
+reader gets. By hand, after `cargo xtask web --quick`: `cargo test -p tyr --test browser -- --ignored`.
 Without `--full` two things are left out, and named; CI and `--full` run them, `--all` here too:
 - **Steps the change cannot touch**, by the files changed since `main`, committed or not
   (`xtask/src/verify/changed.rs`): only documents leave out clippy, the lane without default

@@ -22,14 +22,17 @@ the means to say it per requirement, from a run's files.
   one `test-run` source; the self-test writes a `self-test` source with its cases
   (`tyr self-test --events FILE`). A test a lane does not compile has no event there,
   never `skipped`: worst wins over the events that exist, and the union over lanes and
-  systems is judged once.
+  systems is judged once. The same goes for a test that needs what only its own lane has: it
+  is ignored with the reason `lane NAME: …`, and only that lane runs it. So the browser
+  tests (`crates/tyr/tests/browser`), which need Chrome and tyr built with the web app: the
+  lane `browser`, in CI's job "web UI" on Linux, not on macOS and Windows.
 - **Missing is a failure where all lanes meet.** A test without an item, an item whose
   test never reported, a test under two items and a binary that stopped early fail
   `--check` (a test under `#[cfg(…)]` is missing only where every system ran); `tyr events
   --strict` over every lane fails on any failed, skipped (ignored) or missing result per
   requirement. This gate runs once, on Linux, after every test job. `cargo xtask verify`
-  runs the same steps on the lanes it ran, strictly only with `--web`, the one lane the
-  plain run leaves out. There the default lane is two files, since its tests run in two calls
+  runs the same steps on the lanes it ran, strictly only with `--web`, whose lanes (`web`,
+  `browser`) the plain run leaves out. There the default lane is two files, since its tests run in two calls
   at the same time, the libraries' and the program's.
 - **The evidence goes with the release**: the commit's CI events and each target's
   self-test events, judged with `--strict`, reported with `tyr report --events`.
@@ -47,7 +50,7 @@ the means to say it per requirement, from a run's files.
 
 - `--no-fail-fast` in CI. An `#[ignore]`d test fails the gate (not concluded).
 - Since ADR 0046 the gate also runs per system: the model's `out_of_scope` rules (the web
-  app's and xtask's tests outside their lanes, the cases outside the self-test, `runs_on`)
+  app's, the browser's and xtask's tests outside their lanes, the cases outside the self-test, `runs_on`)
   say what each system is not meant to judge, which the gate per system turned down above
   lacked.
 - The model does not use `expect_each` (ADR 0055): the gate per system and `verify` judge one

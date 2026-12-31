@@ -2308,6 +2308,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "tokio",
+ "tungstenite",
  "tyr-core",
  "tyr-server",
  "unicode-width",

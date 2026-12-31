@@ -11,7 +11,9 @@
 //! `[--check] [--tyr PATH] [DIR]` writes `DIR/X.log` for each `DIR/X.txt`: its source
 //! line, then for each test item (`unittest`, `integrationtest`) whose test reported a
 //! result there an event (`ok` passed, `FAILED` failed, `ignored` skipped) with the
-//! test's name, then plain lines with the counts and what is missing. A test item's test
+//! test's name, then plain lines with the counts and what is missing. A test ignored with
+//! the reason `lane NAME: …` belongs to that lane alone: elsewhere it has no event, and it
+//! is missing only where that lane is among the files and has no result. A test item's test
 //! is the first `fn` after it, named by its crate's test binary and its module path: the
 //! file's path below the crate's root as the `mod` declarations reach it (`#[path]`
 //! followed), then the inline `mod` blocks open at the `fn`. Over all files of DIR
@@ -319,6 +321,8 @@ struct Ran {
     announced: usize,
     /// Each test's name (its module path) and result, in order.
     results: Vec<(String, Status)>,
+    /// The tests left to another lane: their name and that lane's.
+    elsewhere: Vec<(String, String)>,
 }
 
 /// `text` without terminal colour codes (`ESC [ … letter`).
@@ -369,6 +373,13 @@ fn result_of(line: &str) -> Option<(String, Status)> {
     Some((name.to_string(), status))
 }
 
+/// The test and the lane it is left to of a line `test NAME ... ignored, lane LANE: …`.
+fn left_to(line: &str) -> Option<(String, String)> {
+    let (name, reason) = (line.strip_prefix("test ")?).rsplit_once(" ... ignored, lane ")?;
+    let (lane, _) = reason.split_once(':')?;
+    Some((name.to_string(), lane.to_string()))
+}
+
 /// The test binaries a lane's output reports, in order.
 fn parse(output: &str) -> Vec<Ran> {
     let mut runs: Vec<Ran> = Vec::new();
@@ -394,6 +405,10 @@ fn parse(output: &str) -> Vec<Ran> {
         }) {
             if let Some(r) = runs.last_mut() {
                 r.announced = n;
+            }
+        } else if let Some(left) = left_to(&line) {
+            if let Some(r) = runs.last_mut() {
+                r.elsewhere.push(left);
             }
         } else if let Some(result) = result_of(&line)
             && let Some(r) = runs.last_mut()
@@ -911,6 +926,12 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
     };
     let mut reported: BTreeSet<(String, String)> = BTreeSet::new();
     let mut ran: BTreeSet<String> = BTreeSet::new();
+    // The tests of a lane that is not among these.
+    let mut elsewhere: BTreeSet<(String, String)> = BTreeSet::new();
+    let given = |lane: &str| {
+        let of = |l: &Lane| l.name.split_once('-').is_some_and(|(_, n)| n == lane);
+        lanes.iter().any(of)
+    };
     let mut logs = Vec::new();
     for lane in lanes {
         let mut log = format!("{}\n", lane.source);
@@ -936,20 +957,22 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
             }
             binaries += 1;
             ran.insert(run.binary.clone());
+            let told = run.results.len() + run.elsewhere.len();
             trailer += &format!(
-                "binary {}: {} announced, {} reported\n",
-                run.binary,
-                run.announced,
-                run.results.len()
+                "binary {}: {} announced, {told} reported\n",
+                run.binary, run.announced,
             );
-            if run.results.len() < run.announced {
+            for (name, other) in &run.elsewhere {
+                trailer += &format!("left to the lane {other}: {}::{name}\n", run.binary);
+                if !given(other) {
+                    elsewhere.insert((run.binary.clone(), name.clone()));
+                }
+            }
+            if told < run.announced {
                 mapped.problems.push(format!(
                     "stopped early: {} in {} announced {} tests and reported {} (it crashed, or \
                      other output broke a result's line)",
-                    run.binary,
-                    lane.name,
-                    run.announced,
-                    run.results.len()
+                    run.binary, lane.name, run.announced, told
                 ));
             }
             for (name, status) in &run.results {
@@ -997,7 +1020,8 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
         let keys = &tests.of_item[n];
         let ran_here = keys.iter().any(|(b, _)| ran.contains(b))
             && (every_system || !tests.on_some_systems[n]);
-        if ran_here && !keys.iter().any(|k| reported.contains(k)) {
+        let known = |k| reported.contains(k) || elsewhere.contains(k);
+        if ran_here && !keys.iter().any(known) {
             let names: Vec<String> = keys.iter().map(|(b, p)| format!("{b}::{p}")).collect();
             mapped.problems.push(format!(
                 "not found: the test of item {} at {}:{} ({}) reported in no lane",
@@ -1342,8 +1366,9 @@ mod tests {
     /// test reported (two items over one fn, two events), and the counts; over all lanes a
     /// test without an item, an item whose binary ran but whose test reported nowhere, a
     /// binary that stopped early and an item with no fn are each a problem, while an item
-    /// reported in one lane only, or whose binary ran in no lane, is none. Doc tests are
-    /// listed, not problems.
+    /// reported in one lane only, or whose binary ran in no lane, is none. A test ignored as
+    /// another lane's (`lane NAME: …`) has no event, and is missing only where that lane is
+    /// given without its result. Doc tests are listed, not problems.
     /// <tyr-link type="verifies" target="bbccba95-b8e4-4993-a192-ccdcb36d7c40"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1467,6 +1492,34 @@ mod tests {
                 .any(|f| f.contains("(tyr::tests::deeper::nested)")),
             "{found:?}"
         );
+        // A test left to a lane has no event outside it, and is missing only where that lane
+        // is given and has no result.
+        let left = || {
+            lane(
+                "linux-default",
+                "Running tests/mcp.rs (target/debug/deps/mcp-0123)\nrunning 2 tests\n\
+                 test in_mcp ... ignored, lane browser: needs Chrome\n\
+                 test common::shared ... ok\n",
+            )
+        };
+        let browser = |ran: &str| {
+            let running = "Running tests/mcp.rs (target/debug/deps/mcp-0123)\n";
+            lane("linux-browser", &format!("{running}{ran}"))
+        };
+        let (mapped, logs) = events(&items, &tests, &[left()]);
+        assert!(
+            !logs[0].contains("target=\"9\"")
+                && logs[0].ends_with("left to the lane browser: mcp::in_mcp\n"),
+            "{}",
+            logs[0]
+        );
+        let not_found = |m: &Mapped| m.problems.iter().any(|p| p.contains("(mcp::in_mcp)"));
+        assert!(!not_found(&mapped) && !mapped.text().contains("stopped early"));
+        let ran = browser("running 1 test\ntest in_mcp ... ok\n");
+        let (mapped, logs) = events(&items, &tests, &[left(), ran]);
+        assert!(!not_found(&mapped) && logs[1].contains("target=\"9\" status=\"passed\""));
+        let (mapped, _) = events(&items, &tests, &[left(), browser("running 0 tests\n")]);
+        assert!(not_found(&mapped), "{mapped:?}");
         // A `Running` line whose binary cannot be read: a problem, its results not counted.
         let odd = lane(
             "linux-odd",
@@ -1574,6 +1627,9 @@ mod tests {
         assert!(test.contains("os: [ubuntu-latest, macos-26-intel, windows-latest]"));
         assert!(web.contains(
             "cargo xtask test-events run web -- --manifest-path crates/tyr-web/Cargo.toml"
+        ));
+        assert!(web.contains(
+            "cargo xtask test-events run browser -- -p tyr --test browser --locked -- --ignored"
         ));
         for want in [
             "needs: [test, web]",

@@ -153,6 +153,10 @@ jobs:
         run: cargo xtask test-events run web -- --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in
         run: TYR_REQUIRE_WEB=1 cargo build -p tyr --locked
+      # Saving and removing in a real page, in the Chrome of GitHub's image: without one they
+      # fail here (`cargo xtask verify --web` leaves them out and says so).
+      - name: The browser tests
+        run: cargo xtask test-events run browser -- -p tyr --test browser --locked -- --ignored
       - name: Keep the test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

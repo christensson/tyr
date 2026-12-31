@@ -188,6 +188,9 @@ events:
       - items: 'file.startsWith("crates/tyr-web/")'
         sources: 'lane != "web"'
         reason: The web app is WebAssembly, the same on every system; its tests run in the web lane, on Linux.
+      - items: 'file.startsWith("crates/tyr/tests/browser/")'
+        sources: 'lane != "browser"'
+        reason: The browser tests need Chrome and tyr built with the web app; they run in the browser lane, on Linux.
       - items: 'file.startsWith("xtask/")'
         sources: 'lane != "xtask"'
         reason: Development tooling; its tests run in the xtask lane, on Linux.
