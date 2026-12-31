@@ -2119,7 +2119,7 @@ impl Workspace {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ItemSummary {
     pub id: String,
     /// The id's first 8 characters; left out where the whole id is enough (`list` with

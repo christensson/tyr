@@ -696,6 +696,53 @@ async fn a_link_is_read_as_it_is_judged() {
     assert!(tyr_core::api::ops::find("judged").is_err());
 }
 
+/// <tyr-item id="88a02264-0ede-412b-acbf-d806b398dd93" type="unittest">
+/// The web UI asks when the links of an item, or of the project, were reviewed: each with what
+/// is known of the commit and no author. It is in no registry; an item that is not there and
+/// arguments it does not know are refused.
+/// <tyr-link type="verifies" target="f512d460-0fd0-446e-a338-31acd8d7ab81"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn reviewed_links_are_read_when_asked() {
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let ask = move |body: &'static str| {
+        let b = bearer.clone();
+        let path = "/api/v1/projects/_/ops/reviewed";
+        let headers = move || {
+            [
+                ("Authorization", b.clone()),
+                ("Content-Type", "application/json".into()),
+            ]
+        };
+        blocking(move || {
+            let h = headers();
+            let h: Vec<(&str, &str)> = h.iter().map(|(n, v)| (*n, v.as_str())).collect();
+            http(port, "POST", path, &h, body)
+        })
+    };
+    let r = ask(r#"{"item":"SW-BRK-1"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let links = v["result"]["links"].as_array().unwrap();
+    assert!(!links.is_empty());
+    for l in links {
+        assert!(
+            l["item"]["key"] == "SW-BRK-1" || l["target"]["key"] == "SW-BRK-1",
+            "{l}"
+        );
+        assert_eq!(l["when"], "when is not known: no version control");
+        assert!(l["author"].is_null());
+    }
+    let r = ask("{}").await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert!(v["result"]["links"].as_array().unwrap().len() > links.len());
+    assert_eq!(ask(r#"{"item":"SW-BRK-99"}"#).await.status, 404);
+    assert_eq!(ask(r#"{"of":"SW-BRK-1"}"#).await.status, 400);
+    assert!(tyr_core::api::ops::find("reviewed").is_err());
+}
+
 /// <tyr-item id="0a87c86c-19cf-4c5b-94ea-65d23ded0976" type="unittest">
 /// The web UI asks what a delete would do before it asks the user: what goes of a test, the
 /// function that stays, the target that loses its last test and the item's hash. An item that

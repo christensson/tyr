@@ -234,6 +234,11 @@ fn review_empty(app: &App, r: &ReviewView) -> Vec<Line<'static>> {
         Some(n) => core_narrow::empty(app.to_review, &n.words),
         None => "Nothing to review.".into(),
     })];
+    if r.none_waits() {
+        let show = tyr_core::api::review::when::SHOW.to_lowercase();
+        out.push(Line::from(""));
+        out.push(Line::from(format!("enter: {show}")));
+    }
     for l in r.elsewhere_lines() {
         out.push(Line::from(""));
         out.push(Line::from(l));

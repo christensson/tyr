@@ -109,6 +109,16 @@ pub struct NarrowArgs {
     pub query: Option<String>,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/reviewed` takes: a question for the web UI alone.
+/// It answers with the links of the item and those to it whose review stands, or with those of
+/// the project ([`Reviewed`](super::review::when::Reviewed)).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewedArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+}
+
 /// What `POST /api/v1/projects/{project}/ops/model_lines` takes: a question for the web UI
 /// alone, about the text of a model file as its Source shows or edits it, which may be no
 /// valid model. It answers with [`ModelLines`] ([`crate::model::lines`]).

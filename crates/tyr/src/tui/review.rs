@@ -217,6 +217,11 @@ impl ReviewView {
         }
     }
 
+    /// Whether the whole list was read and no link of it waits.
+    pub fn none_waits(&self) -> bool {
+        !self.loading && self.narrow.is_none() && self.links.is_empty()
+    }
+
     /// What waits for review in other projects, one line each, as `tyr review` says it,
     /// with the command that opens it there: `tyr --project ID review --list --tui`.
     pub fn elsewhere_lines(&self) -> Vec<String> {

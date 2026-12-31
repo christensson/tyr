@@ -1,6 +1,7 @@
 //! The keys of the Review perspective, and links marked as reviewed.
 
 use super::*;
+use tyr_core::api::review::when;
 
 /// What tells link `l` from every other.
 fn judged(l: &tyr_core::api::review::ReviewLink) -> Judged {
@@ -473,6 +474,10 @@ impl App {
 
     /// Go to the item the selected link is written in, in the Browse perspective (`Enter`).
     fn go_to_reviewed(&mut self) -> Action {
+        // Nothing waits: what is reviewed, and when.
+        if self.rev.as_ref().is_some_and(ReviewView::none_waits) {
+            return self.ask_when(None);
+        }
         let Some(l) = self.rev.as_ref().and_then(|r| r.current()) else {
             self.status = "no link selected".into();
             return Action::None;
@@ -488,6 +493,62 @@ impl App {
                 Action::None
             }
         }
+    }
+
+    /// Read the links whose review stands, of an item or of the project, and list them with the
+    /// commit that recorded each (`space` `W`, `Enter` in an empty Review). Read by
+    /// [`App::load`], once this is said: it reads the history.
+    pub(super) fn ask_when(&mut self, item: Option<ItemRef>) -> Action {
+        let w = self.ws.snapshot().world();
+        self.when = Some(item.map(|r| {
+            let at = tyr_core::refs::address(&w, r);
+            at.strip_prefix("tyr:").unwrap_or(&at).to_string()
+        }));
+        self.status = when::READING.into();
+        Action::Load
+    }
+
+    pub(super) fn read_when(&mut self, item: Option<&str>) {
+        let once = tyr_core::vcs::once();
+        let read = when::reviewed(&self.ws, item);
+        drop(once);
+        let r = match read {
+            Ok(r) if !r.links.is_empty() => r,
+            Ok(r) => return self.status = r.heading,
+            Err(e) => return self.status = e.message,
+        };
+        self.status.clear();
+        let mut options: Vec<Opt> = (r.links.iter())
+            .map(|l| {
+                // The row goes to the other end, of a link of the project to the item it is
+                // written in.
+                let (label, other) = match (item, l.to_it) {
+                    (Some(_), true) => {
+                        (format!("{} ← {}", l.link_type, l.item.full_name()), &l.item)
+                    }
+                    (Some(_), false) => {
+                        let to = l.target.full_name();
+                        (format!("{} → {to}", l.link_type), &l.target)
+                    }
+                    (None, _) => {
+                        let (from, to) = (l.item.full_name(), l.target.full_name());
+                        (format!("{from} {} → {to}", l.link_type), &l.item)
+                    }
+                };
+                let at = match &other.project {
+                    Some(p) => format!("tyr:{p}:{}", other.id),
+                    None => format!("tyr:{}", other.id),
+                };
+                Opt::new(format!("{label}  {}  {}", l.when, other.title), at)
+            })
+            .collect();
+        if let Some(more) = r.more {
+            // No link: choosing it says where the rest is.
+            options.push(Opt::new(more.clone(), format!("tyr-none:{more}")));
+        }
+        let mut p = Picker::new(&r.heading, options);
+        p.headers = vec![(0, when::NOT_WHO.into())];
+        self.mode = Mode::LinkPicker(p);
     }
 
     /// The selected link's target in the Log perspective (`d`), with the version it was

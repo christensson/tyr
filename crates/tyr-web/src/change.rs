@@ -391,7 +391,7 @@ fn link_html(link: &str, to: &str, items: usize, have: usize, review: bool) -> S
 }
 
 /// Whether links of type `link` are reviewed.
-fn reviewed_type(link: &str) -> bool {
+pub fn reviewed_type(link: &str) -> bool {
     store().model.with(|m| {
         let l = m["links"].as_array();
         l.is_some_and(|l| l.iter().any(|l| l["name"] == link && l["review"] == true))

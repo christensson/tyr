@@ -686,3 +686,77 @@ fn a_link_into_another_version_asks_for_it() {
         assert!(foot.contains(asks), "{version}: {s}");
     }
 }
+
+/// <tyr-item id="9d02a0cd-28fd-4255-a2e8-c19e9d6edce2" type="unittest">
+/// `space` `W` lists the reviewed links of the focused item, each with the commit of its review,
+/// and `Enter` goes to the item at the other end; it says first that it reads, and why it
+/// cannot be asked of an item without one. In Review with nothing to review `Enter` lists the
+/// project's, and with a link waiting it goes to the item as before. Nobody is named.
+/// <tyr-link type="verifies" target="cbaa4231-c517-4365-84c4-499cccd8a92a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn reviewed_links_are_listed_when_asked() {
+    let Some((d, mut app)) = kettle(true) else {
+        return;
+    };
+    app.focus = app.ws.resolve_any(BOIL).ok();
+    press(&mut app, KeyCode::Char(' '));
+    let s = screen(&mut app, 120, 50);
+    assert!(
+        s.contains("none of its links has a review that stands"),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('5'));
+    press(&mut app, KeyCode::Enter);
+    assert!(!matches!(app.mode, Mode::LinkPicker(_)), "a link waits");
+
+    // Everything judged and committed: nothing waits.
+    let args = tyr_core::api::review::ReviewArgs {
+        items: vec![".".into()],
+        ..Default::default()
+    };
+    let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    tyr_core::api::review::run(&mut ws, &args).unwrap();
+    assert!(git(d.path(), &["commit", "-qam", "Judged"]));
+    let mut app = App::new(ws, Some(BOIL)).unwrap();
+    let target = app.ws.resolve_any(K7).unwrap();
+    press(&mut app, KeyCode::Char(' '));
+    assert!(!app.pending(), "nothing is read until asked");
+    let asked = app.handle_key(key(KeyCode::Char('W')));
+    assert!(
+        asked == Action::Load && app.status.contains("Reading"),
+        "{}",
+        app.status
+    );
+    app.load();
+    let s = screen(&mut app, 160, 40);
+    assert!(s.contains("1 reviewed link"), "{s}");
+    assert!(s.contains("verifies → "), "{s}");
+    assert!(s.contains("recorded 20") && s.contains(" in "), "{s}");
+    assert!(s.contains(tyr_core::api::review::when::NOT_WHO), "{s}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.focus, Some(target));
+
+    // Of the target: the tests that verify it.
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('W'));
+    let s = screen(&mut app, 160, 40);
+    assert!(
+        s.contains("verifies ← ") && !s.contains("verifies → "),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('5'));
+    let s = screen(&mut app, 160, 40);
+    assert!(s.contains("enter: show reviewed links"), "{s}");
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&mut app, 160, 40);
+    assert!(
+        s.contains("reviewed links") && s.contains("verifies → "),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_ne!(app.focus, Some(target), "the item the link is written in");
+}

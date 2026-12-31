@@ -32,7 +32,7 @@ change needs, common pitfalls.
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
-  (`report/weakened.rs` what a change of the model makes weaker), `find.rs` the items a
+  (`report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a
@@ -59,6 +59,7 @@ change needs, common pitfalls.
   `review/card.rs` what Review shows beside its list, in which order, and its answers, for
   both UIs (`judged`: read at once with the hash that is marked, `ops/judged`), `review/shown.rs` the
   groups and choices of a browser, in the core's words (`ops/groups`, `ops/narrow`),
+  `review/when.rs` the reviewed links with the commit of each, for both UIs when asked (`ops/reviewed`),
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end;
   `events/results.rs` a run as a UI shows it, its words above the rows, what stands out, and when to judge it again; `Shown` is how it goes to the browser; `results/by_item.rs` what it says of one item, `results/naming.rs` the line that names files; ADR 0060),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`
@@ -119,7 +120,7 @@ change needs, common pitfalls.
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
   words, for every front end; `api/place.rs`, `start` where a new test goes, ADR 0051;
-  `places/at_test.rs` whether an item still stands at a test, for `test_function`, `at_test/off.rs` what `#if 0` leaves out), `io.rs` (`write_atomic`, the write journal), `item.rs` (`Codes`: where the code of a line starts, one rule for every
+  `places/test_code.rs` the code below a test's comment, to compare; `places/at_test.rs` whether an item still stands at a test, for `test_function`, `at_test/off.rs` what `#if 0` leaves out), `io.rs` (`write_atomic`, the write journal), `item.rs` (`Codes`: where the code of a line starts, one rule for every
   place above code), `declaration.rs` (the declarations of C and C++, read by their tokens), `prose.rs`,
   `many.rs` (fields, links and fingerprints of many items in one pass over a file, ADR 0052),
   `moving.rs`, `leaving.rs` (what an item takes with it out of a source file, and the proof, for every

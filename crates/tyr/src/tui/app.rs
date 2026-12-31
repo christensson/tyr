@@ -1099,6 +1099,9 @@ pub struct App {
     pub hist: Option<History>,
     /// The links of the Review perspective; kept when another perspective is shown.
     pub rev: Option<ReviewView>,
+    /// The reviewed links asked for and to be read: of an item, by its reference, or of the
+    /// project.
+    when: Option<Option<String>>,
     /// How many links were marked reviewed since the TUI started.
     pub marked: usize,
     /// How long one [`App::load`] waits for Review's groups, between two keys; a test waits
@@ -1373,6 +1376,7 @@ impl App {
             choice: None,
             hist: None,
             rev: None,
+            when: None,
             marked: 0,
             group_wait: match cfg!(test) {
                 true => std::time::Duration::from_secs(120),
@@ -2647,6 +2651,7 @@ impl App {
         self.history().is_some_and(History::pending)
             || self.review().is_some_and(ReviewView::pending)
             || matches!(&self.mode, Mode::BasePicker(p) if p.options.is_empty())
+            || self.when.is_some()
     }
 
     /// Read the links to review, the selected one's reviewed version, and what changed in
@@ -2773,6 +2778,9 @@ impl App {
     /// Read what the current view waits for. A log that cannot be read closes with the
     /// reason; a comparison that fails says why in the diff pane.
     pub fn load(&mut self) {
+        if let Some(item) = self.when.take() {
+            self.read_when(item.as_deref());
+        }
         if let Mode::BasePicker(p) = &self.mode
             && p.options.is_empty()
         {

@@ -642,6 +642,9 @@ ReviewSkip.item
 ReviewSkip.reason
 ReviewSkip.target
 ReviewSkip.type
+Reviewed.heading
+Reviewed.links
+Reviewed.more
 ReviewedIn.author
 ReviewedIn.date
 ReviewedIn.project
@@ -911,7 +914,12 @@ model.groups[].stays
 model.groups[].targets
 model.groups[].words
 model.id
+model.item.end_line
+model.item.file
 model.item.id
+model.item.line
+model.item.title
+model.item.type
 model.items
 model.items[].autolinks
 model.items[].fields
@@ -950,7 +958,9 @@ model.links[].review
 model.links[].taken_from
 model.links[].target
 model.links[].to
+model.links[].to_it
 model.links[].type
+model.links[].when
 model.name
 model.others[][].id
 model.others[][].link_type
@@ -974,7 +984,12 @@ model.takes.events
 model.takes.field_types
 model.takes.items
 model.takes.links
+model.target.end_line
+model.target.file
 model.target.id
+model.target.line
+model.target.title
+model.target.type
 model.targets[].id
 model.targets[].name
 model.targets[].was

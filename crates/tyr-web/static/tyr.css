@@ -877,6 +877,12 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .code-below { margin: 0; padding: var(--s2) var(--s3); overflow-x: auto; background: var(--panel-2); border-radius: var(--r-sm); font: var(--t-sm)/1.5 var(--mono); }
 .code-more { font-size: var(--t-sm); }
 .now ul.links > .link { flex-wrap: wrap; }
+.reviewed-links { margin: var(--s3) 0; }
+.reviewed-links summary { width: max-content; cursor: pointer; color: var(--muted); }
+.reviewed-links summary:hover { color: var(--text); }
+.reviewed-links ul.links > .link { flex-wrap: wrap; white-space: normal; margin-bottom: var(--s2); }
+.reviewed-links .link > .ltitle { flex: 1 1 90px; white-space: nowrap; }
+.reviewed-links .when { flex-basis: 100%; }
 .now .link > .ltitle { flex: 1 1 90px; }
 .now > p { margin: var(--s1) 0 0; font-size: var(--t-ui); }
 .state.reviewed { color: var(--muted); }

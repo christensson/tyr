@@ -1221,3 +1221,19 @@ The brand link still opens the current project's Browse view. The existing cross
 <tyr-link type="refines" target="be21375d-13a3-42ba-b8f9-e0d25c7ec6c5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f512d460-0fd0-446e-a338-31acd8d7ab81" type="sw-req" status="implemented">
+```
+
+### When links were reviewed
+
+In a model with a reviewed link type, the web UI's item pane shall have a box **Reviewed links** where a link of the item, or one to it, can have a review that stands. Opened, it shall list those links as the TUI does (SW-TUI-81): the item at the other end, the day and the commit that recorded the review, or why that is not known, that the commit does not tell who judged, and at most 200 links with the count of the others. Review with no link waiting shall offer **Show reviewed links** with those of the project.
+
+The history shall be read only once the box is opened, again while it is open when the project or its history changes, and no more when it is closed or left. Neither the page nor the server's answer shall name the author of a commit.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-92</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

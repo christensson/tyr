@@ -18,10 +18,12 @@ use std::path::{Path, PathBuf};
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use serde_json::{Value, json};
+use tyr_core::api::ItemSummary;
 use tyr_core::api::review::card::{Beside, Code, FieldNow, Judged, Other};
 use tyr_core::api::review::shown::{
     ChangedLink, ChoiceShown, GroupShown, LinkIs, Narrowed, Shown, TargetShown,
 };
+use tyr_core::api::review::when::{Reviewed, ReviewedLink};
 use tyr_core::api::wire::{ChapterSays, ErrorBody, OpAnswer};
 use tyr_core::model::Model;
 
@@ -566,6 +568,19 @@ fn core(app: &Source) -> Results {
     };
     let narrowed = serde_json::to_value(narrowed).unwrap();
     core.sample(&narrowed, "Narrowed", "`narrow`");
+    let reviewed = Reviewed {
+        heading: String::new(),
+        links: vec![ReviewedLink {
+            item: ItemSummary::default(),
+            link_type: String::new(),
+            target: ItemSummary::default(),
+            when: String::new(),
+            to_it: false,
+        }],
+        more: Some(String::new()),
+    };
+    let reviewed = serde_json::to_value(reviewed).unwrap();
+    core.sample(&reviewed, "Reviewed", "`reviewed`");
     // Its diagnostics are `check`'s, which are there already.
     let shown = tyr_core::api::check::shown::Shown {
         diagnostics: Vec::new(),

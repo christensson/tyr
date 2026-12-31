@@ -32,7 +32,8 @@ use axum::routing::{get, post};
 use tyr_core::api::images;
 use tyr_core::api::wire::{
     ChapterSays, DeletingArgs, DownstreamArgs, ErrorBody, Event, FilesArgs, FindArgs, Hello,
-    ImageSays, ImagesArgs, JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs, Source,
+    ImageSays, ImagesArgs, JudgedArgs, ModelLinesArgs, NarrowArgs, OpAnswer, PlacesArgs,
+    ReviewedArgs, Source,
 };
 use tyr_core::resolver::Locations;
 
@@ -255,6 +256,7 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/links", post(links))
                 .route("/api/v1/projects/{project}/ops/groups", post(groups))
                 .route("/api/v1/projects/{project}/ops/narrow", post(narrow))
+                .route("/api/v1/projects/{project}/ops/reviewed", post(reviewed))
                 .route("/api/v1/projects/{project}/ops/shown", post(shown))
                 .route(
                     "/api/v1/projects/{project}/ops/downstream",
@@ -764,6 +766,26 @@ async fn groups(
             .map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     narrowed(app, project, &body, read).await
+}
+
+/// `POST …/ops/reviewed`: the links whose review stands and when it was recorded, of an item or
+/// of the project ([`tyr_core::api::review::when`]), when the web UI is asked. It reads the
+/// history, and ends when nobody waits for it any more.
+async fn reviewed(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args: ReviewedArgs = match asked("reviewed", &body) {
+        Ok(a) => a,
+        Err(refused) => return *refused,
+    };
+    let read = move |ws: &tyr_core::api::Workspace| {
+        let v = tyr_core::api::review::when::reviewed(ws, args.item.as_deref())?;
+        serde_json::to_value(v).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
 }
 
 /// `POST …/ops/narrow`: what that list can be narrowed to, or the links a query leaves

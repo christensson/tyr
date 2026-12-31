@@ -319,6 +319,11 @@ everywhere.
 query finds; the title then says `42 of 1287 links to review, in tests/pump/`. `F` shows all
 again. The list's lower edge counts what you marked since the terminal UI started.
 
+When nothing waits, `Enter` lists the links that are reviewed, each with the day and the
+[commit that recorded it](review-and-history.md#when-a-link-was-reviewed); `Enter` on one goes to its
+item. For one item, `space` `W` lists its links and those to it, from any perspective. The history is
+read when you ask, and nobody is named: the commit doesn't say who judged.
+
 Links an external project writes to items here are reviewed there: a line below the list (or
 below "Nothing to review.") counts them, with `tyr --project ID review --list --tui`.
 
@@ -691,6 +696,8 @@ The actions under `space`:
   field](model.md#derived-fields) is not set, and choosing one says what to set instead;
 - change its title (`space` `T`), as `tyr set --title` does;
 - read its fields of several lines whole (`space` `v`);
+- say when its links were reviewed (`space` `W`), with `review: true` in the model
+  ([Review](#review));
 - add or remove a link;
 - point a link at another item (`space` `i`), as `tyr link … --instead-of` does: which link, when
   the item has several, then where to, among what the model allows; what changes is shown before
@@ -843,6 +850,7 @@ window manager takes for itself.
 | `space` `T` / `space` `D` | change the focused item's title, or rename the heading selected ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) / delete it from its file (a test: only its comment), after showing what goes and where it is named (`tyr delete`) |
 | `space` `m` | move the focused item, or the chapter of the heading selected ([Move an item](#move-an-item), [Move a chapter](#move-a-chapter)) |
 | `space` `h` / `space` `i` | on a heading or a document: a new chapter / text written in your editor ([Add and rename a chapter](#add-and-rename-a-chapter-write-text)) |
+| `space` `W` | when the focused item's links were reviewed: each with the commit that recorded it ([Review](#review)) |
 | `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |

@@ -1001,3 +1001,19 @@ The tree in Browse shall start with a row for this project in every layout but c
 <tyr-link type="refines" target="5537e432-a9ec-4d20-9f5c-101cb1e53266"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="cbaa4231-c517-4365-84c4-499cccd8a92a" type="sw-req" status="implemented">
+```
+
+### When links were reviewed
+
+In a model with a reviewed link type, the action `space` `W` shall list the focused item's links and those to it whose review stands, those other projects write to it included, each with the day and the commit that recorded it (`recorded 2026-12-20 in 9aef1fec, one of 30 links`), or why that is not known (SW-CLI-29); where none stands, the action shall say so. In Review with no link waiting, `Enter` shall list those of the project. `Enter` on a row shall go to the item at its other end, in the list of the project to the item the link is written in.
+
+The list shall say that the commit does not tell who judged, name nobody, and name at most 200 links, with the count of the others and the command that lists them. The history shall be read only when asked, after the status line says so.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-81</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

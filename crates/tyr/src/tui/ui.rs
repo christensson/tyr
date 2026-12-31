@@ -2511,7 +2511,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             keys.push(("tab", next));
         }
         if group.is_none() {
-            keys.extend([("enter", "go to item"), ("d", "log"), ("space", "actions")]);
+            let enter = match r.none_waits() {
+                true => "reviewed links",
+                false => "go to item",
+            };
+            keys.extend([("enter", enter), ("d", "log"), ("space", "actions")]);
         }
         let only = match r.narrow {
             Some(_) => ("F", "show all"),
@@ -3617,7 +3621,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                below, and z c again the problems\n",
             "  5             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
-            "                it is written in and what changed in the target since review\n",
+            "                it is written in and what changed in the target since review;\n",
+            "                with none, enter shows the reviewed links, each with its commit\n",
             "  6             Impact (with vcs: in the model): the items now obsolete, in\n",
             "                force again, modified, added or removed since a version, and\n",
             "                those only reviewed (b picks it\n",
@@ -3754,6 +3759,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                heading or a document: a new item there, a new chapter (h),\n",
             "                a new name (T), text (i), or your editor; on a heading also\n",
             "                m, which moves its chapter.\n",
+            "  space W       when the item's links, and those to it, were reviewed: the day\n",
+            "                and the commit of each (review: true in the model)\n",
             "  space T       change the item's title, or rename the heading selected\n",
             "  space D       delete the item from its file (a test: only its comment),\n",
             "                after showing what goes and where it is named; not one that\n",

@@ -2738,7 +2738,7 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "sTaxicnNSoDbmflwtrpueyY");
+    assert_eq!(keys, "sTaxicnNSoDbmflwtrWpueyY");
     // All can be used but reviewing links (they are reviewed), and turning it back into
     // text and deleting it (items link to it); u goes to the reference from overview.md.
     assert!(
@@ -2901,8 +2901,8 @@ fn actions_menu() {
     let m = menu(&app);
     for i in &m.items {
         // u changes nothing: overview.md refers to CUS-BRK-1; p pins it, in the
-        // user's pins, not in its project.
-        let free = matches!(i.key, 'e' | 'y' | 'Y' | 'u' | 'p');
+        // user's pins, not in its project; W reads when its links were reviewed.
+        let free = matches!(i.key, 'e' | 'y' | 'Y' | 'u' | 'p' | 'W');
         assert_eq!(i.blocked.is_none(), free, "{i:?}");
     }
     assert!(
@@ -2933,7 +2933,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "sTaxicnNSoDbmflwtr");
+    assert_eq!(blocked, "sTaxicnNSoDbmflwtrW");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));

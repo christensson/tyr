@@ -254,6 +254,15 @@ impl App {
                 },
             });
         }
+        if self.reviews_links() {
+            items.push(MenuItem {
+                on: None,
+                key: 'W',
+                label: "when its links were reviewed".into(),
+                blocked: (!tyr_core::api::review::when::any(&self.ws, f))
+                    .then(|| "none of its links has a review that stands".to_string()),
+            });
+        }
         items.extend([
             MenuItem {
                 on: None,
@@ -480,6 +489,7 @@ impl App {
             },
             'b' => self.turn_back(),
             'r' => return self.review_links(),
+            'W' => return self.ask_when(self.focus),
             'd' => self.remove_from_doc(),
             'e' => return self.edit_selected(),
             'y' => return self.copy_focused(false),

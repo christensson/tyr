@@ -405,6 +405,7 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
             {crate::edit::fields_editor(v.into(), gone, true)}
             {folds::section(Head { action: add_link, held: Some(linking), ..links_head(v, true) }, up.into_any())}
             {folds::section(links_head(v, false), part(move || v.with(|v| links_list(v, false))))}
+            {reviewed(v)}
             {folds::section(actions_head, actions.into_any())}
             {references(v)}
         </div>
@@ -454,6 +455,35 @@ fn links_head(v: Memo<Value>, up: bool) -> Head {
         says,
         ..Head::new(name, title)
     }
+}
+
+/// The item's reviewed links, to be asked when they were; nothing where none can have a review
+/// that stands.
+fn reviewed(v: Memo<Value>) -> AnyView {
+    let of = v.with_untracked(|v| {
+        let id = v["id"].as_str().unwrap_or("");
+        match v["project"].as_str() {
+            Some(p) => format!("{p}:{id}"),
+            None => id.to_string(),
+        }
+    });
+    let any = crate::effects::memo(move || {
+        v.with(|v| {
+            // Of a missing or an obsolete item no review stands.
+            let stands = |i: &Value| i.is_object() && i["obsolete"] != true;
+            let mut links = links_of(v, true).chain(links_of(v, false));
+            links.any(|l| {
+                (l["review"].is_null() && stands(&l["item"]) && stands(v))
+                    && crate::change::reviewed_type(l["type"].as_str().unwrap_or(""))
+            })
+        })
+    });
+    part(move || {
+        any.get().then(|| {
+            let label = tyr_core::api::review::when::REVIEWED;
+            untrack(|| views::review::when::reviewed_links(Some(of.clone()), label))
+        })
+    })
 }
 
 /// The rows of the links of `v` up or down.

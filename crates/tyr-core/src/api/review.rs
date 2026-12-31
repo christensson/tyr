@@ -22,6 +22,7 @@ pub(in crate::api) mod kept;
 pub mod narrow;
 mod same;
 pub mod shown;
+pub mod when;
 pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]

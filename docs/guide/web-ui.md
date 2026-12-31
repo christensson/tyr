@@ -437,6 +437,11 @@ version control, the version reviewed not found in the history), it is shown as 
 the reason, as in the terminal UI; a linked item of another project that is in no repository
 has no version control (`history` false in `tyr review --list --format json`).
 
+When nothing waits, **Show reviewed links** lists the links that are reviewed, each with the day and
+the [commit that recorded it](review-and-history.md#when-a-link-was-reviewed). For one item, open
+**Reviewed links** in the item pane: its links and those to it. The history is read when you open
+the box, and nobody is named: the commit doesn't say who judged.
+
 #### Many links after one small change
 
 When a value was renamed or keys changed, many links are suspect for the same reason. Review

@@ -10,6 +10,7 @@ pub(super) mod groups;
 pub(super) mod narrow;
 pub(super) mod no;
 pub(super) mod rows;
+pub mod when;
 
 pub use groups::InReview;
 pub use narrow::{open as show_only, show_all};
@@ -545,6 +546,8 @@ pub(super) fn review() -> AnyView {
     });
     let listed = crate::effects::memo(move || links.get() > 0);
     let many = crate::effects::memo(move || links.get() > 1);
+    let none_waits =
+        crate::effects::memo(move || list.with(|v| matches!(v, Some(Ok(v)) if some(v) == 0)));
     // A narrowed list with nothing in it.
     let nothing = move || {
         let all = laid.with(|l| l.as_ref().filter(|l| l.links.is_empty()).map(|l| l.all))?;
@@ -565,6 +568,9 @@ pub(super) fn review() -> AnyView {
                     }.into_any(),
                     Some(Ok(_)) => view! { <h2>{words(heading)}</h2> }.into_any(),
                 })}
+                {part(move || none_waits.get().then(|| {
+                    untrack(|| when::reviewed_links(None, tyr_core::api::review::when::SHOW))
+                }))}
                 // Outside the list's closure: what is typed stays as the list is read again.
                 {part(move || many.get().then(narrow::view))}
                 {part(move || {

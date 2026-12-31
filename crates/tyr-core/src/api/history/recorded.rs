@@ -99,6 +99,19 @@ impl ReviewedIn {
         )
     }
 
+    /// The line of a UI that was asked when: `recorded 2026-12-20 in 9aef1fec, one of 30 links`,
+    /// or why it is not known. Without the author, whoever asks.
+    pub fn when(&self) -> String {
+        let (Some(id), Some(date)) = (&self.commit, &self.date) else {
+            return self.words();
+        };
+        let mut out = format!("recorded {} in {}", day(date), id.get(..8).unwrap_or(id));
+        if let Some(p) = &self.project {
+            out += &format!(" of project {p}");
+        }
+        out + &self.beside()
+    }
+
     /// [`ReviewedIn::words`] for a column that says what it holds.
     pub fn cell(&self) -> String {
         match &self.not_known {
@@ -119,6 +132,12 @@ impl ReviewedIn {
         if let Some(a) = &self.author {
             out += &format!(" (author {a})");
         }
+        out + &self.beside()
+    }
+
+    /// What stands beside the commit and its day.
+    fn beside(&self) -> String {
+        let mut out = String::new();
         if let Some(d) = &self.committed {
             out += &format!(", committed {}", day(d));
         }
