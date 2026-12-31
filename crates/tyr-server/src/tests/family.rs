@@ -1560,3 +1560,39 @@ async fn a_tables_columns_follow_the_products_model() {
     hub.rescan(Source::Disk).await;
     assert_eq!(known(), wrong);
 }
+
+/// <tyr-item id="068160c1-9f02-45b2-99f6-b629373c70c0" type="unittest">
+/// A save in a project that the opened one uses names the opened project's links as its files
+/// hold them then, not as the server last read them: a link another program wrote a moment
+/// before is named, and one it took out is not.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_names_the_links_written_a_moment_before() {
+    let f = Family::new(1);
+    // Opened in the variant, whose items link to the product's.
+    let hub = f.serve_from("v1").await;
+    let who = Principal::local();
+    let retire = async |undo: bool| {
+        let args = json!({"item": id(0, 1), "undo": undo});
+        let (out, _) = hub
+            .run("x/product", "obsolete", args, Source::Web, &who)
+            .await;
+        out.unwrap()["findings"].to_string()
+    };
+    let named = |out: &str| out.matches("[link-to-obsolete]: in project 'x/v1'").count();
+    let link = format!(
+        "<tyr-link type=\"uses\" target=\"{}\" project=\"x/product\"/>\n",
+        id(0, 1)
+    );
+    let before = f.read("v1/a.md");
+    assert_eq!(named(&retire(false).await), 1);
+    retire(true).await;
+    f.write("v1/a.md", &before.replace(&link, ""));
+    assert_eq!(named(&retire(false).await), 0);
+    retire(true).await;
+    // Two of them, none of which the server has read.
+    let two = before.replace(&id(0, 2), &id(0, 1));
+    f.write("v1/a.md", &two);
+    assert_eq!(named(&retire(false).await), 2);
+}

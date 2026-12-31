@@ -910,23 +910,6 @@ impl Workspace {
         Ok(out)
     }
 
-    /// Opened as an external (`--project`): what the links of the project that opened it
-    /// say about the items `targets` (each an id and how to name it), read from the files
-    /// as they are now. Nothing for a project opened by itself, or when the opening
-    /// project cannot be read. See [`home_findings_in`].
-    pub fn home_findings(&self, targets: &[(String, String)]) -> Vec<String> {
-        let (Some(dir), Some(pid)) = (&self.home_dir, self.project().model.id.as_deref()) else {
-            return Vec::new();
-        };
-        if targets.is_empty() {
-            return Vec::new();
-        }
-        match Workspace::open_in(dir, Access::ReadOnly, self.locations.clone()) {
-            Ok(home) => home_findings_in(&home, pid, targets),
-            Err(_) => Vec::new(),
-        }
-    }
-
     /// The ids of `ids` with their names, for [`Workspace::home_findings`]: those this
     /// project has.
     pub(crate) fn named(&self, ids: &[&str]) -> Vec<(String, String)> {
@@ -2314,82 +2297,6 @@ pub(crate) fn hashes_in_file(model: &crate::model::Model, path: &Path) -> HashMa
             (x.id, h)
         })
         .collect()
-}
-
-/// What the links of the project `home` (one that has the project `pid` as an external)
-/// say about the items `targets` of `pid`, each given as its id and its name: a link that
-/// is suspect, points to an item that is gone, or to an obsolete one; as `findings` lines
-/// naming `home`. For a write into an external project, which cannot see these links
-/// itself (ADR 0013): the CLI and MCP through [`Workspace::home_findings`], a server that
-/// keeps `home` open directly.
-pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)]) -> Vec<String> {
-    let snap = home.snapshot();
-    let w = snap.world();
-    let Some(k) = (1..w.members.len()).find(|&k| w.ids[k] == Some(pid)) else {
-        return Vec::new();
-    };
-    let Some(m) = w.member(k) else {
-        return Vec::new();
-    };
-    let own = w.own();
-    let here = match own.project.model.id.as_deref() {
-        Some(id) => format!("in project '{id}'"),
-        None => "in the project that uses it".to_string(),
-    };
-    let mut out = Vec::new();
-    for (id, name) in targets {
-        let target = crate::scan::canonical_id(id);
-        let mut suspect: Vec<String> = Vec::new();
-        for it in own.project.items.iter().filter(|it| !it.obsolete) {
-            let from = crate::graph::unique_name(own.project, own.graph, it);
-            for l in it.links.iter().filter(|l| {
-                l.project.as_deref() == Some(pid) && crate::scan::canonical_id(&l.target) == target
-            }) {
-                let Some(&t) = m.graph.by_id.get(&target) else {
-                    out.push(format!(
-                        "error[dangling-link]: {here}, {from}'s '{}' link points to {name}, \
-                         which is gone: link what took its place, or remove the link, which ends \
-                         that trace (`{}`)",
-                        l.link_type,
-                        unlink_command(&from, &l.link_type, &l.target)
-                    ));
-                    continue;
-                };
-                let t = &m.project.items[t];
-                if t.obsolete {
-                    let there = format!("{pid}:{name}");
-                    out.push(format!(
-                        "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
-                         is to an obsolete item: point it at the item that replaced it (`{}`); \
-                         without a replacement, removing it (`{}`) ends that trace",
-                        l.link_type,
-                        point_command(std::slice::from_ref(&from), Some(&l.link_type), &there),
-                        unlink_command(&from, &l.link_type, &there)
-                    ));
-                } else if crate::review::link_review(&own.project.model, l, t, &m.project.model)
-                    == Some(crate::review::LinkReview::Suspect)
-                    && !suspect.contains(&from)
-                {
-                    suspect.push(from.clone());
-                }
-            }
-        }
-        suspect.sort();
-        match suspect.as_slice() {
-            [] => {}
-            [one] => out.push(format!(
-                "warning[suspect-link]: {here}, the link from {one} to {name} is suspect now \
-                 (`tyr review {one} --to {name}` once it is checked)"
-            )),
-            many => out.push(format!(
-                "warning[suspect-link]: {here}, {} links to {name} are suspect now, from {} \
-                 (`tyr review --list`)",
-                many.len(),
-                many.join(", ")
-            )),
-        }
-    }
-    out
 }
 
 /// Where an error of the edits names a flag, for the front ends that have none: the words
