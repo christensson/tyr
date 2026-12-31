@@ -51,10 +51,17 @@ not verified, not to leave it out.
   and is not reported. An item without a value for a field that decides the query stays
   in scope, also for a field of several values, which `tyr list --query` reads as an
   empty list: `!("windows" in runs_on)` says nothing of a test without `runs_on`. (The
-  checks are those of ADR 0049: link names, and values compared through an expression
-  other than lists added up, are not checked.) A `sources` that fails for a source holds
+  checks are those of ADR 0049; values compared through an expression other than lists
+  added up are not checked.) A `sources` that fails for a source holds
   for none and is not reported: source types differ in their fields, so a rule for one
   often has nothing to read in another.
+- **Nor does one that can never mean what it says** (amended 2026-12): `rig != "hill"`,
+  `type != "runn"` and `!linked_from("verifes")` always held, and excused a test that nobody
+  ran. A link type that no project here has, a value of a kind the field never holds, and in
+  `sources` a value or source type that cannot be, are errors of `check` and `events`, and the
+  rule excuses nothing. They are not refused when the model is read: it would not open at all,
+  and an old version with the slip could be neither judged (`--head`) nor compared. A key that
+  no item has is a warning: `key != "R-5"` excuses R-5 once it has another key.
 
 What to look at is another question: `tyr events --query` changes no judgement (ADR 0050).
 

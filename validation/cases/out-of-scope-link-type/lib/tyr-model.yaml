@@ -1,0 +1,7 @@
+id: lib
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+links:
+  - {name: allocates, from: need, to: need}

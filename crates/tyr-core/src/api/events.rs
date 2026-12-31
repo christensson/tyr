@@ -866,10 +866,10 @@ pub(crate) fn judge_at(
     result.diagnostics.extend(stale::selections(&world, &shown));
     let empty = stale::empty(&world, &shown).into_iter();
     result.notes.extend(empty.map(|(_, note)| note));
-    // A rule with a typo over another project's items: `check` says it too.
+    // A rule that asks for what cannot be, or names a key that is gone: `check` says it too.
     result.diagnostics.extend(
         (scope::problems(&world, shown.iter().copied()).into_iter())
-            .map(|(s, p)| crate::check::model_diag(model, s, Code::InvalidQuery, p)),
+            .map(|(s, code, p)| crate::check::model_diag(model, s, code, p)),
     );
     sort_diagnostics(&mut result.diagnostics);
     result.errors = (result.diagnostics.iter())

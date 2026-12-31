@@ -1055,12 +1055,12 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     out.extend(broken_links::broken_links(project, graph));
 
     // Exceptions from a required link that cannot work: they excuse nothing (ADR 0049).
-    for p in crate::exceptions::problems(w) {
-        out.push(model_diag(model, e, Code::InvalidQuery, p));
+    for (severity, code, p) in crate::exceptions::problems(w) {
+        out.push(model_diag(model, severity, code, p));
     }
     // Rules of what a run is not meant to judge that name nothing there (ADR 0046).
-    for (severity, p) in crate::api::events::scope::problems(w, &model.events) {
-        out.push(model_diag(model, severity, Code::InvalidQuery, p));
+    for (severity, code, p) in crate::api::events::scope::problems(w, &model.events) {
+        out.push(model_diag(model, severity, code, p));
     }
 
     // Rules that read a selection no item states (ADR 0047).
@@ -2457,7 +2457,7 @@ pub(crate) fn coverage_by(
                             .filter(|&r| is_subject(r, &m)),
                     );
                 }
-                crate::exceptions::excepted(w, except, &all)
+                crate::exceptions::excepted(w, (0, rule, incoming), except, &all)
             };
             let mut not_needed: Vec<NotNeeded> = (except.iter().enumerate())
                 .map(|(n, x)| NotNeeded {

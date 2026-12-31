@@ -8,10 +8,15 @@ use std::collections::BTreeSet;
 use cel::IdedExpr;
 use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
-use super::{DOC_KEYS, DOC_VARIABLES, Query, VARIABLES, unknown_variable};
+use super::{
+    DOC_KEYS, DOC_VARIABLES, Query, VARIABLES, ValueExpr, check_lists, multiple_fields,
+    unknown_variable,
+};
 use crate::diagnostic::suggestion;
-use crate::graph::World;
-use crate::model::{DOC_TYPE, FieldKind, ItemType, Model};
+use crate::graph::{World, key_or_short};
+use crate::model::{DOC_TYPE, EventSourceType, FieldDef, FieldKind, ItemType, Model};
+use crate::scan::Project;
+use crate::users::Listed;
 
 /// A field a query reads: of the item (`asil`, `fields.asil`) or of its document
 /// (`doc.status`).
@@ -32,16 +37,41 @@ pub struct Reads {
     pub asked: BTreeSet<String>,
     /// The keys of `doc` it reads.
     pub doc: BTreeSet<String>,
-    /// The strings it compares a field with: `==`, `!=`, `in`; not the empty one, which
-    /// asks whether there is a value. Lists added up (`needs + doc.needs`) are compared as
-    /// one: a value of any of them will do.
-    pub compared: BTreeSet<(Vec<Place>, String)>,
+    /// The values it compares a field with: `==`, `!=`, `in`; not the empty text or `null`,
+    /// which ask whether there is a value. Lists added up (`needs + doc.needs`) are compared
+    /// as one: a value of any of them will do.
+    pub compared: BTreeSet<(Vec<Place>, Written)>,
+    /// Those it compares a variable with (`line`, `obsolete`, `title`).
+    pub variables: BTreeSet<(String, Written)>,
+    /// The texts it compares the item's key with, also where it leaves one out.
+    pub keys: BTreeSet<String>,
     /// Those of `doc` it reads in `doc.fields`, which holds the declared fields only.
     in_doc_fields: BTreeSet<String>,
     /// The strings it compares `type` with.
     pub types: BTreeSet<String>,
     /// The link types it asks for: `links_to("…")`, `linked_from("…")`.
     pub links: BTreeSet<String>,
+    /// Those it follows: `reaches(ITEM, "…")`, `reached_by(ITEM, "…")`.
+    pub followed: BTreeSet<String>,
+}
+
+/// A value written in a query.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Written {
+    Text(String),
+    /// A number, as written.
+    Number(String),
+    Bool(bool),
+}
+
+impl std::fmt::Display for Written {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Written::Text(t) => write!(f, "\"{t}\""),
+            Written::Number(n) => f.write_str(n),
+            Written::Bool(b) => write!(f, "{b}"),
+        }
+    }
 }
 
 /// Names CEL itself defines: its types, as in `type(x) == string`, and `optional.of(x)`.
@@ -118,14 +148,14 @@ impl Refusal {
     }
 }
 
-/// Why no item can have `value` in field `name` of `types`, and the value meant when the
-/// text is how views show one; `None` when one can, or no type has the field. A type where
-/// the field is free text may have any value.
-fn wrong_value(name: &str, value: &str, types: &[&ItemType]) -> Option<(String, Option<String>)> {
+/// Why no item can have `value` in field `name`, defined as one of `defs`, and the value meant when the
+/// text is how views show one; `None` when one can, or there is no definition. Where one of
+/// them is no enum, any value will do: [`never`] looks at the kinds.
+fn wrong_value(name: &str, value: &str, defs: &[&FieldDef]) -> Option<(String, Option<String>)> {
     let mut values: Vec<&str> = Vec::new();
     let mut meant: Option<(&str, Option<&str>)> = None;
     let fold = |t: &str| t.replace(['_', '-'], " ").to_lowercase();
-    for f in types.iter().filter_map(|t| t.field(name)) {
+    for f in defs {
         let FieldKind::Enum(all) = &f.kind else {
             return None;
         };
@@ -161,6 +191,91 @@ fn wrong_value(name: &str, value: &str, types: &[&ItemType]) -> Option<(String, 
     Some((message, meant.map(|(v, _)| v.to_string())))
 }
 
+/// The definitions of field `name` in `types`.
+fn defs<'a>(types: &[&'a ItemType], name: &str) -> Vec<&'a FieldDef> {
+    types.iter().filter_map(|t| t.field(name)).collect()
+}
+
+/// Whether a value of `kind` can equal `value`. A field of several values (`multiple`) holds
+/// each as text.
+fn can_be(kind: &FieldKind, multiple: bool, value: &Written) -> bool {
+    match (value, kind) {
+        (Written::Text(v), FieldKind::Enum(all)) => all.contains(v),
+        (
+            Written::Text(_),
+            FieldKind::Int { .. } | FieldKind::Float { .. } | FieldKind::Bool | FieldKind::Url,
+        ) => multiple,
+        (Written::Text(_), _) => true,
+        (Written::Number(n), FieldKind::Int { .. }) => {
+            n.parse::<f64>().is_ok_and(|n| n.fract() == 0.0)
+        }
+        (Written::Number(_), FieldKind::Float { .. }) => true,
+        (Written::Bool(_), FieldKind::Bool) => true,
+        _ => false,
+    }
+}
+
+/// That `name`, which holds values of `kind`, is never `value`, and how to write what is meant.
+fn is_never(name: &str, kind: &FieldKind, multiple: bool, value: &Written) -> String {
+    let what = match kind {
+        FieldKind::Int { .. } => "a whole number",
+        FieldKind::Float { .. } => "a number",
+        FieldKind::Bool => "true or false",
+        FieldKind::Url => "a link",
+        FieldKind::Enum(all) => &format!("one of the texts {}", all.join(", ")),
+        _ => "text",
+    };
+    let hint = match (value, kind) {
+        (Written::Text(_), FieldKind::Url) => format!("; compare {name}.url"),
+        (Written::Text(v), _) => match kind.read(v) {
+            Some(v) if !v.is_string() => format!("; write {v}"),
+            _ => String::new(),
+        },
+        (v, FieldKind::Enum(all)) if !all.contains(&v.to_string()) => String::new(),
+        (v, _) if can_be(kind, multiple, &Written::Text(v.to_string())) => {
+            format!("; write \"{v}\"")
+        }
+        _ => String::new(),
+    };
+    format!("{name} is {what}, never {value}{hint}")
+}
+
+/// Why field `name`, defined as one of `defs`, can never equal `value`, by its values or by the
+/// kind of them; `None` when it can, or there is no definition.
+fn never(name: &str, value: &Written, defs: &[&FieldDef]) -> Option<(String, Option<String>)> {
+    if let Written::Text(v) = value
+        && let Some(w) = wrong_value(name, v, defs)
+    {
+        return Some(w);
+    }
+    let first = defs.first()?;
+    let can = |d: &&FieldDef| can_be(&d.kind, d.multiple, value);
+    (!defs.iter().any(can)).then(|| (is_never(name, &first.kind, first.multiple, value), None))
+}
+
+/// Why variable `name`, of an item or a document, can never equal `value`.
+fn variable_never(name: &str, value: &Written) -> Option<(String, Option<String>)> {
+    let kind = match name {
+        "line" => FieldKind::Int {
+            min: None,
+            max: None,
+        },
+        "obsolete" => FieldKind::Bool,
+        "fields" | "links" | "doc" => return None,
+        _ => FieldKind::String,
+    };
+    (!can_be(&kind, false, value)).then(|| (is_never(name, &kind, false, value), None))
+}
+
+/// What is wrong with a query beside its names and the values of its enums: what the model
+/// cannot be refused for, since versions of it that had the slip have to be read.
+pub enum Never {
+    /// A value of a kind that a field does not have.
+    Value(String),
+    /// A link type that no project here has.
+    Link(String),
+}
+
 /// A value that a query or `field` asks for, which the model has no more and items still
 /// have: a renamed or removed value of an enum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,11 +305,12 @@ impl Dropped {
 fn dropped(w: &World, k: usize, name: &str, value: &str) -> Option<Dropped> {
     let p = w.member(k)?.project;
     let types: Vec<&ItemType> = p.model.items.iter().collect();
-    wrong_value(name, value, &types)?;
+    let text = Written::Text(value.to_string());
+    never(name, &text, &defs(&types, name))?;
     let has = |it: &&crate::scan::Item| {
         (p.model.item_type(&it.item_type))
             .and_then(|t| t.field(name))
-            .is_some_and(|f| matches!(f.kind, FieldKind::Enum(_)) && !f.multiple)
+            .is_some_and(|f| !f.multiple && !can_be(&f.kind, false, &text))
             && (it.fields.get(name)).is_some_and(|v| v.as_str() == Some(value))
     };
     let items = p.items.iter().filter(has).count();
@@ -210,7 +326,7 @@ type Held<'a> = &'a dyn Fn(&str, &str) -> bool;
 
 /// The projects the opened model lists, and itself, but not `ks`, for which `has` holds.
 fn elsewhere(w: &World, ks: &[usize], has: impl Fn(&Model) -> bool) -> Vec<String> {
-    let listed = crate::users::Listed::new(w);
+    let listed = Listed::new(w);
     (0..w.members.len())
         .filter(|j| !ks.contains(j) && listed.sees(*j))
         .filter(|&j| w.member(j).is_some_and(|m| has(&m.project.model)))
@@ -284,15 +400,43 @@ pub fn field_refusal_over(
         // Compared as given.
         false => vec![value],
     };
+    let defs = defs(&types, name);
+    let wrong = |v: &str| {
+        let unread = || {
+            let e = defs.first()?.kind.parse(v).err()?;
+            let any = |d: &&FieldDef| d.kind.read(v).is_some();
+            (!defs.iter().any(any)).then(|| format!("{name}: {e}"))
+        };
+        (wrong_value(name, v, &defs).map(|(message, _)| message)).or_else(unread)
+    };
     (parts.into_iter())
         .filter(|v| !v.trim().is_empty())
-        .find_map(|v| wrong_value(name, v, &types))
-        .map(|(message, _)| Refusal {
+        .find_map(wrong)
+        .map(|message| Refusal {
             message,
             docs,
             detail: String::new(),
             elsewhere: Vec::new(),
         })
+}
+
+impl Place {
+    /// Why it can never equal `value`, a field of `types` or of the documents `docs`, or what
+    /// every document has.
+    fn never(
+        &self,
+        value: &Written,
+        types: &[&ItemType],
+        docs: &[&ItemType],
+    ) -> Option<(String, Option<String>)> {
+        match self {
+            Place::Item(n) => never(n, value, &defs(types, n)),
+            Place::Doc(n) => match defs(docs, n).as_slice() {
+                [] if DOC_KEYS.contains(&n.as_str()) => variable_never(n, value),
+                defs => never(n, value, defs),
+            },
+        }
+    }
 }
 
 impl Reads {
@@ -355,6 +499,24 @@ impl Query {
         }
     }
 
+    /// The first key it compares an item's with, in a rule of the model, that no item of the
+    /// projects `ks` has, in words. An obsolete item's counts.
+    pub fn key_gone(&self, w: &World, ks: &[usize]) -> Option<String> {
+        let mut left = self.reads_of().keys;
+        for m in ks.iter().filter_map(|&k| w.member(k)) {
+            if left.is_empty() {
+                return None;
+            }
+            for it in &m.project.items {
+                left.remove(&key_or_short(m.project, it));
+            }
+        }
+        let key = left.into_iter().next()?;
+        Some(format!(
+            "no item has the key '{key}': write the one it has now, or take it out of the rule"
+        ))
+    }
+
     /// The first item type it compares `type` with that is none of `known`, in words.
     pub fn unknown_type(&self, known: &[&str]) -> Option<String> {
         unknown_type(&self.reads_of(), known).map(|(_, message)| message)
@@ -408,12 +570,16 @@ impl Query {
                 .filter(|t| model.item_type(t).is_none())
                 .map(|t| format!("type {t}")),
         );
+        out.extend(
+            (reads.links.iter().chain(&reads.followed))
+                .filter(|l| !model.has_link(l))
+                .map(|l| format!("link {l}")),
+        );
         for (places, value) in &reads.compared {
-            let wrong = |p: &Place| match p {
-                Place::Item(n) => wrong_value(n, value, &types).is_some(),
-                Place::Doc(n) => wrong_value(n, value, &docs).is_some(),
-            };
-            if places.iter().all(wrong) {
+            if places
+                .iter()
+                .all(|p| p.never(value, &types, &docs).is_some())
+            {
                 out.insert(format!("value {value}"));
             }
         }
@@ -428,6 +594,9 @@ impl Query {
         }
         let mut out: Vec<Dropped> = Vec::new();
         for (places, value) in &self.reads_of().compared {
+            let Written::Text(value) = value else {
+                continue;
+            };
             for place in places {
                 if let Place::Item(n) = place
                     && let Some(d) = dropped(w, k, n, value)
@@ -512,7 +681,20 @@ impl Query {
                     .collect()
             }
         };
-        let (t, message) = unknown_type(&reads, &known)?;
+        let Some((t, message)) = unknown_type(&reads, &known) else {
+            let message = match self.never(w, ks, 0, &types, &documents, held)? {
+                Never::Value(m) => m,
+                // It may be one of theirs.
+                Never::Link(_) if !Listed::new(w).unavailable.is_empty() => return None,
+                Never::Link(m) => m,
+            };
+            return Some(Refusal {
+                message,
+                docs,
+                detail: String::new(),
+                elsewhere: Vec::new(),
+            });
+        };
         let message = match (docs, t) {
             (true, _) => format!("a query of documents finds no '{t}': their type is {DOC_TYPE}"),
             (false, DOC_TYPE) => {
@@ -526,6 +708,71 @@ impl Query {
             detail: String::new(),
             elsewhere: elsewhere(w, ks, |m| !docs && m.item_type(t).is_some()),
         })
+    }
+
+    /// What it compares or follows that can never be, over the items of `types` in the projects
+    /// `ks`, with the documents `docs`: a value of a kind the field does not have, and a link
+    /// type that neither these projects nor those that project `home` lists define or use.
+    pub fn never(
+        &self,
+        w: &World,
+        ks: &[usize],
+        home: usize,
+        types: &[&ItemType],
+        docs: &[&ItemType],
+        held: Held,
+    ) -> Option<Never> {
+        let reads = self.reads_of();
+        let of_fields = reads.compared.iter().find_map(|(places, value)| {
+            let wrong: Option<Vec<_>> = (places.iter())
+                .map(|p| {
+                    p.never(value, types, docs).filter(|_| match (p, value) {
+                        (Place::Item(n), Written::Text(v)) => !held(n, v),
+                        _ => true,
+                    })
+                })
+                .collect();
+            wrong?.into_iter().next()
+        });
+        // A field of its name (`key`, `text`) stands before the variable where an item has it.
+        let of_variables = || {
+            (reads.variables.iter()).find_map(|(n, v)| {
+                let field = defs(types, n);
+                let can = !field.is_empty() && never(n, v, &field).is_none();
+                variable_never(n, v).filter(|_| !can)
+            })
+        };
+        if let Some((message, _)) = of_fields.or_else(of_variables) {
+            return Some(Never::Value(message));
+        }
+        let asked = reads.links.iter().chain(&reads.followed);
+        let asked: Vec<&String> = asked.filter(|l| !l.trim().is_empty()).collect();
+        if asked.is_empty() {
+            return None;
+        }
+        let listed = Listed::of(w, home);
+        let projects: Vec<&Project> = (0..w.members.len())
+            .filter(|j| ks.contains(j) || listed.sees(*j))
+            .filter_map(|j| Some(&**w.member(j)?.project))
+            .collect();
+        let used = |p: &Project, l: &str| {
+            let mut links = p.items.iter().flat_map(|it| &it.links);
+            links.any(|x| x.link_type == l)
+        };
+        let unknown = asked.into_iter().find(|l| {
+            !projects.iter().any(|p| p.model.has_link(l)) && !projects.iter().any(|p| used(p, l))
+        })?;
+        let mut names: Vec<&str> = Vec::new();
+        for n in projects.iter().flat_map(|p| p.model.link_names()) {
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        Some(Never::Link(format!(
+            "unknown link type '{unknown}' (there are: {}){}",
+            names.join(", "),
+            suggestion(unknown, &names)
+        )))
     }
 
     fn first_mistake(
@@ -586,10 +833,15 @@ impl Query {
             }
         }
         for (places, value) in &reads.compared {
+            let Written::Text(value) = value else {
+                continue;
+            };
             let wrong: Option<Vec<_>> = (places.iter())
                 .map(|place| match place {
-                    Place::Item(n) => wrong_value(n, value, types).filter(|_| !held(n, value)),
-                    Place::Doc(n) => wrong_value(n, value, docs),
+                    Place::Item(n) => {
+                        wrong_value(n, value, &defs(types, n)).filter(|_| !held(n, value))
+                    }
+                    Place::Doc(n) => wrong_value(n, value, &defs(docs, n)),
                 })
                 .collect();
             if let Some((message, meant)) = wrong.and_then(|w| {
@@ -605,6 +857,53 @@ impl Query {
             }
         }
         None
+    }
+}
+
+impl ValueExpr {
+    /// What is wrong with an expression over a source of one of `sources`, whose fields it reads
+    /// by name: a field of several values treated as one, a value that none of them can have,
+    /// or a source type that is none of them.
+    pub fn source_mistake(&self, sources: &[&EventSourceType]) -> Option<String> {
+        let e = self.program.expression();
+        let lists = multiple_fields(sources.iter().flat_map(|s| &s.fields));
+        if let Err(e) = check_lists(e, &lists) {
+            return Some(e.message);
+        }
+        let mut reads = Reads::default();
+        walk(e, &mut Vec::new(), &mut reads);
+        let never = |n: &str, v: &Written| {
+            let defs: Vec<&FieldDef> = sources.iter().filter_map(|s| s.field(n)).collect();
+            never(n, v, &defs).map(|(message, _)| message)
+        };
+        for (places, value) in &reads.compared {
+            let wrong: Option<Vec<String>> = (places.iter())
+                .map(|p| match p {
+                    Place::Item(n) => never(n, value),
+                    Place::Doc(_) => None,
+                })
+                .collect();
+            if let Some(m) = wrong.and_then(|w| w.into_iter().next()) {
+                return Some(m);
+            }
+        }
+        // A field of a source may have the name of an item's variable.
+        for (n, v) in &reads.variables {
+            let wrong = match n == "type" {
+                true => variable_never(n, v).map(|(message, _)| message),
+                false => never(n, v),
+            };
+            if wrong.is_some() {
+                return wrong;
+            }
+        }
+        let known: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+        let t = (reads.types.iter()).find(|t| !known.contains(&t.as_str()))?;
+        Some(format!(
+            "'{t}' is no event source its events come from ({}){}",
+            known.join(", "),
+            suggestion(t, &known)
+        ))
     }
 }
 
@@ -690,6 +989,35 @@ fn in_fields_of_doc(e: &IdedExpr) -> bool {
 pub(super) fn text(e: &IdedExpr) -> Option<&str> {
     match &e.expr {
         Expr::Literal(LiteralValue::String(s)) => Some(s.inner()),
+        _ => None,
+    }
+}
+
+/// The values `e` is, or lists; not the empty text.
+fn values(e: &IdedExpr) -> Vec<Written> {
+    let one = |e: &IdedExpr| match &e.expr {
+        Expr::Literal(LiteralValue::Boolean(b)) => Some(Written::Bool(*b.inner())),
+        Expr::Call(c) if c.func_name == operators::NEGATE => {
+            let n = number(c.args.first()?)?;
+            Some(Written::Number(format!("-{n}")))
+        }
+        _ => (number(e).map(Written::Number)).or_else(|| {
+            let t = text(e).filter(|t| !t.trim().is_empty())?;
+            Some(Written::Text(t.to_string()))
+        }),
+    };
+    match &e.expr {
+        Expr::List(l) => l.elements.iter().filter_map(one).collect(),
+        _ => one(e).into_iter().collect(),
+    }
+}
+
+/// A number written in the query.
+fn number(e: &IdedExpr) -> Option<String> {
+    match &e.expr {
+        Expr::Literal(LiteralValue::Int(n)) => Some(n.inner().to_string()),
+        Expr::Literal(LiteralValue::UInt(n)) => Some(n.inner().to_string()),
+        Expr::Literal(LiteralValue::Double(n)) => Some(n.inner().to_string()),
         _ => None,
     }
 }
@@ -790,20 +1118,40 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
                         let values = texts(value).into_iter().filter(|v| !v.trim().is_empty());
                         out.types.extend(values.map(str::to_string));
                     }
+                    // Whether there is a value is no value.
+                    if matches!(&field.expr, Expr::Select(s) if s.test) {
+                        continue;
+                    }
+                    if let Expr::Ident(n) = &field.expr
+                        && VARIABLES.contains(&n.as_str())
+                        && !bound.iter().any(|(b, _)| b == n)
+                    {
+                        (out.variables).extend(values(value).into_iter().map(|v| (n.clone(), v)));
+                    }
                     let p = match looked_in {
                         true => places(field, bound),
                         false => one_place(field, bound),
                     };
+                    let key = matches!(&field.expr, Expr::Ident(n) if n == "key")
+                        && !bound.iter().any(|(b, _)| *b == "key")
+                        || p == [Place::Item("key".into())];
+                    if key {
+                        let keys = texts(value).into_iter().filter(|v| !v.trim().is_empty());
+                        out.keys.extend(keys.map(str::to_string));
+                    }
                     if !p.is_empty() {
-                        for v in texts(value).into_iter().filter(|v| !v.trim().is_empty()) {
-                            out.compared.insert((p.clone(), v.to_string()));
-                        }
+                        let all = values(value).into_iter();
+                        out.compared.extend(all.map(|v| (p.clone(), v)));
                     }
                 }
             }
             if ["links_to", "linked_from"].contains(&c.func_name.as_str()) {
                 let names = c.args.iter().flat_map(texts);
                 out.links.extend(names.map(str::to_string));
+            }
+            if ["reaches", "reached_by"].contains(&c.func_name.as_str()) {
+                let names = c.args.iter().skip(1).flat_map(texts);
+                out.followed.extend(names.map(str::to_string));
             }
             for x in c.target.iter().map(|t| &**t).chain(&c.args) {
                 walk(x, bound, out);
@@ -1045,5 +1393,203 @@ mod tests {
             let m = of(q).unwrap_or_else(|| panic!("nothing on {q}"));
             assert!(m.contains(want), "{q}: {m}");
         }
+    }
+
+    /// A project with a field of each kind, that lists `lib`, whose link type is `needs`.
+    fn kinds(lib: bool) -> (tempfile::TempDir, crate::api::Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let write = |dir: &str, model: &str, text: &str| {
+            std::fs::create_dir_all(top.join(dir)).unwrap();
+            std::fs::write(top.join(dir).join("tyr-model.yaml"), model).unwrap();
+            std::fs::write(top.join(dir).join("r.md"), text).unwrap();
+        };
+        let model = concat!(
+            "id: x/main\nexternals: [{id: x/lib, path: ../lib}]\n",
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: req\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "      - {name: n, type: {type: int, max: 20}}\n",
+            "      - {name: ms, type: float}\n",
+            "      - {name: ok, type: bool}\n",
+            "      - {name: level, type: {type: enum, values: [low, high]}}\n",
+            "      - {name: rigs, type: string, multiple: true}\n",
+            "      - {name: note, type: string}\n",
+            "      - {name: page, type: url}\n",
+            "      - {name: mixed, type: int}\n",
+            "  - name: rule\n    fields:\n",
+            "      - {name: mixed, type: {type: enum, values: [a, b]}}\n",
+            "documents: {fields: [{name: rev, type: int}]}\n",
+            "links:\n  - {name: refines, from: req, to: req}\n",
+        );
+        let text = concat!(
+            "<tyr-doc rev=\"1\"/>\n\n",
+            "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\" key=\"A\" n=\"7\" ms=\"10\" ok=\"true\" rigs=\"5\" note=\"1.50\" page=\"https://x.y/z\">\nA\n</tyr-item>\n\n",
+            "<tyr-item id=\"00000002-0000-4000-8000-000000000000\" type=\"req\" key=\"B\" n=\"99\" ms=\"-0.5\" ok=\"false\">\nB\n</tyr-item>\n",
+        );
+        write("main", model, text);
+        if lib {
+            let model = "id: x/lib\nitems:\n  - name: need\nlinks:\n  - {name: needs, from: need, to: need}\n";
+            write("lib", model, "Nothing.\n");
+        }
+        let ws =
+            crate::api::Workspace::open(&top.join("main"), crate::api::Access::ReadOnly).unwrap();
+        (d, ws)
+    }
+
+    /// The keys that `tyr list` finds, or why it refuses.
+    fn listed(ws: &crate::api::Workspace, q: &str, field: &str) -> Result<String, String> {
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        let args = crate::api::list::ListArgs {
+            query: some(q),
+            field: some(field).into_iter().collect(),
+            ..Default::default()
+        };
+        let r = crate::api::list::list(ws, &args).map_err(|e| e.message)?;
+        let keys = r.items.into_iter().filter_map(|i| i.summary.key);
+        Ok(keys.collect::<Vec<_>>().join(" "))
+    }
+
+    /// <tyr-item id="7a372410-dca0-4e0c-bd9f-f7b514cbb249" type="unittest">
+    /// `tyr list` refuses a query that compares a field or a variable with a value of a kind it
+    /// never holds, in a list, a macro, `fields` and `doc` too, saying what to write; and one that
+    /// asks for a link type that no project here has. It answers one that compares numbers of
+    /// either form, asks for no value, counts, or looks at a field that another type has as
+    /// text, and one with a link type of a listed project; and, with a listed project missing,
+    /// any link type.
+    /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_can_never_be_is_refused() {
+        let (_d, ws) = kinds(true);
+        for (q, want) in [
+            ("n != \"3\"", "n is a whole number, never \"3\"; write 3"),
+            ("n == 1.5", "n is a whole number, never 1.5"),
+            ("fields.n in [1, \"2\"]", "never \"2\"; write 2"),
+            ("ms == \"1e1\"", "ms is a number, never \"1e1\"; write 10.0"),
+            ("ok != \"yes\"", "ok is true or false, never \"yes\""),
+            ("!(ok == \"true\")", "never \"true\"; write true"),
+            ("ok == 1", "ok is true or false, never 1"),
+            ("level != 3", "level is one of the texts low, high, never 3"),
+            ("note != -5", "note is text, never -5; write \"-5\""),
+            (
+                "rigs.exists(r, r == 5)",
+                "rigs is text, never 5; write \"5\"",
+            ),
+            ("!(5 in rigs)", "rigs is text, never 5"),
+            ("page != \"https://x.y/z\"", "page is a link, never"),
+            ("mixed == \"c\"", "mixed is a whole number, never \"c\""),
+            ("key != 3", "key is text, never 3; write \"3\""),
+            ("line == \"3\"", "line is a whole number"),
+            ("obsolete != \"true\"", "obsolete is true or false"),
+            ("doc.rev == \"1\"", "rev is a whole number"),
+            ("doc.title == 1", "title is text, never 1"),
+            (
+                "!linked_from(\"refine\")",
+                "unknown link type 'refine' (there are: refines, needs); did you mean 'refines'?",
+            ),
+            ("links_to(\"x\")", "unknown link type 'x'"),
+            ("!reaches(\"A\", \"x\")", "unknown link type 'x'"),
+            ("reached_by(\"A\", \"x\")", "unknown link type 'x'"),
+        ] {
+            let e = listed(&ws, q, "").expect_err(q);
+            assert!(e.contains(want), "{q}: {e}");
+        }
+        for (q, want) in [
+            ("n == 7 || n == 7.0 || n == 8u", "A"),
+            ("n != 3", "A B"),
+            ("ms == 10 && ms != 3", "A"),
+            ("ms == -0.5", "B"),
+            ("ok == true", "A"),
+            ("has(fields.level) == false", "A B"),
+            ("has(fields.note) == true", "A"),
+            ("n == null || level == \"\" || n != \"\"", "A B"),
+            ("size(rigs) == 1 && \"5\" in rigs", "A"),
+            ("rigs.exists_one(r, r == \"5\")", "A"),
+            ("note != \"5\" && note == \"1.50\"", "A"),
+            ("page.url == \"https://x.y/z\"", "A"),
+            ("type == \"rule\" && (mixed == \"a\" || mixed == 1)", ""),
+            ("line > 0 && line != 3.0 && obsolete == false", "B"),
+            ("doc.rev == 1", "A B"),
+            (
+                "[1, 2].exists(line, line == 1) && [\"n\"].exists(n, n == \"n\")",
+                "A B",
+            ),
+            ("!linked_from(\"needs\") && !links_to(\"refines\")", "A B"),
+            ("(n == 7) == true", "A"),
+            // One that is no whole number up to 20 is kept as it is written.
+            ("n == \"99\"", "B"),
+        ] {
+            assert_eq!(listed(&ws, q, "").as_deref(), Ok(want), "{q}");
+        }
+        let (d, ws) = kinds(false);
+        assert_eq!(listed(&ws, "!linked_from(\"x\")", "").as_deref(), Ok("A B"));
+        assert!(listed(&ws, "n == \"3\"", "").is_err());
+        // A key that is a number is compared as one.
+        let main = crate::store::canonical(d.path()).unwrap().join("main");
+        let model = "items:\n  - name: req\n    fields: [{name: key, type: int, unique: true}]\n";
+        std::fs::write(main.join("tyr-model.yaml"), model).unwrap();
+        let text = "<tyr-item id=\"00000001-0000-4000-8000-000000000000\" type=\"req\" key=\"3\">\nA\n</tyr-item>\n";
+        std::fs::write(main.join("r.md"), text).unwrap();
+        let ws = crate::api::Workspace::open(&main, crate::api::Access::ReadOnly).unwrap();
+        assert_eq!(listed(&ws, "key == 3 && key != 4", "").as_deref(), Ok("3"));
+    }
+
+    /// <tyr-item id="e87679d1-cd8a-426a-baca-e3311e0edf6c" type="unittest">
+    /// `tyr list --field` reads the value as the field's type does: a number in any form finds
+    /// it, a text only as it is written; a value that no type can read is refused, but not one
+    /// out of the range, nor one that an item has all the same. The query it becomes for the
+    /// terminal UI finds the same.
+    /// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_field_is_read_by_its_type() {
+        let (_d, ws) = kinds(true);
+        for (f, want) in [
+            ("n=7", Ok("A")),
+            ("n=07", Ok("A")),
+            ("n=+7", Ok("A")),
+            ("n= 7", Ok("A")),
+            ("n=8", Ok("")),
+            ("n=50", Ok("")),
+            ("n=ten", Err("n: 'ten' is not an integer")),
+            ("n=7.5", Err("n: '7.5' is not an integer")),
+            ("ms=10", Ok("A")),
+            ("ms=10.0", Ok("A")),
+            ("ms=1e1", Ok("A")),
+            ("ms=-.5", Ok("B")),
+            ("ms=ten", Err("ms: 'ten' is not a number")),
+            ("ok=true", Ok("A")),
+            ("ok=yes", Err("ok: 'yes' is not a bool")),
+            ("note=1.50", Ok("A")),
+            ("note=1.5", Ok("")),
+            ("rigs=5", Ok("A")),
+            ("rigs=05", Ok("")),
+            ("mixed=c", Err("mixed: 'c' is not an integer")),
+            ("mixed=a", Ok("")),
+            ("ok=", Ok("")),
+            ("level=", Ok("A B")),
+        ] {
+            let args = crate::api::list::ListArgs {
+                field: vec![f.to_string()],
+                ..Default::default()
+            };
+            let query = crate::api::list::as_query(&ws, &args);
+            match want {
+                Ok(keys) => {
+                    assert_eq!(listed(&ws, "", f).as_deref(), Ok(keys), "{f}");
+                    let q = query.unwrap().unwrap();
+                    assert_eq!(listed(&ws, &q, "").as_deref(), Ok(keys), "{f}: {q}");
+                }
+                Err(why) => {
+                    let e = listed(&ws, "", f).expect_err(f);
+                    assert!(e.starts_with(why), "{f}: {e}");
+                    assert_eq!(query.unwrap_err().message, e, "{f}");
+                }
+            }
+        }
+        // Out of its range, so kept as it is written.
+        assert_eq!(listed(&ws, "", "n=99").as_deref(), Ok("B"));
+        assert_eq!(listed(&ws, "", "page=https://x.y/z").as_deref(), Ok("A"));
     }
 }

@@ -9,15 +9,17 @@
 //! Where the model names the runs a result is expected in (`expect_each`, ADR 0055), each of
 //! them is asked by itself: a run no file came from as a source with the named fields alone.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
 use super::{RunRow, ScopeRule, SourceRow};
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Code, Severity};
 use crate::graph::{ItemRef, World};
-use crate::model::{EventType, ItemType, Model, split_qualified};
-use crate::query::{Query, ValueExpr, no_answer, refused_unknown, refused_value};
+use crate::model::shared::Kind;
+use crate::model::{EventSourceType, EventType, ItemType, Model, split_qualified};
+use crate::query::{Never, Query, ValueExpr, no_answer, refused_unknown, refused_value};
+use crate::users::Listed;
 
 /// The rules of one event type in one run.
 pub(super) struct Scope {
@@ -106,11 +108,13 @@ impl Scope {
             // A rule with a typo may match the wrong items, and one whose query is refused for
             // its steps, or asks a selection that is not known, gave no answer: it excuses
             // none, and `problems` or the selection's own query says so.
-            matched.push(match mistakes.contains_key(&r) {
+            matched.push(match mistakes.iter().any(|m| m.rule == r) {
                 true => HashSet::new(),
                 false => matching(world, &members, &rule.items).unwrap_or_default(),
             });
+            let misread = |m: &Mistake| m.rule == r && m.part == "sources";
             holds.push(match &rule.sources {
+                _ if mistakes.iter().any(misread) => vec![false; asked.len()],
                 None => vec![true; asked.len()],
                 Some(x) => holding(model, x, &asked, sources.len()).unwrap_or_else(|e| {
                     problems.push(format!(
@@ -284,14 +288,26 @@ pub(super) fn judged_projects<'a>(
     (loaded.into_iter().collect(), missing)
 }
 
-/// The rules of `def`, of the opened project's model, that name a field, a value or an item type
-/// that the projects it judges do not have, by their places, with how bad it is and what
-/// is wrong. The model refuses such a rule itself unless one of the projects is another (ADR
-/// 0046). While one of them is not loaded, the name may be one of its own: a warning.
-fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String)> {
+/// What makes a rule excuse nothing.
+struct Mistake {
+    /// Its place among the event type's rules.
+    rule: usize,
+    /// `items` or `sources`.
+    part: &'static str,
+    severity: Severity,
+    message: String,
+}
+
+/// The rules of `def`, of the opened project's model, that ask for what cannot be: a name, a
+/// value or an item type that the projects it judges do not have, a link type that no project
+/// here has, or in `sources` a value or a source type that no source it takes can have. A
+/// name, or a value of an enum, of this project alone the model refuses itself (ADR 0046).
+/// While a project it judges, or for a link type one that the model lists, is not loaded, it
+/// may be one of its own: a warning.
+fn mistakes(world: &World, def: &EventType) -> Vec<Mistake> {
     let model = &world.own().project.model;
-    if def.out_of_scope.is_empty() || def.other_projects(&model.links).is_empty() {
-        return BTreeMap::new();
+    if def.out_of_scope.is_empty() {
+        return Vec::new();
     }
     let (members, missing) = judged_projects(world, model, def);
     let models: Vec<&Model> = (members.iter())
@@ -305,26 +321,93 @@ fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String
         }
     }
     let docs: Vec<&ItemType> = models.iter().map(|m| &m.documents).collect();
-    let missing: Vec<String> = missing.iter().map(|p| format!("'{p}'")).collect();
-    let mut out = BTreeMap::new();
-    for (r, x) in def.out_of_scope.iter().enumerate() {
-        let wrong = Query::compile(&x.items).ok();
-        let Some(wrong) = wrong.and_then(|q| q.misread(&types, &docs, &known)) else {
-            continue;
-        };
-        let told = match missing.is_empty() {
-            true => (Severity::Error, wrong),
-            false => (
-                Severity::Warning,
-                format!(
-                    "{wrong} (project {} is not available, so this may be a name of its own; until it is, the rule excuses nothing)",
-                    missing.join(", ")
-                ),
-            ),
-        };
-        out.insert(r, told);
+    let missing: Vec<&str> = missing.into_iter().collect();
+    let sources: Vec<&EventSourceType> = (model.event_sources.iter())
+        .filter(|s| def.from_source(&s.name))
+        .collect();
+    // One that was not read, of a project that is not available, says nothing of its fields.
+    let sources_read = def.sources.iter().all(|s| model.event_source(s).is_some());
+    let mut out = Vec::new();
+    for (rule, x) in def.out_of_scope.iter().enumerate() {
+        if let Ok(q) = Query::compile(&x.items)
+            && let Some((severity, message)) = (q.misread(&types, &docs, &known))
+                .map(|m| told(m, &missing))
+                .or_else(|| never(world, &q, &members, 0, &types, &docs, &missing))
+        {
+            out.push(Mistake {
+                rule,
+                part: "items",
+                severity,
+                message,
+            });
+        }
+        if sources_read
+            && let Some(Ok(e)) = (x.sources.as_deref()).map(|s| ValueExpr::compile(s, false))
+            && let Some(m) = e.source_mistake(&sources)
+        {
+            out.push(Mistake {
+                rule,
+                part: "sources",
+                severity: Severity::Error,
+                message: m,
+            });
+        }
     }
     out
+}
+
+/// A mistake of a rule's query in words, a warning while the projects `missing`, whose name it
+/// may be, are not available.
+fn told(wrong: String, missing: &[&str]) -> (Severity, String) {
+    if missing.is_empty() {
+        return (Severity::Error, wrong);
+    }
+    let missing: Vec<String> = missing.iter().map(|p| format!("'{p}'")).collect();
+    (
+        Severity::Warning,
+        format!(
+            "{wrong} (project {} is not available, so this may be a name of its own; until it is, the rule excuses nothing)",
+            missing.join(", ")
+        ),
+    )
+}
+
+/// What the query `q` of a rule of project `home`, over the projects `ks`, asks for that can
+/// never be ([`Query::never`]), as [`told`]: a value while a project of the rule's types is
+/// `missing`, a link type while any is that the model of `home` lists.
+pub(crate) fn never(
+    world: &World,
+    q: &Query,
+    ks: &[usize],
+    home: usize,
+    types: &[&ItemType],
+    docs: &[&ItemType],
+    missing: &[&str],
+) -> Option<(Severity, String)> {
+    Some(
+        match q.never(world, ks, home, types, docs, &|_, _| false)? {
+            Never::Value(m) => told(m, missing),
+            Never::Link(m) => told(m, &Listed::of(world, home).unavailable),
+        },
+    )
+}
+
+/// The projects in which a key that a rule over `judged` names is looked for: these, and for a
+/// definition `taken` from another project all that are loaded, since the key may be of an item
+/// there; `None` while one that it may be of is not.
+pub(crate) fn asked_for_keys(
+    world: &World,
+    judged: &[usize],
+    missing: bool,
+    taken: bool,
+) -> Option<Vec<usize>> {
+    match taken {
+        _ if missing => None,
+        false => Some(judged.to_vec()),
+        true => (0..world.members.len())
+            .map(|k| world.member(k).map(|_| k))
+            .collect(),
+    }
 }
 
 /// The item types of project `k` that the rules of the opened project's model that judge it name
@@ -352,34 +435,49 @@ pub(crate) fn types_out_of_scope(
     out
 }
 
-/// [`mistakes`] of `defs` in words, and their rules whose query takes too many steps, for
-/// `tyr check` and `tyr events`. A selection that is not known is told where it is written: by
-/// `check` as any query, by `events` in [`super::stale::selections`].
+/// [`mistakes`] of `defs` in words, their rules whose query takes too many steps, and those
+/// that name a key no item has, for `tyr check` and `tyr events`. A selection that is not known
+/// is told where it is written: by `check` as any query, by `events` in
+/// [`super::stale::selections`].
 pub(crate) fn problems<'a>(
     world: &World,
     defs: impl IntoIterator<Item = &'a EventType>,
-) -> Vec<(Severity, String)> {
+) -> Vec<(Severity, Code, String)> {
     let model = &world.own().project.model;
     let mut out = Vec::new();
     for def in defs {
-        let mut wrong = mistakes(world, def);
+        let mut wrong: Vec<(usize, &str, Severity, Code, String)> = (mistakes(world, def)
+            .into_iter())
+        .map(|m| (m.rule, m.part, m.severity, Code::InvalidQuery, m.message))
+        .collect();
+        let taken = (model.taken.iter()).any(|t| t.kind == Kind::Event && t.name == def.name);
         for (r, rule) in def.out_of_scope.iter().enumerate() {
-            // Asked again only of a query that can take many steps: the others cost a pass.
-            if wrong.contains_key(&r) || !Query::compile(&rule.items).is_ok_and(|q| q.loops()) {
+            if wrong.iter().any(|w| (w.0, w.1) == (r, "items")) {
                 continue;
             }
-            let (members, _) = judged_projects(world, model, def);
-            if let Err(e) = matching(world, &members, &rule.items)
+            let Ok(q) = Query::compile(&rule.items) else {
+                continue;
+            };
+            let (members, missing) = judged_projects(world, model, def);
+            // Asked again only of a query that can take many steps: the others cost a pass.
+            if q.loops()
+                && let Err(e) = matching(world, &members, &rule.items)
                 && !refused_unknown(&e)
             {
                 let m = format!("{}; the rule excuses nothing", e.message);
-                wrong.insert(r, (Severity::Error, m));
+                wrong.push((r, "items", Severity::Error, Code::InvalidQuery, m));
+            }
+            if let Some(m) = asked_for_keys(world, &members, !missing.is_empty(), taken)
+                .and_then(|ks| q.key_gone(world, &ks))
+            {
+                wrong.push((r, "items", Severity::Warning, Code::UnknownKey, m));
             }
         }
-        out.extend(wrong.into_iter().map(|(r, (severity, m))| {
+        wrong.sort_by_key(|w| w.0);
+        out.extend(wrong.into_iter().map(|(r, part, severity, code, m)| {
             let (name, rule) = (&def.name, super::letter(r));
-            let m = format!("events '{name}': out_of_scope ({rule}): items: {m}");
-            (severity, m)
+            let m = format!("events '{name}': out_of_scope ({rule}): {part}: {m}");
+            (severity, code, m)
         }));
     }
     out
@@ -985,6 +1083,224 @@ mod tests {
         project("plat", &plat("uss"), &tests);
         for dir in [&own, &taker] {
             assert_eq!(judge(dir, &log, false, false).errors, 1, "{dir:?}");
+        }
+    }
+
+    /// A project of its own whose event type has the one rule `rule` (its `items` and
+    /// `sources`), with a run in which `T-1` has no result; `lib` is listed, and there or not.
+    fn ruled(items: &str, sources: Option<&str>, lib: bool) -> (tempfile::TempDir, Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let sources = sources.map_or(String::new(), |s| format!(", sources: '{s}'"));
+        let model = concat!(
+            "id: x/main\nexternals: [{id: x/lib, path: ../lib}]\n",
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: test\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n      - {name: level, type: int}\n",
+            "  - name: req\n    fields: [{name: key, type: string, unique: true}]\n",
+            "links:\n  - {name: verifies, from: test, to: req}\n",
+            "event_sources:\n",
+            "  - name: run\n    default_event: result\n    fields:\n",
+            "      - {name: rig, type: {type: enum, values: [hil, sim]}}\n",
+            "      - {name: slot, type: int}\n",
+            "      - {name: rigs, type: string, multiple: true}\n",
+            "      - {name: text, type: string}\n",
+            "  - {name: bench, default_event: result, fields: [{name: slot, type: string}]}\n",
+            "  - {name: other}\n",
+            "events:\n  - name: result\n    sources: [run, bench]\n    targets: test\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+        );
+        let rule =
+            format!("    out_of_scope:\n      - {{items: '{items}'{sources}, reason: Why.}}\n");
+        let text = concat!(
+            "<tyr-item id=\"00000001-0000-4000-8000-00000000000a\" type=\"req\" key=\"R-1\">\nR1\n</tyr-item>\n\n",
+            "<tyr-item id=\"00000011-0000-4000-8000-00000000000a\" type=\"test\" key=\"T-1\" level=\"2\">\nT1\n",
+            "<tyr-link type=\"verifies\" target=\"00000001-0000-4000-8000-00000000000a\"/>\n</tyr-item>\n\n",
+            "<tyr-item id=\"00000012-0000-4000-8000-00000000000a\" type=\"test\" key=\"T-2\" obsolete=\"true\">\nT2\n</tyr-item>\n\n",
+            "<tyr-item id=\"00000013-0000-4000-8000-00000000000a\" type=\"test\" key=\"T-3\" level=\"2\">\nT3\n</tyr-item>\n",
+        );
+        let write = |dir: &str, file: &str, text: &str| {
+            std::fs::create_dir_all(top.join(dir)).unwrap();
+            std::fs::write(top.join(dir).join(file), text).unwrap();
+        };
+        write("main", "tyr-model.yaml", &format!("{model}{rule}"));
+        write("main", "r.md", text);
+        let run = "<tyr-event-source type=\"run\" rig=\"hil\" slot=\"5\" rigs=\"hil, sim\" text=\"t\"/>\n";
+        write(
+            "main",
+            "run.log",
+            &(run.to_string() + &event(0x13, "passed")),
+        );
+        if lib {
+            let model = "id: x/lib\nitems:\n  - name: need\nlinks:\n  - {name: needs, from: need, to: need}\n";
+            write("lib", "tyr-model.yaml", model);
+        }
+        let ws = Workspace::open(&top.join("main"), Access::ReadOnly).unwrap();
+        (d, ws)
+    }
+
+    /// What `events`, `check` and the report say of the rule, each the same, and whether `R-1` is
+    /// out of scope by it.
+    fn judged(ws: &Workspace) -> (Vec<String>, bool) {
+        let paths: Vec<String> = vec!["run.log".into()];
+        let args = EventsArgs {
+            paths: paths.clone(),
+            ..Default::default()
+        };
+        let r = run(ws, &args).unwrap();
+        let told = |ds: &[crate::diagnostic::Diagnostic]| -> Vec<String> {
+            (ds.iter())
+                .filter(|d| d.message.contains("out_of_scope"))
+                .map(|d| format!("{:?} {}: {}", d.severity, d.code.as_str(), d.message))
+                .collect()
+        };
+        let by_events = told(&r.diagnostics);
+        let by_check = told(&crate::check::check(&ws.snapshot().world()));
+        assert_eq!(by_events, by_check);
+        assert_eq!(r.ok, by_events.iter().all(|m| !m.starts_with("Error")));
+        let args = crate::api::report::ReportArgs {
+            events: paths,
+            ..Default::default()
+        };
+        let report = crate::api::report::report(ws, &args).unwrap();
+        let json = serde_json::to_value(&report).unwrap();
+        let verdict = &json["verdict"]["events"];
+        assert_eq!(verdict["ok"], r.ok, "{verdict}");
+        let out = statuses(&r)[0].1 == Status::OutOfScope;
+        let of_report = &verdict["types"][0]["through"]["verifies"];
+        assert_eq!(!of_report["out_of_scope"].is_null(), out, "{of_report}");
+        (by_events, out)
+    }
+
+    /// <tyr-item id="5c387d7e-4d02-4110-8099-c76fb125a4f3" type="unittest">
+    /// An `out_of_scope` rule of a project alone is an `invalid-query` error of `tyr check`,
+    /// `tyr events` and the report's verdict, and puts nothing out of scope, when its `items` ask
+    /// for a link type no project here has or a value of a kind a field never holds, or its
+    /// `sources` for a value or a source type that no source it takes can have, or treat a field
+    /// of several values as one; the model still opens. A rule spelled right holds without a word,
+    /// also one for one of two source types, one that asks for no value, and one with a link type
+    /// of a listed project. While that project is missing a link type not known is a warning.
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_rule_that_can_never_mean_what_it_says_excuses_nothing() {
+        let all = "type == \"req\"";
+        for (items, sources, want) in [
+            (
+                "!linked_from(\"verifes\")",
+                None,
+                "items: unknown link type 'verifes' (there are: verifies, needs); did you mean 'verifies'?",
+            ),
+            (
+                "!reaches(\"R-1\", \"x\")",
+                None,
+                "items: unknown link type 'x'",
+            ),
+            ("key != 3", None, "items: key is text, never 3; write \"3\""),
+            (
+                "level != \"3\" || type == \"req\"",
+                None,
+                "items: level is a whole number, never \"3\"; write 3",
+            ),
+            (
+                all,
+                Some("rig != \"hill\""),
+                "sources: 'hill' is no value of rig (hil, sim); did you mean 'hil'?",
+            ),
+            (
+                all,
+                Some("rig != 5"),
+                "sources: rig is one of the texts hil, sim, never 5",
+            ),
+            (
+                all,
+                Some("rigs != \"hil\""),
+                "sources: rigs holds several values: use !(\"hil\" in rigs)",
+            ),
+            (all, Some("!(3 in rigs)"), "sources: rigs is text, never 3"),
+            (all, Some("text != 3"), "sources: text is text, never 3"),
+            (
+                all,
+                Some("slot != true"),
+                "sources: slot is a whole number, never true",
+            ),
+            (
+                all,
+                Some("type != \"runn\""),
+                "sources: 'runn' is no event source its events come from (run, bench); did you mean 'run'?",
+            ),
+            (
+                all,
+                Some("type != \"other\""),
+                "sources: 'other' is no event source",
+            ),
+        ] {
+            let (_d, ws) = ruled(items, sources, true);
+            let (told, out) = judged(&ws);
+            let want = format!("Error invalid-query: events 'result': out_of_scope (a): {want}");
+            assert!(told.len() == 1 && told[0].starts_with(&want), "{told:?}");
+            assert!(!out, "{items} {sources:?}");
+        }
+        for (items, sources) in [
+            ("linked_from(\"verifies\")", None),
+            ("!linked_from(\"needs\") && !links_to(\"needs\")", None),
+            ("key != \"T-3\" && key != \"\" && line != 3", None),
+            ("type == \"req\" || level == 2", None),
+            (all, Some("rig == \"hil\" && rig != \"\" && rig != null")),
+            (all, Some("type == \"bench\" || slot == 5")),
+            (
+                all,
+                Some("slot != \"5\" && \"hil\" in rigs && size(rigs) == 2"),
+            ),
+            (all, Some("type in [\"run\", \"bench\"] && text != \"3\"")),
+        ] {
+            let (_d, ws) = ruled(items, sources, true);
+            assert_eq!(judged(&ws), (Vec::new(), true), "{items} {sources:?}");
+        }
+        let (_d, ws) = ruled("!linked_from(\"nedes\")", None, false);
+        let (told, out) = judged(&ws);
+        assert!(
+            told.len() == 1
+                && told[0].starts_with("Warning invalid-query: ")
+                && told[0].contains("(project 'x/lib' is not available"),
+            "{told:?}"
+        );
+        assert!(!out);
+        let (_d, ws) = ruled("linked_from(\"verifies\")", None, false);
+        assert_eq!(judged(&ws), (Vec::new(), true));
+    }
+
+    /// <tyr-item id="ab352c91-397b-4eac-b92f-8043d4deac44" type="unittest">
+    /// An `out_of_scope` rule that names a key no item of the projects judged has, compared with
+    /// `==`, `!=` or `in`, is an `unknown-key` warning of `tyr check` and `tyr events`, and still
+    /// holds; the key of an obsolete item counts as there, and a part of a key or a macro's own
+    /// variable is not looked at.
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_rule_that_names_a_key_gone_is_told() {
+        for (items, key, out) in [
+            ("type == \"req\" && key != \"R-5\"", Some("R-5"), true),
+            ("key in [\"R-1\", \"R-7\"]", Some("R-7"), true),
+            ("fields.key == \"R-8\"", Some("R-8"), false),
+            ("key == \"R-1\" && key != \"T-2\"", None, true),
+            (
+                "key.startsWith(\"R-\") && !key.endsWith(\"-9\")",
+                None,
+                true,
+            ),
+            (
+                "[\"x\"].exists(key, key == \"x\") && type == \"req\"",
+                None,
+                true,
+            ),
+        ] {
+            let (_d, ws) = ruled(items, None, true);
+            let want: Vec<String> = (key.iter())
+                .map(|k| format!("Warning unknown-key: events 'result': out_of_scope (a): items: no item has the key '{k}': write the one it has now, or take it out of the rule"))
+                .collect();
+            assert_eq!(judged(&ws), (want, out), "{items}");
         }
     }
 }

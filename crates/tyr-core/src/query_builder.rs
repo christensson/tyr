@@ -18,8 +18,10 @@ use crate::model::{FieldDef, FieldKind, Model};
 pub enum Shape {
     /// One of a list of values (an enum field, the item type).
     Choice(Vec<String>),
-    /// Text (string, pattern and url fields, title, key, text, file).
+    /// Text (string and pattern fields, title, key, text, file).
     Text,
+    /// A link to a web page (url fields), which no text equals: set or not.
+    Url,
     /// A number (int and float fields).
     Number,
     /// True or false (bool fields, `obsolete`).
@@ -300,6 +302,7 @@ fn shape_of(kind: &str, values: Vec<String>, multiple: bool) -> Shape {
         "enum" => Shape::Choice(values),
         "int" | "float" => Shape::Number,
         "bool" => Shape::Bool,
+        "url" => Shape::Url,
         _ => Shape::Text,
     };
     match (multiple, one) {
@@ -324,6 +327,7 @@ fn kind_of(kind: &FieldKind) -> (&'static str, Vec<String>) {
         FieldKind::Int { .. } => ("int", Vec::new()),
         FieldKind::Float { .. } => ("float", Vec::new()),
         FieldKind::Bool => ("bool", Vec::new()),
+        FieldKind::Url => ("url", Vec::new()),
         _ => ("string", Vec::new()),
     }
 }
@@ -581,6 +585,7 @@ pub fn ops_for(field: &BuilderField) -> Vec<Op> {
         Shape::Choice(_) => vec![Op::Is, Op::IsNot, Op::AnyOf],
         Shape::Text => vec![Op::Contains, Op::Is, Op::IsNot, Op::StartsWith, Op::Matches],
         Shape::Number => vec![Op::Is, Op::IsNot, Op::Greater, Op::Less],
+        Shape::Url => vec![Op::IsSet, Op::NotSet],
         Shape::Bool => vec![Op::IsTrue, Op::IsFalse],
         Shape::Many(_) => vec![Op::Includes, Op::IsEmpty],
         Shape::Count => vec![Op::Is, Op::IsNot, Op::Greater, Op::Less],
@@ -589,7 +594,12 @@ pub fn ops_for(field: &BuilderField) -> Vec<Op> {
             .map(|(_, op)| *op)
             .collect(),
     };
-    if field.optional && !matches!(field.shape, Shape::Many(_) | Shape::Links | Shape::Count) {
+    if field.optional
+        && !matches!(
+            field.shape,
+            Shape::Many(_) | Shape::Links | Shape::Count | Shape::Url
+        )
+    {
         ops.extend([Op::IsSet, Op::NotSet]);
     }
     ops
@@ -1862,6 +1872,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
             Shape::Many(v) => format!("a list of {}", v.join(", ")),
             Shape::Number => "a number".to_string(),
             Shape::Bool => "true or false".to_string(),
+            Shape::Url => "a link; its parts are url and title".to_string(),
             Shape::Text | Shape::Links | Shape::Count => "text".to_string(),
         };
         let what = if f.optional {

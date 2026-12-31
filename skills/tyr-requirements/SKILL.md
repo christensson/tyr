@@ -53,7 +53,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   have more than one (`market: eu, uk`); not a combined value such as `eu_uk`. Change it with
   `tyr_set {fields: ["market+=us"]}` or `["market-=eu"]`, without sending the others. In
   queries it is a list: `"uk" in market`, never `market == "uk"`. A query naming a field,
-  enum value or item type the project lacks is refused: use the value, not its label.
+  enum value, item type or link type the project lacks is refused, and so is a value of
+  another kind (`slot == "2"` of an int): use the value, not its label.
 - **Keys**: a unique `pattern` field named `key`, such as `STK-\d+` or `SW-[A-Z]+-\d+`.
   Write `key=SW-BRK-#` and tyr takes the next free number; a required
   key with a fixed prefix (`STK-\d+`) may be left out. The name `key` makes it the item's

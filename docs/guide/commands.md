@@ -140,7 +140,8 @@ are refused.
 ### `tyr list`
 
 - `-f NAME=VALUE` keeps the items with that value, `-f NAME=` those without the field, and
-  `--linked-to ITEM` those directly linked to or from it.
+  `--linked-to ITEM` those directly linked to or from it. The value is read as the field's type
+  has it: `10`, `10.0` and `1e1` are the same number, and `ten` is refused.
 - `-s WORDS` (`--search`) keeps the items whose title, key, text or text fields (string,
   text and markdown) hold every word, in any case: those with every word in the title or key
   first, then in the text, then in fields. Such a row ends with the fields that alone hold a
@@ -851,7 +852,8 @@ use (`"uk" in market`).
 
 A query that can never match is refused too, since its empty answer (or, with a negation,
 every item) would look like a result: a misspelt field, a value its enum does not have, an
-item type the model does not define. A value is written as the model defines it, not as a
+item type the model does not define, a value of a kind the field never holds, and a link type
+that neither this project nor one its model lists has. A value is written as the model defines it, not as a
 label shows it, and a field of another project is queried there:
 
 ```text
@@ -859,10 +861,17 @@ $ tyr list -q '"ASIL B" in safety'
 error: 'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B)
 $ tyr list -q 'type == "prd_req"'
 error: unknown item type 'prd_req' (the model defines: veh_req); another project has it: `tyr list --project acme/platform`
+$ tyr list -q 'latency_ms != "10"'
+error: latency_ms is a number, never "10"; write 10.0
+$ tyr list -q '!linked_from("verifes")'
+error: unknown link type 'verifes' (there are: refines, verifies); did you mean 'verifies'?
 ```
 
 The same holds for `--field`, over MCP and in Search of both UIs; `tyr check` reports such a
-`<tyr-query>` in a document (`invalid-query`).
+`<tyr-query>` in a document (`invalid-query`). Not found, so look at what the query gives: a
+misspelt value of a free text (`lane != "wbe"`), a part of a value (`!rig.startsWith("hill")`),
+and the type of a link in `links` (`links.exists(l, l.type == "verifes")`). While a project the
+model lists is not available, a link type may be its own and is not refused.
 
 With `--project`, `linked_from` also counts the links that this project and the others its model
 lists write into the other one, never those of a project it doesn't list

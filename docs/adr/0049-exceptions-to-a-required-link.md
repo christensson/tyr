@@ -33,6 +33,9 @@ in a run, but it says something else (this run was not meant to judge it) and `c
   excuse a requirement nobody decided on.
 - **Mistakes are told when the model is read**: a field no type of the rule has, a value its
   enum does not have, an item type the model does not have. Where the items are another project's, `check` tells them.
+  A link type that no project here has and a value of a kind the field never holds `check` tells
+  too (amended 2026-12; ADR 0046 says why the model still opens), and an exception with a mistake
+  excepts nothing. A key that no item has is a warning.
 - **An exception removes a need, never a result.** In `tyr events` it changes `no link`
   only, to a status of its own, `no link needed`, which `--strict` accepts. A test linked to
   an excepted item is judged as always.

@@ -343,6 +343,24 @@ impl FieldKind {
         }
     }
 
+    /// `raw` read as a value of this kind, to look for: a number in any form it can be written
+    /// in, also out of its range. A text that a pattern does not allow is a text all the same.
+    pub fn read(&self, raw: &str) -> Option<Value> {
+        let any = match self {
+            FieldKind::Int { .. } => FieldKind::Int {
+                min: None,
+                max: None,
+            },
+            FieldKind::Float { .. } => FieldKind::Float {
+                min: None,
+                max: None,
+            },
+            FieldKind::Bool | FieldKind::Url | FieldKind::Enum(_) => return self.parse(raw).ok(),
+            _ => return Some(Value::String(raw.to_string())),
+        };
+        any.parse(raw).ok()
+    }
+
     pub fn describe(&self) -> String {
         match self {
             FieldKind::String => "string".into(),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
 use crate::graph::{ItemRef, World, WorldEdge, value_text};
-use crate::model::{DOC_TYPE, Direction};
+use crate::model::{DOC_TYPE, Direction, ItemType};
 use crate::query::{Dropped, Query};
 
 pub mod sort;
@@ -250,11 +250,14 @@ pub struct LinkRef {
 
 /// Whether `have` (an item's or a document's fields) matches every `field` argument:
 /// `name` (it has the field), `name=value`, `name=a,b` (a multiple field holding both),
-/// `name=` (it lacks it).
+/// `name=` (it lacks it). A value is compared as it is written, and read as the field of `def`
+/// takes it: `10`, `10.0` and `1e1` are one number.
 fn fields_match(
+    def: Option<&ItemType>,
     have: &BTreeMap<String, serde_json::Value>,
     fields: &[(String, Option<String>)],
 ) -> bool {
+    let read = |name: &str, want: &str| def?.field(name)?.kind.read(want);
     fields.iter().all(|(k, v)| match (have.get(k), v) {
         // A multiple field matches when it holds every value given.
         (Some(serde_json::Value::Array(have)), Some(want)) if want.trim().is_empty() => {
@@ -265,7 +268,9 @@ fn fields_match(
             .map(str::trim)
             .filter(|w| !w.is_empty())
             .all(|w| have.iter().any(|h| value_text(h) == w)),
-        (Some(have), Some(want)) => value_text(have) == *want,
+        (Some(have), Some(want)) => {
+            value_text(have) == *want || read(k, want).is_some_and(|w| w == *have)
+        }
         (Some(_), None) => true,
         // `name=`: items without the field.
         (None, Some(want)) => want.trim().is_empty(),
@@ -502,7 +507,7 @@ fn matching(
             (with_obsolete || !it.obsolete)
                 && (k != 0 || scope.contains(&it.file))
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
-                && fields_match(&it.fields, &fields)
+                && fields_match(p.model.item_type(&it.item_type), &it.fields, &fields)
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
                 && (words.is_empty()
                     || words_in(p, it, &words)
@@ -1036,7 +1041,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         .filter(|&i| {
             let d = &p.docs[i];
             (k != 0 || scope.contains(&d.key))
-                && fields_match(&values(d), &fields)
+                && fields_match(Some(&p.model.documents), &values(d), &fields)
                 && (words.is_empty() || crate::query::words_match(&words, Some(&d.key), &d.title))
         })
         .collect();
@@ -1171,11 +1176,9 @@ pub fn as_query(ws: &Workspace, args: &ListArgs) -> Result<Option<String>> {
         let names: Vec<String> = args.types.iter().map(|t| cel_string(t)).collect();
         parts.push(format!("type in [{}]", names.join(", ")));
     }
-    for f in &args.field {
-        let (name, want) = match split_field(f) {
-            Ok((k, v)) => (k, Some(v)),
-            Err(_) => (f.trim().to_string(), None),
-        };
+    let fields = field_args(args);
+    refuse_fields(&ws.snapshot().world(), 0, false, &fields)?;
+    for (name, want) in fields {
         parts.push(field_query(model, &name, want.as_deref())?);
     }
     if let Some(r) = &args.linked_to {
@@ -1220,35 +1223,23 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
     };
     // The literals a value written as `w` stands for, by the kinds the field has.
     let literals = |w: &str| -> Vec<String> {
-        // A value its kind does not accept is kept as written: as a string.
-        let mut out: Vec<String> = vec![cel_string(w)];
+        let mut out: Vec<String> = Vec::new();
         for d in &defs {
-            let lit = match &d.kind {
-                FieldKind::String
-                | FieldKind::Enum(_)
-                | FieldKind::Pattern(_)
-                | FieldKind::Text
-                | FieldKind::Markdown => Some(cel_string(w)),
-                FieldKind::Int { .. } => w
-                    .parse::<i64>()
-                    .ok()
-                    .filter(|i| i.to_string() == w)
-                    .map(|i| i.to_string()),
-                // `list` compares the value as written by JSON (`10.0`).
-                FieldKind::Float { .. } => w
-                    .parse::<f64>()
-                    .ok()
-                    .and_then(serde_json::Number::from_f64)
-                    .map(|n| n.to_string())
-                    .filter(|t| t == w),
-                FieldKind::Bool => (w == "true" || w == "false").then(|| w.to_string()),
-                FieldKind::Url => None,
+            // A field of several values holds each as text.
+            let lit = match d.kind.read(w).filter(|_| !d.multiple) {
+                Some(v) if v.is_number() || v.is_boolean() => Some(v.to_string()),
+                None if !d.multiple => None,
+                _ => Some(cel_string(w)),
             };
             if let Some(l) = lit
                 && !out.contains(&l)
             {
                 out.push(l);
             }
+        }
+        // One that the model dropped and items still have.
+        if out.is_empty() {
+            out.push(cel_string(w));
         }
         out
     };

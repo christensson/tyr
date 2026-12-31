@@ -314,6 +314,26 @@ Malfunction it reveals: A mistake that cannot be seen when the model is read nev
 ```
 
 ```xml tyr
+<tyr-item id="c5cb0305-93a3-4012-b96d-72b292f99724" type="case">
+```
+
+### An exception that asks for a link type that no project has excepts nothing
+
+Fault: Exception (a) names `verifes`, which is no link type, so that `!linked_from("verifes")` is true of `R-1`, which has no test.
+
+Near miss: Exception (b) names `reviews`, which is one: `R-2`, reviewed, needs no test.
+
+Expected: `check` reports `invalid-query` at the model file, naming `verifies`, and `missing-incoming-link` for `R-1`; `coverage` counts one item excepted, `R-2`.
+
+Malfunction it reveals: A gap excepted by a misspelt link type, with coverage at 100 %.
+
+```xml tyr
+<tyr-field name="case">except-link-type</tyr-field>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0eccae6d-567c-4193-9948-3b8ed7692ad1" type="case">
 ```
 
@@ -2147,6 +2167,87 @@ Malfunction it reveals: A mistake that cannot be seen when the model is read nev
 ```
 
 ```xml tyr
+<tyr-item id="25085383-b30c-45c0-8680-91e3ae94b773" type="case">
+```
+
+### A rule for a rig that there is not excuses nothing
+
+Fault: Rule (a) excuses `T-1` where `rig != "hill"`, and the rigs are `hil` and `sim`: it would hold in every run, also on the rig that is to run it. `T-1` has no result.
+
+Near miss: Rule (b), `rig != "sim"`, is spelled right: `T-2` and `R-2` are out of scope on `hil`.
+
+Expected: `check` and `events` report `invalid-query` at the model file, naming `hil`; `R-1` is `none`, and the run is not ok.
+
+Malfunction it reveals: A requirement excused in every run by a slip in the value of a source's field, with an ok.
+
+```xml tyr
+<tyr-field name="case">out-of-scope-source-value</tyr-field>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6bd3f1a6-2259-4fcd-946e-3bd83f3da3f3" type="case">
+```
+
+### A rule that asks for a link type that no project has excuses nothing
+
+Fault: Rule (a) excuses `R-1` where `!linked_from("verifes")`, which is true of every item. Its test `T-1` has no result.
+
+Near miss: Rule (b) asks for `allocates`, a link type of the listed project `lib` alone: `R-2` is out of scope by it.
+
+Expected: `check` and `events` report `invalid-query` at the model file, naming `verifies`; `R-1` is `none`, and the run is not ok.
+
+Malfunction it reveals: A requirement excused by a misspelt link type, with an ok.
+
+```xml tyr
+<tyr-field name="case">out-of-scope-link-type</tyr-field>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="314ed731-3982-4fd0-939c-96842feaa619" type="case">
+```
+
+### A rule that compares a number with a text excuses nothing
+
+Fault: Rule (a) compares `slot`, a whole number, with the text `"2"`: with `!=` it would excuse every test that has a slot. `T-1`, in slot 2, has no result.
+
+Near miss: Rule (b) compares it with the number `3`: `T-2` and `R-2` are out of scope.
+
+Expected: `check` and `events` report `invalid-query` at the model file, with `2` to write; `R-1` is `none`, and the run is not ok.
+
+Malfunction it reveals: A test excused by quotes around a number, with an ok.
+
+```xml tyr
+<tyr-field name="case">out-of-scope-value-type</tyr-field>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
+<tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d174364f-7bac-4a90-998c-978fac0ccb82" type="case">
+```
+
+### A rule that names a key no item has any more is told
+
+Fault: The rule excuses every requirement but `R-5` and `R-2`. `R-5` is `R-1` now, so the rule excuses it, and its test has no result.
+
+Near miss: `R-2`, which the rule names too, is there: it is judged, and nothing is said of it.
+
+Expected: `check` and `events` warn with `unknown-key` at the model file, naming `R-5`; `R-1` is out of scope, as the rule says, and `--strict` fails.
+
+Malfunction it reveals: A requirement that a new key moved out of a gate, with an ok.
+
+```xml tyr
+<tyr-field name="case">out-of-scope-key-gone</tyr-field>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="29fed57e-5901-4234-b1b9-f8d74f0ca7b3" type="case">
 ```
 
@@ -2819,6 +2920,26 @@ Malfunction it reveals: A query that can never match passed as an empty or a ful
 <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
 <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
 <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4c755978-c888-411a-9c8d-6be125a9e490" type="case">
+```
+
+### A list that asks for a link type or a kind of value there is not
+
+Fault: Three lists: `!linked_from("verifes")`, a link type of no project; `slot != "2"`, a number compared with a text; `key == 1`, a text compared with a number.
+
+Near miss: The same questions spelled right, in one query: it finds `R-1`, as is written there.
+
+Expected: `invalid-query` at each of the first three, with the link type meant or the value to write, and no `stale-query`.
+
+Malfunction it reveals: A list of every requirement, or of none, that reads as the answer to what was asked.
+
+```xml tyr
+<tyr-field name="case">invalid-query-never</tyr-field>
+<tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
 </tyr-item>
 ```
 
@@ -3997,7 +4118,7 @@ Fault: At the head the outcome of `testrun` also passes `skipped` and no longer 
 
 Near miss: The first rule of `out_of_scope` has only its reason reworded, and the outcome of `audit` passes one value less: neither is named as weaker.
 
-Expected: `report --base HEAD` names the three weaker rules of `testrun` for the tool owner, beside the model's changed lines; no finding or gap changes.
+Expected: `report --base HEAD` names the three weaker rules of `testrun` for the tool owner, beside the model's changed lines; no finding or gap changes. (The first rule names `T-2`, which no item has: an `unknown-key` warning at both versions.)
 
 Malfunction it reveals: A run that needs to show less than before, with no line that asks the tool owner to look.
 

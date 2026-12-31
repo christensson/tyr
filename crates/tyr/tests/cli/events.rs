@@ -1605,8 +1605,8 @@ fn summary_counts_idle_rules() {
         );
     };
     rules(concat!(
-        "      - {items: 'type == \"test\"', sources: 'machine == \"none\"', reason: Idle one.}\n",
-        "      - {items: 'type == \"test\"', sources: 'machine == \"none\"', reason: Idle two.}\n",
+        "      - {items: 'type == \"test\"', sources: 'machine == \"\"', reason: Idle one.}\n",
+        "      - {items: 'type == \"test\"', sources: 'machine == \"\"', reason: Idle two.}\n",
     ));
     let r = tyr(p, &["events", "*.log", "--summary", "--strict"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);

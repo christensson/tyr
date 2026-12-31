@@ -1,0 +1,544 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (a): sources: 'hill' is no value of rig (hil, sim); did you mean 'hil'?",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 2,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "invalid-query"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (a): sources: 'hill' is no value of rig (hil, sim); did you mean 'hil'?",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "1c4797edcac59c9917c2c12a050db30c0d32c88e02437615ad5b8d5bd3bbe7f6",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [],
+            "items": "key == \"T-1\"",
+            "items_out": 0,
+            "reason": "Only the rig with the valve runs it.",
+            "sources": "rig != \"hill\""
+          },
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "key == \"T-2\"",
+            "items_out": 1,
+            "reason": "Needs the simulated road.",
+            "sources": "rig != \"sim\""
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "rig": "hil"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 21,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 19,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "The third test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "none": 1,
+              "out_of_scope": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "The first requirement.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "The second requirement.",
+                  "type": "req"
+                },
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "out_of_scope": 1,
+                    "outcome": "none"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 2,
+      "test": 3
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 1,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "1c4797edcac59c9917c2c12a050db30c0d32c88e02437615ad5b8d5bd3bbe7f6"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "none": 1,
+              "out_of_scope": 1
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [
+        {
+          "code": "invalid-query",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "events 'result': out_of_scope (a): sources: 'hill' is no value of rig (hil, sim); did you mean 'hil'?",
+          "severity": "error"
+        }
+      ],
+      "errors": 1,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "1c4797edcac59c9917c2c12a050db30c0d32c88e02437615ad5b8d5bd3bbe7f6",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [],
+              "items": "key == \"T-1\"",
+              "items_out": 0,
+              "reason": "Only the rig with the valve runs it.",
+              "sources": "rig != \"hill\""
+            },
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "key == \"T-2\"",
+              "items_out": 1,
+              "reason": "Needs the simulated road.",
+              "sources": "rig != \"sim\""
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "rig": "hil"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 21,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 19,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "The third test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "none": 1,
+                "out_of_scope": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The first requirement.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "The second requirement.",
+                    "type": "req"
+                  },
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "out_of_scope": 1,
+                      "outcome": "none"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "420d9de221ddf44a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6fe6fd61d9b9ef6f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "The second requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "79c2d7f5c124fae0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 9,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "5231444cc10b8431",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 14,
+          "title": "The second test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "81b9be5c89854523",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 19,
+          "title": "The third test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "1c4797edcac59c9917c2c12a050db30c0d32c88e02437615ad5b8d5bd3bbe7f6"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "0bd7ad1aa7f926a43032cf5294e0d06d8a6906ac92b2609be595b45e1da93210"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "events 'result': out_of_scope (a): sources: 'hill' is no value of rig (hil, sim); did you mean 'hil'?",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 1,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "none": 1,
+                "out_of_scope": 1
+              }
+            },
+            "type": "result",
+            "without_result": 1
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

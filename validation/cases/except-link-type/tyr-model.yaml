@@ -1,0 +1,23 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: review
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'key != "R-2" && !linked_from("verifes")'
+          reason: No test is planned.
+        - items: 'linked_from("reviews")'
+          reason: Reviewed instead.
+  - {name: reviews, from: review, to: req}

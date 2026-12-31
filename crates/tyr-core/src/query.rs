@@ -21,7 +21,7 @@ use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
 
 use crate::graph::{Graph, ItemRef, World, key_or_short};
-use crate::model::ItemType;
+use crate::model::{FieldDef, ItemType};
 use crate::scan::Project;
 use crate::users::Listed;
 
@@ -30,7 +30,7 @@ mod unset;
 use steps::Steps;
 pub(crate) use steps::refused_value;
 mod names;
-pub use names::{Dropped, Refusal, field_refusal, field_refusal_over};
+pub use names::{Dropped, Never, Refusal, field_refusal, field_refusal_over};
 mod selection;
 pub use names::{Place, Reads};
 pub(crate) use selection::refused_unknown;
@@ -171,12 +171,12 @@ enum Given {
     Everything,
 }
 
-/// The fields of `types` that hold several values wherever they are: a comparison of one
+/// Those of `fields` that hold several values wherever they are: a comparison of one
 /// with a single value is a mistake CEL would answer with a silent false. A name that is
 /// single in some item type (a shared field type) can be compared.
-fn multiple_fields<'a>(types: impl Iterator<Item = &'a ItemType>) -> BTreeSet<&'a str> {
+fn multiple_fields<'a>(fields: impl Iterator<Item = &'a FieldDef>) -> BTreeSet<&'a str> {
     let (mut several, mut one) = (BTreeSet::new(), BTreeSet::new());
-    for f in types.flat_map(|t| t.fields.iter()) {
+    for f in fields {
         match f.multiple {
             true => several.insert(f.name.as_str()),
             false => one.insert(f.name.as_str()),
@@ -480,7 +480,7 @@ impl Query {
     /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
     /// items of `types`.
     pub fn check_multiple<'a>(&self, types: impl Iterator<Item = &'a ItemType>) -> Result<()> {
-        let multiple = multiple_fields(types);
+        let multiple = multiple_fields(types.flat_map(|t| t.fields.iter()));
         match multiple.is_empty() {
             true => Ok(()),
             false => check_lists(self.program.expression(), &multiple),

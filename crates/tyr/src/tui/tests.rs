@@ -3456,7 +3456,7 @@ fn starts_from_commands() {
             ..Default::default()
         },
         ListArgs {
-            field: strings(&["latency_ms=abc"]),
+            field: strings(&["latency_ms=1e1"]),
             ..Default::default()
         },
         ListArgs {
@@ -3493,7 +3493,7 @@ fn starts_from_commands() {
     let e = as_query(
         &app.ws,
         &ListArgs {
-            field: strings(&["standard=x"]),
+            field: strings(&["standard=https://example.com/x"]),
             ..Default::default()
         },
     )

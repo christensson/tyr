@@ -19,7 +19,7 @@
       "introduced": {
         "count": 0
       },
-      "unchanged": 2
+      "unchanged": 3
     },
     "gaps": [],
     "head": {
@@ -85,7 +85,7 @@
       "check": {
         "errors": 0,
         "ok": true,
-        "warnings": 2
+        "warnings": 3
       },
       "coverage": {
         "gaps": 0,
@@ -140,7 +140,7 @@
     "mode": "baseline",
     "open": {
       "findings": {
-        "count": 2,
+        "count": 3,
         "rows": [
           {
             "code": "tag-style",
@@ -158,6 +158,14 @@
             "item": "T-1",
             "line": 16,
             "message": "tags are visible, but the model asks for plain tags; `tyr check --fix` rewrites them (files: tags: hidden)",
+            "severity": "warning"
+          },
+          {
+            "code": "unknown-key",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "events 'testrun': out_of_scope (a): items: no item has the key 'T-2': write the one it has now, or take it out of the rule",
             "severity": "warning"
           }
         ]
@@ -236,7 +244,7 @@
       "check": {
         "errors": 0,
         "ok": true,
-        "warnings": 2
+        "warnings": 3
       },
       "coverage": {
         "gaps": 0,

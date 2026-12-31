@@ -123,7 +123,7 @@ fn command_tui_refusals() {
             "`tyr --project tyr/brake-customer-reqs tui`",
         ),
         (
-            &["list", "-f", "standard=x", "--tui"],
+            &["list", "-f", "standard=https://example.com/x", "--tui"],
             "url field 'standard'",
         ),
         (&["list", "-t", "nope", "--tui"], "unknown item type 'nope'"),

@@ -7,6 +7,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::api::events::scope::{asked_for_keys, never};
+use crate::diagnostic::{Code, Severity};
 use crate::graph::{ItemRef, World};
 use crate::model::trace::Obligation;
 use crate::model::{Exception, ItemType, LinkRule, Model, split_qualified};
@@ -20,9 +22,16 @@ pub struct Excepted {
     pub problems: Vec<(usize, String)>,
 }
 
-/// Which of `subjects` the exceptions of a requirement excuse. A query that fails on an
-/// item does not except it, whatever the other subjects are, and says so in `problems`.
-pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Excepted {
+/// Which of `subjects` the exceptions `except` of a requirement excuse: that of the rule, of
+/// project `k`, for links from other items (`true`) or to them. A query that fails on an
+/// item does not except it, whatever the other subjects are, and one that asks for what cannot
+/// be excepts none; both are in `problems`.
+pub fn excepted(
+    w: &World,
+    (k, rule, incoming): (usize, &LinkRule, bool),
+    except: &[Exception],
+    subjects: &[ItemRef],
+) -> Excepted {
     let mut out = Excepted::default();
     if except.is_empty() {
         return out;
@@ -31,7 +40,12 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
     for r in subjects {
         left.entry(r.project).or_default().push(r.item);
     }
+    let mistakes = mistakes(w, k, rule, incoming, except);
     for (n, x) in except.iter().enumerate() {
+        if let Some((_, _, m)) = mistakes.iter().find(|(i, ..)| *i == n) {
+            out.problems.push((n, m.clone()));
+            continue;
+        }
         let q = match Query::compile(&x.items) {
             Ok(q) => q,
             Err(e) => {
@@ -80,10 +94,10 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
     out
 }
 
-/// What is wrong with the exceptions of `model`, the opened project's: names and values
-/// that the types of other projects lack (the model could not tell when it was read), and
-/// queries that fail. Each with the rule and requirement it is about.
-pub fn problems(w: &World) -> Vec<String> {
+/// What is wrong with the exceptions of the opened project's model: those that ask for what
+/// cannot be, that fail, or that name a key no item has. Each with the rule and requirement it
+/// is about.
+pub fn problems(w: &World) -> Vec<(Severity, Code, String)> {
     let model = &w.own().project.model;
     let mut out = Vec::new();
     for rule in &model.links {
@@ -92,15 +106,30 @@ pub fn problems(w: &World) -> Vec<String> {
             if except.is_empty() {
                 continue;
             }
-            let mut found = named_wrong(w, model, rule, incoming);
-            for (n, p) in excepted(w, except, &subjects(w, 0, rule, incoming)).problems {
-                if !found.iter().any(|(k, _)| *k == n) {
-                    found.push((n, p));
+            let mut found: Vec<(usize, Severity, Code, String)> =
+                (mistakes(w, 0, rule, incoming, except).into_iter())
+                    .map(|(n, severity, m)| (n, severity, Code::InvalidQuery, m))
+                    .collect();
+            let about = subjects(w, 0, rule, incoming);
+            for (n, p) in excepted(w, (0, rule, incoming), except, &about).problems {
+                if !found.iter().any(|f| f.0 == n) {
+                    found.push((n, Severity::Error, Code::InvalidQuery, p));
                 }
             }
-            found.sort();
-            out.extend(found.into_iter().map(|(n, p)| {
-                format!(
+            let (projects, missing) = projects(w, 0, rule, incoming);
+            let asked = asked_for_keys(w, &projects, !missing.is_empty(), rule.taken);
+            for (n, x) in except.iter().enumerate() {
+                if let Some(ks) = &asked
+                    && !found.iter().any(|f| f.0 == n)
+                    && let Ok(q) = Query::compile(&x.items)
+                    && let Some(m) = q.key_gone(w, ks)
+                {
+                    found.push((n, Severity::Warning, Code::UnknownKey, m));
+                }
+            }
+            found.sort_by(|a, b| (a.0, &a.3).cmp(&(b.0, &b.3)));
+            out.extend(found.into_iter().map(|(n, severity, code, p)| {
+                let m = format!(
                     "links '{}': {}: except ({}): items: {p}",
                     rule.name,
                     if incoming {
@@ -109,7 +138,8 @@ pub fn problems(w: &World) -> Vec<String> {
                         "require_outgoing"
                     },
                     crate::api::events::letter(n)
-                )
+                );
+                (severity, code, m)
             }));
         }
     }
@@ -126,19 +156,13 @@ pub fn moved(
     incoming: bool,
     before: &[Exception],
 ) -> std::result::Result<(usize, usize), &'static str> {
-    let model = &w.own().project.model;
-    let ends = if incoming { &rule.to } else { &rule.from };
-    let away = |t: &String| {
-        split_qualified(t).is_some_and(|(p, _)| w.index_of(p).and_then(|k| w.member(k)).is_none())
-    };
-    if ends.iter().any(away) {
+    if !projects(w, 0, rule, incoming).1.is_empty() {
         return Err("a project of theirs is not available");
     }
     let about = subjects(w, 0, rule, incoming);
     let items = |except: &[Exception]| {
-        let found = excepted(w, except, &about);
-        (found.problems.is_empty() && mistakes(w, model, rule, incoming, except).is_empty())
-            .then(|| found.by.into_keys().collect::<BTreeSet<ItemRef>>())
+        let found = excepted(w, (0, rule, incoming), except, &about);
+        (found.problems.is_empty()).then(|| found.by.into_keys().collect::<BTreeSet<ItemRef>>())
     };
     let fails = "a query cannot be answered over them";
     let then = items(before).ok_or(fails)?;
@@ -146,25 +170,43 @@ pub fn moved(
     Ok((now.difference(&then).count(), then.difference(&now).count()))
 }
 
-/// The mistakes in the exceptions of a rule with subjects in other projects, when all of
-/// those are loaded.
-fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec<(usize, String)> {
+/// The projects of the types that the requirement of `rule`, of project `k`, is about: those
+/// that are loaded, and the ids of the others.
+fn projects<'a>(
+    w: &World,
+    k: usize,
+    rule: &'a LinkRule,
+    incoming: bool,
+) -> (Vec<usize>, Vec<&'a str>) {
     let ends = if incoming { &rule.to } else { &rule.from };
-    if !ends.iter().any(|t| split_qualified(t).is_some()) {
-        return Vec::new();
+    let (mut loaded, mut missing) = (Vec::new(), Vec::new());
+    if ends.is_empty() || ends.iter().any(|t| split_qualified(t).is_none()) {
+        loaded.push(k);
     }
-    mistakes(w, model, rule, incoming, rule.exceptions(incoming))
+    for (p, _) in ends.iter().filter_map(|t| split_qualified(t)) {
+        match w.index_of(p).filter(|&j| w.member(j).is_some()) {
+            Some(j) if !loaded.contains(&j) => loaded.push(j),
+            None if !missing.contains(&p) => missing.push(p),
+            _ => {}
+        }
+    }
+    (loaded, missing)
 }
 
-/// The queries of `except` that name what no item of the types `rule` is about has, when
-/// all of these types' projects are loaded.
+/// The queries of `except` that ask for what no item of the types `rule`, of project `k`, is
+/// about can have, with how bad that is; of names and values only when all of these types'
+/// projects are loaded.
 fn mistakes(
     w: &World,
-    model: &Model,
+    k: usize,
     rule: &LinkRule,
     incoming: bool,
     except: &[Exception],
-) -> Vec<(usize, String)> {
+) -> Vec<(usize, Severity, String)> {
+    let Some(own) = w.member(k).filter(|_| !except.is_empty()) else {
+        return Vec::new();
+    };
+    let model = &own.project.model;
     let ends = if incoming { &rule.to } else { &rule.from };
     let mut types: Vec<&ItemType> = Vec::new();
     let mut docs: Vec<&ItemType> = Vec::new();
@@ -175,12 +217,13 @@ fn mistakes(
         docs.push(&model.documents);
         known.extend(model.items.iter().map(|i| i.name.as_str()));
     }
+    let (ks, missing) = projects(w, k, rule, incoming);
     for t in ends {
         let (m, ty) = match split_qualified(t) {
             None => (model, t.as_str()),
             Some((p, ty)) => match w.index_of(p).and_then(|k| w.member(k)) {
                 Some(m) => (&m.project.model, ty),
-                None => return Vec::new(),
+                None => continue,
             },
         };
         types.extend(m.items.iter().filter(|i| ty == "*" || i.name == ty));
@@ -191,15 +234,21 @@ fn mistakes(
             }
         }
     }
-    // A type that is not there is reported on its own.
-    if types.is_empty() {
-        return Vec::new();
+    // A type that is not there is reported on its own, and so is a project.
+    if !missing.is_empty() {
+        types.clear();
+        docs.clear();
     }
     (except.iter().enumerate())
         .filter_map(|(n, x)| {
             let q = Query::compile(&x.items).ok()?;
-            let wrong = (q.mistake(&types, &docs)).or_else(|| q.unknown_type(&known))?;
-            Some((n, wrong))
+            let misread = || (q.mistake(&types, &docs)).or_else(|| q.unknown_type(&known));
+            let named = match types.is_empty() {
+                true => None,
+                false => misread().map(|m| (Severity::Error, m)),
+            };
+            let (severity, m) = named.or_else(|| never(w, &q, &ks, k, &types, &docs, &missing))?;
+            Some((n, severity, m))
         })
         .collect()
 }
@@ -264,7 +313,10 @@ pub fn excusing<'a>(w: &World<'a>, r: ItemRef, sees: &dyn Fn(usize) -> bool) -> 
                     continue;
                 }
                 for x in except {
-                    if !excepted(w, std::slice::from_ref(x), &[r]).by.is_empty() {
+                    if !excepted(w, (k, rule, incoming), std::slice::from_ref(x), &[r])
+                        .by
+                        .is_empty()
+                    {
                         out.push(Excuse {
                             rule,
                             incoming,
@@ -307,7 +359,7 @@ impl<'a> Incoming<'a> {
             let about: Vec<ItemRef> = (without.iter().copied())
                 .filter(|&r| is_about(w, k, rule, true, r))
                 .collect();
-            let by = excepted(w, except, &about).by;
+            let by = excepted(w, (k, rule, true), except, &about).by;
             for r in about {
                 match by.get(&r) {
                     Some(n) => {
@@ -553,5 +605,114 @@ mod tests {
         assert!((coverage(&ws, &CoverageArgs::default()).unwrap().rules).is_empty());
         assert_eq!(in_run(&ws, "no_link"), [2, 5, 6, 8].map(id));
         assert_eq!(in_run(&ws, "no_link_needed"), [3, 4, 7].map(id));
+    }
+
+    /// <tyr-item id="2923a0b4-adcf-495c-9c36-d4a006a95982" type="unittest">
+    /// An exception that asks for a link type no project here has, or a value of a kind that a
+    /// field never holds, is an `invalid-query` error of `tyr check` and excepts nothing, in
+    /// `coverage` too, and so is one over another project's items that names an enum value their
+    /// field does not have, also with `!`; one that names a key no item has is an `unknown-key`
+    /// warning and still holds. One spelled right excepts without a word, and one with a link type
+    /// that is not known, while a listed project is not available, is a warning.
+    /// <tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_exception_that_can_never_mean_what_it_says_excepts_nothing() {
+        let run = |to: &str, items: &str, lib: bool| {
+            let d = tempfile::tempdir().unwrap();
+            let top = crate::store::canonical(d.path()).unwrap();
+            let write = |dir: &str, model: &str, text: &str| {
+                std::fs::create_dir_all(top.join(dir)).unwrap();
+                std::fs::write(top.join(dir).join("tyr-model.yaml"), model).unwrap();
+                std::fs::write(top.join(dir).join("r.md"), text).unwrap();
+            };
+            let req = concat!(
+                "items:\n  - name: req\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: by, type: {type: enum, values: [test, review]}}\n",
+                "  - name: test\n",
+            );
+            let one = |n: usize| {
+                format!(
+                    "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\" by=\"review\">\nR\n</tyr-item>\n",
+                    id(n)
+                )
+            };
+            let main = format!(
+                "id: x/main\nexternals: [{{id: x/lib, path: ../lib}}]\nfiles:\n  - {{name: markdown, tags: hidden}}\n{req}links:\n  - name: verifies\n    from: test\n    to: '{to}'\n    require_incoming: {{except: [{{items: '{items}', reason: Why.}}]}}\n"
+            );
+            write("main", &main, &one(1));
+            if lib {
+                let model = format!(
+                    "id: x/lib\nfiles:\n  - {{name: markdown, tags: hidden}}\n{req}links:\n  - {{name: needs, from: req, to: req}}\n"
+                );
+                write("lib", &model, &one(2));
+            }
+            let ws = Workspace::open(&top.join("main"), Access::ReadOnly).unwrap();
+            let told: Vec<String> = (crate::check::check(&ws.snapshot().world()).into_iter())
+                .filter(|d| d.message.contains("except (a)"))
+                .map(|d| format!("{:?} {}: {}", d.severity, d.code.as_str(), d.message))
+                .collect();
+            let c = coverage(&ws, &CoverageArgs::default()).unwrap();
+            (told, c.rules[0].excepted())
+        };
+        let at = "links 'verifies': require_incoming: except (a): items: ";
+        for (to, items, want) in [
+            (
+                "req",
+                "!linked_from(\"verifes\")",
+                "Error invalid-query: AT'verifes'",
+            ),
+            (
+                "req",
+                "key != 3",
+                "Error invalid-query: ATkey is text, never 3",
+            ),
+            (
+                "req",
+                "obsolete != \"yes\"",
+                "Error invalid-query: ATobsolete is true or false",
+            ),
+            (
+                "x/lib:req",
+                "by != \"reveiw\"",
+                "Error invalid-query: AT'reveiw' is no value of by",
+            ),
+            (
+                "x/lib:req",
+                "!links_to(\"x\")",
+                "Error invalid-query: AT'x'",
+            ),
+        ] {
+            let (told, excepted) = run(to, items, true);
+            let want = want.replace("AT'verifes'", "ATunknown link type 'verifes'");
+            let want = want
+                .replace("AT'x'", "ATunknown link type 'x'")
+                .replace("AT", at);
+            assert!(told.len() == 1 && told[0].starts_with(&want), "{told:?}");
+            assert_eq!(excepted, 0, "{items}");
+        }
+        for (to, items) in [
+            ("req", "by == \"review\" && key == \"R-1\""),
+            (
+                "req",
+                "!linked_from(\"verifies\") && !links_to(\"needs\") && line != 9",
+            ),
+            ("x/lib:req", "by != \"test\" && key != \"\""),
+        ] {
+            assert_eq!(run(to, items, true), (Vec::new(), 1), "{items}");
+        }
+        let (told, excepted) = run("req", "key != \"R-9\"", true);
+        let want = format!("Warning unknown-key: {at}no item has the key 'R-9'");
+        assert!(told.len() == 1 && told[0].starts_with(&want), "{told:?}");
+        assert_eq!(excepted, 1);
+        // The other project, which may have the link type, or the key, is not there.
+        let (told, excepted) = run("req", "!linked_from(\"nedes\")", false);
+        assert!(
+            told.len() == 1 && told[0].starts_with("Warning invalid-query"),
+            "{told:?}"
+        );
+        assert_eq!(excepted, 0);
+        assert!(run("x/lib:req", "key == \"R-2\"", false).0.is_empty());
     }
 }

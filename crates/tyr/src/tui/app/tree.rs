@@ -182,8 +182,12 @@ impl App {
         // names them as written.
         for ((field, v), (n, f)) in statuses {
             let shown = format!("{}: {}", self.name_shown(f), self.values_shown(f, &v));
+            let value = match f.kind.read(&v).filter(|r| r.is_number() || r.is_boolean()) {
+                Some(r) => r.to_string(),
+                None => format!("\"{v}\""),
+            };
             options.push(
-                opt(format!("{shown} ({n})"), format!("cel:{field} == \"{v}\""))
+                opt(format!("{shown} ({n})"), format!("cel:{field} == {value}"))
                     .written(&shown, &format!("{field}: {v}")),
             );
         }

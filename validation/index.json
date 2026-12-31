@@ -1495,6 +1495,15 @@
       ]
     },
     {
+      "case": "except-link-type",
+      "hash": "9dc7078f790bb14d",
+      "id": "c5cb0305-93a3-4012-b96d-72b292f99724",
+      "title": "An exception that asks for a link type that no project has excepts nothing",
+      "verifies": [
+        "SW-MODEL-25"
+      ]
+    },
+    {
       "case": "external-unavailable",
       "hash": "a820e06982dbd054",
       "id": "c6e85e27-a3ac-4c99-8e9f-3714c9f80b25",
@@ -1731,6 +1740,15 @@
         "SW-LIST-2",
         "SW-TREF-13",
         "SW-CHECK-5"
+      ]
+    },
+    {
+      "case": "invalid-query-never",
+      "hash": "768d0eca8b2a9b46",
+      "id": "4c755978-c888-411a-9c8d-6be125a9e490",
+      "title": "A list that asks for a link type or a kind of value there is not",
+      "verifies": [
+        "SW-LIST-16"
       ]
     },
     {
@@ -2145,6 +2163,43 @@
       ]
     },
     {
+      "case": "out-of-scope-key-gone",
+      "hash": "48550259aa04cb88",
+      "id": "d174364f-7bac-4a90-998c-978fac0ccb82",
+      "title": "A rule that names a key no item has any more is told",
+      "verifies": [
+        "SW-EVT-25"
+      ]
+    },
+    {
+      "case": "out-of-scope-link-type",
+      "hash": "6a5b3946d3bcb712",
+      "id": "6bd3f1a6-2259-4fcd-946e-3bd83f3da3f3",
+      "title": "A rule that asks for a link type that no project has excuses nothing",
+      "verifies": [
+        "SW-EVT-25"
+      ]
+    },
+    {
+      "case": "out-of-scope-source-value",
+      "hash": "10f0c2e955c7cb0c",
+      "id": "25085383-b30c-45c0-8680-91e3ae94b773",
+      "title": "A rule for a rig that there is not excuses nothing",
+      "verifies": [
+        "SW-EVT-25"
+      ]
+    },
+    {
+      "case": "out-of-scope-value-type",
+      "hash": "d198244180600692",
+      "id": "314ed731-3982-4fd0-939c-96842feaa619",
+      "title": "A rule that compares a number with a text excuses nothing",
+      "verifies": [
+        "SW-EVT-25",
+        "SW-LIST-16"
+      ]
+    },
+    {
       "case": "outside-item",
       "hash": "c2b92331b4f72d35",
       "id": "ec0e7a17-8cd7-4294-9edb-8ba58544b34a",
@@ -2254,7 +2309,7 @@
     },
     {
       "case": "report-change-event-rules",
-      "hash": "bf7d5caffd0e224f",
+      "hash": "d8ce1015cda8b38c",
       "id": "8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b",
       "title": "Rules for a run's events made weaker",
       "verifies": [
@@ -3996,9 +4051,13 @@
       "cases": [
         "invalid-out-of-scope",
         "invalid-out-of-scope-external",
-        "invalid-out-of-scope-type"
+        "invalid-out-of-scope-type",
+        "out-of-scope-key-gone",
+        "out-of-scope-link-type",
+        "out-of-scope-source-value",
+        "out-of-scope-value-type"
       ],
-      "hash": "7683325af8d70976",
+      "hash": "c18558f6f8529bd2",
       "id": "eafed500-f084-47b6-a198-5bc6b2a00b2b",
       "key": "SW-EVT-25",
       "title": "Mistakes in a rule of a run",
@@ -4466,10 +4525,11 @@
         "coverage-except-mixed",
         "coverage-except-outgoing",
         "events-except-off",
+        "except-link-type",
         "invalid-exception",
         "invalid-exception-external"
       ],
-      "hash": "4b16e8503f0f3a6d",
+      "hash": "04f1795cc4230261",
       "id": "0c8b0838-a380-405e-8246-924c98c1b538",
       "key": "SW-MODEL-25",
       "title": "Exceptions from a required link",

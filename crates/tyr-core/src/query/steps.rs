@@ -251,8 +251,13 @@ pub(crate) mod tests {
             std::fs::write(dir.join("r.md"), doc).unwrap();
         };
         write("lib", "", 3);
-        write("main", "externals:\n  - {id: demo/lib, path: ../lib}\n", 1);
+        let more = concat!(
+            "links:\n  - {name: uses, from: req, to: [req, \"demo/lib:req\"]}\n",
+            "externals:\n  - {id: demo/lib, path: ../lib}\n",
+        );
+        write("main", more, 1);
         let ws = Workspace::open(&d.path().join("main"), Access::ReadOnly).unwrap();
+        let rule = (0, &ws.project().model.links[0], true);
         let snap = ws.snapshot();
         let w = snap.world();
         let subjects: Vec<ItemRef> = (0..2)
@@ -268,7 +273,7 @@ pub(crate) mod tests {
         };
         let except = [by(&format!("!{LOOPS}")), by("title == 'R'")];
         let count = |limit, except: &[Exception]| {
-            let x = limited(limit, || excepted(&w, except, &subjects));
+            let x = limited(limit, || excepted(&w, rule, except, &subjects));
             let of = |n| x.by.values().filter(|by| **by == n).count();
             (of(0), of(1), x.problems.len())
         };

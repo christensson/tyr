@@ -421,7 +421,9 @@ link from a test:
   `tyr list --query` reads an empty list: `!("test" in kinds)` excepts no requirement
   without `kinds`.
 - A field or enum value that does not exist is an error when the model is read (for an
-  external project's items, in `tyr check`).
+  external project's items, in `tyr check`). So is, in `tyr check`, a link type that no project
+  here has or a value of a kind the field never holds, and the exception then excepts nothing. A key
+  that no item has (`key == "SW-5"`) is a warning.
 - A review and "not applicable" are different claims. The first needs evidence of its own:
   a second rule can ask for it, such as `reviews`, from a `review_record`, with `except` for
   every other way of verifying. The second needs a rationale, which the query can ask for.

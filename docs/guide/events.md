@@ -635,12 +635,22 @@ events:
   - Where the event type judges another project's items, `tyr check` and `tyr events` report
     it instead, once that project is loaded (`invalid-query`, an error; a warning while a
     project is not available), and the rule excuses nothing.
-  - A misspelled link name, or a value compared through another expression, is not found:
-    look at the number of items `tyr events` shows for the rule.
+  - A link type that no project here has (`!linked_from("verifes")`), and a value of a kind the
+    field never holds (`key != 3`), are the same error, also for this project's own items. The
+    model still opens, so that an old version with the slip can be judged. A link type is a
+    warning while a project the model lists is not available.
+  - A key that no item has (`key != "SW-5"`, once SW-5 is SW-12) is a warning (`unknown-key`),
+    and the rule holds as it is written.
+  - A misspelt text of a free text field, a part of a value (`startsWith`) or the type of a link
+    in `links` is not found: look at the number of items `tyr events` shows for the rule.
 - `sources` is a CEL expression over one source: its fields by name and `type` (the
   source type). A field the source does not have is `null`, so `lane != "web"` holds for
   a source without a lane. A name that is no field of a source type the event type
-  accepts is refused when the model is read, so a typo never holds silently.
+  accepts is refused when the model is read. A value the field's enum lacks (`rig != "hill"`)
+  or that is of another kind, a list compared as one value, and a source type the event type
+  does not take (`type != "runn"`) are errors of `tyr check` and `tyr events` (`invalid-query`),
+  and the rule excuses nothing. A misspelt value of a free text field, such as a lane, is not
+  found.
 - `reason` is required, one line.
 
 **An item is out of scope in a run** when at least one source of a type the event type
