@@ -63,8 +63,8 @@ pub fn placeholder_body(
     (!body.is_empty()).then_some(body)
 }
 
-/// Whether `body`, an item as `create` writes it with this `title` and these `fields`, holds the
-/// template's text still, not one of its own.
+/// Whether `body`, an item as `create` writes it with this `title` and these `fields`, still has
+/// the template's title or text, which `check` calls a `placeholder`.
 pub fn is_placeholder(
     def: &ItemType,
     markdown: bool,
@@ -72,7 +72,8 @@ pub fn is_placeholder(
     fields: &BTreeMap<String, String>,
     body: &str,
 ) -> bool {
-    has_text_placeholder(body)
+    title.trim() == TITLE_PLACEHOLDER
+        || has_text_placeholder(body)
         || def.template.is_some()
             && placeholder_body(def, markdown, fields)
                 .is_some_and(|p| p == body_without_title(body, title))

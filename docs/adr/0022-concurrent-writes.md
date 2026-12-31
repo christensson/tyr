@@ -26,7 +26,8 @@ web UI would overwrite an assistant's edit with a stale draft.
   a text they save is said below (Saves by programs without the lock).
 - **`hash`**: `show`, `list` with `full`, and `doc` return a hash of each item's source
   slice (and of each text part of a document); `model` with `raw` returns the model
-  file's hash.
+  file's hash. `doc` also gives the `list_hash` of each list and table (2026-12-31), which
+  `ref --remove --line N` takes as `expected` for a document: the one that reads so goes.
 - **`expected`** (optional) on writes that change an item (`set`, `link`, `unlink`,
   `ref`, `obsolete`, `review`, `delete`, `move`), on `edit_doc` (the part's hash) and on
   `edit_model` (the file's hash). Batches take it per entry. An item's hash is taken

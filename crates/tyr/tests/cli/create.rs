@@ -14,7 +14,7 @@ fn a_link_of_an_item_without_text_waits() {
     let model = read(p, "tyr-model.yaml");
     let builtin = model.replace("    template: templates/sw_req.md.j2\n", "");
     assert_ne!(model, builtin);
-    let why = "to be reviewed: the new item has no text of its own yet";
+    let why = "to be reviewed: the new item's title or text is still a placeholder";
     for (k, model) in [model, builtin].iter().enumerate() {
         std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
         for text in [
@@ -30,6 +30,17 @@ fn a_link_of_an_item_without_text_waits() {
             assert_eq!(r.stdout.contains(why), text.is_none(), "{}", r.stdout);
             assert_eq!(read(p, &file).contains("reviewed="), text.is_some());
         }
+    }
+    // Of a test, whose title is its text.
+    for title in [None, Some("Lights the lamp.")] {
+        let file = format!("tests/test_new{}.py", title.is_some());
+        std::fs::write(p.join(&file), "def test_a():\n    pass\n").unwrap();
+        let mut args = vec!["create", "test", &file, "--line", "1", "-l", "SW-BRK-1"];
+        args.extend(title.iter().flat_map(|t| ["--title", t]));
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(r.stdout.contains(why), title.is_none(), "{}", r.stdout);
+        assert_eq!(read(p, &file).contains("reviewed="), title.is_some());
     }
 }
 

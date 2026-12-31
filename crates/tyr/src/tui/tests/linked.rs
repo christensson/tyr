@@ -133,7 +133,7 @@ fn a_new_link_is_reviewed_only_against_the_text_chosen() {
             assert_eq!(new[0].2.is_some(), reviewed && has_text, "{said}");
             let why = "refines SYS-BRK-1, to be reviewed: it changed since you chose it";
             assert_eq!(app.status.contains(why), !reviewed, "{said}");
-            let why = "refines SYS-BRK-1, to be reviewed: the new item has no text of its own yet";
+            let why = "refines SYS-BRK-1, to be reviewed: the new item's title or text is still a placeholder";
             assert_eq!(app.status.contains(why), reviewed && !has_text, "{said}");
             assert!(!app.status.contains("[unreviewed-link]"), "{said}");
         }
@@ -262,4 +262,77 @@ fn no_item_is_chosen_beforehand() {
     }
     let chosen = picker(&app).current().map(|o| o.label.clone());
     assert!(chosen.is_some_and(|l| l.starts_with("refines → SYS-BRK-1")));
+}
+
+/// <tyr-item id="0cd5c015-9a60-498b-8da3-31681046adf4" type="unittest">
+/// A write refused while its question is open does not make the target's text of then the one
+/// chosen: answered again with the same item, the link waits for a review and the status line
+/// says why. A link that the upper item writes to the new one waits too, that one being without
+/// a text.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_refusal_and_a_link_down_record_no_review() {
+    // One link type goes from a software to a system requirement: the target is the last question.
+    let with = |change: [&str; 2]| {
+        let (d, _) = example();
+        let path = d.path().join("tyr-model.yaml");
+        let model = std::fs::read_to_string(&path).unwrap();
+        assert!(model.contains(change[0]));
+        std::fs::write(&path, model.replacen(change[0], change[1], 1)).unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let ws = tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadWrite).unwrap();
+        (d, App::new(ws, None).unwrap())
+    };
+    let relates = "  - name: relates\n";
+    let (d, mut app) = with([relates, "  - name: relates\n    from: note\n"]);
+    app.focus_key_for_test("SW-BRK-2");
+    act(&mut app, 'a');
+    typed(&mut app, TARGET);
+    change(&d, OF_IT);
+    let sw = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    let open = format!("{sw}\n<<<<<<< HEAD\nA.\n=======\nB.\n>>>>>>> side\n");
+    write_later(&d.path().join(SW), &open);
+    press(&mut app, KeyCode::Enter);
+    let Mode::Wizard(w) = &app.mode else {
+        panic!("{}", app.status)
+    };
+    assert!(
+        w.error.is_some(),
+        "{} {}",
+        app.status,
+        screen(&app, 120, 30)
+    );
+    write_later(&d.path().join(SW), &sw);
+    press(&mut app, KeyCode::Enter);
+    let why = "linked refines SYS-BRK-1, to be reviewed: it changed since you chose it";
+    assert!(app.status.starts_with(why), "{}", app.status);
+
+    let down = "links:\n  - {name: broken_down, from: sys_req, to: sw_req, direction: down, review: true}\n";
+    let (_d, mut app) = with(["links:\n", down]);
+    app.focus_key_for_test(TARGET);
+    press(&mut app, KeyCode::Char('c'));
+    typed(&mut app, "broken_down");
+    for _ in 0..8 {
+        if !matches!(app.mode, Mode::Wizard(_)) {
+            break;
+        }
+        press(&mut app, KeyCode::Enter);
+        if let Mode::Wizard(w) = &app.mode {
+            match &w.prompt {
+                Prompt::Input(i) if i.value.is_empty() => typed(&mut app, "Lamp"),
+                Prompt::Pick(p) if p.unchosen => press(&mut app, KeyCode::Down),
+                _ => {}
+            }
+        }
+    }
+    assert!(app.status.starts_with("created "), "{}", app.status);
+    let p = app.ws.project();
+    let down: Vec<_> = (p.items.iter().flat_map(|i| &i.links))
+        .filter(|l| l.link_type == "broken_down")
+        .collect();
+    assert_eq!(down.len(), 1);
+    assert_eq!(down[0].reviewed, None, "{}", app.status);
+    let why = "broken_down to it, to be reviewed: the new item's title or text is still";
+    assert!(app.status.contains(why), "{}", app.status);
 }

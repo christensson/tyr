@@ -1464,7 +1464,19 @@ impl App {
         if let Some(lt) = down {
             self.ws.refresh_written()?;
             // The item just made of the answers.
-            let made = (self.ws.resolve(&r.id).ok()).map(|i| self.ws.item(i).hash());
+            let item = (self.ws.resolve(&r.id).ok()).map(|i| self.ws.item(i));
+            let made = item.map(|it| it.hash());
+            // Without a text yet there is nothing to have reviewed.
+            let bare = item.is_some_and(|it| {
+                let model = &self.ws.project().model;
+                let md = (model.file_type(&it.file_type)).is_some_and(|f| f.is_markdown());
+                let fields = (it.raw_fields.iter())
+                    .map(|f| (f.name.clone(), f.value.clone()))
+                    .collect();
+                model.item_type(&it.item_type).is_some_and(|def| {
+                    tyr_core::template::is_placeholder(def, md, &it.title, &fields, &it.data)
+                })
+            });
             let l = link::link(
                 &self.ws,
                 &LinkOne {
@@ -1472,13 +1484,16 @@ impl App {
                     link_type: Some(lt),
                     to: r.id.clone(),
                     quiet: false,
-                    unreviewed: false,
+                    unreviewed: bare,
                     expected: None,
                     read: made,
                 },
             );
             match l {
                 Ok(l) => {
+                    if bare && let Some(why) = tyr_core::review::Unread::NoText.words() {
+                        findings.insert(0, format!("{} to it, {why}", l.link_types.join(",")));
+                    }
                     for f in l.findings {
                         if !findings.contains(&f) {
                             findings.push(f);

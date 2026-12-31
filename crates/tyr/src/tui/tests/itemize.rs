@@ -208,6 +208,20 @@ fn turning_back_names_what_goes() {
     press(&mut app, KeyCode::Enter);
     assert!(app.status.starts_with("turned R-5"), "{}", app.status);
     assert!(read(&d).starts_with("# Lamp\n\nR-5 The user can set the level.\n"));
+
+    // One that can't be turned back, being named, says so at once, without the question.
+    let text = read(&d) + "\nAs <tyr-ref target=\"R-6\">R-6</tyr-ref> says.\n";
+    write_later(&d.path().join("old.md"), &text);
+    app.reload().unwrap();
+    app.focus_key_for_test("R-6");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('b'));
+    assert!(!matches!(app.mode, Mode::Wizard(_)));
+    assert!(
+        app.status.starts_with("error: R-6 is named at old.md:"),
+        "{}",
+        app.status
+    );
 }
 
 /// <tyr-item id="bdde32bc-28ef-4b03-8182-c6ebfc585b1a" type="unittest">

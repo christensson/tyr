@@ -425,6 +425,9 @@ fn every_dialog_says_what_was_seen() {
     let new = app.ws.item_ref(app.focus.unwrap()).hash();
     assert_ne!(new, hash);
     act(&mut app, 'D');
+    assert_eq!(seen(&app), Some(Seen::Hash(vec![new.clone()])));
+    press(&mut app, KeyCode::Esc);
+    act(&mut app, 'b');
     assert_eq!(seen(&app), Some(Seen::Hash(vec![new])));
 }
 

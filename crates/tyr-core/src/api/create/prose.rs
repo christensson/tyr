@@ -352,7 +352,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 text: None,
                 assigned: assigned[k].clone(),
                 no_key: None,
-                to_review: to_review[k].clone(),
+                to_review: to_review[k].clone().into(),
                 like: None,
             })
             .collect();

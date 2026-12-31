@@ -160,8 +160,8 @@ pub struct CreateResult {
     pub no_key: Option<Box<str>>,
     /// Which of its new links wait for a review that nobody asked for, and why: `refines SYS-2,
     /// to be reviewed: it changed since you chose it`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub to_review: Vec<String>,
+    #[serde(default, skip_serializing_if = "<[String]>::is_empty")]
+    pub to_review: Box<[String]>,
     /// With `like`: what was taken of that item, what not and why, and who links to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<Box<like::Like>>,
@@ -369,7 +369,7 @@ fn write_one(ws: &Workspace, args: &CreateArgs, list: Option<&UnderList>) -> Res
     }
     let placement = p.placement.clone();
     let assigned = p.assigned.clone();
-    let to_review = std::mem::take(&mut p.to_review);
+    let to_review = std::mem::take(&mut p.to_review).into_boxed_slice();
     // Fields of several lines are set once the item is written, in their place (ADR 0027);
     // an item only printed holds them as nodes.
     let (long_fields, item) = p.split(&id, body);

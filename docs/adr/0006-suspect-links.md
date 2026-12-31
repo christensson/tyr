@@ -68,7 +68,7 @@ links as *suspect* until someone confirms them.
   Rejected: giving the hash in `review --list` (`show` has it, and the list's reports are
   compared by teams), and recording the version read in the link (the fingerprint is it).
 - **No review of a text that is not written** (2026-12-31). `create` writes no fingerprint while the
-  new item's text is its template's placeholder. Its price: whoever creates first and writes later
+  new item's title or text is its template's placeholder. Its price: whoever creates first and writes later
   reviews that link once.
 - **A review is of two texts** (2026-12-31). The source is not watched: a later change of it asks
   for no review. But at the moment of a review the person judges a pair, so the UIs also send

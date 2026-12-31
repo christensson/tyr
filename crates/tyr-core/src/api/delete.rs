@@ -272,13 +272,13 @@ pub const TURN_BACK: &str = "Turn back into text?";
 /// What turning `item` back into text (`keep_text`) would drop, for the question of both UIs:
 /// `Owner and Status go, and 1 link.` Nothing to say, and so nothing to ask, where only its id,
 /// type and key go, or while it is as it was `made` of the text, by the hash it had then. An
-/// error where it can't be turned back.
+/// error where it can't be turned back, as [`run`] says it.
 pub fn look_keeping(ws: &Workspace, item: &str, made: Option<&str>) -> Result<DeleteLook> {
     let args = DeleteArgs {
         shown: None,
         items: vec![item.to_string()],
         expected: Vec::new(),
-        force: true,
+        force: false,
         keep_text: true,
     };
     let it = ws.item(asked(ws, &args)?.set[0]);
@@ -301,7 +301,8 @@ fn goes(ws: &Workspace, it: &crate::scan::Item) -> Option<String> {
     let mut names: Vec<String> = Vec::new();
     for f in it.raw_fields.iter().filter(|f| !f.value.trim().is_empty()) {
         let field = def.and_then(|d| d.field(&f.name));
-        if field.is_some_and(|d| d.unique) && key.as_deref() == Some(f.value.trim()) {
+        let is_key = field.is_some_and(|d| d.unique) && key.as_deref() == Some(f.value.trim());
+        if is_key && f.unknown.is_empty() {
             continue;
         }
         let name = field.map_or_else(

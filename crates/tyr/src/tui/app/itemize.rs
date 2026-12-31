@@ -944,8 +944,13 @@ impl App {
         }
         let it = self.ws.item_ref(f);
         let (id, hash) = (it.id.clone(), it.hash());
-        if self.goes_with_it(&id).is_none_or(|says| !says.is_empty()) {
-            return self.start(WizardKind::TurnBack);
+        match self.goes_with_it(&id) {
+            Ok(says) if says.is_empty() => {}
+            Ok(_) => return self.start(WizardKind::TurnBack),
+            Err(e) => {
+                self.status = format!("error: {e:#}");
+                return;
+            }
         }
         let done = self.locked(&Seen::Hash(vec![hash]), |app, read| {
             app.turned_back(&id, read)
@@ -954,11 +959,11 @@ impl App {
         self.status = self.after_write(msg);
     }
 
-    /// What goes when the item with this id is turned back into text; `None`: not known.
-    fn goes_with_it(&self, id: &str) -> Option<Vec<String>> {
+    /// What goes when the item with this id is turned back into text; an error where it can't be.
+    fn goes_with_it(&self, id: &str) -> Result<Vec<String>> {
         let made = self.made.get(id).map(String::as_str);
-        let look = tyr_core::api::delete::look_keeping(&self.ws, id, made).ok()?;
-        Some(look.says.into_iter().map(|s| s.text).collect())
+        let look = tyr_core::api::delete::look_keeping(&self.ws, id, made)?;
+        Ok(look.says.into_iter().map(|s| s.text).collect())
     }
 
     /// The question of [`WizardKind::TurnBack`], on No.
@@ -970,7 +975,7 @@ impl App {
         if !w.answers.is_empty() {
             return Ok(None);
         }
-        let says = self.goes_with_it(&w.origin).unwrap_or_default();
+        let says = self.goes_with_it(&w.origin)?;
         let mut p = Picker::new(
             tyr_core::api::delete::TURN_BACK,
             vec![Opt::new("no", "no"), Opt::new("yes", "yes")],

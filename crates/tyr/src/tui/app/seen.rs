@@ -76,11 +76,12 @@ impl Wizard {
 
 impl App {
     /// Keep with `w` which text the item named by `answer` has now: no rescan runs while a
-    /// question is open, so it is the one the user chose.
+    /// question is open, so it is the one the user chose. A refused write read the project again
+    /// and opened the question once more: the same answer there is still about the first text.
     pub(super) fn note_read(&self, w: &mut Wizard, answer: &str) {
         let item = item_of(answer);
         if let Ok(r) = self.ws.resolve_any(item) {
-            w.read.insert(item.into(), self.ws.item_ref(r).hash());
+            (w.read.entry(item.into())).or_insert_with(|| self.ws.item_ref(r).hash());
         }
     }
 
