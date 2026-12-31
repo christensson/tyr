@@ -430,22 +430,14 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn one_module_moves_the_keyboard() {
-        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, found);
-                } else if p.file_name().is_some_and(|n| n != "keyboard.rs") {
-                    let code = std::fs::read_to_string(&p).unwrap();
-                    let moves = |l: &&str| l.contains(".focus()") || l.contains(".focus_with_");
-                    let lines = code.lines().filter(moves);
-                    found.extend(lines.map(|l| format!("{}: {}", p.display(), l.trim())));
-                }
+        let moves = |l: &&str| l.contains(".focus()") || l.contains(".focus_with_");
+        let mut found = Vec::new();
+        for (name, code) in crate::sources::app() {
+            if name != "keyboard.rs" {
+                let lines = code.lines().filter(moves);
+                found.extend(lines.map(|l| format!("{name}: {}", l.trim())));
             }
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut found = Vec::new();
-        walk(&src, &mut found);
         assert!(found.is_empty(), "use crate::keyboard: {found:#?}");
     }
 

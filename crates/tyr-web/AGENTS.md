@@ -45,6 +45,7 @@ says how it looks and behaves.
   MathML: all of one understood, or refused with the reason; a new character goes into the font
   too, `DESIGN.md`), `static/` (page, CSS);
   `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts; the one before ends its request),
+  `sources.rs` (tests only: the app's own source, for the tests that read all of it);
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
   `writes.rs` (tests only: every call that writes names the hash of what was seen, or stands in its list with the reason);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
@@ -71,6 +72,8 @@ says how it looks and behaves.
   (`verify --web`). `names.rs` fails with the lines that may read it, and with the command
   that writes `names.txt`. Never edit that file by hand; a merge keeps the lines of both
   sides (`.gitattributes`), or a field renamed on one of them would go unseen.
+- A test that reads all of the app's source takes it from `sources::app()`, never by a walk of
+  its own: that would take the tests in `x/tests.rs` for the app's code.
 - Web: a new form or box that asks the server again before it is answered asks through
   `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource`, or `resource_for` where another choice ends the read before (never `LocalResource::new`,
   which loses a choice made while the view opens, or one that wakes a view reading it too). The answer to a write is never dropped.

@@ -431,32 +431,18 @@ views/results.rs 1";
     /// </tyr-item>
     #[test]
     fn new_questions_go_through_latest() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let (mut left, mut found) = (vec![src.clone()], Vec::new());
-        while let Some(dir) = left.pop() {
-            for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
-                if path.is_dir() {
-                    left.push(path);
-                    continue;
-                }
-                let name = path.strip_prefix(&src).unwrap().to_string_lossy();
-                let name = name.replace('\\', "/");
-                if !name.ends_with(".rs") || ["api.rs", "latest.rs", "writes.rs"].contains(&&*name)
-                {
-                    continue;
-                }
-                let text = std::fs::read_to_string(&path)
-                    .unwrap()
-                    .replace("\r\n", "\n");
-                let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-                let code = without_questions(code);
-                let n: usize = ["api::read(", "api::op(", "api::op_as"]
-                    .iter()
-                    .map(|call| code.matches(call).count())
-                    .sum();
-                if n > 0 {
-                    found.push(format!("{name} {n}"));
-                }
+        let mut found = Vec::new();
+        for (name, code) in crate::sources::app() {
+            if ["api.rs", "latest.rs"].contains(&&*name) {
+                continue;
+            }
+            let code = without_questions(&code);
+            let n: usize = ["api::read(", "api::op(", "api::op_as"]
+                .iter()
+                .map(|call| code.matches(call).count())
+                .sum();
+            if n > 0 {
+                found.push(format!("{name} {n}"));
             }
         }
         found.sort();

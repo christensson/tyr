@@ -442,17 +442,9 @@ fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
 }
 
 fn app() -> Source {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut found = Vec::new();
-    files(&root.join("src"), ".rs", &mut found);
     let mut app = Source::default();
-    for p in found.iter().filter(|p| !p.ends_with("names.rs")) {
-        let name = p
-            .strip_prefix(root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        app.scan(&name, &std::fs::read_to_string(p).unwrap());
+    for (name, code) in crate::sources::app() {
+        app.scan(&format!("src/{name}"), &code);
     }
     app
 }

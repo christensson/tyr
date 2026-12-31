@@ -219,6 +219,8 @@ mod tests {
 #[cfg(test)]
 mod names;
 #[cfg(test)]
+mod sources;
+#[cfg(test)]
 mod writes;
 
 #[cfg(test)]

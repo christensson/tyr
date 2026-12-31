@@ -472,7 +472,7 @@ mod tests {
         );
 
         let mut found = Vec::new();
-        for (name, code) in app_code() {
+        for (name, code) in crate::sources::app() {
             if !["effects.rs", "prelude.rs"].contains(&&*name)
                 && (own(&code) > 0 || code.contains("leptos::prelude"))
             {
@@ -483,31 +483,6 @@ mod tests {
             found.is_empty(),
             "`{{part(move || …)}}` in place of `{{move || …}}`, and `use crate::prelude::*`: {found:?}"
         );
-    }
-
-    /// The app's source files, by name (with `/`), each with its code above its tests.
-    fn app_code() -> Vec<(String, String)> {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let (mut left, mut out) = (vec![src.clone()], Vec::new());
-        while let Some(dir) = left.pop() {
-            for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
-                if path.is_dir() {
-                    left.push(path);
-                    continue;
-                }
-                let name = path.strip_prefix(&src).unwrap().to_string_lossy();
-                let name = name.replace('\\', "/");
-                if !name.ends_with(".rs") {
-                    continue;
-                }
-                let text = std::fs::read_to_string(&path).unwrap();
-                let code = text.replace("\r\n", "\n");
-                let code = code.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-                out.push((name, code.to_string()));
-            }
-        }
-        assert!(out.len() > 40, "{}", out.len());
-        out
     }
 
     /// <tyr-item id="5c4e2827-2da5-4f63-ac46-86410a75ca3d" type="unittest">
@@ -542,8 +517,7 @@ mod tests {
             assert!(!own(&line), "{line}");
         }
         let mut found = Vec::new();
-        // `names.rs` is tests only.
-        for (name, code) in app_code().into_iter().filter(|f| f.0 != "names.rs") {
+        for (name, code) in crate::sources::app() {
             let lines = code.lines().filter(own);
             found.extend(lines.map(|l| format!("{name}: {}", l.trim())));
         }

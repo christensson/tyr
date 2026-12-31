@@ -535,31 +535,9 @@ mod tests {
         assert!(reads("(store().model)\n    .with(f)") && reads("let m = s.model;"));
         assert!(!reads("s.model_sent()") && !reads("rows.model.get()"));
 
-        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(dir).unwrap() {
-                let p = e.unwrap().path();
-                match p.is_dir() {
-                    true => walk(&p, out),
-                    false => out.push(p),
-                }
-            }
-        }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = Vec::new();
-        walk(&src, &mut files);
-        let mut found: Vec<String> = (files.iter())
-            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-            .map(|p| {
-                let name = p.strip_prefix(&src).unwrap().components();
-                let name: Vec<_> = name.map(|c| c.as_os_str().to_string_lossy()).collect();
-                (p, name.join("/"))
-            })
-            .filter(|(_, name)| name != "state/whose.rs")
-            .filter(|(p, _)| {
-                let code = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
-                reads(code.split("#[cfg(test)]\nmod tests").next().unwrap())
-            })
-            .map(|(_, name)| name)
+        let mut found: Vec<String> = (crate::sources::app().into_iter())
+            .filter(|(name, code)| name != "state/whose.rs" && reads(code))
+            .map(|(name, _)| name)
             .collect();
         found.sort();
         let known: Vec<&str> = OF_THE_PROJECT_SHOWN.iter().map(|(f, _)| *f).collect();

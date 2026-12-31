@@ -291,31 +291,11 @@ fn unsaid<'a>(
     out
 }
 
-/// The app's code, tests left out, by file.
+/// The app's code by file, without `api.rs` and `latest.rs`, which send what they are given.
 pub fn sources() -> Vec<(String, String)> {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let (mut left, mut out) = (vec![src.clone()], Vec::new());
-    while let Some(dir) = left.pop() {
-        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
-            if path.is_dir() {
-                left.push(path);
-                continue;
-            }
-            let name = path.strip_prefix(&src).unwrap().to_string_lossy();
-            let name = name.replace('\\', "/");
-            // `api.rs` and `latest.rs` send what they are given; the rest are tests.
-            let not = ["api.rs", "latest.rs", "names.rs", "writes.rs"].contains(&&*name);
-            if not || !name.ends_with(".rs") || name.ends_with("tests.rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path)
-                .unwrap()
-                .replace("\r\n", "\n");
-            let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-            out.push((name, code.to_string()));
-        }
-    }
-    out
+    let mut all = crate::sources::app();
+    all.retain(|(name, _)| !["api.rs", "latest.rs"].contains(&&**name));
+    all
 }
 
 /// <tyr-item id="bd87b607-23cf-40a4-b0b5-0bdafec2ba48" type="unittest">
