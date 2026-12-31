@@ -77,6 +77,38 @@ impl Via {
     }
 }
 
+/// The links of the targets of `def` that `vias` follow into a project other than the opened
+/// one, by their items and places, with its id: whether or not a link rule names it.
+pub(super) fn links<'a>(
+    world: &World<'a>,
+    def: &EventType,
+    vias: &[Via],
+) -> Vec<(ItemRef, usize, &'a str)> {
+    let mut out = Vec::new();
+    for (project, m) in world.members.iter().enumerate() {
+        let Some(m) = m else { continue };
+        for (item, it) in m.project.items.iter().enumerate() {
+            let r = ItemRef { project, item };
+            if it.links.is_empty()
+                || it.obsolete
+                || m.graph.is_copy(item)
+                || !def.targets_type(&world.type_name(r, 0))
+            {
+                continue;
+            }
+            for (n, l) in it.links.iter().enumerate() {
+                let id = l.project.as_deref().or(world.ids[project]);
+                if let Some(id) = id.filter(|id| world.index_of(id).is_some_and(|k| k > 0))
+                    && vias.iter().any(|v| v.meets(r, &l.link_type))
+                {
+                    out.push((r, n, id));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The other projects whose items a run judged by `model` gives a status, through the links of
 /// its event types: those loaded, by their places in `world`, and the ids of the others.
 pub(crate) fn judged_projects(world: &World, model: &Model) -> (BTreeSet<usize>, BTreeSet<String>) {
@@ -86,7 +118,15 @@ pub(crate) fn judged_projects(world: &World, model: &Model) -> (BTreeSet<usize>,
             let via = Via::new(world, model, def, link);
             // What the links of a project that is not loaded reach is not known.
             let of = matches!(via.project, Some(None)).then_some(link);
-            for (id, _) in (via.reach.iter().chain(of)).filter_map(|n| split_qualified(n)) {
+            let names = via.reach.iter().chain(of);
+            let mut ids: BTreeSet<&str> =
+                (names.filter_map(|n| Some(split_qualified(n)?.0))).collect();
+            ids.extend(
+                links(world, def, std::slice::from_ref(&via))
+                    .into_iter()
+                    .map(|(_, _, id)| id),
+            );
+            for id in ids {
                 match world.index_of(id).filter(|&k| world.member(k).is_some()) {
                     Some(k) => {
                         loaded.insert(k);
@@ -470,6 +510,14 @@ mod tests {
         let req = format!("<tyr-item id=\"{}\" type=\"req\">\nL\n</tyr-item>\n", id(2));
         std::fs::write(lib.join("l.md"), req).unwrap();
         assert!(warned().is_empty());
+        // A link into it that no rule's `to` names.
+        std::fs::remove_dir_all(&lib).unwrap();
+        model("req", "");
+        let text = std::fs::read_to_string(dir.join("tyr-model.yaml")).unwrap();
+        let any = text.replace("from: test, to: [req]}", "from: test}");
+        std::fs::write(dir.join("tyr-model.yaml"), any).unwrap();
+        let w = warned();
+        assert!(w.len() == 1 && w[0].contains(into), "{w:?}");
         // Another event type goes to the missing `horn`: a run without its events is not asked
         // about it, nor is a type without an outcome.
         items("");
@@ -517,7 +565,12 @@ mod tests {
             (d.code, d.file.as_str()),
             (Code::DuplicateId, "tyr-model.yaml")
         );
-        for said in ["(f.md:1) has the id of ", "e.md:", "(1 more there)"] {
+        for said in [
+            "`tyr check` in that project",
+            "(f.md:1) has the id of ",
+            "e.md:",
+            "(1 more there)",
+        ] {
             assert!(d.message.contains(said), "{}", d.message);
         }
         let outcome = r.types[0].targets[0].outcome;

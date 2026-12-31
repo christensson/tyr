@@ -88,7 +88,7 @@ A run was ok though a failure stood in its files, in two ways.
   names as results it is an error (`unknown-tag`), and nothing in the file passes. The guard against
   names of others is the attribute that the tag cannot do without: `<tyr-events>` as a root is
   none. A log quoted inside a log (`&amp;lt;tyr-evnt`) is not looked at: its events mostly stand
-  once already.
+  once already. Nor is one with a blank after its `<`, or with the attribute joined to the name.
 - **Ids that two items have.** Links and results reach the first of two items with one id, and the
   second was in no list, so a test that never ran, or a requirement copied with its id, was
   not missed. No pass counts for such an id, a failure stands, and `duplicate-id` tells the

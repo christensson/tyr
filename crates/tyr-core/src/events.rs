@@ -141,10 +141,13 @@ fn xml_comments(text: &str) -> (Vec<Range<usize>>, Vec<(usize, &'static str)>) {
                     at,
                     "this comment is never closed, so what follows it is not read",
                 )),
-                Some(e) if body[..e].contains("<!--") && body[..e].contains(NAME) => open.push((
+                // (After the last one opened in it, an event is commented out as it was meant.)
+                Some(e) if body[..e].rfind("<!--").is_some_and(|i| body[..i].contains(NAME)) => {
+                    open.push((
                     at,
                     "this comment is not closed before another one starts, so what stands between them is not read",
-                )),
+                    ))
+                }
                 Some(_) => {}
             }
             let end = end.map_or(text.len(), |e| at + 4 + e + 3);
@@ -665,6 +668,7 @@ mod tests {
             format!("<![CDATA[ <!-- ]]>\n{end}"),
             format!("&lt;!-- \n{end}"),
             format!("<!-- one <!-- two -->\n{end}"),
+            format!("<!-- one <!-- {failed} -->\n{end}"),
         ] {
             let r = read(&format!("{head}{body}"), true);
             assert!(
@@ -681,8 +685,7 @@ mod tests {
     /// <tyr-item id="d0631dc8-2e04-46d3-9956-4777c0c6ad1f" type="unittest">
     /// A tag that was meant to be an event or a source and is not read is an `unknown-tag` at its
     /// place, once for each name and form with the number of the others, and no event of the file
-    /// is relied on: in other letters, with `_`, a letter off or two swapped, raw or escaped, or
-    /// the right name after a `<` written as a number. Nothing is said without the attribute it
+    /// is relied on: in other letters, with `_`, a letter off or two swapped, raw or escaped, or the right name after a `<` written as a number. Nothing is said without the attribute it
     /// needs, of `<tyr-events>` as a root, of a name further off, of a log quoted in a log, in a
     /// comment of XML or in a value of a tag that is read.
     /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
@@ -715,6 +718,17 @@ mod tests {
                 "write `&lt;tyr-event-source`",
             ),
             ("&#060;tyr-evnt target='a'/>", "write `&lt;tyr-event`"),
+            ("<tyr-evnt note=\"1 < 2\" target=\"a\"/>", "`<tyr-event>`?"),
+            (
+                "<tyr-evnt status=\"failed\"target=\"a\"/>",
+                "`<tyr-event>`?",
+            ),
+            ("<tyr-evnt status=\"failed target=\"a\"/>", "`<tyr-event>`?"),
+            ("<tyr-event: target=\"a\"/>", "may follow the name"),
+            (
+                "\\u003ctyr-event target=\\\"a\\\"/\\u003e",
+                "write `<tyr-event`",
+            ),
         ] {
             for xml in [false, true] {
                 let r = read(&format!("{head}x {tag} {tag}\r\n"), xml);
@@ -729,8 +743,9 @@ mod tests {
             "<tyr-events><tyr-event target=\"a\"/></tyr-events>",
             "<tyr-events type=\"all\">",
             "<tyr-evnt> target=\"a\"",
-            "<tyr-evnt note=\" target=\"/>",
             "<tyr-evnt <a target=\"a\"/>",
+            "<tyr-events note=\"1 < 2\"><a target=\"a\"/>",
+            "\\u003ctyr-events\\u003e target=\\\"a\\\"",
             "tyr-evnt target=\"a\" of the tyr-event",
             "<tyr-item target=\"a\"/> <tyr-link type=\"a\" target=\"b\"/>",
             "<my-event-source type=\"a\"/> <event target=\"a\"/> <tyr-agent target=\"a\"/>",

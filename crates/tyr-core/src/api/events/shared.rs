@@ -110,6 +110,7 @@ impl Judged<'_> {
         // (`tyr check` reads the project as it is now, not as it was at a version.)
         let see = match self.at {
             Some(_) => "",
+            None if !copy.is_local() => ". `tyr check` in that project says how to part them",
             None => ". `tyr check` says how to part them",
         };
         format!("{has}: {so}{see}")

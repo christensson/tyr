@@ -1,5 +1,6 @@
 //! Tags in a run's files that were meant to be an event or a source and are not read as one:
-//! a misspelt name (`<tyr-evnt target=…>`), or the right one after a `<` written as `&#60;`.
+//! a misspelt name (`<tyr-evnt target=…>`), the right one with something else than a space, `/`
+//! or `>` after it, or after a `<` written as a number: `&#60;`, or `\u003c` as JSON writers do.
 //! The result they hold may be a failure, so they are errors, not text (ADR 0044).
 //!
 //! Told only where the tag has the attribute that an event or a source cannot do without:
@@ -19,6 +20,8 @@ enum Form {
     Escaped,
     /// As a number, `&#60;` or `&#x3c;`, which no reader here takes.
     Numbered,
+    /// As in a JSON string, `\u003c`, which none takes either.
+    Json,
 }
 
 /// The misspelt tags of `text`, one for each name and form, with where the first starts and what
@@ -33,7 +36,7 @@ pub(super) fn find(
     let mut seen: HashMap<(&str, Form), usize> = HashMap::new();
     let mut read = read.iter().peekable();
     let mut comments = comments.iter().peekable();
-    for start in memchr::memchr2_iter(b'<', b'&', text.as_bytes()) {
+    for start in memchr::memchr3_iter(b'<', b'&', b'\\', text.as_bytes()) {
         #[cfg(test)]
         crate::growth::step();
         let Some((form, len)) = opening(&text[start..]) else {
@@ -41,7 +44,7 @@ pub(super) fn find(
         };
         let rest = &text[start + len..];
         let name = &rest[..name_len(rest)];
-        let Some(meant) = meant(name, form) else {
+        let Some(meant) = meant(name, &rest[name.len()..], form) else {
             continue;
         };
         for ranges in [&mut read, &mut comments] {
@@ -90,9 +93,13 @@ impl Found<'_> {
         let (name, meant) = (self.name, self.meant);
         let what = if meant == SOURCE { "source" } else { "event" };
         let wrong = match self.form {
-            Form::Numbered => format!(
-                "the `<` of this `{name}` is written as `{}`, which is not read: write `&lt;{meant}`",
-                self.written
+            Form::Numbered | Form::Json => format!(
+                "the `<` of this `{name}` is written as `{}`, which is not read: write `{}{meant}`.",
+                self.written,
+                if self.form == Form::Json { "<" } else { "&lt;" }
+            ),
+            _ if name == meant => format!(
+                "only a space, `/>` or `>` may follow the name in `<{name}`, so this is no tag."
             ),
             _ => format!("`<{name}>` is no tag tyr knows; did you mean `<{meant}>`?"),
         };
@@ -111,6 +118,9 @@ fn opening(rest: &str) -> Option<(Form, usize)> {
     }
     if rest.starts_with("&lt;") {
         return Some((Form::Escaped, 4));
+    }
+    if rest.starts_with(r"\u003c") || rest.starts_with(r"\u003C") {
+        return Some((Form::Json, 6));
     }
     let digits = rest.strip_prefix("&#")?;
     let (digits, code) = match digits.strip_prefix(['x', 'X']) {
@@ -132,15 +142,18 @@ fn name_len(rest: &str) -> usize {
 
 /// The one of the two names that `name` was meant to be, with letter case and `_` set aside: it,
 /// one letter off or two neighbours swapped, or in the long one two letters off. `None` for a
-/// name that is read, right or wrong, or is none of the two.
-fn meant(name: &str, form: Form) -> Option<&'static str> {
+/// name that is read, right or wrong, or is none of the two. `after`: the text after it.
+fn meant(name: &str, after: &str, form: Form) -> Option<&'static str> {
     // Most names of a file: by their length alone.
     if name.len() + 1 < NAME.len() || name.len() > SOURCE.len() + 4 {
         return None;
     }
     if name == NAME || name == SOURCE {
         let right = if name == NAME { NAME } else { SOURCE };
-        return (form == Form::Numbered).then_some(right);
+        let ends = |c: char| c.is_whitespace() || matches!(c, '/' | '>' | '&');
+        let read =
+            matches!(form, Form::Raw | Form::Escaped) && after.chars().next().is_none_or(ends);
+        return (!read).then_some(right);
     }
     let plain = name.to_lowercase().replace('_', "-");
     [NAME, SOURCE].into_iter().find(|n| {
@@ -152,13 +165,14 @@ fn meant(name: &str, form: Form) -> Option<&'static str> {
     })
 }
 
-/// Whether the tag whose attributes start at `rest` has the attribute `name`, outside its
-/// quoted values. The tag ends at its `>`, and at the next one's `<` at the latest.
+/// Whether the tag whose attributes start at `rest` has the attribute `name`; also where a quote
+/// is missing, so that it seems to stand in a value. The tag ends at its `>` outside a value, or
+/// where the next one starts: any `<` outside a value, in one that of a tag of tyr's.
 fn has(rest: &str, form: Form, name: &str) -> bool {
     let b = rest.as_bytes();
     let mut quote: Option<&str> = None;
     let mut i = 0;
-    let mut after_space = false;
+    let mut parted = false;
     while i < b.len() {
         #[cfg(test)]
         crate::growth::step();
@@ -167,29 +181,33 @@ fn has(rest: &str, form: Form, name: &str) -> bool {
             i += 1;
             continue;
         };
-        let opens = here.starts_with('<') || form != Form::Raw && opening(here).is_some();
-        let closes = ["&gt;", "&#62;", "&#x3e;", "&#x3E;"];
+        let opens = opening(here).filter(|(f, _)| *f == Form::Raw || form != Form::Raw);
+        let tag = |(f, len): (Form, usize)| {
+            let own = &here[len..];
+            let name = &own[..name_len(own)];
+            name == NAME || name == SOURCE || meant(name, &own[name.len()..], f).is_some()
+        };
+        let closes = ["&gt;", "&#62;", "&#x3e;", "&#x3E;", r"\u003e", r"\u003E"];
         let ends = here.starts_with('>')
             || form != Form::Raw && closes.iter().any(|c| here.starts_with(c));
-        if opens || (quote.is_none() && ends) {
+        if opens.is_some_and(|o| quote.is_none() || tag(o)) || (quote.is_none() && ends) {
             return false;
+        }
+        let own = here.get(..name.len());
+        if parted
+            && own.is_some_and(|n| n.eq_ignore_ascii_case(name))
+            && here[name.len()..].trim_start().starts_with('=')
+        {
+            return true;
         }
         let mark = ["\"", "'", "&quot;", "&apos;", "&#34;", "&#39;"];
         let mark = mark.into_iter().find(|q| here.starts_with(q));
         match (quote, mark) {
             (Some(q), Some(m)) if q == m => quote = None,
-            (None, Some(m)) => quote = Some(m),
-            (None, None) if after_space => {
-                let own = here.get(..name.len());
-                if own.is_some_and(|n| n.eq_ignore_ascii_case(name))
-                    && here[name.len()..].trim_start().starts_with('=')
-                {
-                    return true;
-                }
-            }
+            (None, Some(_)) => quote = mark,
             _ => {}
         }
-        after_space = b[i].is_ascii_whitespace();
+        parted = b[i].is_ascii_whitespace() || mark.is_some();
         i += mark.map_or(1, str::len);
     }
     false

@@ -198,20 +198,16 @@ impl Judged<'_> {
                 .collect();
             let names = (def.targets.iter().chain(&outcome.through))
                 .chain(vias.iter().flat_map(|v| &v.reach));
+            let out = external::links(w, def, &vias);
             let gone: BTreeSet<&str> = (names.filter_map(|n| of(n)))
+                .chain(out.iter().map(|(_, _, id)| *id))
                 .filter(|id| w.index_of(id).is_none_or(|k| w.member(k).is_none()))
                 .collect();
             if gone.is_empty() {
                 continue;
             }
-            for r in self.targets_of(def) {
-                for (n, l) in w.item(r).links.iter().enumerate() {
-                    if let Some(id) = l.project.as_deref().filter(|id| gone.contains(id))
-                        && vias.iter().any(|v| v.meets(r, &l.link_type))
-                    {
-                        links.entry(id.to_string()).or_default().insert((r, n));
-                    }
-                }
+            for (r, n, id) in out.into_iter().filter(|(_, _, id)| gone.contains(id)) {
+                links.entry(id.to_string()).or_default().insert((r, n));
             }
             for id in gone {
                 missing.entry(id.to_string()).or_default().push(&def.name);
