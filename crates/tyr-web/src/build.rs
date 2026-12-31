@@ -48,6 +48,8 @@ pub struct Spec {
     pub mention: String,
     pub key_title: bool,
     pub query: String,
+    /// The other project whose items the query asks for; empty: this one.
+    pub project: String,
     pub by_key: bool,
     pub limit: String,
     pub columns: String,
@@ -109,6 +111,9 @@ pub fn ref_args(
             }
             if !q.is_empty() {
                 a["query"] = json!(q);
+                if !s.project.is_empty() {
+                    a["query_project"] = json!(s.project);
+                }
                 if s.by_key {
                     a["sort"] = json!("key");
                 }
@@ -164,6 +169,7 @@ pub fn ref_command(args: &Value) -> String {
     for (flag, key) in [
         ("--mention", "mention"),
         ("-q", "query"),
+        ("--query-project", "query_project"),
         ("--sort", "sort"),
         ("--show", "show"),
         ("--after", "after"),
@@ -204,7 +210,7 @@ pub fn block_source(
     model: &Value,
     id_of: &dyn Fn(&str) -> Option<Named>,
 ) -> Result<String, String> {
-    use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
+    use tyr_core::refs::{Show, new_block, query_tag_in, ref_tag};
     // The same checks as `ref`'s arguments: items or a query, a limit that is a number.
     ref_args(kind, "", None, s).map_err(str::to_string)?;
     let show = if s.key_title {
@@ -220,8 +226,9 @@ pub fn block_source(
     let q = s.query.trim();
     if !q.is_empty() {
         let limit = s.limit.trim().parse::<usize>().ok();
-        tags.push(query_tag(
+        tags.push(query_tag_in(
             q,
+            Some(s.project.as_str()).filter(|p| !p.is_empty()),
             s.by_key.then_some("key"),
             limit,
             s.key_title.then_some(Show::KeyTitle),
@@ -267,6 +274,49 @@ pub fn found(keys: &[String], limit: Option<usize>) -> String {
         t.push_str(&format!("; the limit keeps {l}"));
     }
     t
+}
+
+/// What `list` is asked for the preview of the query `q` over `project`, else this one.
+fn preview_args(q: &str, project: &str) -> Value {
+    let mut a = json!({"query": q, "select": ["key"]});
+    if !project.is_empty() {
+        a["project"] = json!(project);
+    }
+    a
+}
+
+/// The ids of the projects that `model` lists as externals.
+fn external_ids(model: &Value) -> Vec<String> {
+    let all = model["externals"].as_array().into_iter().flatten();
+    all.filter_map(|x| x["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Whose items a query asks for, where the model lists `others`.
+fn project_choice(others: &[String], spec: RwSignal<Spec>) -> Option<AnyView> {
+    if others.is_empty() {
+        return None;
+    }
+    let choice = |id: String, label: String| {
+        let value = id.clone();
+        let chosen = move || spec.with(|sp| sp.project == id);
+        view! { <option value=value selected=chosen>{label}</option> }.into_any()
+    };
+    let own = choice(
+        String::new(),
+        format!("this project ({})", store().project()),
+    );
+    let others = others.iter().map(|p| choice(p.clone(), p.clone()));
+    let all = std::iter::once(own).chain(others).collect_view();
+    Some(
+        view! {
+            <label class="field"><span>"Items of"</span>
+                <select title="The project whose items the query finds (tyr ref --query-project ID)"
+                    on:change=move |ev| { let p = event_target_value(&ev); spec.update(|sp| sp.project = p); }>{all}</select>
+            </label>
+        }
+        .into_any(),
+    )
 }
 
 /// The box an item is chosen in: where the builder's keys go first.
@@ -368,8 +418,11 @@ fn refer_form_built(
     };
     let action = if inserting { "Insert" } else { "Write" };
     let kind = RwSignal::new(start);
+    // The projects a query can ask, and the one that the queries there ask already.
+    let others = s.model.with_untracked(external_ids);
     let spec = RwSignal::new(Spec {
         columns: COLUMNS.into(),
+        project: s.likely_project(&from),
         ..Spec::default()
     });
     let from_c = from.clone();
@@ -389,15 +442,19 @@ fn refer_form_built(
     let asked = crate::latest::Latest::of_view();
     let query = crate::effects::memo(move || {
         (kind.get() != Kind::Reference)
-            .then(|| spec.with(|sp| sp.query.trim().to_string()))
-            .filter(|q| !q.is_empty())
+            .then(|| spec.with(|sp| (sp.query.trim().to_string(), sp.project.clone())))
+            .filter(|q| !q.0.is_empty())
     });
+    let previewed = StoredValue::new(None::<String>);
     crate::effects::effect(move || {
         let q = query.get();
-        if q.is_none() {
+        let project = q.as_ref().map(|q| q.1.clone());
+        // What another project has is not what is asked for now.
+        if q.is_none() || previewed.with_value(|was| *was != project) {
             preview.set(None);
         }
-        let args = q.map(|q| json!({"query": q, "select": ["key"]}));
+        previewed.set_value(project);
+        let args = q.map(|(q, p)| preview_args(&q, &p));
         asked.read(300, "list", args, move |r| {
             preview.set(Some(match r {
                 Ok(v) => Ok(v["rows"]
@@ -409,7 +466,8 @@ fn refer_form_built(
                         _ => "(no key)".into(),
                     })
                     .collect()),
-                Err(e) => Err(e.message),
+                // Its other lines point into the query, which the box shows.
+                Err(e) => Err(e.message.lines().next().unwrap_or_default().to_string()),
             }));
         });
     });
@@ -500,6 +558,7 @@ fn refer_form_built(
                 Kind::Reference => field("Mention", |sp| sp.mention.clone(), |sp, v| sp.mention = v,
                     "Text that becomes the reference (default: its key)".into()).into_any(),
                 k => view! {
+                    {project_choice(&others, spec)}
                     {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, s.model.with_untracked(query_example))}
                     {part(move || preview.get().map(|p| match p {
                         Ok(keys) => {
@@ -1057,6 +1116,47 @@ mod tests {
             at(&[], vec![d("1", 20, "Old.", "New.")]),
             [("1".into(), None)]
         );
+    }
+
+    /// <tyr-item id="f363a209-80dd-4547-a487-48aa9bf88b06" type="unittest">
+    /// The project chosen under "Items of" is the one that the call, its command, the Markdown
+    /// inserted and the preview ask, and without one none of them names a project; without a
+    /// query it is left out. What the preview found for another project is taken away at once.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_query_asks_the_project_chosen() {
+        let model = json!({"externals": [{"id": "demo/lamp"}, {"id": "demo/oil"}]});
+        assert_eq!(external_ids(&model), ["demo/lamp", "demo/oil"]);
+        assert!(external_ids(&json!({})).is_empty());
+        let mut s = Spec {
+            query: "type == \"req\"".into(),
+            columns: "key".into(),
+            ..Spec::default()
+        };
+        for project in ["", "demo/oil"] {
+            s.project = project.into();
+            let own = project.is_empty();
+            for kind in [Kind::List, Kind::Table] {
+                let a = ref_args(kind, "N-1", None, &s).unwrap();
+                assert_eq!(a["query_project"].as_str().unwrap_or_default(), project);
+                let said = ref_command(&a).contains(" --query-project demo/oil");
+                assert_eq!(said, !own);
+                let src = block_source(kind, &s, &model, &|_| None).unwrap();
+                assert_eq!(src.contains(" project=\"demo/oil\""), !own, "{src}");
+                assert_eq!(src.contains("project="), !own, "{src}");
+            }
+            let p = preview_args("q", project);
+            assert_eq!(p["project"].as_str().unwrap_or_default(), project);
+        }
+        s.query.clear();
+        s.to.push("SW-1".into());
+        let a = ref_args(Kind::Table, "N-1", None, &s).unwrap();
+        assert_eq!(a.get("query_project"), None);
+        let form = include_str!("build.rs");
+        let form = &form[form.find("fn refer_form_built(").unwrap()..];
+        assert!(form.contains("previewed.with_value(|was| *was != project)"));
+        assert!(form.contains("preview_args(&q, &p)"));
     }
 
     /// <tyr-item id="21006716-af67-4fe5-a892-0655b35a709b" type="unittest">

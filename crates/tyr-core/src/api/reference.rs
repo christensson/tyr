@@ -136,10 +136,17 @@ fn unset(ws: &Workspace, host: Option<usize>, spec: &crate::refs::QuerySpec) -> 
     super::events::stale::unset_by(&w, &ws.item(host).item_type, k, &spec.q)
 }
 
-/// How many items the query `q` finds for a list in item `host` (in a document: None), or why
-/// it is refused there, as [`run`] refuses it before it writes.
-pub fn query_finds(ws: &Workspace, host: Option<usize>, q: &str) -> Result<usize> {
-    let spec = crate::refs::QuerySpec::from_attrs(vec![("q", q)])
+/// How many items the query `q` over the external project `project` (else this one) finds for a
+/// list in item `host` (in a document: None), or why it is refused there, as [`run`] refuses it
+/// before it writes.
+pub fn query_finds(
+    ws: &Workspace,
+    host: Option<usize>,
+    project: Option<&str>,
+    q: &str,
+) -> Result<usize> {
+    let project = project.unwrap_or_default();
+    let spec = crate::refs::QuerySpec::from_attrs(vec![("q", q), ("project", project)])
         .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
     finds(ws, host, q, &spec)
 }

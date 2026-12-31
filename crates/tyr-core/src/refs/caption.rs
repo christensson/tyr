@@ -2,13 +2,14 @@
 //! condition ([`Caption`]), in the same words in every front end. A query without an answer finds
 //! "not known", never nothing (ADR 0047), and a table asked several things says how many more.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{
     Child, QueryError, QuerySpec, children, query_project, refusal, rows_of, table_current,
     target_in, unread_tag, writes_rows,
 };
 use crate::graph::{ItemRef, World};
+use crate::scan::Project;
 
 /// What the queries of a table ask and find.
 #[derive(
@@ -307,6 +308,35 @@ pub fn table_key<'a>(queries: impl Iterator<Item = Option<&'a QuerySpec>>, refs:
     key
 }
 
+/// The other project that a new query in item `item`, or in document `file` outside its items,
+/// most likely asks: the one that every query there asks already. `None`: this one.
+pub fn likely_project<'a>(
+    project: &'a Project,
+    item: Option<usize>,
+    file: &str,
+) -> Option<&'a str> {
+    let mut of = (project.queries.iter())
+        .filter(|q| q.item == item && (item.is_some() || q.file == file))
+        .map(|q| q.spec.project.as_deref());
+    let first = of.next()??;
+    let listed = (project.model.externals.iter()).any(|x| x.id == first);
+    (listed && of.all(|p| p == Some(first))).then_some(first)
+}
+
+/// [`likely_project`] of each place that has one: an item by its id, a document by its file.
+pub fn likely_projects(project: &Project) -> BTreeMap<String, String> {
+    let places: BTreeSet<_> = (project.queries.iter())
+        .map(|q| (q.item, q.file.as_str()))
+        .collect();
+    (places.into_iter())
+        .filter_map(|(item, file)| {
+            let p = likely_project(project, item, file)?;
+            let place = item.map_or(file, |i| &project.items[i].id);
+            Some((place.to_string(), p.to_string()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,5 +532,56 @@ mod tests {
         let two = project(&[q, &format!("{named}\n{q}")], "", true);
         assert_ne!(two[0].key, two[1].key);
         assert!(two[1].caption.more.contains("and 1 row by reference"));
+    }
+
+    /// <tyr-item id="48b2e500-9198-494e-a185-15f261aac7bd" type="unittest">
+    /// A new query is offered first the project that every query of the item, or of the document
+    /// outside its items, asks already: not one of two, none where one asks this project, and none
+    /// that the model does not list.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_query_goes_on_with_the_project_there() {
+        let d = tempfile::tempdir().unwrap();
+        let model = "id: demo/a\nexternals:\n  - {id: demo/x, path: no}\n  - {id: demo/y, path: no}\nitems:\n  - name: r\n";
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        let of = |projects: &[&str]| {
+            let queries = projects.iter().map(|p| match *p {
+                "" => "<tyr-query q='true'/>\n".to_string(),
+                p => format!("<tyr-query q='true' project=\"{p}\"/>\n"),
+            });
+            let table = format!(
+                "<tyr-table columns=\"type\">\n{}</tyr-table>\n",
+                queries.collect::<String>()
+            );
+            let id = "00000000-0000-4000-8000-000000000001";
+            let text = format!("<tyr-item id=\"{id}\" type=\"r\">\n\nA.\n\n{table}\n</tyr-item>\n");
+            std::fs::write(d.path().join("a.md"), text).unwrap();
+            std::fs::write(d.path().join("b.md"), format!("# B\n\n{table}")).unwrap();
+            let snap = crate::api::Snapshot::load(d.path()).unwrap();
+            let own = snap.world();
+            let own = own.own().project;
+            let item = likely_project(own, Some(0), "").map(str::to_string);
+            assert_eq!(item.as_deref(), likely_project(own, None, "b.md"));
+            assert_eq!(likely_project(own, None, "a.md"), None);
+            let all = likely_projects(own);
+            assert_eq!(
+                (all.get(id), all.get("b.md")),
+                (item.as_ref(), item.as_ref())
+            );
+            assert_eq!(all.len(), if item.is_some() { 2 } else { 0 });
+            item
+        };
+        assert_eq!(of(&["demo/x", "demo/x"]).as_deref(), Some("demo/x"));
+        for none in [
+            &["demo/x", "demo/y"][..],
+            &["demo/x", ""],
+            &["", "demo/x"],
+            &["demo/z"],
+            &[],
+        ] {
+            assert_eq!(of(none), None, "{none:?}");
+        }
     }
 }

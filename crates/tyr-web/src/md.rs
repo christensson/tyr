@@ -670,9 +670,10 @@ pub fn unfilled(src: &str) -> Option<String> {
     ];
     let q = (lines.iter().filter_map(|l| tyr_tag(l)))
         .find(|(n, ..)| *n == "query")
-        .and_then(|(_, attrs, _)| attr(attrs, "q"));
-    if let Some(q) = q {
-        parts.push(format!("query <code>{}</code>", escape(&unescape(q))));
+        .and_then(|(_, attrs, _)| Some((attr(attrs, "q")?, attr(attrs, "project"))));
+    if let Some((q, project)) = q {
+        let of = project.map_or(String::new(), |p| format!(" of {}", escape(&unescape(p))));
+        parts.push(format!("query{of} <code>{}</code>", escape(&unescape(q))));
     }
     let named = src.matches("<tyr-ref").count();
     if named > 0 {
@@ -2596,6 +2597,11 @@ mod tests {
         assert_eq!(
             unfilled(list).unwrap(),
             "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">List of items · 2 items named · tyr check --fix fills it when you save</div></div>"
+        );
+        let other = table.replace("<tyr-query ", "<tyr-query project=\"demo/lamp\" ");
+        assert!(
+            (unfilled(&other).unwrap()).contains(" · query of demo/lamp <code>type"),
+            "{other}"
         );
         // Written: rendered as before.
         let rows = "<tyr-table columns=\"key\">\n<tyr-query q='true'/>\n| Key |\n| --- |\n| A-1 |\n</tyr-table>";

@@ -8340,6 +8340,8 @@ fn queries_and_tables_from_the_actions_menu() {
     app.focus_key_for_test("SW-BRK-2");
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Char('w'));
+    // Items of this project.
+    press(&mut app, KeyCode::Enter);
     // The example names the model's first item type.
     let Mode::Wizard(w) = &app.mode else {
         panic!("no wizard: {}", app.status)
@@ -8369,6 +8371,7 @@ fn queries_and_tables_from_the_actions_menu() {
         panic!("not an input")
     };
     assert_eq!(i.value, "key, title");
+    press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     typed(&mut app, "asil == \"D\"");
     press(&mut app, KeyCode::Enter);

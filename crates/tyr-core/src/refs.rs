@@ -23,7 +23,7 @@ use crate::parse::Parsed;
 use crate::scan::{Item, LineIndex, Project, Ref, RefList, RefQuery};
 
 mod caption;
-pub use caption::{Caption, Written, caption, table_key, written};
+pub use caption::{Caption, Written, caption, likely_project, likely_projects, table_key, written};
 
 /// How a reference shows its target (`show="…"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, schemars::JsonSchema)]

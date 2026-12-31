@@ -117,8 +117,8 @@ fn a_new_childs_file_is_chosen_from_a_list() {
 
 /// <tyr-item id="ecf358a7-ff12-4616-b26c-c3f7df2da670" type="unittest">
 /// A list or table by a query keeps its questions when an answer is refused: an unknown
-/// column, a query that fails and a limit that is no number are each refused at their own
-/// question, with what was typed, before the next is asked, and nothing is written. The order
+/// column, a project that is not there, a query that fails and a limit that is no number are
+/// each refused at their own question, with what was typed, before the next is asked, and nothing is written. The order
 /// and the limit chosen are written; the questions say how many items the query finds.
 /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
@@ -137,6 +137,15 @@ fn a_refused_query_is_asked_again() {
     );
     assert!(error.is_some_and(|e| e.contains("titel")));
     answer(&mut app, "key, title");
+    assert_eq!(question(&app).0, "Items of");
+    let all: Vec<_> = (picker(&app).options.iter())
+        .map(|o| (o.label.clone(), o.value.clone()))
+        .collect();
+    let other = "tyr/brake-customer-reqs";
+    let want = [("this project tyr/brake-example", ""), (other, other)];
+    assert_eq!(all, want.map(|(l, v)| (l.to_string(), v.to_string())));
+    // This project is offered first.
+    press(&mut app, KeyCode::Enter);
     for q in ["type == \"sys_req", "statsu == \"draft\"", ""] {
         answer(&mut app, q);
         let (title, value, error) = question(&app);
@@ -168,6 +177,63 @@ fn a_refused_query_is_asked_again() {
     let text = std::fs::read_to_string(d.path().join(SW)).unwrap();
     let query = "<tyr-query q='type == \"sys_req\"' sort=\"key\" limit=\"1\"/>";
     assert!(text.contains(query), "{text}");
+}
+
+/// <tyr-item id="8106b07f-2307-4f6d-a293-7c82a1db5ffa" type="unittest">
+/// A table by a query can ask another project of the model: its name stands in the question for
+/// the query, whose example names a type of it; a query it cannot answer is refused; what is
+/// found and written is that project's. It is offered first for the next one, as every query of
+/// the item asks it then. One that is not available is refused where it is chosen.
+/// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_table_asks_the_project_chosen() {
+    let (d, mut app) = example();
+    let other = "tyr/brake-customer-reqs";
+    app.focus_key_for_test("SW-BRK-2");
+    act(&mut app, 't');
+    answer(&mut app, "key, title");
+    answer(&mut app, other);
+    assert_eq!(question(&app).0, format!("Items of {other} where"));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("type == \"customer_req\""), "{s}");
+    // A type of this project, which that one does not have.
+    answer(&mut app, "type == \"sys_req\"");
+    assert_eq!(question(&app).0, format!("Items of {other} where"));
+    assert!(question(&app).2.is_some());
+    answer(&mut app, "type == \"customer_req\"");
+    let n = app.ws.snapshot().world().members[1]
+        .unwrap()
+        .project
+        .items
+        .len();
+    assert_eq!(question(&app).0, format!("Order of the {n} items it finds"));
+    answer(&mut app, "file");
+    answer(&mut app, "");
+    let wrote = format!("wrote a table of the {n} items the query finds");
+    assert!(app.status.starts_with(&wrote), "{}", app.status);
+    let text = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    let query = format!("<tyr-query q='type == \"customer_req\"' project=\"{other}\"/>");
+    assert!(text.contains(&query), "{text}");
+
+    act(&mut app, 'w');
+    assert_eq!(question(&app).0, "Items of");
+    assert_eq!(question(&app).1, other);
+    press(&mut app, KeyCode::Esc);
+    // Gone: refused where it is chosen, and this project still answers.
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, text.replace("../brake-customer-reqs", "../gone")).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    act(&mut app, 'w');
+    answer(&mut app, other);
+    let (title, _, error) = question(&app);
+    assert_eq!(title, "Items of");
+    assert!(error.is_some_and(|e| e.contains("is not available")));
+    press_key(&mut app, ctrl('u'));
+    answer(&mut app, "this project");
+    assert_eq!(question(&app).0, "Items where");
 }
 
 /// <tyr-item id="aa4cdbf5-3dcc-4319-89c3-7aa802685c14" type="unittest">

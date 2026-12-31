@@ -734,6 +734,7 @@ ShowResult.type
 Shown.beside
 Shown.diagnostics
 Shown.known_gaps
+Shown.likely_projects
 Shown.only_strict
 Shown.tables
 Side.items
@@ -956,6 +957,7 @@ model.layouts
 model.layouts[].items
 model.layouts[].name
 model.layouts[].paths
+model.likely_projects.
 model.links
 model.links[].direction
 model.links[].from

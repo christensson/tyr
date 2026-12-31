@@ -441,6 +441,25 @@ impl App {
         }
     }
 
+    /// The answers for a list or `table` by a query: the table's columns, the project whose items
+    /// are asked for (empty: this one; asked only where the model lists others), and the rest.
+    fn query_answers<'a>(
+        &self,
+        table: bool,
+        a: &'a [String],
+    ) -> (Option<&'a String>, Option<&'a String>, &'a [String]) {
+        let (columns, a) = match a.split_first() {
+            Some((c, rest)) if table => (Some(c), rest),
+            _ => (None, a),
+        };
+        match a.split_first() {
+            Some((p, rest)) if !self.ws.project().model.externals.is_empty() => {
+                (columns, Some(p), rest)
+            }
+            _ => (columns, None, a),
+        }
+    }
+
     pub(super) fn next_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
         let model = &self.ws.project().model;
         let items = &self.ws.project().items;
@@ -541,29 +560,36 @@ impl App {
                 }
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
-                // The example names a type the model has.
-                let first = self.ws.project().model.items.first();
-                let example = first.map_or("sw_req", |t| t.name.as_str());
-                let query = Prompt::Input(Input {
-                    title: "Items where".into(),
-                    hint: format!("a CEL query, as `tyr list -q` takes it: type == \"{example}\""),
-                    value: String::new(),
-                });
                 let table = w.kind == WizardKind::RefTable;
-                // The questions a list and a table share, after a table's columns.
-                let (columns, a) = match a.split_first() {
-                    Some((c, rest)) if table => (Some(c), rest),
-                    _ => (None, a.as_slice()),
-                };
+                let (columns, project, a) = self.query_answers(table, a);
                 if let Some(c) = columns {
                     let columns: Vec<String> = columns_of(c);
                     if let Some(why) = tyr_core::refs::column_problem(model, &columns) {
                         anyhow::bail!("{why}");
                     }
                 }
+                let other = project.filter(|p| !p.is_empty()).map(String::as_str);
+                let snap = self.ws.snapshot();
+                let world = snap.world();
+                let asked = other.and_then(|p| world.member(world.index_of(p)?));
+                if let (Some(p), None) = (other, asked) {
+                    anyhow::bail!("project {p} is not available (see `tyr projects`)");
+                }
+                // The example names a type that the model asked has.
+                let first = asked.map_or(model, |m| &m.project.model).items.first();
+                let example = first.map_or("sw_req", |t| t.name.as_str());
+                let query = Prompt::Input(Input {
+                    title: match other {
+                        Some(p) => format!("Items of {p} where"),
+                        None => "Items where".into(),
+                    },
+                    hint: format!("a CEL query, as `tyr list -q` takes it: type == \"{example}\""),
+                    value: String::new(),
+                });
                 let found = match a.first() {
                     Some(q) => {
-                        tyr_core::api::reference::query_finds(&self.ws, self.origin(w), q.trim())?
+                        let host = self.origin(w);
+                        tyr_core::api::reference::query_finds(&self.ws, host, other, q.trim())?
                     }
                     None => 0,
                 };
@@ -579,6 +605,18 @@ impl App {
                         ),
                         value: "key, title".into(),
                     })),
+                    0 if project.is_none() && !model.externals.is_empty() => {
+                        let own = model.id.as_deref().unwrap_or_default();
+                        let mut all = vec![Opt::new(format!("this project {own}").trim_end(), "")];
+                        all.extend(model.externals.iter().map(|x| Opt::new(&x.id, &x.id)));
+                        let mut p = Picker::new("Items of", all);
+                        // The one that the item's queries ask already.
+                        let likely = self.origin(w).and_then(|i| {
+                            tyr_core::refs::likely_project(self.ws.project(), Some(i), "")
+                        });
+                        p.choose(likely.unwrap_or_default());
+                        Some(Prompt::Pick(p))
+                    }
                     0 => Some(query),
                     1 => Some(Prompt::Pick(Picker::new(
                         format!("Order of the {} it finds", counted(found, "item")),
@@ -1191,13 +1229,16 @@ impl App {
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let table = w.kind == WizardKind::RefTable;
-                let (columns, a) = match a.split_first() {
-                    Some((c, rest)) if table => (vec![c.clone()], rest),
-                    _ => (Vec::new(), a.as_slice()),
-                };
+                let (columns, project, a) = self.query_answers(table, a);
+                let project = project.filter(|p| !p.is_empty()).cloned();
                 let limit = limit_of(&a[2])?;
-                let all =
-                    tyr_core::api::reference::query_finds(&self.ws, self.origin(w), a[0].trim());
+                let host = self.origin(w);
+                let all = tyr_core::api::reference::query_finds(
+                    &self.ws,
+                    host,
+                    project.as_deref(),
+                    a[0].trim(),
+                );
                 let r = tyr_core::api::reference::run(
                     &mut self.ws,
                     &tyr_core::api::reference::RefArgs {
@@ -1206,7 +1247,8 @@ impl App {
                         // The order of the files is a list's own.
                         sort: Some(a[1].clone()).filter(|s| s != "file"),
                         limit,
-                        columns,
+                        query_project: project,
+                        columns: columns.cloned().into_iter().collect(),
                         ..Default::default()
                     },
                 )?;

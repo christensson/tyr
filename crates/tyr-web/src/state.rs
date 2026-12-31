@@ -93,6 +93,8 @@ pub struct Store {
     failing: Memo<Vec<(String, crate::md::QueryFails)>>,
     /// What stands above the tables in items' texts, set only when it changes.
     tables: RwSignal<Vec<tyr_core::refs::Written>>,
+    /// The other project that a new query is offered first, by the item's id or the file.
+    likely_projects: StoredValue<HashMap<String, String>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
     pub live: RwSignal<bool>,
@@ -359,6 +361,8 @@ pub struct Checked {
     beside: Vec<String>,
     #[serde(default)]
     tables: Vec<tyr_core::refs::Written>,
+    #[serde(default)]
+    likely_projects: HashMap<String, String>,
 }
 
 /// The lowest notice the mouse or the keyboard is on.
@@ -417,6 +421,7 @@ impl Store {
             problems,
             failing,
             tables: RwSignal::new(Vec::new()),
+            likely_projects: Default::default(),
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
             live: RwSignal::new(false),
@@ -1037,6 +1042,15 @@ impl Store {
         (self.tables).with(|t| t.iter().filter(|t| t.item == id).cloned().collect())
     }
 
+    /// The other project that a new query in `from`, an item's name or a document's file, is
+    /// offered first; empty: this one.
+    pub fn likely_project(&self, from: &str) -> String {
+        let id = (self.index).with_untracked(|i| i.find(from).map(|r| r.id.clone()));
+        let place = id.as_deref().unwrap_or(from);
+        let all = self.likely_projects.with_value(|l| l.get(place).cloned());
+        all.unwrap_or_default()
+    }
+
     /// Track what the items are called and where they are, here and in the other projects:
     /// what is drawn by the index read untracked is drawn again when that changes, first when
     /// the items come, and not with every change of the project.
@@ -1444,6 +1458,7 @@ impl Store {
             s.only_strict.set(c.only_strict);
             s.known_gaps.set(c.known_gaps);
             s.beside.set(c.beside);
+            s.likely_projects.set_value(c.likely_projects);
             if s.tables.with_untracked(|t| *t != c.tables) {
                 s.tables.set(c.tables);
             }

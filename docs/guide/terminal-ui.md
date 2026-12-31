@@ -715,7 +715,8 @@ The actions under `space`:
   is not deleted, nor one whose comment shares its lines with code or other text: the menu says why;
 - move it in its document or to another ([Move an item](#move-an-item));
 - refer to an item its text mentions, list one in it, list the items a query finds or add a
-  table of them, in file order or by key and with a limit if you like, as `tyr ref` does;
+  table of them, of this project or another one the model lists, in file order or by key and with
+  a limit if you like, as `tyr ref` does;
 - in Document, take an item out of the list or table that names it, or, after asking, remove
   the list or table whose query finds it (`space` `d`, as `tyr ref --remove` does);
 - review its links ([Review changed links](#review-changed-links));

@@ -53,6 +53,10 @@ pub struct Shown {
     /// shows as they are written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<crate::refs::Written>,
+    /// The project a new query is offered first where every query asks it already, by the
+    /// item's id or the document's file ([`crate::refs::likely_projects`]).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub likely_projects: std::collections::BTreeMap<String, String>,
 }
 
 /// [`Shown`] of the whole project, with what the front end knows `beside` it.
@@ -64,6 +68,7 @@ pub fn shown(ws: &Workspace, beside: Vec<String>) -> crate::Result<Shown> {
         known_gaps: known_gaps::by_entry(ws, &scope),
         beside,
         tables: crate::refs::written(&ws.snapshot().world()),
+        likely_projects: crate::refs::likely_projects(ws.project()),
     })
 }
 
