@@ -690,10 +690,10 @@ string literal of several lines that is never closed hides the items after it: a
 The strings of most languages are read exactly. In shell, Kotlin, JavaScript, TypeScript, C#,
 Swift, Lua and SQL some quotes can be taken for the start of a string that is none: in a
 regular expression (``/`/``), in the text of a JSX page, before MySQL's `\'`, in a pattern of a
-`case` within `"$(…)"`. An item in comment lines within such a string is an `item-not-read`
-warning at its tag: move it above that quote, or write the quote in another way. A real string
-that holds a whole item, such as a file that a script writes, is told too: leave its id out, or
-put it in by a variable. tyr does not know the text of a JSX page either: with `--line` on a line
+`case` within `"$(…)"`. An item in a comment within such a string, on one line or several, is an
+`item-not-read` warning at its tag: move it above that quote, or write the quote in another way.
+A real string of several lines that holds a whole item in a comment, such as a file that a script
+writes, is told too: put its id in by a variable, or write a placeholder (`$ID`). tyr does not know the text of a JSX page either: with `--line` on a line
 of it, an item would become text of the page, so give the line of the function.
 
 ### A project below the top of the repository

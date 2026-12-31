@@ -4607,7 +4607,7 @@ Malfunction it reveals: Items lost silently behind an open fence or string, or a
 
 ### Items after strings that hold quotes
 
-Fault: Shell, Kotlin, TypeScript, C#, Lua and SQL files hold strings in which a quote or a backslash is not what it is elsewhere: a string within a command within a string, a here-document whose word is quoted, a raw string that ends in a backslash or in one quote more, a template within a template, a long string, a string between dollars. An item stands in a comment after each, two in and after the body of an SQL function, and one between the `$$` that MySQL's `DELIMITER` names, and one in the block of an `EXECUTE IMMEDIATE`, with a comment before its `$$`.
+Fault: Shell, Kotlin, TypeScript, C#, Lua and SQL files hold strings in which a quote or a backslash is not what it is elsewhere: a string within a command within a string, a here-document whose word is quoted, a raw string that ends in a backslash or in one quote more, a template within a template, a long string, a string between dollars. An item stands in a comment after each, two in and after the body of an SQL function, one between the `$$` that MySQL's `DELIMITER` names, and one in the block of an `EXECUTE IMMEDIATE`, with a comment before its `$$`.
 
 Near miss: Such a string holds a comment's mark and an opening `<tyr-item` of a made-up id: text, neither read nor reported.
 
@@ -4628,11 +4628,11 @@ Malfunction it reveals: A requirement or test lost without a word since a string
 
 ### An item taken for text of a string
 
-Fault: In `wrong.ts` a regular expression holds a backquote, which tyr takes for the start of a template up to the next one: the item in the comment lines between them is not read.
+Fault: In `wrong.ts` a regular expression holds a backquote, which tyr takes for the start of a template up to the next one: the item in the comment lines between them is not read. Nor is a second one, on one line after code between two such expressions.
 
 Near miss: In `right.ts` the backquote stands in a string and the item after it is read; a template there holds an item without comment marks, and `right.py` a string with one in comment lines, in a language whose strings are read exactly: text, and not reported.
 
-Expected: One `item-not-read` warning, at `wrong.ts` line 2, naming line 1 as where the string opens; 2 items are read.
+Expected: Two `item-not-read` warnings, at `wrong.ts` lines 2 and 10, naming lines 1 and 9 as where the string opens; 2 items are read.
 
 Malfunction it reveals: A requirement or test lost without a word since tyr misreads a language's quote.
 

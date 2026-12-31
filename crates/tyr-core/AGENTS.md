@@ -144,7 +144,7 @@ change needs, common pitfalls.
 - More of weight: `api/chosen.rs` (the items one call changes together, ADR 0052), `api/set/many.rs`
   (`set` of many items), `api/set/names.rs` (what names an item by a key that changes),
   `edit/places/source.rs` (the places of a source file), `scan/unscanned.rs` (tags in files the
-  scan does not read, ADR 0036), `scan/unread.rs` (where an item is not read that may be a selection,
+  scan does not read, ADR 0036), `scan/in_string.rs` (an item that a string hides), `scan/unread.rs` (where an item is not read that may be a selection,
   ADR 0047; `Selections::unknown` says what is not known by it).
 
 ## Pitfalls

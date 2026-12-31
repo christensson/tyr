@@ -1791,7 +1791,7 @@
     },
     {
       "case": "item-in-string",
-      "hash": "7c08ee4a7155272e",
+      "hash": "002eaf9ae7d9ce85",
       "id": "bdb324ad-87ed-4bfb-af20-b41bc36c974e",
       "title": "An item taken for text of a string",
       "verifies": [
@@ -1800,7 +1800,7 @@
     },
     {
       "case": "items-after-quotes",
-      "hash": "1e1a266a825f8856",
+      "hash": "ce39d026d4b89e43",
       "id": "bcf5fef6-3891-4c07-b35b-f58f61a31b05",
       "title": "Items after strings that hold quotes",
       "verifies": [
@@ -4738,7 +4738,7 @@
       "cases": [
         "item-in-string"
       ],
-      "hash": "6e30357357b8bd5b",
+      "hash": "90d14762737f671d",
       "id": "8e721373-ecee-409d-b970-4d04673ed49a",
       "key": "SW-SCAN-6",
       "title": "Tell an item in a string",

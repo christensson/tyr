@@ -7,7 +7,15 @@
         "col": 4,
         "file": "wrong.ts",
         "line": 2,
-        "message": "this <tyr-item> is not read: tyr takes its lines for text of the string that opens on line 1. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write no whole id in it",
+        "message": "this <tyr-item> is not read: tyr takes its comment for text of the string that opens on line 1. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write a placeholder for its id, such as `$ID`",
+        "severity": "warning"
+      },
+      {
+        "code": "item-not-read",
+        "col": 17,
+        "file": "wrong.ts",
+        "line": 10,
+        "message": "this <tyr-item> is not read: tyr takes its comment for text of the string that opens on line 9. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write a placeholder for its id, such as `$ID`",
         "severity": "warning"
       }
     ],
@@ -16,7 +24,7 @@
     "items": 2,
     "links": 0,
     "ok": true,
-    "warnings": 1
+    "warnings": 2
   },
   "codes": [
     "item-not-read"
@@ -27,7 +35,7 @@
   "info": {
     "check": {
       "errors": 0,
-      "warnings": 1
+      "warnings": 2
     },
     "documents": {
       "by_file_type": {
@@ -77,14 +85,22 @@
     "mode": "baseline",
     "open": {
       "findings": {
-        "count": 1,
+        "count": 2,
         "rows": [
           {
             "code": "item-not-read",
             "col": 4,
             "file": "wrong.ts",
             "line": 2,
-            "message": "this <tyr-item> is not read: tyr takes its lines for text of the string that opens on line 1. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write no whole id in it",
+            "message": "this <tyr-item> is not read: tyr takes its comment for text of the string that opens on line 1. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write a placeholder for its id, such as `$ID`",
+            "severity": "warning"
+          },
+          {
+            "code": "item-not-read",
+            "col": 17,
+            "file": "wrong.ts",
+            "line": 10,
+            "message": "this <tyr-item> is not read: tyr takes its comment for text of the string that opens on line 9. If it is a comment, a quote above it is read wrongly: move the item above that line, or write the quote in another way. If it is text, write a placeholder for its id, such as `$ID`",
             "severity": "warning"
           }
         ]
@@ -98,7 +114,7 @@
       "check": {
         "errors": 0,
         "ok": true,
-        "warnings": 1
+        "warnings": 2
       },
       "coverage": {
         "gaps": 0,

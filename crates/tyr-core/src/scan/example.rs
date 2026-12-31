@@ -1,6 +1,6 @@
 //! Items that are not read for the way they are written, not for a mistake in a tag: one in a
-//! code block that is no tag block, where a document shows examples, one in comment lines that
-//! tyr takes for text of a string, and all of a file whose lines end as on old Macs.
+//! code block that is no tag block, where a document shows examples, and all of a file whose lines
+//! end as on old Macs. (`in_string.rs`: one that tyr takes for text of a string.)
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -115,107 +115,6 @@ pub(super) fn not_read(
                     ),
                 });
             }
-        }
-    }
-    out
-}
-
-/// The languages whose strings tyr reads only roughly: a regular expression, the text of a page,
-/// a quote escaped as one server alone has it can open a string where the language has none.
-const ROUGH: [&str; 8] = [
-    "shell", "kotlin", "js", "ts", "csharp", "swift", "lua", "sql",
-];
-
-/// Where a string literal over several lines of such a language holds a whole item with an id,
-/// in a block comment or each of its lines starting with a comment's mark: the string may be none. Not in one that
-/// never closes, which is told as that.
-pub(super) fn in_strings(
-    rel: &str,
-    text: &str,
-    views: &Views,
-    format: &dyn crate::formats::Format,
-    index: &LineIndex,
-) -> Vec<Diagnostic> {
-    let Some(spec) = format.comments().filter(|_| ROUGH.contains(&format.name())) else {
-        return Vec::new();
-    };
-    let scan = views.scan.as_bytes();
-    let opens_unread = |at: &usize| scan[*at] != b'<';
-    let mut tags = memchr::memmem::find_iter(text.as_bytes(), b"<tyr-item")
-        .filter(opens_unread)
-        .peekable();
-    if tags.peek().is_none() {
-        return Vec::new();
-    }
-    let marks: Vec<String> = (spec.styles().iter())
-        .map(|s| s.name().to_string())
-        .chain(
-            spec.block
-                .iter()
-                .any(|b| b.star_continuation)
-                .then(|| "*".into()),
-        )
-        .collect();
-    let marked = |line: &str| {
-        let line = line.trim_start();
-        line.trim().is_empty() || marks.iter().any(|m| line.starts_with(m.as_str()))
-    };
-    let mut out = Vec::new();
-    let mut close = 0;
-    for s in crate::formats::comment::comment_ranges(spec, text).1 {
-        while tags.next_if(|at| *at < s.start).is_some() {}
-        if views.unclosed.is_some_and(|u| u.at == s.start) {
-            break;
-        }
-        // Whether a block comment is open in the string, as far as it is looked through.
-        let (mut looked, mut block) = (s.start, false);
-        while let Some(at) = tags.next_if(|at| *at < s.end) {
-            #[cfg(test)]
-            crate::growth::step();
-            if close < at {
-                // Also past the string, which a quote of the tag itself may end.
-                match memchr::memmem::find(&text.as_bytes()[at..], b"</tyr-item>") {
-                    Some(p) => close = at + p,
-                    None => return out,
-                }
-            }
-            for b in &spec.block {
-                let last = |mark: &str| text[looked..at].rfind(mark);
-                let marks = (last(&b.open), last(&b.close));
-                if marks != (None, None) {
-                    block = marks.0 > marks.1;
-                }
-            }
-            looked = at;
-            // One that opens within it is no item.
-            if tags.peek().is_some_and(|next| *next < close) {
-                continue;
-            }
-            let top = text[..at].rfind('\n').map_or(0, |p| p + 1);
-            let lines = &text[top..close];
-            if s.start >= top
-                || !lines.contains('\n')
-                || !block && !lines.lines().all(marked)
-                || opens(text, at, &(at..close)).is_none()
-            {
-                continue;
-            }
-            let (line, col) = index.pos(text, at);
-            let (opener, _) = index.pos(text, s.start);
-            out.push(Diagnostic {
-                item: None,
-                file: rel.to_string(),
-                line,
-                col,
-                severity: Severity::Warning,
-                code: Code::ItemNotRead,
-                message: format!(
-                    "this <tyr-item> is not read: tyr takes its lines for text of the string that \
-                     opens on line {opener}. If it is a comment, a quote above it is read wrongly: \
-                     move the item above that line, or write the quote in another way. If it is \
-                     text, write no whole id in it"
-                ),
-            });
         }
     }
     out
@@ -451,78 +350,5 @@ mod tests {
         let (small, large) = (one(50), one(800));
         let g = growth(50, || run(&small, 0), || run(&large, 0));
         assert!(g.ratio() < LIMIT, "{g}");
-    }
-
-    /// <tyr-item id="b9e61f27-0d4c-4b8a-97a3-5c2e8d7f1046" type="unittest">
-    /// In a language whose strings are read only roughly, an item in comment lines that a string
-    /// over several lines takes is told at its tag, with the line the string opens on: after a
-    /// regular expression, in a block comment, in a here-document, several of them, with CR LF.
-    /// Not told: one read, one without marks before its lines, without an id, without an end or on
-    /// one line, one in a string that nothing closes, and one in a Python or Rust string.
-    /// <tyr-link type="verifies" target="8e721373-ecee-409d-b970-4d04673ed49a"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn an_item_in_a_string_is_told() {
-        let told = |name: &str, text: &str| {
-            let yaml = "items:\n  - name: req\n";
-            let model = Model::from_str(yaml, "/p".as_ref(), "/p/tyr-model.yaml".as_ref());
-            let path = std::path::Path::new("/p").join(name);
-            let fs = scan_text(&model.unwrap(), &path, name, text).unwrap();
-            (fs.diagnostics.iter())
-                .filter(|d| d.code == Code::ItemNotRead)
-                .map(|d| (d.line, d.message.contains("opens on line 1.")))
-                .collect::<Vec<_>>()
-        };
-        let item = |mark: &str| {
-            format!("{mark} <tyr-item id=\"{ID}\" type=\"req\">\n{mark} A\n{mark} </tyr-item>\n")
-        };
-        let (js, sh) = (item("//"), item("#"));
-        let block = format!("/** <tyr-item id=\"{ID}\" type=\"req\">\n * A\n * </tyr-item> */\n");
-        for (name, text, lines) in [
-            ("a.ts", format!("x = /`/;\n{js}y = /`/;\n"), vec![2]),
-            ("a.js", format!("x = /`/;\n{js}{js}y = /`/;\n"), vec![2, 5]),
-            ("a.ts", format!("x = /`/;\n{block}y = `;\n"), vec![2]),
-            ("a.sh", format!("cat <<EOF >a.py\n{sh}EOF\n"), vec![2]),
-            (
-                "a.sql",
-                format!("x 'it\\'s';\n{}y 'z\n';\n", item("--")),
-                vec![2],
-            ),
-            // The quote of the tag itself ends the string; no mark on the lines but `/*`.
-            (
-                "a.sql",
-                format!("x 'it\\'s';\n/*\n{}*/\ny 'z\n';\n", item("")),
-                vec![3],
-            ),
-            ("a.sh", format!("x \"$[ \\\"\n{sh}"), vec![2]),
-            ("a.ts", format!("x = `a`;\n{js}y = `b`;\n"), vec![]),
-            ("a.ts", format!("x = `\n{}`;\n", item("")), vec![]),
-            (
-                "a.ts",
-                format!("x = `\n{}`;\n", js.replace(ID, "${id}")),
-                vec![],
-            ),
-            (
-                "a.ts",
-                format!("x = `\n{}`;\n", js.replace("</tyr-item>", "")),
-                vec![],
-            ),
-            (
-                "a.ts",
-                format!("x = `\n{}`;\n", js.replace("\n// ", " ")),
-                vec![],
-            ),
-            ("a.ts", format!("x = `\n{js}"), vec![]),
-            ("a.py", format!("x = \"\"\"\n{sh}\"\"\"\n"), vec![]),
-            ("a.rs", format!("let x = \"\n{js}\";\n"), vec![]),
-        ] {
-            let want: Vec<_> = lines.into_iter().map(|l| (l, true)).collect();
-            assert_eq!(told(name, &text), want, "{name}: {text}");
-            assert_eq!(
-                told(name, &text.replace('\n', "\r\n")),
-                want,
-                "{name}: {text}"
-            );
-        }
     }
 }

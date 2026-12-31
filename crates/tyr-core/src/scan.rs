@@ -17,6 +17,7 @@ mod broken_links;
 mod conflict;
 pub(crate) use conflict::yaml as yaml_conflict;
 mod example;
+mod in_string;
 mod unread;
 mod unscanned;
 pub use broken_links::{Broken, Edit, Lead, Prose, Why};
@@ -612,6 +613,8 @@ pub struct LineIndex {
     starts: Vec<usize>,
     /// The line last found (1-based): a scan asks for offsets mostly in order.
     last: std::cell::Cell<usize>,
+    /// The offset last asked for and its column: many items can stand on one line.
+    column: std::cell::Cell<(usize, usize)>,
 }
 
 impl LineIndex {
@@ -619,19 +622,25 @@ impl LineIndex {
         LineIndex {
             starts: line_starts(text),
             last: std::cell::Cell::new(1),
+            column: std::cell::Cell::new((0, 1)),
         }
     }
 
     pub fn pos(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.line(offset);
-        let start = self.starts[line - 1];
+        let (start, offset) = (self.starts[line - 1], offset.min(text.len()));
+        let (from, before) = match self.column.get() {
+            (at, col) if start < at && at <= offset => (at, col),
+            _ => (start, 1),
+        };
         #[cfg(test)]
-        crate::growth::step_by(offset.saturating_sub(start));
-        let col = text[start..offset.min(text.len())]
-            .trim_start_matches('\u{feff}')
-            .chars()
-            .count()
-            + 1;
+        crate::growth::step_by(offset.saturating_sub(from));
+        let mut part = &text[from..offset];
+        if from == start {
+            part = part.trim_start_matches('\u{feff}');
+        }
+        let col = before + part.chars().count();
+        self.column.set((offset, col));
         (line, col)
     }
 
@@ -931,7 +940,7 @@ pub(crate) fn scan_text_views(
     if markdown {
         diagnostics.extend(example::not_read(rel, text, &views, &parsed.items, &idx));
     } else {
-        diagnostics.extend(example::in_strings(rel, text, &views, &*ft.format, &idx));
+        diagnostics.extend(in_string::not_read(rel, text, &views, &*ft.format, &idx));
     }
     let hidden = views.unclosed.map(|u| u.at);
     let read = (text, views.scan.as_str());
