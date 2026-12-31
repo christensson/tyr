@@ -142,7 +142,8 @@ project, so two writers never take the same key. Editors ignore that lock; for t
 `unlink`, `ref`, `obsolete`, `delete` and `move` take `--expected HASH` (MCP `expected`):
 the write is refused with a conflict, and nothing written, when the item changed since it
 was read. `review ITEM --to TARGET` takes it too, as the hash of the target: a link is confirmed
-only for the text that was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
+only for the text that was read. A document has no hash: `set` and `ref` refuse `--expected` for one.
+`model --raw` gives the model file's hash for `model --expected`, and `doc FILE
 --format json` each prose part's for `doc FILE --replace … --expected`. `create FILE --line N`
 takes the code of that line instead, as it was read, and `move --line N` as `--expected-line`.
 

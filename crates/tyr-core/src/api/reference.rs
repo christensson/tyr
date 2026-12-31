@@ -490,6 +490,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let as_file = ws.locate(&args.from);
     let (path, rel, host_item) = if crate::store::is_file(&as_file) {
         let (path, rel) = super::document::rel_file(ws, &args.from)?;
+        ws.expected_of_document(&rel, args.expected.as_deref())?;
         (path, rel, None)
     } else {
         let looks_like_a_file = args.from.contains('/') || args.from.ends_with(".md");

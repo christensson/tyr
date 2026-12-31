@@ -448,8 +448,13 @@ fn many_to_remove(args: &UnlinkArgs) -> many::Many<'_> {
 }
 
 pub fn run_link(ws: &mut Workspace, args: &LinkArgs) -> Result<LinkOutput> {
-    if let (Some(hash), [to]) = (&args.expected_to, args.to.as_slice()) {
-        ws.check_expected_ref(resolve_target(ws, to)?.item, hash)?;
+    match (&args.expected_to, args.to.as_slice()) {
+        (Some(hash), [to]) => ws.check_expected_ref(resolve_target(ws, to)?.item, hash)?,
+        (Some(hash), _) if !hash.is_empty() => bail!(
+            InvalidInput,
+            "`expected_to` is the hash of the one item in `to`: name one"
+        ),
+        _ => {}
     }
     if let Some(old) = &args.instead_of {
         return pointing::run(ws, args, old);

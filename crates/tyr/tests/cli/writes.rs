@@ -1417,6 +1417,115 @@ fn one_of_two_equal_headings() {
     }
 }
 
+/// <tyr-item id="6e2f7a90-54c1-4b8e-b3d5-0c9a7e1f4d63" type="integrationtest">
+/// Each command that takes `--expected` compares it: `set`, `link`, `unlink`, `ref`, `ref --remove`,
+/// `obsolete`, `delete`, `move` and `review` write with the hashes read, refuse one that is out of
+/// date as a conflict, and of two items one hash alone. For a document, which has none, `set`,
+/// `ref` and `ref --remove` refuse it and say so, and write without it. Refused, no file changes.
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn expected_is_compared_or_refused() {
+    let make = || {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write_file(
+            p,
+            "tyr-model.yaml",
+            concat!(
+                "files:\n  - {name: markdown, tags: hidden}\n",
+                "documents:\n  fields: [{name: state, type: string}]\n",
+                "items:\n",
+                "  - {name: req, fields: [{name: key, type: string, unique: true}]}\n",
+                "  - {name: test, fields: [{name: key, type: string, unique: true}, {name: note, type: string}]}\n",
+                "links:\n  - {name: verifies, from: test, to: req, review: true}\n",
+            ),
+        );
+        let item = |c, n, ty: &str, key: &str, more: &str| {
+            let id = used_id(c, n);
+            format!(
+                "<tyr-item id=\"{id}\" type=\"{ty}\" key=\"{key}\">\nSee R-2, R-3.\n{more}</tyr-item>\n\n"
+            )
+        };
+        let link = format!(
+            "<tyr-link type=\"verifies\" target=\"{}\"/>\n",
+            used_id('a', 1)
+        );
+        let seen = format!("<tyr-ref target=\"{}\">R-3</tyr-ref>\n", used_id('a', 3));
+        let reqs: String = (1..4)
+            .map(|n| item('a', n, "req", &format!("R-{n}"), ""))
+            .collect();
+        write_file(
+            p,
+            "a.md",
+            &format!("# A\n\n<tyr-doc state=\"draft\"/>\n\nSee R-1. {seen}\n{reqs}"),
+        );
+        let tests = item('b', 1, "test", "T-1", &link) + &item('b', 2, "test", "T-2", &seen);
+        write_file(p, "t.md", &tests);
+        d
+    };
+    let d = make();
+    let hash = |key: &str| {
+        let r = tyr(d.path(), &["show", key, "--format", "json"]);
+        r.json()["hash"].as_str().unwrap().to_string()
+    };
+    let (one, two, req) = (hash("T-1"), hash("T-2"), hash("R-1"));
+    let both = [one.as_str(), two.as_str()];
+    let cases: [(&[&str], &[&str]); 9] = [
+        (&["set", "T-1", "T-2", "note=x"], &both),
+        (&["link", "T-1", "R-2"], &both[..1]),
+        (&["unlink", "T-1", "R-1"], &both[..1]),
+        (&["ref", "T-1", "R-2"], &both[..1]),
+        (&["ref", "T-2", "R-3", "--remove"], &both[1..]),
+        (&["obsolete", "T-1"], &both[..1]),
+        (&["delete", "T-1", "T-2"], &both),
+        (&["move", "T-1", "T-2", "--to", "a.md"], &both),
+        (&["review", "T-1", "--to", "R-1"], &[&req]),
+    ];
+    for (args, hashes) in cases {
+        let with = |hashes: &[&str]| {
+            let d = make();
+            let before = files_under(d.path());
+            let mut all = args.to_vec();
+            all.extend(hashes.iter().flat_map(|h| ["--expected", h]));
+            let r = tyr(d.path(), &all);
+            (r, before == files_under(d.path()))
+        };
+        let (r, same) = with(hashes);
+        assert_eq!((r.code, same), (0, false), "{args:?}: {}", r.stderr);
+        let mut old = hashes.to_vec();
+        *old.last_mut().unwrap() = "0123456789abcdef";
+        let (r, same) = with(&old);
+        assert_eq!((r.code, same), (2, true), "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.contains("changed since it was read"),
+            "{}",
+            r.stderr
+        );
+        if hashes.len() == 2 {
+            let (r, same) = with(&hashes[..1]);
+            assert_eq!((r.code, same), (2, true), "{args:?}: {}", r.stdout);
+            assert!(r.stderr.contains("1 hashes for 2 items"), "{}", r.stderr);
+        }
+    }
+    for args in [
+        &["set", "a.md", "state=done"][..],
+        &["ref", "a.md", "R-1"],
+        &["ref", "a.md", "R-3", "--remove"],
+    ] {
+        let d = make();
+        let before = files_under(d.path());
+        let r = tyr(d.path(), &[args, &["--expected", &one]].concat());
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        let said = "`--expected` goes with an item; a.md is a document: leave it out";
+        assert!(r.stderr.contains(said), "{}", r.stderr);
+        assert!(before == files_under(d.path()), "{args:?}");
+        let r = tyr(d.path(), args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        assert!(before != files_under(d.path()), "{args:?}");
+    }
+}
+
 /// <tyr-item id="d3b0a6f4-1d55-4f43-9a40-6b3a8f2c5e21" type="integrationtest">
 /// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
 /// item no longer has fail with a conflict and change no file, and with the current hash

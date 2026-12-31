@@ -596,6 +596,37 @@ mod tests {
         assert_eq!(linked(&ws, &items)[0].shown(), "refines → R-2 Text 2.");
     }
 
+    /// <tyr-item id="d07c3b52-9a4e-4e1b-8f26-7b5d1e0a9c34" type="unittest">
+    /// The hash of the item linked to is compared for one such item, and refused with several,
+    /// writing nothing; without a hash both are linked.
+    /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_hash_of_one_target_is_no_hash_of_two() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = open(d.path(), &(1..4).map(|n| item(n, &[])).collect::<String>());
+        let hash = ws.item(0).hash();
+        let read = || std::fs::read_to_string(d.path().join("a.md")).unwrap();
+        let was = read();
+        let mut link = |to: &[usize], hash: &str| {
+            let args = LinkArgs {
+                from: vec![id(3)],
+                link_type: Some("relates".into()),
+                to: to.iter().map(|n| id(*n)).collect(),
+                expected_to: Some(hash.into()),
+                ..Default::default()
+            };
+            ws.refresh().unwrap();
+            link::run_link(&mut ws, &args).map(drop).map_err(|e| e.kind)
+        };
+        assert_eq!(link(&[1, 2], &hash), Err(ErrorKind::InvalidInput));
+        assert_eq!(link(&[1], "0"), Err(ErrorKind::Conflict));
+        assert_eq!(read(), was);
+        assert_eq!(link(&[1], &hash), Ok(()));
+        assert_eq!(link(&[1, 2], ""), Ok(()));
+        assert_eq!(read().matches("type=\"relates\"").count(), 2);
+    }
+
     /// <tyr-item id="8b0f7f3e-6c0d-4c37-9a55-1f2d3c4b5a12" type="unittest">
     /// Of one item, what is asked for is refused once the item has no such link any more, or
     /// only one of another type to the same item; removing says only what goes. That items

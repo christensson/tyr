@@ -34,7 +34,8 @@ web UI would overwrite an assistant's edit with a stale draft.
   from its file as it is when the write runs, not from the snapshot, which a
   long-running front end refreshes from the files' times (ADR 0030). A mismatch fails
   with `Conflict`, the current hash and the current text, and writes nothing. CLI:
-  `--expected HASH`.
+  `--expected HASH`. Where nothing can be compared with it (a document in `set` and `ref`), it is
+  refused: left unread, it would promise a check that nobody made.
 - **Rollbacks write atomically**, as edits do; `link` and `unlink` refresh their
   snapshot after writing.
 - **Revisions** belong to the server (ADR 0020): a counter per project raised when its

@@ -1799,6 +1799,18 @@ impl Workspace {
         Ok(())
     }
 
+    /// Refuse `expected` for the document `rel`, which has no hash it could be compared with: left
+    /// unread, it would promise a check that nobody made.
+    pub(crate) fn expected_of_document(&self, rel: &str, expected: Option<&str>) -> Result<()> {
+        match expected.filter(|e| !e.is_empty()) {
+            None => Ok(()),
+            Some(_) => bail!(
+                InvalidInput,
+                "`expected` goes with an item; {rel} is a document: leave it out"
+            ),
+        }
+    }
+
     /// Refuse a write based on an item as it was: when `expected` is given and the item's
     /// hash ([`Item::hash`]) is no longer it, fail with `Conflict` (ADR 0022). The item is
     /// hashed as its file holds it now, not as the snapshot does: a snapshot a moment

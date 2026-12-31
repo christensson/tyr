@@ -442,6 +442,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
     if args.fields.is_empty() {
         bail!(InvalidInput, "give at least one name=value");
     }
+    ws.expected_of_document(key, args.expected.as_deref())?;
     let project = ws.project();
     let model = &project.model;
     let def = &model.documents;
