@@ -276,7 +276,7 @@ fn first_page(server: &Server, opts: &Options, pid: u32) -> Result<(), String> {
     };
     let (first, last) = rows()?;
     let again = rows()?.1;
-    let set = r#"{"item":"REQ-15","fields":{"status":"review"}}"#;
+    let set = r#"{"item":"REQ-15","fields":{"status":"approved"}}"#;
     let (code, body) = op(server, "bench/v001", "set", set)?;
     if code != 200 {
         return Err(format!("set: {code} {body}"));
