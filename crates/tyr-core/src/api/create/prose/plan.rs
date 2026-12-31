@@ -221,14 +221,16 @@ fn numbers_text(rest: &str, is_key: &dyn Fn(&str) -> bool, needs_text: bool) -> 
     if stop {
         return true;
     }
-    if let Some(after) = text.strip_prefix(['-', '–', '—']) {
-        // `R-5 – R-7 apply`: from one to another.
-        let after = after.trim_start();
-        return !(1..=after.len().min(KEY_MAX)).any(|i| {
-            after.is_char_boundary(i)
-                && after[..i].ends_with(|c: char| c.is_ascii_digit())
-                && is_key(&after[..i])
-        });
+    // `R-5 – R-7 apply`, `R-5 R-6 apply`: several.
+    let dash = text.strip_prefix(['-', '–', '—']);
+    let after = dash.unwrap_or(text).trim_start();
+    let another = (1..=after.len().min(KEY_MAX)).any(|i| {
+        after.is_char_boundary(i)
+            && after[..i].ends_with(|c: char| c.is_ascii_digit())
+            && is_key(&after[..i])
+    });
+    if another || dash.is_some() {
+        return !another;
     }
     // A sentence goes on in lower case: the key is a word of it.
     let text = text.trim_start_matches(['*', '_', '`', '[', '(', '"', '\'', '“', '„', '«', '‘']);
@@ -641,11 +643,7 @@ fn canonical(key: &str) -> String {
 /// Whether the numbers that the items of `rows` start with can be their keys: each has one, all
 /// differ, and none is that of an item of the project (`taken`: its key and what names it).
 /// `line`: the line of the file the text starts on.
-pub fn from_text<'k>(
-    rows: &[Row],
-    line: usize,
-    taken: impl Iterator<Item = (&'k str, &'k str)>,
-) -> FromText {
+pub fn from_text(rows: &[Row], line: usize, taken: &[(String, String)]) -> FromText {
     let all: Vec<(usize, Option<&String>)> = (rows.iter())
         .filter_map(|r| match &r.becomes {
             Becomes::Item(p) => Some((line + r.line, p.number.as_ref())),
@@ -675,7 +673,7 @@ pub fn from_text<'k>(
             && clash.as_ref().is_none_or(|(first, _)| k < *first)
             && let Some(n) = all[k].1
         {
-            let as_key = if key == n.as_str() {
+            let as_key = if key == n {
                 String::new()
             } else {
                 format!(" as {key}")
@@ -739,6 +737,12 @@ mod tests {
                 Becomes::Item(p) => format!("{} {}", p.number.as_deref().unwrap_or("-"), r.text),
                 _ => format!("{}: {}", r.said().unwrap(), r.text),
             })
+            .collect()
+    }
+
+    fn owned(taken: &[(&str, &str)]) -> Vec<(String, String)> {
+        (taken.iter())
+            .map(|(k, by)| (k.to_string(), by.to_string()))
             .collect()
     }
 
@@ -864,6 +868,7 @@ mod tests {
             ("R-5, R-6 and R-7 apply", None),
             ("R-5 – R-7 apply", None),
             ("R-5–R-7 apply", None),
+            ("R-5 R-6 The lamp", None),
             ("R-5/R-6 The lamp", None),
             ("R-5.1 The lamp", None),
             ("R-5a The lamp", None),
@@ -918,7 +923,7 @@ mod tests {
         let keys = |t: &str, split: Split, taken: &[(&str, &str)]| match from_text(
             &look(t).rows(split),
             11,
-            taken.iter().copied(),
+            &owned(taken),
         ) {
             FromText::None => "-".to_string(),
             FromText::No(why) => why,
@@ -988,11 +993,8 @@ mod tests {
                 });
                 let first = l.first(&l.splits());
                 let rows = l.rows(first);
-                let taken = [("R-x", "a")];
-                assert!(matches!(
-                    from_text(&rows, 1, taken.into_iter()),
-                    FromText::Keys(_)
-                ));
+                let taken = owned(&[("R-x", "a")]);
+                assert!(matches!(from_text(&rows, 1, &taken), FromText::Keys(_)));
             })
             .1
         };

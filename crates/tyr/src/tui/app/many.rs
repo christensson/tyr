@@ -295,6 +295,8 @@ impl App {
         };
         self.ask(w, prompt);
         match &mut w.prompt {
+            // The numbers of the text can't be the keys any more: the key offered stays.
+            Prompt::Input(_) if answer == super::itemize::FROM_TEXT => {}
             Prompt::Input(i) => i.value = answer.to_string(),
             Prompt::Pick(p) if answer == PLACE_OPT => choose_place(p, w.spot.as_ref()),
             Prompt::Pick(p) => p.choose(answer),

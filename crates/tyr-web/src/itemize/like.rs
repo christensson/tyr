@@ -467,6 +467,7 @@ mod tests {
             unique: false,
             multiple: false,
             optional: true,
+            key: false,
             kind: "string".into(),
             hint: String::new(),
         };

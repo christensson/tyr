@@ -12,8 +12,8 @@ use tyr_core::markdown::Block;
 /// says which, so that no others are made.
 pub(super) const MAKE: &str = "make:";
 
-/// The answer that takes the keys from the text.
-const FROM_TEXT: &str = "text";
+/// The answer that takes the keys from the text, which nobody can type.
+pub(super) const FROM_TEXT: &str = "\0text";
 
 /// Blocks of the open document's prose chosen to make items of (`V`), within one part of
 /// text: a range never passes an item.
@@ -619,8 +619,7 @@ impl App {
                     let own = match is_key {
                         true => {
                             let taken = itemize::taken_keys(p, &f.name);
-                            let taken = taken.iter().map(|(k, by)| (k.as_str(), by.as_str()));
-                            itemize::from_text(&rows, ch.line, taken)
+                            itemize::from_text(&rows, ch.line, &taken)
                         }
                         false => FromText::None,
                     };

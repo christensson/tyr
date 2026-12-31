@@ -7,7 +7,7 @@ use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
 
 /// The splits offered, the one taken, what becomes of each block, and the items it makes.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Plan {
     offered: Vec<(Split, usize)>,
     now: Split,
@@ -15,8 +15,15 @@ struct Plan {
     items: Vec<Planned>,
 }
 
+/// Made anew only for another type or split: comparing every row would cost the wasm more.
+impl PartialEq for Plan {
+    fn eq(&self, _: &Plan) -> bool {
+        false
+    }
+}
+
 /// One item the form makes.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Default)]
 struct Planned {
     prose: String,
     line: u64,
@@ -218,6 +225,13 @@ fn body() -> AnyView {
     let hash = StoredValue::new(part.hash.clone());
     let split = RwSignal::from(st().split);
     let chosen = StoredValue::new((part, blocks, types));
+    let model2 = s.model;
+    // The optional ones for one new item only: of several, each would need its own.
+    let fields = crate::effects::memo(move || {
+        let mut f = model2.with(|m| asked(m, &ty.get()));
+        f.retain(|f| is_new || !f.optional);
+        f
+    });
     let plan = crate::effects::memo(move || {
         if is_new {
             return Plan {
@@ -229,9 +243,10 @@ fn body() -> AnyView {
         }
         let t = ty.get();
         let s = split.get();
-        let key = model.with_value(|m| key_field(m, &t));
-        let key = key.filter(|f| f.kind == "pattern");
-        let key = key.and_then(|f| key_pattern(&f.hint));
+        let key = fields.with(|f| {
+            let f = f.iter().find(|f| f.key && f.kind == "pattern")?;
+            key_pattern(&f.hint)
+        });
         chosen.with_value(|(part, blocks, types)| {
             let words = (types.iter().find(|(x, _)| *x == t))
                 .map(|(_, w)| w.clone())
@@ -267,31 +282,29 @@ fn body() -> AnyView {
     // A key refused because another item has it, and why.
     let refused = RwSignal::new(Refused::default());
     // The field that holds the key of the items of a text, and the keys the text gives them.
-    let key_name = move || -> Option<String> {
-        let f = (!is_new).then(|| model.with_value(|m| key_field(m, &ty.get())));
-        f.flatten().map(|f| f.name)
-    };
-    let is_key = move |name: &str| key_name().as_deref() == Some(name);
+    let key_asked =
+        move || -> Option<Asked> { fields.with(|f| f.iter().find(|f| f.key && !is_new).cloned()) };
     let own_keys = move || {
-        let Some(name) = key_name() else {
+        let Some(key) = key_asked() else {
             return FromText::None;
         };
         let refused = refused.get();
         let line = chosen.with_value(|(part, ..)| part.line as usize);
         s.index.with(|i| {
-            let by = |k: usize| {
+            let mut taken: Vec<(String, String)> = Vec::new();
+            for (k, v) in model.with_value(|m| values_of(i, m, &key.name)) {
                 let r = &i.rows[k];
-                let what = if r.obsolete { " (obsolete)" } else { "" };
-                format!("{}{what}", tyr_core::scan::short_id(&r.id))
-            };
-            let taken: Vec<(String, String)> =
-                (model.with_value(|m| values_of(i, m, &name)).into_iter())
-                    .map(|(k, v)| (v.to_string(), by(k)))
-                    // Not in the index yet.
-                    .chain((!refused.0.is_empty()).then(|| (refused.0, "another item".to_string())))
-                    .collect();
-            let taken = taken.iter().map(|(k, by)| (k.as_str(), by.as_str()));
-            plan.with(|p| itemize::from_text(&p.rows, line, taken))
+                let mut by = tyr_core::scan::short_id(&r.id).to_string();
+                if r.obsolete {
+                    by.push_str(" (obsolete)");
+                }
+                taken.push((v.to_string(), by));
+            }
+            // Not in the index yet.
+            if !refused.0.is_empty() {
+                taken.push((refused.0, "another item".to_string()));
+            }
+            plan.with(|p| itemize::from_text(&p.rows, line, &taken))
         })
     };
     // The key offered: the next free one where the text is, `#` counting up for several; of
@@ -299,7 +312,7 @@ fn body() -> AnyView {
     let key_for = move |f: &Asked| -> String {
         let items = items();
         if items.len() == 1
-            && is_key(&f.name)
+            && f.key
             && let FromText::Keys(k) = own_keys()
         {
             return k.concat();
@@ -425,13 +438,6 @@ fn body() -> AnyView {
             }
         });
     };
-    let model2 = s.model;
-    // The optional ones for one new item only: of several, each would need its own.
-    let fields = crate::effects::memo(move || {
-        let mut f = model2.with(|m| asked(m, &ty.get()));
-        f.retain(|f| is_new || !f.optional);
-        f
-    });
     let types_names = move || -> Vec<String> {
         ways.with_value(|w| {
             if !w.is_empty() {
@@ -570,16 +576,12 @@ fn body() -> AnyView {
     // Of several items: whether their keys are the numbers of the text, until counting up is
     // chosen or a key typed.
     let by_text = move || {
-        let name = key_name()?;
+        let name = key_asked()?.name;
         let typed = values.with(|v| v.iter().any(|(n, _)| *n == name));
         match own_keys() {
             FromText::Keys(k) if k.len() > 1 => Some((k, !typed)),
             _ => None,
         }
-    };
-    let key_asked = move || {
-        let name = key_name();
-        fields.with(|f| f.iter().find(|f| Some(&f.name) == name.as_ref()).cloned())
     };
     // The key of each item of a text, as shown and as written.
     let item_keys = move || {
@@ -673,9 +675,11 @@ fn body() -> AnyView {
         }
         let name = |f: &Asked| crate::words::name_text(&t, &f.name);
         fields.with(|f| {
-            let chosen = (f.iter())
-                .filter(|x| !x.typed())
-                .filter_map(|x| x.missing(&value_of(x), name(x)));
+            let chosen = (f.iter()).filter(|x| !x.typed()).filter_map(|x| {
+                let own = (x.key && !is_new).then(|| item_keys().into_iter().next());
+                let now = own.flatten().unwrap_or_else(|| value_of(x));
+                x.missing(&now, name(x))
+            });
             let given = (f.iter())
                 .filter(|x| x.typed() && !x.optional)
                 .filter(|x| {
@@ -709,18 +713,18 @@ fn body() -> AnyView {
         let state = st();
         let all: Vec<String> = fields.with(|f| {
             (f.iter().filter(|x| !x.typed()))
-                .filter(|x| !is_key(&x.name))
+                .filter(|x| !x.key || is_new)
                 .map(|x| (&x.name, value_of(x)))
                 .filter(|(_, v)| !v.is_empty())
                 .map(|(n, v)| format!("{n}={v}"))
                 .collect()
         });
         let link: Vec<String> = links.with(|l| l.iter().map(|(n, t)| format!("{n}={t}")).collect());
-        let (key, keys) = (key_name(), item_keys());
+        let (key, keys) = (key_asked(), item_keys());
         let one = |k: usize, it: &Planned| {
             let mut f = all.clone();
             let own = keys.get(k).filter(|x| !x.is_empty());
-            f.extend(key.iter().zip(own).map(|(n, x)| format!("{n}={x}")));
+            f.extend(key.iter().zip(own).map(|(f, x)| format!("{}={x}", f.name)));
             per_item.with(|p| {
                 // One of the type before whose field is a choice now is no answer.
                 let typed = |n: &str| fields.with(|f| f.iter().any(|x| x.name == n && x.typed()));
@@ -815,21 +819,23 @@ fn body() -> AnyView {
                         store().toast(e.message, true);
                         return;
                     }
-                    let of = |n: &String| match untrack(|| is_key(n)) {
-                        true => untrack(item_keys),
-                        false => Vec::new(),
-                    };
                     let taken = fields.with_untracked(|f| {
                         (f.iter().filter(|f| f.unique && !f.optional))
                             .flat_map(|f| {
-                                let mut all = of(&f.name);
+                                let mut all = match f.key && !is_new {
+                                    true => untrack(item_keys),
+                                    false => Vec::new(),
+                                };
                                 all.push(untrack(|| value_of(f)));
                                 all.into_iter().map(|v| (f.name.clone(), v))
                             })
                             .find(|(n, v)| says_taken(&e.message, n, v))
                     });
-                    // A key typed stays in its field, to be changed there.
                     if let Some((name, v)) = taken {
+                        // A key typed for items of a text stays in its field, to be changed.
+                        if is_new {
+                            values.update(|x| x.retain(|(n, _)| *n != name));
+                        }
                         refused.set((v, e.message));
                         show_answer(format!("[data-value=\"{name}\"]"));
                     } else {
@@ -1093,8 +1099,9 @@ fn body() -> AnyView {
                     escape(&crate::words::name_text(&t, &n.name)),
                 );
                 let none = if n.required { "" } else { " · empty: no key" };
-                let is_key = is_key(&n.name);
-                let text = if is_key { by_text() } else { None };
+                let is_key = n.key && !is_new;
+                // Not again for each letter typed.
+                let text = if is_key { untrack(by_text) } else { None };
                 if let Some((keys, on)) = &text {
                     let button = |act: &str, on: bool, label: &str| {
                         let class = if on { " class=\"active\"" } else { "" };
@@ -1105,8 +1112,8 @@ fn body() -> AnyView {
                     };
                     h.push_str(&format!(
                         "<div class=\"row\"><span class=\"label\">{shown}</span><div class=\"seg\" role=\"group\" aria-label=\"{shown}\">{}{}</div></div>",
-                        button("", *on, &crate::views::capitalized(&itemize::from_text_words(keys))),
-                        button(&counting(), !on, "Counting up")
+                        button("text", *on, &crate::views::capitalized(&itemize::from_text_words(keys))),
+                        button("count", !on, "Counting up")
                     ));
                 }
                 if !text.is_some_and(|(_, on)| on) {
@@ -1115,16 +1122,17 @@ fn body() -> AnyView {
                     escape(&now), escape(&n.hint)
                 ));
                 }
+                // Right below its field, where `set` finds it.
+                if let Some(why) =
+                    refused.with(|r| why_refused(r, &n.name).map(crate::md::code_spans))
+                {
+                    h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
+                }
                 if is_key && let FromText::No(why) = own_keys() {
                     h.push_str(&format!(
                         "<p class=\"muted small\">{}</p>",
                         escape(&crate::views::capitalized(&why))
                     ));
-                }
-                if let Some(why) =
-                    refused.with(|r| why_refused(r, &n.name).map(crate::md::code_spans))
-                {
-                    h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
                 }
             } else {
                 h.push_str(&like::marked(field_row(&t, n, &now), &mark(&n.name)));
@@ -1208,8 +1216,8 @@ fn body() -> AnyView {
             .filter(|n| n.typed())
             .map(|n| n.name.as_str())
             .collect();
-        let head = match key_name() {
-            Some(k) => escape(&crate::words::name_text(&t, &k)),
+        let head = match key_asked() {
+            Some(k) => escape(&crate::words::name_text(&t, &k.name)),
             None => "#".to_string(),
         };
         // Which items there are, and that some text is in none or in another's.
@@ -1230,7 +1238,11 @@ fn body() -> AnyView {
         for r in &p.rows {
             let shown = escape(&r.text);
             if let Some(said) = r.said() {
-                let stays = if r.becomes == itemize::Becomes::Heading { " stays" } else { "" };
+                let stays = if r.becomes == itemize::Becomes::Heading {
+                    " stays"
+                } else {
+                    ""
+                };
                 h.push_str(&format!(
                     "<tr class=\"beside{stays}\"><td></td><td colspan=\"{}\">{}: <span class=\"muted\">{shown}</span></td></tr>",
                     2 + asked.len(), escape(&said)
@@ -1409,12 +1421,13 @@ fn body() -> AnyView {
                     split.set(Split::ALL.into_iter().find(|x| format!("{x:?}") == b));
                 }
                 if let Some(b) = target_with(&ev, "data-keys")
-                    && let Some(name) = untrack(key_name)
+                    && let Some(Asked { name, .. }) = untrack(key_asked)
                 {
                     values.update(|v| v.retain(|(n, _)| *n != name));
-                    if !b.is_empty() {
-                        set_value(name, b);
+                    if b == "count" {
+                        set_value(name, untrack(counting));
                     }
+                    redraw.update(|n| *n += 1);
                 }
                 if target_with(&ev, "data-fill").is_some() {
                     like::fill_in();
@@ -2707,11 +2720,23 @@ mod tests {
                 .take(12)
                 .any(|l| l.contains("item_keys()"))
         );
-        let refused = code
-            .split("// A key typed stays in its field")
+        let refused = code.split("refused.set((v, e.message))").next().unwrap();
+        let kept = "if is_new {\n                            values.update(|x| x.retain(";
+        assert!(refused[refused.len() - 200..].contains(kept));
+        // Why it was refused stands right below the field, where typing takes it away.
+        let label = code
+            .split("# counts up{none}</span></label>")
             .nth(1)
             .unwrap();
-        let refused = refused.split("refused.set(").next().unwrap();
-        assert!(!refused.contains("values.update"), "{refused}");
+        assert!(label.find("why_refused(r, &n.name)") < label.find("FromText::No(why)"));
+        // Make asks for the keys shown, not for one typed.
+        let missing = code.split("filter_map(|x| x.missing").count();
+        assert_eq!(
+            (
+                missing,
+                code.matches("item_keys().into_iter().next()").count()
+            ),
+            (1, 1)
+        );
     }
 }

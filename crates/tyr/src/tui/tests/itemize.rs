@@ -185,6 +185,7 @@ fn nothing_else_is_written_than_was_shown() {
     assert_eq!(read(&d), OLD);
     let said = question(&app).2.expect(&app.status);
     assert!(said.contains("R-6"), "{said}");
+    assert_eq!(question(&app).1, "R-#");
     // The free keys moved: the rows are shown again with the new ones.
     let (d, mut app) = chosen("# Lamp\n\nIt shall a.\n\nIt shall b.\n");
     typed(&mut app, "per paragraph");

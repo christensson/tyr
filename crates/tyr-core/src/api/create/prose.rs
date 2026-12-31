@@ -372,10 +372,14 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                 false => {
                     let text = crate::store::read(&path)
                         .map_err(|e| crate::err!(Io, "cannot read {rel}: {e}"))?;
-                    let it = |id: &String| ws.item(ws.graph().by_id[id]);
+                    // One the scan leaves out (an ignored file) stands where it was written.
+                    let at = |k: usize| match ws.graph().by_id.get(&ids[k]) {
+                        Some(&i) => ws.item(i).line - 1..ws.item(i).end_line,
+                        None => lines[k] - 1..lines[k],
+                    };
                     (
                         String::from_utf8_lossy(&text).into_owned(),
-                        (ids.iter().map(it).map(|it| it.line - 1..it.end_line)).collect(),
+                        (0..n).map(at).collect(),
                     )
                 }
             };
@@ -1277,6 +1281,20 @@ mod tests {
             panic!()
         };
         assert!(r.number.is_none() && !r.id.is_empty());
+
+        // In a file that the scan leaves out: written all the same, and the answer says it.
+        let ignored = "items: [{name: req, fields: [{name: key, type: string, unique: true}]}]\n";
+        let (d, _) = project(ignored, doc);
+        std::fs::write(d.path().join(".gitignore"), "spec.md\n").unwrap();
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let two = serde_json::json!({"items": [
+            {"prose": "R-5 It can."}, {"prose": "R-7 It shall."}
+        ]});
+        let CreateOutput::Many(m) = make(&mut ws, two).unwrap() else {
+            panic!()
+        };
+        assert_eq!((m.created.len(), m.left_out.len(), m.around), (2, 4, 3));
+        assert_eq!(read(&d).matches("<tyr-item ").count(), 2);
 
         // Many: the first ones, each cut.
         let long = format!("{} end.\n\n", "word ".repeat(40)).repeat(60);

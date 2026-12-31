@@ -21,6 +21,8 @@ pub struct Asked {
     pub multiple: bool,
     /// Neither required nor the key: offered under **More fields**.
     pub optional: bool,
+    /// The type's key.
+    pub key: bool,
     /// Its kind (`int`, `text`, …), as [`crate::edit::FieldSpec::ty`].
     pub kind: String,
     /// What is typed: a pattern, or a kind.
@@ -116,6 +118,7 @@ fn asked_and_key(m: &Value, ty: &str) -> (Vec<Asked>, Option<String>) {
             unique: f["unique"] == true,
             multiple: f["multiple"] == true,
             optional: f["required"] != true && key != Some(i),
+            key: key == Some(i),
             kind: f["type"].as_str().unwrap_or("").to_string(),
             hint: (f["regex"].as_str().or(f["type"].as_str()))
                 .unwrap_or("")
