@@ -2824,11 +2824,11 @@
         "SW-CLI-14"
       ],
       "found_in": "0.2.0",
-      "hash": "50ebf877b72dd737",
+      "hash": "35c0dae5b40420d8",
       "id": "03b020b5-bf64-4585-bd18-338360abdd96",
       "key": "KI-5",
       "kind": "limit",
-      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` of one item to one other and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and every baseline report, name the commit that recorded each review and how many it recorded at once; let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.",
+      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` of one item to one other and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and every baseline report, name the commit that recorded each review and how many it recorded at once; let the approval of the change review carry who reviewed, and review a diff that writes fingerprints like any other change.",
       "title": "A review fingerprint does not record who reviewed",
       "uses": [
         "U4"
@@ -3641,7 +3641,7 @@
       "cases": [
         "events-change-recorded"
       ],
-      "hash": "7b88a93f37f8d493",
+      "hash": "56b842e4c1c3be3d",
       "id": "c0092e11-3088-47d4-8f2b-bc1191d8991b",
       "key": "SW-CLI-29",
       "title": "The commit that recorded a review",

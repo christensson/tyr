@@ -1271,9 +1271,9 @@ fn groups_are_confirmed_where_the_links_are() {
 /// `review --list --all` lists the reviewed links after those to review, each with the commit
 /// that recorded it and its date, or that it is not committed yet, and counts them;
 /// `reviewed_in` in JSON, in `current`. Neither names the commit's author, whom `tyr log` still
-/// names, and `tyr schema` has no such field of a review. The links to review, their count and `--strict` stay as
-/// they are; `--limit` shortens them, `--no-reviewed-version` leaves the commits out, and
-/// `--all` is refused where links are marked.
+/// names, and `tyr schema` has no such field of a review. The links to review, their count and
+/// `--strict` stay as they are; `--limit` shortens them, `--no-reviewed-version` leaves the
+/// commits out, and `--all` is refused where links are marked.
 /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
 /// </tyr-item>
 #[test]
