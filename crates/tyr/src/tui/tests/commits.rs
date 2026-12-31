@@ -55,8 +55,10 @@ fn offered(app: &mut App) -> (Vec<String>, Option<String>) {
 /// <tyr-item id="6c1ed3e4-2179-4b8c-b427-393ce8aa61cf" type="unittest">
 /// The versions Impact offers are the commits that changed this project, one that changed
 /// another project too among them with this one's items counted, and not one that changed the
-/// other alone.
+/// other alone. The Log lists that one with the name of its project, in its row at 160 and 100
+/// columns and before its author at 80 too, and names no other commit's.
 /// <tyr-link type="verifies" target="9e13d790-2e51-4f75-8e2c-0f75b366b139"></tyr-link>
+/// <tyr-link type="verifies" target="8c828fcf-2e3f-45c9-a006-1f2bf8e7cc82"></tyr-link>
 /// </tyr-item>
 #[test]
 fn commits_of_another_project() {
@@ -70,6 +72,27 @@ fn commits_of_another_project() {
     assert!(commits[1].contains("Our text  tyr  1 item"), "{labels:?}");
     assert!(commits[2].contains("First  tyr"), "{labels:?}");
     assert_eq!(below, None);
+
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('7'));
+    press(&mut app, KeyCode::Char('z'));
+    press(&mut app, KeyCode::Char('a'));
+    // Some of the name is read, and of the subject where there is room.
+    for w in [160, 100] {
+        let s = screen(&app, w, 30);
+        let named: Vec<&str> = s.lines().filter(|l| l.contains("[")).collect();
+        let [row] = named[..] else { panic!("{w}: {s}") };
+        assert!(row.contains("[brake-c"), "{w}: {row}");
+        assert_eq!(row.contains("] Their"), w == 160, "{w}: {row}");
+    }
+    assert!(!screen(&app, 160, 30).contains("[tyr/brake-customer-reqs]"));
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down);
+    }
+    for w in [160, 100, 80] {
+        let s = screen(&app, w, 30);
+        assert!(s.contains("  [tyr/brake-customer-reqs]"), "{w}: {s}");
+    }
 }
 
 /// <tyr-item id="8df685c8-2021-4ce3-84b4-1fbb44daa0eb" type="unittest">

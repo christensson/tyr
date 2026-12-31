@@ -8,7 +8,7 @@ change needs, common pitfalls.
   otherwise: `downstream.rs` what a new item downstream most likely is, in order, for both
   UIs (`ops/downstream`), and the files it may go in (`ops/files`); `edited.rs` what an edit in the user's editor changed;
   `left.rs` what is left of a write's findings after `check --fix`;
-  `history.rs` log and impact (`history/item.rs` an item's commits, `history/gone.rs` of one that is gone,
+  `history.rs` log and impact (`history/item.rs` an item's commits, `history/whose.rs` the other projects a commit changed, `history/gone.rs` of one that is gone,
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
   reaches; `history/recorded.rs` the commit that recorded a link's review), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'

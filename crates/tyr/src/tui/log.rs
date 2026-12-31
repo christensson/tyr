@@ -40,6 +40,8 @@ pub struct Row {
     pub model: bool,
     /// The external project whose repository holds the commit, when not this project's.
     pub project: Option<String>,
+    /// The other projects the commit changed, when it changed none of this one.
+    pub whose: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -118,6 +120,7 @@ impl LogView {
         self.loading = false;
         self.older = false;
         let rows = r.commits.into_iter().map(|c| Row {
+            whose: c.whose(),
             commit: Some(c.commit),
             changed: c.changed,
             not_kept: c.not_kept.is_some(),
@@ -150,6 +153,7 @@ impl LogView {
             not_kept: false,
             model: !r.working_tree_model.is_empty(),
             project: None,
+            whose: None,
         });
         let rows: Vec<Row> = rows.collect();
         let ids = |rows: &[Row]| -> Vec<String> {

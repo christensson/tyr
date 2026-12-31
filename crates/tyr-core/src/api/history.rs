@@ -32,6 +32,7 @@ mod model;
 mod next;
 mod reach;
 mod recorded;
+mod whose;
 pub use document::{Derived, DocumentChange, document_name};
 use item::Place;
 pub(super) use item::{ItemReads, ItemWalk};
@@ -44,6 +45,7 @@ use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
 pub use recorded::ReviewedIn;
 pub(super) use recorded::{Mark, recorded};
+pub use whose::whose;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

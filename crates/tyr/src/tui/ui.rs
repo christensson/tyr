@@ -2073,6 +2073,12 @@ fn cut_lines(lines: &mut Vec<Line>, room: usize, width: usize) {
     }
 }
 
+/// A project's id without what stands before its last `/`: what tells it from the others of one
+/// owner, where there is no room for all of it.
+fn last_part(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
 /// The commits, newest first, the selected one and the marked one standing out.
 fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
     let v = &h.log;
@@ -2123,6 +2129,22 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
                 Some(c) => c.author.clone(),
                 None => String::new(),
             };
+            // Before the subject: whose it is, when it is not this project's. Both are cut
+            // where they do not fit, so that some of each is read; without the room for that,
+            // the name alone, instead of the number of items.
+            if let Some(p) = &r.whose {
+                let subject = left.pop().unwrap_or_default();
+                let used: usize = left.iter().map(|s| s.width()).sum();
+                let room = width.saturating_sub(used + right.width() + 4);
+                let most = (room.saturating_sub(subject.width())).max(room / 2);
+                if most < 6 {
+                    let name = format!("[{}]", cut(last_part(p), 10));
+                    return ListItem::new(row(left, vec![Span::styled(name, dim)], width));
+                }
+                let name = if p.width() > most { last_part(p) } else { p };
+                left.push(Span::styled(format!("[{}] ", cut(name, most)), dim));
+                left.push(subject);
+            }
             ListItem::new(row(left, vec![Span::styled(right, dim)], width))
         })
         .collect();
@@ -2159,15 +2181,17 @@ fn commit_lines(h: &History) -> (Vec<Line<'static>>, Vec<ListItem<'static>>) {
         )],
         Versions::Commit(c) => match log
             .row_of(Some(c))
-            .and_then(|r| log.rows[r].commit.as_ref())
+            .and_then(|r| Some((log.rows[r].commit.as_ref()?, &log.rows[r].whose)))
         {
-            Some(c) => vec![
+            Some((c, whose)) => vec![
                 Line::styled(c.summary.clone(), bold),
                 Line::from(vec![
                     Span::styled(
                         format!("{}  ", short(&c.id)),
                         Style::new().fg(Color::Yellow),
                     ),
+                    // Whose it is, when it is not this project's: before what gives way.
+                    Span::raw(whose.as_ref().map_or(String::new(), |p| format!("[{p}]  "))),
                     Span::styled(format!("{}  ", c.author), dim),
                     // `2026-12-03T10:15:07+01:00` as `2026-12-03 10:15`.
                     Span::styled(

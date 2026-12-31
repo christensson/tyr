@@ -922,6 +922,8 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .list-place > span + span::before { content: " · "; }
 .list-place { position: sticky; bottom: calc(-1 * var(--s4)); margin: var(--s2) 0 calc(-1 * var(--s4)); padding: 4px var(--s2); background: var(--panel); border-top: 1px solid var(--border); font-size: var(--t-sm); }
 .queue .keys { display: inline-flex; gap: var(--s2); align-items: center; flex: none; }
+.commits .whose + .ltitle { min-width: 45%; }
+.commits .whose { flex: 0 1 auto; min-width: 4em; max-width: 35%; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); font-weight: 600; }
 .commit-id { font: var(--t-sm) var(--mono); color: var(--muted); flex: none; }
 .base { display: flex; gap: 6px; align-items: center; margin-bottom: var(--s3); }
 .base label { display: flex; gap: 6px; align-items: center; white-space: nowrap; flex: 1; min-width: 0; font-size: var(--t-ui); }

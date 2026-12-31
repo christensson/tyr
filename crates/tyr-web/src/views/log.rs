@@ -99,6 +99,14 @@ pub fn changed_words(c: &Value) -> String {
     }
 }
 
+/// Whose the commit `c` is when it changed none of the project shown, in the core's words.
+fn whose(c: &Value) -> Option<String> {
+    let model = c["model"].as_array().is_some_and(|m| !m.is_empty());
+    let changed = c["changed"].as_array();
+    let items = (changed.into_iter().flatten()).map(|i| i["item"]["project"].as_str());
+    tyr_core::api::history::whose(c["project"].as_str(), model, items)
+}
+
 /// What the uncommitted changes in a `log`'s answer changed, as [`changed_words`]; `None`
 /// when there are none.
 pub fn uncommitted_words(log: &Value) -> Option<String> {
@@ -295,6 +303,7 @@ pub(super) fn log() -> AnyView {
                                     view! {
                                         <li class:active=move || chosen.get() == Some(Some(id2.clone())) on:click=move |_| chosen.set(Some(Some(id.clone())))>
                                             <span class="commit-id">{c["id"].as_str().unwrap_or("").chars().take(8).collect::<String>()}</span>
+                                            {whose(&c).map(|p| view! { <span class="whose" title=p.clone()>{p.clone()}</span> })}
                                             <span class="ltitle">{c["summary"].as_str().unwrap_or("").to_string()}</span>
                                             <span class="muted">{format!("{} · {} · {}", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>(), changed_words(&c))}</span>
                                         </li>
@@ -320,4 +329,31 @@ pub(super) fn log() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="bf4fa487-ba06-41e4-904a-720a59d98186" type="unittest">
+    /// A row of the Log names the project whose commit it is before the subject, from what `log`
+    /// answers: one in a repository of its own, or one that changed only its items; none for a
+    /// commit that changed this project's items or model too, nor where there is no other.
+    /// <tyr-link type="verifies" target="8c828fcf-2e3f-45c9-a006-1f2bf8e7cc82"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_commit_of_another_project_names_it() {
+        let of = |project: Option<&str>| json!({"item": {"id": "a", "project": project}});
+        let theirs = Some("demo/farm".to_string());
+        let own_repository = json!({"project": "demo/farm", "changed": [of(Some("demo/farm"))]});
+        assert_eq!(whose(&own_repository), theirs);
+        let shared = json!({"changed": [of(Some("demo/farm"))]});
+        assert_eq!(whose(&shared), theirs);
+        let both = json!({"changed": [of(Some("demo/farm")), {"item": {"id": "b"}}]});
+        assert_eq!(whose(&both), None);
+        assert_eq!(whose(&json!({"model": ["vcs: (none) → git"]})), None);
+        let code = include_str!("log.rs");
+        let name = code.find("{whose(&c).map(").unwrap();
+        assert!(name < code.find("{c[\"summary\"]").unwrap());
+    }
 }

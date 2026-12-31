@@ -458,3 +458,17 @@ Where the terminal UI offers this project's commits as a version to compare with
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8c828fcf-2e3f-45c9-a006-1f2bf8e7cc82" type="sw-req" status="implemented">
+```
+
+### Whose commit it is in the log
+
+In the log of the project, both UIs shall name before its subject whose a commit is that changed only items of other projects, or stands in the repository of one: by the ids of those projects, two at most and then how many more. A commit that changed an item or the model of this project too shall have no name, since it is this project's, nor shall any commit where the model lists no other project. In a narrow list the name shall be cut so that some of the subject is read too; the terminal UI shall show it in place of the number of items where there is no room for both, and whole beside the selected commit.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-30</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
