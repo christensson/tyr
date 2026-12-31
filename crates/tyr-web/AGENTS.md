@@ -35,7 +35,7 @@ says how it looks and behaves.
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
-  server's `ops/places`, ADR 0051; `itemize/like.rs` the form filled in from another item), `moving.rs` (Move…), `splitting.rs` (Split…, over the core's form; ADR 0064), `chapters.rs` (a heading's ⋯ menu: New
+  server's `ops/places`, ADR 0051; `itemize/like.rs` the form filled in from another item, `itemize/back.rs` Turn back into text), `moving.rs` (Move…), `splitting.rs` (Split…, over the core's form; ADR 0064), `chapters.rs` (a heading's ⋯ menu: New
   chapter, Rename, Write text and Move, one form, ADR 0053; in `chapters/`: `menu.rs`, `asking.rs` what is chosen, `form.rs`,
   `after.rs`), `rich.rs` `wysiwyg.rs`
   (the text editor, `rich/lines.rs` an edited block written like the text it came from, `rich/marks.rs` the markers of an edited list,
@@ -46,6 +46,7 @@ says how it looks and behaves.
   too, `DESIGN.md`), `static/` (page, CSS);
   `latest.rs` (`Latest`: of the questions one place asks, only the last one's answer counts; the one before ends its request),
   `names.rs` (tests only: the result fields the app reads by name, held to the core's);
+  `writes.rs` (tests only: every call that writes names the hash of what was seen, or stands in its list with the reason);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`.
 - More of weight: `drafts.rs` (what is typed and not saved, kept in the browser), `unsaved.rs` (the
@@ -73,6 +74,9 @@ says how it looks and behaves.
 - Web: a new form or box that asks the server again before it is answered asks through
   `latest::Latest` (what does not is counted in `OTHER_CALLS`), a view reads through `effects::resource`, or `resource_for` where another choice ends the read before (never `LocalResource::new`,
   which loses a choice made while the view opens, or one that wakes a view reading it too). The answer to a write is never dropped.
+- Web: a write names the hash of what the person saw: read when it was shown or chosen, never
+  just before the write, which would always match. For a link's target `finder::Seen` keeps
+  the first one; it goes with the draft (SW-WEB-6, SW-EDIT-6; test `writes.rs`).
 - Web: the items (`Store::index`) mostly come after what a view reads. What is drawn by them
   untracked calls `Store::track_names` and is set by a closure (`inner_html=move || …`), or it
   stays as drawn without them. A form that opens takes the keyboard by `keyboard::to`, `within` or

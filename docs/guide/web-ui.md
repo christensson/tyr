@@ -935,7 +935,8 @@ shown, and selects the first item made.
 **Turn back into text** (on the bar after making, while the document still has the items, or
 in the item pane) takes an item's tags off again with `tyr delete --keep-text`, the text
 left byte for byte. When more than its key goes, and it is not as it was just made, it first names
-what goes (`Owner and Status go, and 1 link.`), with the keyboard on **No**.
+what goes (`Owner and Status go, and 1 link.`), with the keyboard on **Keep**. Only what the question
+named goes: an item changed after it is asked about again, or left as it is with a message.
 
 ### Review changed links
 
@@ -945,6 +946,10 @@ Many links after one small change are [one row](#many-links-after-one-small-chan
 together after a question.
 
 ### When someone else changed it
+
+A link you add, alone or with a new item, counts as reviewed for the linked item as it was
+when you chose it. If that changed before you saved, the link is written all the same and
+waits for a review: the notice says so, and [Review](#review) shows the new text.
 
 Each write sends the item's hash as read, so a change an agent made meanwhile is never
 overwritten. A change to other lines than yours (their new title while you edit the body) is

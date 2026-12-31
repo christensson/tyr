@@ -441,7 +441,8 @@ views/results.rs 1";
                 }
                 let name = path.strip_prefix(&src).unwrap().to_string_lossy();
                 let name = name.replace('\\', "/");
-                if !name.ends_with(".rs") || ["api.rs", "latest.rs"].contains(&&*name) {
+                if !name.ends_with(".rs") || ["api.rs", "latest.rs", "writes.rs"].contains(&&*name)
+                {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path)

@@ -522,7 +522,7 @@ fn refer_form_built(
         spec.track();
         leave.stay();
     });
-    let add_pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
+    let add_pick = Callback::new(move |(i, _): (tyr_core::api::ItemSummary, String)| {
         let name = crate::finder::name(&i);
         spec.update(|sp| {
             if kind.get_untracked() == Kind::Reference {

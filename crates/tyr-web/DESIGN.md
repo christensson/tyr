@@ -1133,7 +1133,7 @@ line in it would be another tomorrow.
   | The emptied search box, by Escape | the matches |
 
   A question in place of its button (`confirm_view`: Mark obsolete… while active items link to
-  the item, Delete…; Unlink?; Remove list…) starts on **Keep** or **No**, which like Escape
+  the item, Delete…; Turn back into text, where more than its key goes; Unlink?; Remove list…) starts on **Keep** or **No**, which like Escape
   gives the button the keyboard back.
   A question open (`Asking`) stays when the item is read again.
 - **A refused save** is said where it is: at the field the message names, until its value is

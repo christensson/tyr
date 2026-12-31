@@ -218,6 +218,8 @@ mod tests {
 
 #[cfg(test)]
 mod names;
+#[cfg(test)]
+mod writes;
 
 #[cfg(test)]
 #[path = "../../tyr-core/tests/common/contradicting.rs"]

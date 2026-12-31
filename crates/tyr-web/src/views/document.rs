@@ -1363,10 +1363,10 @@ fn doc_body(
                             // A `<tyr-table>`: its rows as they are now, as the TUI shows them;
                             // a row a reference names can be taken out alone (Unlist).
                             let named = named_rows(t);
-                            let remove = editable.then(|| remove_block(file.clone(), line, "table", t["written"].as_u64().unwrap_or(0) as usize));
+                            let remove = editable.then(|| remove_block(file.clone(), line, &p["list_hash"], "table", t["written"].as_u64().unwrap_or(0) as usize));
                             let unlist = (editable && named.iter().any(|(id, _)| !id.is_empty())).then(|| {
                                 let rows = named.iter().filter(|(id, _)| !id.is_empty()).map(|(id, name)| view! {
-                                    <span class="named-row"><bdi>{name.clone()}</bdi>{remove_entry(file.clone(), line, id.clone(), name.clone())}</span>
+                                    <span class="named-row"><bdi>{name.clone()}</bdi>{remove_entry(file.clone(), line, &p["list_hash"], id.clone(), name.clone())}</span>
                                 }).collect_view();
                                 view! { <div class="named-rows" title="Rows a reference names: take one out of the table alone">{rows}</div> }
                             });
@@ -1420,9 +1420,9 @@ fn doc_body(
                         // found by its query, the list whole (`--remove --line N`).
                         let unlist = (editable && listed && !id.is_empty()).then(|| {
                             if p["found"].as_bool() == Some(true) {
-                                remove_block(file.clone(), line, "list", written.get(&line).copied().unwrap_or(0))
+                                remove_block(file.clone(), line, &p["list_hash"], "list", written.get(&line).copied().unwrap_or(0))
                             } else {
-                                remove_entry(file.clone(), line, id.clone(), name.clone())
+                                remove_entry(file.clone(), line, &p["list_hash"], id.clone(), name.clone())
                             }
                         });
                         let tools = writable.then(|| {
@@ -1466,8 +1466,16 @@ fn doc_body(
 }
 
 /// A button that removes the list or table on `line` of the document `file`, whole (`tyr
-/// ref FILE --remove --line N`), after a second click.
-fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> AnyView {
+/// ref FILE --remove --line N`), after a second click. `hash`: of what is drawn, so that it
+/// goes, and no other that is on its line by then.
+fn remove_block(
+    file: String,
+    line: u64,
+    hash: &Value,
+    what: &'static str,
+    written: usize,
+) -> AnyView {
+    let hash = hash.clone();
     let armed = RwSignal::new(false);
     let confirm = capitalized(&tyr_core::refs::removal(what, written));
     let to = |ev: &web_sys::MouseEvent, sel| {
@@ -1476,13 +1484,13 @@ fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> 
     view! {
         <span class="remove-ref">
             {part(move || if armed.get() {
-                let f = file.clone();
+                let args = json!({"from": file, "remove": true, "line": line, "expected": hash});
                 view! {
                     <button class="sm danger" on:click=move |ev| {
                         ev.stop_propagation();
                         let next = block_after(&ev);
                         armed.set(false);
-                        crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", move |_| next());
+                        crate::edit::write("ref", args.clone(), "Removed", move |_| next());
                     }>{confirm.clone()}</button>
                     <button class="sm" data-no on:click=move |ev| { ev.stop_propagation(); to(&ev, "button"); armed.set(false); }>"Keep"</button>
                 }.into_any()
@@ -1544,13 +1552,14 @@ pub fn written_by_line(parts: &[Value]) -> std::collections::HashMap<u64, usize>
 /// A button that takes the item `id` out of the document's list on `line` (`tyr ref FILE
 /// ITEM --remove --line N`), not out of its other lists or tables; the list goes too when
 /// it was its last entry.
-fn remove_entry(file: String, line: u64, id: String, name: String) -> AnyView {
+fn remove_entry(file: String, line: u64, hash: &Value, id: String, name: String) -> AnyView {
+    let hash = hash.clone();
     view! {
         <button class="sm ghost edit-item" title=format!("Take {name} out of this list (tyr ref FILE {name} --remove --line {line})")
             on:click=move |ev| {
                 ev.stop_propagation();
                 let next = block_after(&ev);
-                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line}), "Removed", move |_| next());
+                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line, "expected": hash}), "Removed", move |_| next());
             }>{icon(Icon::X)}"Unlist"</button>
     }
     .into_any()

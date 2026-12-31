@@ -432,7 +432,7 @@ pub fn form(f: Form) -> AnyView {
     let looking = Looking::new(ask);
     let ready = crate::effects::memo(move || looking.ready().is_some());
     let submit = NodeRef::<leptos::html::Button>::new();
-    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
+    let picked = Callback::new(move |(i, _): (tyr_core::api::ItemSummary, String)| {
         said.set(String::new());
         to.set(crate::finder::value(&i));
         // The target chosen, the next Enter points the link.

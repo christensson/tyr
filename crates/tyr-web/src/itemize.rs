@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
 use crate::drafts::{self, Of};
-use crate::edit::{write, write_boxed};
+use crate::edit::write_boxed;
 use crate::icons::{Icon, icon};
 use crate::md::Noted;
 use crate::md::escape;
@@ -30,6 +30,7 @@ pub mod like;
 pub(crate) mod new_item;
 pub use form::form_body;
 use form::*;
+pub(crate) mod back;
 pub(crate) use form::{field_row, mark_unchosen, shell_word, target_with, ticked};
 pub use new_item::{
     Beside, in_the_way, land, like_focused, on_page, open_beside, open_file, open_new, or_page,
@@ -143,6 +144,8 @@ struct State {
     values: ArcRwSignal<Vec<(String, String)>>,
     per_item: ArcRwSignal<Vec<Vec<(String, String)>>>,
     links: ArcRwSignal<Vec<(String, String)>>,
+    /// The versions of their targets that were chosen.
+    seen: ArcRwSignal<crate::finder::Seen>,
     /// How to split the text chosen, where the user said.
     split: ArcRwSignal<Option<Split>>,
     /// Changed when the form is filled in as an item, or no longer: it is drawn anew.
@@ -189,6 +192,7 @@ fn st() -> State {
             values: ArcRwSignal::new(Vec::new()),
             per_item: ArcRwSignal::new(Vec::new()),
             links: ArcRwSignal::new(Vec::new()),
+            seen: ArcRwSignal::new(Default::default()),
             split: ArcRwSignal::new(None),
             remade: ArcRwSignal::new(0),
             placed: ArcRwSignal::new(0),
@@ -248,6 +252,7 @@ fn forget() {
     s.values.set(Vec::new());
     s.per_item.set(Vec::new());
     s.links.set(Vec::new());
+    s.seen.set(Default::default());
     s.split.set(None);
     s.file_typed.set(false);
 }
@@ -942,48 +947,18 @@ pub fn bar() -> AnyView {
                 return part;
             }
             match st().made.get() {
-                Some(m) => {
-                    let n = m.names.len();
-                    view! {
-                        <div class="choose-bar" role="status">
-                            <span>{format!("Made {} of the text", m.names.join(", "))}</span>
-                            <button class="sm" title="Take their tags off again: the text stays as it is (tyr delete --keep-text)"
-                                on:click=move |_| turn_back(m.ids.clone())>{icon(Icon::Undo)}{if n == 1 { "Turn back into text" } else { "Turn them back into text" }}</button>
-                        </div>
-                    }.into_any()
+                Some(m) => view! {
+                    <div class="choose-bar" role="status">
+                        <span>{format!("Made {} of the text", m.names.join(", "))}</span>
+                        {back::button(m)}
+                    </div>
                 }
+                .into_any(),
                 None => ().into_any(),
             }
         })}
     }
     .into_any()
-}
-
-/// `delete` with `keep_text`: the items' tags, fields and links go, their text stays.
-pub fn turn_back(ids: Vec<String>) {
-    let gone = ids.clone();
-    write(
-        "delete",
-        json!({"items": ids, "keep_text": true}),
-        "Turned back into text",
-        move |r| {
-            if r.is_ok() {
-                // The bar after a make offers only the items still made.
-                st().made.try_update(|m| {
-                    if let Some(x) = m {
-                        let keep: Vec<bool> = x.ids.iter().map(|i| !gone.contains(i)).collect();
-                        let mut k = keep.iter();
-                        x.ids.retain(|_| *k.next().unwrap_or(&false));
-                        let mut k = keep.iter();
-                        x.names.retain(|_| *k.next().unwrap_or(&false));
-                        if x.ids.is_empty() {
-                            *m = None;
-                        }
-                    }
-                });
-            }
-        },
-    );
 }
 
 /// Whether item `v` (as `show` gives it) may be turned back into text: in a Markdown

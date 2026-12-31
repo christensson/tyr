@@ -1182,6 +1182,7 @@ mod tests {
     /// that stands beside its change, before that change, the diff is asked for with that hash
     /// among its arguments, so that an answer for another hash is not shown as this one's, and
     /// `diff` itself is not told of it; without a diff the hash is that of the target drawn.
+    /// The link's own item goes with it, as it was read in the same answer.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
     /// </tyr-item>
@@ -1191,9 +1192,9 @@ mod tests {
             "target": {"id": "t2", "key": "CUS-1", "project": "lib"},
             "reviewed_version": {"id": "abc"}});
         assert_eq!(
-            to_mark(&l, "h1"),
+            to_mark(&l, &("h1".into(), "f1".into())),
             json!({"items": ["i1"], "to": "lib:t2", "link": "refines", "expected": "h1",
-                "reviewed_version": false})
+                "expected_item": "f1", "reviewed_version": false})
         );
         let (was, now) = (diff_args(&l, Some("h1")), diff_args(&l, Some("h2")));
         assert_eq!(
@@ -1212,6 +1213,7 @@ mod tests {
             json!({"item": "i1", "link": "refines", "target": "lib:t2"})
         );
         assert!(review.contains("looks.read(0, \"judged\", a.clone(),"));
+        assert!(review.contains("l[\"item_read\"] = json!(j.item_read);"));
         assert!(review.contains("mark_reviewed(to_mark(&l, &hash)"));
         assert!(review.contains("diff_panel_with(args.into(),"));
         // Only a diff that is drawn counts, not one still compared: of this link (another may
@@ -1221,8 +1223,11 @@ mod tests {
         l["history"] = json!(true);
         l["state"] = json!("suspect");
         l["read"] = json!("h1");
+        // Not without what was read of its own item.
+        assert_eq!(hash_to_mark(&l, Some(&diff_args(&l, Some("h1")))), None);
+        l["item_read"] = json!("f1");
         let drawn = |l: &Value, h: &str| hash_to_mark(l, Some(&diff_args(l, Some(h))));
-        assert_eq!(drawn(&l, "h1"), Some("h1".into()));
+        assert_eq!(drawn(&l, "h1"), Some(("h1".into(), "f1".into())));
         assert_eq!(drawn(&l, "h0"), None);
         assert_eq!(hash_to_mark(&l, None), None);
         let mut other = l.clone();
@@ -1232,7 +1237,7 @@ mod tests {
         // Without a diff, the target drawn is the one read with the hash; not read, none.
         l["reviewed_version"] = json!(null);
         assert!(no_diff_why(&l).is_some());
-        assert_eq!(hash_to_mark(&l, None), Some("h1".into()));
+        assert_eq!(hash_to_mark(&l, None), Some(("h1".into(), "f1".into())));
         l["read"] = json!(null);
         assert_eq!(hash_to_mark(&l, None), None);
     }

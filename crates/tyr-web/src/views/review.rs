@@ -62,9 +62,11 @@ pub fn target_of(l: &Value) -> String {
     }
 }
 
-/// The write that marks link `l` reviewed for its target as it was read, at `hash`.
-pub fn to_mark(l: &Value, hash: &str) -> Value {
-    json!({"items": [l["item"]["id"]], "to": target_of(l), "link": l["type"], "expected": hash, "reviewed_version": false})
+/// The write that marks link `l` reviewed for its target as it was read, at `hash`, and its own
+/// item as it was read with that (`item_read`).
+pub fn to_mark(l: &Value, (hash, item_read): &(String, String)) -> Value {
+    json!({"items": [l["item"]["id"]], "to": target_of(l), "link": l["type"], "expected": hash,
+        "expected_item": item_read, "reviewed_version": false})
 }
 
 /// The diff of link `l`'s target since its review, whose target was read at `hash` before:
@@ -87,13 +89,14 @@ pub fn judged_read(l: &Value) -> Value {
     json!({"item": l["item"]["id"], "link": l["type"], "target": target_of(l)})
 }
 
-/// The hash link `l`, as shown, may be marked with: that of its target as it is drawn. `None`
-/// while it is not. `drawn` are the arguments of the diff on the screen ([`diff_args`]): one of
+/// What link `l`, as shown, may be marked with: the hash of its target as it is drawn, and what
+/// was read of its own item with that. `None` while it is not. `drawn` are the arguments of the diff on the screen ([`diff_args`]): one of
 /// another link, or of an older text, does not count. Where no change can be shown, the target
 /// drawn is the one read with the link's hash.
-pub fn hash_to_mark(l: &Value, drawn: Option<&Value>) -> Option<String> {
-    let read = l["read"].as_str()?;
-    (no_diff_why(l).is_some() || drawn == Some(&diff_args(l, Some(read)))).then(|| read.to_string())
+pub fn hash_to_mark(l: &Value, drawn: Option<&Value>) -> Option<(String, String)> {
+    let (read, item) = (l["read"].as_str()?, l["item_read"].as_str()?);
+    (no_diff_why(l).is_some() || drawn == Some(&diff_args(l, Some(read))))
+        .then(|| (read.to_string(), item.to_string()))
 }
 
 /// The read that looks up the version link `l` (as `review --list` gives it, without
@@ -442,6 +445,7 @@ pub(super) fn review() -> AnyView {
         judged.with(|j| match j.as_ref()? {
             (_, Ok(j)) => {
                 l["read"] = json!(j.hash);
+                l["item_read"] = json!(j.item_read);
                 Some(())
             }
             (_, Err(e)) => {

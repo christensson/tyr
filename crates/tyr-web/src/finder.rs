@@ -17,6 +17,8 @@ use crate::state::store;
 pub struct Found {
     /// Best first; `project` is set for an item of another project.
     pub items: Vec<ItemSummary>,
+    /// The hash of each as it was found.
+    pub hashes: Vec<String>,
     /// How many more match.
     pub more: usize,
     /// The listed projects that are not available, so not looked in.
@@ -83,6 +85,7 @@ pub fn finder(args: Signal<Option<FindArgs>>) -> RwSignal<Found> {
             found.try_set(match r {
                 Ok(r) => Found {
                     items: r.items,
+                    hashes: r.hashes,
                     more: r.more,
                     unavailable: r.unavailable,
                     ..Found::default()
@@ -140,6 +143,33 @@ pub fn value(i: &ItemSummary) -> String {
     }
 }
 
+/// Which version of each item chosen in a form the person chose: its [`value`] and its hash
+/// then. The first one stays, whatever is chosen after it and however often a write is refused,
+/// so that a link is recorded as reviewed only of the text it was chosen for (SW-EDIT-6).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Seen(Vec<(String, String)>);
+
+impl Seen {
+    pub fn chosen(&mut self, value: &str, hash: &str) {
+        if !self.0.iter().any(|(v, _)| v == value) {
+            self.0.push((value.to_string(), hash.to_string()));
+        }
+    }
+
+    /// As `link` and `create` take it; empty where it is not known, such as in a draft of an
+    /// earlier tyr: the link then waits for a review.
+    pub fn of(&self, value: &str) -> String {
+        let hash = self.0.iter().find(|(v, _)| v == value);
+        hash.map_or_else(String::new, |(_, h)| h.clone())
+    }
+}
+
+/// The hash of the item `id` of this project as it is now.
+pub fn hash_now(id: &str) -> String {
+    let hash = |i: &crate::state::Index| i.find(id).map(|r| r.hash.clone());
+    store().index.with_untracked(hash).unwrap_or_default()
+}
+
 /// An item as it is named: its key, else its short id, `PROJECT:KEY` in another project.
 pub fn name(i: &ItemSummary) -> String {
     let own = i.key.as_ref().unwrap_or(&i.short_id);
@@ -184,10 +214,10 @@ fn row(i: &ItemSummary) -> Choice {
 }
 
 /// The rows for `items`, the one offered `first` on top, once, with what is said of it.
-fn rows_of(items: &[ItemSummary], first: Option<&(ItemSummary, String)>) -> Vec<Choice> {
-    let top = first.map(|(i, said)| {
-        let mut r = row(i);
-        r.shown.push_str(said);
+fn rows_of(items: &[ItemSummary], first: Option<&First>) -> Vec<Choice> {
+    let top = first.map(|f| {
+        let mut r = row(&f.item);
+        r.shown.push_str(&f.said);
         r
     });
     let others = items.iter().map(row);
@@ -195,26 +225,34 @@ fn rows_of(items: &[ItemSummary], first: Option<&(ItemSummary, String)>) -> Vec<
     top.iter().cloned().chain(others).collect()
 }
 
+/// An item offered before any that is found: what is said after its title, and its hash.
+#[derive(Clone, Debug, PartialEq)]
+pub struct First {
+    pub item: ItemSummary,
+    pub said: String,
+    pub hash: String,
+}
+
 /// A combobox named `label` for choosing an item to link or refer to, here or in another
 /// project: `ask` says which ([`FindArgs::words`] is what is typed), `current` is the
-/// [`value`] of the one chosen, empty for none.
+/// [`value`] of the one chosen, empty for none. `on_pick` gets the item with the hash it was
+/// shown at.
 pub fn target_box(
     label: &str,
     ask: Signal<FindArgs>,
     current: Signal<String>,
-    on_pick: Callback<ItemSummary>,
+    on_pick: Callback<(ItemSummary, String)>,
 ) -> AnyView {
     target_box_with(label, ask, current, Signal::stored(None), on_pick)
 }
 
-/// [`target_box`] with an item offered `first` until something is typed, and what is said
-/// after its title.
+/// [`target_box`] with an item offered `first` until something is typed.
 pub fn target_box_with(
     label: &str,
     ask: Signal<FindArgs>,
     current: Signal<String>,
-    first: Signal<Option<(ItemSummary, String)>>,
-    on_pick: Callback<ItemSummary>,
+    first: Signal<Option<First>>,
+    on_pick: Callback<(ItemSummary, String)>,
 ) -> AnyView {
     let needle = RwSignal::new(String::new());
     let open = RwSignal::new(false);
@@ -244,9 +282,13 @@ pub fn target_box_with(
         waiting: Signal::derive(move || found.with(|f| f.busy)),
         placeholder: "Key or words",
         on_pick: Callback::new(move |c: Choice| {
-            let i = found.with_untracked(|f| f.items.iter().find(|i| value(i) == c.value).cloned());
-            let first = || first.get_untracked().map(|(i, _)| i);
-            if let Some(i) = i.or_else(|| first().filter(|i| value(i) == c.value)) {
+            let i = found.with_untracked(|f| {
+                let k = f.items.iter().position(|i| value(i) == c.value)?;
+                Some((f.items[k].clone(), f.hashes.get(k)?.clone()))
+            });
+            // As it was offered first: before what is found now.
+            let first = first.get_untracked().filter(|f| value(&f.item) == c.value);
+            if let Some(i) = first.map(|f| (f.item, f.hash)).or(i) {
                 on_pick.run(i);
             }
         }),
@@ -292,7 +334,11 @@ mod tests {
         );
 
         // What the neighbour links to comes first, once, saying so.
-        let near = (far.clone(), " (as R-2)".to_string());
+        let near = First {
+            item: far.clone(),
+            said: " (as R-2)".to_string(),
+            hash: "h".to_string(),
+        };
         let shown = |first| -> Vec<String> {
             let rows = rows_of(&[item(None), far.clone()], first);
             rows.into_iter().map(|r| r.shown).collect()
@@ -320,5 +366,31 @@ mod tests {
         let code = &code[..code.find("#[cfg(test)]").unwrap()];
         assert!(code.contains("asks.ask(0, Question::new(ask(a)), move |r| {"));
         assert!(include_str!("choice.rs").contains("if !waiting.get_untracked() ||"));
+    }
+
+    /// <tyr-item id="7088a319-a82d-4b71-86af-efb09b2c2eee" type="unittest">
+    /// A form keeps the version of an item as it was when it was first chosen in it, also when it is
+    /// chosen again after a change or after another item, and also over a draft; an item not chosen,
+    /// or chosen in a draft of an earlier tyr, has none.
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_version_chosen_first_stays() {
+        let mut s = Seen::default();
+        s.chosen("a", "h1");
+        s.chosen("b", "k1");
+        s.chosen("a", "h2");
+        assert_eq!(
+            (s.of("a"), s.of("b"), s.of("c")),
+            ("h1".into(), "k1".into(), String::new())
+        );
+        let kept = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Seen>(&kept).unwrap(), s);
+        // Of an earlier draft: not known, and not learned later.
+        let mut old = Seen::default();
+        old.chosen("a", "");
+        old.chosen("a", "h2");
+        assert_eq!(old.of("a"), "");
     }
 }

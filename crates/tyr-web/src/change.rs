@@ -65,8 +65,6 @@ pub struct Change {
     /// The link's type, and its target as `finder::value` has it.
     link: RwSignal<String>,
     to: RwSignal<String>,
-    /// The target's hash when it was chosen, of an item of this project.
-    to_hash: StoredValue<Option<String>>,
     /// The path typed for a new file to move into.
     path: RwSignal<String>,
     field: RwSignal<String>,
@@ -94,7 +92,6 @@ impl Change {
             old: RwSignal::new(String::new()),
             link: RwSignal::new(String::new()),
             to: RwSignal::new(String::new()),
-            to_hash: StoredValue::new(None),
             path: RwSignal::new(String::new()),
             field: RwSignal::new(String::new()),
             how: RwSignal::new(How::Set),
@@ -166,7 +163,6 @@ struct Kept {
     to: String,
     /// What the target is called, where it is another project's.
     item: Option<tyr_core::api::ItemSummary>,
-    to_hash: Option<String>,
     path: String,
 }
 
@@ -216,7 +212,6 @@ fn open(ids: Vec<String>) {
             c.old.set(k.old);
             c.link.set(k.link);
             c.to.set(k.to);
-            c.to_hash.set_value(k.to_hash);
             c.path.set(k.path);
             c.field.set(k.field);
             c.how.set(k.how);
@@ -368,8 +363,9 @@ fn common_links(m: &Value, types: &[String]) -> Vec<String> {
     out
 }
 
-/// Of links from several items to one.
+/// Of links from several items to one, and of the one left of them: nobody read each pair.
 const TO_REVIEW: &str = " Each new link needs a review.";
+const ONE_TO_REVIEW: &str = " The new link needs a review.";
 
 /// What a link of type `link` to `to` of the items does, given how many `have` it already,
 /// as HTML.
@@ -383,7 +379,7 @@ fn link_html(link: &str, to: &str, items: usize, have: usize, review: bool) -> S
     h.push_str(&already(have));
     if review && items > have {
         h.push_str(match items {
-            1 => " It counts as reviewed: the target as it is now.",
+            1 => ONE_TO_REVIEW,
             _ => TO_REVIEW,
         });
     }
@@ -396,11 +392,6 @@ pub fn reviewed_type(project: Option<&str>, link: &str) -> bool {
         let l = m["links"].as_array();
         l.is_some_and(|l| l.iter().any(|l| l["name"] == link && l["review"] == true))
     })
-}
-
-/// The hash of the item `id` of this project as it is now.
-fn hash_of(id: &str) -> Option<String> {
-    (store().index).with_untracked(|i| i.find(id).map(|r| r.hash.clone()))
 }
 
 fn already(n: usize) -> String {
@@ -461,6 +452,8 @@ fn linked_html(v: &Value, link: &str, to: &str) -> String {
     if reviewed > 0 {
         let n = counted(reviewed as usize, "link", "links");
         h.push_str(&format!(" {n} reviewed: the target as it is now."));
+    } else if v["unreviewed"] == true {
+        h.push_str(ONE_TO_REVIEW);
     } else if v["unreviewed"].as_u64() > Some(0) {
         h.push_str(TO_REVIEW);
     }
@@ -873,7 +866,6 @@ fn form() -> AnyView {
             link: c.link.get(),
             to: c.to.get(),
             item: c.to.with(|t| crate::finder::known(t)),
-            to_hash: c.to_hash.get_value(),
             path: c.path.get(),
         };
         c.leave.stay();
@@ -950,15 +942,6 @@ fn form() -> AnyView {
         }
         let set = asked.get_untracked();
         let moves = set.is_none() && !untrack(adds);
-        // The link would count as reviewed: of the target the user saw.
-        let now = c.to.with_untracked(|t| hash_of(t));
-        if !moves && set.is_none() && now != c.to_hash.get_value() {
-            c.to_hash.set_value(now);
-            let to = untrack(to_name);
-            return c.said.set(format!(
-                "{to} changed meanwhile: look at it, then press the button again."
-            ));
-        }
         let call = match moves.then(|| looking.call(&untrack(to_name))) {
             Some(None) => return,
             Some(Some(Err(why))) => return c.said.set(why),
@@ -980,7 +963,8 @@ fn form() -> AnyView {
             _ => {
                 let (ids, hashes): (Vec<String>, Vec<String>) =
                     rows.with_untracked(|r| r.iter().map(|r| (r.0.clone(), r.3.clone())).unzip());
-                let a = json!({"from": ids, "to": [c.to.get_untracked()],
+                // Chosen for many at once: nobody read each pair, also of the one left of them.
+                let a = json!({"from": ids, "to": [c.to.get_untracked()], "unreviewed": true,
                                "link_type": c.link.get_untracked(), "expected": hashes});
                 ("link", a, "Linked")
             }
@@ -1141,7 +1125,11 @@ fn form() -> AnyView {
                             let to = (c.links.get() == Links::Point).then(to_name);
                             point_command(n, &l, to.as_deref())
                         }
-                        None => link_command("link", n, &c.link.get(), &to_name()),
+                        None => {
+                            let cmd = link_command("link", n, &c.link.get(), &to_name());
+                            // Of several, `tyr link` records none by itself.
+                            if n.len() == 1 { cmd + " --unreviewed" } else { cmd }
+                        }
                     },
                 })}</pre>
             }))}
@@ -1300,7 +1288,7 @@ fn old_rows(
         },
         None => Default::default(),
     });
-    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
+    let picked = Callback::new(move |(i, _): (tyr_core::api::ItemSummary, String)| {
         c.to.set(crate::finder::value(&i));
     });
     let asks_to =
@@ -1344,10 +1332,8 @@ fn link_rows(types: Memo<BTreeMap<String, Vec<String>>>) -> AnyView {
         link: Some(c.link.get()),
         ..Default::default()
     });
-    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
-        let to = crate::finder::value(&i);
-        c.to_hash.set_value(hash_of(&to));
-        c.to.set(to);
+    let picked = Callback::new(move |(i, _): (tyr_core::api::ItemSummary, String)| {
+        c.to.set(crate::finder::value(&i));
     });
     part(move || {
         names.with(|n| match n.is_empty() {
@@ -1708,11 +1694,11 @@ mod tests {
         let h = link_html("refines", "S-1", 32, 4, true);
         assert!(h.contains("28 items get the link</strong> refines → S-1. 4 have it already."));
         assert!(link_html("refines", "S-1", 2, 2, true).contains("Nothing to link"));
-        // Several wait for a review, one counts as reviewed.
+        // They wait for a review, also the one of a single item left.
         assert!(h.contains("Each new link needs a review."), "{h}");
         let h = link_html("refines", "S-1", 1, 0, true);
         assert!(
-            h.contains("It counts as reviewed") && !h.contains("needs a review"),
+            h.contains("The new link needs a review.") && !h.contains("counts as"),
             "{h}"
         );
         assert!(!link_html("refines", "S-1", 32, 4, false).contains("review"));

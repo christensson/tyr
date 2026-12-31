@@ -401,7 +401,7 @@ fn body() -> AnyView {
     // nearest item has, can still be linked to. The index holds this project's items only,
     // so the server is asked.
     let nothing = RwSignal::new(Vec::<(String, Vec<String>)>::new());
-    let near_far = RwSignal::new(Vec::<(String, Near)>::new());
+    let near_far = RwSignal::new(Vec::<(String, Near, String)>::new());
     let look = move |t: String| {
         let far: Vec<LinkChoice> = (link_choices(&t).into_iter()).filter(|l| l.far).collect();
         nothing.set(Vec::new());
@@ -434,7 +434,8 @@ fn body() -> AnyView {
                 if let (Some(n), Some(f)) = (l.near, found)
                     && (f.items.first()).is_some_and(|i| crate::finder::value(i) == n.target)
                 {
-                    near_far.try_update(|x| x.push((l.name, n)));
+                    let hash = f.hashes.into_iter().next().unwrap_or_default();
+                    near_far.try_update(|x| x.push((l.name, n, hash)));
                 }
             }
         });
@@ -493,6 +494,12 @@ fn body() -> AnyView {
         per_item.update(|p| p.iter_mut().for_each(|v| v.retain(|(n, x)| fits(n, x))));
         refused.set(Default::default());
         let had = links.get_untracked();
+        // The item it was asked for from, as it was then.
+        st().new.with_untracked(|n| {
+            if let Some(new_item::Ask::Down { id, read, .. }) = n.as_ref().map(|n| &n.ask) {
+                st().seen.update(|s| s.chosen(id, read));
+            }
+        });
         links.set(
             link_choices(&t)
                 .into_iter()
@@ -777,6 +784,7 @@ fn body() -> AnyView {
         } else {
             a["items"] = list.iter().enumerate().map(|(k, it)| one(k, it)).collect();
         }
+        a["links_read"] = state.seen.with(|s| links_read(&a, s));
         a
     };
     let command = move || {
@@ -897,6 +905,7 @@ fn body() -> AnyView {
             }
             // The document may have been drawn with them already (the change's event
             // came before this answer): that drawing counts as having shown them.
+            back::made(&ids);
             let made = Made {
                 file,
                 ids,
@@ -1392,6 +1401,8 @@ fn body() -> AnyView {
             set_value(name, value);
         } else if let Some(name) = e.get_attribute("data-link") {
             // Emptied again where the link is not needed.
+            let hash = crate::finder::hash_now(&value);
+            st().seen.update(|s| s.chosen(&value, &hash));
             set_link(&name, Some(value).filter(|v| !v.is_empty()));
             mark_unchosen(&e, false);
         }
@@ -1742,7 +1753,7 @@ fn far_row(
     l: LinkChoice,
     mark: String,
     nothing: RwSignal<Vec<(String, Vec<String>)>>,
-    near: RwSignal<Vec<(String, Near)>>,
+    near: RwSignal<Vec<(String, Near, String)>>,
     links: RwSignal<Vec<(String, String)>>,
     set: Callback<(String, Option<String>)>,
 ) -> AnyView {
@@ -1769,12 +1780,17 @@ fn far_row(
     });
     let first = crate::effects::memo(move || {
         let n = name.get_value();
-        let near = near.with(|x| x.iter().find(|(m, _)| *m == n).map(|(_, n)| n.clone()))?;
-        let i = crate::finder::known(&near.target)?;
-        Some((i, near.said("")))
+        let (_, near, hash) = near.with(|x| x.iter().find(|(m, ..)| *m == n).cloned())?;
+        Some(crate::finder::First {
+            item: crate::finder::known(&near.target)?,
+            said: near.said(""),
+            hash,
+        })
     });
-    let pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
-        set.run((name.get_value(), Some(crate::finder::value(&i))));
+    let pick = Callback::new(move |(i, hash): (tyr_core::api::ItemSummary, String)| {
+        let to = crate::finder::value(&i);
+        st().seen.update(|s| s.chosen(&to, &hash));
+        set.run((name.get_value(), Some(to)));
     });
     let optional = l.optional;
     let label = l.name;
@@ -1801,6 +1817,14 @@ fn far_row(
 
 /// Beside a link the model does not ask of every item.
 const NOT_NEEDED: &str = "not every item needs it";
+
+/// For each link that `create` is sent with `a`, the version its target was chosen at; of
+/// several items none counts as reviewed.
+fn links_read(a: &Value, seen: &crate::finder::Seen) -> Value {
+    let read = |l: &Value| Some(seen.of(l.as_str()?.split_once('=')?.1));
+    let links = a["link"].as_array().into_iter().flatten();
+    links.map(|l| read(l).unwrap_or_default()).collect()
+}
 
 /// What stands in place of a choice when no item can be linked to; `unavailable`: the
 /// projects that could not be looked in.
@@ -2301,6 +2325,27 @@ mod tests {
         let code = include_str!("form.rs");
         let sends = concat!(r#""link": link, "unrev"#, r#"iewed": n > 1}"#);
         assert_eq!(code.matches(sends).count(), 1);
+    }
+
+    /// <tyr-item id="feed68f6-1526-4d5d-96ea-72ffb35b5c9e" type="unittest">
+    /// Each link sent with a new item names the version its target was chosen at, in the order of
+    /// the links, also of an item of another project; one whose version is not known, as in a draft
+    /// of an earlier tyr, names none.
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn each_link_names_the_version_chosen() {
+        let mut seen = crate::finder::Seen::default();
+        seen.chosen("lib:2", "h2");
+        seen.chosen("1", "h1");
+        let a = json!({"link": ["refines=1", "tests=3", "refines=lib:2"]});
+        assert_eq!(links_read(&a, &seen), json!(["h1", "", "h2"]));
+        assert_eq!(links_read(&json!({"items": []}), &seen), json!([]));
+        let code = include_str!("form.rs");
+        // Last: what the item is like takes links of its own out.
+        let at = |s: &str| code.find(s).unwrap();
+        assert!(at("like::args(l, f, beside") < at("links_read(&a, s)"));
     }
 
     /// <tyr-item id="3f0b6f3e-7f0b-4a4e-8f39-51d2f4a9c837" type="unittest">

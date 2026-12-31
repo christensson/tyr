@@ -220,6 +220,13 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         true => "Nothing tyr can fix",
         false => done,
     };
+    // Which new links wait for a review that nobody asked for, and why: before the rest, in
+    // place of the finding that says the same.
+    let waits = waits_told(v);
+    if waits.is_some() {
+        let said = format!("[{}]", tyr_core::api::link::asking::SAID);
+        findings.retain(|f| !f.contains(&said));
+    }
     // The link was there before: nothing was written.
     let there = v["link_types"].is_array() && v["changed"] == false;
     let several = v["moved"].as_array().filter(|m| m.len() > 1);
@@ -262,11 +269,29 @@ pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     if let Some(p) = project {
         t.push_str(&format!(" in {p}"));
     }
+    t.extend(waits.as_deref());
     // `delete`: the test that has no item any more.
     if let Some(c) = v["code_left"][0]["name"].as_str() {
         t.push_str(&format!("; {c} stays, without a test item"));
     }
-    with_findings(t, &findings)
+    let (t, found) = with_findings(t, &findings);
+    (t, found || waits.is_some())
+}
+
+/// What the answer `v` of `link` or `create` says of links that wait for a review though none
+/// was asked for (`to_review`): why, and where they are.
+fn waits_told(v: &Value) -> Option<String> {
+    let why = match &v["to_review"] {
+        Value::Array(all) => {
+            let first = all.first()?.as_str()?;
+            match all.len() {
+                1 => format!("; {first}"),
+                n => format!("; {first} (and {} more)", n - 1),
+            }
+        }
+        one => format!(", {}", one.as_str()?),
+    };
+    Some(format!("{why} (see Review)"))
 }
 
 /// `t` and the first of the `findings` after it; whether there is one.
@@ -1686,6 +1711,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
     let open = crate::effects::memo(move || of.with_value(|(_, of)| form_open(of)));
     let ty = RwSignal::new(types[0].0.clone());
     let target = RwSignal::new(String::new());
+    let seen = StoredValue::new(crate::finder::Seen::default());
     // Opened with the link chosen before and not made.
     let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
     let start = StoredValue::new(move || {
@@ -1698,6 +1724,9 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
             if let Ok(i) = serde_json::from_value(d["item"].clone()) {
                 crate::finder::remember(&[i]);
             }
+            // A draft of an earlier tyr has none: the link then waits for a review.
+            let read = d["read"].as_str().unwrap_or("");
+            seen.update_value(|s| s.chosen(to, read));
             ty.set(t.to_string());
             target.set(to.to_string());
         }
@@ -1714,7 +1743,8 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
             true => drafts::drop(p, of),
             false => {
                 let item = untrack(|| crate::finder::known(&to));
-                let d = json!({"type": t, "to": to, "item": item});
+                let read = seen.with_value(|s| s.of(&to));
+                let d = json!({"type": t, "to": to, "item": item, "read": read});
                 drafts::keep(p, of, "", &d.to_string());
             }
         });
@@ -1726,6 +1756,7 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
             crate::keyboard::after(&[&crate::keyboard::opener(&of.key())]);
         });
         target.try_set(String::new());
+        seen.try_set_value(Default::default());
     };
     let busy = RwSignal::new(false);
     // Escape and Cancel: at once, nothing typed is in it but a choice; that is kept while it
@@ -1752,8 +1783,10 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
     });
     let submit = NodeRef::<leptos::html::Button>::new();
     // The target chosen, the next Enter links.
-    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
-        target.set(crate::finder::value(&i));
+    let picked = Callback::new(move |(i, hash): (tyr_core::api::ItemSummary, String)| {
+        let to = crate::finder::value(&i);
+        seen.update_value(|s| s.chosen(&to, &hash));
+        target.set(to);
         crate::keyboard::drawn(move || {
             let b = submit.try_get_untracked().flatten();
             b.inspect(|b| crate::keyboard::give(b)).is_some()
@@ -1786,7 +1819,8 @@ pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> (AnyView, AnyView) {
                     let to = target.get_untracked();
                     if to.is_empty() || busy.get_untracked() { return; }
                     busy.set(true);
-                    write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash()}), "Linked", move |r| {
+                    let read = seen.with_value(|s| s.of(&to));
+                    write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash(), "to_read": read}), "Linked", move |r| {
                         busy.try_set(false);
                         if r.is_ok() { done(); }
                     });
@@ -1909,17 +1943,22 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     let Asking {
         confirm,
         retiring,
+        turning,
         look,
         asked,
     } = asking;
-    if untrack(|| confirm.get() || retiring.get()) {
+    if untrack(|| asking.any()) {
         crate::keyboard::if_nowhere(&["[data-keep]"]);
     }
     // What the delete takes along is the server's to say, which refuses here what it would
     // then; the delete is of what was shown.
+    // So with what goes when it is turned back into text (`back`).
     let to_delete = id.clone();
-    let ask_delete = move |then: Box<dyn FnOnce()>| {
-        let args = json!({"item": to_delete});
+    let ask_delete = move |back: bool, then: Box<dyn FnOnce()>| {
+        let args = match back {
+            true => crate::itemize::back::looked_at(&to_delete),
+            false => json!({"item": to_delete}),
+        };
         let asked = asked.get_value();
         asked.read(0, "deleting", Some(args), move |r| match r {
             Ok(v) => {
@@ -1930,6 +1969,7 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
             }
             Err(e) => {
                 confirm.set(false);
+                turning.set(false);
                 store().toast(e.message, true);
             }
         });
@@ -1938,9 +1978,10 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     // Asked again with every change of the project: other items decide what it says too.
     crate::effects::effect(move || {
         s.index.track();
-        if confirm.get_untracked() {
-            ask_delete
-                .with_value(|ask| ask(Box::new(|| crate::keyboard::if_nowhere(&["[data-keep]"]))));
+        let back = turning.get_untracked();
+        if back || confirm.get_untracked() {
+            let then = || crate::keyboard::if_nowhere(&["[data-keep]"]);
+            ask_delete.with_value(|ask| ask(back, Box::new(then)));
         }
     });
     // The form stands where the item will be, not here (`itemize`): this pane is drawn again
@@ -1989,6 +2030,10 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     // Followed: the items that link to it may come after it.
     let back = crate::itemize::turn_back_blocked(v).get();
     let id3 = id.clone();
+    let turn = Callback::new(move |()| {
+        let hash = look.with_untracked(|l| l["hash"].clone());
+        crate::itemize::back::turn_back(vec![id3.clone()], vec![hash]);
+    });
     let new_from = StoredValue::new((id.clone(), name.clone()));
     let new = move |how| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, how));
     let is_moving =
@@ -2014,15 +2059,32 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
                     }.into_any()
                 }
             })}
-            <button class="sm" prop:disabled=back.is_some()
+            {part(move || if turning.get() {
+                let ask = look.with(|l| crate::itemize::back::question(&crate::itemize::back::says(l)));
+                confirm_view(ask, "Turn back", turning, "[data-ask='back']", turn)
+            } else {
+                view! { <button class="sm" data-ask="back" prop:disabled=back.is_some()
                 title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
-                on:click=move |_| crate::itemize::turn_back(vec![id3.clone()])>{icon(Icon::Undo)}"Turn back into text"</button>
+                on:click=move |ev| {
+                    let around = crate::shell::around(&ev, ".actions");
+                    ask_delete.with_value(|ask| ask(true, Box::new(move || {
+                        if look.with_untracked(|l| crate::itemize::back::says(l).is_empty()) {
+                            return turn.run(());
+                        }
+                        confirm.set(false);
+                        turning.set(true);
+                        crate::keyboard::within(around, "[data-keep]");
+                        crate::keyboard::if_nowhere(&["[data-keep]"]);
+                    })));
+                }>{icon(Icon::Undo)}"Turn back into text"</button> }.into_any()
+            })}
             {part(move || if confirm.get() {
                 confirm_view(look.with(delete_question), "Delete", confirm, "[data-ask='delete']", delete)
             } else {
                 view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| {
                     let around = crate::shell::around(&ev, ".actions");
-                    ask_delete.with_value(|ask| ask(Box::new(move || {
+                    ask_delete.with_value(|ask| ask(false, Box::new(move || {
+                        turning.set(false);
                         confirm.set(true);
                         crate::keyboard::within(around, "[data-keep]");
                         // The actions may be drawn anew since the click.
@@ -2036,13 +2098,14 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>, asking: Asking) -> Any
     .into_any()
 }
 
-/// The questions open in the item pane's actions: whether to delete the item, and to mark it
-/// obsolete.
+/// The questions open in the item pane's actions: whether to delete the item, to turn it back
+/// into text (one of these two at a time), and to mark it obsolete.
 #[derive(Clone, Copy)]
 pub struct Asking {
     confirm: RwSignal<bool>,
     retiring: RwSignal<bool>,
-    /// What the delete asked about would do, as the server says it.
+    turning: RwSignal<bool>,
+    /// What the delete or turning back asked about would do, as the server says it.
     look: RwSignal<Value>,
     /// Its question on its way, which the actions drawn anew do not end.
     asked: StoredValue<crate::latest::Latest>,
@@ -2051,13 +2114,14 @@ pub struct Asking {
 impl Asking {
     /// Whether one is open (followed).
     pub fn any(self) -> bool {
-        self.confirm.get() || self.retiring.get()
+        self.confirm.get() || self.retiring.get() || self.turning.get()
     }
 
     pub fn new() -> Self {
         Asking {
             confirm: RwSignal::new(false),
             retiring: RwSignal::new(false),
+            turning: RwSignal::new(false),
             look: RwSignal::new(Value::Null),
             asked: StoredValue::new(crate::latest::Latest::of_view()),
         }
@@ -2066,9 +2130,12 @@ impl Asking {
 
 const RETIRE: &str = "[data-ask='obsolete']";
 
+/// Where a [`confirm_view`] may stand.
+const CONFIRMS: &str = ".actions, .choose-bar";
+
 /// The question of a confirm opened by [`open_confirm`], in place of its button: `yes` runs
 /// `go`; **Keep** or Escape closes it, the keyboard back on that `button` (a selector).
-fn confirm_view(
+pub(crate) fn confirm_view(
     ask: String,
     yes: &'static str,
     asking: RwSignal<bool>,
@@ -2085,11 +2152,11 @@ fn confirm_view(
             on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
                 ev.prevent_default();
                 ev.stop_propagation();
-                back(crate::shell::around(&ev, ".actions"));
+                back(crate::shell::around(&ev, CONFIRMS));
             }>
             {ask}
             <button class="sm danger" on:click=move |_| { asking.set(false); go.run(()); }>{yes}</button>
-            <button class="sm" data-keep on:click=move |ev| back(crate::shell::around(&ev, ".actions"))>"Keep"</button>
+            <button class="sm" data-keep on:click=move |ev| back(crate::shell::around(&ev, CONFIRMS))>"Keep"</button>
         </span>
     }
     .into_any()
@@ -2607,8 +2674,8 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
 }
 
 /// Mark `link` reviewed (tyr review ITEM --to TARGET --link TYPE --expected HASH), `args` as
-/// `review` takes it (`views::to_mark`); refused when its target changed since `expected` was
-/// read. `then` learns whether the write answered that it was marked.
+/// `review` takes it (`views::to_mark`); refused when its target or its own item changed since
+/// they were read (`expected`, `expected_item`). `then` learns whether the write answered that it was marked.
 pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'static) {
     use tyr_core::api::review::{changed_while_read, not_waiting};
     let (project, link) = (store().project(), link.clone());
@@ -2616,7 +2683,9 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
     let mut still = args.clone();
     still["list"] = json!(true);
     still["reviewed_version"] = json!(false);
-    still.as_object_mut().map(|o| o.remove("expected"));
+    if let Some(o) = still.as_object_mut() {
+        o.retain(|k, _| !k.starts_with("expected"));
+    }
     // Off its button at once, to the list: drawn again, it is the next link's, and the same key
     // would mark that one too.
     if crate::keyboard::is_in("#mark-reviewed") {
@@ -2660,6 +2729,53 @@ mod tests {
         let v = json!({"title": "Keep *all*", "title_source": r"Keep \*all\*"});
         assert_eq!(title_written(&v), r"Keep \*all\*");
         assert_eq!(title_written(&json!({"title": "Range [°C]"})), "Range [°C]");
+    }
+
+    /// <tyr-item id="def6592b-cbf3-409d-b15b-089687cb9a29" type="unittest">
+    /// The notice after a link was written says that it waits for a review and why, and that Review
+    /// has it, in place of the check's line that says the same; so for the links of a new item, the
+    /// first of several with how many more. A link that counts as reviewed is told as before.
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_that_waits_is_said_with_the_reason() {
+        let link = |why: Value| {
+            let v = json!({"from": {"key": "SW-1"}, "to": {"key": "SYS-2"}, "link_types": ["refines"],
+                "changed": true, "to_review": why,
+                "findings": ["[unreviewed-link] SW-1 refines SYS-2", "[other] x"]});
+            told(&v, "Linked", None)
+        };
+        assert_eq!(
+            link(json!("to be reviewed: it changed since you chose it")),
+            ("Linked: SW-1 refines SYS-2, to be reviewed: it changed since you chose it (see Review) — check: [other] x".to_string(), true)
+        );
+        let (t, _) = link(Value::Null);
+        assert!(
+            t.starts_with("Linked: SW-1 refines SYS-2 — check: [unreviewed-link]"),
+            "{t}"
+        );
+        let new = |all: Value| {
+            told(
+                &json!({"key": "SW-9", "file": "a.md", "line": 3, "to_review": all}),
+                "Created",
+                None,
+            )
+        };
+        let why = "refines SYS-2, to be reviewed: it changed since you chose it";
+        assert_eq!(
+            new(json!([why])),
+            (format!("Created SW-9 at a.md:3; {why} (see Review)"), true)
+        );
+        let (t, _) = new(json!([why, "tests SYS-3, x", "tests SYS-4, x"]));
+        assert!(
+            t.ends_with(&format!("; {why} (and 2 more) (see Review)")),
+            "{t}"
+        );
+        assert_eq!(
+            new(json!([])),
+            ("Created SW-9 at a.md:3".to_string(), false)
+        );
     }
 
     /// <tyr-item id="24a70b55-34f0-47a3-81a4-751381ea41e3" type="unittest">

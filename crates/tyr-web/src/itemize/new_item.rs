@@ -117,6 +117,9 @@ pub(super) enum Ask {
         id: String,
         name: String,
         link: String,
+        /// The hash of the item then; none in a draft of an earlier tyr.
+        #[serde(default)]
+        read: String,
     },
     /// In a document to be named, one that is there or a new one, at its end.
     File,
@@ -362,10 +365,12 @@ impl New {
                     gone,
                 )
             }
-            (Ask::Down { id, name, link }, ..) => {
-                let (id, link) = (id.clone(), link.clone());
-                let name = there.unwrap_or(name).to_string();
-                (Ask::Down { id, name, link }, None)
+            (Ask::Down { .. }, ..) => {
+                let mut ask = self.ask.clone();
+                if let (Ask::Down { name, .. }, Some(there)) = (&mut ask, there) {
+                    *name = there.to_string();
+                }
+                (ask, None)
             }
             (ask, ..) => (ask.clone(), self.gone.clone()),
         };
@@ -808,7 +813,7 @@ pub fn open_beside(id: &str, name: &str, how: Beside) {
         return;
     }
     let read = match down {
-        true => below(project.clone(), row.id.clone(), name, may),
+        true => below(project.clone(), &row, name, may),
         false => {
             let id = row.id.clone();
             let ask = Ask::After { id, name };
@@ -851,10 +856,11 @@ pub fn open_beside(id: &str, name: &str, how: Beside) {
 /// `may` have by the model: the likeliest first, as the server says, in the file it names.
 fn below(
     project: String,
-    id: String,
+    from: &crate::state::Row,
     name: String,
     may: Vec<(String, String)>,
 ) -> Question<Result<New, crate::api::ApiError>> {
+    let (id, read) = (from.id.clone(), from.hash.clone());
     let args = DownstreamArgs { item: id.clone() };
     let args = serde_json::to_value(args).unwrap_or_default();
     let asked = Question::new(async move {
@@ -866,10 +872,15 @@ fn below(
             Ok(ways) => ways,
             Err(e) => return Question::new(std::future::ready(Err(e))),
         };
-        let link = String::new();
+        let ask = Ask::Down {
+            id,
+            name,
+            link: String::new(),
+            read,
+        };
         let mut new = New {
             ways,
-            ..New::open(Places::default(), Ask::Down { id, name, link })
+            ..New::open(Places::default(), ask)
         };
         let (ty, first) = new.in_order(may).into_iter().next().unwrap_or_default();
         if let Ask::Down { link, .. } = &mut new.ask {
@@ -1077,6 +1088,8 @@ pub(super) struct Kept {
     values: Vec<(String, String)>,
     per_item: Vec<Vec<(String, String)>>,
     links: Vec<(String, String)>,
+    #[serde(default)]
+    seen: crate::finder::Seen,
     file_typed: bool,
     /// The targets in other projects, which the index can't name.
     far: Vec<ItemSummary>,
@@ -1103,6 +1116,7 @@ impl Kept {
             values: s.values.get(),
             per_item: s.per_item.get(),
             links,
+            seen: s.seen.get(),
             file_typed: s.file_typed.get(),
         })
     }
@@ -1124,6 +1138,7 @@ impl Kept {
         s.values.set(self.values);
         s.per_item.set(self.per_item);
         s.links.set(self.links);
+        s.seen.set(self.seen);
         s.file_typed.set(self.file_typed);
         // On the page without a document there is one place for it.
         let no_document = self.page.is_none() && self.host.is_empty();
@@ -1783,6 +1798,7 @@ mod tests {
             values: vec![("key".into(), "R-9".into())],
             per_item: vec![vec![("note".into(), "n".into())]],
             links: vec![("refines".into(), "demo/lib:1".into())],
+            seen: Default::default(),
             file_typed: false,
             far: Vec::new(),
         };
@@ -2227,6 +2243,7 @@ mod tests {
             id: "id-R-1".into(),
             name: "R-1".into(),
             link: "verifies".into(),
+            read: "h".into(),
         };
         let n = New::open(source(9), ask);
         assert_eq!(words(&n), ["after T-1", "above fn b", "at the end of a.rs"]);
@@ -2356,7 +2373,12 @@ mod tests {
         let old = json!({"new": n, "page": null, "host": "", "opener": "", "title": "", "text": "",
             "ty": "need", "answered": false, "values": [], "per_item": [], "links": [],
             "file_typed": false, "far": []});
-        assert_eq!(serde_json::from_value::<Kept>(old).unwrap().doc_title, "");
+        let old = serde_json::from_value::<Kept>(old).unwrap();
+        assert_eq!((old.doc_title.as_str(), old.seen), ("", Default::default()));
+        // One downstream of an item: the version it was asked for from is not known.
+        let down = json!({"Down": {"id": "i", "name": "S-1", "link": "refines"}});
+        let down = serde_json::from_value::<Ask>(down).unwrap();
+        assert!(matches!(down, Ask::Down { read, .. } if read.is_empty()));
     }
 
     /// <tyr-item id="a79abb51-9d3f-459d-9a8d-b9a239db9f32" type="unittest">
@@ -2370,6 +2392,7 @@ mod tests {
             id: "id-S-1".into(),
             name: "S-1".into(),
             link: "refines".into(),
+            read: "h".into(),
         };
         let n = New::open(file(outline(&[(2, "Limits", 5, &["R-1"])])), ask.clone());
         assert_eq!(n.title(), "New item downstream of S-1");
@@ -2454,7 +2477,13 @@ mod tests {
             id: id.clone(),
             name: name.clone(),
         };
-        let down = Ask::Down { id, name, link };
+        let read = String::new();
+        let down = Ask::Down {
+            id,
+            name,
+            link,
+            read,
+        };
         let was = [
             ("fn a", 4, Some("T-1")),
             ("fn b", 9, None),
@@ -2560,6 +2589,7 @@ mod tests {
             id: "id-S-1".into(),
             name: "S-1".into(),
             link: "verifies".into(),
+            read: "h".into(),
         };
         let way = |t: &str, l: &str, file: Option<&str>| Way {
             item_type: t.into(),

@@ -168,6 +168,7 @@ DocPart.found
 DocPart.hash
 DocPart.item
 DocPart.line
+DocPart.list_hash
 DocPart.listed
 DocPart.table
 DocPart.text
