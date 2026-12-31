@@ -67,7 +67,8 @@ takes `project`, an external's id (or the id's last part), and runs in that proj
 own model ([ADR 0013](../adr/0013-one-server-for-several-projects.md)). An external is
 read-only from here unless the server is started with `--write-externals`; then
 `tyr_init {project}` starts a library where its location says, and the write tools change
-it, but not an external the model marks `readonly: true`. `tyr_list {project}` keeps its own
+it, but not an external the model marks `readonly: true`. No assistant starts a model or an index
+over: `tyr init --force` is yours, on the command line. `tyr_list {project}` keeps its own
 meaning: that project's items seen from here, so its queries see the links this project
 writes into them.
 

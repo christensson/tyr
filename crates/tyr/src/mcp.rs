@@ -332,6 +332,7 @@ impl TyrServer {
                 .map(|(v, text)| (v, for_tools(&text)));
         }
         let op = find(name)?;
+        op.not_from_here(&args)?;
         only_its_own(&op, &args, self.access)?;
         as_assistant(&op, &mut args);
         let asked = Asked::of(&op, &args, self.files);
@@ -500,6 +501,7 @@ impl TyrServer {
     ) -> tyr_core::Result<(Value, String)> {
         use tyr_core::api::wire::Source;
         let op = find(name)?;
+        op.not_from_here(&args)?;
         project_is_text(&args)?;
         only_its_own(&op, &args, self.access)?;
         let mut args = args;

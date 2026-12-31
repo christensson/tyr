@@ -16,8 +16,10 @@ use crate::{Result, bail};
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InitArgs {
-    /// Overwrite an existing model file (with `index`: an existing tyr-index.yaml).
+    /// Overwrite an existing model file (with `index`: an existing tyr-index.yaml). For a person
+    /// on the command line alone ([`super::ops::Operation::not_from_here`]), so no tool lists it.
     #[serde(default)]
+    #[schemars(skip)]
     pub force: bool,
     /// The project id (`my-org/regulations`); default: from the directory's name.
     #[serde(default)]

@@ -386,3 +386,51 @@ pub fn reviews_only_named_links(
         assert_eq!(text(dir).matches("reviewed=").count(), 2);
     }
 }
+
+/// A call that writes for every operation that does, on [`example`]: what a read-only server
+/// must refuse. A test holds it to the tools a writing server offers.
+pub fn writes() -> Vec<(&'static str, serde_json::Value)> {
+    use serde_json::json;
+    vec![
+        ("init", json!({"index": "requirements"})),
+        (
+            "create",
+            json!({"type": "note", "file": "x.md", "title": "New", "text": "A note."}),
+        ),
+        ("set", json!({"item": "SW-BRK-1", "title": "Other"})),
+        ("obsolete", json!({"item": "SW-BRK-3"})),
+        ("move", json!({"items": ["SW-BRK-4"], "after": "SW-BRK-1"})),
+        ("delete", json!({"items": ["SW-BRK-3"], "force": true})),
+        ("link", json!({"from": "SW-BRK-3", "to": "SYS-BRK-1"})),
+        ("unlink", json!({"from": "SW-BRK-1", "to": "SYS-BRK-1"})),
+        (
+            "ref",
+            json!({"from": "SW-BRK-1", "to": ["SW-BRK-2"], "list": true}),
+        ),
+        ("review", json!({"items": ["SW-BRK-1"], "to": "SYS-BRK-1"})),
+        ("assign_ids", json!({})),
+        (
+            "edit_doc",
+            json!({"file": "requirements/overview.md", "replace": "Brake controller", "with": "X"}),
+        ),
+        (
+            "edit_model",
+            json!({"replace": "name: Brake controller", "with": "name: X"}),
+        ),
+    ]
+}
+
+/// Every file under `dir` with its bytes.
+pub fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        match p.is_dir() {
+            true => out.extend(files_under(&p)),
+            false => {
+                let bytes = std::fs::read(&p).unwrap();
+                out.insert(p, bytes);
+            }
+        }
+    }
+    out
+}

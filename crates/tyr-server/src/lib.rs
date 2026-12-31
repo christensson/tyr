@@ -555,6 +555,11 @@ async fn run_op(
         );
         return answer(Err(why), 0);
     }
+    if let Ok(op) = tyr_core::api::ops::find(&name)
+        && let Err(why) = op.not_from_here(&args)
+    {
+        return answer(Err(why), 0);
+    }
     let (auth, asks) = (app.auth.clone(), who.clone());
     let access: AccessOf = Arc::new(move |p| auth.access(&asks, p));
     let by = By {

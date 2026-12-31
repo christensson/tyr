@@ -134,7 +134,7 @@ What the tables above leave out. `tyr <command> --help` says the same with examp
 The model it writes is commented, with `vcs: git` when the directory is in a git
 repository; the project id is `--id` or made from the directory's name. `--force` overwrites
 an existing model file. With `--index PATH`, PATH gets a starter model when it has none, and
-`--force` then overwrites the index. Init beside an index, and `--index` inside a project,
+`--force` then overwrites the index; an assistant over MCP and the web UI cannot. Init beside an index, and `--index` inside a project,
 are refused.
 
 ### `tyr list`

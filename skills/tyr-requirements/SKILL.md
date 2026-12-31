@@ -111,7 +111,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
   customer's specification, a platform shared by products. Give it an `id`, list it under
   `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`.
   `tyr_list {project}` reads its items as seen from here. Every other tool but
-  `tyr_guide` takes `project` too and runs in that project with its own model: `tyr_init {project}` starts it,
+  `tyr_guide` takes `project` too and runs in that project with its own model: `tyr_init {project}` starts it (never over a model that is there: only a person does that),
   `tyr_create {project, ...}` writes into it, when the server was started with
   `--write-externals` (on the command line: `tyr --project ID ...`). An entry with
   `readonly: true` is maintained elsewhere: nothing writes it from here.

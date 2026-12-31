@@ -413,6 +413,20 @@ impl Operation {
         self.name == "known_gaps"
     }
 
+    /// Why this call is for a person on the command line alone, not for an assistant nor the web
+    /// UI's API: `init` with `force` writes over the project's model.
+    pub fn not_from_here(&self, args: &Value) -> Result<()> {
+        if self.name == "init" && args.get("force").and_then(Value::as_bool) == Some(true) {
+            bail!(
+                NotAllowed,
+                "nothing was written: writing over a model or an index that is there (`force`) is \
+                 a person's decision, on the command line; change the model with \
+                 `tyr model --replace OLD --with NEW`"
+            );
+        }
+        Ok(())
+    }
+
     /// Whether this call may be stopped before it ends ([`crate::stop`]): one that writes
     /// nothing, neither the project's files nor the user's, nor in memory to look at what a
     /// write would do (`set` with `check`).

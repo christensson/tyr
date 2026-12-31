@@ -1064,6 +1064,42 @@ fn answers_that_do_not_mislead() {
     assert_eq!(r["structuredContent"]["count"], 2, "{r}");
 }
 
+/// <tyr-item id="42e1cce2-54cd-4276-ba4e-0d53753d1dfa" type="integrationtest">
+/// On stdio, with `--files` and `--write-externals` too, `tyr_init` with `force` is refused and
+/// leaves the model, or the index, as it is, naming `tyr_edit_model`; without a model there, `tyr_init`
+/// writes one as before.
+/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_assistant_never_starts_a_model_over() {
+    let d = example();
+    let before = files_under(d.top());
+    for flags in [&[][..], &["--files"], &["--write-externals"]] {
+        let mut c = Client::start_with(d.path(), flags);
+        for args in [
+            json!({"force": true}),
+            json!({"force": true, "index": "requirements"}),
+            json!({"force": true, "project": "brake-customer-reqs"}),
+        ] {
+            let r = c.call("tyr_init", args);
+            let e = &r["structuredContent"]["error"];
+            assert_eq!(e["kind"], "not-allowed", "{flags:?}: {r}");
+            assert_eq!(
+                e["message"],
+                "nothing was written: writing over a model or an index that is there (`force`) is a \
+                 person's decision, on the command line; change the model with `tyr_edit_model \
+                 (replace: OLD, with: NEW)`"
+            );
+        }
+    }
+    assert!(files_under(d.top()) == before);
+    let empty = tempfile::tempdir().unwrap();
+    let mut c = Client::start(empty.path(), false);
+    let r = c.call("tyr_init", json!({"force": false}));
+    assert_ne!(r["isError"], true, "{r}");
+    assert!(empty.path().join("tyr-model.yaml").exists());
+}
+
 /// <tyr-item id="fa47cc0a-ddec-4166-aa57-8a482accf19d" type="integrationtest">
 /// Where a model is there and cannot be read, the MCP server does not say that there is
 /// none: its standard error and its instructions give the reason and how to repair it, for a
