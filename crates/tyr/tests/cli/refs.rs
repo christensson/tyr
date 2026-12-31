@@ -156,6 +156,80 @@ fn references_placed_and_removed() {
     );
 }
 
+/// <tyr-item id="d7a43185-a439-45c4-a16a-28e94dc4c5d0" type="integrationtest">
+/// A list or table is removed as it was read: with its `list_hash` from `doc`, one that moved is
+/// removed where it stands now, one changed is refused, and so is one that moved where two read
+/// the same; one of two that reads so on its line goes. The hash without a line is refused.
+/// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_list_is_removed_by_its_hash() {
+    let d = example();
+    let p = d.path();
+    let doc = "lists.md";
+    let list = |key: &str| {
+        format!("<tyr-list>\n\n- <tyr-ref target=\"{key}\">{key}</tyr-ref>\n\n</tyr-list>\n\n")
+    };
+    let (a, b) = (list("SW-BRK-1"), list("SW-BRK-2"));
+    let put = |text: &str| std::fs::write(p.join(doc), text).unwrap();
+    let hashes = || {
+        let r = tyr(p, &["doc", doc, "--outline", "--format", "json"]);
+        let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        (v["parts"].as_array().unwrap().iter())
+            .filter_map(|p| Some((p["line"].as_u64()?, p["list_hash"].as_str()?.to_string())))
+            .collect::<Vec<_>>()
+    };
+    let remove = |line: &str, hash: &str| {
+        tyr(
+            p,
+            &["ref", doc, "--remove", "--line", line, "--expected", hash],
+        )
+    };
+    put(&format!("# Lists\n\n{a}{b}"));
+    let got = hashes();
+    let [(_, of_a), (line_b, of_b)] = &got[..] else {
+        panic!("{got:?}")
+    };
+    assert_ne!(of_a, of_b);
+    // Another list stands on that line by now: the one read goes.
+    put(&format!("# Lists\n\n{a}{a}{b}"));
+    let r = remove(&line_b.to_string(), of_b);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        read(p, doc).trim_end(),
+        format!("# Lists\n\n{a}{a}").trim_end()
+    );
+    // Changed, and another stands there.
+    let before = read(p, doc);
+    let r = remove("3", of_b);
+    assert_ne!(r.code, 0);
+    let said = "the list or table on line 3 of lists.md was changed meanwhile: nothing written";
+    assert!(r.stderr.contains(said), "{}", r.stderr);
+    assert_eq!(read(p, doc), before);
+    // Two that read the same: one on its line goes, else it is not known which.
+    let r = remove("1", of_a);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("moved, and 2 there read the same"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, doc), before);
+    let r = tyr(p, &["ref", doc, "SW-BRK-1", "--remove", "--expected", of_a]);
+    assert!(
+        r.stderr.contains("say on which `--line` it is"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, doc), before);
+    let r = remove("3", of_a);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        read(p, doc).trim_end(),
+        format!("# Lists\n\n{a}").trim_end()
+    );
+}
+
 /// <tyr-item id="a0942c1a-2561-4c27-826b-4140be8f2071" type="integrationtest">
 /// References in a document without items: `check` reports a missing target, one named by
 /// key or short id, empty and out-of-date text and a misplaced reference; `check --fix`

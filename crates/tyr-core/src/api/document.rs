@@ -638,6 +638,10 @@ pub struct DocPart {
     /// `edit_doc`'s `expected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
+    /// For a table and each row of a list: a hash of that whole list or table as it is written,
+    /// for `ref`'s `expected` when it is removed or a row is taken out of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_hash: Option<String>,
 }
 
 /// A table of a document: its columns and its rows.
@@ -832,6 +836,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
     let model = &project.model;
     // With the text, each item's values as its layout places them: the document's layout,
     // or for an item a list shows, the list's.
+    let list_hash = |l: Option<usize>| l.map(|k| project.lists[k].hash.clone());
     let list_name = |l: Option<usize>| l.and_then(|k| project.lists[k].layout.as_deref());
     let laid = |list: Option<&str>| {
         args.item_text
@@ -880,12 +885,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                             laid(list_name(rf.list)),
                         )),
                         listed: true,
+                        list_hash: list_hash(rf.list),
                         ..DocPart::default()
                     },
                     _ => DocPart {
                         line: rf.line,
                         text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
                         listed: true,
+                        list_hash: list_hash(rf.list),
                         ..DocPart::default()
                     },
                 }
@@ -900,12 +907,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 )),
                 listed: true,
                 found: true,
+                list_hash: list_hash(Some(project.queries[q].list)),
                 ..DocPart::default()
             },
             Part::QueryNote { q, text } => DocPart {
                 line: project.queries[q].line,
                 text: Some(text),
                 listed: true,
+                list_hash: list_hash(Some(project.queries[q].list)),
                 ..DocPart::default()
             },
             Part::Table { li, rows } => {
@@ -936,6 +945,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     line: l.line,
                     end_line: l.end_line,
                     listed: true,
+                    list_hash: list_hash(Some(li)),
                     table: Some(DocTable {
                         columns: columns.names,
                         headings: columns.headings,

@@ -40,6 +40,7 @@ pub struct RefArgs {
     #[serde(default)]
     pub query_project: Option<String>,
     /// `from`'s `hash`: refused if it changed since.
+    // Of a document, with `remove` and `line`: the `list_hash` of what is on that line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).
@@ -227,9 +228,46 @@ fn findings_of(ws: &Workspace, id: Option<&str>, file: &str) -> Result<Vec<Strin
     }
 }
 
+/// The line on which the list or table with this `hash`, shown on `line` of the document `rel`
+/// (at `path`), stands now, as the file holds it: that line, or where the only one that reads so
+/// moved to. Refused when it was changed, and when several read so elsewhere: which of them was
+/// shown on that line is not known any more.
+fn line_now(
+    ws: &Workspace,
+    path: &std::path::Path,
+    rel: &str,
+    line: usize,
+    hash: &str,
+) -> Result<usize> {
+    let text = crate::scan::read_text(path)?;
+    let file = text.and_then(|t| crate::scan::scan_text(&ws.project().model, path, rel, &t));
+    let lists = file.map(|f| f.lists).unwrap_or_default();
+    let same: Vec<_> = lists
+        .iter()
+        .filter(|l| l.item.is_none() && l.hash == hash)
+        .collect();
+    if same.iter().any(|l| (l.line..=l.end_line).contains(&line)) {
+        return Ok(line);
+    }
+    match same[..] {
+        [l] => Ok(l.line),
+        [] => bail!(
+            Conflict,
+            "the list or table on line {line} of {rel} was changed meanwhile: nothing written"
+        ),
+        _ => bail!(
+            Conflict,
+            "the list or table on line {line} of {rel} moved, and {} there read the same: nothing written, since it is not known which was meant (`tyr ref {} --remove --line N` removes the one on line N)",
+            same.len(),
+            super::command_word(rel)
+        ),
+    }
+}
+
 /// `ref` with `remove`: the references to `to` (with `line`, in that list or table only),
 /// or the list or table on `line`.
 fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
+    let mut args = std::borrow::Cow::Borrowed(args);
     if args.to.is_empty() && args.line.is_none() {
         bail!(
             InvalidInput,
@@ -253,6 +291,16 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let as_file = ws.locate(&args.from);
     let (path, rel, host_item) = if crate::store::is_file(&as_file) {
         let (path, rel) = super::document::rel_file(ws, &args.from)?;
+        if let Some(hash) = args.expected.as_deref().filter(|h| !h.is_empty()) {
+            let Some(line) = args.line else {
+                bail!(
+                    InvalidInput,
+                    "`expected` is the `list_hash` of one list or table of {rel}: say on which `line` it is"
+                );
+            };
+            let line = line_now(ws, &path, &rel, line, hash)?;
+            args.to_mut().line = Some(line);
+        }
         (path, rel, None)
     } else {
         let i = ws.resolve_own(&args.from, "remove references from")?;

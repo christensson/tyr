@@ -579,6 +579,8 @@ impl App {
             },
             remove: true,
             line: Some(self.line_of_list(shown)?),
+            // As the file holds it too.
+            expected: Some(shown.hash.clone()),
             ..Default::default()
         };
         let r = tyr_core::api::reference::run(&mut self.ws, &args)?;

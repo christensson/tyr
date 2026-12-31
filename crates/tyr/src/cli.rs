@@ -1316,7 +1316,9 @@ pub struct RefCli {
     )]
     pub columns: Vec<String>,
     /// The hash of FROM, when it is an item, as last read (`tyr show --format json`): refuse the change if
-    /// the item changed since.
+    /// the item changed since. For a document, with --remove --line N: the `list_hash` that `tyr doc
+    /// --outline --format json` gives of that list or table, which is removed also where it moved to, and never
+    /// another
     #[arg(long, value_name = "HASH")]
     pub expected: Option<String>,
     /// Where a new list or table goes in a document (FROM a file): before this item, or

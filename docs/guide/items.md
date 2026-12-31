@@ -553,7 +553,8 @@ Elsewhere in a text, write a list or table as its tags (`tyr set ITEM --replace`
 keeps its text, a list entry goes, a list left empty too; a target no item has is given by
 the id the reference writes; with `--line N` only from the list or table on line N, which
 `tyr doc FILE --outline` gives), and `tyr ref FILE --remove --line N` removes that list or
-table.
+table. With `--expected HASH`, the `list_hash` that `tyr doc FILE --outline --format json` gives, it goes only
+as it was read, also from the line it moved to; one changed meanwhile is refused.
 
 You can also write a reference with the target alone, by id, key or short id
 (`<tyr-ref target="SW-BRK-3"/>`): `tyr check --fix` writes the target's id and the text.
