@@ -132,15 +132,30 @@ impl RawItem {
     }
 
     /// Whether the item's tags can be rewritten in the style `want`: they can be moved
-    /// ([`Self::movable`]), and for `fenced` each group of them stands where a tag block is
-    /// read ([`block_fits`]) or is in one.
+    /// ([`Self::movable`]), and for `fenced` each group of them can stand in a tag
+    /// block ([`Self::block_keeps`]) or is in one.
     pub fn convertible(&self, text: &str, views: &Views, want: TagStyle) -> bool {
         self.movable(text)
             && (want != TagStyle::Fenced
                 || self
                     .tag_groups(text)
                     .iter()
-                    .all(|g| views.in_tag_block(g[0].start) || block_fits(text, g[0].start)))
+                    .all(|g| views.in_tag_block(g[0].start) || self.block_keeps(text, g[0].start)))
+    }
+
+    /// Whether a tag block for the group of tags starting at `at` is read, and leaves the
+    /// opening tag's values as they are: a line within a value has to stand as far in as the
+    /// block, whose lines are moved there.
+    fn block_keeps(&self, text: &str, at: usize) -> bool {
+        let Some(indent) = block_indent(text, at) else {
+            return false;
+        };
+        let far = |l: &str| l.len() - l.trim_start_matches(' ').len() >= indent;
+        indent == 0
+            || self.open.start != at
+            || attr_spans(text, self.open.clone()).is_none_or(|(attrs, _)| {
+                (attrs.iter()).all(|a| text[a.span.clone()].split('\n').skip(1).all(far))
+            })
     }
 
     /// Whether the item is terminated, each tag but the opening one (which may be wrapped)
@@ -172,6 +187,11 @@ pub fn span_style(text: &str, views: &Views, r: &Range<usize>) -> WrittenStyle {
 /// the tag's line, or behind a list marker that of its content, and Markdown reads a fence
 /// after at most three spaces and no tab.
 pub fn block_fits(text: &str, at: usize) -> bool {
+    block_indent(text, at).is_some()
+}
+
+/// How far in a tag block written for the tag at `at` stands, where it would be read.
+fn block_indent(text: &str, at: usize) -> Option<usize> {
     let ls = text[..at].rfind('\n').map_or(0, |p| p + 1);
     let before = text[ls..at]
         .trim_start_matches('\u{feff}')
@@ -180,7 +200,7 @@ pub fn block_fits(text: &str, at: usize) -> bool {
         true => before.len(),
         false => before.len() - before.trim_start_matches([' ', '\t']).len(),
     };
-    indent <= 3 && !before[..indent].contains('\t')
+    (indent <= 3 && !before[..indent].contains('\t')).then_some(indent)
 }
 
 /// Whether `before` (the text before a tag on its line) is one Markdown list marker (`-`,

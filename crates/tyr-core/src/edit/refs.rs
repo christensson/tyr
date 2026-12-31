@@ -226,7 +226,9 @@ pub fn update_queries(
     };
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for f in fixes {
-        let raw = doc.parsed.raw_queries.get(f.nth).ok_or_else(conflict)?;
+        let list = (doc.parsed.queries.get(f.nth)).and_then(|q| doc.parsed.lists.get(q.list));
+        let same = list.is_some_and(|l| l.hash == f.was);
+        let raw = (doc.parsed.raw_queries.get(f.nth).filter(|_| same)).ok_or_else(conflict)?;
         // As a wrapped tag continues: the comment's marker (never code or a block opener
         // before the tag), a blockquote's `>`, the indentation.
         // Taken where the line's first tag starts: the list's tag may open the line.
@@ -320,7 +322,8 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
     };
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for f in fixes {
-        let raw = doc.parsed.raw_lists.get(f.nth).ok_or_else(conflict)?;
+        let same = (doc.parsed.lists.get(f.nth)).is_some_and(|l| l.hash == f.was);
+        let raw = (doc.parsed.raw_lists.get(f.nth).filter(|_| same)).ok_or_else(conflict)?;
         if raw.columns.is_none() {
             return Err(conflict());
         }

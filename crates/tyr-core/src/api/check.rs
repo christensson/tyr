@@ -183,7 +183,7 @@ pub struct CheckResult {
     /// With suspect links and version control: where to see what lies further downstream.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// With `fix`: the files left because they may not be written, such as read-only ones.
+    /// With `fix`: the files left, with why: not to be written, saved meanwhile, not fixed.
     /// With `strict`: what it could not check, such as item types without wording rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,

@@ -111,11 +111,28 @@ fn left_alone(ws: &Workspace) -> std::collections::HashSet<usize> {
         .collect()
 }
 
-/// The reviewed links between items of this project that are current: (source id, index
-/// of the link among its links, target id).
-fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
+/// The reviewed links between items of this project that are current, before the fixes.
+#[derive(Default)]
+struct Current {
+    /// Each link: its item's id, its index among that item's links, its target's id, and the
+    /// fingerprint recorded.
+    links: Vec<(String, usize, String, Option<String>)>,
+    /// What each target said then: its text and fields.
+    targets: std::collections::HashMap<String, (String, Vec<(String, String)>)>,
+}
+
+/// The fields of `it` as written, by name.
+fn written_fields(it: &crate::scan::Item) -> Vec<(String, String)> {
+    let mut out: Vec<_> = (it.raw_fields.iter())
+        .map(|f| (f.name.clone(), f.value.clone()))
+        .collect();
+    out.sort();
+    out
+}
+
+fn current_links(ws: &Workspace) -> Current {
     let (project, left) = (ws.project(), left_alone(ws));
-    let mut out = Vec::new();
+    let mut out = Current::default();
     for (i, it) in project.items.iter().enumerate() {
         if left.contains(&i) {
             continue;
@@ -129,7 +146,10 @@ fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
             let target = &project.items[to];
             let review = crate::review::link_review(&project.model, l, target, &project.model);
             if review == Some(crate::review::LinkReview::Current) {
-                out.push((it.id.clone(), k, target.id.clone()));
+                let link = (it.id.clone(), k, target.id.clone(), l.reviewed.clone());
+                out.links.push(link);
+                (out.targets.entry(target.id.clone()))
+                    .or_insert_with(|| (target.data.clone(), written_fields(target)));
             }
         }
     }
@@ -138,24 +158,43 @@ fn current_links(ws: &Workspace) -> Vec<(String, usize, String)> {
 
 /// Record again the fingerprint of each link of `current` (as [`current_links`] gave them
 /// before the fixes) whose target is one of `hosts` and that the fixes made suspect: what
-/// changed in the target's text is a key that became a reference to the same item. The
-/// link sources may lie outside the paths the check was given. Returns the files written,
-/// with how many links in each.
+/// changed in the target's text is a key (of `keys`) that became a reference to the same item.
+/// Where anything else of the target is not as it was, somebody saved it meanwhile, and the
+/// link asks for a review. The link sources may lie outside the paths the check was given.
+/// Returns the files written, with how many links in each.
 fn keep_reviewed(
     ws: &mut Workspace,
-    current: &[(String, usize, String)],
+    current: &Current,
     hosts: &std::collections::HashSet<String>,
+    keys: &std::collections::HashMap<String, String>,
     left: &mut Left,
 ) -> Result<Vec<(String, usize)>> {
     let project = ws.project();
-    let index = |id: &str| project.items.iter().position(|it| it.id == id);
     let world = ws.snapshot().world();
+    let by_id = &ws.graph().by_id;
+    let same: std::collections::HashSet<&str> = (hosts.iter())
+        .filter(|id| {
+            let (Some(&t), Some((text, fields))) =
+                (by_id.get(id.as_str()), current.targets.get(*id))
+            else {
+                return false;
+            };
+            let now = &project.items[t];
+            let plain = |data: &str| crate::refs::as_plain_keys(data, keys);
+            plain(&now.data) == plain(text) && written_fields(now) == *fields
+        })
+        .map(String::as_str)
+        .collect();
     let mut by_item: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
-    for (src, k, target) in current.iter().filter(|(_, _, t)| hosts.contains(t)) {
-        let (Some(s), Some(t)) = (index(src), index(target)) else {
+    for (src, k, target, reviewed) in &current.links {
+        if !same.contains(target.as_str()) {
+            continue;
+        }
+        let (Some(&s), Some(&t)) = (by_id.get(src), by_id.get(target)) else {
             continue;
         };
-        let Some(l) = project.items[s].links.get(*k) else {
+        let link = project.items[s].links.get(*k);
+        let Some(l) = link.filter(|l| l.target == *target && l.reviewed == *reviewed) else {
             continue;
         };
         let review =
@@ -298,6 +337,10 @@ fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Ve
             let model = &ws.project().model;
             let mut n = 0;
             for (id, name) in &list {
+                // Saved by another program since the one before.
+                if !left.open(scope, &rel) {
+                    break;
+                }
                 let done = match id {
                     Some(id) => left.unless(
                         ws,
@@ -435,11 +478,12 @@ fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Ve
     // Keys written as plain text become references by key, which the reference fix
     // below completes. The reviewed links that were current stay so: a reviewer saw
     // the same text.
-    let mut keep_current = Vec::new();
+    let mut keep_current = Current::default();
+    let mut index = std::collections::HashMap::new();
     let mut hosts = std::collections::HashSet::new();
     if ws.project().model.plain_keys == Some(crate::model::PlainKeys::Fix) {
         keep_current = current_links(ws);
-        let index = crate::check::key_index(ws.project(), ws.graph());
+        index = crate::check::key_index(ws.project(), ws.graph());
         // An item that could not get an id has none to refer to.
         let keys: std::collections::HashMap<&str, &str> = (index.iter())
             .filter(|(_, id)| !id.is_empty())
@@ -506,7 +550,7 @@ fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Ve
         ws.refresh_written()?;
     }
     if !hosts.is_empty() {
-        for (rel, n) in keep_reviewed(ws, &keep_current, &hosts, &mut left)? {
+        for (rel, n) in keep_reviewed(ws, &keep_current, &hosts, &index, &mut left)? {
             match fixed.iter_mut().find(|f| f.file == rel) {
                 Some(f) => f.reviewed = n,
                 None => fixed.push(Fixed {
@@ -1255,6 +1299,77 @@ mod tests {
             assert_eq!(e.unwrap_err().kind, ErrorKind::Conflict);
         }
         assert_eq!(read(d.path(), "a.md"), saved);
+
+        // Rows are written only for the list or table that was read.
+        let table = |key: &str| {
+            format!(
+                "<tyr-list>\n<tyr-query q='key == \"{key}\"'/>\n</tyr-list>\n\n<tyr-table columns=\"key\">\n<tyr-query q='key == \"{key}\"'/>\n</tyr-table>\n\n"
+            )
+        };
+        std::fs::write(&path, table("R-1")).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let world = ws.snapshot().world();
+        let queries = crate::refs::query_fixes(&world);
+        let tables = crate::refs::table_fixes(&world);
+        let saved = table("R-2") + &table("R-1");
+        std::fs::write(&path, &saved).unwrap();
+        for e in [
+            crate::edit::update_queries(model, &path, &queries["a.md"]),
+            crate::edit::update_tables(model, &path, &tables["a.md"]),
+        ] {
+            assert_eq!(e.unwrap_err().kind, ErrorKind::Conflict);
+        }
+        assert_eq!(read(d.path(), "a.md"), saved);
+    }
+
+    /// <tyr-item id="f68cf407-f48b-45ed-ad2a-37e2fa87cedb" type="unittest">
+    /// A reviewed link's fingerprint follows plain keys that became references, and nothing
+    /// else: where the target was saved with another text or field before its keys were
+    /// written, the link asks for a review.
+    /// <tyr-link type="verifies" target="eaede578-f54c-499c-a81b-9114fd9d7c3f"></tyr-link>
+    /// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_review_of_a_text_saved_meanwhile() {
+        for (from, to) in [
+            ("", ""),
+            ("limit is 5", "limit is 500"),
+            ("key=\"R-1\"", "key=\"R-7\""),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let a = item("req", &id(3), "R-3", "see R-2");
+            let z = item("req", &id(1), "R-1", "limit is 5, see R-2 and `R-2`")
+                + &item("req", &id(2), "R-2", "two");
+            let t = item("test", &id(9), "T-1", "T");
+            project(
+                d.path(),
+                "plain_keys: fix\n",
+                &[("a.md", &a), ("t.md", &t), ("z.md", &z)],
+            );
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            let args = serde_json::json!({"from": "T-1", "to": "R-1"});
+            op(&mut ws, "link", args).unwrap();
+            // Saved after the scan, while the file before it is written.
+            let new = if from.is_empty() {
+                z
+            } else {
+                z.replace(from, to)
+            };
+            let path = d.path().join("z.md");
+            let mut once = Some(());
+            crate::store::BEFORE_REPLACE.set(Some(Box::new(move |p| {
+                if p.ends_with("a.md") && once.take().is_some() {
+                    std::fs::write(&path, &new).unwrap();
+                }
+            })));
+            let r = fix(d.path());
+            crate::store::BEFORE_REPLACE.set(None);
+            assert!(read(d.path(), "z.md").contains("see <tyr-ref"), "{to}");
+            let reviewed: usize = r.fixed.iter().map(|f| f.reviewed).sum();
+            assert_eq!(reviewed, usize::from(from.is_empty()), "{to}");
+            let suspect = said(&r, Code::SuspectLink).len();
+            assert_eq!(suspect, usize::from(!from.is_empty()), "{to}");
+        }
     }
 
     /// <tyr-item id="55c73aaa-1891-401b-9d10-918561cb58ce" type="unittest">

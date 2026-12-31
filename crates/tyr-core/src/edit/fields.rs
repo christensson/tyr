@@ -29,8 +29,9 @@ pub fn assign_ids(model: &Model, path: &Path) -> Result<Vec<String>> {
 }
 
 /// `text` with a new id written at each of `places`, over the attribute that stands there or,
-/// where the place is empty, behind the tag's name; and the ids in the order of the text. In one pass from the start: inserting into the text once per item
-/// would copy the rest of the file each time, which grows with the square of the items.
+/// where the place is empty, behind the tag's name; and the ids in the order of the text. In one
+/// pass from the start: inserting into the text once per item would copy the rest of the file
+/// each time, which grows with the square of the items.
 pub(super) fn with_ids(text: &str, places: &mut [Range<usize>]) -> (String, Vec<String>) {
     places.sort_unstable_by_key(|p| p.start);
     let ids: Vec<String> = places.iter().map(|_| new_id()).collect();

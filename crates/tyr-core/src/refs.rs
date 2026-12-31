@@ -973,6 +973,8 @@ pub(crate) fn writes_rows(w: &World, item: Option<usize>, file: &str, line: usiz
 pub struct QueryFix {
     /// The query's place among the file's queries, in file order.
     pub nth: usize,
+    /// The hash of its list as read ([`crate::scan::RefList::hash`]).
+    pub was: String,
     pub lines: Vec<String>,
 }
 
@@ -1065,9 +1067,11 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
         if q.content.as_deref().unwrap_or_default() != lines.as_slice()
             && (!holds_rows(w, q) || !query_waits(w, q))
         {
-            out.entry(q.file.clone())
-                .or_default()
-                .push(QueryFix { nth: n, lines });
+            out.entry(q.file.clone()).or_default().push(QueryFix {
+                nth: n,
+                was: own.lists[q.list].hash.clone(),
+                lines,
+            });
         }
     }
     out
@@ -1917,6 +1921,8 @@ pub(crate) fn compared(lines: &[String]) -> Vec<String> {
 pub struct TableFix {
     /// The table's place among the file's lists and tables, in file order.
     pub nth: usize,
+    /// Its hash as read ([`crate::scan::RefList::hash`]).
+    pub was: String,
     pub lines: Vec<String>,
 }
 
@@ -1942,9 +1948,11 @@ pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
         if compared(&lines) != l.content
             && (!writes_rows(w, l.item, &l.file, l.line) || !table_waits(w, li))
         {
-            out.entry(l.file.clone())
-                .or_default()
-                .push(TableFix { nth: n, lines });
+            out.entry(l.file.clone()).or_default().push(TableFix {
+                nth: n,
+                was: l.hash.clone(),
+                lines,
+            });
         }
     }
     out
@@ -2940,6 +2948,31 @@ pub fn without_contents(data: &str) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Borrowed(_) => data,
         std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s),
     }
+}
+
+/// The text of an item for its review as it would read with each reference to an item of
+/// `keys` (key → id) typed as that item's key: the same before and after `check --fix` writes
+/// plain keys as references, and only then.
+pub(crate) fn as_plain_keys(
+    data: &str,
+    keys: &std::collections::HashMap<String, String>,
+) -> String {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?s)<tyr-ref\s+target="([^"]*)"\s*(?:/>|>.*?</tyr-ref>)"#)
+            .expect("valid regex")
+    });
+    let by_id: std::collections::HashMap<&str, &str> = (keys.iter())
+        .map(|(k, id)| (id.as_str(), k.as_str()))
+        .collect();
+    let text = outside_code(data, &RE, |text, c| {
+        let target = &c[1];
+        match by_id.get(target) {
+            Some(key) => key.to_string(),
+            None if keys.contains_key(target) => target.to_string(),
+            None => text[c.get(0).expect("a match").range()].to_string(),
+        }
+    });
+    without_contents(&text).into_owned()
 }
 
 #[cfg(test)]

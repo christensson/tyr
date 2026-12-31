@@ -575,7 +575,8 @@ Keys typed as plain text are not kept current. With `plain_keys: warn` in the mo
 check` warns (`plain-key`) about each key of this project's items written as a word of its
 own in an item's text or a document's prose, and names the `tyr ref` that makes it a
 reference. It leaves out keys in code, links, headings, tags, paths, addresses, HTML and
-front matter, an item's own key, an obsolete item's key and the keys in an obsolete item.
+front matter, an item's own key, an obsolete item's key and the keys in an obsolete item, and
+the key of an item whose id another item has or is no UUID.
 
 With `plain_keys: fix`, `tyr check --fix` writes them all as references. A reviewed link to
 an item whose text it changed stays reviewed if it was current before, also in files outside

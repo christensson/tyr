@@ -3323,7 +3323,7 @@
       "cases": [
         "link-by-key-shared-id"
       ],
-      "hash": "d95407c3a3405376",
+      "hash": "8622f8bc228464e0",
       "id": "eaede578-f54c-499c-a81b-9114fd9d7c3f",
       "key": "SW-CHECK-55",
       "title": "`check --fix` never guesses",

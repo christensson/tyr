@@ -2741,6 +2741,16 @@ More text
                 assert!(style(&hidden).iter().all(|s| *s == WrittenStyle::Hidden));
             }
         }
+        // A line of a value that stands less far in than the block would: moved, it would be
+        // another value.
+        for (second, n) in [("two", 0), ("  two", 1)] {
+            let t = format!(
+                "- <tyr-item id=\"{B}\" type=\"req\" key=\"one\n{second}\">\n  Text.\n\n  </tyr-item>\n\n{}",
+                item(C, "", "")
+            );
+            std::fs::write(&p, &t).unwrap();
+            assert_eq!(convert_tags(&fenced, &p).unwrap().items, n + 1, "{second}");
+        }
         // A new item after one that far in, in the same list, is written without blocks too.
         for (indent, fits) in [("   ", true), ("    ", false), ("\t", false)] {
             std::fs::write(&p, item(B, indent, indent)).unwrap();
