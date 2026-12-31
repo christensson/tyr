@@ -22,6 +22,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::task::Poll;
 use std::time::SystemTime;
 
 use tokio::sync::broadcast;
@@ -329,7 +330,8 @@ pub struct Hub {
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
     /// Told whenever the gate is let go ([`Gate`]).
     released: Arc<tokio::sync::Notify>,
-    /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
+    /// The writes waiting for the gate: a look lets them go first ([`Hub::rescan_by`]), and
+    /// `TYR_LOCK_TRACE`'s `queue` says how many there are.
     pub(crate) queued: std::sync::atomic::AtomicUsize,
     /// Held by every write counted as under way ([`Hub::write_under_way`]), and here.
     under_way: Arc<()>,
@@ -686,12 +688,19 @@ impl Hub {
             let gate = match write {
                 false => None,
                 true => {
+                    // Its place in the queue first, then counted: a look that lets the writes
+                    // counted go first takes the gate again behind them.
+                    let mut gate = std::pin::pin!(hub.enter());
+                    let had = std::future::poll_fn(|cx| Poll::Ready(gate.as_mut().poll(cx))).await;
                     let queued = Queued::new(&hub.queued);
                     if tyr_core::lock::tracing() {
                         let _as = tyr_core::lock::trace_as(tag);
                         tyr_core::lock::trace("queue", &queued.0.to_string());
                     }
-                    Some(hub.enter().await)
+                    match had {
+                        Poll::Ready(gate) => Some(gate),
+                        Poll::Pending => Some(gate.await),
+                    }
                 }
             };
             tokio::task::spawn_blocking(move || work(gate)).await
@@ -791,9 +800,8 @@ impl Hub {
     }
 
     /// `ws` of the project `p`, which for an external is seen from the served project: a
-    /// write's findings also name the served project's links to what it changed, read from
-    /// the files before and after it (`home_findings`; the served project's snapshot still
-    /// holds the external as it was), its history is read through the served
+    /// write's findings also name the served project's links to what it changed, as its
+    /// files hold them before and after it (`home_findings`; its snapshot may be older), its history is read through the served
     /// project's version control when its own model names none, and its pins are the
     /// served project's list, described with its published workspace (ADR 0032).
     fn seen_from_home(&self, p: &Project, ws: Workspace) -> Workspace {

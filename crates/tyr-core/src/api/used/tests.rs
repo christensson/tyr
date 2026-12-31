@@ -32,10 +32,10 @@ fn opened(top: &Path, items: &str, others: &str, from: &str) -> Workspace {
     }))
 }
 
-/// An item of `main` linked to [`ITEM`], as it was reviewed at another state.
+/// An item of `main` linked to [`ITEM`], not reviewed.
 fn linked(n: usize, more: &str) -> String {
     format!(
-        "<tyr-item id=\"0000000{n}-0000-4000-8000-0000000000d2\" type=\"test\"{more}>\nT{n}\n         <tyr-link type=\"uses\" target=\"{ITEM}\" project=\"lib\" reviewed=\"000000000000\"/>\n         </tyr-item>\n\n"
+        "<tyr-item id=\"0000000{n}-0000-4000-8000-0000000000d2\" type=\"test\"{more}>\nT{n}\n         <tyr-link type=\"uses\" target=\"{ITEM}\" project=\"lib\"/>\n         </tyr-item>\n\n"
     )
 }
 
@@ -153,4 +153,25 @@ fn a_write_names_the_links_there_are_now() {
         out.contains("error[dangling-link]: in project 'main'"),
         "{out}"
     );
+}
+
+/// <tyr-item id="7b0b4e74-734a-49e0-acb6-2e4945aad245" type="unittest">
+/// An item of an external changed in the user's editor names the link of the project that opened
+/// the external that is suspect by it; the read before the edit is judged as it was.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_edit_outside_names_the_opening_projects_link() {
+    let d = tempfile::tempdir().unwrap();
+    let before = opened(d.path(), "items:\n  - name: test\n", "", &linked(1, ""));
+    let mut main = Workspace::open(&d.path().join("main"), Access::ReadWrite).unwrap();
+    run(&mut main, "review", serde_json::json!({"items": ["."]}));
+    let file = d.path().join("lib").join("r.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("It starts.", "It stops.")).unwrap();
+    let mut now = before.clone();
+    now.refresh().unwrap();
+    let said = crate::api::edited::edited(&before, &now).unwrap().findings;
+    let named = |l: &&String| l.contains("[suspect-link]: in project 'main'");
+    assert_eq!(said.iter().filter(named).count(), 1, "{said:?}");
 }

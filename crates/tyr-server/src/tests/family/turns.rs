@@ -83,7 +83,7 @@ fn changed(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<(String, Sou
 
 /// <tyr-item id="8a49b854-c0c1-4865-8dda-6056938562a7" type="unittest">
 /// A write that comes while the first of twenty projects is looked at is made before the
-/// third, and the look then comes to each of the others, once. Every project that uses the
+/// second, and the look then comes to each of the others, once. Every project that uses the
 /// written one is told of it once: one looked at later with that look, one looked at before with
 /// the next, which tells nobody else; and the look after that tells nobody.
 /// <tyr-link type="verifies" target="7ab11d94-0f46-49e8-91d8-bd699dd3a42d"></tyr-link>
@@ -126,12 +126,11 @@ async fn a_write_goes_before_the_rest_of_a_look() {
         let numbers: Vec<usize> = log.iter().map(|(n, _)| *n).collect();
         assert_eq!(numbers, (0..hub.projects().len()).collect::<Vec<_>>());
         assert!(
-            !log[0].1 && log[2..].iter().all(|(_, made)| *made),
+            !log[0].1 && log[1..].iter().all(|(_, made)| *made),
             "{log:?}"
         );
-        // Two turns; a third when the write had not reached the gate itself yet.
         let turns = hub.rounds.lock().unwrap().len() - rounds;
-        assert!((2..=3).contains(&turns), "{turns}");
+        assert_eq!(turns, 2);
 
         // `x/v2` has an older product, which lists nobody.
         let ids: Vec<String> = hub.projects().iter().map(|p| p.id.clone()).collect();
@@ -162,8 +161,8 @@ async fn a_write_goes_before_the_rest_of_a_look() {
 
 /// <tyr-item id="8e4e9b97-bce1-4c4e-a239-360517d93448" type="unittest">
 /// A look ends though writes wait at each of its turns, two at a time, in the product and in a
-/// project that uses it: it comes to every project once. Each write is made, in the order they
-/// came, and each project answers as its files do in the end.
+/// project that uses it: it comes to every project once. Each write is made, those in the
+/// product in the order they came, and each project answers as its files do in the end.
 /// <tyr-link type="verifies" target="7ab11d94-0f46-49e8-91d8-bd699dd3a42d"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -191,10 +190,8 @@ async fn a_look_ends_however_many_writes_come() {
     let written = writes.done(&hub).await;
     assert_eq!(looked.load(Ordering::SeqCst), count);
     let turns = hub.rounds.lock().unwrap().len() - rounds;
-    assert!(
-        (2..=count).contains(&turns),
-        "{turns} turns for {count} projects"
-    );
+    assert_eq!(turns, count, "a turn for each project");
+    assert!(written.iter().all(Result::is_ok), "{written:?}");
     let revisions: Vec<u64> = (written.into_iter().step_by(2))
         .map(|r| r.unwrap())
         .collect();

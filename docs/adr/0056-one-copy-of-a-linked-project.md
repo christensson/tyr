@@ -24,7 +24,7 @@ exception is a project opened through a `tyr-index.yaml`, which says so in its m
   those that use it. A path spelled in two ways costs a second copy, never a wrong answer.
 - **A copy stands for a read in two cases only**, since a stale copy would be a wrong verdict:
   1. It was read in the same **round** (one opening of the server, one look or walk over its
-     projects, under the hub's gate), with the same model, and the files the asking workspace
+     projects, or the part of one between two writes, under the hub's gate), with the same model, and the files the asking workspace
      found have the times they had before the copy was read. The model is the same when its
      own text and that of every model it takes definitions from are. Comparing the times
      matters: a file changed after the first workspace read it and before the second looked
