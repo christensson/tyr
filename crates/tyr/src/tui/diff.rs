@@ -423,6 +423,9 @@ fn item_lines(
     if let Some(p) = &d.prose {
         out.push(Line::raw(p.describe(d.change == ItemChange::Added)));
     }
+    if let Some(from) = &d.stood_in {
+        out.push(Line::raw(from.words(&d.item)));
+    }
     if d.change == ItemChange::Unchanged {
         out.push(Line::raw(""));
         out.push(Line::raw("No change between these versions."));
@@ -854,6 +857,7 @@ mod tests {
                 links: Vec::new(),
                 text_changed: false,
                 prose: None,
+                stood_in: None,
                 options: Options::default(),
                 text: text.map(|(old, new)| TextDiff {
                     old: old.into(),

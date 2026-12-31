@@ -932,6 +932,12 @@ impl<'a> Compare<'a> {
                 }
             }
         }
+        // Named to who reads what the query finds: only what is there too.
+        for d in &mut items {
+            let known =
+                |o: &ItemSummary| (found.iter().flatten()).any(|f| f.contains_key(o.id.as_str()));
+            d.stood_in = d.stood_in.take().and_then(|s| s.only(known));
+        }
         this.unlisted(found, all, &mut seen, &documents, &mut items, out);
         this.unread(found, &seen, &whole, out);
         items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));

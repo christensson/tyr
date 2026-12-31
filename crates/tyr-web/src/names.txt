@@ -310,6 +310,7 @@ ItemDiff.links
 ItemDiff.moved
 ItemDiff.prose
 ItemDiff.query
+ItemDiff.stood_in
 ItemDiff.text
 ItemSummary.end_line
 ItemSummary.file
@@ -766,6 +767,7 @@ Stays.items
 Stays@delete.deleted
 Stays@delete.file
 Stays@delete.line
+StoodIn.items
 TargetRow.events
 TargetRow.item
 Tested.errors

@@ -28,7 +28,7 @@ change needs, common pitfalls.
   `merge.rs` what a merge did not keep of its branches, for `diff --commit`, `check` and both UIs
   (`Watching` asks git once for all projects of a repository; ADR 0068);
   `diff/narrow.rs` a diff by a query, asked of both versions read whole, and what it leaves out
-  (ADR 0066);
+  (ADR 0066), `diff/stood.rs` in which item a new item's text stood before;
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`

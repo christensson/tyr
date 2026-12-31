@@ -412,6 +412,9 @@ impl DiffText<'_> {
             let added = d.change == ItemChange::Added;
             out.push_str(&format!("  {}\n", p.describe(added)));
         }
+        if let Some(from) = &d.stood_in {
+            out.push_str(&format!("  {}\n", from.words(&d.item)));
+        }
         if !d.fields.is_empty() {
             out.push_str(&format!("{}\n", s.bold("fields")));
             let one = |v: &str| v.replace('\n', " ⏎ ");
@@ -1026,6 +1029,7 @@ mod tests {
             links: Vec::new(),
             text_changed: false,
             prose: None,
+            stood_in: None,
             options: Options::default(),
             text: Some(TextDiff {
                 old: "one\n".into(),
@@ -1125,6 +1129,7 @@ mod tests {
             links: Vec::new(),
             text_changed: false,
             prose: None,
+            stood_in: None,
             options: Options::default(),
             text: None,
         };

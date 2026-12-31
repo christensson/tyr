@@ -33,6 +33,8 @@ one, or in both.
 - **Release notes are a draft.** `--markdown` groups the same answer by what it means to a reader, for
   the command line only: over MCP an assistant has the data. The counts stay in it as a comment;
   that it is incomplete is said where a reader sees it, since a comment is easily sent along unread.
+- **Where a new item's text stood is said only when it is certain** (SW-VCS-31), and by a query only
+  of items the query finds: the notes go to a customer who may not know of the others.
 - **A report takes no query** (ADR 0050). Its verdict holds for the project; for one variant, that
   variant's project makes its own.
 

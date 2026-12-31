@@ -120,3 +120,37 @@ fn a_list_without_commits_says_so() {
     assert_eq!(below.as_deref(), Some("no commit changed an item here"));
     assert!(screen(&app, 80, 30).contains("no commit changed an item here"));
 }
+
+/// <tyr-item id="aac3e7d9-5db3-4504-8903-99237dd17817" type="unittest">
+/// The Log's diff of a commit that split an item says below the new one where its text stood.
+/// <tyr-link type="verifies" target="f39cc46e-bcc4-4c8a-99b4-a5cb12b21b5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_diff_says_where_the_text_stood() {
+    let Some((d, _)) = two_projects() else {
+        return;
+    };
+    let file = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let said = "The horn shall sound while the pedal of the horn is pressed.";
+    let item = |id: &str, text: &str| {
+        format!("\n<tyr-item id=\"{id}\" type=\"sys_req\">\n{text}\n</tyr-item>\n")
+    };
+    let (old, new) = (
+        "0b0e51a1-7d1c-4a51-9f0e-6a7c0f3b1d01",
+        "1c0e51a1-7d1c-4a51-9f0e-6a7c0f3b1d02",
+    );
+    let commit = |more: &str| {
+        std::fs::write(&file, format!("{text}{more}")).unwrap();
+        assert!(git(d.path(), &["commit", "-qam", "horn"]));
+    };
+    commit(&item(old, &format!("A horn. {said}")));
+    commit(&(item(old, "A horn.") + &item(new, said)));
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, Some(new)).unwrap();
+    press(&mut app, KeyCode::Char('7'));
+    for w in [160, 100, 80] {
+        let s = screen(&app, w, 40);
+        assert!(s.contains("its text stood in 0b0e51a1"), "{w}: {s}");
+    }
+}

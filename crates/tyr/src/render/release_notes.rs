@@ -104,6 +104,9 @@ fn item(d: &ItemDiff, k: Kind) -> String {
     if let Some(p) = &d.prose {
         why.push_str(&format!("- {}\n", p.describe(k == Kind::New)));
     }
+    if let Some(from) = &d.stood_in {
+        why.push_str(&format!("- {}\n", cell(&from.words(&d.item))));
+    }
     for f in &d.fields {
         match (f.name.as_str(), d.became) {
             ("obsolete", Some(b)) => why.push_str(&format!("- {}\n", b.words())),

@@ -457,7 +457,8 @@ the new item, so look yourself:
 
 1. Find where the part went: `tyr diff --base HEAD` when the other branch made the split,
    `tyr diff --base MERGE_HEAD` when yours did. It lists the old item with a shorter text, and
-   beside it the new items; the part stands in one of them.
+   beside it the new items; the part stands in one of them, which says `its text stood in OLD` when
+   whole sentences went there unchanged.
 2. In the conflict keep the short side, and what the other side changed in the part that stayed.
 3. Write the correction into the new item, with `tyr set NEW --text "…"` or in your editor.
 4. Links to the old item may be about the part that went. `tyr show OLD` lists them; point one at

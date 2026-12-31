@@ -27,6 +27,7 @@ use crate::vcs::{self, Commit, Vcs};
 use crate::{ErrorKind, Result, bail};
 
 pub mod narrow;
+pub mod stood;
 
 use super::merge::{Merge, NotKept, not_kept};
 
@@ -267,6 +268,10 @@ pub struct ItemDiff {
     /// back into text), `text` diffed against it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prose: Option<Prose>,
+    /// Added: the items whose old text held sentences of its own and no longer does, as after a
+    /// split.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stood_in: Option<stood::StoodIn>,
     /// Of a document (type `tyr-doc`): the derived fields of its items that read a field
     /// that changed. These items are not listed for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1131,6 +1136,9 @@ pub(super) fn external_item_diffs(
         })
         .filter(|d| d.change != ItemChange::Unchanged)
         .collect();
+    if sel.wants(Part::Text) {
+        stood::mark(project, Some(pid), v, &mut out);
+    }
     let model = &project.model;
     out.extend(super::history::document::diffs(model, Some(pid), v, sel));
     out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
@@ -1187,6 +1195,9 @@ pub(super) fn item_diffs(
         if keep_unchanged || d.change != ItemChange::Unchanged {
             items.push(d);
         }
+    }
+    if sel.wants(Part::Text) {
+        stood::mark(ws.project(), None, v, &mut items);
     }
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     items
@@ -1309,6 +1320,7 @@ pub(super) fn unchanged(item: ItemSummary) -> ItemDiff {
         text: None,
         text_changed: false,
         prose: None,
+        stood_in: None,
         derived: None,
         in_query: None,
         because: None,

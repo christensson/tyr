@@ -2973,6 +2973,25 @@ mod tests {
         ));
     }
 
+    /// <tyr-item id="be5b73f9-c3f0-40d9-a2f9-e1ed1b5e9ccd" type="unittest">
+    /// An added item of a diff says where its text stood, in the core's words; one without
+    /// `stood_in` nothing.
+    /// <tyr-link type="verifies" target="f39cc46e-bcc4-4c8a-99b4-a5cb12b21b5b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_split_item_says_where_its_text_stood() {
+        use super::diff::stood_words;
+        let item = |key: &str| json!({"id": "a", "short_id": "a", "key": key, "type": "req", "title": "T", "file": "a.md", "line": 1});
+        let d = json!({"change": "added", "item": item("R-9"), "stood_in": {"items": [item("R-2")], "whole": false}});
+        let said = "part of its text stood in R-2";
+        assert_eq!(stood_words(&d).as_deref(), Some(said));
+        assert_eq!(
+            stood_words(&json!({"change": "added", "item": item("R-9")})),
+            None
+        );
+        assert!(crate::views::SOURCE.contains(".or_else(|| stood_words(&d))"));
+    }
+
     /// <tyr-item id="689ec64a-60ab-4b58-83aa-a672e62cba04" type="unittest">
     /// An item made from a document's text, or turned back into it, says so in the core's
     /// words: under the item in a diff (Diff, Log) all of it, in Impact's row what

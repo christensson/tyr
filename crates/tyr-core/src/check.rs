@@ -1941,6 +1941,49 @@ fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// A piece of a text, to compare it with another text's word for word: its line breaks and the
+/// marks of its lists and quotes make no difference.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Passage {
+    /// A sentence of a paragraph or of a list item.
+    Sentence(String),
+    Heading,
+    /// A table's row or a footnote.
+    Other(String),
+    /// There is a block of code: not read.
+    Code,
+}
+
+/// The passages of an item's text, HTML comments left out.
+pub(crate) fn passages(text: &str) -> Vec<Passage> {
+    let read = Words::of(text);
+    let one_line = |s: &str| {
+        let words: Vec<&str> = s.split_whitespace().collect();
+        read.as_written(&words.join(" "))
+    };
+    let mut out = Vec::new();
+    for b in blocks(&read.text) {
+        match b.kind {
+            BlockKind::Other if b.text.starts_with(['|', '[']) => {
+                out.push(Passage::Other(one_line(&b.text)));
+            }
+            BlockKind::Other => out.push(Passage::Heading),
+            _ => {
+                out.extend((sentences(&b.text).into_iter()).map(|s| Passage::Sentence(one_line(s))))
+            }
+        }
+    }
+    let code = |b: &crate::markdown::Block| b.kind == crate::markdown::BlockKind::Code;
+    // One in a list or a quote is no block of its own.
+    if text.contains("```")
+        || text.contains("~~~")
+        || crate::markdown::blocks(text).iter().any(code)
+    {
+        out.push(Passage::Code);
+    }
+    out
+}
+
 /// Whether a block is a footnote, whose following lines continue it.
 fn footnote_open(b: &Block) -> bool {
     b.kind == BlockKind::Other && b.text.starts_with("[^")

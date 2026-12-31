@@ -339,6 +339,14 @@ pub(super) fn prose_words(d: &Value, full: bool) -> Option<String> {
     })
 }
 
+/// Where the text of an added item of a diff (`d`) stood, in the core's words.
+pub(super) fn stood_words(d: &Value) -> Option<String> {
+    let from: tyr_core::api::diff::stood::StoodIn =
+        serde_json::from_value(d.get("stood_in")?.clone()).ok()?;
+    let own: tyr_core::api::ItemSummary = serde_json::from_value(d["item"].clone()).ok()?;
+    Some(from.words(&own))
+}
+
 /// The fields that changed, as `diff` and `impact` give them.
 fn fields_of(d: &Value) -> Vec<FieldDiff> {
     (d["fields"].as_array().into_iter().flatten())
@@ -509,7 +517,7 @@ fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
                         {impact::became_of(&d).map(|b| view! { <span class="change c-modified">{b.words()}</span> })}
                         {moved.map(|m| view! { <span class="muted">{m}</span> })}
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
-                        {prose_words(&d, true).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}
+                        {prose_words(&d, true).or_else(|| stood_words(&d)).or_else(|| derived_words(&d)).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
                     {(!hunks.is_empty()).then(|| if rich {
                         let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {

@@ -312,3 +312,44 @@ fn release_notes_as_markdown() {
         assert!(r.stderr.contains(says), "{}", r.stderr);
     }
 }
+
+/// <tyr-item id="302c3f90-8094-41d3-8cba-0006ef8109fa" type="integrationtest">
+/// A new item that took a sentence of another one says so in the text of `tyr diff`, in its JSON
+/// (`stood_in`), under the commit in `tyr log -p` and in the release notes; by a query that
+/// does not find the other item the notes don't name it.
+/// <tyr-link type="verifies" target="f39cc46e-bcc4-4c8a-99b4-a5cb12b21b5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_split_requirement_names_the_old_one() {
+    let Some(d) = pump() else { return };
+    let p = d.path();
+    assert!(git(p, &["checkout", "-q", "--", "."]));
+    let ring = "The bell shall ring until the door of the pump room is closed.";
+    let file = |text: &str| std::fs::write(p.join("ring.md"), text).unwrap();
+    let both = format!("The bell is red. {ring}");
+    file(&req(20, "", &both));
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "bell"]));
+    file(&format!(
+        "{}{}",
+        req(20, "", "The bell is red."),
+        req(21, "", ring)
+    ));
+    let words = "its text stood in R-20";
+    let run = |a: &[&str]| tyr(p, a).stdout;
+    let text = run(&["diff"]);
+    assert!(text.contains(&format!("\n  {words}\n")), "{text}");
+    let json: serde_json::Value =
+        serde_json::from_str(&run(&["diff", "R-21", "--format", "json"])).unwrap();
+    let stood = &json["items"][0]["stood_in"];
+    assert_eq!(stood["whole"], true, "{json}");
+    assert_eq!(stood["items"][0]["key"], "R-20", "{json}");
+    let notes = run(&["diff", "--markdown"]);
+    let new = format!("(R-21)\n\n- {words}\n\n");
+    assert!(notes.contains(&new), "{notes}");
+    let notes = run(&["diff", "--markdown", "-q", "key == \"R-21\""]);
+    assert!(notes.contains("(R-21)\n\n"), "{notes}");
+    assert!(!notes.contains("R-20"), "{notes}");
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "split"]));
+    let log = run(&["log", "-p", "-n", "1"]);
+    assert!(log.contains(words), "{log}");
+}

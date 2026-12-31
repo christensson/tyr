@@ -677,6 +677,9 @@ fields
   +- A second press has no effect.
 ```
 
+- **After a split**: a new item says `its text stood in R-2`, or `part of its text stood in R-2`, when a
+  whole sentence of it (30 characters or more) stood word for word in R-2 and stands in no other item
+  now (`stood_in` in JSON). A copy, a reworded sentence and one that several items had say nothing.
 - **A merge** (`-c MERGE`): below what changed, `Not kept by this merge` lists by branch what it
   dropped of the branches it joined, and `Now obsolete here` the items one branch made
   obsolete and another changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
@@ -711,7 +714,7 @@ fields
     `--tui`.
 - `--markdown` writes a draft of release notes, to be edited: `New`, `Changed` with the changed words
   marked, `Now applies` and `No longer applies`, of all items or those of `-q`. It compares texts, and with `--field`
-  also fields. Two comments, which no reader of the notes sees, hold the command and what is
+  also fields. A new item that took its text from another one says so. Two comments, which no reader of the notes sees, hold the command and what is
   left out; `Incomplete:` stands in the text. It is no evidence: that is
   [`tyr report`](review-and-history.md#evidence-reports).
 - `--style unified|side-by-side|words` lays the text out, `-U N` sets the context lines, `-w`
