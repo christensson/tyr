@@ -508,10 +508,11 @@ fn self_test_fails_nothing_without_git() {
 }
 
 /// <tyr-item id="d1cbd2b0-9f75-4550-963b-93898064c2b7" type="integrationtest" runs_on="linux, macos">
-/// Without git, and with a git that fails, `tyr self-test` passes, and says in its last lines
-/// and at the top of what it prints and of the Markdown report how many requirements were not
-/// tested, for the real reason, and which; the JSON holds the same. With git it says nothing
-/// of the kind (`self_test_passes_on_this_binary`).
+/// With a git that fails, `tyr self-test` passes, and says in its last lines and at the top of
+/// what it prints and of the Markdown report how many requirements were not tested, for the
+/// real reason, and which; the JSON holds the same. Without git its JSON names the same
+/// requirements, and that git is missing. With git it says nothing of the kind
+/// (`self_test_passes_on_this_binary`).
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// </tyr-item>
@@ -540,7 +541,14 @@ fn self_test_says_what_it_did_not_test() {
         assert!(r.stdout.ends_with(&end), "{}", r.stdout);
         keys
     };
-    let keys = said(&["self-test"], NO_GIT);
+    // Without git: the run that other tests read, whose JSON holds what was not tested. Its
+    // last lines are those of the run below, but for the reason.
+    let missing = &team_run().results["not_tested"];
+    assert_eq!(missing[0]["reason"], NO_GIT);
+    let keys: Vec<&str> = (missing[0]["requirements"].as_array().unwrap().iter())
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    let keys = keys.join(", ");
     // One that is there and fails.
     let git = dir.join("bin/git");
     std::fs::write(&git, "#!/bin/sh\necho 'git: no license' >&2\nexit 69\n").unwrap();
