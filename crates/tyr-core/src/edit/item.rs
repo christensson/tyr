@@ -1174,7 +1174,7 @@ fn code_line(
             "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `before` or `after` an item of that comment"
         );
     }
-    if comment_line(&doc.text, strings, ls) || in_string(strings, ls) {
+    if in_string(strings, ls) {
         bail!(
             InvalidInput,
             "line {line} of {rel} is inside a string: give the line of the code the item is about"

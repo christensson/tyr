@@ -4607,11 +4607,11 @@ Malfunction it reveals: Items lost silently behind an open fence or string, or a
 
 ### Items after strings that hold quotes
 
-Fault: Shell, Kotlin, TypeScript, C#, Lua and SQL files hold strings in which a quote or a backslash is not what it is elsewhere: a string within a command within a string, a here-document whose word is quoted, a raw string that ends in a backslash or in one quote more, a template within a template, a long string, a string between dollars. An item stands in a comment after each, two in and after the body of an SQL function.
+Fault: Shell, Kotlin, TypeScript, C#, Lua and SQL files hold strings in which a quote or a backslash is not what it is elsewhere: a string within a command within a string, a here-document whose word is quoted, a raw string that ends in a backslash or in one quote more, a template within a template, a long string, a string between dollars. An item stands in a comment after each, two in and after the body of an SQL function, and one between the `$$` that MySQL's `DELIMITER` names.
 
 Near miss: Such a string holds a comment's mark and an opening `<tyr-item` of a made-up id: text, neither read nor reported.
 
-Expected: 13 items are read, and `check` reports nothing.
+Expected: 15 items are read, and `check` reports nothing.
 
 Malfunction it reveals: A requirement or test lost without a word since a string was thought to be open, or one read from the text of a string.
 

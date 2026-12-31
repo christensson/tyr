@@ -1800,7 +1800,7 @@
     },
     {
       "case": "items-after-quotes",
-      "hash": "1e90d0ea71fcbd22",
+      "hash": "993c09caf661dbcf",
       "id": "bcf5fef6-3891-4c07-b35b-f58f61a31b05",
       "title": "Items after strings that hold quotes",
       "verifies": [
@@ -4295,7 +4295,7 @@
         "coverage-every-format",
         "items-after-quotes"
       ],
-      "hash": "31f4bbaa157a5b03",
+      "hash": "025127ec0d3a6b25",
       "id": "987ccdba-1c4d-4dc8-a183-51b9bbe9833f",
       "key": "SW-FMT-2",
       "title": "Built-in comment languages",
@@ -4738,7 +4738,7 @@
       "cases": [
         "item-in-string"
       ],
-      "hash": "0b87e1f9f3ceb53f",
+      "hash": "6e30357357b8bd5b",
       "id": "8e721373-ecee-409d-b970-4d04673ed49a",
       "key": "SW-SCAN-6",
       "title": "Tell an item in a string",

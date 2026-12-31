@@ -4,28 +4,29 @@
 //! [`DEEP`], is no such literal: the caller then reads it by the plain rule, so that a construct
 //! misread here hides no more of the file than it did without.
 
+use std::collections::HashSet;
+
 use super::memchr_nl;
 
 /// So many literals and pieces of code within each other are followed.
 const DEEP: usize = 16;
 
-/// Searches that find no end may read the file so many times over; after that nothing long is
-/// looked for, so that a file of openers without an end is read in linear time.
-const FRUITLESS: usize = 32;
+/// Searches may read the file so many times over; after that nothing long is looked for, so that
+/// a file of openers without an end is read in linear time.
+const OFTEN: usize = 32;
 
-/// How far a search looked in vain, all of one file together.
+/// How far the searches of one file read, all together, and what they did not find.
 #[derive(Default)]
-pub(super) struct Spent(usize);
+pub(super) struct Spent {
+    read: usize,
+    /// Words that end no here-document below one of theirs, so nor below a later one.
+    absent: HashSet<(bool, Vec<u8>)>,
+}
 
 impl Spent {
     /// Whether the text `b` may be searched once more.
-    pub(super) fn may(&self, b: &[u8]) -> bool {
-        self.0 <= b.len().saturating_mul(FRUITLESS)
-    }
-
-    /// A text of `n` bytes is read once more.
-    pub(super) fn again(&mut self, n: usize) {
-        self.0 += n;
+    fn may(&self, b: &[u8]) -> bool {
+        self.read <= b.len().saturating_mul(OFTEN)
     }
 
     /// `end`, found from `from`; nothing found has read to the end of `b`.
@@ -33,9 +34,7 @@ impl Spent {
         let read = end.unwrap_or(b.len()).saturating_sub(from);
         #[cfg(test)]
         crate::growth::step_by(read);
-        if end.is_none() {
-            self.0 += read;
-        }
+        self.read += read;
         end
     }
 }
@@ -100,6 +99,7 @@ static SHELL_CODE: Inside = Inside {
         (b"$'", &SHELL_ESCAPED),
         (b"'", &SHELL_PLAIN),
         (b"`", &SHELL_TICKS),
+        (b"${", &SHELL_WORDS),
         (b" #", &TO_LINE_END),
         (b"\t#", &TO_LINE_END),
         (b"\n#", &TO_LINE_END),
@@ -123,8 +123,21 @@ static SHELL_TICKS: Inside = Inside {
         (b"$'", &SHELL_ESCAPED),
         (b"'", &SHELL_PLAIN),
         (b"$(", &SHELL_CODE),
+        (b"${", &SHELL_WORDS),
     ],
     ..text(b"`", true)
+};
+/// `${…}` outside double quotes: a ` #` in it starts no comment, a `'` quotes.
+static SHELL_WORDS: Inside = Inside {
+    opens: &[
+        (b"\"", &SHELL),
+        (b"$'", &SHELL_ESCAPED),
+        (b"'", &SHELL_PLAIN),
+        (b"$(", &SHELL_CODE),
+        (b"${", &SHELL_WORDS),
+        (b"`", &SHELL_TICKS),
+    ],
+    ..text(b"}", true)
 };
 static SHELL_PLAIN: Inside = text(b"'", false);
 /// `$'…'`.
@@ -170,11 +183,11 @@ pub(super) fn nested(
     if !spent.may(b) {
         return None;
     }
-    let end = follow(b, from, first);
+    let end = follow(b, from, first, spent);
     spent.searched(b, from, end)
 }
 
-fn follow(b: &[u8], from: usize, first: &'static Inside) -> Option<usize> {
+fn follow(b: &[u8], from: usize, first: &'static Inside, spent: &mut Spent) -> Option<usize> {
     let mut open = vec![first];
     let mut k = from;
     while let (Some(c), Some(top)) = (b.get(k), open.last()) {
@@ -190,8 +203,8 @@ fn follow(b: &[u8], from: usize, first: &'static Inside) -> Option<usize> {
         } else if *c == b'\\' && top.escapes {
             k += 2;
         } else if let Some(end) = match top.skips {
-            Skips::Heredocs => heredoc(b, k),
-            Skips::Regexes => regex(b, k, from),
+            Skips::Heredocs => heredoc(b, k, spent),
+            Skips::Regexes => regex(b, k, from, spent),
             Skips::Nothing => None,
         } {
             k = end;
@@ -213,8 +226,8 @@ fn follow(b: &[u8], from: usize, first: &'static Inside) -> Option<usize> {
 
 /// The index after the regular expression at `k`, in code from `from` on: a `/` where a value
 /// starts, up to the next one of its line that no brackets hold.
-fn regex(b: &[u8], k: usize, from: usize) -> Option<usize> {
-    if b[k] != b'/' || matches!(b.get(k + 1), Some(b'/' | b'*')) {
+fn regex(b: &[u8], k: usize, from: usize, spent: &mut Spent) -> Option<usize> {
+    if b[k] != b'/' || !spent.may(b) || matches!(b.get(k + 1), Some(b'/' | b'*')) {
         return None;
     }
     let before = b[from..k].trim_ascii_end();
@@ -224,23 +237,25 @@ fn regex(b: &[u8], k: usize, from: usize) -> Option<usize> {
     }
     let mut class = false;
     let mut at = k + 1;
-    loop {
-        match b.get(at)? {
-            b'\n' => return None,
-            b'\\' => at += 1,
-            b'[' => class = true,
-            b']' => class = false,
-            b'/' if !class => return Some(at + 1),
+    let closed = loop {
+        match b.get(at) {
+            None | Some(b'\n') => break false,
+            Some(b'\\') => at += 1,
+            Some(b'[') => class = true,
+            Some(b']') => class = false,
+            Some(b'/') if !class => break true,
             _ => {}
         }
         at += 1;
-    }
+    };
+    spent.searched(b, k, Some(at));
+    closed.then_some(at + 1)
 }
 
 /// Skip a shell's here-documents starting with the `<<` at `i` (see
 /// [`super::StringRule::Heredoc`]): the index after the last one's closing line. The rest of
 /// the line goes with them. A here-string (`<<<`) is passed over whole.
-pub(super) fn heredoc(b: &[u8], i: usize) -> Option<usize> {
+pub(super) fn heredoc(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
     if !b[i..].starts_with(b"<<") {
         return None;
     }
@@ -248,7 +263,17 @@ pub(super) fn heredoc(b: &[u8], i: usize) -> Option<usize> {
         return Some(i + 3);
     }
     let (tabs, word, mut k) = heredoc_word(b, i + 2)?;
-    let mut words = vec![(tabs, word)];
+    let first = (tabs, word);
+    if spent.absent.contains(&first) || !spent.may(b) {
+        return None;
+    }
+    let body = memchr_nl(b, k) + 1;
+    let end = heredoc_end(b, body, &first);
+    let Some(mut closed) = spent.searched(b, body, end) else {
+        spent.absent.insert(first);
+        return None;
+    };
+    let mut words = Vec::new();
     // More of them on the line, not in its quotes nor its comment.
     let mut quote = None;
     while let Some(&c) = b.get(k).filter(|c| **c != b'\n') {
@@ -269,26 +294,30 @@ pub(super) fn heredoc(b: &[u8], i: usize) -> Option<usize> {
             None => {}
         }
     }
-    let mut line = memchr_nl(b, k.min(b.len())) + 1;
-    let mut closed = None;
-    for (tabs, word) in words {
-        let end = loop {
-            if line >= b.len() {
-                return closed;
-            }
-            let end = memchr_nl(b, line);
-            let mut text = &b[line..end];
-            while let ([b'\t', rest @ ..], true) = (text, tabs) {
-                text = rest;
-            }
-            line = end + 1;
-            if text.strip_suffix(b"\r").unwrap_or(text) == word {
-                break end;
-            }
-        };
-        closed = Some(end);
+    for word in words {
+        let end = heredoc_end(b, closed + 1, &word);
+        match spent.searched(b, closed, end) {
+            Some(end) => closed = end,
+            None => break,
+        }
     }
-    closed
+    Some(closed)
+}
+
+/// The end of the first line from `line` on that holds the word alone.
+fn heredoc_end(b: &[u8], mut line: usize, (tabs, word): &(bool, Vec<u8>)) -> Option<usize> {
+    while line < b.len() {
+        let end = memchr_nl(b, line);
+        let mut text = &b[line..end];
+        while let ([b'\t', rest @ ..], true) = (text, *tabs) {
+            text = rest;
+        }
+        if text.strip_suffix(b"\r").unwrap_or(text) == word.as_slice() {
+            return Some(end);
+        }
+        line = end + 1;
+    }
+    None
 }
 
 /// The word after `<<`, without its quotes and backslashes, whether tabs before it are left out
@@ -335,6 +364,9 @@ fn find(b: &[u8], from: usize, what: &[u8], spent: &mut Spent) -> Option<usize> 
 /// The index after a C# string that starts at `i`: `@"…"`, where `""` is a quote, or as many
 /// quotes as open it, three or more; with any `$` before.
 pub(super) fn csharp(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
+    if i > 0 && b"@$".contains(&b[i - 1]) {
+        return None;
+    }
     let marks = b[i..].iter().take_while(|c| b"@$".contains(c)).count();
     let quotes = |at: usize| {
         b[at.min(b.len())..]
@@ -343,6 +375,8 @@ pub(super) fn csharp(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
             .count()
     };
     let (open, n) = (i + marks, quotes(i + marks));
+    #[cfg(test)]
+    crate::growth::step_by(marks + n);
     let verbatim = b[i..open].contains(&b'@');
     if n == 0 || !verbatim && n < 3 {
         return None;
@@ -375,28 +409,43 @@ pub(super) fn long_brackets(b: &[u8], i: usize, spent: &mut Spent) -> Option<usi
     Some(end + close.len())
 }
 
-/// A string of PostgreSQL between two `$tag$` that starts at `i`: the length of the tag, and
-/// where the closing one starts.
-pub(super) fn dollars(b: &[u8], i: usize, spent: &mut Spent) -> Option<(usize, usize)> {
+/// The length of the `$tag$` at `i`.
+pub(super) fn dollar_tag(b: &[u8], i: usize) -> Option<usize> {
     let name = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_' || *c >= 0x80;
     if b[i] != b'$' || i > 0 && (name(&b[i - 1]) || b[i - 1] == b'$') {
         return None;
     }
     let len = b[i + 1..].iter().take_while(|c| name(c)).count() + 2;
-    if b.get(i + len - 1) != Some(&b'$') || b[i + 1].is_ascii_digit() {
-        return None;
-    }
-    let end = find(b, i + len, &b[i..i + len], spent)?;
-    Some((len, end))
+    (b.get(i + len - 1) == Some(&b'$') && !b[i + 1].is_ascii_digit()).then_some(len)
+}
+
+/// Where the `$tag$` stands, `len` long, that closes the string of PostgreSQL that starts at `i`.
+pub(super) fn dollars(b: &[u8], i: usize, len: usize, spent: &mut Spent) -> Option<usize> {
+    find(b, i + len, &b[i..i + len], spent)
+}
+
+/// The words before `i`, the last first: of what stands close before it.
+fn words_before(b: &[u8], i: usize) -> impl Iterator<Item = &[u8]> {
+    let words = b[i.saturating_sub(200)..i].rsplit(|c| c.is_ascii_whitespace());
+    words.filter(|w| !w.is_empty())
+}
+
+/// Whether the word before `i` is one of `names`, in any letter case.
+pub(super) fn word_before(b: &[u8], i: usize, names: &[&str]) -> bool {
+    words_before(b, i).next().is_some_and(|w| is_one(w, names))
+}
+
+fn is_one(word: &[u8], names: &[&str]) -> bool {
+    (names.iter()).any(|n| word.eq_ignore_ascii_case(n.as_bytes()))
 }
 
 /// Whether the string at `i` is the body of a function (`AS $$`) or a block (`DO $$`,
 /// `DO LANGUAGE plpgsql $$`): code, whose comments are comments.
 pub(super) fn is_body(b: &[u8], i: usize) -> bool {
-    let mut words = b[..i].rsplit(|c| c.is_ascii_whitespace());
-    let mut word = || words.find(|w| !w.is_empty()).unwrap_or_default();
-    let is = |w: &[u8], names: &[&str]| names.iter().any(|n| w.eq_ignore_ascii_case(n.as_bytes()));
-    is(word(), &["as", "do"]) || is(word(), &["language"]) && is(word(), &["do"])
+    let mut words = words_before(b, i).skip(1);
+    word_before(b, i, &["as", "do"])
+        || words.next().is_some_and(|w| is_one(w, &["language"]))
+            && words.next().is_some_and(|w| is_one(w, &["do"]))
 }
 
 #[cfg(test)]

@@ -27,7 +27,7 @@ tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, 
 - kotlin: `"""…"""` without escapes;
 - csharp: `@"…"`, and `"""…"""` with as many quotes as open it;
 - lua: `[[…]]`, `[=[…]=]`;
-- sql: `$tag$…$tag$`, where the body of a function (`AS $$`) or a `DO` block is code and its comments are read.
+- sql: `$tag$…$tag$`, where the body of a function (`AS $$`) or a `DO` block is code and its comments are read, `E'…'` with escapes, and no string where MySQL's `DELIMITER` names the tag.
 
 What such an opener does not close shall be read by the plain rule of its quote, in linear time.
 

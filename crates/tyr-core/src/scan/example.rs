@@ -127,7 +127,7 @@ const ROUGH: [&str; 8] = [
 ];
 
 /// Where a string literal over several lines of such a language holds a whole item with an id,
-/// each of its lines starting with a comment's mark: the string may be none. Not in one that
+/// in a block comment or each of its lines starting with a comment's mark: the string may be none. Not in one that
 /// never closes, which is told as that.
 pub(super) fn in_strings(
     rel: &str,
@@ -161,31 +161,42 @@ pub(super) fn in_strings(
         line.trim().is_empty() || marks.iter().any(|m| line.starts_with(m.as_str()))
     };
     let mut out = Vec::new();
+    let mut close = 0;
     for s in crate::formats::comment::comment_ranges(spec, text).1 {
         while tags.next_if(|at| *at < s.start).is_some() {}
         if views.unclosed.is_some_and(|u| u.at == s.start) {
             break;
         }
-        let mut close = 0;
+        // Whether a block comment is open in the string, as far as it is looked through.
+        let (mut looked, mut block) = (s.start, false);
         while let Some(at) = tags.next_if(|at| *at < s.end) {
             #[cfg(test)]
             crate::growth::step();
             if close < at {
-                let rest = &text.as_bytes()[at..s.end];
-                match memchr::memmem::find(rest, b"</tyr-item>") {
+                // Also past the string, which a quote of the tag itself may end.
+                match memchr::memmem::find(&text.as_bytes()[at..], b"</tyr-item>") {
                     Some(p) => close = at + p,
-                    None => break,
+                    None => return out,
                 }
             }
+            for b in &spec.block {
+                let last = |mark: &str| text[looked..at].rfind(mark);
+                let marks = (last(&b.open), last(&b.close));
+                if marks != (None, None) {
+                    block = marks.0 > marks.1;
+                }
+            }
+            looked = at;
             // One that opens within it is no item.
             if tags.peek().is_some_and(|next| *next < close) {
                 continue;
             }
             let top = text[..at].rfind('\n').map_or(0, |p| p + 1);
             let lines = &text[top..close];
-            if !lines.contains('\n')
-                || !lines.lines().all(marked)
-                || opens(text, at, &(at..s.end)).is_none()
+            if s.start >= top
+                || !lines.contains('\n')
+                || !block && !lines.lines().all(marked)
+                || opens(text, at, &(at..close)).is_none()
             {
                 continue;
             }
@@ -477,6 +488,13 @@ mod tests {
                 format!("x 'it\\'s';\n{}y 'z\n';\n", item("--")),
                 vec![2],
             ),
+            // The quote of the tag itself ends the string; no mark on the lines but `/*`.
+            (
+                "a.sql",
+                format!("x 'it\\'s';\n/*\n{}*/\ny 'z\n';\n", item("")),
+                vec![3],
+            ),
+            ("a.sh", format!("x \"$[ \\\"\n{sh}"), vec![2]),
             ("a.ts", format!("x = `a`;\n{js}y = `b`;\n"), vec![]),
             ("a.ts", format!("x = `\n{}`;\n", item("")), vec![]),
             (

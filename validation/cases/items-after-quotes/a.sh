@@ -16,3 +16,8 @@ z="$(
 # <tyr-item id="00000003-0000-4000-8000-0000000000e1" type="req">
 # After a comment in a command, and escapes
 # </tyr-item>
+key="$(trim "${1%%=*}" ${line%% #*})"
+# <tyr-item id="0000000e-0000-4000-8000-0000000000e1" type="req">
+# After a hash in a value
+# </tyr-item>
+main "$@"

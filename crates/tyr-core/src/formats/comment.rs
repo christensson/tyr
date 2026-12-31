@@ -84,6 +84,8 @@ pub enum StringRule {
     LongBrackets,
     /// PostgreSQL's `$tag$…$tag$`. The body of a function or a `DO` block is code, not a string.
     Dollars,
+    /// PostgreSQL's `E'…'`, with escapes.
+    EscapedSql,
 }
 
 impl StringRule {
@@ -104,6 +106,7 @@ impl StringRule {
             StringRule::CSharp => b"\"@$",
             StringRule::LongBrackets => b"[",
             StringRule::Dollars => b"$",
+            StringRule::EscapedSql => b"eE",
         }
     }
 }
@@ -397,7 +400,12 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             extensions: exts(&[".sql"]),
             line: vec![LineComment::new("--")],
             block: vec![BlockComment::new("/*", "*/")],
-            strings: vec![Dollars, q(b'\'', false, true), q(b'"', false, false)],
+            strings: vec![
+                Dollars,
+                EscapedSql,
+                q(b'\'', false, true),
+                q(b'"', false, false),
+            ],
         },
         CommentSpec {
             name: "lua".into(),
@@ -488,6 +496,8 @@ fn lex(
             i += 1;
             continue;
         }
+        #[cfg(test)]
+        crate::growth::step();
         for bc in &spec.block {
             if b[i..].starts_with(bc.open.as_bytes()) {
                 let end = block_comment(b, i, bc, keep);
@@ -517,7 +527,10 @@ fn lex(
                 _ => string(rule, b, i, &mut reading.spent),
             };
             if let Some((next, closed)) = read {
-                found(if closed { Part::String } else { Part::Open }, i..next);
+                // A shell's `\'` is a character, no literal.
+                if b[i] != b'\\' {
+                    found(if closed { Part::String } else { Part::Open }, i..next);
+                }
                 i = next;
                 continue 'outer;
             }
@@ -532,6 +545,8 @@ struct Reading {
     spent: strings::Spent,
     /// Where the `$tag$` stand that close the bodies being read, and after them.
     bodies: Vec<Range<usize>>,
+    /// The tag that MySQL's `DELIMITER` names.
+    delimiter: Option<Range<usize>>,
 }
 
 impl Reading {
@@ -549,17 +564,24 @@ impl Reading {
                 return Some((close.end, true));
             }
         }
-        let (tag, end) = strings::dollars(b, i, &mut self.spent)?;
+        // MySQL: a `$$` that ends statements, from there on.
+        let tag = strings::dollar_tag(b, i)?;
+        if strings::word_before(b, i, &["delimiter"]) {
+            self.delimiter = Some(i..i + tag);
+        }
+        if self
+            .delimiter
+            .as_ref()
+            .is_some_and(|d| b[d.clone()] == b[i..i + tag])
+        {
+            return Some((i + tag, true));
+        }
+        let end = strings::dollars(b, i, tag, &mut self.spent)?;
         let code = strings::is_body(b, i) && {
             let mut closed = true;
-            let body = &b[i + tag..end];
-            if !within {
-                // A body within a body is read as often as it is deep.
-                self.spent.again(if self.bodies.is_empty() {
-                    0
-                } else {
-                    body.len()
-                });
+            // A body within a body is taken for code, else it would be read once per level.
+            if !within && self.bodies.is_empty() {
+                let body = &b[i + tag..end];
                 let mut keep = vec![false; body.len()];
                 lex(spec, body, &mut keep, true, &mut |part, _| {
                     closed &= part != Part::Open;
@@ -619,7 +641,7 @@ fn string(
         StringRule::Python => py_string(b, i),
         StringRule::Rust => rust_string(b, i),
         StringRule::CppRaw => cpp_raw_string(b, i),
-        StringRule::Heredoc => whole(strings::heredoc(b, i)),
+        StringRule::Heredoc => whole(strings::heredoc(b, i, spent)),
         StringRule::Shell => match (b[i], b.get(i + 1)) {
             // `\ #` starts no comment.
             (b'\\', Some(b' ' | b'\t')) if b.get(i + 2) == Some(&b'#') => Some((i + 3, true)),
@@ -636,8 +658,17 @@ fn string(
         }),
         StringRule::CSharp => whole(strings::csharp(b, i, spent)),
         StringRule::LongBrackets => whole(strings::long_brackets(b, i, spent)),
+        // `E'it\'s'` of PostgreSQL, the one string of SQL with escapes.
+        StringRule::EscapedSql => {
+            let word = i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+            (!word && matches!(b[i], b'e' | b'E') && b.get(i + 1) == Some(&b'\''))
+                .then(|| quoted(b, i + 2, b'\'', true, true))
+        }
         // Whole here; [`Reading`] tells one that holds code.
-        StringRule::Dollars => whole(strings::dollars(b, i, spent).map(|(tag, end)| end + tag)),
+        StringRule::Dollars => whole(
+            strings::dollar_tag(b, i)
+                .and_then(|tag| Some(strings::dollars(b, i, tag, spent)? + tag)),
+        ),
     }
 }
 

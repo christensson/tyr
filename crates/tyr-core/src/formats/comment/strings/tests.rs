@@ -59,6 +59,8 @@ fn shell_strings() {
             "echo $# ${#a} \"$#\" $((1 << 2)) $((a << b)) # yes\n# yes\n",
             "cat <<< \"it's\" # yes\n# yes\n",
             "a='x\n# no\n' b=\"y\n# no\n\"\n# yes\n",
+            "k=\"$(trim ${l%% #*})\"\nx=\"`f ${l## #}`\" # yes\necho \"go\" # yes\n",
+            "\\cp -f a b # yes\n\\. \"$D/x\" # yes\n",
             "echo \"a \\\" $x $ ( { \" # yes\n",
             "echo \\\\ # yes\necho \"\\\\\" # yes\n",
         ],
@@ -146,6 +148,9 @@ fn unclosed_openers_stay_linear() {
         ("csharp", "\"\"\"\" \"\"\" "),
         ("lua", "[=[a "),
         ("sql", "AS $a$ $b$ "),
+        ("sql", ";$$a$$"),
+        ("csharp", "@$"),
+        ("js", "`${ ,/[a"),
     ] {
         let of = |n: usize| opener.repeat(n);
         let (small, large) = (of(500), of(8000));
@@ -158,6 +163,31 @@ fn unclosed_openers_stay_linear() {
             growth.ratio() < crate::growth::LIMIT,
             "{format} {opener}: {growth}"
         );
+    }
+}
+
+/// <tyr-item id="2b8e4f71-6d03-4c9a-85b2-f07c1e9d3a64" type="unittest">
+/// Long strings with a word or tag of their own each, none closed or one within the other, are read
+/// in linear time too, by steps: here-documents on one line, bodies of SQL within each other.
+/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn openers_that_all_differ_stay_linear() {
+    let many = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<String>();
+    let words = |n: usize| many(n, &|k| format!("cat <<w{k:05} "));
+    let bodies = |n: usize| {
+        many(n, &|k| format!("as $a{k:05}$ ")) + &many(n, &|k| format!("$a{:05}$ ", n - 1 - k))
+    };
+    let of = |format: &str, text: &dyn Fn(usize) -> String| {
+        let (small, large) = (text(500), text(8000));
+        crate::growth::growth(
+            500,
+            || drop(read(format, &small)),
+            || drop(read(format, &large)),
+        )
+    };
+    for (format, growth) in [("shell", of("shell", &words)), ("sql", of("sql", &bodies))] {
+        assert!(growth.ratio() < crate::growth::LIMIT, "{format}: {growth}");
     }
 }
 
@@ -202,6 +232,8 @@ fn csharp_lua_and_sql_strings() {
             "CREATE FUNCTION f() RETURNS int AS $$\nBEGIN\n  -- yes, it's code\n  RETURN 1; -- yes\nEND\n$$ LANGUAGE plpgsql; -- yes\nCREATE FUNCTION g() AS $$ -- yes\n$$;\n-- yes\n",
             "CREATE FUNCTION f() AS $f$\n  x := $q$it's -- no\n$q$; -- yes\n$f$; -- yes\n",
             "do language plpgsql $$ BEGIN /* yes */ END $$; DO $x$ DO $y$ -- yes\n $y$ $x$; -- yes\n",
+            "DELIMITER $$\nCREATE PROCEDURE f() BEGIN\n  -- yes\n  /* yes */ SELECT 'a';\nEND$$\nCALL f() $$ -- yes\nDELIMITER ;\n-- yes\n",
+            "DO $$ -- yes\n x := E'it\\'s -- no'; -- yes\n$$; SELECT e'\\'', name'a' -- yes\n",
             "COMMENT ON x IS 'a'; CREATE FUNCTION f() AS $$ x = it's -- no\n$$ LANGUAGE x; -- yes\n",
         ],
     );

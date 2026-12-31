@@ -1517,7 +1517,11 @@ fn expected_is_compared_or_refused() {
         let before = files_under(d.path());
         let r = tyr(d.path(), &[args, &["--expected", &one]].concat());
         assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
-        let said = "`--expected` goes with an item; a.md is a document: leave it out";
+        // Only one list or table has a hash there, by its line.
+        let said = match args.contains(&"--remove") {
+            true => "`--expected` is the `list_hash` of one list or table of a.md",
+            false => "`--expected` goes with an item; a.md is a document: leave it out",
+        };
         assert!(r.stderr.contains(said), "{}", r.stderr);
         assert!(before == files_under(d.path()), "{args:?}");
         let r = tyr(d.path(), args);

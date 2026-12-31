@@ -3,8 +3,8 @@
   "check": {
     "diagnostics": [],
     "errors": 0,
-    "files_scanned": 7,
-    "items": 13,
+    "files_scanned": 8,
+    "items": 15,
     "links": 0,
     "ok": true,
     "warnings": 0
@@ -24,17 +24,17 @@
         "kotlin": 1,
         "lua": 1,
         "shell": 1,
-        "sql": 1,
+        "sql": 2,
         "ts": 1
       },
-      "total": 6,
-      "with_items": 6,
+      "total": 7,
+      "with_items": 7,
       "without_items": 0
     },
-    "files_scanned": 7,
-    "items": 13,
+    "files_scanned": 8,
+    "items": 15,
     "items_by_type": {
-      "req": 13
+      "req": 15
     },
     "links": 0,
     "links_by_type": {},
@@ -42,7 +42,7 @@
   },
   "report": {
     "items": {
-      "count": 13,
+      "count": 15,
       "rows": [
         {
           "file": "a.sh",
@@ -66,6 +66,14 @@
           "id": "00000003-0000-4000-8000-0000000000e1",
           "line": 16,
           "title": "After a comment in a command, and escapes",
+          "type": "req"
+        },
+        {
+          "file": "a.sh",
+          "hash": "0c873b4baa3b3df2",
+          "id": "0000000e-0000-4000-8000-0000000000e1",
+          "line": 20,
+          "title": "After a hash in a value",
           "type": "req"
         },
         {
@@ -146,6 +154,14 @@
           "id": "0000000d-0000-4000-8000-0000000000e1",
           "line": 14,
           "title": "After the function",
+          "type": "req"
+        },
+        {
+          "file": "g.sql",
+          "hash": "23428aafa2b4ad76",
+          "id": "0000000f-0000-4000-8000-0000000000e1",
+          "line": 3,
+          "title": "Between the delimiters of MySQL",
           "type": "req"
         }
       ]

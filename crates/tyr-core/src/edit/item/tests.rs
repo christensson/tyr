@@ -125,6 +125,8 @@ fn no_item_ends_a_macro() {
         assert!(e.to_string().contains("ends in \\"), "{file}: {e}");
     }
     for (file, text) in [
+        ("a.sh", "a\n\\cp -f a b\n"),
+        ("a.ts", "x = [\n  \"a\",\n];\n"),
         ("a.tex", "a & b \\\\\nc\n"),
         ("a.yml", "a: C:\\o\\\nb: 1\n"),
     ] {
@@ -179,6 +181,8 @@ fn no_item_goes_into_a_yaml_text() {
         ("a:\n  - foo\n  - bar\n", Some(3)),
         ("a: don't\nb: |\n  x\nc: 1\n", Some(4)),
         ("a: don't\nb: |\n  x\nc: 1\n", Some(2)),
+        ("a: [\n  \"b\",\n  'c'\n  ]\n", Some(3)),
+        ("\"a\": 1\n\"b\": 2\n", Some(2)),
         ("a: |+\n  x\n", None),
         ("a: |\n  x\n\n", None),
         ("a: foo\n  bar\n", None),
