@@ -220,3 +220,43 @@ fn a_link_is_marked_only_for_the_item_shown() {
         assert_ne!(std::fs::read_to_string(&at).unwrap(), theirs);
     }
 }
+
+/// <tyr-item id="80cba732-788a-4437-a774-0d0db9602212" type="unittest">
+/// The questions for a link to add or to remove and for an item to refer to or to list open
+/// with nothing chosen: Enter writes nothing and says to choose first, at 160 and 70 columns
+/// no row is marked, and ↓ then chooses the first. The question which link to remove that
+/// Review's `x` asks has the link judged chosen.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_item_is_chosen_beforehand() {
+    let (d, mut app) = example();
+    let sw = || std::fs::read_to_string(d.path().join(SW)).unwrap();
+    let before = sw();
+    for c in ['a', 'x', 'f', 'l'] {
+        app.focus_key_for_test("SW-BRK-1");
+        act(&mut app, c);
+        for w in [160, 70] {
+            let s = screen(&app, w, 40);
+            assert!(!s.contains("▶"), "{c}: {s}");
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "choose one first: ↑ ↓ or type", "{c}");
+        assert_eq!(sw(), before, "{c}");
+        press(&mut app, KeyCode::Down);
+        let first = picker(&app).options[picker(&app).filtered[0]].value.clone();
+        assert_eq!(picker(&app).current().map(|o| o.value.clone()), Some(first));
+        press(&mut app, KeyCode::Esc);
+    }
+
+    change(&d, OF_IT);
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('5'));
+    app.load();
+    for c in ['x', 'x'] {
+        press(&mut app, KeyCode::Char(c));
+    }
+    let chosen = picker(&app).current().map(|o| o.label.clone());
+    assert!(chosen.is_some_and(|l| l.starts_with("refines → SYS-BRK-1")));
+}

@@ -703,7 +703,7 @@ The actions under `space`:
 - read its fields of several lines whole (`space` `v`);
 - say when its links were reviewed (`space` `W`), with `review: true` in the model
   ([Review](#review));
-- add or remove a link;
+- add or remove a link: the list opens with nothing chosen, so that `Enter` alone writes nothing;
 - point a link at another item (`space` `i`), as `tyr link … --instead-of` does: which link, when
   the item has several, then where to, among what the model allows; what changes is shown before
   `Enter` writes it. The link needs a review after that, whatever it had before;

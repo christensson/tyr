@@ -2823,6 +2823,7 @@ fn actions_menu() {
         s.contains("Remove which link of SW-BRK-1?") && s.contains("refines → SYS-BRK-1"),
         "{s}"
     );
+    app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
         app.status,
@@ -8436,6 +8437,7 @@ fn references_from_the_actions_menu() {
         "{:?}",
         p.options[0]
     );
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.status,

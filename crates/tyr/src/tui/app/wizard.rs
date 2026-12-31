@@ -496,7 +496,7 @@ impl App {
                         };
                         let title = format!("Link {} to", self.name_of(from));
                         let mut p = self.item_picker(&title, Some(&targets), &external, &why);
-                        p.typed.by_name = true;
+                        (p.typed.by_name, p.unchosen) = (true, true);
                         Ok(Some(Prompt::Pick(p)))
                     }
                     1 => {
@@ -540,13 +540,13 @@ impl App {
                     };
                     let title = "Refer to the item it mentions";
                     let mut p = self.item_picker(title, Some(&local), &external, &why);
-                    p.typed.by_name = true;
+                    (p.typed.by_name, p.unchosen) = (true, true);
                     Ok(Some(Prompt::Pick(p)))
                 } else {
                     let local: Vec<usize> = (0..items.len()).filter(|&i| i != from).collect();
                     let why = |i: usize| format!("{} is the item itself", self.name_of(i));
                     let mut p = self.item_picker("List the item", Some(&local), &all, &why);
-                    p.typed.by_name = true;
+                    (p.typed.by_name, p.unchosen) = (true, true);
                     Ok(Some(Prompt::Pick(p)))
                 }
             }
@@ -806,7 +806,7 @@ impl App {
                             Opt::new(label, format!("{}\t{reference}", l.link_type))
                         })
                         .collect();
-                    return Ok(Some(Prompt::Pick(Picker::new(
+                    return Ok(Some(Prompt::Pick(unchosen(
                         format!("Remove which link of {name}?"),
                         options,
                     ))));
@@ -1669,7 +1669,8 @@ pub(super) fn moved(m: &tyr_core::api::moving::Moved, unchanged: bool) -> String
     }
 }
 
-/// A list with nothing chosen until the user chooses: a value nobody gave is never written.
+/// A list with nothing chosen until the user chooses: a value nobody gave is never written, nor
+/// a link removed that nobody named.
 fn unchosen(title: String, options: Vec<Opt>) -> Picker {
     Picker {
         unchosen: true,

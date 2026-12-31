@@ -367,7 +367,7 @@ impl App {
         if let (Some(at), Mode::Wizard(w)) = (at, &mut self.mode)
             && let Prompt::Pick(p) = &mut w.prompt
         {
-            p.selected = at;
+            (p.selected, p.unchosen) = (at, false);
         }
     }
 
