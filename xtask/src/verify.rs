@@ -90,15 +90,14 @@ const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
 /// The default lane's test programs in two calls of `cargo test`, which run at the same time:
 /// one alone runs its programs one after the other, and the long ones end with a few long
 /// tests on an idle machine. Each call's step, its lane of the test events and its
-/// arguments. Both select the whole workspace, so the features are the same.
+/// arguments: kinds of target, no names, so that a new program is in one of them. Both select
+/// the whole workspace, so the features are the same.
 const TEST_CALLS: [(&str, &str, &[&str]); 2] = [
     ("test: libraries", "default-libraries", &["--lib"]),
     (
         "test: program",
         "default-program",
-        &[
-            "--bin", "tyr", "--test", "cli", "--test", "mcp", "--test", "webui",
-        ],
+        &["--bins", "--test", "*"],
     ),
 ];
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
@@ -1777,30 +1776,26 @@ mod tests {
 
     /// <tyr-item id="f2fc9039-498f-4ca0-8899-7120033b0f7e" type="unittest">
     /// Each test program of the workspace is in exactly one of the two calls that run the
-    /// default lane's tests, so a new one that neither names is found.
+    /// default lane's tests, which name kinds of program and none by its name, so that a new
+    /// one is run too.
     /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
     /// </tyr-item>
     #[test]
     fn every_test_program_is_in_one_of_the_two_calls() {
         let programs = crate::events::binaries(&crate::root());
-        let mut ran = 0;
-        for (file, name) in &programs {
+        for (file, _) in &programs {
             // Workspaces of their own, with a lane or step of their own.
             if file.starts_with("crates/tyr-web/") || file.starts_with("xtask/") {
                 continue;
             }
             let within = |args: &[&str]| match file {
                 f if f.ends_with("src/lib.rs") => args.contains(&"--lib"),
-                f if f.contains("/tests/") => args.windows(2).any(|w| w == ["--test", name]),
-                _ => args.windows(2).any(|w| w == ["--bin", name]),
+                f if f.contains("/tests/") => args.windows(2).any(|w| w == ["--test", "*"]),
+                _ => args.contains(&"--bins"),
             };
             let calls = TEST_CALLS.iter().filter(|(.., a)| within(a)).count();
             assert_eq!(calls, 1, "{file} is in {calls} of TEST_CALLS");
-            ran += 1;
         }
-        // And neither names one that is gone: the three libraries are one `--lib`.
-        let named = TEST_CALLS.iter().flat_map(|(.., a)| *a);
-        assert_eq!(named.filter(|a| !a.starts_with("--")).count() + 3, ran);
     }
 
     /// <tyr-item id="17c1e79b-8588-4f05-9f31-cfe312ac3e15" type="unittest">

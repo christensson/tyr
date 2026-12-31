@@ -53,9 +53,9 @@ cargo xtask verify          # add --web for a web change; before a merge --full,
 ```
 One command, one line per step: `cargo fmt --check`; clippy (`-D warnings`) and test with
 default features, and in parallel without them (`target/slim`, so `target/debug/tyr`
-stays the full build). With default features the libraries' tests run beside the program's: a
-new test program goes into one of `TEST_CALLS` (`xtask/src/verify.rs`). Then `tyr check
---strict --unscanned` and coverage at 100 %.
+stays the full build). With default features the libraries' tests run beside the program's
+(`TEST_CALLS` in `xtask/src/verify.rs`). Then `tyr check --strict
+--unscanned` and coverage at 100 %.
 Without `--full` two things are left out, and named; CI and `--full` run them, `--all` here too:
 - **Steps the change cannot touch**, by the files changed since `main`, committed or not
   (`xtask/src/verify/changed.rs`): only documents leave out clippy, the lane without default
