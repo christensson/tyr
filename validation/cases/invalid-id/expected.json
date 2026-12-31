@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "R-1",
         "line": 1,
-        "message": "id 'R-1' is not a UUID",
+        "message": "id 'R-1' is not a UUID: take `id=\"R-1\"` out of the tag, then `tyr check --fix` writes one; name the item by its key where a link has 'R-1'",
         "severity": "error"
       }
     ],
@@ -85,7 +85,7 @@
             "file": "r.md",
             "item": "R-1",
             "line": 1,
-            "message": "id 'R-1' is not a UUID",
+            "message": "id 'R-1' is not a UUID: take `id=\"R-1\"` out of the tag, then `tyr check --fix` writes one; name the item by its key where a link has 'R-1'",
             "severity": "error"
           }
         ]

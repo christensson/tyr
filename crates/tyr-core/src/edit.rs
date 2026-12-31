@@ -2078,7 +2078,8 @@ mod tests {
 
     /// <tyr-item id="24b1c883-b8ef-4cd1-bdf0-5fc33e3d86af" type="unittest">
     /// Missing ids are given in one pass: each item without an id gets its own, in the
-    /// order of the file, with the rest of the file (CRLF included) as it was; and writing
+    /// order of the file, with the rest of the file (CRLF included) as it was, a blank id
+    /// written over where it stands; and writing
     /// the ids into 16 times as many items copies less than 64 times as much (quadratic:
     /// 256), not the rest of the file per item.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
@@ -2109,12 +2110,32 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), expected);
         assert!(assign_ids(&m, &p).unwrap().is_empty());
 
+        // A blank one, wherever it stands in the tag, is written over.
+        for tag in [
+            "<tyr-item id=\"\" type=\"req\">",
+            "<tyr-item type=\"req\" id='  '>",
+            "<tyr-item type=\"req\"\r\n  id=\"\t\"\r\n  key=\"R\">",
+        ] {
+            let written = text.replace("<tyr-item type=\"req\">", tag);
+            std::fs::write(&p, &written).unwrap();
+            let ids = assign_ids(&m, &p).unwrap();
+            let blank = ["id=\"\"", "id='  '", "id=\"\t\""];
+            let blank = blank.iter().find(|b| tag.contains(*b)).unwrap();
+            let want = (ids.iter()).fold(written.clone(), |t, id| {
+                t.replacen(blank, &format!("id=\"{id}\""), 1)
+            });
+            assert_eq!(ids.len(), 2);
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+            assert!(assign_ids(&m, &p).unwrap().is_empty());
+        }
+
         // The rest of the text copied per item would be quadratic.
         let [small, large] = [1000, 16000].map(|n| (0..n).map(item).collect::<String>());
         let write = |text: &str| {
-            let mut opens: Vec<usize> = text.match_indices("<tyr-item").map(|(o, _)| o).collect();
-            let (out, ids) = with_ids(text, &mut opens);
-            assert_eq!(ids.len(), opens.len());
+            let tags = text.match_indices("<tyr-item");
+            let mut places: Vec<_> = (tags.map(|(o, t)| o + t.len()).map(|o| o..o)).collect();
+            let (out, ids) = with_ids(text, &mut places);
+            assert_eq!(ids.len(), places.len());
             assert_eq!(
                 out.len(),
                 text.len() + ids.len() * " id=\"\"".len() + 36 * ids.len()

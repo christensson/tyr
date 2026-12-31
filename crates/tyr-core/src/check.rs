@@ -637,7 +637,10 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 it.col,
                 e,
                 Code::InvalidId,
-                format!("id '{raw}' is not a UUID"),
+                format!(
+                    "id '{raw}' is not a UUID: take `id=\"{raw}\"` out of the tag, then `tyr \
+                     check --fix` writes one; name the item by its key where a link has '{raw}'"
+                ),
             )),
             Some(_) => {
                 if let Some(&first) = first_seen.get(it.id.as_str()) {

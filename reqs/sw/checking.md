@@ -20,7 +20,7 @@
 
 ### Assign missing ids
 
-`tyr check --fix` shall give every item without an id a new UUIDv4 before checking.
+`tyr check --fix` shall give every item without an id, or with a blank one (`id=""`, reported as `missing-id`, never as shared), a new UUIDv4 before checking, written over the blank one where it stands. Any other id that is no UUID shall stay: `invalid-id` shall say to take it out of the tag first.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-2</tyr-field>
@@ -256,7 +256,7 @@ In both UIs a number of Tested (SW-CHECK-37) that counts a status, an outcome, o
 
 `tyr check --fix` shall write only where what is meant is known, and leave the rest as written:
 
-- An id shall be written for an item only when it stands for that item and no other: a UUID that no other item of its project has. A link or reference whose target has another id (blank, `foo`, or one that two items have) shall keep its target and its text, written by key or by id.
+- An id shall be written for an item only when it stands for that item and no other: a UUID that no other item of its project has. A link or reference whose target has another id (none yet, `foo`, or one that two items have) shall keep its target and its text, written by key or by id.
 - The links of an item whose id another item has shall stay as written (SW-EDIT-21); links shall be found by the place of their item in its file, never by its id alone.
 - `tyr check` shall then not promise the fix: a link by key (`link-by-key`), and in an item of its own project a stale link text, shall say which two items share the id and where, or that the id is no UUID, and to settle that first. A stale reference to such an item of this project, and the stale text of a link to one, shall not be reported beside `duplicate-id` or `invalid-id`, which is their cause; one of another project, whose findings are not shown here, shall say it.
 

@@ -24,7 +24,8 @@ within 10 ms.
 ```
 ````
 
-- `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
+- `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand
+  without one, or with `id=""`).
 - `type` is an item type from the model.
 - **Fields** are any other attribute on the tag (`asil="D"`), or
   `<tyr-field name="…">value</tyr-field>` (or `<tyr-field name="…" value="…"/>`) inside the

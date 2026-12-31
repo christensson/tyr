@@ -252,7 +252,7 @@ files that hold items and in no other.
 
 **`--fix`** writes what tyr keeps up to date:
 
-- ids for items without one;
+- ids for items without one, or with a blank one (`id=""`);
 - Markdown tags in the model's tag style, long tags wrapped, and self-closing tags in
   documentation comments paired;
 - stale [references](items.md#references-in-text), the items stale queries find and the rows

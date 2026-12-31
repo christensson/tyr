@@ -939,7 +939,7 @@ pub(crate) fn scan_text_views(
                 message: format!("the item is {}", parse::IN_QUOTE),
             });
         }
-        let raw_id = raw.attr("id").map(str::to_string);
+        let raw_id = raw.written_id().map(str::to_string);
         let item_type = raw.attr("type").unwrap_or("").to_string();
         let obsolete = match raw.attr("obsolete").map(str::trim) {
             None | Some("false") => false,

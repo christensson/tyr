@@ -431,6 +431,13 @@ pub struct AttrSpan {
     pub span: Range<usize>,
 }
 
+impl RawItem {
+    /// The id as written; one of nothing but blanks is none.
+    pub fn written_id(&self) -> Option<&str> {
+        self.attr("id").filter(|id| !id.trim().is_empty())
+    }
+}
+
 /// The attributes of the opening tag at `open` in `scan` (a scan view, or plain text), with
 /// their source ranges, and where its final `>` or `/>` starts. `None` if it does not parse.
 pub fn attr_spans(scan: &str, open: Range<usize>) -> Option<(Vec<AttrSpan>, usize)> {

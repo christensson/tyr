@@ -6,41 +6,44 @@ use super::*;
 // ---------------------------------------------------------------------------------------------
 // Ids
 
-/// Give every item in the file that has no id a new UUIDv4. Returns the new ids.
+/// Give every item in the file that has no id, or a blank one, a new UUIDv4. Returns the new
+/// ids.
 pub fn assign_ids(model: &Model, path: &Path) -> Result<Vec<String>> {
     let doc = Doc::load(model, path)?;
-    let mut opens: Vec<usize> = doc
-        .parsed
-        .raw
-        .iter()
-        .filter(|r| r.attr("id").is_none())
-        .map(|r| r.open.start)
-        .collect();
-    if opens.is_empty() {
+    let mut places = Vec::new();
+    for r in doc.parsed.raw.iter().filter(|r| r.written_id().is_none()) {
+        // A blank one is written over, where it stands.
+        let blank = (r
+            .attr("id")
+            .and(crate::parse::attr_spans(&doc.scan_view, r.open.clone())))
+        .and_then(|(attrs, _)| attrs.into_iter().find(|a| a.name == "id"));
+        let behind_name = r.open.start + "<tyr-item".len();
+        places.push(blank.map_or(behind_name..behind_name, |a| a.span));
+    }
+    if places.is_empty() {
         return Ok(Vec::new());
     }
-    let (out, ids) = with_ids(&doc.text, &mut opens);
+    let (out, ids) = with_ids(&doc.text, &mut places);
     doc.save(&out, model)?;
     Ok(ids)
 }
 
-/// `text` with a new id written into each open tag starting at `opens`, and the ids in the
-/// order of the text. In one pass from the start: inserting into the text once per item
+/// `text` with a new id written at each of `places`, over the attribute that stands there or,
+/// where the place is empty, behind the tag's name; and the ids in the order of the text. In one pass from the start: inserting into the text once per item
 /// would copy the rest of the file each time, which grows with the square of the items.
-pub(super) fn with_ids(text: &str, opens: &mut [usize]) -> (String, Vec<String>) {
-    opens.sort_unstable();
-    let ids: Vec<String> = opens.iter().map(|_| new_id()).collect();
+pub(super) fn with_ids(text: &str, places: &mut [Range<usize>]) -> (String, Vec<String>) {
+    places.sort_unstable_by_key(|p| p.start);
+    let ids: Vec<String> = places.iter().map(|_| new_id()).collect();
     let mut out = String::with_capacity(text.len() + ids.len() * (" id=\"\"".len() + 36));
     let mut from = 0;
-    for (o, id) in opens.iter().zip(&ids) {
-        let at = o + "<tyr-item".len();
+    for (at, id) in places.iter().zip(&ids) {
         #[cfg(test)]
-        crate::growth::step_by(at - from);
-        out.push_str(&text[from..at]);
-        out.push_str(" id=\"");
+        crate::growth::step_by(at.start - from);
+        out.push_str(&text[from..at.start]);
+        out.push_str(if at.is_empty() { " id=\"" } else { "id=\"" });
         out.push_str(id);
         out.push('"');
-        from = at;
+        from = at.end;
     }
     out.push_str(&text[from..]);
     (out, ids)

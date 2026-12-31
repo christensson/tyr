@@ -37,6 +37,16 @@
       ]
     },
     {
+      "case": "blank-id",
+      "hash": "c9235c02a36d06d5",
+      "id": "50b49d8a-5db0-44a3-83ce-71cb8af2b63b",
+      "title": "A blank id is no id",
+      "verifies": [
+        "SW-CHECK-2",
+        "SW-CHECK-18"
+      ]
+    },
+    {
       "case": "blank-unique-values",
       "hash": "1ad5cbb1ca07ac00",
       "id": "bb1135d3-65fc-4a9e-b48f-b2c8c81e7e86",
@@ -3313,7 +3323,7 @@
       "cases": [
         "link-by-key-shared-id"
       ],
-      "hash": "065b992418c7676a",
+      "hash": "da55da48d54d65b0",
       "id": "eaede578-f54c-499c-a81b-9114fd9d7c3f",
       "key": "SW-CHECK-55",
       "title": "`check --fix` never guesses",
@@ -3391,6 +3401,7 @@
     },
     {
       "cases": [
+        "blank-id",
         "duplicate-id-copied",
         "duplicate-link",
         "duplicate-unique-value",

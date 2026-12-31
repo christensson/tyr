@@ -3087,6 +3087,27 @@ Malfunction it reveals: An item without an id skipped or not named.
 ```
 
 ```xml tyr
+<tyr-item id="50b49d8a-5db0-44a3-83ce-71cb8af2b63b" type="case">
+```
+
+### A blank id is no id
+
+Fault: `R-1` has `id=""` and `R-2` `id=" "`.
+
+Near miss: `R-3` has an id.
+
+Expected: Two `missing-id` errors, on `R-1` and `R-2`, saying `tyr check --fix` assigns one; no `invalid-id` and no `duplicate-id`.
+
+Malfunction it reveals: Two blank ids taken for one id that the items share, or a blank id that no command puts right.
+
+```xml tyr
+<tyr-field name="case">blank-id</tyr-field>
+<tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b2a80bf1-5854-4fd8-8778-393b40fa7ecd" type="case">
 ```
 
