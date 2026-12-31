@@ -717,6 +717,42 @@
     "options": [
       "--events run.log"
     ],
+    "reviewed": {
+      "count": 3,
+      "rows": [
+        {
+          "item": "T-1",
+          "reviewed_in": {
+            "commit": "<base>",
+            "date": "<date>",
+            "together": 2,
+            "with_item": true
+          },
+          "target": "R-1",
+          "type": "verifies"
+        },
+        {
+          "item": "T-2",
+          "reviewed_in": {
+            "commit": "<head>",
+            "date": "<date>",
+            "together": 2
+          },
+          "target": "R-2",
+          "type": "verifies"
+        },
+        {
+          "item": "T-4",
+          "reviewed_in": {
+            "commit": "<head>",
+            "date": "<date>",
+            "together": 2
+          },
+          "target": "R-4",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [],
     "verdict": {
       "check": {

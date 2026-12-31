@@ -3465,6 +3465,26 @@ Malfunction it reveals: A review said to follow a change of the requirement alon
 ```
 
 ```xml tyr
+<tyr-item id="18398c3a-c812-4a79-bbc5-30c20c05b429" type="case">
+```
+
+### Every link whose review stands
+
+Fault: none; an auditor asks when each link of a baseline was reviewed. `R-1` refines `N-1` and `T-1` verifies `R-1`, reviewed in the base, after which `R-1` moved to another file. `T-2` verifies `R-2`, reviewed and not committed.
+
+Near miss: `R-2`, whose need changed since the review, `R-3`, whose need is obsolete now, `R-4`, reviewed by nobody, and the link of `R-1` of a type that is not reviewed.
+
+Expected: `report --since HEAD` lists the links of `R-1` and `T-1` with the base's commit and that of `T-2` as not in a commit yet, and no other.
+
+Malfunction it reveals: A reviewed link left out of the list for its type or because no run is given, one that waits for review shown as reviewed, or the commit that moved an item named as that of its review.
+
+```xml tyr
+<tyr-field name="case">report-change-all-reviewed</tyr-field>
+<tyr-link type="verifies" target="6ff295cc-f98c-4a5d-b021-414d23871023"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c983047f-b875-41cd-b78a-8ab145b0d0f8" type="case">
 ```
 

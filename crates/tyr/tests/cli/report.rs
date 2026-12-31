@@ -930,3 +930,153 @@ fn report_names_tests_whose_code_changed() {
     write_file(p, "a.rs", &text);
     assert!(!of(&["--base", "HEAD"]).contains("The code below"));
 }
+
+/// <tyr-item id="584217a9-df94-4d21-b058-60cc0aad88bb" type="integrationtest">
+/// The baseline report lists every reviewed link in a folded table, of each reviewed type and
+/// without a run, with the commit that recorded it and never a name, also with `--head REV`,
+/// where it is what a checkout of REV gives; of a shallow clone and without version control it
+/// says why the commit is not known. `--limit` cuts it, `--summary` and other sections leave it
+/// out, a path narrows it, a change report refuses to list it so and a model without reviewed
+/// links has none.
+/// <tyr-link type="verifies" target="6ff295cc-f98c-4a5d-b021-414d23871023"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_lists_every_reviewed_link() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path()).join("deep/project");
+    std::fs::create_dir_all(p).unwrap();
+    if !case_with_base(p, "report-change-all-reviewed") {
+        return;
+    }
+    let named = [
+        "-c",
+        "user.name=Zoe Zebra",
+        "commit",
+        "-q",
+        "--amend",
+        "--no-edit",
+        "--author=Zoe Zebra <zoe@zebra.example>",
+    ];
+    assert!(git(p, &named));
+    let of = |dir: &std::path::Path, args: &[&str]| {
+        let r = tyr(dir, &[&["report"], args].concat());
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{args:?}");
+        let list = r.stdout.split_once("<details><summary>Reviewed links (");
+        list.map(|(_, l)| l.split_once("</details>").unwrap().0.to_string())
+    };
+    let who = git_out(p, &["log", "-1", "--format=%h %as %an"]);
+    let who = git_out(p, &["rev-parse", "HEAD"]).trim()[..8].to_string()
+        + " "
+        + who.split_once(' ').unwrap().1;
+    let mut who = who.trim().splitn(3, ' ');
+    let (hash, day, author) = (
+        who.next().unwrap(),
+        who.next().unwrap(),
+        who.next().unwrap(),
+    );
+    let list = of(p, &[]).unwrap();
+    let base = format!("{hash} of {day}, one of 4 links, with the item");
+    assert!(list.starts_with("3)</summary>\n\n"), "{list}");
+    assert!(list.contains("does not say who judged it"), "{list}");
+    let rows = format!(
+        "|---|---|---|---|\n\
+         | R-1 | refines | N-1 | {base} |\n\
+         | T-1 | verifies | R-1 | {base} |\n\
+         | T-2 | verifies | R-2 | not known: it is not in the last commit yet |\n"
+    );
+    assert!(list.contains(&rows), "{list}");
+    assert!(!list.contains(author), "{list}");
+    let json = tyr(p, &["report", "--format", "json"]);
+    assert!(!json.stdout.contains(author), "{}", json.stdout);
+
+    // Cut, narrowed, left out.
+    let cut = of(p, &["--limit", "1", "--section", "reviews"]).unwrap();
+    assert!(
+        cut.contains("| R-1 | refines |") && !cut.contains("| T-1 |"),
+        "{cut}"
+    );
+    assert!(cut.contains("and 2 more"), "{cut}");
+    assert!(!of(p, &["--summary"]).unwrap().contains("| R-1 |"));
+    assert_eq!(of(p, &["--section", "open"]), None);
+    assert!(of(p, &["moved.md"]).unwrap().starts_with("1)"));
+    assert!(of(p, &["n.md"]).unwrap().contains("none"));
+    assert_eq!(of(p, &["--base", "HEAD"]), None);
+
+    // A version, as in a checkout of it.
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "head"]));
+    let head = tyr(p, &["report", "--head", "HEAD~1"]).stdout;
+    assert!(git(p, &["checkout", "-q", "HEAD~1"]));
+    let there = tyr(p, &["report"]).stdout;
+    assert_eq!(head, there);
+    assert!(there.contains("Reviewed links (4)"), "{there}");
+    assert!(git(p, &["checkout", "-q", "-"]));
+
+    // Not known.
+    let root = common::real_path(d.path());
+    let url = format!("file://{}", p.display());
+    let to = root.join("shallow");
+    assert!(git(
+        &root,
+        &["clone", "-q", "--depth", "1", &url, to.to_str().unwrap()]
+    ));
+    let list = of(&to, &[]).unwrap();
+    assert_eq!(list.matches("| not known: ").count(), 3, "{list}");
+    std::fs::remove_dir_all(to.join(".git")).unwrap();
+    replace(&to, "tyr-model.yaml", "vcs: git\n", "");
+    let list = of(&to, &[]).unwrap();
+    assert_eq!(
+        list.matches("not known: no version control").count(),
+        3,
+        "{list}"
+    );
+    let model = read(&to, "tyr-model.yaml").replace(", review: true", "");
+    write_file(&to, "tyr-model.yaml", &model);
+    assert_eq!(of(&to, &[]), None);
+}
+
+/// <tyr-item id="b3a62339-67fd-4ce9-8ba8-a63bc59dd8a1" type="integrationtest" runs_on="linux, macos">
+/// The report asks git as often for one reviewed link as for sixty, and with `--summary` less.
+/// <tyr-link type="verifies" target="6ff295cc-f98c-4a5d-b021-414d23871023"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn report_reads_the_history_of_reviews_once() {
+    let calls = |links: usize| {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        let model = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\nlinks:\n  - {name: refines, from: req, to: req, review: true}\n";
+        write_file(p, "tyr-model.yaml", model);
+        let id = |n: usize| format!("{n:08}-1111-4111-8111-111111111111");
+        let item = |n: usize, link: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n{link}Text {n}.\n</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(0));
+        let all: String = (1..=links).map(|n| item(n, &link)).collect();
+        write_file(p, "r.md", &(item(0, "") + &all));
+        if !git(p, &["init", "-q"]) {
+            eprintln!("git is not installed: skipped");
+            return None;
+        }
+        assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+        assert_eq!(tyr(p, &["review", "."]).code, 0);
+        assert!(git(p, &["commit", "-qam", "Second"]));
+        let git = CountedGit::new();
+        let (r, whole) = git.run(p, &["report"]);
+        assert_eq!(
+            r.stdout.matches("| refines | R-0 | ").count(),
+            links,
+            "{}",
+            r.stdout
+        );
+        let (_, summary) = git.run(p, &["report", "--summary"]);
+        Some((whole, summary))
+    };
+    let (Some(one), Some(sixty)) = (calls(1), calls(60)) else {
+        return;
+    };
+    assert_eq!(one, sixty);
+    assert!(one.1 < one.0, "{one:?}");
+}

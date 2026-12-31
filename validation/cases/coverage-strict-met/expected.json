@@ -105,6 +105,19 @@
     "options": [
       "--strict"
     ],
+    "reviewed": {
+      "count": 1,
+      "rows": [
+        {
+          "item": "dddddddd-0000-4000-8000-00000000000a",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-1",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [
       {
         "covered": 1,

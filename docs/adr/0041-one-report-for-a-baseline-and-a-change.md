@@ -22,7 +22,8 @@ while a branch usually changes a few files.
 - **One operation, two modes** (ADR 0003): `report`, over the CLI and MCP. Without `base`
   a baseline: the manifest, a verdict per gate, the items with their hashes (`impact`'s
   item hash, which `expected` compares), a trace matrix per coverage rule both ways with
-  its gaps first, and every open finding and suspect or unreviewed link with its reason;
+  its gaps first, every open finding and suspect or unreviewed link with its reason, and
+  every reviewed link with the commit that recorded its review (never its author);
   `since` adds what changed since then, as `impact` and `diff` find it. With `base`, as
   in `impact` (the version compared with; CI passes the merge base), a change: changed
   items as word diffs, the items affected, links made suspect, findings and gaps

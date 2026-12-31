@@ -919,7 +919,8 @@ fn confirmed(
     (asked.into_iter().zip(found))
         .filter_map(|(k, j)| {
             let j = j?;
-            let name = ws.summary_ref(pending[k].target).name();
+            // With its project: an item here can have its key too.
+            let name = ws.summary_ref(pending[k].target).full_name();
             Some((
                 k,
                 (j.changed.clone(), diff_command(ws, &name, &j.commit.id)),
@@ -956,21 +957,21 @@ fn first(w: &World, target: ItemRef) -> Option<String> {
     ))
 }
 
-/// The links of `items` whose review is current, in item and then link order, each with the
-/// commit that recorded it.
-fn current(
+/// The links of `items` whose review is current, in item and then link order.
+pub(in crate::api) fn current_marks(
     ws: &Workspace,
-    items: &[usize],
-    args: &ReviewArgs,
+    items: impl IntoIterator<Item = usize>,
+    link_type: Option<&str>,
     to: Option<ItemRef>,
-) -> Result<Vec<ReviewLink>> {
+) -> Vec<Mark> {
     let w = ws.snapshot().world();
     let mut marks: Vec<Mark> = Vec::new();
-    for &i in items {
+    for i in items {
+        crate::stop::here();
         let me = ItemRef::local(i);
         let mut these: Vec<Mark> = (w.edges(me).iter())
             .filter(|e| e.outgoing && to.is_none_or(|t| t == e.other))
-            .filter(|e| (args.link_type.as_ref()).is_none_or(|t| *t == w.link(e).link_type))
+            .filter(|e| link_type.is_none_or(|t| t == w.link(e).link_type))
             .filter(|e| crate::review::edge_review(&w, me, e) == Some(LinkReview::Current))
             .map(|e| Mark {
                 item: me,
@@ -982,6 +983,18 @@ fn current(
         these.dedup();
         marks.extend(these);
     }
+    marks
+}
+
+/// [`current_marks`], each with the commit that recorded it.
+fn current(
+    ws: &Workspace,
+    items: &[usize],
+    args: &ReviewArgs,
+    to: Option<ItemRef>,
+) -> Result<Vec<ReviewLink>> {
+    let w = ws.snapshot().world();
+    let marks = current_marks(ws, items.iter().copied(), args.link_type.as_deref(), to);
     let found = match args.reviewed_version {
         true => recorded(ws, None, &marks)?.into_iter().map(Some).collect(),
         false => vec![None; marks.len()],

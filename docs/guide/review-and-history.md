@@ -551,7 +551,9 @@ Without `--base`, the report holds:
 - a trace matrix per coverage rule both ways (the items each covers and is covered by), with
   its gaps first;
 - every open finding and suspect or unreviewed link with why (`none open` when there is
-  none).
+  none);
+- where the model reviews links, every link whose review stands, with the commit that recorded it
+  ([below](#every-reviewed-link)).
 
 `--since REV` adds the items now obsolete, removed, in force again, added and changed since then, in
 this order (a document whose own fields changed among them), a short value of a field with the old
@@ -580,6 +582,20 @@ tyr report --head v0.9 --since v0.8 --events 'releases/v0.9/*' > v0.9.md
 ```
 
 A version that cannot be read whole is refused ([when](events.md#judging-a-version-that-was-released)).
+
+#### Every reviewed link
+
+Where the model reviews links, **Reviewed links** lists every link whose review stands, those
+between requirements too and with no run given, each with the commit that recorded it:
+
+```
+| Item | Link | Target | Review recorded in |
+| SW-7 | refines | SYS-12 | 9aef1fec of 2026-12-20, one of 30 links |
+```
+
+It is the list to give to an auditor who asks [when a link was
+reviewed](#when-a-link-was-reviewed): who judged isn't recorded, and nobody is named. The approval of
+the change that holds the commit says who agreed to it. `--section reviews` gives it alone.
 
 ### A change
 

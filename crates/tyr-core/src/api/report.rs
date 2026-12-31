@@ -20,7 +20,7 @@ use super::check::CheckArgs;
 use super::coverage::{Doubts, OtherVersion, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::ImpactArgs;
-use super::history::recorded;
+use super::history::{ReviewedIn, recorded};
 use super::how_far::{Progress, decided_short};
 use super::review::ReviewArgs;
 use super::scope::Scope;
@@ -84,6 +84,7 @@ impl Section {
         Section::Items,
         Section::Trace,
         Section::Open,
+        Section::Reviews,
         Section::Events,
         Section::Since,
     ];
@@ -547,6 +548,17 @@ pub struct OpenLink {
     pub reason: String,
 }
 
+/// A link whose review stands: its target is as it was reviewed.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Reviewed {
+    pub item: String,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+    /// The commit that recorded the review, without its author: not who judged, or when.
+    pub reviewed_in: ReviewedIn,
+}
+
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Open {
     /// Every finding of `check`.
@@ -890,6 +902,10 @@ pub struct ReportResult {
     pub gaps: Option<Vec<GapChange>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviews: Option<Rows<ReviewDone>>,
+    /// Of a baseline, with a reviewed link type: every link whose review stands, each with the
+    /// commit that recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<Rows<Reviewed>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1015,6 +1031,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         findings: None,
         gaps: None,
         reviews: None,
+        reviewed: None,
         model: None,
         inputs: None,
         only_reviewed: 0,
@@ -1340,6 +1357,40 @@ fn reviews_recorded(
     Ok(())
 }
 
+/// Every link of the items in `scope` whose review stands, by item; the commits only of those
+/// shown, all from one reading of the history.
+fn reviewed(
+    ws: &Workspace,
+    at: Option<&AtVersion>,
+    scope: &Scope,
+    size: Size,
+) -> Result<Rows<Reviewed>> {
+    let items = &ws.project().items;
+    let these = (0..items.len()).filter(|&i| scope.contains(&items[i].file));
+    let mut links: Vec<_> = (super::review::current_marks(ws, these, None, None).into_iter())
+        .map(|m| {
+            let ty = ws.item_ref(m.item).links[m.link].link_type.clone();
+            let name = |i| ws.summary_ref(i).full_name();
+            ((name(m.item), ty, name(m.target)), m)
+        })
+        .collect();
+    links.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let Rows { count, rows } = Rows::new(links, size);
+    let marks: Vec<_> = rows.iter().map(|(_, m)| *m).collect();
+    let rows = (rows.into_iter().zip(recorded(ws, at, &marks)?))
+        .map(|(((item, link_type, target), _), found)| Reviewed {
+            item,
+            link_type,
+            target,
+            reviewed_in: ReviewedIn {
+                author: None,
+                ..found
+            },
+        })
+        .collect();
+    Ok(Rows { count, rows })
+}
+
 /// The baseline of `ws`, or of the version `at`, whose workspace `ws` is.
 fn baseline(
     (ws, at): (&Workspace, Option<&AtVersion>),
@@ -1435,6 +1486,9 @@ fn baseline(
                 })
                 .collect(),
         });
+    }
+    if wants(Section::Reviews) && !ws.project().model.reviewed_types().is_empty() {
+        r.reviewed = Some(reviewed(ws, at, scope, size)?);
     }
     if let Some(since) = &args.since
         && wants(Section::Since)

@@ -161,6 +161,91 @@
         "count": 0
       }
     },
+    "reviewed": {
+      "count": 10,
+      "rows": [
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-1",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-10",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-2",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-3",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-4",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-5",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-6",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-7",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-8",
+          "type": "verifies"
+        },
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-9",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [],
     "verdict": {
       "check": {

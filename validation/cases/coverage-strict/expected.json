@@ -178,6 +178,9 @@
     "options": [
       "--strict"
     ],
+    "reviewed": {
+      "count": 0
+    },
     "trace": [
       {
         "covered": 1,

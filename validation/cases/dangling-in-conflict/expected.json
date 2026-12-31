@@ -266,6 +266,9 @@
         ]
       }
     },
+    "reviewed": {
+      "count": 0
+    },
     "trace": [],
     "verdict": {
       "check": {

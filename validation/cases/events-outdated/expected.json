@@ -995,6 +995,27 @@
     "options": [
       "--events run.log"
     ],
+    "reviewed": {
+      "count": 2,
+      "rows": [
+        {
+          "item": "T-1",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-1",
+          "type": "verifies"
+        },
+        {
+          "item": "T-3",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-2",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [],
     "verdict": {
       "check": {

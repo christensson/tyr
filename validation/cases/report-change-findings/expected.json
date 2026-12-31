@@ -440,6 +440,27 @@
     "options": [
       "--since HEAD"
     ],
+    "reviewed": {
+      "count": 2,
+      "rows": [
+        {
+          "item": "T-2",
+          "reviewed_in": {
+            "not_known": "it is not in the last commit yet"
+          },
+          "target": "R-2",
+          "type": "verifies"
+        },
+        {
+          "item": "T-4",
+          "reviewed_in": {
+            "not_known": "it is not in the last commit yet"
+          },
+          "target": "R-4",
+          "type": "verifies"
+        }
+      ]
+    },
     "since": {
       "affected": {
         "count": 1,

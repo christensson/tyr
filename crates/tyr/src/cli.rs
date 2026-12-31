@@ -376,7 +376,8 @@ pub enum Command {
     ///
     /// Without --base, a baseline: the stamp (which tyr, model and commit), a verdict per
     /// gate, every item with its hash, a trace matrix per coverage rule both ways with the
-    /// gaps first, and every open finding and suspect or unreviewed link with its reason;
+    /// gaps first, every open finding and suspect or unreviewed link with its reason, and
+    /// every reviewed link with the commit that recorded its review;
     /// --since REV adds what changed since that version. With --base REV, a change (both
     /// need `vcs: git`): the changed items with their text as
     /// a word diff, the items affected, links made suspect, check findings and coverage
@@ -994,7 +995,7 @@ pub struct ReportCli {
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
     /// Only this section (repeatable; the manifest always): verdict, items, trace, open,
-    /// since (baseline); verdict, changed, impact, findings, gaps, reviews, model, inputs
+    /// reviews, since (baseline); verdict, changed, impact, findings, gaps, reviews, model, inputs
     /// (change).
     #[arg(long, value_name = "SECTION", value_delimiter = ',')]
     pub section: Vec<String>,

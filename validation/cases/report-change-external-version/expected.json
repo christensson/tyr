@@ -436,6 +436,9 @@
     "options": [
       "--since HEAD"
     ],
+    "reviewed": {
+      "count": 0
+    },
     "since": {
       "affected": {
         "count": 2,

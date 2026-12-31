@@ -2525,7 +2525,7 @@ fn run_project(
                 for l in r.links.iter().filter(|l| l.group.is_none() == alone) {
                     if let Some(c) = &l.reviewed_version {
                         let short = c.id[..c.id.len().min(8)].to_string();
-                        let one = (l.target.name(), short);
+                        let one = (l.target.full_name(), short);
                         if !seen.contains(&one) {
                             seen.push(one);
                         }

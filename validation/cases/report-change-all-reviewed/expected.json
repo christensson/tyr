@@ -1,0 +1,556 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fda980a6af8104d28536e965de499883ce86cdc697e34893d3b598569740f30d"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 3,
+      "rows": [
+        {
+          "became": "now_obsolete",
+          "change": "retired",
+          "fields": [
+            {
+              "name": "obsolete",
+              "new": "true"
+            }
+          ],
+          "item": {
+            "end_line": 11,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "N-3",
+            "line": 9,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "The vehicle shall roll in neutral.",
+            "type": "need"
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 5,
+            "file": "moved.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000011",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+            "title": "The brake shall hold.",
+            "type": "req"
+          },
+          "moved": {
+            "from": "r.md",
+            "to": "moved.md"
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "N-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "The vehicle shall start on ice.",
+            "type": "need"
+          },
+          "text": {
+            "added": 3,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The vehicle shall "
+              },
+              {
+                "op": "delete",
+                "text": "start."
+              },
+              {
+                "op": "insert",
+                "text": "start on ice."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-2",
+            "line": 7,
+            "message": "'verifies' link to R-2 has not been reviewed: read both items, then confirm it (`tyr review T-2 --to R-2`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 2,
+            "message": "'refines' link to N-2 is suspect: N-2 changed since the link was reviewed. See what changed (`tyr review --list --to N-2`); if the link still holds, confirm it (`tyr review R-2 --to N-2`)",
+            "severity": "warning"
+          },
+          {
+            "code": "link-to-obsolete",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 7,
+            "message": "'refines' link to N-3, which is obsolete: point it at the item that replaced it (`tyr link R-3 refines NEW --instead-of N-3`); without a replacement, removing it (`tyr unlink R-3 refines N-3`) ends this trace",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 1
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fda980a6af8104d28536e965de499883ce86cdc697e34893d3b598569740f30d"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "name": "R-2",
+              "title": "The brake shall release."
+            },
+            "link": "refines",
+            "review": "suspect",
+            "via": "N-2"
+          },
+          {
+            "distance": 2,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000022",
+              "name": "T-2",
+              "title": "Releases on a slope."
+            },
+            "link": "verifies",
+            "via": "R-2"
+          }
+        ]
+      },
+      "made_suspect": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "R-2",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "N-2",
+            "type": "refines"
+          }
+        ]
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fda980a6af8104d28536e965de499883ce86cdc697e34893d3b598569740f30d"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "options": [
+      "--base HEAD"
+    ],
+    "reviews": {
+      "count": 1,
+      "rows": [
+        {
+          "after": "first_review",
+          "item": "T-2",
+          "target": "R-2",
+          "type": "verifies",
+          "was": "unreviewed",
+          "why": "no review recorded before"
+        }
+      ]
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 1,
+        "findings_introduced": 2,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 1,
+        "model_changed": false,
+        "only_reviewed": 1,
+        "reviews_after": {
+          "first_review": 1
+        },
+        "reviews_done": 1
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 3
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 1
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fda980a6af8104d28536e965de499883ce86cdc697e34893d3b598569740f30d"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 9,
+      "rows": [
+        {
+          "file": "moved.md",
+          "hash": "35483208fedd8c4d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall hold.",
+          "type": "req"
+        },
+        {
+          "file": "n.md",
+          "hash": "9faa64605f1b16c6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "N-1",
+          "line": 1,
+          "title": "The vehicle shall stand still on a slope.",
+          "type": "need"
+        },
+        {
+          "file": "n.md",
+          "hash": "dc55cfe2fee82db6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "N-2",
+          "line": 5,
+          "title": "The vehicle shall start on ice.",
+          "type": "need"
+        },
+        {
+          "file": "n.md",
+          "hash": "77e2e213187f4e5c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "N-3",
+          "line": 9,
+          "obsolete": true,
+          "title": "The vehicle shall roll in neutral.",
+          "type": "need"
+        },
+        {
+          "file": "r.md",
+          "hash": "9cf7b8107c67f5c6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "R-2",
+          "line": 1,
+          "title": "The brake shall release.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "3af3c0c642721a66",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "R-3",
+          "line": 6,
+          "title": "The brake shall open in neutral.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "34b8208c4a28edd2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "R-4",
+          "line": 11,
+          "title": "The brake shall warn.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "51e5ead27a3abafa",
+          "id": "aaaaaaaa-0000-4000-8000-000000000021",
+          "key": "T-1",
+          "line": 1,
+          "title": "Holds on a slope.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "279248f3b725f5b6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000022",
+          "key": "T-2",
+          "line": 6,
+          "title": "Releases on a slope.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fda980a6af8104d28536e965de499883ce86cdc697e34893d3b598569740f30d"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 2,
+            "message": "'refines' link to N-2 is suspect: N-2 changed since the link was reviewed. See what changed (`tyr review --list --to N-2`); if the link still holds, confirm it (`tyr review R-2 --to N-2`)",
+            "severity": "warning"
+          },
+          {
+            "code": "link-to-obsolete",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 7,
+            "message": "'refines' link to N-3, which is obsolete: point it at the item that replaced it (`tyr link R-3 refines NEW --instead-of N-3`); without a replacement, removing it (`tyr unlink R-3 refines N-3`) ends this trace",
+            "severity": "warning"
+          },
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 12,
+            "message": "'refines' link to N-1 has not been reviewed: read both items, then confirm it (`tyr review R-4 --to N-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "R-2",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "N-2",
+            "type": "refines"
+          },
+          {
+            "item": "R-4",
+            "reason": "no review recorded",
+            "state": "unreviewed",
+            "target": "N-1",
+            "type": "refines"
+          }
+        ]
+      }
+    },
+    "options": [
+      "--since HEAD"
+    ],
+    "reviewed": {
+      "count": 3,
+      "rows": [
+        {
+          "item": "R-1",
+          "reviewed_in": {
+            "commit": "<base>",
+            "date": "2026-01-01T00:00:00Z",
+            "together": 4,
+            "with_item": true
+          },
+          "target": "N-1",
+          "type": "refines"
+        },
+        {
+          "item": "T-1",
+          "reviewed_in": {
+            "commit": "<base>",
+            "date": "2026-01-01T00:00:00Z",
+            "together": 4,
+            "with_item": true
+          },
+          "target": "R-1",
+          "type": "verifies"
+        },
+        {
+          "item": "T-2",
+          "reviewed_in": {
+            "not_known": "it is not in the last commit yet"
+          },
+          "target": "R-2",
+          "type": "verifies"
+        }
+      ]
+    },
+    "since": {
+      "affected": {
+        "count": 2,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "name": "R-2",
+              "title": "The brake shall release."
+            },
+            "link": "refines",
+            "review": "suspect",
+            "via": "N-2"
+          },
+          {
+            "distance": 2,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000022",
+              "name": "T-2",
+              "title": "Releases on a slope."
+            },
+            "link": "verifies",
+            "via": "R-2"
+          }
+        ]
+      },
+      "changed": {
+        "count": 4,
+        "rows": [
+          {
+            "became": "now_obsolete",
+            "change": "retired",
+            "item": {
+              "end_line": 11,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "N-3",
+              "line": 9,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "title": "The vehicle shall roll in neutral.",
+              "type": "need"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 5,
+              "file": "moved.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "R-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "The brake shall hold.",
+              "type": "req"
+            },
+            "parts": [
+              "file"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 7,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "key": "N-2",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "title": "The vehicle shall start on ice.",
+              "type": "need"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 9,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000022",
+              "key": "T-2",
+              "line": 6,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000022",
+              "title": "Releases on a slope.",
+              "type": "test"
+            },
+            "parts": [
+              "links"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      },
+      "now_obsolete": 1,
+      "only_reviewed": 1
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 3
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 1
+    }
+  }
+}

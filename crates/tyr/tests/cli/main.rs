@@ -232,3 +232,41 @@ fn change(dir: &std::path::Path, rel: &str, old: &str, new: &str) {
     assert!(text.contains(old), "{rel} lacks {old}: {text}");
     write_file(dir, rel, &text.replacen(old, new, 1));
 }
+
+/// A `git` before the real one on the path that notes each call.
+#[cfg(unix)]
+struct CountedGit {
+    bin: tempfile::TempDir,
+    path: String,
+}
+
+#[cfg(unix)]
+impl CountedGit {
+    fn new() -> CountedGit {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let path = std::env::var("PATH").unwrap_or_default();
+        let real = (std::env::split_paths(&path).map(|d| d.join("git")))
+            .find(|g| g.is_file())
+            .expect("a git on the path");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            bin.path().join("calls").display(),
+            real.display()
+        );
+        let shim = bin.path().join("git");
+        std::fs::write(&shim, script).unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{path}", bin.path().display());
+        CountedGit { bin, path }
+    }
+
+    /// What `tyr args` in `dir` gives, and how often it called git.
+    fn run(&self, dir: &std::path::Path, args: &[&str]) -> (Run, usize) {
+        let log = self.bin.path().join("calls");
+        let _ = std::fs::remove_file(&log);
+        let r = tyr_env(dir, args, &[("PATH", &self.path)]);
+        let calls = std::fs::read_to_string(&log).unwrap_or_default();
+        (r, calls.lines().count())
+    }
+}

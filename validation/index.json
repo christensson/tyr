@@ -2073,6 +2073,15 @@
       ]
     },
     {
+      "case": "report-change-all-reviewed",
+      "hash": "c62030731d089e82",
+      "id": "18398c3a-c812-4a79-bbc5-30c20c05b429",
+      "title": "Every link whose review stands",
+      "verifies": [
+        "SW-REP-16"
+      ]
+    },
+    {
       "case": "report-change-base-model",
       "hash": "d0a74a0b83610b62",
       "id": "b4ad3a6a-ead5-41d4-ba8b-18637ccc3d05",
@@ -2806,11 +2815,11 @@
         "SW-CLI-14"
       ],
       "found_in": "0.2.0",
-      "hash": "bf2f251028411316",
+      "hash": "50ebf877b72dd737",
       "id": "03b020b5-bf64-4585-bd18-338360abdd96",
       "key": "KI-5",
       "kind": "limit",
-      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` of one item to one other and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and a report with a run's results, name the commit that recorded each review and how many it recorded at once; let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.",
+      "text": "A reviewed link holds the fingerprint of its target as it was reviewed, not who reviewed it or when; `tyr link` of one item to one other and `tyr create` write the fingerprint themselves, and `tyr review PATH` confirms every link under a path at once. A group confirmed after one look (`tyr review --group`) looks in the file like links judged one by one. Workaround: `tyr review --list --all`, and every baseline report, name the commit that recorded each review and how many it recorded at once; let the approval of the change review and the commit author carry who reviewed, and review a diff that writes fingerprints like any other change.",
       "title": "A review fingerprint does not record who reviewed",
       "uses": [
         "U4"
@@ -4898,6 +4907,18 @@
     },
     {
       "cases": [
+        "report-change-all-reviewed"
+      ],
+      "hash": "aa7c4c0faa2f756c",
+      "id": "6ff295cc-f98c-4a5d-b021-414d23871023",
+      "key": "SW-REP-16",
+      "title": "Every reviewed link with its commit",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -5070,6 +5091,7 @@
         "SW-REP-13",
         "SW-REP-14",
         "SW-REP-15",
+        "SW-REP-16",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

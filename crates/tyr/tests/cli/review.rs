@@ -926,7 +926,7 @@ fn review_diff_of_an_external_in_another_repository() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let start = r
         .stderr
-        .find("`tyr diff CUS-BRK-2 --base ")
+        .find("`tyr diff tyr/brake-customer-reqs:CUS-BRK-2 --base ")
         .expect(&r.stderr)
         + 1;
     let hint = &r.stderr[start..start + r.stderr[start..].find('`').unwrap()];
@@ -1552,9 +1552,20 @@ fn review_says_what_was_confirmed_in_another_project() {
             assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
         }
         assert!(git(at, &["add", "-A"]) && git(at, &["commit", "-qm", "First"]));
+        // An item here with the key of the target.
+        let here = "\n<tyr-item id=\"0a0a0a0a-1111-4111-8111-111111111111\" type=\"sys_req\" key=\"CUS-BRK-2\">\nAnother.\n</tyr-item>\n";
+        write_file(p, "here.md", here);
         let r = tyr(&other, &["set", "CUS-BRK-2", "--text", "Within 90 ms."]);
         assert_eq!(r.code, 0, "{}", r.stderr);
-        let r = tyr(p, &["review", "SYS-BRK-1", "--to", "CUS-BRK-2"]);
+        let r = tyr(
+            p,
+            &[
+                "review",
+                "SYS-BRK-1",
+                "--to",
+                "tyr/brake-customer-reqs:CUS-BRK-2",
+            ],
+        );
         assert!(r.stdout.contains("(was suspect: text)"), "{}", r.stdout);
         let command = command_of(&r.stdout, "CUS-BRK-2");
         let args: Vec<&str> = command.iter().map(String::as_str).collect();
@@ -1572,7 +1583,6 @@ fn review_says_what_was_confirmed_in_another_project() {
 #[cfg(unix)]
 #[test]
 fn review_reads_the_history_of_named_items_only() {
-    use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let p = d.path();
     let model = "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\n  - {name: test, fields: [{name: key, type: string, unique: true}]}\nlinks:\n  - {name: verifies, from: test, to: [req], review: true}\n";
@@ -1609,36 +1619,13 @@ fn review_reads_the_history_of_named_items_only() {
     reqs("Close soon");
     assert!(git(p, &["commit", "-qam", "Second"]));
 
-    // A git that notes each call.
-    let bin = tempfile::tempdir().unwrap();
-    let path = std::env::var("PATH").unwrap_or_default();
-    let log = bin.path().join("calls");
-    let real = (std::env::split_paths(&path).map(|d| d.join("git")))
-        .find(|g| g.is_file())
-        .unwrap();
-    let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-        log.display(),
-        real.display()
-    );
-    let shim = bin.path().join("git");
-    std::fs::write(&shim, script).unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{path}", bin.path().display());
+    let git = CountedGit::new();
     let calls = |args: &[&str], links: usize| {
-        let _ = std::fs::remove_file(&log);
-        let r = tyr_env(p, args, &[("PATH", &path)]);
+        let (r, calls) = git.run(p, args);
         assert_eq!(r.code, 0, "{}", r.stderr);
-        assert_eq!(
-            r.stdout.matches("(was suspect").count(),
-            links,
-            "{}",
-            r.stdout
-        );
-        std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .lines()
-            .count()
+        let said = r.stdout.matches("(was suspect").count();
+        assert_eq!(said, links, "{}", r.stdout);
+        calls
     };
     let one = calls(&["review", "T-1"], 1);
     let forty = calls(&["review", "T-2"], 40);

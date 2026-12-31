@@ -403,6 +403,30 @@
     "options": [
       "--since HEAD"
     ],
+    "reviewed": {
+      "count": 2,
+      "rows": [
+        {
+          "item": "T-1",
+          "reviewed_in": {
+            "not_known": "it is not in the last commit yet"
+          },
+          "target": "R-1",
+          "type": "verifies"
+        },
+        {
+          "item": "T-4",
+          "reviewed_in": {
+            "commit": "<base>",
+            "date": "2026-01-01T00:00:00Z",
+            "together": 4,
+            "with_item": true
+          },
+          "target": "R-2",
+          "type": "verifies"
+        }
+      ]
+    },
     "since": {
       "affected": {
         "count": 3,

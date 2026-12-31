@@ -1,0 +1,9 @@
+<tyr-item id="aaaaaaaa-0000-4000-8000-000000000021" type="test" key="T-1">
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000011" reviewed="v2:sha256:c036044364441a26"/>
+Holds on a slope.
+</tyr-item>
+
+<tyr-item id="aaaaaaaa-0000-4000-8000-000000000022" type="test" key="T-2">
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000012"/>
+Releases on a slope.
+</tyr-item>

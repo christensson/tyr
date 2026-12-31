@@ -232,3 +232,19 @@ The line shall be no finding: no link shall be suspect by it, and no exit status
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6ff295cc-f98c-4a5d-b021-414d23871023" type="sw-req" status="implemented" uses="U5">
+```
+
+### Every reviewed link with its commit
+
+In a model with a reviewed link type, the baseline report shall list, folded and by item, every link of the items in its scope whose review stands, of whatever reviewed type and also without `--events`, each with the commit that recorded the review and its date, or why that is not known (SW-CLI-29) (`reviewed` in JSON, the section `reviews`). A link that waits for review shall not be among them, nor one from or to an obsolete item. The list shall say that the commit does not tell who judged, or when before it, and shall not name its author.
+
+The history of a project shall be read once for the whole list, for the rows shown only: with `--limit N` for the first N, with `--summary` not at all, the count staying that of all. With `--head REV` the list shall be what a clean checkout of REV gives.
+
+```xml tyr
+<tyr-field name="key">SW-REP-16</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

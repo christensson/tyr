@@ -171,7 +171,8 @@ AI assistants connect with `tyr mcp --readonly`. Without it, `tyr_review` refuse
 and several items without `to`; that is a guard rail, not a lock: an assistant with a shell can run
 `tyr review .` itself.
 - Why: a fingerprint says that a link was confirmed, not who confirmed it or how (KI-5).
-  The change review carries the who; its report lists the reviews done.
+  The change review carries the who; its report lists the reviews done, and
+  the baseline's every reviewed link with the commit that recorded it.
 - If not met: the fingerprint is a keystroke, not a review.
 
 **A14. A released item is retired with `tyr obsolete`, never deleted, and no key is used

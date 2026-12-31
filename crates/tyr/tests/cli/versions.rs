@@ -738,7 +738,9 @@ fn no_link_is_reviewed_against_another_version() {
     let r = tyr(&app, &["review", "T-1", "--to", "x/lib:N-1"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
-        r.stdout.contains(&format!("(was suspect); {says}")),
+        r.stdout
+            .contains("(was suspect: text) what changed: `tyr diff x/lib:N-1 --base ")
+            && r.stdout.contains(&format!("`; {says}")),
         "{}",
         r.stdout
     );

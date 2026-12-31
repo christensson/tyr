@@ -12,7 +12,7 @@ use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, ExternalVersion,
-    Mode, Named, OpenLink, ReportResult, Rows, TraceRow, VersionInfo, Words,
+    Mode, Named, OpenLink, ReportResult, Reviewed, Rows, TraceRow, VersionInfo, Words,
 };
 use tyr_core::api::stamp::ExternalStamp;
 use tyr_core::diagnostic::Diagnostic;
@@ -1167,6 +1167,13 @@ impl Text for ReportResult {
                 &t,
             );
         }
+        if let Some(l) = &self.reviewed {
+            section(
+                &mut out,
+                &format!("Reviewed links ({})", l.count),
+                &reviewed(l),
+            );
+        }
         if let Some(e) = &self.events {
             events_sections(&mut out, e);
         }
@@ -1726,6 +1733,31 @@ const REVIEW_WHY: &str = "Why is told from the base and the head. The item itsel
 
 /// What the last column of the items' table says, and what it does not.
 const REVIEW_RECORDED: &str = "Of each link from a test, the last column names the commit that recorded its review, as the link stands now. It does not say who judged it, or when before that commit.\n\n";
+
+/// The links whose review stands, each with the commit that recorded it.
+fn reviewed(list: &Rows<Reviewed>) -> String {
+    if list.count == 0 {
+        return "none\n".to_string();
+    }
+    if list.rows.is_empty() {
+        return String::new();
+    }
+    let mut t =
+        format!("{ALL_REVIEWED}| Item | Link | Target | Review recorded in |\n|---|---|---|---|\n");
+    for l in &list.rows {
+        t.push_str(&format!(
+            "| {} | {} | {} | {} |\n",
+            cell(&l.item),
+            cell(&l.link_type),
+            cell(&l.target),
+            cell(&l.reviewed_in.cell())
+        ));
+    }
+    t + &more(list)
+}
+
+/// What stands above the list of the reviewed links.
+const ALL_REVIEWED: &str = "Of each link whose target is as it was reviewed, the last column names the commit that recorded the review. It does not say who judged it, or when before that commit.\n\n";
 
 /// The commit that recorded the review of the link from each of `targets`, or that it waits for
 /// one: a line for each, named where there are several.

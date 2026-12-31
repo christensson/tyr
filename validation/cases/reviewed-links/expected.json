@@ -189,6 +189,19 @@
         ]
       }
     },
+    "reviewed": {
+      "count": 1,
+      "rows": [
+        {
+          "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "R-2",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [],
     "verdict": {
       "check": {

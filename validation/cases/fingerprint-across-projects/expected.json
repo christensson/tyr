@@ -153,6 +153,19 @@
         ]
       }
     },
+    "reviewed": {
+      "count": 1,
+      "rows": [
+        {
+          "item": "aaaaaaaa-0000-4000-8000-0000000001",
+          "reviewed_in": {
+            "not_known": "no version control"
+          },
+          "target": "up:N-1",
+          "type": "verifies"
+        }
+      ]
+    },
     "trace": [],
     "verdict": {
       "check": {
