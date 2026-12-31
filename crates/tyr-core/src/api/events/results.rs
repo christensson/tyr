@@ -504,7 +504,7 @@ pub fn places(ws: &Workspace, args: &ResultsArgs) -> Vec<String> {
     let mut out: Vec<String> = (names.filter(|p| !p.is_empty()))
         .map(|raw| {
             let raw = &plain(Path::new(raw));
-            let at = glob_dir(raw).unwrap_or(raw);
+            let at = glob_dir(&bases, raw).unwrap_or(raw);
             let base = (bases.iter()).find(|b| crate::store::exists(&b.join(at)));
             let whole = plain(&base.unwrap_or(&bases[0]).join(raw));
             one_spelling(&whole, cfg!(windows), |dir| {
@@ -857,7 +857,7 @@ impl Files {
         let mut around: Vec<PathBuf> = Vec::new();
         for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
             let raw = &plain(Path::new(raw));
-            let at = glob_dir(raw).unwrap_or(raw);
+            let at = glob_dir(&ws.bases(), raw).unwrap_or(raw);
             around.extend(ws.bases().iter().map(|b| b.join(at)));
         }
         let mut stamp = |p: PathBuf| {

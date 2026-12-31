@@ -236,6 +236,76 @@ fn files_and_types() {
     );
 }
 
+/// <tyr-item id="b3eee8e6-e791-49fa-90ab-1321d822ac22" type="unittest">
+/// A glob finds the files of a run in a project whose folder has a pattern character in its
+/// name, by a relative glob from the root and from below it, by an absolute one, and in the look a
+/// UI takes; the files are named as in any other folder, in a report's options too. A folder
+/// beside it that the name would match as a pattern gives none, and a glob that matches nothing
+/// says so.
+/// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_folder_named_like_a_pattern() {
+    let d = tempfile::tempdir().unwrap();
+    let top = crate::store::canonical(d.path()).unwrap();
+    let mut names = vec!["plain", "a[b]c", "a{b}c", "[!a]"];
+    if cfg!(unix) {
+        names.extend([r"a\b", "a*c", "a?c"]);
+    }
+    for name in ["abc", "axc", "b"].iter().chain(&names) {
+        let dir = top.join(name);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        project(&dir, &[(0x11, &[0x01], false)], &[0x01]);
+        let log = "<tyr-event-source type=\"run\"/>\n".to_string() + &event(0x11, "passed");
+        std::fs::write(dir.join("logs").join("a.log"), &log).unwrap();
+        std::fs::write(dir.join("logs").join("b.txt"), &log).unwrap();
+    }
+    for name in names {
+        let dir = top.join(name);
+        let whole = |file: &str| dir.join("logs").join(file).to_string_lossy().into_owned();
+        for (from, raw) in [
+            (dir.clone(), "logs/*.log".to_string()),
+            (dir.clone(), "*/a.*".to_string()),
+            (dir.join("logs"), "../logs/[a].log".to_string()),
+            (dir.clone(), whole("*.log")),
+            (dir.join("logs"), whole("*.log")),
+            (dir.clone(), whole("a.log")),
+        ] {
+            let ws = Workspace::open(&from, Access::ReadOnly).unwrap();
+            let args = |raw: &str| EventsArgs {
+                paths: vec![raw.to_string()],
+                ..Default::default()
+            };
+            let r = run(&ws, &args(&raw)).unwrap();
+            let files: Vec<&str> = r.files.iter().map(|f| f.file.as_str()).collect();
+            assert_eq!(files, ["logs/a.log"], "{raw} in {name}");
+            let shown = results::ResultsArgs {
+                paths: vec![raw.clone()],
+                head: None,
+            };
+            let shown = results::results(&ws, &shown, &Default::default());
+            let file = dir.join("logs").join("a.log");
+            let found = shown.path("logs/a.log").map(crate::store::canonical);
+            assert_eq!(found.unwrap().unwrap(), file, "{raw} in {name}");
+            let report = crate::api::report::ReportArgs {
+                events: vec![raw.clone()],
+                ..Default::default()
+            };
+            let options = crate::api::report::report(&ws, &report).unwrap().options;
+            assert!(options[0].starts_with("--events"), "{options:?}");
+            assert!(!options[0].contains(name), "{options:?}");
+            for none in ["logs/*.xml".to_string(), whole("*.xml")] {
+                let none = match from == dir {
+                    true => none,
+                    false => none.replace("logs/*", "*"),
+                };
+                let e = run(&ws, &args(&none)).unwrap_err().to_string();
+                assert!(e.contains("no file matches '"), "{none} in {name}: {e}");
+            }
+        }
+    }
+}
+
 /// <tyr-item id="2e6a4c8f-9d1b-4f3e-b7a5-6c0d8e2f4b17" type="unittest">
 /// With `vcs: git`, a source whose `role: commit` field names another commit than the
 /// project's last one is an `events-other-commit` warning, at least seven characters

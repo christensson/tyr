@@ -910,25 +910,32 @@ fn files(ws: &Workspace, paths: &[String]) -> Result<Vec<(PathBuf, String)>> {
     };
     for raw in paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
         let raw = &plain(Path::new(raw));
-        if let Some(dir) = glob_dir(raw) {
+        if let Some(dir) = glob_dir(&bases, raw) {
             let base = (bases.iter())
                 .find(|b| crate::store::is_dir(&b.join(dir)))
                 .unwrap_or(&bases[0]);
-            let pattern = slashed(&base.join(raw));
-            let glob = globset::GlobBuilder::new(&pattern)
+            // Matched below that directory: a `[` in the name of the project's folder is no
+            // pattern.
+            let from = base.join(dir);
+            let rest = Path::new(&raw[dir.len()..]);
+            let glob = globset::GlobBuilder::new(&slashed(rest))
                 .literal_separator(true)
                 .build()
                 .map_err(|e| err!(InvalidInput, "invalid pattern '{raw}': {e}"))?
                 .compile_matcher();
             let mut found = Vec::new();
-            walk(&base.join(dir), &mut found);
-            found.retain(|f| glob.is_match(slashed(f)));
+            walk(&from, &mut found);
+            // (`*/../../x` is above the directory: nothing is found, rather than another file.)
+            found.retain(|f| {
+                !climbs(rest)
+                    && (f.strip_prefix(&from)).is_ok_and(|below| glob.is_match(slashed(below)))
+            });
             found.sort();
             if found.is_empty() {
                 bail!(NotFound, "no file matches '{raw}'");
             }
             for f in found {
-                let below = f.strip_prefix(base.join(dir)).unwrap_or(&f);
+                let below = f.strip_prefix(&from).unwrap_or(&f);
                 let given = format!("{dir}{}", below.to_string_lossy());
                 add(f, given, &mut out);
             }
@@ -973,14 +980,42 @@ pub(super) fn shown(path: &Path) -> String {
 
 /// The directory a glob names before its first wildcard, as written: `build/logs/`. `None`
 /// for a path that is no glob; the `?` of a `\\?\` that stays on Windows, as before a network
-/// path, makes none.
-pub(super) fn glob_dir(raw: &str) -> Option<&str> {
-    let from = match cfg!(windows) && raw.starts_with(r"\\?\") {
+/// path, makes none, and neither does a `[` in the name of a folder that one of `bases` is in or
+/// below: an absolute glob names it, as the folder is called.
+pub(super) fn glob_dir<'a>(bases: &[&Path], raw: &'a str) -> Option<&'a str> {
+    let sep = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    let wild = |from: usize| Some(from + raw[from..].find(['*', '?', '[', '{'])?);
+    let mut at = wild(match cfg!(windows) && raw.starts_with(r"\\?\") {
         true => 4,
         false => 0,
-    };
-    let fixed = &raw[..from + raw[from..].find(['*', '?', '[', '{'])?];
-    Some(&fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)])
+    })?;
+    let real: Vec<PathBuf> = (bases.iter())
+        .filter_map(|b| crate::store::canonical(b).ok())
+        .collect();
+    // The end of the part with the wildcard, while that is such a folder.
+    while let Some(end) = raw[at..].find(sep).map(|i| at + i) {
+        let folder = (bases.iter())
+            .filter_map(|b| crate::store::canonical(&b.join(&raw[..end])).ok())
+            .any(|p| real.iter().any(|b| b.starts_with(&p)));
+        if !folder {
+            break;
+        }
+        at = wild(end)?;
+    }
+    Some(&raw[..raw[..at].rfind(sep).map_or(0, |i| i + 1)])
+}
+
+/// Whether `..` in the relative path `path` leads out of the directory it is below.
+fn climbs(path: &Path) -> bool {
+    let mut depth = 0;
+    path.components().any(|c| {
+        match c {
+            std::path::Component::ParentDir => depth -= 1,
+            std::path::Component::Normal(_) => depth += 1,
+            _ => {}
+        }
+        depth < 0
+    })
 }
 
 /// A path as it was given, with `/` between its parts and no `./` before it.

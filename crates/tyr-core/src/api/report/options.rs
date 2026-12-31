@@ -83,7 +83,7 @@ fn file(ws: &Workspace, raw: &str) -> String {
     let given = as_given(raw);
     let real = |p: &Path| crate::store::canonical(p).ok();
     // What stands before a glob's first wildcard is a directory; a plain path is one or a file.
-    let (dir, rest) = match glob_dir(raw) {
+    let (dir, rest) = match glob_dir(&ws.bases(), raw) {
         Some(dir) => (dir, &raw[dir.len()..]),
         None => (raw, ""),
     };
