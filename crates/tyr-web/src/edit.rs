@@ -13,7 +13,7 @@ use crate::api::{self, ApiError};
 use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
 use crate::leave::Leave;
-use crate::state::{Checked, Diag, Persp, Route, Row, Wait, save, saved, store};
+use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
 
 /// Whether the current project can be written.
@@ -661,8 +661,8 @@ pub fn unsaved_text(id: &str) -> bool {
 
 /// Open the editor of a Markdown field in the main pane: where the item is in Browse,
 /// Document and Search, else in Browse.
-pub fn open_field_editor(id: &str, field: &str) {
-    let s = store();
+pub fn open_field_editor(own: &OwnId, field: &str) {
+    let (s, id) = (store(), own.as_str());
     if s.text_edit.with_untracked(|e| e.as_deref() == Some(id)) {
         s.text_edit.set(None);
     }
@@ -672,11 +672,11 @@ pub fn open_field_editor(id: &str, field: &str) {
     s.field_edit.set(Some((id.to_string(), field.to_string())));
 }
 
-/// Open the editor of item `id`'s text in the main pane: where the item is in Browse,
+/// Open the editor of the text of `own` in the main pane: where the item is in Browse,
 /// Document and Search, else in Browse (Edit text, the margin's Edit, the item pane's
 /// Edit text, `e`), as the TUI's `e` opens the focused item in every view.
-pub fn open_text_editor(id: &str) {
-    let s = store();
+pub fn open_text_editor(own: &OwnId) {
+    let (s, id) = (store(), own.as_str());
     if !writable() || s.index.with_untracked(|x| x.find(id).is_none()) {
         return;
     }
@@ -700,7 +700,7 @@ pub fn open_text_editor(id: &str) {
 /// and an open editor is not built again when the project changes.
 #[derive(Clone, Copy)]
 pub struct InPlace {
-    id: StoredValue<String>,
+    own: StoredValue<Option<OwnId>>,
     /// Its text is edited.
     pub text: Memo<bool>,
     /// One of its fields is edited.
@@ -713,11 +713,12 @@ pub struct InPlace {
 impl InPlace {
     /// `text_here`: its text is edited here (not in a copy a list shows, edited where it
     /// is written).
-    pub fn new(id: &str, text_here: bool) -> Self {
+    pub fn new(own: Option<OwnId>, text_here: bool) -> Self {
         let s = store();
+        let id = OwnId::or_empty(own.as_ref());
         let (a, b, c) = (id.to_string(), id.to_string(), id.to_string());
         InPlace {
-            id: StoredValue::new(id.to_string()),
+            own: StoredValue::new(own),
             text: crate::effects::memo(move || {
                 text_here && s.text_edit.with(|e| e.as_deref() == Some(a.as_str()))
             }),
@@ -736,9 +737,10 @@ impl InPlace {
         if !(text || field.is_some()) || !self.indexed.get() {
             return None;
         }
-        let r = self
-            .id
-            .with_value(|id| s.index.with_untracked(|i| i.find(id).cloned()))?;
+        let r = (self.own).with_value(|own| {
+            let id = own.as_ref()?.as_str();
+            s.index.with_untracked(|i| i.find(id).cloned())
+        })?;
         let ed = if text {
             text_editor_read(&r, None, move || s.text_edit.set(None))
         } else {
@@ -752,8 +754,10 @@ impl InPlace {
     /// says when text typed there before was not saved.
     pub fn button(self, name: String, focused: Signal<bool>) -> AnyView {
         let text = self.text;
-        let id = self.id;
-        let unsaved = crate::effects::memo(move || id.with_value(|id| unsaved_text(id)));
+        let own = self.own;
+        let unsaved = crate::effects::memo(move || {
+            own.with_value(|own| own.as_ref().is_some_and(|own| unsaved_text(own.as_str())))
+        });
         view! {
             <button class="sm ghost edit-item" class:unsaved=move || unsaved.get() id=move || (focused.get() && !text.get()).then_some("edit-text")
                 class:invisible=move || text.get()
@@ -761,7 +765,9 @@ impl InPlace {
                 on:click=move |ev| {
                     ev.stop_propagation();
                     crate::shell::focus_in_place(&name);
-                    open_text_editor(&id.get_value());
+                    if let Some(own) = own.get_value() {
+                        open_text_editor(&own);
+                    }
                 }>
                 {icon(Icon::Pencil)}{part(move || if unsaved.get() { "Edit (unsaved)" } else { "Edit" })}
             </button>
@@ -774,7 +780,7 @@ impl InPlace {
     /// asks in its pane where it goes.
     pub fn move_button(self, name: String) -> AnyView {
         let text = self.text;
-        let id = self.id.get_value();
+        let id = (self.own).with_value(|own| OwnId::or_empty(own.as_ref()).to_string());
         view! {
             <button class="sm ghost edit-item" data-move-here=id.clone() class:invisible=move || text.get()
                 title="Move it in this document or to another (tyr move)" aria-label=format!("Move {name}…")
@@ -790,13 +796,14 @@ impl InPlace {
     }
 }
 
-/// The button that opens [`open_field_editor`], for a writable project.
-pub fn edit_field_button(id: &str, field: &str) -> Option<AnyView> {
-    (writable() && !id.is_empty()).then(|| {
-        let (id, f) = (id.to_string(), field.to_string());
+/// The button that opens [`open_field_editor`], for an item of the project shown while that is
+/// writable.
+pub fn edit_field_button(own: Option<&OwnId>, field: &str) -> Option<AnyView> {
+    own.filter(|_| writable()).map(|own| {
+        let (own, f) = (own.clone(), field.to_string());
         view! {
             <button class="sm ghost edit-field" title=format!("Edit {f} with the text editor (tyr set ITEM {f}=…)")
-                on:click=move |ev| { ev.stop_propagation(); open_field_editor(&id, &f); }>
+                on:click=move |ev| { ev.stop_propagation(); open_field_editor(&own, &f); }>
                 {icon(Icon::Pencil)}"Edit"
             </button>
         }
@@ -1055,14 +1062,15 @@ impl Typed {
 /// open while the form is or a new key left something to be done.
 pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyView {
     let first = v.get_untracked();
-    // Another project's item is edited in its project.
+    // Another project's item is edited in its project: a form open on an item of this one with
+    // the same id is not its.
     let ours = first["project"].is_null();
     let item = first["id"].as_str().unwrap_or("").to_string();
     let ty = first["type"].as_str().unwrap_or("").to_string();
     let is_doc = ty == DOC_TYPE;
     let project = store().project();
     let of = StoredValue::new((project, Of::Fields(item.clone())));
-    let editing = crate::effects::memo(move || of.with_value(|(_, of)| form_open(of)));
+    let editing = crate::effects::memo(move || ours && of.with_value(|(_, of)| form_open(of)));
     let set_editing = move |open| {
         of.try_with_value(|(_, of)| open_form(of, open));
     };
@@ -1355,13 +1363,13 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
             } else {
                 v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
             })}
-            {(!is_doc).then(|| of.with_value(|(p, _)| crate::change_key::left_view(p.clone(), item_id)))}
+            {(ours && !is_doc).then(|| of.with_value(|(p, _)| crate::change_key::left_view(p.clone(), item_id)))}
     };
     if !folds {
         return view! { <section><h3>"Fields"{edit}</h3>{body}</section> }.into_any();
     }
     let held = crate::effects::memo(move || {
-        editing.get() || of.with_value(|(p, _)| crate::change_key::has_left(p, &id_l))
+        editing.get() || ours && of.with_value(|(p, _)| crate::change_key::has_left(p, &id_l))
     });
     let head = crate::shell::folds::Head {
         action: edit,
@@ -1439,6 +1447,7 @@ fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
         true => "",
         false => v["id"].as_str().unwrap_or(""),
     };
+    let own = OwnId::of_item(v).filter(|_| ty != DOC_TYPE);
     let none = serde_json::Map::new();
     let current = v["fields"].as_object().unwrap_or(&none);
     let spec = |k: &str| model.iter().find(|f| f.name == k);
@@ -1448,7 +1457,7 @@ fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
         .map(|f| (f.name.as_str(), None, Some(f)));
     let rows: Vec<AnyView> = (written.chain(without))
         .filter(|(k, ..)| *k != "key")
-        .map(|(k, v, f)| field_row(ty, k, v, f, model, current, id))
+        .map(|(k, v, f)| field_row(ty, k, v, f, model, current, (id, own.as_ref())))
         .collect();
     match rows.is_empty() {
         true => view! { <p class="muted">"No fields."</p> }.into_any(),
@@ -1524,7 +1533,7 @@ pub fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
 
 /// A field in the item pane: a derived one marked with its template, one of several lines
 /// below its name across the pane; its name, and a fixed value, as the model shows them
-/// (ADR 0037).
+/// (ADR 0037). Of the item `id`; `own`, which has the Edit, for one of the project shown.
 fn field_row(
     ty: &str,
     name: &str,
@@ -1532,7 +1541,7 @@ fn field_row(
     spec: Option<&FieldSpec>,
     model: &[FieldSpec],
     fields: &serde_json::Map<String, Value>,
-    id: &str,
+    (id, own): (&str, Option<&OwnId>),
 ) -> AnyView {
     if let Some(src) = spec.and_then(|f| f.derive.clone()) {
         let tip = format!("Derived: {src}");
@@ -1557,7 +1566,7 @@ fn field_row(
     match (spec.filter(|f| f.long()), v) {
         (Some(f), Some(v)) => {
             let edit = (f.ty == "markdown")
-                .then(|| edit_field_button(id, name))
+                .then(|| edit_field_button(own, name))
                 .flatten();
             view! {
                 <dt class="long">{crate::words::name_view(ty, name)}{edit}</dt>

@@ -135,7 +135,11 @@ pub(super) fn Inspector() -> impl IntoView {
         });
         let before = left.get_value();
         if before != item {
-            crate::edit::leave_forms(&before.0);
+            // Another project's item has none: a form just opened on one of this project with the
+            // same id stays.
+            if before.1.is_none() {
+                crate::edit::leave_forms(&before.0);
+            }
             left.set_value(item);
         }
     });
@@ -174,9 +178,8 @@ enum Shows {
 }
 
 /// The id of the item `v` of the project shown; empty for another project's.
-pub(super) fn own_id(v: &Value) -> String {
-    let id = v["id"].as_str().filter(|_| v["project"].is_null());
-    id.unwrap_or_default().to_string()
+fn own_id(v: &Value) -> String {
+    OwnId::or_empty(OwnId::of_item(v).as_ref()).to_string()
 }
 
 /// What changes with the item shown, whose row in the index `row` is; `at`: the revision of a
@@ -370,7 +373,8 @@ fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
         let of = v.with_untracked(|v| v["project"].as_str().map(str::to_string));
         move || (!doc).then(|| crate::views::results::item::of_item(id, of))
     };
-    let link_of = v.with_untracked(|v| v["id"].as_str().unwrap_or("").to_string());
+    // The forms open are of this project's items: another's has none.
+    let link_of = v.with_untracked(own_id);
     let referring = RwSignal::new(false);
     let asking = crate::edit::Asking::new();
     let gone = Signal::from(gone);
@@ -583,11 +587,12 @@ fn insp_head(v: Value) -> AnyView {
                     // project, not a document.
                     let id_e = id.clone();
                     let ours = crate::effects::memo(move || s.index.with(|i| i.find(&id_e).is_some()));
-                    let (id_e, id_u) = (id.clone(), id.clone());
+                    let id_u = id.clone();
                     let unsaved = crate::effects::memo(move || crate::edit::unsaved_text(&id_u));
-                    (own && crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
+                    let edits = crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE;
+                    OwnId::of_item(&v).filter(|_| edits).map(|own| view! {
                         <Show when=move || ours.get()>
-                            <button class="sm ghost" aria-keyshortcuts="e" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
+                            <button class="sm ghost" aria-keyshortcuts="e" on:click={let own = own.clone(); move |_| crate::edit::open_text_editor(&own)}
                                 title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
                                 {icon(Icon::Pencil)}{part(move || if unsaved.get() { "Edit text (unsaved draft)" } else { "Edit text" })}
                             </button>

@@ -148,8 +148,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `tyr -C DIR review` command in a marked external's own directory); `e` and `R` show the
   same in a notice. An item of another project shown in the item pane has, in place of its
   actions, "KEY is in PROJECT: edit it there" with a chip to it there ("read-only from
-  here: view it there" for a marked external), and no Edit, Add link or remove (×); a
-  link written in another project has no × either.
+  here: view it there" for a marked external), and no Edit (of a field neither), Add link or
+  remove (×); a link written in another project has no × either. An editor opens only on a
+  `state::OwnId`, which another project's item does not give, also when this project holds one
+  of the same id.
 - Point at another item… (`pointing.rs`, ADR 0064): a pencil before the × of each link the item
   writes, shown as the ×. Its form (`.edit-form.point-form`) stands above Add link's, one at a time: "verifies now
   SW-1", the target box (none chosen), what would change with "It will need a review." in `--warn`,

@@ -23,7 +23,7 @@ use crate::pictures::{Images, Source};
 
 mod columns;
 use crate::shell::{empty_state, follow_refs, marks, selecting};
-use crate::state::{Persp, Row, save, saved, store};
+use crate::state::{OwnId, Persp, Row, save, saved, store};
 use crate::views::{Laid, laid_body, laid_line};
 
 /// A row's height in the list, in pixels (the CSS gives it too: `.sgrid-row`).
@@ -2214,8 +2214,9 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let (ty, ty2, ty3) = (row.ty.clone(), row.ty.clone(), row.ty.clone());
     let obsolete = row.obsolete;
     let n2 = name.clone();
-    let (id5, id6, id7) = (id.clone(), id.clone(), id.clone());
-    let ed = crate::edit::InPlace::new(&id, true);
+    let own = OwnId::of_row(&row);
+    let (own2, own3, id7) = (own.clone(), own.clone(), id.clone());
+    let ed = crate::edit::InPlace::new(Some(own.clone()), true);
     // Known once the server's hello has come, which may be after the item is drawn.
     let can_write = crate::effects::memo(crate::edit::writable);
     let n3 = name.clone();
@@ -2236,7 +2237,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
-            {part(move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5, Source::of_item(&id5).as_ref())))}
+            {part(move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", Some(&own2), Source::of_item(own2.as_str()).as_ref())))}
             <div class="margin">
                 <span class="key" title=tip>{part(move || match laid.get() {
                     Some(v) => {
@@ -2252,9 +2253,9 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
             // follows changes itself (its banner), and is not built again.
             {part(move || ed.editor().unwrap_or_else(|| match read.get() {
                 Some(r) => {
-                    let from = Source::of_item(&id6);
-                    let html = crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6), from.as_ref());
-                    laid_body(html, &Laid::from(&r.laid).typed(&ty3), obsolete, &id6, from.as_ref())
+                    let from = Source::of_item(own3.as_str());
+                    let html = crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(own3.as_str()), from.as_ref());
+                    laid_body(html, &Laid::from(&r.laid).typed(&ty3), obsolete, Some(&own3), from.as_ref())
                 }
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
             }))}

@@ -14,7 +14,7 @@ use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
 use crate::pictures::Source;
 use crate::shell::{Read, empty_state, follow_refs, item_chip, markdown_read, marks, selecting};
-use crate::state::{Index, Persp, Pick, Row, Wait, store};
+use crate::state::{Index, OwnId, Persp, Pick, Row, Wait, store};
 
 mod browse;
 mod check;
@@ -237,7 +237,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
 fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
     let s = store();
     let id = row.id.clone();
-    let (id2, id3, id4) = (row.id.clone(), row.id.clone(), row.id.clone());
+    let (own, id3, id4) = (OwnId::of_row(row), row.id.clone(), row.id.clone());
     let detail = crate::effects::memo(move || s.detail(&id));
     let specs = crate::edit::type_fields(&row.ty);
     let long: Vec<(String, String)> = (specs.iter())
@@ -277,27 +277,28 @@ fn item_body_of(row: &Row, action: Option<AnyView>, once: bool) -> AnyView {
             let values: Vec<(String, Value, Option<String>)> = (long2.iter())
                 .filter_map(|(n, k)| Some((n.clone(), d.fields.get(n)?.clone(), Some(k.clone()))))
                 .collect();
-            field_blocks(&values, &ty2, &id2, from(&id2).as_ref())
+            field_blocks(&values, &ty2, Some(&own), from(own.as_str()).as_ref())
         })))}
     }
     .into_any()
 }
 
 /// Values of several lines below an item's text, each under its name: Markdown drawn as the
-/// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027). `from`: the
-/// file they are written in, for their images.
+/// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027) of an item of
+/// the project shown, `own`. `from`: the file they are written in, for their images.
 pub(crate) fn field_blocks(
     values: &[(String, Value, Option<String>)],
     ty: &str,
-    id: &str,
+    own: Option<&OwnId>,
     from: Option<&Source>,
 ) -> AnyView {
+    let id = OwnId::or_empty(own);
     values
         .iter()
         .filter_map(|(n, v, k)| Some((n, v, k.as_deref()?)))
         .map(|(n, v, kind)| {
             let edit = (kind == "markdown")
-                .then(|| crate::edit::edit_field_button(id, n))
+                .then(|| crate::edit::edit_field_button(own, n))
                 .flatten();
             let markdown = kind == "markdown";
             let class = if markdown { "md" } else { "plain" };

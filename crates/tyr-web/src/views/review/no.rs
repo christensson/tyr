@@ -282,7 +282,9 @@ impl No {
             }
             Answer::Text => {
                 s.focus_row(&item);
-                crate::edit::open_text_editor(&item);
+                if let Some(own) = crate::state::OwnId::of_item(&l["item"]) {
+                    crate::edit::open_text_editor(&own);
+                }
             }
             Answer::Target => {
                 let here = s.project();

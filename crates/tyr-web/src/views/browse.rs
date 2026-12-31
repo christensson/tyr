@@ -243,10 +243,10 @@ pub(super) fn browse() -> AnyView {
                         {{
                             // Edit text at the item's top right, beside its key line,
                             // above its title and text, whatever fields wrap beside it.
-                            let id = row.id.clone();
+                            let own = OwnId::of_row(&row);
                             let draft = crate::drafts::load(&s.project(), &crate::drafts::Of::Text(row.id.clone())).is_some();
                             let edit = Some(if crate::edit::writable() { view! {
-                                <button id="edit-text" class="sm edit-text" aria-keyshortcuts="e" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                <button id="edit-text" class="sm edit-text" aria-keyshortcuts="e" on:click=move |_| crate::edit::open_text_editor(&own) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
                             }.into_any() } else { crate::edit::read_only_badge() });
                             item_body(&row, edit)
                         }}

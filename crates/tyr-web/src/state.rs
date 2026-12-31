@@ -16,10 +16,12 @@ use crate::api;
 mod index;
 mod notices;
 mod route;
+mod whose;
 
 pub use index::*;
 pub use notices::{MARKED, Toast};
 pub use route::*;
+pub use whose::OwnId;
 
 pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago, made_worse};
 

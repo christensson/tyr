@@ -457,12 +457,12 @@ fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
 
 /// A line of values by name before or after an item's text: `asil D · latency_ms 10`;
 /// values of several lines below it, as blocks ([`field_blocks`]). `place` is its class:
-/// `before` or `after`; `id` the item's, for the blocks' Edit; `from` its file.
+/// `before` or `after`; `own` the item, for the blocks' Edit; `from` its file.
 pub(crate) fn laid_line(
     values: &[(String, Value, Option<String>)],
     ty: &str,
     place: &'static str,
-    id: &str,
+    own: Option<&OwnId>,
     from: Option<&Source>,
 ) -> Option<AnyView> {
     let (blocks, line): (Vec<_>, Vec<_>) =
@@ -477,7 +477,7 @@ pub(crate) fn laid_line(
                 </div>
             })}
             {(!blocks.is_empty()).then(|| view! {
-                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, ty, id, from)}</div>
+                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, ty, own, from)}</div>
             })}
         }
         .into_any()
@@ -490,7 +490,7 @@ pub(crate) fn laid_body(
     html: String,
     laid: &Laid,
     obsolete: bool,
-    id: &str,
+    own: Option<&OwnId>,
     from: Option<&Source>,
 ) -> AnyView {
     let right = (!laid.right.is_empty() || obsolete).then(|| {
@@ -507,9 +507,9 @@ pub(crate) fn laid_body(
             {if html.trim().is_empty() {
                 view! { <p class="muted">"(no text)"</p> }.into_any()
             } else {
-                view! { <div class="md" data-text-of=id.to_string() inner_html=html></div> }.into_any()
+                view! { <div class="md" data-text-of=OwnId::or_empty(own).to_string() inner_html=html></div> }.into_any()
             }}
-            {laid_line(&laid.after, &laid.ty, "after", id, from)}
+            {laid_line(&laid.after, &laid.ty, "after", own, from)}
         </div>
     }
     .into_any()
@@ -1369,7 +1369,8 @@ fn doc_body(
                         // The text with its own heading, at its level, as the TUI shows it.
                         // Its id as `doc` gives it, so that its buttons do not wait for the
                         // index; none for another project's item.
-                        let id = doc_item_id(it);
+                        let own = OwnId::of_item(it);
+                        let id = OwnId::or_empty(own.as_ref()).to_string();
                         let text = it["text"].as_str().unwrap_or("").to_string();
                         let from = Source::of_listed(it);
                         let from2 = from.clone();
@@ -1394,8 +1395,8 @@ fn doc_body(
                         let n2 = name.clone();
                         // Its text, or a field, edited in place (ADR 0027): only its own body
                         // is built again when an editor opens or closes.
-                        let ed_here = crate::edit::InPlace::new(&id, !listed);
-                        let id7 = id.clone();
+                        let ed_here = crate::edit::InPlace::new(own.clone(), !listed);
+                        let own2 = own.clone();
                         // The text is edited in place, as in Browse (`text_editor`); the
                         // fields and links beside it, in the inspector. An item listed here
                         // (also written elsewhere) is edited where it is written.
@@ -1418,7 +1419,7 @@ fn doc_body(
                         });
                         // Read in its own closure: the items it refers to and the check, which
                         // says which of its queries fail, may come after the document.
-                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(read(&text), &laid, obsolete, &id7, from2.as_ref()));
+                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(read(&text), &laid, obsolete, own2.as_ref(), from2.as_ref()));
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
                         view! {
@@ -1429,7 +1430,7 @@ fn doc_body(
                                         .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                                     if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
                                 }>
-                                {laid_line(&before, &ty, "before", &id, from.as_ref())}
+                                {laid_line(&before, &ty, "before", own.as_ref(), from.as_ref())}
                                 <div class="margin">
                                     <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
@@ -1549,10 +1550,7 @@ pub(super) fn is_note(part: &Value) -> bool {
 /// The id of an item of `doc`'s answer (`item_text` gives it), or empty for an item of
 /// another project: this project's operations do not write it.
 pub(super) fn doc_item_id(it: &Value) -> String {
-    match (it.get("project"), it["id"].as_str()) {
-        (None, Some(id)) => id.to_string(),
-        _ => String::new(),
-    }
+    OwnId::or_empty(OwnId::of_item(it).as_ref()).to_string()
 }
 
 /// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a

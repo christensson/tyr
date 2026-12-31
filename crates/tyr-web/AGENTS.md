@@ -6,7 +6,7 @@ says how it looks and behaves.
 
 ## Map
 - `src` (a workspace of its own): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
-  (store, events; `state/route.rs` routes, `state/index.rs` the index, `state/notices.rs` which notices show and for how long), `shell.rs` (frame,
+  (store, events; `state/route.rs` routes, `state/index.rs` the index, `state/notices.rs` which notices show and for how long, `state/whose.rs` `OwnId`: an item of the project shown, the only one an editor opens on), `shell.rs` (frame,
   helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`, `folds.rs` (the item pane's sections and what folds them),
   `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`

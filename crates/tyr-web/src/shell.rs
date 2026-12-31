@@ -15,7 +15,7 @@ use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
 use crate::pictures::{Source, with_images};
-use crate::state::{ACTIVITY_KEPT, By, Index, Persp, Row, Wait, natural, store};
+use crate::state::{ACTIVITY_KEPT, By, Index, OwnId, Persp, Row, Wait, natural, store};
 use crate::tree::{Folds, NavKind, NavRow, Quick, Shown, nav_rows, path_to, quick_set};
 use crate::views;
 
@@ -712,12 +712,12 @@ fn held(key: &str) -> Callback<()> {
 fn edit_focused() {
     let s = store();
     let focused = (s.route.with_untracked(|r| r.item.clone()))
-        .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
+        .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(OwnId::of_row)));
     // A read-only project says why instead of doing nothing.
-    if let Some(id) = focused
+    if let Some(own) = focused
         && !crate::edit::say_read_only(None)
     {
-        crate::edit::open_text_editor(&id);
+        crate::edit::open_text_editor(&own);
     }
 }
 
@@ -1085,8 +1085,9 @@ mod tests {
         }
         assert_eq!(whole(&json!({"id": "one", "key": "R-1"}), "R-1"), None);
         // The id kept of an item read is looked up among this project's: never another's.
-        assert_eq!(inspector::own_id(&v), "");
-        assert_eq!(inspector::own_id(&json!({"id": "one"})), "one");
+        assert_eq!(OwnId::of_item(&v), None);
+        let own = OwnId::of_item(&json!({"id": "one"}));
+        assert_eq!(OwnId::or_empty(own.as_ref()), "one");
         assert!(index.find("").is_none());
         let there = inspector::in_document(other_route("other", "one"), "b.md".into());
         assert_eq!(there.url(), "/p/other/doc/b.md?item=one");
@@ -1095,7 +1096,7 @@ mod tests {
         for only in [
             "if let Some(p) = v[\"project\"].as_str() {",
             "{own.then(|| marks(&id))}",
-            "(own && crate::edit::writable()",
+            "OwnId::of_item(&v).filter(|_| edits).map(",
             "m[\"id\"] == v[\"id\"] && m[\"project\"] == v[\"project\"]",
         ] {
             assert!(head.contains(only), "{only}");

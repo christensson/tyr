@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::drafts::{self, Of};
 use crate::panes::Pane;
-use crate::state::{Persp, Route, store};
+use crate::state::{OwnId, Persp, Route, store};
 
 /// How many have a line each; more are a list to open.
 const LINES: usize = 3;
@@ -147,8 +147,14 @@ fn copied(of: &Of, text: String) -> String {
 /// The form of `of` again, with what was typed.
 fn go_on(of: &Of) {
     let s = store();
+    // What is typed is of this project's items.
+    let own = |id: &str| (s.index).with_untracked(|i| i.find(id).map(OwnId::of_row));
     match of {
-        Of::Text(id) => crate::edit::open_text_editor(id),
+        Of::Text(id) => {
+            if let Some(own) = own(id) {
+                crate::edit::open_text_editor(&own);
+            }
+        }
         Of::Field(id, f) => {
             // Elsewhere than in the document shown: Browse has it.
             let r = s.route.get_untracked();
@@ -159,7 +165,9 @@ fn go_on(of: &Of) {
             {
                 s.go(to);
             }
-            crate::edit::open_field_editor(id, f);
+            if let Some(own) = own(id) {
+                crate::edit::open_field_editor(&own, f);
+            }
         }
         Of::Fields(id) => {
             crate::edit::go_on_fields(id);

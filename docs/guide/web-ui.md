@@ -1080,7 +1080,8 @@ links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
   does; such a write's notice names the project, and also this project's links it made
   suspect or left pointing to an obsolete or deleted item. An external this project's
   model marks `readonly: true` is read-only (" · read-only" in the selector). An item of
-  another project shown here is edited in its project: "edit it there" goes to it.
+  another project shown here is edited in its project, its fields too: "edit it there"
+  goes to it.
   A project added to the model's `externals` while `tyr webui` runs is offered in the
   selector at once, and one that was not available as soon as it is; one taken out of the
   model or moved to another path stays as it was until `tyr webui` is started again.
