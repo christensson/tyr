@@ -414,6 +414,8 @@ The place:
   a declaration or statement of several lines stands for all of it, and the item goes above
   its first one, a template's head and attributes included; where an `#if` hides which that
   is, the line is refused, and a macro right above that may be a part of it is named;
+- next to an item too, nothing goes where a comment would change the file: between a line that
+  ends in `\` and the next, as in a macro. The message says which line to give;
 - without FILE, `--after` or `--before`, the item is printed for pasting; with `--like` it
   goes right after that item in its Markdown document.
 

@@ -58,14 +58,32 @@ pub(super) fn code_differs(
 
 /// How many lines of `text` hold code.
 pub(super) fn code_lines(format: &dyn crate::formats::Format, text: &str) -> usize {
-    format
-        .comments()
-        .map_or(0, |spec| code_of(spec, text).len())
+    format.comments().map_or(0, |spec| {
+        let code = code_of(spec, text);
+        code.iter().filter(|(_, l)| !l.trim().is_empty()).count()
+    })
+}
+
+/// Whether the line below `code`, a line of code without its comment, belongs to it: `code` ends
+/// in `\`, as each line of a macro does but its last.
+pub(super) fn goes_on(language: &str, code: &str) -> bool {
+    match language {
+        // Blanks after it are allowed, with a warning, and `\\` goes on too.
+        "c" | "cpp" => code.trim_end().ends_with('\\'),
+        // A path, such as `C:\out\`.
+        "yaml" => false,
+        // `\\` is a backslash, and in TeX a new line.
+        _ => {
+            let code = code.trim_end_matches(['\r', '\n']);
+            (code.len() - code.trim_end_matches('\\').len()) % 2 == 1
+        }
+    }
 }
 
 /// The lines of `text` that hold code, by number (1-based), without their comments. A comment
 /// of several lines ends no line of code: what stands before and after it is one. But for the
-/// languages where a line's end can end a statement: a break there is kept, as `\n`.
+/// languages where a line's end can end a statement: a break there is kept, as `\n`. A line
+/// without code is one too where the line above goes on ([`goes_on`]): it ends the macro.
 fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usize, String)> {
     // A byte order mark is the file's, wherever its first line goes.
     let text = text.trim_start_matches('\u{feff}');
@@ -75,6 +93,8 @@ fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usiz
     // The line of code read so far: its number, where it starts, and what it holds.
     let (mut n, mut start, mut code) = (1, 0, String::new());
     let mut line = 1;
+    // The line above goes on, and the last line kept only ends what does.
+    let (mut open, mut ended) = (false, false);
     let mut end_line = |n: usize, start: usize, code: &mut String| {
         while s < strings.len() && strings[s].end <= start {
             s += 1;
@@ -87,10 +107,21 @@ fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usiz
         while let Some(at) = code.rfind('\n').filter(|at| code[*at..].trim().is_empty()) {
             code.remove(at);
         }
-        if in_string || !code.trim().is_empty() {
-            out.push((n, std::mem::take(code)));
+        let holds = in_string || !code.trim().is_empty();
+        if holds || open {
+            ended = !holds;
+            open = holds && goes_on(&spec.name, code);
+            out.push((
+                n,
+                if holds {
+                    std::mem::take(code)
+                } else {
+                    String::new()
+                },
+            ));
         }
         code.clear();
+        ended
     };
     let breaks = matches!(spec.name.as_ref(), "js" | "ts" | "go" | "kotlin" | "swift");
     let mut from = 0;
@@ -104,7 +135,7 @@ fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usiz
             code.push_str(part.strip_suffix('\n').unwrap_or(part));
             at += part.len();
             if part.ends_with('\n') {
-                end_line(n, start, &mut code);
+                let _ = end_line(n, start, &mut code);
                 line += 1;
                 start = at;
             }
@@ -116,7 +147,10 @@ fn code_of(spec: &crate::formats::comment::CommentSpec, text: &str) -> Vec<(usiz
         line += more;
         from = c.end;
     }
-    end_line(n, start, &mut code);
+    // At the end of the file nothing is kept from it.
+    if end_line(n, start, &mut code) {
+        out.pop();
+    }
     out
 }
 

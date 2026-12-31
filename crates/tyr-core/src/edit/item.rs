@@ -478,6 +478,7 @@ pub fn insert_item(
             let (body, _) = comment_block(&lines, &prefix, style.as_ref(), nl);
             let mut out = doc.text.clone();
             out.insert_str(at, &format!("{lead}{body}"));
+            not_in_a_macro(model, &doc, anchor, at, &out)?;
             let check = Doc::from_text(model, path, out.clone())?;
             let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
             doc.save_checked(&out, model, check)?;
@@ -560,11 +561,39 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
             );
         };
         out.insert_str(ls, &body);
+        not_in_a_macro(model, &doc, anchor, ls, &out)?;
     }
     let check = Doc::from_text(model, path, out.clone())?;
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
     doc.save_checked(&out, model, check)?;
     Ok((path.to_path_buf(), line))
+}
+
+/// Refuse `out`, the source file `doc` with a new item at `at`, next to `anchor`, where that would
+/// end what the line above goes on with, such as a macro.
+fn not_in_a_macro(model: &Model, doc: &Doc, anchor: &RawItem, at: usize, out: &str) -> Result<()> {
+    let starts = line_starts(&doc.text);
+    let goes_on = |k: usize| {
+        let above = line_at(&doc.text, starts[k]).trim_end();
+        leaving::goes_on(doc.format.name(), above)
+            && !in_string(&doc.comments().0, starts[k] + above.len() - 1)
+    };
+    let below = starts.partition_point(|s| *s < at);
+    let Some(last) = below.checked_sub(1).filter(|k| goes_on(*k)) else {
+        return Ok(());
+    };
+    if leaving::code_differs(&*doc.format, &doc.text, out).is_none() {
+        return Ok(());
+    }
+    let first = (0..last).rev().take_while(|k| goes_on(*k)).last();
+    let first = first.unwrap_or(last) + 1;
+    bail!(
+        NotAllowed,
+        "{} stands in code that goes on over several lines, such as a macro (line {} of {} ends in \\), and a comment next to it would end that; put the new item above its first line, with `line` {first}",
+        moving::name_in(model, doc, anchor),
+        last + 1,
+        model.rel_path(&doc.path)
+    )
 }
 
 /// The start of every line of `text` (a final newline starts no line).
@@ -1159,7 +1188,7 @@ fn code_line(
     // Between a line that goes on and the next, a comment would take that from it.
     if let Some(k) = declared.first.checked_sub(1)
         && let above = line_at(&doc.text, starts[k]).trim_end()
-        && above.ends_with('\\')
+        && leaving::goes_on(doc.format.name(), above)
         && !comment_line(&doc.text, comments, starts[k])
         // In C and C++ a `//` comment goes on too.
         && (matches!(doc.format.name(), "c" | "cpp")
@@ -1632,3 +1661,6 @@ fn written<'a>(
 fn open_line(text: &str, it: &RawItem) -> usize {
     text[..it.open.start].matches('\n').count() + 1
 }
+
+#[cfg(test)]
+mod tests;
