@@ -568,6 +568,9 @@ empty where the item has no such value:
 | **R-15** Show the brake temperature |  |
 ```
 
+With `--events`, a field that only another project has is right too, when the run judges items of
+that project, such as the product whose requirements your tests verify.
+
 `--since REV` adds the items now obsolete, removed, in force again, added and changed since then, in
 this order (a document whose own fields changed among them), a short value of a field with the old
 and the new one (`safety_class: 2 → 1`, `key: R-5 → R-20`), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in

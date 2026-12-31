@@ -40,6 +40,7 @@ pub(crate) mod stale;
 mod through;
 mod unnamed;
 mod view;
+pub(crate) use external::judged_projects;
 pub(crate) use unnamed::judged_by;
 pub mod words;
 pub use open::{EXCUSED, OpenRow, RESULTS_ABOVE, open};

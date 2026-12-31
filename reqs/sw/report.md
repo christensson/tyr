@@ -257,7 +257,7 @@ The history of a project shall be read once for the whole list, for the rows sho
 
 Where `--field` names fields, the baseline report shall give them as columns beside each item of three more lists than that of all items: the items missing a link that a rule requires, the known gaps, and the items that a run's results are said of (`fields` of the row in JSON). The value shall be that of the item itself, also of another project's, as it is written, several joined by `, `; no `|`, line break or HTML of a value shall change the table. Where the item has no value, or its type no such field, the cell shall be empty, and the column be there all the same.
 
-Without `--field` these lists shall be as they were, byte for byte. A name that is no field of the model shall be refused, with the fields it has.
+Without `--field` these lists shall be as they were, byte for byte. A name that is no field of the model shall be refused, with the fields it has and the nearest one. With the results of a run (`--events`), a field of another project whose items the run gives a status shall be right too; where such a project is not available and no other has the field, the report shall be given with a note that the field is not known.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-17</tyr-field>

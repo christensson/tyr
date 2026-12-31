@@ -77,6 +77,30 @@ impl Via {
     }
 }
 
+/// The other projects whose items a run judged by `model` gives a status, through the links of
+/// its event types: those loaded, by their places in `world`, and the ids of the others.
+pub(crate) fn judged_projects(world: &World, model: &Model) -> (BTreeSet<usize>, BTreeSet<String>) {
+    let (mut loaded, mut away) = (BTreeSet::new(), BTreeSet::new());
+    for def in &model.events {
+        for link in def.outcome.iter().flat_map(|o| &o.through) {
+            let via = Via::new(world, model, def, link);
+            // What the links of a project that is not loaded reach is not known.
+            let of = matches!(via.project, Some(None)).then_some(link);
+            for (id, _) in (via.reach.iter().chain(of)).filter_map(|n| split_qualified(n)) {
+                match world.index_of(id).filter(|&k| world.member(k).is_some()) {
+                    Some(k) => {
+                        loaded.insert(k);
+                    }
+                    None => {
+                        away.insert(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    (loaded, away)
+}
+
 /// The project whose commit a source of type `source` names: the one every target type
 /// of the event types that accept it is of. `Some(0)`, the opened project, unless they
 /// are all of one external project; `None` when that one is not loaded (nothing to

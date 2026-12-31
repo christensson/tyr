@@ -1010,7 +1010,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         _ => None,
     };
     let ws = at.as_ref().map_or(ws, |a| &a.ws);
-    super::diff::check_fields(&[&ws.project().model], &args.fields)?;
+    let unknown_fields = columns::check(ws, args)?;
     refuse_left_out(ws, &args.paths, &args.events, "report")?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let size = Size {
@@ -1050,6 +1050,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         marks: args.diff_marks,
         summary: args.summary,
     };
+    r.notes.extend(unknown_fields);
     let wants = |s: Section| args.sections.is_empty() || args.sections.contains(&s);
     match mode {
         Mode::Baseline => baseline((ws, at.as_ref()), args, &scope, size, &wants, &mut r)?,

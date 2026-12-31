@@ -1538,7 +1538,7 @@ pub fn log_each(
     args: &LogArgs,
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
-    check_fields(&models_compared(ws), &args.fields)?;
+    check_fields(&models_compared(ws), "compared", &args.fields)?;
     // It would give the same `next` back: no step further.
     if matches!(args.depth, Some(Depth::Commits(0))) && args.next.is_some() {
         bail!(

@@ -359,8 +359,12 @@ impl Selection<'_> {
 }
 
 /// Fail with `InvalidInput` for a field name that none of `models` has, neither for an item
-/// type nor for documents.
-pub(super) fn check_fields(models: &[&crate::model::Model], fields: &[String]) -> Result<()> {
+/// type nor for documents. `others`: what the projects of the models after the first are.
+pub(super) fn check_fields(
+    models: &[&crate::model::Model],
+    others: &str,
+    fields: &[String],
+) -> Result<()> {
     let types = || (models.iter()).flat_map(|m| m.items.iter().chain([&m.documents]));
     for f in fields {
         if matches!(f.as_str(), "type" | "obsolete") || types().any(|t| t.field(f).is_some()) {
@@ -369,13 +373,15 @@ pub(super) fn check_fields(models: &[&crate::model::Model], fields: &[String]) -
         let mut names: BTreeSet<&str> = ["type", "obsolete"].into();
         names.extend(types().flat_map(|t| t.fields.iter().map(|f| f.name.as_str())));
         let others = match models {
-            [_] => "",
-            _ => ", nor has that of another project compared",
+            [_] => String::new(),
+            _ => format!(", nor has that of another project {others}"),
         };
+        let names: Vec<&str> = names.into_iter().collect();
         bail!(
             InvalidInput,
-            "the model has no field '{f}'{others}; fields: {}",
-            names.into_iter().collect::<Vec<_>>().join(", ")
+            "the model has no field '{f}'{others}; fields: {}{}",
+            names.join(", "),
+            crate::diagnostic::suggestion(f, &names)
         );
     }
     Ok(())
@@ -411,7 +417,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             "give an item or a query, not both: one item is compared whatever a query finds"
         );
     }
-    check_fields(&models_compared(ws), &args.fields)?;
+    check_fields(&models_compared(ws), "compared", &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     // The item named, when the project has it now. One that is gone is looked up in the
     // versions below. An item of an external project is compared through its own version

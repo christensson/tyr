@@ -1184,3 +1184,69 @@ fn a_run_without_the_project_of_its_items() {
     );
     assert!(r.stdout.contains("external-unavailable"), "{}", r.stdout);
 }
+
+/// <tyr-item id="c3a4b42f-0493-41d9-93e8-900847ccf348" type="integrationtest">
+/// `report --events --field` takes a field that only the project whose items the run judges has,
+/// with its values beside those items; without the run, or with sections that leave it out, it is
+/// refused, as a misspelt one always is, with the nearest field. While that project is not there
+/// a note says that the field is not known.
+/// <tyr-link type="verifies" target="5bd670ae-401e-4c56-a4f0-e562c56bd61c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_field_of_the_project_a_run_judges() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/report-fields");
+    common::copy_dir(&case, p);
+    let product = p.join("product");
+    for name in ["tyr-model.yaml", "p.md"] {
+        let text = std::fs::read_to_string(product.join(name)).unwrap();
+        std::fs::write(product.join(name), text.replace("safety", "asil")).unwrap();
+    }
+    let run = |more: &[&str]| tyr(p, &[&["report"], more].concat());
+    let r = run(&[
+        "--events", "run.log", "--field", "asil", "--field", "safety",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let row = "| **product:P-1** Verified here. | E |  | pass |";
+    let head = "| Item | asil | safety | Status |";
+    assert!(r.stdout.contains(head), "{}", r.stdout);
+    assert!(r.stdout.contains(row), "{}", r.stdout);
+    for (args, said) in [
+        (
+            &["--field", "asil"][..],
+            "the model has no field 'asil'; fields: ",
+        ),
+        (
+            &[
+                "--events",
+                "run.log",
+                "--section",
+                "items",
+                "--field",
+                "asil",
+            ],
+            "the model has no field 'asil'; fields: ",
+        ),
+        (
+            &["--events", "run.log", "--field", "asli"],
+            "the model has no field 'asli', nor has that of another project listed; fields: asil, key, obsolete, safety, type; did you mean 'asil'?",
+        ),
+        (&["--field", "safty"], "; did you mean 'safety'?"),
+    ] {
+        let r = run(args);
+        assert_eq!((r.code, r.stdout.as_str()), (2, ""), "{args:?}");
+        assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
+    }
+    std::fs::remove_dir_all(&product).unwrap();
+    let r = run(&["--events", "run.log", "--field", "asil"]);
+    let note = "whether 'asil' is a field is not known, and its column is empty: no project read has it, and project 'product' is not available";
+    assert!(
+        r.code == 0 && r.stdout.contains(note),
+        "{}{}",
+        r.stderr,
+        r.stdout
+    );
+    assert_eq!(run(&["--field", "asil"]).code, 2);
+}
