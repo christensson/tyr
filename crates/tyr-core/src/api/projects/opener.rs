@@ -10,7 +10,7 @@ use crate::disk::Stamp;
 use crate::model::Model;
 use crate::model::shared::{Texts, as_written};
 use crate::resolver::{Locations, locate, model_at_with, model_file_at};
-use crate::{Error, ErrorKind, Result, err};
+use crate::{ErrorKind, Result, err};
 
 /// What a model says of a project it, or one it uses, lists under `externals`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct Opener {
     id: String,
     at: PathBuf,
     locations: Locations,
+    /// This tyr was opened in the project it asks for (`--project`).
+    opened_here: bool,
     started_read_only: bool,
 }
 
@@ -44,8 +46,16 @@ impl Opener {
             id: home.id.clone(),
             at: at.to_path_buf(),
             locations,
+            opened_here: false,
             started_read_only: false,
         }
+    }
+
+    /// For a tyr opened in that project (`--project`): what it says names the model it asks by its
+    /// folder, since the user is in another project, and another folder needs a new start.
+    pub fn opened_here(mut self) -> Opener {
+        self.opened_here = true;
+        self
     }
 
     /// For a server that serves the project read-only as long as it runs, since the entry said
@@ -115,43 +125,60 @@ impl Opener {
                 )
             }),
             Ok(Entry::Readonly) => Some(read_only_here(&self.id, &self.at, command)),
-            Ok(Entry::Gone) => Some(not_listed(&self.id, &self.at, command)),
+            Ok(Entry::Gone) => Some(gone(&self.id, &self.at, &self.model_said(), command)),
             Ok(Entry::Elsewhere(at)) => Some(format!(
-                "project '{}' is {} by this project's model now, not in {}: start tyr again to \
-                 change it there, or change this copy in its own directory (`{}`)",
+                "project '{}' is {} by {} now, not in {}: {} to change it there, or change this \
+                 copy in its own directory (`{}`)",
                 self.id,
                 at.map_or("in no known folder".into(), |at| {
                     format!("in {}", crate::store::shown_dir(&at))
                 }),
+                self.model_said(),
                 crate::store::shown_dir(&self.at),
+                match self.opened_here {
+                    true => "start tyr again",
+                    false => "try again",
+                },
                 in_own_directory(&self.at, command)
             )),
-            Err(e) => Some(cannot_tell(&self.id, &e)),
+            Err(e) => Some(format!(
+                "nothing written in project '{}': {} can't be read, so tyr can't tell whether it \
+                 may be changed from here: {}",
+                self.id,
+                self.model_said(),
+                e.message
+            )),
+        }
+    }
+
+    /// The model asked, as a refusal names it.
+    fn model_said(&self) -> String {
+        match self.opened_here {
+            true => format!("the model in {}", crate::store::shown_dir(&self.dir)),
+            false => THIS_MODEL.into(),
         }
     }
 }
 
+const THIS_MODEL: &str = "this project's model";
+
 /// The refusal of a write in project `id`, at `dir`, that the opened project's model listed
 /// when tyr was started, and no longer does.
 pub fn not_listed(id: &str, dir: &Path, command: &str) -> String {
+    gone(id, dir, THIS_MODEL, command)
+}
+
+fn gone(id: &str, dir: &Path, model: &str, command: &str) -> String {
     format!(
-        "project '{id}' is no longer listed under `externals` in this project's model: add it \
+        "project '{id}' is no longer listed under `externals` in {model}: add it \
          again, or change it in its own directory (`{}`)",
         in_own_directory(dir, command)
     )
 }
 
-/// The refusal of a write in project `id` while the opened project's model can't be read.
-fn cannot_tell(id: &str, why: &Error) -> String {
-    format!(
-        "nothing written in project '{id}': this project's model can't be read, so tyr can't \
-         tell whether it may be changed from here: {}",
-        why.message
-    )
-}
-
 fn same_dir(a: &Path, b: &Path) -> bool {
-    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    use crate::store::canonical;
+    a == b || matches!((canonical(a), canonical(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 #[cfg(test)]
@@ -210,7 +237,15 @@ mod tests {
         assert_eq!(says(), Entry::Elsewhere(Some(t.join("c"))));
         let why = b.refuses("tui").unwrap();
         assert!(
-            why.contains("start tyr again") && why.contains("tui`)"),
+            why.contains("by this project's model now") && why.contains("try again"),
+            "{why}"
+        );
+        let why = b.clone().opened_here().refuses("tui").unwrap();
+        let by = crate::store::shown_dir(&t.join("a"));
+        assert!(
+            why.contains(&format!("by the model in {by} now"))
+                && why.contains("start tyr again")
+                && why.contains("tui`)"),
             "{why}"
         );
         a("{id: b}");

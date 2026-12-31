@@ -1966,7 +1966,10 @@ fn a_server_asks_the_project_that_opened_it() {
     );
     std::fs::write(&model, format!("{plain}nonsense: 1\n")).unwrap();
     let why = set(&mut c, "Three").unwrap();
-    assert!(why.contains("this project's model can't be read"), "{why}");
+    assert!(
+        why.contains("the model in ") && why.contains(" can't be read, so"),
+        "{why}"
+    );
     std::fs::write(&model, &plain).unwrap();
     assert_eq!(set(&mut c, "Four"), None);
 
@@ -1975,6 +1978,38 @@ fn a_server_asks_the_project_that_opened_it() {
     assert!(set(&mut c, "Five").unwrap().contains("`readonly: true`"));
     std::fs::write(&model, &plain).unwrap();
     assert!(set(&mut c, "Six").unwrap().contains("start it again"));
+}
+
+/// <tyr-item id="71395d4d-1be8-4954-9dab-999eba61833e" type="integrationtest">
+/// A write of an external over MCP that waits for that project's lock while the model is marked
+/// `readonly: true` is refused once it has the lock, and changes nothing.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_mark_counts_for_a_call_that_waits() {
+    let d = example();
+    let ext = d.top().join("brake-customer-reqs");
+    let file = ext.join("requirements/customer.md");
+    let was = std::fs::read_to_string(&file).unwrap();
+    let mut c = Client::start_with(d.path(), &["--write-externals"]);
+    let held = tyr_core::lock::WriteLock::acquire(&ext).unwrap();
+    let call = std::thread::spawn(move || {
+        let args = json!({"project": "brake-customer-reqs", "item": "CUS-BRK-2", "title": "No"});
+        c.call("tyr_set", args)
+    });
+    // Long enough for the call to be past its first look and wait for the lock.
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    assert!(!call.is_finished());
+    let model = d.path().join("tyr-model.yaml");
+    let path = "    path: ../brake-customer-reqs\n";
+    let text = std::fs::read_to_string(&model).unwrap();
+    let marked = text.replace(path, &format!("{path}    readonly: true\n"));
+    std::fs::write(&model, marked).unwrap();
+    drop(held);
+    let r = call.join().unwrap();
+    assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
+    assert!(r.to_string().contains("readonly: true"), "{r}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
 }
 
 /// <tyr-item id="c7e264dd-d072-49a1-aa40-08f2fcc0d45a" type="integrationtest">

@@ -328,6 +328,23 @@ async fn a_project_no_longer_listed_is_only_read() {
     }
     lists(&mut rx);
 
+    // Listed by the library's model alone: that one is asked as it is too.
+    let listed = std::fs::read_to_string(set.top.join("lib/tyr-model.yaml")).unwrap();
+    for (entry, why) in [
+        ("{id: demo/deep, path: ../moved}", "try again"),
+        ("{id: demo/home, path: ../home}", "no longer listed"),
+    ] {
+        set.project("lib", "lib", &format!("externals:\n  - {entry}\n"));
+        let [web, _] = refused(&set, &hub, "demo/deep", "deep").await;
+        assert!(web.contains(why), "{web}");
+    }
+    std::fs::write(set.top.join("lib/tyr-model.yaml"), listed).unwrap();
+    hub.rescan(Source::Disk).await;
+    write(&hub, "demo/deep", "Deep again", Source::Web)
+        .await
+        .unwrap();
+    lists(&mut rx);
+
     set.save("{id: demo/deep, path: ../deep}");
     let [web, _] = refused(&set, &hub, "demo/lib", "lib").await;
     assert!(

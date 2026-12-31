@@ -895,7 +895,22 @@ impl Store {
     /// when the server's list comes after the answer: the list says it then.
     pub fn model_saved(&self) -> String {
         self.access_was.update_value(|w| w.1 = true);
-        self.access_told()
+        let told = self.access_told();
+        if told.is_empty() {
+            // The list of this save comes at once; a later one is of another change.
+            let was = self.access_was;
+            set_timeout(
+                move || {
+                    let _ = was.try_update_value(|w| {
+                        if w.1 {
+                            *w = Default::default();
+                        }
+                    });
+                },
+                std::time::Duration::from_secs(2),
+            );
+        }
+        told
     }
 
     fn access_told(&self) -> String {
@@ -2080,7 +2095,8 @@ mod tests {
     /// A window whose stream comes back, whose server was started again, or that missed a
     /// revision reads the history, the model and the whole project again, not the items
     /// alone, and so does one whose model can be read again or whose project is served from
-    /// another folder; the model only shows again when it is another. A window whose session the server no longer knows is told so.
+    /// another folder; the model only shows again when it is another. A window whose session
+    /// the server no longer knows is told so.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// </tyr-item>
     #[test]

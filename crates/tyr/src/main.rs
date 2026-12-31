@@ -479,7 +479,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let opened_by = |marked: bool| {
         let home = home.as_ref()?;
         let opener = api::projects::Opener::new(home, &dir, config::locations());
-        Some(opener.started_read_only(marked))
+        Some(opener.opened_here().started_read_only(marked))
     };
     let refuse = |why: &Option<String>| -> Result<()> {
         match why {

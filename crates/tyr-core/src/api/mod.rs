@@ -691,7 +691,7 @@ impl Workspace {
             read_only: None,
         };
         let root = &self.project().model.root;
-        Some(projects::Opener::new(&home, root, self.locations.clone()))
+        Some(projects::Opener::new(&home, root, self.locations.clone()).opened_here())
     }
 
     /// [`Workspace::with_home`]'s project as the front end keeps it open, so that the

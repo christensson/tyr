@@ -158,8 +158,11 @@ impl Hub {
             return None;
         }
         let home = self.home();
-        if home.lock().broken.is_some() {
-            // What was published says nothing of the model as it is.
+        let own = |ws: &Workspace| ws.project().model.externals.iter().any(|d| d.id == p.id);
+        let direct = home.workspace().is_ok_and(|(ws, _)| own(&ws));
+        if home.lock().broken.is_some() || !direct {
+            // What was published says nothing of the model as it is; nor, for a project that only
+            // another external lists, of that one's model, which nothing looked at just now.
             let from = Home {
                 dir: home.dir.clone(),
                 vcs: None,

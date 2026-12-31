@@ -20,12 +20,17 @@ impl Opened {
     }
 
     fn app(&self, access: Access) -> App {
+        self.app_marked(access, None)
+    }
+
+    /// Opened while the entry said `readonly: true`, if `why` is given.
+    fn app_marked(&self, access: Access, why: Option<&str>) -> App {
         let there = self.d.path().parent().unwrap().join("brake-customer-reqs");
         let home = Home {
             dir: self.d.path().to_path_buf(),
             vcs: None,
             id: EXT.into(),
-            read_only: None,
+            read_only: why.map(str::to_string),
         };
         let ws = Workspace::open(&there, access).unwrap();
         App::new(ws.with_home(Some(home)), Some("CUS-BRK-1")).unwrap()
@@ -70,7 +75,7 @@ fn retitle(app: &mut App, more: &str) {
 /// <tyr-item id="6f4aa44e-ceda-4838-9610-535aed67b9d4" type="unittest">
 /// Opened with `--project`, the terminal UI follows the mark of the project that opened it: at a
 /// look the header says read-only and the status line why, a key that would write says it too, and
-/// taken away the next key writes, with no look between. A write whose question was open when the
+/// taken away the next key writes, with no look between, also where it was started marked. A write whose question was open when the
 /// mark was saved is refused under the write lock, changes nothing and keeps the text typed; so
 /// where the entry is gone, names another folder, or the model can't be read. With `--readonly`
 /// nothing of that lets it write.
@@ -120,9 +125,9 @@ fn the_mark_of_the_opening_project_is_followed() {
         o.save(entry);
         press(&mut app, KeyCode::Enter);
         assert_eq!(o.text(), was, "{entry}");
-        let shown = screen(&app, 400, 40);
-        assert!(shown.contains(why) && shown.contains(" three"), "{shown}");
-        assert!(!matches!(app.mode, Mode::Browse));
+        let (_, value, error) = question(&app);
+        let said = error.unwrap_or_default();
+        assert!(said.contains(why) && value.ends_with(" three"), "{said}");
         // Allowed again, the same text is written.
         o.unmark();
         if why == "can't be read" {
@@ -132,6 +137,15 @@ fn the_mark_of_the_opening_project_is_followed() {
             press(&mut app, KeyCode::Esc);
         }
     }
+
+    // Started while it was marked.
+    o.mark();
+    let mut app = o.app_marked(Access::ReadWrite, Some("marked"));
+    assert!(read_only(&app));
+    o.unmark();
+    retitle(&mut app, " four");
+    press(&mut app, KeyCode::Enter);
+    assert!(o.text().contains(" four\n"), "{}", app.status);
 
     let mut app = o.app(Access::ReadOnly);
     o.mark();
