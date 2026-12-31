@@ -334,6 +334,26 @@ Malfunction it reveals: A gap excepted by a misspelt link type, with coverage at
 ```
 
 ```xml tyr
+<tyr-item id="baa315f0-2510-4062-a3ba-dfc068f06eb1" type="case">
+```
+
+### An exception that fails on an item is told
+
+Fault: The exception is `!safe`, and `R-1` has `safe="maybe"`, which is neither true nor false: the exception has no answer about it.
+
+Near miss: `R-2` has `safe="false"`: it is excepted.
+
+Expected: `check` reports `missing-incoming-link` for `R-1` and `invalid-query` at the model file, naming `R-1`, beside the value itself; the query `coverage` gives for the rule lists `R-1`.
+
+Malfunction it reveals: A gap that the query offered for it does not list.
+
+```xml tyr
+<tyr-field name="case">exception-wrong-value</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0eccae6d-567c-4193-9948-3b8ed7692ad1" type="case">
 ```
 

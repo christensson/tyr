@@ -498,11 +498,12 @@ fn matching(world: &World, members: &[usize], items: &str) -> crate::Result<Hash
             .filter(|&i| !m.project.items[i].obsolete && !m.graph.is_copy(i))
             .collect();
         match q.filter_with_values(world, k, m.graph, &candidates) {
-            Ok((found, None)) => {
+            // An item whose value the query cannot take stays in scope alone.
+            Ok((found, failed)) if failed.as_ref().is_none_or(|f| f.of_a_value) => {
                 out.extend(found.into_iter().map(|item| ItemRef { project: k, item }));
             }
             Err(e) if no_answer(&e) => return Err(e),
-            Ok((_, Some(_))) | Err(_) => {}
+            Ok(_) | Err(_) => {}
         }
     }
     Ok(out)

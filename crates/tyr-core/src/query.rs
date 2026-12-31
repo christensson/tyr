@@ -451,15 +451,22 @@ impl Query {
     /// 0049): one without a value is not let off by a query that reads the field. Each item
     /// is judged by itself, so that the answer for one never depends on the others: a query
     /// that fails on an item does not match it, and what failed first is told beside the
-    /// matches. A field this project lacks altogether (the rule spans several) has no value.
+    /// matches, also on a single item. A field this project lacks altogether (the rule spans several) has no value.
     pub fn filter_with_values(
         &self,
         world: &World,
         k: usize,
         graph: &Arc<Graph>,
         candidates: &[usize],
-    ) -> Result<(Vec<usize>, Option<String>)> {
-        self.filter_with(world, k, graph, candidates, Given::Values, None)
+    ) -> Result<(Vec<usize>, Option<Failed>)> {
+        let (found, problem, on_one) =
+            self.filter_with(world, k, graph, candidates, Given::Values, None)?;
+        let failed = |message, of_a_value| Failed {
+            message,
+            of_a_value,
+        };
+        let problem = problem.map(|m| failed(m, false));
+        Ok((found, problem.or_else(|| on_one.map(|m| failed(m, true)))))
     }
 
     /// [`Query::filter`] over one of several projects whose items are asked together, the
@@ -474,7 +481,9 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<(Vec<usize>, Option<String>)> {
-        self.filter_with(world, k, graph, candidates, Given::Across, None)
+        let (found, problem, _) =
+            self.filter_with(world, k, graph, candidates, Given::Across, None)?;
+        Ok((found, problem))
     }
 
     /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
@@ -497,7 +506,7 @@ impl Query {
         candidates: &[usize],
         given: Given,
         mut missing: Option<&mut BTreeSet<Place>>,
-    ) -> Result<(Vec<usize>, Option<String>)> {
+    ) -> Result<(Vec<usize>, Option<String>, Option<String>)> {
         #[cfg(test)]
         let everything = given == Given::Everything;
         #[cfg(not(test))]
@@ -577,6 +586,8 @@ impl Query {
         }
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
+        // The same with its item: a value the query cannot take, such as text of a number.
+        let mut on_one: Option<String> = None;
         let mut errors = 0;
         // With `Given::Values`: what failed first, with its item.
         let mut problem: Option<String> = None;
@@ -813,6 +824,7 @@ impl Query {
                     }
                     if first_error.is_none() {
                         first_error = Some(e.to_string());
+                        on_one = Some(format!("{e} (on {})", key_or_short(project, it)));
                     }
                 }
             }
@@ -828,8 +840,15 @@ impl Query {
             }
             problem.get_or_insert_with(|| e.to_string());
         }
-        Ok((out, problem))
+        Ok((out, problem, on_one))
     }
+}
+
+/// Why a rule's query has no answer about an item ([`Query::filter_with_values`]).
+pub struct Failed {
+    pub message: String,
+    /// Of the value that an item has, not of the query itself: it answers for others.
+    pub of_a_value: bool,
 }
 
 impl Query {

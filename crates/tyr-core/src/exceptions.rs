@@ -61,7 +61,7 @@ pub fn excepted(
             }
             match q.filter_with_values(w, k, m.graph, items) {
                 Ok((found, problem)) => {
-                    out.problems.extend(problem.map(|p| (n, p)));
+                    out.problems.extend(problem.map(|p| (n, p.message)));
                     for &i in &found {
                         out.by.insert(
                             ItemRef {
@@ -588,6 +588,80 @@ mod tests {
         let found = list(&ws, &args).unwrap();
         let ids: Vec<String> = (found.items.iter()).map(|i| i.summary.id.clone()).collect();
         assert_eq!(ids, [2, 4, 5, 6, 7, 8].map(id));
+    }
+
+    /// <tyr-item id="8daef824-39b3-420c-8987-6b4203c4dff4" type="unittest">
+    /// An exception that fails on one item, whose value is of another kind than its field, is told
+    /// with that item though it answers for the others, and the rule's query lists the item as
+    /// coverage counts it; with sound values nothing is told.
+    /// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_exception_that_fails_on_one_item_is_told() {
+        let model = |query: &str| {
+            format!(
+                "files:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: req\n    fields:\n      \
+                 - {{name: ok, type: bool}}\n      - {{name: n, type: int}}\n  - name: test\nlinks:\n  \
+                 - name: verifies\n    from: test\n    to: req\n    require_incoming:\n      except:\n        \
+                 - {{items: '{query}', reason: Why.}}\n"
+            )
+        };
+        let items = |bad: &str| {
+            let req = |n: usize, a: &str| {
+                format!(
+                    "<tyr-item id=\"{}\" type=\"req\" {a}>\nText.\n</tyr-item>\n\n",
+                    id(n)
+                )
+            };
+            req(1, "ok=\"false\" n=\"5\"") + &req(2, bad) + &req(3, "")
+        };
+        for (query, bad, fails) in [
+            ("!ok", "ok=\"maybe\"", true),
+            ("n > 3", "n=\"many\"", true),
+            ("!ok", "ok=\"true\"", false),
+            ("n > 3", "n=\"2\"", false),
+            // Compared, a text is another value and no failure.
+            ("ok == false", "ok=\"maybe\"", false),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join("tyr-model.yaml"), model(query)).unwrap();
+            std::fs::write(d.path().join("r.md"), items(bad)).unwrap();
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let told: Vec<String> = (crate::check::check(&ws.snapshot().world()).into_iter())
+                .filter(|d| d.code == crate::diagnostic::Code::InvalidQuery)
+                .map(|d| d.message)
+                .collect();
+            assert_eq!(told.len(), usize::from(fails), "{query} {bad}: {told:?}");
+            assert!(
+                told.iter()
+                    .all(|m| m.contains(&format!("(on {})", &id(2)[..8]))),
+                "{told:?}"
+            );
+            let v =
+                serde_json::to_value(crate::api::coverage::run(&ws, &Default::default()).unwrap())
+                    .unwrap();
+            let rule = &v["rules"][0];
+            assert_eq!(
+                (&rule["covered"], &rule["total"]),
+                (&0.into(), &2.into()),
+                "{v}"
+            );
+            let query = rule["uncovered_query"].as_str().map(str::to_string);
+            let args = ListArgs {
+                query,
+                ..ListArgs::default()
+            };
+            let ids: Vec<String> = (list(&ws, &args).unwrap().items.iter())
+                .map(|i| i.summary.id.clone())
+                .collect();
+            // A rule with a failing exception lists what it excepts too, never fewer.
+            let want: &[usize] = if fails { &[1, 2, 3] } else { &[2, 3] };
+            assert_eq!(
+                ids,
+                want.iter().map(|&n| id(n)).collect::<Vec<_>>(),
+                "{bad}"
+            );
+        }
     }
 
     /// <tyr-item id="2546cf75-4cbd-4083-a01c-a632e78c6054" type="unittest">

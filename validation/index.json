@@ -1504,6 +1504,15 @@
       ]
     },
     {
+      "case": "exception-wrong-value",
+      "hash": "2fb68c2908c0d07f",
+      "id": "baa315f0-2510-4062-a3ba-dfc068f06eb1",
+      "title": "An exception that fails on an item is told",
+      "verifies": [
+        "SW-CHECK-28"
+      ]
+    },
+    {
       "case": "external-unavailable",
       "hash": "a820e06982dbd054",
       "id": "c6e85e27-a3ac-4c99-8e9f-3714c9f80b25",
@@ -3629,7 +3638,8 @@
         "coverage-except-two-rules",
         "coverage-except-unlisted",
         "events-except-failing",
-        "events-except-off"
+        "events-except-off",
+        "exception-wrong-value"
       ],
       "hash": "e50dd7cb16508732",
       "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
@@ -4529,7 +4539,7 @@
         "invalid-exception",
         "invalid-exception-external"
       ],
-      "hash": "04f1795cc4230261",
+      "hash": "08554d582a9c14f6",
       "id": "0c8b0838-a380-405e-8246-924c98c1b538",
       "key": "SW-MODEL-25",
       "title": "Exceptions from a required link",
