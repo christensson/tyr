@@ -330,9 +330,10 @@ fn web(profile: WebProfile) -> Result<(), String> {
         "--out-name",
         "tyr-web",
     ]);
-    if profile != WebProfile::Dev {
+    let optimise = profile == WebProfile::Release && wasm_opt_version().is_some();
+    if profile != WebProfile::Dev && !optimise {
         // Function names for stack traces: over two thirds of the file. A panic still
-        // logs its message.
+        // logs its message. wasm-opt orders the functions by them first, then drops them.
         bindgen.arg("--remove-name-section");
     }
     run(bindgen.arg("--out-dir").arg(&stage).arg(&wasm))?;
@@ -341,10 +342,13 @@ fn web(profile: WebProfile) -> Result<(), String> {
     // Not for the quick build: it is for trying the app, and wasm-opt's seconds would
     // be most of its time.
     if profile == WebProfile::Release {
-        if wasm_opt_version().is_some() {
+        if optimise {
             run(Command::new("wasm-opt")
                 .args([
                     "-Oz",
+                    // Like functions side by side: gzip finds a copy only 32 kB back.
+                    "--reorder-functions-by-name",
+                    "--strip-debug",
                     "--enable-bulk-memory",
                     "--enable-nontrapping-float-to-int",
                     "-o",
