@@ -1,5 +1,5 @@
 //! String literals that hold code, or that end as none of the plain rules says: a shell's
-//! `"$(…)"`, a template of JavaScript. One table says what
+//! `"$(…)"`, a template of JavaScript, the long strings of C#, Lua and SQL. One table says what
 //! may open within what, one reader follows it. What does not close, or lies deeper than
 //! [`DEEP`], is no such literal: the caller then reads it by the plain rule, so that a construct
 //! misread here hides no more of the file than it did without.
@@ -21,6 +21,11 @@ impl Spent {
     /// Whether the text `b` may be searched once more.
     pub(super) fn may(&self, b: &[u8]) -> bool {
         self.0 <= b.len().saturating_mul(FRUITLESS)
+    }
+
+    /// A text of `n` bytes is read once more.
+    pub(super) fn again(&mut self, n: usize) {
+        self.0 += n;
     }
 
     /// `end`, found from `from`; nothing found has read to the end of `b`.
@@ -316,6 +321,82 @@ fn heredoc_word(b: &[u8], mut k: usize) -> Option<(bool, Vec<u8>, usize)> {
         k += 1;
     }
     (!word.is_empty() && quote.is_none()).then_some((tabs, word, k))
+}
+
+/// Where `what` stands in `b` from `from` on.
+fn find(b: &[u8], from: usize, what: &[u8], spent: &mut Spent) -> Option<usize> {
+    if !spent.may(b) {
+        return None;
+    }
+    let at = b.get(from..)?.windows(what.len()).position(|w| w == what);
+    spent.searched(b, from, at.map(|p| from + p))
+}
+
+/// The index after a C# string that starts at `i`: `@"…"`, where `""` is a quote, or as many
+/// quotes as open it, three or more; with any `$` before.
+pub(super) fn csharp(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
+    let marks = b[i..].iter().take_while(|c| b"@$".contains(c)).count();
+    let quotes = |at: usize| {
+        b[at.min(b.len())..]
+            .iter()
+            .take_while(|c| **c == b'"')
+            .count()
+    };
+    let (open, n) = (i + marks, quotes(i + marks));
+    let verbatim = b[i..open].contains(&b'@');
+    if n == 0 || !verbatim && n < 3 {
+        return None;
+    }
+    if !spent.may(b) {
+        return None;
+    }
+    let mut k = if verbatim { open + 1 } else { open + n };
+    let end = loop {
+        let Some(at) = b[k..].iter().position(|c| *c == b'"') else {
+            break None;
+        };
+        let run = quotes(k + at);
+        k += at + run;
+        if if verbatim { run % 2 == 1 } else { run >= n } {
+            break Some(k);
+        }
+    };
+    spent.searched(b, open, end)
+}
+
+/// The index after a long string of Lua that starts at `i`: `[[…]]`, `[=[…]=]`.
+pub(super) fn long_brackets(b: &[u8], i: usize, spent: &mut Spent) -> Option<usize> {
+    let level = b[i + 1..].iter().take_while(|c| **c == b'=').count();
+    if b[i] != b'[' || b.get(i + 1 + level) != Some(&b'[') {
+        return None;
+    }
+    let close = [b"]".as_slice(), &b[i + 1..i + 1 + level], b"]"].concat();
+    let end = find(b, i + 2 + level, &close, spent)?;
+    Some(end + close.len())
+}
+
+/// A string of PostgreSQL between two `$tag$` that starts at `i`: the length of the tag, and
+/// where the closing one starts.
+pub(super) fn dollars(b: &[u8], i: usize, spent: &mut Spent) -> Option<(usize, usize)> {
+    let name = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_' || *c >= 0x80;
+    if b[i] != b'$' || i > 0 && (name(&b[i - 1]) || b[i - 1] == b'$') {
+        return None;
+    }
+    let len = b[i + 1..].iter().take_while(|c| name(c)).count() + 2;
+    if b.get(i + len - 1) != Some(&b'$') || b[i + 1].is_ascii_digit() {
+        return None;
+    }
+    let end = find(b, i + len, &b[i..i + len], spent)?;
+    Some((len, end))
+}
+
+/// Whether the string at `i` is the body of a function (`AS $$`) or a block (`DO $$`,
+/// `DO LANGUAGE plpgsql $$`): code, whose comments are comments.
+pub(super) fn is_body(b: &[u8], i: usize) -> bool {
+    let mut words = b[..i].rsplit(|c| c.is_ascii_whitespace());
+    let mut word = || words.find(|w| !w.is_empty()).unwrap_or_default();
+    let is = |w: &[u8], names: &[&str]| names.iter().any(|n| w.eq_ignore_ascii_case(n.as_bytes()));
+    is(word(), &["as", "do"]) || is(word(), &["language"]) && is(word(), &["do"])
 }
 
 #[cfg(test)]

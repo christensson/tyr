@@ -78,6 +78,12 @@ pub enum StringRule {
     Shell,
     /// A JavaScript template, with the code of its `${…}`.
     Template,
+    /// The C# strings with quotes in them: `@"…"`, `"""…"""` with any more quotes.
+    CSharp,
+    /// Lua's long strings: `[[…]]`, `[=[…]=]`.
+    LongBrackets,
+    /// PostgreSQL's `$tag$…$tag$`. The body of a function or a `DO` block is code, not a string.
+    Dollars,
 }
 
 impl StringRule {
@@ -95,6 +101,9 @@ impl StringRule {
             StringRule::Heredoc => b"<",
             StringRule::Shell => b"'\"$\\",
             StringRule::Template => b"`",
+            StringRule::CSharp => b"\"@$",
+            StringRule::LongBrackets => b"[",
+            StringRule::Dollars => b"$",
         }
     }
 }
@@ -345,7 +354,7 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             "csharp",
             &[".cs"],
             false,
-            vec![raw.clone(), dq.clone(), sq.clone()],
+            vec![CSharp, raw.clone(), dq.clone(), sq.clone()],
         ),
         c_like(
             "kotlin",
@@ -388,14 +397,14 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             extensions: exts(&[".sql"]),
             line: vec![LineComment::new("--")],
             block: vec![BlockComment::new("/*", "*/")],
-            strings: vec![q(b'\'', false, true), q(b'"', false, false)],
+            strings: vec![Dollars, q(b'\'', false, true), q(b'"', false, false)],
         },
         CommentSpec {
             name: "lua".into(),
             extensions: exts(&[".lua"]),
             line: vec![LineComment::new("--")],
             block: vec![BlockComment::new("--[[", "]]")],
-            strings: vec![dq, sq],
+            strings: vec![dq, sq, LongBrackets],
         },
     ]
 }
@@ -423,7 +432,7 @@ pub(super) fn starts(spec: &CommentSpec) -> [bool; 256] {
 fn comments_only(spec: &CommentSpec, text: &str) -> (String, Option<usize>) {
     let mut keep = vec![false; text.len()];
     let mut unclosed = None;
-    lex(spec, text.as_bytes(), &mut keep, &mut |part, r| {
+    lex(spec, text.as_bytes(), &mut keep, false, &mut |part, r| {
         if part == Part::Open {
             unclosed = Some(r.start);
         }
@@ -444,6 +453,7 @@ pub(crate) fn comment_ranges(
         spec,
         text.as_bytes(),
         &mut scratch,
+        false,
         &mut |part, r| match part {
             Part::Comment => comments.push(r),
             Part::String | Part::Open => strings.push(r),
@@ -462,10 +472,16 @@ enum Part {
 }
 
 /// Find the comments and string literals of `b`, in order, marking the comments' text in
-/// `keep`.
-fn lex(spec: &CommentSpec, b: &[u8], keep: &mut [bool], found: &mut dyn FnMut(Part, Range<usize>)) {
+/// `keep`. `within`: it is the body of a function of SQL, looked at for whether it is code.
+fn lex(
+    spec: &CommentSpec,
+    b: &[u8],
+    keep: &mut [bool],
+    within: bool,
+    found: &mut dyn FnMut(Part, Range<usize>),
+) {
     let starts = starts(spec);
-    let mut spent = strings::Spent::default();
+    let mut reading = Reading::default();
     let mut i = 0;
     'outer: while i < b.len() {
         if !starts[b[i] as usize] {
@@ -496,7 +512,10 @@ fn lex(spec: &CommentSpec, b: &[u8], keep: &mut [bool], found: &mut dyn FnMut(Pa
             }
         }
         for rule in &spec.strings {
-            let read = string(rule, b, i, &mut spent);
+            let read = match rule {
+                StringRule::Dollars => reading.dollars(spec, b, i, within),
+                _ => string(rule, b, i, &mut reading.spent),
+            };
             if let Some((next, closed)) = read {
                 found(if closed { Part::String } else { Part::Open }, i..next);
                 i = next;
@@ -504,6 +523,55 @@ fn lex(spec: &CommentSpec, b: &[u8], keep: &mut [bool], found: &mut dyn FnMut(Pa
             }
         }
         i += 1;
+    }
+}
+
+/// What the lexer keeps of a file from one literal to the next.
+#[derive(Default)]
+struct Reading {
+    spent: strings::Spent,
+    /// Where the `$tag$` stand that close the bodies being read, and after them.
+    bodies: Vec<Range<usize>>,
+}
+
+impl Reading {
+    /// [`StringRule::Dollars`] at `i`: a string whole, of a body only its opening or closing tag.
+    /// A body is one that reads as code: with no quote left open (`AS $$it's$$`).
+    fn dollars(
+        &mut self,
+        spec: &CommentSpec,
+        b: &[u8],
+        i: usize,
+        within: bool,
+    ) -> Option<(usize, bool)> {
+        while let Some(close) = self.bodies.pop_if(|close| close.start <= i) {
+            if close.start == i {
+                return Some((close.end, true));
+            }
+        }
+        let (tag, end) = strings::dollars(b, i, &mut self.spent)?;
+        let code = strings::is_body(b, i) && {
+            let mut closed = true;
+            let body = &b[i + tag..end];
+            if !within {
+                // A body within a body is read as often as it is deep.
+                self.spent.again(if self.bodies.is_empty() {
+                    0
+                } else {
+                    body.len()
+                });
+                let mut keep = vec![false; body.len()];
+                lex(spec, body, &mut keep, true, &mut |part, _| {
+                    closed &= part != Part::Open;
+                });
+            }
+            closed
+        };
+        if !code {
+            return Some((end + tag, true));
+        }
+        self.bodies.push(end..end + tag);
+        Some((i + tag, true))
     }
 }
 
@@ -566,6 +634,10 @@ fn string(
             whole(strings::nested(b, i + 1, &strings::TEMPLATE, spent))
                 .unwrap_or_else(|| quoted(b, i + 1, b'`', true, true))
         }),
+        StringRule::CSharp => whole(strings::csharp(b, i, spent)),
+        StringRule::LongBrackets => whole(strings::long_brackets(b, i, spent)),
+        // Whole here; [`Reading`] tells one that holds code.
+        StringRule::Dollars => whole(strings::dollars(b, i, spent).map(|(tag, end)| end + tag)),
     }
 }
 

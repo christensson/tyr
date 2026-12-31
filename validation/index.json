@@ -1790,6 +1790,16 @@
       ]
     },
     {
+      "case": "items-after-quotes",
+      "hash": "1e90d0ea71fcbd22",
+      "id": "bcf5fef6-3891-4c07-b35b-f58f61a31b05",
+      "title": "Items after strings that hold quotes",
+      "verifies": [
+        "SW-FMT-2",
+        "SW-SYN-2"
+      ]
+    },
+    {
       "case": "known-gaps",
       "hash": "7f33ee5355cee638",
       "id": "5a6b24bc-abb5-405c-92be-cf8c0e7d9533",
@@ -4273,9 +4283,10 @@
     },
     {
       "cases": [
-        "coverage-every-format"
+        "coverage-every-format",
+        "items-after-quotes"
       ],
-      "hash": "9c2f4bd2705234b9",
+      "hash": "31f4bbaa157a5b03",
       "id": "987ccdba-1c4d-4dc8-a183-51b9bbe9833f",
       "key": "SW-FMT-2",
       "title": "Built-in comment languages",
@@ -4642,6 +4653,7 @@
     {
       "cases": [
         "declared-comments",
+        "items-after-quotes",
         "other-markup",
         "unclosed-code"
       ],

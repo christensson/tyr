@@ -4602,6 +4602,27 @@ Malfunction it reveals: Items lost silently behind an open fence or string, or a
 ```
 
 ```xml tyr
+<tyr-item id="bcf5fef6-3891-4c07-b35b-f58f61a31b05" type="case">
+```
+
+### Items after strings that hold quotes
+
+Fault: Shell, Kotlin, TypeScript, C#, Lua and SQL files hold strings in which a quote or a backslash is not what it is elsewhere: a string within a command within a string, a here-document whose word is quoted, a raw string that ends in a backslash or in one quote more, a template within a template, a long string, a string between dollars. An item stands in a comment after each, two in and after the body of an SQL function.
+
+Near miss: Such a string holds a comment's mark and an opening `<tyr-item` of a made-up id: text, neither read nor reported.
+
+Expected: 13 items are read, and `check` reports nothing.
+
+Malfunction it reveals: A requirement or test lost without a word since a string was thought to be open, or one read from the text of a string.
+
+```xml tyr
+<tyr-field name="case">items-after-quotes</tyr-field>
+<tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
+<tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="495c45ff-7ab1-4016-b777-b573e6fc4f77" type="case">
 ```
 

@@ -142,6 +142,10 @@ fn unclosed_openers_stay_linear() {
         ("shell", "\"${a \"b\" c\" "),
         ("js", "`${a` "),
         ("js", "`${ {} /a "),
+        ("csharp", "@\"a\"\"b "),
+        ("csharp", "\"\"\"\" \"\"\" "),
+        ("lua", "[=[a "),
+        ("sql", "AS $a$ $b$ "),
     ] {
         let of = |n: usize| opener.repeat(n);
         let (small, large) = (of(500), of(8000));
@@ -155,4 +159,50 @@ fn unclosed_openers_stay_linear() {
             "{format} {opener}: {growth}"
         );
     }
+}
+
+/// <tyr-item id="7d4a9c02-e5b8-4f31-8c67-2a0f9b6e1d58" type="unittest">
+/// The strings of C# (`@"…"`, as many quotes as opened it), Lua (`[[…]]`, `[=[…]=]`) and SQL
+/// (`$tag$…$tag$`) are skipped whole, and the comments after them read. What only looks like one
+/// is code: an index, a parameter, a tag without its end. The body of a function or a `DO`
+/// block of SQL is code, and its comments are read, unless a quote in it stays open.
+/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn csharp_lua_and_sql_strings() {
+    reads(
+        "csharp",
+        &[
+            "var a = @\"C:\\\"; // yes\n// yes\n",
+            "var a = @\"it's \"\"x\"\"\n// no\n\"; // yes\n",
+            "var a = $@\"{b}\n// no \"\"\"; var c = @$\"\\\"; // yes\n",
+            "var a = \"\"\"\"\n  \"\"\" // no\n  \"\"\"\"; // yes\n",
+            "var a = $$\"\"\"\n  // no {{b}} \"\" \"\"\"; // yes\n",
+            "var a = \"\"; var b = \"\\\"\"; @if(a); // yes\n",
+            "var a = @\"open; // no\n// yes\n",
+        ],
+    );
+    reads(
+        "lua",
+        &[
+            "a = [[it's\n-- no\n]] -- yes\n-- yes\n",
+            "a = [=[ ]] -- no\n ]=] .. [==[ ]=] -- no\n]==] -- yes\n",
+            "a = t[b[1]] -- yes\nb = t[ [[-- no]] ] -- yes\n",
+            "a = [[open -- yes\n-- yes\n",
+            "--[[ yes\nit's yes ]] a = 1 -- yes\n",
+        ],
+    );
+    reads(
+        "sql",
+        &[
+            "SELECT $$it's$$; -- yes\n-- yes\n",
+            "SELECT $a$ -- no\n $$ -- no\n $b$ $a$; -- yes\n",
+            "SELECT $1, a$b$c, '$$', $2; -- yes\n/* yes */\n",
+            "SELECT $$open; -- yes\n",
+            "CREATE FUNCTION f() RETURNS int AS $$\nBEGIN\n  -- yes, it's code\n  RETURN 1; -- yes\nEND\n$$ LANGUAGE plpgsql; -- yes\nCREATE FUNCTION g() AS $$ -- yes\n$$;\n-- yes\n",
+            "CREATE FUNCTION f() AS $f$\n  x := $q$it's -- no\n$q$; -- yes\n$f$; -- yes\n",
+            "do language plpgsql $$ BEGIN /* yes */ END $$; DO $x$ DO $y$ -- yes\n $y$ $x$; -- yes\n",
+            "COMMENT ON x IS 'a'; CREATE FUNCTION f() AS $$ x = it's -- no\n$$ LANGUAGE x; -- yes\n",
+        ],
+    );
 }
