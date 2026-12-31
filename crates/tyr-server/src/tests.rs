@@ -104,7 +104,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// <tyr-item id="9a0f3c52-6a2e-4d0e-b5b1-7c4e3a2d8f01" type="unittest">
 /// The server refuses a foreign `Host`, an API request without a session or token, a
 /// browser write from another origin or without a JSON body, and a login code used twice
-/// (a browser already logged in goes on to the page); a code gives an HttpOnly, SameSite=Strict cookie, with which the page's own requests
+/// (a browser already logged in goes on to the page, never to another server's); a code gives an HttpOnly, SameSite=Strict cookie, with which the page's own requests
 /// run, and a bearer token works without a cookie.
 /// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
 /// </tyr-item>
@@ -160,6 +160,19 @@ async fn local_security() {
         "{}",
         r.head
     );
+
+    // Only a page of this server follows a login: a browser reads `\\` as `/` and drops a tab.
+    for next in [
+        "//evil.example/",
+        "/%5Cevil.example/",
+        "/%09/evil.example/",
+        "evil",
+    ] {
+        let path = format!("/auth?code={}&next={next}", auth.new_code());
+        let r = blocking(move || http(port, "GET", &path, &[], "")).await;
+        assert_eq!(r.status, 303, "{next}: {}", r.head);
+        assert!(r.head.contains("location: /\r\n"), "{next}: {}", r.head);
+    }
 
     let origin = format!("http://127.0.0.1:{port}");
     let (c, o) = (cookie.clone(), origin.clone());

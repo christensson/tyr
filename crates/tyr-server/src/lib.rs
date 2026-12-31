@@ -464,10 +464,12 @@ async fn auth_code(
     headers: HeaderMap,
     Query(q): Query<CodeQuery>,
 ) -> Response {
-    // Only a path of this server: never send the browser elsewhere.
+    // Only a path of this server: never send the browser elsewhere. It reads `\` as `/`, and
+    // drops tabs and line ends before it reads.
     let next = q
         .next
         .filter(|n| n.starts_with('/') && !n.starts_with("//"))
+        .filter(|n| !n.contains(|c: char| c == '\\' || c.is_control()))
         .unwrap_or_else(|| "/".into());
     let Some(session) = app.local.redeem(&q.code) else {
         // The address opened again in a browser already logged in: on to the page.
