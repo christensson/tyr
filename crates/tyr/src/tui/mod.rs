@@ -469,6 +469,8 @@ fn event_loop(
             if link.is_none() {
                 app.files_changed();
             }
+            // Another project's file, which no server here watches either.
+            app.look_at_opener();
             // The pins file, also with an MCP server: a stat (ADR 0032).
             if app.look_at_pins() {
                 app.status = "pinned items changed elsewhere: ' lists them".into();

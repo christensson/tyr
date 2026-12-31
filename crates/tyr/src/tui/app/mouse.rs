@@ -5,6 +5,7 @@ use super::*;
 impl App {
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
+        self.glance_at_opener();
         let (before, depth) = (self.perspective, self.back.len());
         let (focused, page) = (self.focused_id(), self.project_page());
         let a = self.handle_mouse_inner(ev);

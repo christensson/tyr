@@ -19,7 +19,7 @@ the skill `tyr-ux`.
   a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
   `wizard.rs` `fields.rs` (wizards, long values), `links.rs` (links pointed at another item, or removed from the chosen items), `many.rs` (the items chosen in Search
   changed together, ADR 0052; its tests `tests/many.rs`), `groups.rs` (Review's groups of links: marking one, `x`, narrowing), `place.rs` (where `n` and
-  Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `results.rs` (Check's view of a test run: looked at and
+  Move put an item), `seen.rs` (`Seen`: what the user saw before a write; `locked` takes it), `requests.rs` (point requests), `opener.rs` (the project that opened this one with `--project`, asked before each write), `results.rs` (Check's view of a test run: looked at and
   judged on a thread, `tui/results.rs`), `project.rs` (the project's row in Browse and its page, how
   far it is: `tui/project.rs`, `ui/project.rs`), `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `like.rs` (`N` there: an item like the focused one, shown before it is written), `split.rs` (`S` there: the split form; drawn by `ui/split.rs`), `view_menu.rs` (`z`); `ui.rs`
   drawing and help (`ui/header.rs` what of the top line's parts fits, `ui/check.rs` Check's, `ui/review.rs` Review's), `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's

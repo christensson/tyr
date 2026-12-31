@@ -42,6 +42,7 @@ mod like;
 mod links;
 pub(in crate::tui) mod many;
 mod mouse;
+mod opener;
 pub(in crate::tui) mod place;
 mod requests;
 pub(in crate::tui) mod seen;
@@ -1049,6 +1050,8 @@ pub struct App {
     pub walk_every: std::time::Duration,
     /// How long a write waits for the project's write lock ([`WAIT`]; a test shortens it).
     pub lock_wait: std::time::Duration,
+    /// The project that opened this one as its external.
+    opener: Option<opener::Follow>,
     /// When the tree was last walked.
     walked: std::time::Instant,
     /// The ids of the item in focus and of Search's chosen items and row, taken before a
@@ -1306,6 +1309,7 @@ impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         // Watched: each rescan reuses the parses of the files that did not change.
         let ws = super::pins::with_opened(ws.watched());
+        let opener = opener::Follow::new(ws.opener());
         let pins_root = tyr_core::api::pins::list_root(&ws);
         let held = tyr_core::api::kept::Held::new(&ws.project().model.root);
         let focus = match start {
@@ -1357,6 +1361,7 @@ impl App {
             kept_texts: Vec::new(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             lock_wait: WAIT,
+            opener,
             walked: std::time::Instant::now(),
             write_from: None,
             before_write: None,
@@ -1962,6 +1967,7 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        self.glance_at_opener();
         let (before, depth) = (self.perspective, self.back.len());
         let (focused, page) = (self.focused_id(), self.project_page());
         let a = self.handle_key_inner(key);
@@ -3122,6 +3128,7 @@ impl App {
         self.repaint |= told.get();
         let lock = lock?;
         self.left = lock.left().map(str::to_string);
+        self.opener_allows()?;
         self.walked = std::time::Instant::now();
         let now = self.disk_state();
         let changes = self.disk.changes_for_write(&now);
