@@ -3014,8 +3014,8 @@ mod tests {
         );
         assert_eq!(prose_words(&json!({"change": "added"}), true), None);
         let views = crate::views::SOURCE;
-        assert!(views.contains("{prose_words(&d, true).map("));
-        assert!(views.contains("{super::diff::prose_words(&c, false).map("));
+        assert!(views.contains("{prose_words(&d, true).or_else("));
+        assert!(views.contains("{super::diff::prose_words(&c, false).or_else("));
     }
 
     /// <tyr-item id="55a405c4-7c14-4c2d-b726-ecf5ca7877af" type="unittest">
