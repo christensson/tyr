@@ -762,7 +762,7 @@ mod tests {
     /// at the model file, and puts nothing out of scope, also one added to an event type
     /// taken from that project; the rules spelled right beside it still hold. With the
     /// project not there it is a warning that names the project.
-    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_mistake_over_another_project_excuses_nothing() {
@@ -919,6 +919,7 @@ mod tests {
     /// links reach in a third project: it is no mistake, and puts them out of scope as it
     /// does in the project it is from; a typo in it is told.
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_rule_reaches_through_the_links_of_another_project() {

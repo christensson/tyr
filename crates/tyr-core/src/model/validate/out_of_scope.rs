@@ -148,6 +148,7 @@ mod tests {
     /// of two accepted source types are accepted, and `tyr model` lists the rules,
     /// lettered, with their reasons and what a rule matching tests excuses.
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn out_of_scope_rules_are_checked() {
@@ -253,7 +254,7 @@ mod tests {
     /// item type the model does not have, or treats a field of several values as one, each once and with what to write; a field of
     /// any item type is accepted, the names of another project's items are left to `check`,
     /// and beside an item type that failed only that is told.
-    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// <tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn names_in_items_are_checked() {

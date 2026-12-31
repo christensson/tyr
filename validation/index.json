@@ -1697,29 +1697,29 @@
     },
     {
       "case": "invalid-out-of-scope",
-      "hash": "6408c711cba3bf8e",
+      "hash": "5387900db4122f20",
       "id": "58ffcf72-0e03-4fc8-98d1-622f630d8d40",
       "title": "An out-of-scope rule that names no value of the enum is refused",
       "verifies": [
-        "SW-EVT-9"
+        "SW-EVT-25"
       ]
     },
     {
       "case": "invalid-out-of-scope-external",
-      "hash": "dc1bf83aa6173294",
+      "hash": "71ee7ce66069e836",
       "id": "5a317c34-9c4c-4dea-8f86-32f5602dad1f",
       "title": "A misspelled rule over another project's items excuses nothing",
       "verifies": [
-        "SW-EVT-9"
+        "SW-EVT-25"
       ]
     },
     {
       "case": "invalid-out-of-scope-type",
-      "hash": "9b183197453c4823",
+      "hash": "2d0606fbbbb9a2c3",
       "id": "cb3ce080-007f-4290-9566-4e890bc873b2",
       "title": "An out-of-scope rule that names an unknown item type is refused",
       "verifies": [
-        "SW-EVT-9"
+        "SW-EVT-25"
       ]
     },
     {
@@ -3982,15 +3982,26 @@
         "events-runs-scope",
         "events-runs-strict",
         "events-selection",
-        "events-selection-code-span",
+        "events-selection-code-span"
+      ],
+      "hash": "cd90d66329b1d832",
+      "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
+      "key": "SW-EVT-9",
+      "title": "Out of scope of a run",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "invalid-out-of-scope",
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type"
       ],
-      "hash": "42f87c5024c4dd69",
-      "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
-      "key": "SW-EVT-9",
-      "title": "Out of scope of a run",
+      "hash": "7683325af8d70976",
+      "id": "eafed500-f084-47b6-a198-5bc6b2a00b2b",
+      "key": "SW-EVT-25",
+      "title": "Mistakes in a rule of a run",
       "uses": [
         "U7"
       ]
@@ -5373,6 +5384,7 @@
         "SW-EVT-5",
         "SW-EVT-6",
         "SW-EVT-9",
+        "SW-EVT-25",
         "SW-EVT-10",
         "SW-EVT-11",
         "SW-EVT-23",

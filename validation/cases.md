@@ -2081,7 +2081,7 @@ Malfunction it reveals: A misspelled rule that excuses every missing result, or 
 
 ```xml tyr
 <tyr-field name="case">invalid-out-of-scope</tyr-field>
-<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
 </tyr-item>
 ```
 
@@ -2122,7 +2122,7 @@ Malfunction it reveals: A misspelled item type that excuses every missing result
 
 ```xml tyr
 <tyr-field name="case">invalid-out-of-scope-type</tyr-field>
-<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
 </tyr-item>
 ```
 
@@ -2142,7 +2142,7 @@ Malfunction it reveals: A mistake that cannot be seen when the model is read nev
 
 ```xml tyr
 <tyr-field name="case">invalid-out-of-scope-external</tyr-field>
-<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
 </tyr-item>
 ```
 
