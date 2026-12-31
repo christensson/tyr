@@ -59,9 +59,10 @@ fn without_tests(mut all: Vec<(String, String)>) -> Vec<(String, String)> {
 /// The modules in files of their own that `file` declares for the tests alone: the path of
 /// each without `.rs`, below which its parts are.
 fn test_only(file: &str, text: &str) -> Vec<String> {
-    let dir = match file.strip_suffix("main.rs").or(file.strip_suffix("mod.rs")) {
-        Some(dir) => dir.to_string(),
-        None => format!("{}/", file.trim_end_matches(".rs")),
+    let dir = match file.rsplit_once('/').unwrap_or(("", file)) {
+        ("", "main.rs") => String::new(),
+        (dir, "mod.rs") => format!("{dir}/"),
+        _ => format!("{}/", file.trim_end_matches(".rs")),
     };
     let lines: Vec<&str> = text.lines().collect();
     (lines.windows(2))
@@ -92,6 +93,8 @@ fn tests_in_their_own_file_are_left_out() {
         ("b/tests/part.rs", call),
         // Of the app, though their names say otherwise.
         ("b/names.rs", call),
+        ("domain.rs", &apart),
+        ("domain/tests.rs", call),
         ("b/tests_of.rs", call),
         ("c/tests.rs", call),
     ];
@@ -100,7 +103,14 @@ fn tests_in_their_own_file_are_left_out() {
         .map(|(f, code)| (f, code.matches("api::op(").count()))
         .collect();
     let found: Vec<(&str, usize)> = found.iter().map(|(f, n)| (&**f, *n)).collect();
-    let app = ["a.rs", "b.rs", "b/names.rs", "b/tests_of.rs", "c/tests.rs"];
+    let app = [
+        "a.rs",
+        "b.rs",
+        "b/names.rs",
+        "domain.rs",
+        "b/tests_of.rs",
+        "c/tests.rs",
+    ];
     let mut expected = vec![("main.rs", 0)];
     expected.extend(app.map(|f| (f, 1)));
     assert_eq!(found, expected);
@@ -127,6 +137,9 @@ fn only_tests_are_left_out() {
         "writes.rs",
     ];
     assert_eq!(out, named, "a file only the tests are built with");
+    let of_tests = |f: &&&str| f.ends_with("/tests.rs") || f.contains("/tests/");
+    let read: Vec<&&str> = kept.iter().filter(of_tests).collect();
+    assert!(read.is_empty(), "tests read as the app's code: {read:?}");
     for (file, code) in &app {
         let (_, text) = all.iter().find(|(f, _)| f == file).unwrap();
         let rest: TokenStream = text[code.len()..].parse().unwrap();
