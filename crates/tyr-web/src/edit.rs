@@ -1144,9 +1144,14 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
     // Which of them wait for a choice.
     let choose = RwSignal::new(Vec::<bool>::new());
     let follow = move || {
-        let waits = v.with(|v| typed.with_value(|t| t.iter().map(|t| t.follow(v)).collect()));
+        let waits: Vec<bool> =
+            v.with(|v| typed.with_value(|t| t.iter().map(|t| t.follow(v)).collect()));
         choose.maybe_update(|c| {
             let other = *c != waits;
+            // Chosen: the save refused for it is answered.
+            if c.contains(&true) && !waits.contains(&true) {
+                refused.update(|r| drop(r.take_if(|(_, _, why)| why == CHANGED)));
+            }
             *c = waits;
             other
         });
@@ -1412,12 +1417,21 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>, folds: bool) -> AnyVi
 /// about and letters typed too soon would change.
 const FIRST_FIELD: &str = ".edit-form :is(input, textarea, select, button):not(.key-field *)";
 
+/// Whether a save was refused because the item changed: a conflict has other reasons too, such
+/// as a merge left unresolved in the file, which no choice between two texts answers.
+fn item_changed(e: &ApiError) -> bool {
+    tyr_core::api::review::changed_while_read("", &e.kind, &e.message).is_some()
+}
+
+/// Said of a save of fields refused because the item changed.
+const CHANGED: &str =
+    "It changed meanwhile. The form now has the new values: look, then save again.";
+
 /// Where in the form `t` a refused save is told: at the field its message names, with the
 /// value that was refused (another one takes the message away), else above the buttons.
 fn refusal(t: &[Typed], e: &ApiError) -> (Option<usize>, String, String) {
-    if e.kind == "conflict" {
-        let why = "It changed meanwhile. The form now has the new values: look, then save again.";
-        return (None, String::new(), why.into());
+    if item_changed(e) {
+        return (None, String::new(), CHANGED.into());
     }
     let at = t
         .iter()
@@ -2377,7 +2391,8 @@ pub fn text_editor(
     let text = RwSignal::new(text);
     let compare = RwSignal::new(false);
     let busy = RwSignal::new(false);
-    let saved_err = RwSignal::new(None::<String>);
+    // Why the last save was refused, and whether that is the item having changed.
+    let saved_err = RwSignal::new(None::<(bool, String)>);
     let leave = Leave::new();
     let (i0, i1) = (item_id.clone(), item_id.clone());
     // Whether the item is still there, by its hash in the index.
@@ -2392,15 +2407,21 @@ pub fn text_editor(
     });
     // Their change taken into the typed text: how many of their lines.
     let merged = RwSignal::new(None::<usize>);
-    // The item changed: followed, taken in or merged when nothing needs choosing.
+    // Whether a choice between the two is waited for.
+    let asked = StoredValue::new(false);
+    // The item changed: followed, taken in or merged when nothing needs choosing. Looked at
+    // again when the base moves: a choice made, like a merge, answers the save refused for it.
     crate::effects::effect(move || {
         // What a save writes comes back as a change: looked at once it has answered.
         if busy.get() {
             return;
         }
-        if let Some(r) = theirs.get()
-            && r.hash != base.get_untracked()
-        {
+        base.track();
+        let Some(r) = theirs.get() else {
+            return;
+        };
+        let (mut asks, mut over) = (false, asked.get_value());
+        if r.hash != base.get_untracked() {
             let now = pick(&r);
             let follow = started.with_untracked(|from| {
                 on_change(
@@ -2416,6 +2437,7 @@ pub fn text_editor(
                     if let Follow::Merged(m) = follow {
                         text.set(m.text);
                         merged.set(Some(m.theirs_lines));
+                        over = true;
                     } else {
                         text.set(now.clone());
                     }
@@ -2424,8 +2446,12 @@ pub fn text_editor(
                     base.set(r.hash.clone());
                 }
                 Follow::Rebase => base.set(r.hash.clone()),
-                Follow::Ask => {}
+                Follow::Ask => asks = true,
             }
+        }
+        asked.set_value(asks);
+        if over && !asks {
+            saved_err.update(|e| drop(e.take_if(|(changed, _)| *changed)));
         }
     });
     // What is typed is kept, unless it is as it was.
@@ -2458,6 +2484,7 @@ pub fn text_editor(
         let fix_refs = fd.with_value(Option::is_none)
             && needs_fix(&orig.get_untracked(), &text.get_untracked());
         busy.set(true);
+        saved_err.set(None);
         let args = match fd.get_value() {
             Some(f) => {
                 json!({"item": item2.clone(), "fields": [format!("{f}={}", text.get_untracked())], "expected": expected})
@@ -2483,7 +2510,7 @@ pub fn text_editor(
                     }
                 }
                 Err(e) => {
-                    saved_err.try_set(Some(e.message));
+                    saved_err.try_set(Some((item_changed(&e), e.message)));
                     // Save, disabled while it waited, let the keyboard go.
                     crate::keyboard::if_nowhere(&[".text-editor :is(.rich, textarea.plain)"]);
                 }
@@ -2560,7 +2587,7 @@ pub fn text_editor(
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{part(move || if compare.get() { "Hide compare" } else { "Compare" })}</button>
                                 <button on:click=move |_| { base.set(r2.hash.clone()); write_in(at); } title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
-                                <button on:click=move |_| { let t = pick(&r3); orig.set(t.clone()); started.set(Some(t.clone())); text.set(t); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
+                                <button on:click=move |_| { let t = pick(&r3); orig.set(t.clone()); started.set(Some(t.clone())); text.set(t); saved_err.set(None); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()
@@ -2600,7 +2627,7 @@ pub fn text_editor(
                 crate::wysiwyg::Headings::One,
                 (Signal::derive(move || orig.with(|t| t.contains('\r'))), 0),
             )}
-            {part(move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
+            {part(move || saved_err.get().map(|(_, e)| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
             <div class="form-actions">
                 <button class="primary" data-save disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
@@ -2722,6 +2749,26 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a6e560b0-36a6-40f6-9371-37d6f83fee8e" type="unittest">
+    /// Only a refusal because the item changed goes with the choice between the two texts: a
+    /// merge left unresolved in the file, a conflict too, and any other reason stay said.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_choice_answers_only_a_changed_item() {
+        let e = |kind: &str, message: &str| ApiError {
+            kind: kind.into(),
+            message: message.into(),
+        };
+        let changed = "P-1 changed since it was read (its hash is a, not b); read it again";
+        let unresolved = "a.md:3 holds an unresolved merge conflict; resolve it first";
+        assert!(item_changed(&e("conflict", changed)));
+        assert!(!item_changed(&e("conflict", unresolved)));
+        assert!(!item_changed(&e("invalid", "field 'owner': not a name")));
+        assert_eq!(refusal(&[], &e("conflict", changed)).2, CHANGED);
+        assert_eq!(refusal(&[], &e("conflict", unresolved)).2, unresolved);
+    }
 
     /// <tyr-item id="8903919e-70b3-4320-9c0c-d4a5cbde7392" type="unittest">
     /// The form of the fields offers the title as it is written, where its Markdown makes it

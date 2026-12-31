@@ -236,6 +236,8 @@ pub fn model() -> AnyView {
     let leave = Leave::new();
     let editing = crate::effects::memo(move || draft.with(Option::is_some));
     let verdict = RwSignal::new(None::<(String, bool)>);
+    // The last save was refused because the file changed, and nothing was chosen on since.
+    let clashed = StoredValue::new(false);
     // The last read that was followed; older ones are not.
     let seen = StoredValue::new(0u32);
     let busy = RwSignal::new(false);
@@ -369,6 +371,11 @@ pub fn model() -> AnyView {
                 false => d.use_theirs(),
             }
             changed(d);
+            // A save refused before, for the change now chosen on.
+            if clashed.get_value() {
+                clashed.set_value(false);
+                verdict.set(None);
+            }
             typing();
         }
     });
@@ -433,6 +440,7 @@ pub fn model() -> AnyView {
         leave.stay();
         let (sent, on_disk) = (drafts::mine(&p, &Of::Model), text.clone());
         judged.set_value(text.clone());
+        clashed.set_value(false);
         let args = match write {
             true => json!({"content": text, "expected": hash}),
             // Of the text alone, whatever the file holds by now.
@@ -493,9 +501,14 @@ pub fn model() -> AnyView {
                     _ if !here => {}
                     Err(e) if e.kind == "conflict" => {
                         let _ = verdict.try_set(Some((e.message, true)));
+                        let _ = clashed.try_set_value(true);
                         typing();
                         fetch_raw(Box::new(move |t, h| {
                             follow(t, h);
+                            // Chosen on before the file was read.
+                            if clashed.try_get_value() != Some(true) {
+                                return;
+                            }
                             // The banner says it where the user has to choose.
                             let said = (!asks.try_get_untracked().unwrap_or(true))
                                 .then(|| (REFUSED.to_string(), true));

@@ -65,6 +65,15 @@ struct Running {
     _keeper: Child,
 }
 
+/// Whether the text shown within `scope` (CSS) holds `text`, for the page to say.
+fn holding(scope: &str, text: &str) -> String {
+    format!(
+        "[...document.querySelectorAll({})].some(e => e.innerText.replace(/\\s+/g, ' ').includes({}))",
+        json!(scope),
+        json!(text)
+    )
+}
+
 /// Looks until `f` finds something; after [`LIMIT`] fails with `what` was awaited and what
 /// `shown` says.
 fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>, shown: impl FnOnce() -> String) -> T {
@@ -299,12 +308,19 @@ impl Window<'_> {
 
     /// Waits until the text shown within `scope` (CSS) holds `text`.
     pub fn shows(&self, scope: &str, text: &str) {
-        let js = format!(
-            "[...document.querySelectorAll({})].some(e => e.innerText.replace(/\\s+/g, ' ').includes({}))",
-            json!(scope),
-            json!(text)
-        );
         self.until(&format!("“{text}” in {scope}"), || {
+            self.holds(&holding(scope, text)).then_some(())
+        });
+    }
+
+    /// Waits until `scope`, still there, holds `text` no more.
+    pub fn drops(&self, scope: &str, text: &str) {
+        let js = format!(
+            "!!document.querySelector({}) && !{}",
+            json!(scope),
+            holding(scope, text)
+        );
+        self.until(&format!("no “{text}” in {scope}"), || {
             self.holds(&js).then_some(())
         });
     }

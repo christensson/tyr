@@ -206,7 +206,7 @@ impl Served {
 /// <tyr-item id="7f38df8c-1051-4d3a-b9cb-12f7230c58ec" type="integrationtest" runs_on="linux">
 /// Edit text saves over nothing it hasn't shown: a sentence that another program changed after
 /// Save was pressed and before it was written stays, the page says so beside the text typed,
-/// and after Keep mine, Save writes that.
+/// and after Keep mine, the refusal is gone and Save writes that.
 /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
 /// </tyr-item>
 #[cfg(target_os = "linux")]
@@ -223,7 +223,9 @@ fn a_text_saved_while_the_file_changes() {
     w.shows(TEXT, "changed outside this window");
     w.shows(TEXT, "Mine: it starts at once.");
     assert!(s.text().contains("shall start slowly.") && !s.text().contains("Mine"));
+    w.shows(TEXT, "changed since it was read");
     w.press(TEXT, "Keep mine");
+    w.drops(TEXT, "changed since it was read");
     w.press(TEXT, "Save");
     w.file(&s.file(), "the text kept", |t| {
         t.contains("Mine: it starts at once.") && !t.contains("slowly")
@@ -232,7 +234,7 @@ fn a_text_saved_while_the_file_changes() {
 
 /// <tyr-item id="df0ae4f2-248f-41b2-b275-93c345a44d95" type="integrationtest" runs_on="linux">
 /// Two windows with one field open: the one that saves last is told the other's value and
-/// writes nothing, until its reader says which one stands.
+/// writes nothing, until its reader says which one stands; the refusal goes with that choice.
 /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
 /// </tyr-item>
 #[cfg(target_os = "linux")]
@@ -257,7 +259,9 @@ fn a_field_saved_in_two_windows() {
     save.release();
     two.shows(FIELDS, "Changed meanwhile to Grace.");
     assert!(s.text().contains("owner=\"Grace\""), "{}", s.text());
+    two.shows(FIELDS, "look, then save again");
     two.press(FIELDS, "Keep mine");
+    two.drops(FIELDS, "look, then save again");
     two.press(FIELDS, "Save");
     two.file(&s.file(), "the second window's owner", |t| {
         t.contains("owner=\"Edsger\"")
