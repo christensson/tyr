@@ -113,13 +113,23 @@ pub fn status_counts(counts: &Counts<Status>, doubts: Doubts) -> Vec<(Status, St
 /// why its pass is outdated: "T-1 pass (link suspect)"; `name` as the output writes it.
 pub fn linking_words(l: &Linking, name: &str) -> String {
     let said = match l.out_of_scope {
-        Some(r) => format!("{name} out of scope ({})", letter(r)),
-        None => format!("{name} {}", l.outcome.word()),
+        Some(r) => out_of_scope(r),
+        None => l.outcome.word().to_string(),
     };
+    format!("{name} {said}{}", linking_why(l))
+}
+
+/// The rule that excuses a target, by its letter: "out of scope (a)".
+pub(crate) fn out_of_scope(rule: usize) -> String {
+    format!("out of scope ({})", letter(rule))
+}
+
+/// What a reader must know of a target beside its outcome: " (link suspect)", or nothing.
+pub(crate) fn linking_why(l: &Linking) -> String {
     let why = linking_reasons(l);
     match why.is_empty() {
-        true => said,
-        false => format!("{said} ({})", why.join("; ")),
+        true => String::new(),
+        false => format!(" ({})", why.join("; ")),
     }
 }
 
@@ -203,12 +213,14 @@ pub fn qualified(it: &ItemSummary) -> String {
     }
 }
 
+/// How many names a line says before "and N more".
+const FIRST: usize = 5;
+
 /// The first of `names`, and how many more there are.
 pub fn first_names(names: &[String]) -> String {
-    const SHOWN: usize = 5;
-    let mut out = names[..names.len().min(SHOWN)].join(", ");
-    if names.len() > SHOWN {
-        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    let mut out = names[..names.len().min(FIRST)].join(", ");
+    if names.len() > FIRST {
+        out.push_str(&format!(" and {} more", names.len() - FIRST));
     }
     out
 }
@@ -223,9 +235,7 @@ pub fn beside_words(i: &super::StatusRow) -> Vec<String> {
     }
     (by.iter())
         .map(|((link, v), names)| format!("{} {} ({link})", first_names(names), v.word()))
-        .chain(
-            (i.matched_by).map(|r| format!("out of scope ({}), judged by its result", letter(r))),
-        )
+        .chain((i.matched_by).map(|r| format!("{}, judged by its result", out_of_scope(r))))
         .collect()
 }
 
@@ -544,27 +554,60 @@ pub fn source_counts(src: &SourceRow) -> String {
 /// What stands below an item in [`crate::api::events::open`]'s rows, as parts of one line:
 /// "T-1, T-2 partly (missing in bench-2 pro)", those of one outcome and reason together. A
 /// failed one is always named.
-pub fn below_words(rows: &[&OpenRow], cell: impl Fn(&str) -> String) -> Vec<String> {
-    let mut groups: Vec<(&str, &str, Vec<String>)> = Vec::new();
-    for r in rows {
-        let at = (groups.iter_mut()).find(|g| g.0 == r.word && g.1 == r.text);
-        match at {
-            Some(g) => g.2.push(cell(&r.name)),
-            None => groups.push((&r.word, &r.text, vec![cell(&r.name)])),
-        }
-    }
-    (groups.into_iter())
-        .map(|(word, text, names)| {
-            let names = match word == Verdict::Fail.word() {
-                true => names.join(", "),
-                false => first_names(&names),
-            };
-            match cell(text).as_str() {
-                "" => format!("{names} {word}"),
-                text => format!("{names} {word} ({text})"),
+pub fn below_words(rows: &[&OpenRow]) -> Vec<String> {
+    (below(rows).iter())
+        .map(|b| {
+            let more = b.more_words();
+            let names = b.names.join(", ");
+            match b.text {
+                "" => format!("{names}{more} {}", b.word),
+                text => format!("{names}{more} {} ({text})", b.word),
             }
         })
         .collect()
+}
+
+/// Targets of one outcome for one reason, as [`below_words`] says them.
+pub(crate) struct Below<'a> {
+    pub names: Vec<&'a str>,
+    /// How many are not among `names`.
+    pub more: usize,
+    pub word: &'a str,
+    pub text: &'a str,
+}
+
+impl Below<'_> {
+    pub(crate) fn more_words(&self) -> String {
+        match self.more {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        }
+    }
+}
+
+/// `rows` by their outcome and reason, each where its first one is: of the failed ones all the
+/// names, of the others the first.
+pub(crate) fn below<'a>(rows: &[&'a OpenRow]) -> Vec<Below<'a>> {
+    let mut groups: Vec<Below> = Vec::new();
+    for r in rows {
+        let same = (groups.iter_mut()).find(|g| g.word == r.word && g.text == r.text);
+        match same {
+            Some(g) => g.names.push(&r.name),
+            None => groups.push(Below {
+                names: vec![&r.name],
+                more: 0,
+                word: &r.word,
+                text: &r.text,
+            }),
+        }
+    }
+    for g in &mut groups {
+        if g.word != Verdict::Fail.word() {
+            g.more = g.names.len().saturating_sub(FIRST);
+            g.names.truncate(FIRST);
+        }
+    }
+    groups
 }
 
 #[cfg(test)]

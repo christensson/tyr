@@ -1,15 +1,16 @@
 //! A text's code blocks in a change report: compared by lines and shown as a `diff` block,
-//! where marks would show as text; the words around them as [`super::word_diff`] has them.
+//! where marks would show as text; the words around them as [`super::texts`] has them.
 //!
 //! The dangerous error is a line that the report leaves out, shows twice or joins to another:
 //! so the lines come from the two texts, never from the words, which don't keep a removed
 //! line's end nor a changed indent. Read without the `+` lines a block is the old one,
 //! without the `-` lines the new one.
 
-use crate::api::report::{DiffMarks, Words};
+use crate::api::report::Words;
 use crate::diff::{Op, same_lines};
 
-use super::{by_words, marked_lines, quote, word_diff};
+use super::texts::{by_words, lines as lines_of_words, of_words};
+use super::tree::Quoted;
 
 /// How many of the blocks that follow are looked at for the one that an old block became.
 const AHEAD: usize = 8;
@@ -22,14 +23,14 @@ pub(super) fn holds_block(text: &str) -> bool {
     text.lines().any(|l| fence(l).is_some())
 }
 
-/// Two texts compared as a quote, of which one holds a code block. With `spacing`, lines that
+/// Two texts compared, of which one holds a code block. With `spacing`, lines that
 /// differ only in white space differ.
-pub(super) fn diff(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> String {
+pub(super) fn diff(old: &str, new: &str, spacing: bool) -> Vec<Quoted> {
     let none = |t: &str| t.trim().is_empty();
     // All new or all gone: as it is, which the item's line says.
     if none(old) || none(new) {
         let text = if none(new) { old } else { new };
-        return word_diff(&by_words("", text), marks);
+        return of_words(&by_words("", text)).lines;
     }
     let (a, b) = (blocks(old), blocks(new));
     let pairs = paired(&a, &b, spacing);
@@ -51,14 +52,14 @@ pub(super) fn diff(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> Str
     let of_old: Vec<usize> = (0..pairs.len()).filter(|&k| pairs[k].0.is_some()).collect();
     let of_new: Vec<usize> = (0..pairs.len()).filter(|&k| pairs[k].1.is_some()).collect();
     let words = by_words(&named(old, &a, &of_old), &named(new, &b, &of_new));
-    let mut out = String::new();
+    let mut out = Vec::new();
     let mut run: Vec<Words> = Vec::new();
     // What ends the line of a block is not of the words after it.
     let mut after_block = false;
     for w in words {
         for (k, piece) in w.text.split(mark).enumerate() {
             if k % 2 == 1 {
-                lines_of(&mut out, &mut run, marks);
+                lines_of(&mut out, &mut run);
                 let pair = piece.parse().ok().and_then(|n: usize| pairs.get(n));
                 let Some(&(i, j)) = pair else { continue };
                 let (old, new) = (i.map(|i| &*a[i].1), j.map(|j| &*b[j].1));
@@ -84,15 +85,15 @@ pub(super) fn diff(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> Str
             }
         }
     }
-    lines_of(&mut out, &mut run, marks);
-    quote(&out)
+    lines_of(&mut out, &mut run);
+    out
 }
 
 /// The words of `run`, which a block or the text's end follows, as lines.
-fn lines_of(out: &mut String, run: &mut Vec<Words>, marks: DiffMarks) {
+fn lines_of(out: &mut Vec<Quoted>, run: &mut Vec<Words>) {
     let Some(last) = run.last() else { return };
     let ended = last.text.ends_with('\n');
-    out.push_str(&marked_lines(run, false, marks));
+    out.extend(lines_of_words(run, false));
     // The line after that end is the block's.
     if ended {
         out.pop();
@@ -194,17 +195,12 @@ fn keys(lines: &[&str], spacing: bool) -> Vec<String> {
 }
 
 /// A block of both texts, or of one (the other empty): as it is where nothing changed, else its
-/// lines as a `diff` block. The fences are among these where they changed themselves.
-fn block(out: &mut String, old: &[&str], new: &[&str], spacing: bool) {
-    let mut put = |lines: &[String]| {
-        for l in lines {
-            out.push_str(l);
-            out.push('\n');
-        }
-    };
+/// lines with what became of each. The fences are among these where they changed themselves.
+fn block(out: &mut Vec<Quoted>, old: &[&str], new: &[&str], spacing: bool) {
     let (ka, kb) = (keys(old, spacing), keys(new, spacing));
     if ka == kb {
-        put(&new.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        let lines = new.iter().map(|l| l.to_string()).collect();
+        out.push(Quoted::Code(lines));
         return;
     }
     let of_one = old.is_empty() || new.is_empty();
@@ -225,19 +221,12 @@ fn block(out: &mut String, old: &[&str], new: &[&str], spacing: bool) {
     let mut same = same_lines(&ra, &rb);
     same.push((old.len(), new.len()));
     for (to_i, to_j) in same {
-        lines.extend(old[i..to_i].iter().map(|l| format!("-{l}")));
-        lines.extend(new[j..to_j].iter().map(|l| format!("+{l}")));
-        lines.extend(new.get(to_j).map(|l| format!(" {l}")));
+        lines.extend(old[i..to_i].iter().map(|l| (Op::Delete, l.to_string())));
+        lines.extend(new[j..to_j].iter().map(|l| (Op::Insert, l.to_string())));
+        lines.extend(new.get(to_j).map(|l| (Op::Equal, l.to_string())));
         (i, j) = (to_i + 1, to_j + 1);
     }
-    // No line of it closes the block around it.
-    let longest = (lines.iter())
-        .map(|l| l.trim_start().bytes().take_while(|&b| b == b'`').count())
-        .max();
-    let fence = "`".repeat(longest.map_or(3, |n| (n + 1).max(3)));
-    lines.insert(0, format!("{fence}diff"));
-    lines.push(fence);
-    put(&lines);
+    out.push(Quoted::Diff(lines));
 }
 
 /// A fence opening a code block in `line`: its character and length.

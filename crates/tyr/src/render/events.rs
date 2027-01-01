@@ -382,7 +382,7 @@ fn open_text(s: &Styles, rows: &[OpenRow], out: &mut String) {
                     .filter(|(n, r)| r.level == 2 && below.get(n + 1).is_none_or(|x| x.level < 3))
                     .map(|(_, r)| *r)
                     .collect();
-                let mut parts = below_words(&alone, str::to_string);
+                let mut parts = below_words(&alone);
                 let tail = match parts.is_empty() {
                     true => said(r),
                     false => {

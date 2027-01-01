@@ -118,6 +118,21 @@ Matching the findings of two versions for `report --base` shall take time that g
 ```
 
 ```xml tyr
+<tyr-item id="125b2f8c-b8b2-4639-ae5e-8fe8f8978cea" type="sw-req" status="implemented">
+```
+
+### A report's text made in linear time
+
+Making the text of a report (SW-REP-7) from its result shall take time that grows with its rows and the length of the texts compared, not with their square.
+
+```xml tyr
+<tyr-field name="key">SW-REP-25</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="a4e7a76f-cf88-490a-b9cc-1134e69218f5" type="sw-req" status="implemented" uses="U5">
 ```
 

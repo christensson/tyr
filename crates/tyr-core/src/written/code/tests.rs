@@ -1,7 +1,7 @@
 //! Tests of a text's code blocks in a change report.
 
 use super::super::marked;
-use super::*;
+use crate::api::report::DiffMarks;
 
 fn of(old: &str, new: &str) -> String {
     marked(old, new, true, DiffMarks::Html)

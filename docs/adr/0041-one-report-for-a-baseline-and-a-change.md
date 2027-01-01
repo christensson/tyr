@@ -60,6 +60,7 @@ while a branch usually changes a few files.
   that drops HTML, `~~old~~ **new**`. An item changed in more words than `diff_limit`
   (300) is named with its counts and the `tyr diff` command instead: a review comment
   stays readable. No date and no timing: the same files and versions give the same bytes.
+  Since 2027-01 it is written from one tree of blocks (ADR 0074).
 - **A baseline without a run says so** (2027-01) where the model judges events by an `outcome`: its
   first line has `Events: none given`, since "covered" is read as "tested". Not a change report,
   which takes no events.

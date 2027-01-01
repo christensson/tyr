@@ -1,0 +1,47 @@
+# ADR 0074: A report is one tree, and a writer makes its text
+
+Status: accepted (2027-01). Adds to ADR 0041 (the report), 0033 (the layout) and 0001 (the crates).
+
+## Context
+
+`tyr report` was made as strings of Markdown in the program's crate. Somebody who reads evidence
+without tyr and without a code host needs a page, and the web UI is to hand out the same report. A
+second way to make it would say every sentence twice, and one of them would soon leave something out.
+Names were also escaped where somebody had thought of it: a revision, a run or a group of open rows
+went into the Markdown as they were.
+
+## Decision
+
+- **A report is built once, as a tree of blocks** (`ReportResult::tree`, types in
+  `written/tree.rs`): headings, sections, facts, tables, lists, paragraphs, notes and compared
+  texts. Its parts say what they are: an item's name, a title, the word of a status with what
+  it means, code. Nothing in it is Markdown or HTML.
+- **A writer turns it into text and escapes in one place** (`written/markdown.rs`). A writer
+  matches every kind of block and inline without a `_`: a new one doesn't compile until each
+  writer has it. No writer reads Markdown to find out what something is.
+- **The text of an item stays as its author wrote it**, mark-up included, in lines of pieces that
+  are in both versions or in one. So a changed sign of mark-up is seen as a change too.
+  A field that is no Markdown has the signs that would format it as characters of their own.
+- **tyr's sentences that hold code between backticks are split when the tree is built.**
+- **The Markdown is byte for byte what it was**; eight reports are kept as files of a test.
+- **It lives in `tyr-core`.** `tyr-server` depends on no other crate of tyr's and must be able to
+  hand a report out. A document that is handed on is no user interface: what a UI shows stays in
+  the UIs (ADR 0001).
+
+## Alternatives
+
+- **The Markdown turned into HTML.** The renderer is the web app's, and it can't know that `SW-1` in
+  a cell is an item or that a word is a status: links and marks would be guessed from text.
+- **A second renderer from the result.** Every sentence written twice; refused.
+- **A crate of its own for the writers.** ADR 0033 turned one down for what the UIs share and ADR 0020
+  one for the types, for the same reason: another crate to keep in step, for nothing that the
+  linker doesn't do. The browser app never calls the writers, so they are left out of it.
+- **The release notes of `tyr diff --markdown` in the tree too.** They are a draft to be edited
+  (ADR 0066) and are written only as Markdown. They keep their strings and take the escaping and the
+  compared texts from the writer.
+
+## Consequences
+
+- A new section or sentence of the report is written in the tree, once.
+- All text is escaped, so a name that holds `<`, `&` or `|` reads as itself everywhere.
+- The tree is made for a writer, not for a program: what reads a report by machine takes the JSON.

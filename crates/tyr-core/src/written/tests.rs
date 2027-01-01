@@ -1,11 +1,17 @@
 //! Tests of a whole report as a document.
 
-use super::{long_field, marked};
+use super::tree::{Block, Inline, Line, Part, Quoted, Report};
+use super::{field_line, marked};
 use crate::api::diff::FieldDiff;
 use crate::api::events::{OpenRow, ScopeRule};
-use crate::api::report::{DiffMarks, ReportArgs, ReportResult, VersionInfo, report};
+use crate::api::report::{
+    DiffMarks, FindingNotAsked, Findings, ReportArgs, ReportResult, Rows, VersionInfo, report,
+};
 use crate::api::stamp::{ExternalStamp, FileStamp};
 use crate::api::{Access, Workspace};
+use crate::diagnostic::{Code, Diagnostic, Severity};
+use crate::diff::Op;
+use crate::growth::{LIMIT, growth};
 use crate::vcs::testing::{git, has_git};
 
 /// The brake example in a repository, its run of two files reported with the changes since
@@ -174,15 +180,15 @@ fn long_field_as_a_word_diff() {
         ..FieldDiff::default()
     };
     assert_eq!(
-        long_field(&f(Some("- a\n- b 1"), "- a\n- b 2"), DiffMarks::Markdown),
+        field_line(&f(Some("- a\n- b 1"), "- a\n- b 2"), DiffMarks::Markdown),
         "- `why`:\n\n  > - a\n  > - b ~~1~~**2**\n\n"
     );
     assert_eq!(
-        long_field(&f(None, "a\nb"), DiffMarks::Html),
+        field_line(&f(None, "a\nb"), DiffMarks::Html),
         "- `why` added:\n\n  > a\n  > b\n\n"
     );
     assert_eq!(
-        long_field(&f(Some("a\nb"), "a b"), DiffMarks::Html),
+        field_line(&f(Some("a\nb"), "a b"), DiffMarks::Html),
         "- `why`: only line breaks or spacing changed\n"
     );
     // All gone: its lines as they were.
@@ -191,7 +197,7 @@ fn long_field_as_a_word_diff() {
         ..f(Some("- a\n- b"), "")
     };
     assert_eq!(
-        long_field(&gone, DiffMarks::Html),
+        field_line(&gone, DiffMarks::Html),
         "- `why` removed:\n\n  > - a\n  > - b\n\n"
     );
     // Not Markdown: read as written.
@@ -200,10 +206,173 @@ fn long_field_as_a_word_diff() {
         ..f(Some("# no *head*\n1. a_b 1"), "# no *head*\n1. a_b 2")
     };
     assert_eq!(
-        long_field(&plain, DiffMarks::Html),
+        field_line(&plain, DiffMarks::Html),
         concat!(
             "- `why`:\n\n  > &#35; no &#42;head&#42;  \n",
             "  > 1&#46; a_b <del>1</del><ins>2</ins>\n\n"
         )
     );
+}
+
+/// What a tree says, each text with what it is in.
+fn texts_of(blocks: &[Block], out: &mut Vec<String>) {
+    fn line(l: &Line, out: &mut Vec<String>) {
+        for i in &l.0 {
+            match i {
+                Inline::Text(t) | Inline::Said(t) | Inline::Item(t) => out.push(t.clone()),
+                Inline::Strong(l) => line(l, out),
+                // As the project has them.
+                Inline::Title(_) | Inline::Code(_) => {}
+                Inline::Status(..) | Inline::Break | Inline::Soft => {}
+            }
+        }
+    }
+    for b in blocks {
+        match b {
+            Block::Heading(_, l) | Block::Para(l) => line(l, out),
+            Block::Section(s) => {
+                line(&s.title, out);
+                line(&s.count, out);
+                texts_of(&s.body, out);
+            }
+            Block::Facts(f) => f.iter().for_each(|(a, b)| {
+                line(a, out);
+                line(b, out);
+            }),
+            Block::Table(t) => {
+                let rows = std::iter::once(&t.heads).chain(&t.rows);
+                rows.flatten().for_each(|c| line(c, out));
+            }
+            Block::List(entries) => entries.iter().for_each(|e| {
+                line(&e.line, out);
+                e.below.iter().for_each(|l| line(l, out));
+            }),
+            Block::Notes(notes) => notes.iter().for_each(|n| line(n, out)),
+            Block::Quote(_) => {}
+        }
+    }
+}
+
+/// <tyr-item id="314cdd8c-4cf5-4110-84b6-bfc821cd9265" type="unittest">
+/// The tree of a report holds its words without the syntax of Markdown or HTML, so that
+/// another writer can use it: names as they are given, no escaped sign, no mark, no fold, no
+/// table; and a field that is no Markdown has its signs as characters.
+/// <tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_tree_holds_no_markup() {
+    let Some(mut r) = run_since() else { return };
+    r.base.as_mut().unwrap().rev = "a<b>&|c".into();
+    r.notes.push("one & <two> | three".into());
+    let tree = r.tree();
+    let mut all = Vec::new();
+    texts_of(&tree.blocks, &mut all);
+    assert!(all.iter().any(|t| t == "Since a<b>&|c"), "{all:?}");
+    assert!(all.iter().any(|t| t == "one & <two> | three"), "{all:?}");
+    for t in &all {
+        for sign in [
+            "&amp;", "&lt;", "\\|", "**", "| ", "details>", "<br>", "---", "\n",
+        ] {
+            let given = sign == "| " && t == "one & <two> | three";
+            assert!(given || !t.contains(sign), "{sign:?} in {t:?}");
+        }
+    }
+    let f = FieldDiff {
+        name: "why".into(),
+        old: Some("  *a* & b\nc".into()),
+        new: Some("  *a* & d\nc".into()),
+        ..FieldDiff::default()
+    };
+    let q = super::texts::field(&f).quote.unwrap();
+    let text: String = (q.lines.iter())
+        .flat_map(|l| match l {
+            Quoted::Words(pieces) => pieces,
+            _ => panic!("no code block"),
+        })
+        .filter(|p| p.op != Op::Delete)
+        .flat_map(|p| &p.parts)
+        .map(|p| match p {
+            Part::Text(t) => t.clone(),
+            Part::Sign(c) => c.to_string(),
+        })
+        .collect();
+    assert!(text.starts_with("\u{a0}\u{a0}*a* & "), "{text:?}");
+}
+
+/// <tyr-item id="1eef4056-ee4c-4836-b662-b03537360816" type="unittest">
+/// The text of a report grows with its rows, not with their square: 16 times the items, gaps,
+/// findings, open rows, rows of a run and reasons, and 16 times the lines of a changed text,
+/// take about 16 times the steps and allocations, in the tree and in the Markdown.
+/// <tyr-link type="verifies" target="125b2f8c-b8b2-4639-ae5e-8fe8f8978cea"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_report_is_written_in_linear_time() {
+    #[track_caller]
+    fn fill<T: Clone>(rows: &mut Vec<T>, n: usize) {
+        assert!(!rows.is_empty());
+        *rows = rows.iter().cycle().take(n).cloned().collect();
+    }
+    let Some(r) = run_since() else { return };
+    let finding = Diagnostic {
+        file: "reqs/a.md".into(),
+        line: 1,
+        col: 1,
+        severity: Severity::Error,
+        code: Code::MalformedTag,
+        message: "a tag without an end".into(),
+        item: Some("SW-1".into()),
+    };
+    let of = |n: usize| {
+        let mut r = r.clone();
+        let items = r.items.as_mut().unwrap();
+        fill(&mut items.rows, n);
+        items.count = n;
+        let rules = r.trace.as_mut().unwrap();
+        let rule = rules.iter_mut().find(|r| !r.subjects.rows.is_empty());
+        let subjects = &mut rule.unwrap().subjects;
+        fill(&mut subjects.rows, n);
+        subjects.count = n;
+        r.open.as_mut().unwrap().findings = Rows {
+            count: n,
+            rows: vec![finding.clone(); n],
+        };
+        let events = r.verdict.as_mut().unwrap().events.as_mut().unwrap();
+        fill(&mut events.open, n);
+        let t = &mut r.events.as_mut().unwrap().types[0];
+        fill(&mut t.through[0].items, n);
+        fill(&mut t.targets, n);
+        fill(&mut t.sources, n);
+        let rows: Vec<_> = (0..n)
+            .map(|k| FindingNotAsked {
+                finding: finding.clone(),
+                reason: format!("SW-{k} is gone"),
+            })
+            .collect();
+        let none = || Rows {
+            count: 0,
+            rows: Vec::new(),
+        };
+        r.findings = Some(Findings {
+            introduced: none(),
+            closed: none(),
+            accepted: none(),
+            no_longer_asked: Rows { count: n, rows },
+            unchanged: 0,
+        });
+        r
+    };
+    let (small, large) = (of(200), of(3200));
+    let tree = growth(0, || drop(small.tree()), || drop(large.tree()));
+    assert!(tree.ratio() < LIMIT, "tree: {tree}");
+    let (small, large) = (small.tree(), large.tree());
+    let write = |t: &Report| drop(super::markdown::report(t, DiffMarks::Html));
+    let md = growth(200, || write(&small), || write(&large));
+    assert!(md.ratio() < LIMIT, "Markdown: {md}");
+
+    let text = |n: usize, word: &str| format!("- a {word} *line* of it\n").repeat(n);
+    let text = |n| (text(n, "long"), text(n, "short"));
+    let (small, large) = (text(50), text(800));
+    let compare = |(a, b): &(String, String)| drop(marked(a, b, true, DiffMarks::Markdown));
+    let texts = growth(50, || compare(&small), || compare(&large));
+    assert!(texts.ratio() < LIMIT, "texts: {texts}");
 }

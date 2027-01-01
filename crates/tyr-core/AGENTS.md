@@ -112,8 +112,11 @@ change needs, common pitfalls.
   `known_gaps.rs` (the list beside the model of gaps a project accepts for now: read, matched, and
   what of it is none any more, for every reader; `known_gaps/write.rs` lines added and taken out,
   written by `edit::write_known_gaps` alone; ADR 0065),
-  `written.rs` (a report as a document: its Markdown, `written/code.rs` code blocks compared by
-  lines, `written/no_tags.rs` no tag it quotes; here so that `tyr-server` can call it),
+  `written.rs` (a report as a document, here so that `tyr-server` can call it; ADR 0074:
+  `ReportResult::tree` builds it from `written/{verdict,manifest,baseline,change,events}.rs`, types
+  and the `Line` builder in `tree.rs`, no Markdown or HTML there; `markdown.rs` the writer and all
+  escaping; `texts.rs` texts compared by words, `code.rs` their code blocks by lines, `no_tags.rs`
+  no tag it quotes),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; `rests_on`: those and the ones its
   definitions come through, which reports and stamps name; `looked_into`: those a query of the
