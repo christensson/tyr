@@ -326,6 +326,11 @@ ItemSummary.project
 ItemSummary.short_id
 ItemSummary.title
 ItemSummary.type
+Joined.by
+Joined.field
+Joined.item
+Joined.parts
+Joined.value
 Judged.beside
 Judged.fields
 Judged.hash

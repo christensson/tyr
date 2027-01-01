@@ -16,6 +16,7 @@ extern crate tyr_regex as regex;
 pub mod api;
 pub mod autolink;
 pub mod check;
+pub mod decided;
 pub mod derive;
 pub mod diagnostic;
 pub mod diff;

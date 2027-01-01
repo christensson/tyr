@@ -2134,8 +2134,10 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
                         (false, _) => items,
                     }
                 }
-                Some(c) if r.not_kept => format!("not kept · {}", c.author),
-                Some(c) => c.author.clone(),
+                Some(c) => match r.merged {
+                    Some(what) => format!("{what} · {}", c.author),
+                    None => c.author.clone(),
+                },
                 None => String::new(),
             };
             // Before the subject: whose it is, when it is not this project's. Both are cut

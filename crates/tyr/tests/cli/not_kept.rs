@@ -11,6 +11,7 @@ const MODEL: &str = concat!(
     "      - {name: key, type: string, unique: true, required: true}\n",
     "      - {name: limit, type: int}\n",
     "      - {name: owner, type: string, suspect: false}\n",
+    "      - {name: status, type: {type: enum, values: [draft, in_review, agreed], done: [agreed]}}\n",
     "links:\n  - {name: refines, from: req, to: req, review: true}\n",
 );
 
@@ -856,4 +857,319 @@ fn a_loss_after_branches_joined_each_other_is_told() {
     let shown = ok(&p, &["diff", "--commit", &merge]);
     let command = format!("--head {merge} 11111111`");
     assert!(shown.contains(&command), "{shown}");
+}
+
+/// <tyr-item id="432046a4-f344-4cc5-b4f1-ba665aac28dc" type="integrationtest">
+/// One branch agrees to an item and the other rewords it: `check` names it beside its report
+/// while the merge waits and when it is the last commit, with the command that sets it back,
+/// `diff --commit` and the item's log with the comparison that shows the text. Not once the
+/// files have another value or another text, nor one commit later; the exit status stays, and a
+/// pipeline that asks for what is gone alone finds nothing. The project is in a subfolder.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_agreed_item_that_the_other_branch_reworded_is_named() {
+    let Some((_d, p)) = repository("docs") else {
+        return;
+    };
+    branch(&p, "agreed", "main", |p| {
+        set(p, &["S-1", "-f", "status=agreed"])
+    });
+    branch(&p, "reworded", "main", |p| {
+        set(p, &["S-1", "--text", "Another text."])
+    });
+    sure(&p, &["merge", "-q", "--no-ff", "--no-commit", "agreed"]);
+    let how = "with a text that no branch had agreed: read it, then leave it so or set it back \
+               (`tyr set S-1 status=in_review`)";
+    let waits = said(&p);
+    assert!(waits.starts_with("hint: "), "{waits}");
+    assert!(
+        waits.ends_with(&format!("\nwarning: S-1 is agreed by this merge, {how}\n")),
+        "{waits}"
+    );
+    commit(&p, "Merge");
+    let m = id(&p, "HEAD");
+    let line = format!("warning: S-1 is agreed by the last commit, merge {m}, {how}\n");
+    assert_eq!(said(&p), line);
+    assert_eq!(tyr(&p, &["check", "--strict"]).stderr, line);
+
+    let by = id(&p, "agreed");
+    let show = format!("`tyr diff --base {by} --head {m} S-1`");
+    let found = not_kept(&p, "HEAD");
+    assert_eq!(
+        found["lines"],
+        serde_json::json!([
+            "Decided on a branch, with another content here:",
+            format!("  status agreed  S-1 11111111 req  Flaps (text)  {show}"),
+        ])
+    );
+    let j = &found["joined"][0];
+    assert_eq!(
+        (&j["field"], &j["value"], &j["parts"]),
+        (
+            &"status".into(),
+            &"agreed".into(),
+            &serde_json::json!(["text"])
+        )
+    );
+    assert!(j["by"].as_str().unwrap().starts_with(&by));
+    assert!(found["sides"].is_null() && found["retired"].is_null() && found["dropped"].is_null());
+    let log = ok(&p, &["log", "S-1"]);
+    let row = format!("kept of {by}: status agreed, with another content (text) ({show})");
+    assert!(log.contains(&row), "{log}");
+
+    // In the files: set back, another text, then only its line breaks.
+    set(&p, &["S-1", "-f", "status=in_review"]);
+    assert_eq!(said(&p), "");
+    sure(&p, &["checkout", "-q", "--", "."]);
+    set(&p, &["S-1", "--text", "A third text."]);
+    assert_eq!(said(&p), "");
+    set(&p, &["S-1", "--text", "Another\ntext."]);
+    assert_eq!(said(&p), line);
+    sure(&p, &["checkout", "-q", "--", "."]);
+    commit(&p, "Next");
+    assert_eq!(said(&p), "");
+    assert_eq!(not_kept(&p, "HEAD~1")["joined"], found["joined"]);
+}
+
+/// <tyr-item id="d6ea304b-9a60-45cf-a664-c222e6cc5532" type="integrationtest">
+/// Which merges join an agreement with a text that no branch had agreed: also a conflict
+/// resolved with a third text, both branches' rewordings of an agreed item in one, an item that
+/// one of them moved to another file, one of three branches, and a field that counts in place
+/// of the text. Not the branch's own pair, the same on both, a conflict resolved to one side, a
+/// field or key that does not count, a link, an item agreed in the merge itself, an obsolete
+/// one, nor a model that says of no value that it is decided.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn only_an_agreement_to_another_content_is_named() {
+    let Some((_d, p)) = repository("") else {
+        return;
+    };
+    const AGREE: Edit = |p| set(p, &["11111111", "-f", "status=agreed"]);
+    const REWORD: Edit = |p| set(p, &["11111111", "--text", "Another text."]);
+    const BOTH: Edit = |p| {
+        REWORD(p);
+        AGREE(p);
+    };
+    const OTHER: Edit = |p| set(p, &["11111111", "--text", "A third text."]);
+    const NOTHING: Edit = |p| std::fs::write(p.join("notes.txt"), "Of this branch.\n").unwrap();
+    const LIMIT: Edit = |p| set(p, &["11111111", "-f", "limit=25"]);
+    const AWAY: Edit = |p| {
+        REWORD(p);
+        ok(p, &["move", "11111111", "--to", "other.md"]);
+    };
+    fn in_place(p: &Path, from: &str, to: &str) {
+        let t = std::fs::read_to_string(p.join("z.md")).unwrap();
+        assert!(t.contains(from), "{t}");
+        std::fs::write(p.join("z.md"), t.replace(from, to)).unwrap();
+    }
+    const LONG: Edit = |p| {
+        set(
+            p,
+            &["11111111", "--text", "One.\n\nTwo.\n\nThree.\n\nFour."],
+        );
+        AGREE(p);
+    };
+    const TEXT: &str = "status agreed: text";
+    // The name, at the start, on both branches, in the merge before its commit, what is told.
+    type Shape = (&'static str, Edit, Edit, Edit, Option<Edit>, &'static str);
+    let shapes: [Shape; 16] = [
+        ("agreed, reworded", NOTHING, AGREE, REWORD, None, TEXT),
+        ("reworded, agreed", NOTHING, REWORD, AGREE, None, TEXT),
+        ("its own pair", NOTHING, BOTH, NOTHING, None, ""),
+        ("the same on both", NOTHING, BOTH, BOTH, None, ""),
+        ("one side chosen", NOTHING, BOTH, OTHER, Some(BOTH), ""),
+        (
+            "a third text",
+            NOTHING,
+            BOTH,
+            OTHER,
+            Some(|p| {
+                set(p, &["11111111", "--text", "Of both."]);
+                AGREE(p);
+            }),
+            TEXT,
+        ),
+        (
+            "two rewordings",
+            LONG,
+            |p| in_place(p, "One.", "First."),
+            |p| in_place(p, "Four.", "Last."),
+            None,
+            TEXT,
+        ),
+        (
+            "one rewording",
+            LONG,
+            |p| in_place(p, "One.", "First."),
+            NOTHING,
+            None,
+            "",
+        ),
+        (
+            "moved",
+            NOTHING,
+            AWAY,
+            AGREE,
+            Some(|p| {
+                sure(p, &["checkout", "-q", "one", "--", "."]);
+                AGREE(p);
+            }),
+            TEXT,
+        ),
+        (
+            "a field",
+            NOTHING,
+            AGREE,
+            LIMIT,
+            Some(|p| {
+                AGREE(p);
+                LIMIT(p);
+            }),
+            "status agreed: limit",
+        ),
+        (
+            "no content",
+            NOTHING,
+            AGREE,
+            |p| set(p, &["11111111", "-f", "owner=Ann"]),
+            Some(|p| {
+                AGREE(p);
+                set(p, &["11111111", "-f", "owner=Ann"]);
+            }),
+            "",
+        ),
+        (
+            "a link",
+            NOTHING,
+            AGREE,
+            |p| drop(ok(p, &["link", "S-1", "refines", "S-3"])),
+            Some(|p| {
+                AGREE(p);
+                ok(p, &["link", "S-1", "refines", "S-3"]);
+            }),
+            "",
+        ),
+        (
+            "agreed in the merge",
+            NOTHING,
+            REWORD,
+            NOTHING,
+            Some(AGREE),
+            "",
+        ),
+        (
+            "obsolete",
+            NOTHING,
+            AGREE,
+            REWORD,
+            Some(|p| {
+                ok(p, &["obsolete", "S-1"]);
+            }),
+            "",
+        ),
+        (
+            "set back",
+            NOTHING,
+            AGREE,
+            REWORD,
+            Some(|p| set(p, &["S-1", "-f", "status=draft"])),
+            "",
+        ),
+        (
+            "no done",
+            |p| {
+                let m = MODEL.replace(", done: [agreed]", "");
+                assert_ne!(m, MODEL);
+                std::fs::write(p.join("tyr-model.yaml"), m).unwrap();
+            },
+            AGREE,
+            REWORD,
+            None,
+            "",
+        ),
+    ];
+    for (name, start, one, two, resolved, want) in shapes {
+        branch(&p, "start", "main", start);
+        branch(&p, "one", "start", one);
+        branch(&p, "two", "start", two);
+        let clean = git(&p, &["merge", "-q", "--no-ff", "--no-commit", "one"]);
+        assert!(clean || resolved.is_some(), "{name}");
+        if let Some(resolve) = resolved {
+            if !clean {
+                sure(&p, &["checkout", "-q", "two", "--", "."]);
+            }
+            resolve(&p);
+            sure(&p, &["add", "-A"]);
+        }
+        let waiting = said(&p);
+        commit(&p, "Merge");
+        assert_eq!(joined(&p, "HEAD"), want, "{name}");
+        for s in [waiting, said(&p)] {
+            assert_eq!(
+                s.contains("no branch had agreed"),
+                !want.is_empty(),
+                "{name}: {s}"
+            );
+        }
+        sure(&p, &["switch", "-q", "-f", "main"]);
+        sure(&p, &["branch", "-q", "-D", "start", "one", "two"]);
+    }
+
+    // Three at once: agreed, reworded, and something else.
+    branch(&p, "one", "main", AGREE);
+    branch(&p, "two", "main", |p| set(p, &["S-3", "-f", "limit=9"]));
+    branch(&p, "three", "main", REWORD);
+    sure(&p, &["switch", "-q", "-c", "octopus", "main"]);
+    sure(
+        &p,
+        &[
+            "merge", "-q", "--no-ff", "-m", "Three", "one", "two", "three",
+        ],
+    );
+    assert_eq!(git_out(&p, &["rev-parse", "HEAD^@"]).lines().count(), 4);
+    assert_eq!(joined(&p, "HEAD"), TEXT);
+    assert!(said(&p).contains("warning: S-1 is agreed by the last commit, merge "));
+    // Two agreed items, and nothing but the first when it alone is asked for.
+    sure(&p, &["switch", "-q", "-C", "one", "main"]);
+    AGREE(&p);
+    set(&p, &["S-2", "-f", "status=agreed"]);
+    commit(&p, "Two agreed");
+    sure(&p, &["switch", "-q", "three"]);
+    set(&p, &["S-2", "--text", "Another text."]);
+    commit(&p, "Two reworded");
+    sure(&p, &["merge", "-q", "--no-ff", "-m", "Merge", "one"]);
+    let s = said(&p);
+    assert!(
+        s.contains("warning: S-1, S-2 are agreed by the last commit, merge "),
+        "{s}"
+    );
+    assert!(s.ends_with("with texts that no branch had agreed: read them, then leave them so or set one back (`tyr set S-1 status=in_review`)\n"), "{s}");
+    let of_one = ok(&p, &["diff", "--commit", "HEAD", "S-2"]);
+    assert!(
+        of_one.contains("status agreed  S-2 ") && !of_one.contains("S-1"),
+        "{of_one}"
+    );
+}
+
+/// What merge `rev` joined: each yes, with what is other than on its branch.
+fn joined(p: &Path, rev: &str) -> String {
+    let v = not_kept(p, rev);
+    let all = v["joined"].as_array().into_iter().flatten().map(|j| {
+        let parts: Vec<&str> = (j["parts"].as_array().unwrap().iter())
+            .map(|p| p.as_str().unwrap())
+            .collect();
+        let what = match j["link"].as_str() {
+            Some(link) => format!("review of {link}"),
+            None => format!(
+                "{} {}",
+                j["field"].as_str().unwrap(),
+                j["value"].as_str().unwrap()
+            ),
+        };
+        format!("{what}: {}", parts.join("+"))
+    });
+    all.collect::<Vec<_>>().join(", ")
 }

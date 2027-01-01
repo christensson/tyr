@@ -385,7 +385,19 @@ warning: the last commit, merge 3fd898e4, does not keep what a branch changed: S
 warning: S-1 is obsolete by the last commit, merge e62a913d, and the other branch changed it; bring it back (`tyr obsolete S-1 --undo`) or leave it so on purpose
 ```
 
-It is a hint and fails no check, with `--strict` either, since a merge may be meant so
+**What the merge joined.** One branch agrees to an item, the other rewords it: git joins the two
+without a conflict, and the item is agreed with a text that nobody agreed to. Where the model says
+[which values mean done](model.md#which-values-mean-done), tyr names an item that is decided with
+another content (its type, its text or a field that counts in a review) than on any branch:
+
+```text
+warning: S-1 is agreed by the last commit, merge 3fd898e4, with a text that no branch had agreed: read it, then leave it so or set it back (`tyr set S-1 status=in_review`)
+```
+
+If the text is right, leave it: the line goes with the next commit. It is no longer named either
+once the files have another status or text.
+
+All this is a hint and fails no check, with `--strict` either, since a merge may be meant so
 (`git merge -s ours`). Bring back what you miss with `tyr set`, `tyr link` or `tyr obsolete
 --undo`: it is no longer named then, committed or not. `tyr diff --commit MERGE` lists it for any
 merge, whenever it was made: by branch, with the parts that are gone and the command that shows
@@ -395,16 +407,20 @@ them.
 Not kept by this merge (what 762a5ce2 brought):
   changed  S-1 11111111 req  Flaps (text, limit)  `tyr diff --base 762a5ce2 --head 3fd898e4 S-1`
   added    S-3 33333333 req  Horn
+Decided on a branch, with another content here:
+  status agreed  S-2 22222222 req  Fan (text)  `tyr diff --base 762a5ce2 --head 3fd898e4 S-2`
 ```
 
 What it does not say:
 
 - **A squash, a rebase, a cherry-pick, a fast-forward**: nothing in the repository tells that
-  something was joined, so nothing lost there is seen. A project that only rebases never sees
+  something was joined, so nothing lost there is seen, nor an agreement that now stands beside
+  another text. A project that only rebases never sees
   these lines. Compare with the other branch before you delete it
   (`tyr diff --base OTHER-BRANCH`), or read `tyr report --base` in the merge request.
 - **Where both branches changed the same part** (a field, a link, the text) and the merge has one
-  of the two, somebody chose. Nothing is said of it, nor of a value written anew in the merge.
+  of the two, somebody chose. Nothing is said of it, nor of a value written anew in the merge, an
+  agreement too: it was given to what stands there.
 - **A clone without the commits joined** (`--depth`): `check` is silent, and `diff --commit` says
   that it is not known.
 - **A merge below the last commit**: `check` looks at the last one. `tyr diff --commit` and
@@ -420,12 +436,16 @@ tyr diff --base HEAD         # what the merge changes in this branch
 tyr diff --base MERGE_HEAD   # what it changes in the other one
 ```
 
-A line in a pipeline that fails when a merge dropped something (it needs the whole history,
+A line in a pipeline that fails when a merge dropped something, or joined an agreement with another
+text (it needs the whole history,
 `fetch-depth: 0` or `GIT_DEPTH: 0`):
 
 ```sh
 tyr diff --commit HEAD --format json | jq -e '.not_kept == null'
 ```
+
+To fail only on what is gone, ask for
+`jq -e '.not_kept | (.sides // .dropped // .retired // .unknown) == null'`.
 
 It looks at the last commit alone. A merge further down, such as one that brought `main` into a
 branch before the branch was merged, is seen by asking for each merge since the last run
@@ -545,7 +565,7 @@ There is less to resolve when a chapter is moved in a commit of its own that is 
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
 in is listed under the branch's own commits. The log of one item names the same commits, also
 those of a branch whose version of the item the merge did not keep, and then that merge too, with
-what is gone:
+what is gone, and a merge that joined an agreement with another text:
 
 ```console
 $ tyr log S-1

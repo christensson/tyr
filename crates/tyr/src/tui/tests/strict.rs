@@ -405,3 +405,67 @@ fn what_a_merge_did_not_keep_stands_above_check() {
     assert!(app.history_changed());
     assert!(app.not_kept.is_empty());
 }
+
+/// <tyr-item id="b93c73e7-cba5-40a3-bacc-4e6606717155" type="unittest">
+/// An item that the last merge has agreed with a text which no branch had agreed is named above
+/// Check's rows in the words of `tyr check`, until the files have it set back; the item's log
+/// marks the merge as one that joined it, not as one that did not keep it.
+/// <tyr-link type="verifies" target="6e498ef3-8136-4006-b290-28d1878a9c36"></tyr-link>
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_merge_joined_stands_above_check() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q", "-b", "main"]) {
+        return;
+    }
+    let sure = |args: &[&str]| assert!(git(p, args), "git {args:?}");
+    let model = concat!(
+        "vcs: git\nitems:\n  - name: req\n    fields:\n",
+        "      - {name: key, type: string, unique: true}\n",
+        "      - {name: status, type: {type: enum, values: [draft, agreed], done: [agreed]}}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let write = |status: &str, text: &str| {
+        let item = format!(
+            "<tyr-item id=\"11111111-0000-4000-8000-000000000000\" type=\"req\" key=\"R-1\"\n  \
+             status=\"{status}\">\n\n# Flaps\n\n{text}\n\n</tyr-item>\n"
+        );
+        std::fs::write(p.join("a.md"), item).unwrap();
+    };
+    let commit = |what: &str| {
+        sure(&["add", "-A"]);
+        sure(&["commit", "-q", "-m", what]);
+    };
+    write("draft", "One.");
+    commit("First");
+    sure(&["switch", "-q", "-c", "side"]);
+    write("agreed", "One.");
+    commit("Agreed");
+    sure(&["switch", "-q", "main"]);
+    write("draft", "Another.");
+    commit("Reworded");
+    sure(&["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
+
+    let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    press(&mut app, KeyCode::Char('4'));
+    app.look_at_merge();
+    let line = app.not_kept.join(" ");
+    assert!(
+        line.starts_with("warning: R-1 is agreed by the last commit, merge ")
+            && line.ends_with("or set it back (`tyr set R-1 status=draft`)"),
+        "{line}"
+    );
+    assert!(screen(&app, 160, 40).contains("warning: R-1 is agreed"));
+    app.focus_key_for_test("R-1");
+    press(&mut app, KeyCode::Char('7'));
+    let s = screen(&app, 160, 40);
+    let row = s.lines().find(|l| l.contains("Merge")).unwrap_or_default();
+    assert!(row.contains("joined · "), "{s}");
+    press(&mut app, KeyCode::Char('4'));
+    write("draft", "Another.");
+    app.reload().unwrap();
+    assert!(app.not_kept.is_empty());
+}

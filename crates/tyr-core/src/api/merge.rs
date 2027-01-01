@@ -7,6 +7,8 @@
 //! nothing is said. A place is no part: an item that moved is the same item. White space, and
 //! what tyr writes itself (the text of a reference, the rows of a query), are no change.
 //!
+//! Told too is what it joined (`merge/joined.rs`): a yes beside a text it was not given for.
+//!
 //! The dangerous errors are a change called gone that is there, and one that is gone and not
 //! told. So where the answer is not known (a clone without the commits) it says that, and
 //! where the branches went apart at several commits only what holds against each is told.
@@ -27,6 +29,9 @@ use crate::model::Model;
 use crate::scan::{Item, canonical_id};
 use crate::vcs::{FileChange, FileStatus, Reads, State, Vcs};
 
+mod joined;
+pub use joined::Joined;
+
 /// Which merge is asked about.
 #[derive(Debug, Clone, Copy)]
 pub enum Merge<'a> {
@@ -42,7 +47,8 @@ const MOST_SIDES: usize = 8;
 /// The most items a line of `check` names.
 const NAMED: usize = 6;
 
-/// What a merge did not keep of what the branches it joined changed.
+/// What a merge did not keep of what the branches it joined changed, and what it joined that
+/// no branch had together.
 #[derive(Debug, Clone, Default, Serialize, JsonSchema)]
 pub struct NotKept {
     /// The merge; absent while it waits for its commit.
@@ -57,6 +63,9 @@ pub struct NotKept {
     /// Obsolete or gone in the merge by one branch, though another one changed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<Retired>,
+    /// Decided (`done:`) on a branch, and with another content in the merge than on any branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joined: Vec<Joined>,
     /// Conflicts in code that no branch had, by file and line; `check` alone asks.
     #[serde(skip)]
     #[schemars(skip)]
@@ -133,11 +142,15 @@ pub struct Retired {
 
 impl NotKept {
     fn is_empty(&self) -> bool {
+        self.keeps_all() && self.joined.is_empty() && self.unknown.is_none()
+    }
+
+    /// Whether nothing is gone, as far as it is known: it only joined what no branch had so.
+    pub fn keeps_all(&self) -> bool {
         self.sides.is_empty()
             && self.dropped.is_empty()
             && self.retired.is_empty()
             && self.in_code.is_empty()
-            && self.unknown.is_none()
     }
 
     /// Only the items that `keep` takes; `None` when nothing is left to say.
@@ -148,6 +161,7 @@ impl NotKept {
         self.sides.retain(|s| !s.items.is_empty());
         self.dropped.retain(|l| keep(&l.item));
         self.retired.retain(|r| keep(&r.item));
+        self.joined.retain(|j| keep(&j.item));
         self.lines = self.in_words();
         (!self.is_empty()).then_some(self)
     }
@@ -166,6 +180,7 @@ impl NotKept {
             }
             items.retain(|l| l.change != What::Changed || !l.parts.is_empty());
         }
+        (self.joined).retain(|j| keep(&j.field) || j.parts.iter().any(|p| keep(p)));
         self.only(|_| true)
     }
 
@@ -196,6 +211,7 @@ impl NotKept {
             .chain(&self.dropped)
             .map(|l| &l.item)
             .chain(self.retired.iter().map(|r| &r.item))
+            .chain(self.joined.iter().map(|j| &j.item))
     }
 
     /// The same in the words of the log of the one item it is about, below its merge.
@@ -241,6 +257,7 @@ impl NotKept {
             let by: Vec<&str> = r.changed_by.iter().map(|c| short(c)).collect();
             lines.push(format!("{what} here, changed by {}{show}", by.join(", ")));
         }
+        lines.extend(self.joined_in_log(m));
         self.lines = lines;
         self
     }
@@ -304,6 +321,7 @@ impl NotKept {
                 out.push(format!("  {}{how}", one_line(&r.item)));
             }
         }
+        out.extend(self.joined_rows(&head));
         out
     }
 
@@ -378,6 +396,7 @@ impl NotKept {
                 "warning: {names} {are} gone by {by} and the other branch changed {them}; {how}"
             ));
         }
+        out.extend(self.joined_warnings(&by));
         if !self.in_code.is_empty() {
             let all = &self.in_code;
             let places: Vec<String> = (all.iter().take(NAMED))
@@ -628,21 +647,13 @@ impl Part {
 /// The parts of an item, those it has.
 type Parts = BTreeMap<Part, String>;
 
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn parts_of(model: &Model, it: &Item) -> Parts {
     let mut parts = Parts::new();
     parts.insert(Part::Type, it.item_type.clone());
     if it.obsolete {
         parts.insert(Part::Obsolete, String::new());
     }
-    let mut text = squash(&crate::refs::without_contents(&it.data));
-    for t in &it.ref_targets {
-        text.push('\0');
-        text.push_str(t);
-    }
+    let text = crate::decided::text(it);
     if !text.is_empty() {
         parts.insert(Part::Text, text);
     }
@@ -660,12 +671,7 @@ fn parts_of(model: &Model, it: &Item) -> Parts {
             }
             continue;
         }
-        // `10` and `10.0` are one number.
-        let value = match def.and_then(|d| d.kind.parse(&f.value).ok()) {
-            Some(serde_json::Value::String(s)) => squash(&s),
-            Some(v) => v.to_string(),
-            None => squash(&f.value),
-        };
+        let value = crate::decided::value(def, &f.value);
         let had = parts.entry(Part::Field(f.name.clone())).or_default();
         if !had.is_empty() {
             had.push_str(", ");
@@ -841,6 +847,7 @@ struct Judged {
     dropped: Option<(What, Vec<Part>)>,
     /// Who changed it, and whether it is gone.
     retired: Option<(bool, Vec<usize>)>,
+    joined: Vec<joined::Yes>,
 }
 
 impl<'a> Look<'a> {
@@ -1107,8 +1114,9 @@ impl<'a> Look<'a> {
                     true => {}
                     // As the files have it now: what is lost there too.
                     false => {
-                        versions[0] = read(&now);
+                        let was = std::mem::replace(&mut versions[0], read(&now));
                         found.and(&self.judge(&versions, &texts), &versions[0]);
+                        self.still_joined(&mut found.joined, &was, &versions[0]);
                     }
                 }
             }
@@ -1151,6 +1159,9 @@ impl<'a> Look<'a> {
                     by: self.side_name(by[0]),
                 });
             }
+            for yes in std::mem::take(&mut found.joined) {
+                out.joined.extend(self.tell_joined(yes, &at, shown(0)));
+            }
         }
         let place = |i: &ItemSummary| (i.file.clone(), i.line);
         for (i, mut items) in sides.into_iter().enumerate().filter(|(_, l)| !l.is_empty()) {
@@ -1164,6 +1175,8 @@ impl<'a> Look<'a> {
         out.dropped.sort_by_key(|l| (l.change, place(&l.item)));
         out.retired
             .sort_by_key(|r| (r.removed, r.changed_by.clone(), place(&r.item)));
+        out.joined
+            .sort_by_key(|j| (place(&j.item), j.field.clone()));
         let another = |i: &&ItemSummary| {
             (i.key.as_deref()).is_some_and(|k| match self.ws.resolve(k) {
                 Ok(now) => self.ws.item(now).id != i.id,
@@ -1325,6 +1338,7 @@ impl<'a> Look<'a> {
         if !dropped.is_empty() {
             out.dropped = Some((What::Changed, dropped));
         }
+        out.joined = self.joined(versions);
         out
     }
 
@@ -1384,14 +1398,17 @@ impl<'a> Look<'a> {
         let (Some(then), Some(mine), Some(theirs)) = (one(b), one(i), one(j)) else {
             return false;
         };
-        let text = |s: &str| squash(&crate::refs::without_contents(s));
+        let text = |s: &str| crate::decided::squash(&crate::refs::without_contents(s));
         crate::diff::merge(then, mine, theirs).is_ok_and(|m| text(&m.text) != text(theirs))
     }
 }
 
 impl Judged {
     fn is_empty(&self) -> bool {
-        self.lost.is_empty() && self.dropped.is_none() && self.retired.is_none()
+        self.lost.is_empty()
+            && self.dropped.is_none()
+            && self.retired.is_none()
+            && self.joined.is_empty()
     }
 
     /// Keep what `now`, the item as the files have it (`read`), lacks too.

@@ -375,7 +375,8 @@ listed, and **Show all** lists the rest. Without such findings the group is not 
 After a write that was cut off (tyr killed between two files), Check says [what it
 left](configuration.md#editing-behaviour) above both views, until the files are whole again.
 After a git merge it says there which items lack [what a branch
-changed](review-and-history.md#after-a-merge), until they have it back or the next commit.
+changed](review-and-history.md#after-a-merge), until they have it back or the next commit, and
+which are agreed with a text that no branch had agreed.
 
 **Coverage** shows for each rule how many items have the link, the rule as a sentence, and the items
 without it, as `tyr coverage` does; known gaps are counted beside the number and listed under their

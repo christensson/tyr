@@ -724,7 +724,7 @@ As a developer or tester with a run's results at hand, I need to see in the term
 
 ### How far a project is
 
-As a project lead, and as anyone who opens a project, I need one look, in the terminal UI, the browser, on the command line and in a report, to tell how many requirements are decided, how many have what the model asks for, what a run I named says of them, and what is left to review and to repair, each in the same words and leading to its list, so that nobody takes a project without errors for a finished one.
+As a project lead, and as anyone who opens a project, I need one look, in the terminal UI, the browser, on the command line and in a report, to tell how many requirements are decided, how many have what the model asks for, what a run I named says of them, and what is left to review and to repair, each in the same words and leading to its list, so that nobody takes a project without errors for a finished one. When the text of a decided requirement changes, I need to be told at the write, after a merge and in the report of the change, so that an agreement to one wording isn't taken for one to another.
 
 ```xml tyr
 <tyr-field name="key">STK-56</tyr-field>

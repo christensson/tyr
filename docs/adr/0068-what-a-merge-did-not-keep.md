@@ -1,6 +1,6 @@
-# ADR 0068: What a merge did not keep is told, not joined
+# ADR 0068: What a merge did not keep, and what it joined, is told
 
-Status: accepted (2026-12). Extends ADR 0007.
+Status: accepted (2026-12). Amended 2027-01: what it joined is told too. Extends ADR 0007.
 
 ## Context
 
@@ -23,6 +23,11 @@ its review, the obsolete mark (`api/merge.rs`).
 - **Lacking**: every branch has it and the merge has not. No branch did that; the merge did.
 - **Retired and changed**: one branch made it obsolete or removed it, another changed what a review
   of it looks at.
+- **Joined** (2027-01): a yes and a text that no branch had together: an item decided (`done:`, ADR
+  0063) with another content than on any branch that has it decided. Both changes were kept, so
+  nothing is lost; but nobody said yes to that. Asked is only whether some branch, or the commit
+  they went apart at, had the pair, not who changed what. A value that no branch has is left out: it
+  was given in the merge, to what stands there.
 - **Not told: a choice.** Where both branches changed the same part and the merge has one of the
   two, somebody decided at a conflict. A third value is somebody's too. The exception is a text that
   both changed in different lines, of which the merge has one side alone: nobody needed to choose.

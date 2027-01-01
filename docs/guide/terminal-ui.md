@@ -252,7 +252,8 @@ there. `tyr check --strict --tui` shows them as the errors they are there.
 After a write that was cut off (tyr killed between two files), Check says [what it
 left](configuration.md#editing-behaviour) above the rows, until the files are whole again.
 After a git merge it says there which items lack [what a branch
-changed](review-and-history.md#after-a-merge), until they have it back or the next commit.
+changed](review-and-history.md#after-a-merge), until they have it back or the next commit, and
+which are agreed with a text that no branch had agreed.
 
 `z c` shows the coverage of each rule instead, as `tyr coverage` does: the rule as a
 sentence and linked/total, how many of its items have the link. `z c` again shows the problems.
@@ -397,7 +398,8 @@ The history and what changed, in three panes; only with `vcs:` in the model:
 
 The log on the left lists the commits that changed the focused item (`z a`: all items, each
 with how many it changed, and `[PROJECT]` before the subject of one that changed only other
-projects); `not kept` marks a merge that did not keep a change of the item,
+projects); `not kept` marks a merge that did not keep a change of the item, `joined` one that
+has it agreed with a text no branch had agreed,
 which the diff then names. It reads the history a page at a time: moving past the last row,
 "↓ older history (read back to DATE)", reads the next page, also when the page before found
 no commit. Top right, the selected commit; below it, what that commit changed.

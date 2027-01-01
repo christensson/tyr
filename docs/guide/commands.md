@@ -243,7 +243,7 @@ PATHs given, hold no item, a `no-items` warning says so, so that `--strict` fail
 than passing over nothing. With PATHs, only problems there are reported (and fixed). While a
 git merge waits for its commit, and as long as one is the last commit, a line on standard error
 names the items of which it [did not keep](review-and-history.md#after-a-merge) what a branch
-changed; it changes neither the report nor the exit status. After a write that was cut off
+changed, and one those it has agreed with a text that no branch had agreed; it changes neither the report nor the exit status. After a write that was cut off
 (tyr killed between two files), a line there says [what it
 left](configuration.md#editing-behaviour).
 
@@ -651,7 +651,8 @@ without `vcs:` through this project's) and marked `[PROJECT]`; a commit of a rep
 share is listed once. Uncommitted changes come first. A merge is listed with the items that
 differ in it from every branch it joined, if any ([more](review-and-history.md#after-a-merge)).
 
-- Of one item it also lists a merge that did not keep a change of it, and says what is gone. For
+- Of one item it also lists a merge that did not keep a change of it, or that joined an agreement
+  with another text, and says what is gone or joined. For
   an item that is not here any more, it searches the history for its key or id, for at most 2 s,
   and says how the item went ([more](review-and-history.md)).
 - `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff`
@@ -695,7 +696,8 @@ fields
   reworded sentence and one that several items had say nothing.
 - **A merge** (`-c MERGE`): below what changed, `Not kept by this merge` lists by branch what it
   dropped of the branches it joined, and `Now obsolete here` the items one branch made
-  obsolete and another changed (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
+  obsolete and another changed; `Decided on a branch, with another content here` those that no
+  branch had decided as they are now (`not_kept` in JSON); [After a merge](review-and-history.md#after-a-merge) says what it
   cannot see.
 - **Without an item**: every item that changed in the project or under the paths; without
   paths also what changed in the model, a line each, and the external projects' items that

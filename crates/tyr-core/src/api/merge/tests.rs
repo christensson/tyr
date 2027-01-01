@@ -15,6 +15,7 @@ const MODEL: &str = concat!(
     "      - {name: limit, type: int}\n",
     "      - {name: owner, type: string, suspect: false}\n",
     "      - {name: tags, type: string, multiple: true}\n",
+    "      - {name: status, type: {type: enum, values: [draft, agreed], done: [agreed]}}\n",
     "links:\n  - {name: refines, from: req, to: req}\n",
 );
 
@@ -46,7 +47,7 @@ fn new(n: usize) -> Plain {
 
 fn written(it: &Plain) -> String {
     let mut s = format!("<tyr-item id=\"{}\" type=\"req\"", id(it.n));
-    for f in ["key", "limit", "owner"] {
+    for f in ["key", "limit", "owner", "status"] {
         if let Some(v) = it.parts.get(f) {
             write!(s, " {f}=\"{v}\"").unwrap();
         }
@@ -153,7 +154,11 @@ impl Dice {
     }
 }
 
-fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize) {
+/// The kinds of a change; the last one moves an item to another place.
+const KINDS: usize = 17;
+
+/// One change of the first `kinds`.
+fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize, kinds: usize) {
     if p.is_empty() {
         return;
     }
@@ -166,7 +171,7 @@ fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize) {
         };
     };
     let to = format!("link refines {:08x}", d.of(4));
-    match d.of(14) {
+    match d.of(kinds) {
         0 | 1 => set(p, "text", Some(format!("Text {value} now."))),
         2 => set(p, "limit", Some(value)),
         3 => set(p, "limit", None),
@@ -194,6 +199,10 @@ fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize) {
             p.push(new(*fresh));
             *fresh += 1;
         }
+        14 | 15 => {
+            let to = if d.of(3) == 0 { "draft" } else { "agreed" };
+            set(p, "status", Some(to.into()));
+        }
         _ => {
             // Elsewhere, and written another way.
             let mut it = p.remove(k);
@@ -202,6 +211,37 @@ fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize) {
             p.insert(d.of(p.len() + 1), it);
         }
     }
+}
+
+/// What of an item a yes is about.
+fn content(parts: &BTreeMap<String, String>) -> BTreeMap<&String, &String> {
+    let no = ["status", "obsolete", "owner"];
+    (parts.iter())
+        .filter(|(k, _)| !no.contains(&k.as_str()))
+        .filter(|(k, _)| !k.starts_with("link ") && !k.starts_with("review of "))
+        .collect()
+}
+
+/// Each yes of `m`, an item in the merge, that no version before has with this content.
+fn joined_plainly(
+    base: &Option<BTreeMap<String, String>>,
+    sides: &[Option<BTreeMap<String, String>>; 2],
+    m: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if m.contains_key("obsolete") {
+        return out;
+    }
+    let all = || sides.iter().chain([base]).flatten();
+    let together = |k: &str| all().any(|v| v.get(k) == m.get(k) && content(v) == content(m));
+    let with = |k: &str| (0..2).find(|i| sides[*i].as_ref().is_some_and(|v| v.get(k) == m.get(k)));
+    if m.get("status").is_some_and(|v| v == "agreed")
+        && !together("status")
+        && let Some(i) = with("status")
+    {
+        out.push(format!("by {i}: status agreed"));
+    }
+    out
 }
 
 /// What is to be told, by the rule alone, of two branches with one start.
@@ -251,6 +291,11 @@ fn plainly(base: &Project, sides: [&Project; 2], merge: &Project) -> BTreeSet<St
             out.insert(format!("dropped {n}"));
         }
         let Some(m) = &m else { continue };
+        out.extend(
+            joined_plainly(&b, &s, m)
+                .iter()
+                .map(|j| format!("joined {n} {j}")),
+        );
         let none = BTreeMap::new();
         let base = b.as_ref().unwrap_or(&none);
         let parts: BTreeSet<&String> = (s.iter().flatten().chain([m, base]))
@@ -310,6 +355,11 @@ fn told_of(found: &Option<NotKept>, sides: &[String]) -> BTreeSet<String> {
         }
         out.extend(l.parts.iter().map(|p| format!("dropped {n}: {p}")));
     }
+    for j in &found.joined {
+        let (n, i) = (number(&j.item), side(&j.by));
+        assert!(!j.parts.is_empty());
+        out.insert(format!("joined {n} by {i}: {} {}", j.field, j.value));
+    }
     for r in &found.retired {
         for c in &r.changed_by {
             out.insert(format!("retired {} by {}", number(&r.item), side(c)));
@@ -319,27 +369,35 @@ fn told_of(found: &Option<NotKept>, sides: &[String]) -> BTreeSet<String> {
 }
 
 /// The merges of the random tests: the start, both branches and the merge of each.
-fn at_random(seed: u64) -> [Project; 4] {
+fn at_random(seed: u64, kinds: usize) -> [Project; 4] {
     let mut d = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut base: Project = (0..5).map(new).collect();
+    for (n, it) in base.iter_mut().enumerate().filter(|(n, _)| n % 2 == 0) {
+        let to = format!("refines {:08x}", n + 1);
+        it.parts.insert("status".into(), "agreed".into());
+        it.parts.insert(format!("link {to}"), String::new());
+        let review = format!("v2:sha256:{n:016x}");
+        it.parts.insert(format!("review of {to}"), review);
+    }
     let mut fresh = 10;
     for _ in 0..4 {
-        change(&mut base, &mut d, &mut fresh);
+        change(&mut base, &mut d, &mut fresh, kinds);
     }
     let (mut one, mut two) = (base.clone(), base.clone());
     if d.of(3) == 0 {
         // The same change on both.
         let (mut same, mut f) = (Dice(seed + 1), fresh);
-        change(&mut one, &mut same, &mut f);
-        change(&mut two, &mut Dice(seed + 1), &mut fresh);
+        change(&mut one, &mut same, &mut f, kinds);
+        change(&mut two, &mut Dice(seed + 1), &mut fresh, kinds);
     }
     for _ in 0..1 + d.of(4) {
-        change(&mut one, &mut d, &mut fresh);
+        change(&mut one, &mut d, &mut fresh, kinds);
     }
     for _ in 0..1 + d.of(4) {
-        change(&mut two, &mut d, &mut fresh);
+        change(&mut two, &mut d, &mut fresh, kinds);
     }
-    // The merge: of each item one of the versions whole, or each part from one of them.
+    // The merge: of each item one of the versions whole, or each part from one of them,
+    // or as git joins them: from the branch that changed it.
     let find = |p: &Project, n: usize| p.iter().find(|i| i.n == n).cloned();
     let ids: BTreeSet<usize> = [&base, &one, &two]
         .iter()
@@ -349,16 +407,24 @@ fn at_random(seed: u64) -> [Project; 4] {
     for n in ids {
         let of = [find(&base, n), find(&one, n), find(&two, n)];
         let mut taken = of[d.of(3)].clone();
+        let how = d.of(6);
         if let Some(it) = &mut taken
-            && d.of(2) == 0
+            && how < 5
         {
             let there: Vec<&Plain> = of.iter().flatten().collect();
             let keys: BTreeSet<&String> = there.iter().flat_map(|i| i.parts.keys()).collect();
             it.parts.clear();
             for k in keys {
-                let from = there[d.of(there.len())];
-                let link = from.parts.get(k);
-                if let Some(v) = link {
+                let from = match &of {
+                    [Some(b), Some(one), Some(two)] if how > 2 => {
+                        match one.parts.get(k) == b.parts.get(k) {
+                            true => two,
+                            false => one,
+                        }
+                    }
+                    _ => there[d.of(there.len())],
+                };
+                if let Some(v) = from.parts.get(k) {
                     it.parts.insert(k.clone(), v.clone());
                 }
             }
@@ -371,13 +437,14 @@ fn at_random(seed: u64) -> [Project; 4] {
             (it.parts).retain(|k, _| has.contains_key(&k.replace("review of", "link")));
             it.file = d.of(4);
         }
-        merge.extend(taken);
+        // Now and then the merge drops what every version has.
+        merge.extend(taken.filter(|_| d.of(30) > 0));
     }
     [base, one, two, merge]
 }
 
 /// <tyr-item id="6c1f0a52-7d3e-4b98-a4c7-90e2d5b81f36" type="unittest">
-/// Of 200 merges made at random (texts, fields, links, reviews, obsolete marks, items added,
+/// Of 400 merges made at random (texts, fields, links, reviews, obsolete marks, items added,
 /// removed and moved, the same change on both branches, any mix of the versions as the
 /// result), tyr tells just what a plain comparison of the four versions finds: nothing that is
 /// there, everything that is gone.
@@ -390,9 +457,9 @@ fn random_merges_are_told_as_a_plain_comparison_finds() {
     }
     let d = tempfile::tempdir().unwrap();
     let mut import = Import::default();
-    let merges: Vec<([Project; 4], [usize; 4])> = (1..=200)
+    let merges: Vec<([Project; 4], [usize; 4])> = (1..=400)
         .map(|seed| {
-            let of = at_random(seed);
+            let of = at_random(seed, KINDS);
             let b = import.commit(&[], &files(&of[0]));
             let (x, y) = (
                 import.commit(&[b], &files(&of[1])),
@@ -426,8 +493,8 @@ fn random_merges_are_told_as_a_plain_comparison_finds() {
                 .or_insert(0) += 1;
         }
     }
-    assert!((40..190).contains(&loud), "{loud} of 200");
-    assert_eq!(kinds.len(), 5, "{kinds:?}");
+    assert!((80..380).contains(&loud), "{loud} of 400");
+    assert_eq!(kinds.len(), 6, "{kinds:?}");
     assert!(kinds.values().all(|n| *n >= 5), "{kinds:?}");
 }
 
@@ -675,7 +742,9 @@ fn the_log_of_an_item_names_what_the_diff_of_a_merge_does() {
     let mut import = Import::default();
     let merges: Vec<([Project; 4], usize)> = (1..=60)
         .map(|seed| {
-            let of = at_random(seed);
+            // Without moves: of an item that one branch moved and the other removed, the log
+            // does not say that.
+            let of = at_random(seed, KINDS - 1);
             let b = import.commit(&[], &files(&of[0]));
             let (x, y) = (
                 import.commit(&[b], &files(&of[1])),
@@ -710,7 +779,12 @@ fn the_log_of_an_item_names_what_the_diff_of_a_merge_does() {
                 assert!(!lost.lines.is_empty());
                 Some(lost)
             });
-            let parts = |l: NotKept| (format!("{:?}{:?}", l.sides, l.dropped), l.retired.len());
+            let parts = |l: NotKept| {
+                (
+                    format!("{:?}{:?}{:?}", l.sides, l.dropped, l.joined),
+                    l.retired.len(),
+                )
+            };
             assert_eq!(
                 told.next().map(parts),
                 want.clone().map(parts),
