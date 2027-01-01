@@ -2,7 +2,7 @@
 # tyr report: baseline
 <!-- sha256 DIGEST: with this, --out knows its own report -->
 
-**Check:** ok (0 errors, 11 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 1 unreviewed · **Events:** not all pass (0 errors, 1 warning) · **Test results:** 1 fail, 2 pass, all outdated; through verifies: 1 fail, 1 no link, 3 outdated pass
+**Check:** ok (0 errors, 12 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 2 unreviewed · **Events:** not all pass (0 errors, 1 warning) · **Test results:** 1 fail, 2 pass, all outdated; through verifies: 1 fail, 1 no link, 3 outdated pass
 
 **The run in short:**
 
@@ -51,7 +51,7 @@
 
 | Item | Linked from |
 |---|---|
-| **tyr/brake-customer-reqs:CUS-BRK-1** Braking on demand | SYS-BRK-1 |
+| **tyr/brake-customer-reqs:CUS-BRK-1** Braking on demand | SYS-BRK-1, SYS-BRK-2 |
 
 … and 2 more: the full report has them all.
 
@@ -97,19 +97,19 @@
 
 </details>
 
-<details><summary>Open (11 findings, 8 links to review)</summary>
+<details><summary>Open (12 findings, 9 links to review)</summary>
 
 | Severity | Code | Item | Place | Message |
 |---|---|---|---|---|
 | warning | `stale-ref` |  | requirements/overview.md:16 | reference to SW-BRK-2 is out of date: it reads "[SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)" where tyr writes "[SW-BRK-2: Brake &amp;lt;b&gt;light&amp;lt;/b&gt; \| `on_off` output](software/brake-sw.md#brake-blightb--on_off-output)"; `tyr check --fix` rewrites it |
 
-… and 10 more: the full report has them all.
+… and 11 more: the full report has them all.
 
 | Item | Link | Target | State | Why |
 |---|---|---|---|---|
 | 1cb97a70 | verifies | SW-BRK-1 | suspect | its target changed since the review |
 
-… and 7 more: the full report has them all.
+… and 8 more: the full report has them all.
 
 </details>
 
@@ -170,4 +170,4 @@ Of each link from a test, the last column names the commit that recorded its rev
 
 </details>
 
-not all pass: check ok (0 errors, 11 warnings); events not all pass (0 errors, 1 warning)
+not all pass: check ok (0 errors, 12 warnings); events not all pass (0 errors, 1 warning)

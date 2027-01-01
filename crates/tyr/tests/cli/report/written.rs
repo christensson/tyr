@@ -37,6 +37,14 @@ fn changed(d: &Example) {
     replace(p, sys, "- while the pedal is pressed;", "- while pressed;");
     replace(p, sys, "ISO 26262 functional", "ISO `26262` | functional");
     replace(p, sys, "status=\"review\"", "status=\"approved\"");
+    // A new link to another project's item; one within the project is below.
+    let to = |id: &str| format!("satisfies\" target=\"{id}\" project=\"tyr/brake-customer-reqs\"");
+    let (old, new) = (
+        to("bb96ba9b-8eb4-426b-8120-42d1808688eb"),
+        to("b87445d4-eba1-4e39-88c0-7eb57441c04c"),
+    );
+    let both = format!("{new}/>\n<tyr-link type=\"{old}");
+    replace(p, sys, &old, &both);
     // An item gone, one new without a test, and a link whose target is another.
     let text = read(p, sw);
     let at = text.rfind("```xml tyr\n<tyr-item").unwrap();
@@ -103,7 +111,7 @@ fn written(d: &Example, args: &[&str]) -> String {
 /// <tyr-item id="29298972-ca44-4c93-b659-afcb28202b23" type="integrationtest">
 /// Eight Markdown reports are the files kept with the test, byte for byte: a baseline, one
 /// cut and one of the numbers only, a run's results with a chosen field and counts, a change
-/// in both kinds of marks, a baseline since a version, and one with known gaps; of a project
+/// in both kinds of marks with a new link to another project's item beside one within the project, a baseline since a version, and one with known gaps; of a project
 /// whose titles, fields and texts hold what Markdown and HTML would read as markup.
 /// <tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"></tyr-link>
 /// </tyr-item>

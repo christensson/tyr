@@ -303,7 +303,7 @@ fn of(blocks: Vec<Block>, shared: &[&str]) -> Report {
 /// <tyr-item id="330ca6a3-6fd2-4518-8a01-3083a33d30fd" type="unittest">
 /// A name leads to the item's row in the list and from there to its first row in the trace, also
 /// one with letters that an address escapes; one listed twice, one that two items have, one with
-/// white space, one of another project under its bare name, a `%` or the start of another anchor and one not in the report are no link, and no
+/// white space, one of another project, a `%` or the start of another anchor and one not in the report are no link, and no
 /// `id` stands twice, also of two sections with one title or none that an anchor can have.
 /// <tyr-link type="verifies" target="378de215-8699-4e19-87b6-5cbc4fe100ea"></tyr-link>
 /// </tyr-item>
@@ -324,7 +324,7 @@ fn names_lead_to_their_place() {
                     .say(" ")
                     .and(item("gone"))
                     .say(" ")
-                    .and(bare("A-1")),
+                    .and(item("p:A-1")),
             ),
             section(
                 "Items",
@@ -361,7 +361,7 @@ fn names_lead_to_their_place() {
     assert_eq!((count("#%C3%84%2F2"), count("#x%22y")), (3, 2));
     assert_eq!(page.links.len(), 4 + 3 + 3 + 3 + 2, "{:?}", page.links);
     assert!(
-        html.contains("<p><a href=\"#A-1\">A-1</a> <code>gone</code> <code>A-1</code></p>"),
+        html.contains("<p><a href=\"#A-1\">A-1</a> <code>gone</code> <code>p:A-1</code></p>"),
         "{html}"
     );
     assert!(html.contains("<li><a href=\"#s.trace\">Trace</a> <small>1 item</small></li>"));
@@ -408,8 +408,9 @@ fn a_name_of_two_items_is_no_link() {
 
 /// <tyr-item id="40cfd22f-2b82-48b4-851b-6ebc12a7ed44" type="unittest">
 /// An item with the key of another project's item, both changed since the base, keeps its place, and
-/// the new link to the other one, told by its bare name, leads nowhere; so does the item whose key
-/// was the value of another item's ordinary field. A change report of two versions names the
+/// the new link to the other one, told with its project, leads to that one, and nowhere when
+/// the working tree gives it the name of a third; the item whose key was the value of another
+/// item's ordinary field keeps its place too. A change report of two versions names the
 /// project as the later one does, whatever the working tree says.
 /// <tyr-link type="verifies" target="378de215-8699-4e19-87b6-5cbc4fe100ea"></tyr-link>
 /// <tyr-link type="verifies" target="68c2ce33-0819-44d2-a9bc-a4ff0ed4cd3a"></tyr-link>
@@ -463,9 +464,25 @@ fn another_project_s_item_is_another() {
     for name in ["CUS-BRK-3", "SW-BRK-1"] {
         assert!(page.ids.contains(name), "{name}: {:?}", page.ids);
     }
-    let told = "link added: <code>satisfies</code> → <code>CUS-BRK-3</code>";
+    let told = concat!(
+        "link added: <code>satisfies</code> → ",
+        "<a href=\"#tyr%2Fbrake-customer-reqs%3ACUS-BRK-3\">tyr/brake-customer-reqs:CUS-BRK-3</a>"
+    );
     assert!(html.contains(told), "{html}");
     assert_same_words(&r);
+
+    // Named otherwise in the working tree, as another item is in the versions: no link.
+    change(&customers, "CUS-BRK-2</", "CUS-BRK-0</");
+    change(&customers, "CUS-BRK-3</", "CUS-BRK-2</");
+    let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+    let html = report(&ws, &args).unwrap().html();
+    let other = "tyr/brake-customer-reqs:CUS-BRK-2";
+    assert!(
+        html.contains(&format!("<code>{other}</code> Short")),
+        "{html}"
+    );
+    let told = format!("link added: <code>satisfies</code> → <code>{other}</code>");
+    assert!(html.contains(&told), "{html}");
 }
 
 /// <tyr-item id="ecc70c21-d3cd-4912-bf27-1eaf149f66bb" type="unittest">

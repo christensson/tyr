@@ -78,7 +78,7 @@ impl<'a> Places<'a> {
             Some((name, At::Trace)) => {
                 trace.insert(name);
             }
-            Some((_, At::Mention | At::Bare)) | None => {}
+            Some((_, At::Mention)) | None => {}
         };
         for b in &r.blocks {
             let Block::Section(s) = b else { continue };
@@ -109,7 +109,6 @@ impl<'a> Places<'a> {
             At::Home => trace(),
             At::Trace => home(),
             At::Mention => home().or_else(trace),
-            At::Bare => None,
         }
     }
 }
@@ -359,7 +358,7 @@ impl<'a> Page<'a> {
             At::Home if self.places.homes.contains(name) => "",
             // The first of its rows.
             At::Trace if self.places.trace.contains(name) && self.traced.insert(name) => "t.",
-            At::Home | At::Trace | At::Mention | At::Bare => return,
+            At::Home | At::Trace | At::Mention => return,
         };
         _ = write!(self.out, " id=\"{before}{}\"", escaped(name));
     }

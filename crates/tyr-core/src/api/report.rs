@@ -1161,17 +1161,17 @@ fn project_name(ws: &Workspace) -> Option<String> {
 }
 
 /// The names that two items have: of the `projects`, one in its versions, and of what `diff`
-/// says that an item was named before.
+/// says that an item was named before, or is named at the end of a link: that name is the one
+/// of the working tree, which another item can have in the versions.
 fn shared_names(projects: &[&Project], diff: &[ItemDiff]) -> BTreeSet<String> {
     let mut ids: HashMap<String, &str> = HashMap::new();
     let mut shared = BTreeSet::new();
     let now = (projects.iter()).flat_map(|p| {
         (p.items.iter()).map(move |i| (crate::graph::key_or_short(p, i), i.id.as_str()))
     });
-    for (name, id) in now.chain(
-        diff.iter()
-            .map(|d| (d.item.full_name(), d.item.id.as_str())),
-    ) {
+    let linked = (diff.iter().flat_map(|d| &d.links)).filter_map(|l| l.item.as_ref());
+    let told = diff.iter().map(|d| &d.item).chain(linked);
+    for (name, id) in now.chain(told.map(|i| (i.full_name(), i.id.as_str()))) {
         if *ids.entry(name.clone()).or_insert(id) != id {
             shared.insert(name);
         }

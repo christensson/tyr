@@ -2,7 +2,7 @@
 # tyr report: baseline
 <!-- sha256 DIGEST: with this, --out knows its own report -->
 
-**Check:** ok (0 errors, 11 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 1 unreviewed · **Events:** not all pass (0 errors, 1 warning) · **Test results:** 1 fail, 2 pass, all outdated; through verifies: 1 fail, 1 no link, 3 outdated pass
+**Check:** ok (0 errors, 12 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 2 unreviewed · **Events:** not all pass (0 errors, 1 warning) · **Test results:** 1 fail, 2 pass, all outdated; through verifies: 1 fail, 1 no link, 3 outdated pass
 
 **The run in short:**
 
@@ -41,7 +41,7 @@
 | SW-BRK-2 | sw_req | Brake &lt;b&gt;light&lt;/b&gt; \| `on_off` output | B | draft | requirements/software/brake-sw.md:35 | `2d18e599643e8a4d` |
 | SW-BRK-3 | sw_req | Fade &amp; &lt;i&gt;wear&lt;/i&gt; | QM |  | requirements/software/brake-sw.md:50 | `37cb64e66e8238ad` |
 | SYS-BRK-1 | sys_req | Brake on pedal press | D | approved | requirements/system/brake.md:11 | `ce39b26cb7f45800` |
-| SYS-BRK-2 | sys_req | Brake light | B | approved | requirements/system/brake.md:30 | `aec378675cc38dad` |
+| SYS-BRK-2 | sys_req | Brake light | B | approved | requirements/system/brake.md:30 | `e10dbc04d6bd0578` |
 | a40ea637 | test | Brake light switches on while braking, as SW-BRK-2 requires. |  |  | src/lib.rs:10 | `0191ea655cee83dc` |
 | 1cb97a70 | test | Measures the time from a simulated pedal press to the actuator command and checks that it stays below 10 ms. |  |  | tests/test_latency.cpp:4 | `8c07ae5be65f83d4` |
 | 4a31d54d | test | The brake light output follows the actuator command. |  |  | tests/test_light.py:5 | `c29554e6cbf92b46` |
@@ -56,14 +56,14 @@
 
 | Item | Linked from |
 |---|---|
-| **tyr/brake-customer-reqs:CUS-BRK-1** Braking on demand | SYS-BRK-1 |
+| **tyr/brake-customer-reqs:CUS-BRK-1** Braking on demand | SYS-BRK-1, SYS-BRK-2 |
 | **tyr/brake-customer-reqs:CUS-BRK-2** Short reaction time | SYS-BRK-1 |
 | **tyr/brake-customer-reqs:CUS-BRK-3** Visible braking | SYS-BRK-2 |
 
 | Item | Links to |
 |---|---|
 | **SYS-BRK-1** Brake on pedal press | tyr/brake-customer-reqs:CUS-BRK-1, tyr/brake-customer-reqs:CUS-BRK-2 |
-| **SYS-BRK-2** Brake light | tyr/brake-customer-reqs:CUS-BRK-3 |
+| **SYS-BRK-2** Brake light | tyr/brake-customer-reqs:CUS-BRK-1, tyr/brake-customer-reqs:CUS-BRK-3 |
 
 ### Every sw_req needs a refines link to sys_req
 
@@ -105,7 +105,7 @@
 
 </details>
 
-<details><summary>Open (11 findings, 8 links to review)</summary>
+<details><summary>Open (12 findings, 9 links to review)</summary>
 
 | Severity | Code | Item | Place | Message |
 |---|---|---|---|---|
@@ -116,6 +116,7 @@
 | warning | `missing-incoming-link` | SW-BRK-3 | requirements/software/brake-sw.md:50 | needs at least one incoming 'verifies' link from test |
 | warning | `unreviewed-link` | SW-BRK-3 | requirements/software/brake-sw.md:62 | 'refines' link to SYS-BRK-1 has not been reviewed: read both items, then confirm it (`tyr review SW-BRK-3 --to SYS-BRK-1`) |
 | warning | `suspect-link` | SYS-BRK-1 | requirements/system/brake.md:25 | 'satisfies' link to CUS-BRK-2 is suspect: CUS-BRK-2 reads otherwise in project 'tyr/brake-customer-reqs' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to tyr/brake-customer-reqs:CUS-BRK-2`); if the link still holds, confirm it (`tyr review SYS-BRK-1 --to tyr/brake-customer-reqs:CUS-BRK-2`) |
+| warning | `unreviewed-link` | SYS-BRK-2 | requirements/system/brake.md:42 | 'satisfies' link to CUS-BRK-1 has not been reviewed: read both items, then confirm it (`tyr review SYS-BRK-2 --to tyr/brake-customer-reqs:CUS-BRK-1`) |
 | warning | `suspect-link` | a40ea637 | src/lib.rs:12 | 'verifies' link to SYS-BRK-2 is suspect: SYS-BRK-2 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-2`); if the link still holds, confirm it (`tyr review a40ea637 --to SYS-BRK-2`) |
 | warning | `suspect-link` | 1cb97a70 | tests/test_latency.cpp:7 | 'verifies' link to SW-BRK-1 is suspect: SW-BRK-1 changed since the link was reviewed. See what changed (`tyr review --list --to SW-BRK-1`); if the link still holds, confirm it (`tyr review 1cb97a70 --to SW-BRK-1`) |
 | warning | `suspect-link` | 1cb97a70 | tests/test_latency.cpp:8 | 'verifies' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-1`); if the link still holds, confirm it (`tyr review 1cb97a70 --to SYS-BRK-1`) |
@@ -130,6 +131,7 @@
 | SW-BRK-2 | refines | SYS-BRK-2 | suspect | its target changed since the review |
 | SW-BRK-3 | refines | SYS-BRK-1 | unreviewed | no review recorded |
 | SYS-BRK-1 | satisfies | tyr/brake-customer-reqs:CUS-BRK-2 | suspect | its target changed since the review |
+| SYS-BRK-2 | satisfies | tyr/brake-customer-reqs:CUS-BRK-1 | unreviewed | no review recorded |
 | a40ea637 | verifies | SYS-BRK-2 | suspect | its target changed since the review |
 
 </details>
@@ -199,4 +201,4 @@ Of each link from a test, the last column names the commit that recorded its rev
 
 </details>
 
-not all pass: check ok (0 errors, 11 warnings); events not all pass (0 errors, 1 warning)
+not all pass: check ok (0 errors, 12 warnings); events not all pass (0 errors, 1 warning)

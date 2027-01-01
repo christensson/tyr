@@ -2,9 +2,9 @@
 # tyr report: change
 <!-- sha256 DIGEST: with this, --out knows its own report -->
 
-**Check:** ok (0 errors, 10 warnings, 1 known gap) · **Coverage:** 2 of 3 rules met, 1 missing link, known · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 1 unreviewed
+**Check:** ok (0 errors, 11 warnings, 1 known gap) · **Coverage:** 2 of 3 rules met, 1 missing link, known · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 2 unreviewed
 
-**The change:** findings 10 introduced, 0 closed · gaps 1 introduced, 0 closed, 1 accepted · 7 links made suspect · 0 reviews done · **the model changed** · **inputs changed**
+**The change:** findings 11 introduced, 0 closed · gaps 1 introduced, 0 closed, 1 accepted · 7 links made suspect · 0 reviews done · **the model changed** · **inputs changed**
 
 **Outside of items:** 3 files with items or events changed: `src/lib.rs`, `tests/test_light.py`, `src/new & old.c`
 
@@ -95,6 +95,7 @@
 #### SYS-BRK-2 Brake light (modified, requirements/system/brake.md:30)
 
 - `status`: `review` → `approved`
+- link added: `satisfies` → tyr/brake-customer-reqs:CUS-BRK-1
 
 > ### Brake light
 >
@@ -146,7 +147,7 @@ Nothing here was set back by tyr. An item that changed and is still decided carr
 
 </details>
 
-<details><summary>Findings (10 introduced, 0 closed)</summary>
+<details><summary>Findings (11 introduced, 0 closed)</summary>
 
 **Introduced:**
 
@@ -158,6 +159,7 @@ Nothing here was set back by tyr. An item that changed and is still decided carr
 | warning | `suspect-link` | SW-BRK-2 | requirements/software/brake-sw.md:45 | 'refines' link to SYS-BRK-2 is suspect: SYS-BRK-2 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-2`); if the link still holds, confirm it (`tyr review SW-BRK-2 --to SYS-BRK-2`) |
 | warning | `unreviewed-link` | SW-BRK-3 | requirements/software/brake-sw.md:62 | 'refines' link to SYS-BRK-1 has not been reviewed: read both items, then confirm it (`tyr review SW-BRK-3 --to SYS-BRK-1`) |
 | warning | `suspect-link` | SYS-BRK-1 | requirements/system/brake.md:25 | 'satisfies' link to CUS-BRK-2 is suspect: CUS-BRK-2 reads otherwise in project 'tyr/brake-customer-reqs' as found here than when the link was reviewed. Is that copy up to date (`tyr projects`)? Then see what changed (`tyr review --list --to tyr/brake-customer-reqs:CUS-BRK-2`); if the link still holds, confirm it (`tyr review SYS-BRK-1 --to tyr/brake-customer-reqs:CUS-BRK-2`) |
+| warning | `unreviewed-link` | SYS-BRK-2 | requirements/system/brake.md:42 | 'satisfies' link to CUS-BRK-1 has not been reviewed: read both items, then confirm it (`tyr review SYS-BRK-2 --to tyr/brake-customer-reqs:CUS-BRK-1`) |
 | warning | `suspect-link` | a40ea637 | src/lib.rs:12 | 'verifies' link to SYS-BRK-2 is suspect: SYS-BRK-2 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-2`); if the link still holds, confirm it (`tyr review a40ea637 --to SYS-BRK-2`) |
 | warning | `suspect-link` | 1cb97a70 | tests/test_latency.cpp:7 | 'verifies' link to SW-BRK-1 is suspect: SW-BRK-1 changed since the link was reviewed. See what changed (`tyr review --list --to SW-BRK-1`); if the link still holds, confirm it (`tyr review 1cb97a70 --to SW-BRK-1`) |
 | warning | `suspect-link` | 1cb97a70 | tests/test_latency.cpp:8 | 'verifies' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed. See what changed (`tyr review --list --to SYS-BRK-1`); if the link still holds, confirm it (`tyr review 1cb97a70 --to SYS-BRK-1`) |
@@ -211,4 +213,4 @@ A review stands until the target changes: nothing waits for a review here. Read 
 
 </details>
 
-ok: 0 errors, 10 warnings, 1 known gap
+ok: 0 errors, 11 warnings, 1 known gap

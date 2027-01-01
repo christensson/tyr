@@ -2,9 +2,9 @@
 # tyr report: change
 <!-- sha256 DIGEST: with this, --out knows its own report -->
 
-**Check:** ok (0 errors, 11 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 1 unreviewed
+**Check:** ok (0 errors, 12 warnings) · **Coverage:** 2 of 3 rules met, 1 missing link · **Decided:** sys_req 2 of 2 approved, sw_req 1 of 3 approved · **Review:** 7 links suspect, 2 unreviewed
 
-**The change:** findings 11 introduced, 0 closed · gaps 1 introduced, 0 closed · 7 links made suspect · 0 reviews done · **the model changed** · **inputs changed**
+**The change:** findings 12 introduced, 0 closed · gaps 1 introduced, 0 closed · 7 links made suspect · 0 reviews done · **the model changed** · **inputs changed**
 
 **Outside of items:** 3 files with items or events changed: `src/lib.rs`, `tests/test_light.py`, `src/new & old.c`
 
@@ -89,7 +89,7 @@ Nothing here was set back by tyr. An item that changed and is still decided carr
 
 </details>
 
-<details><summary>Findings (11 introduced, 0 closed)</summary>
+<details><summary>Findings (12 introduced, 0 closed)</summary>
 
 **Introduced:**
 
@@ -98,7 +98,7 @@ Nothing here was set back by tyr. An item that changed and is still decided carr
 | warning | `stale-ref` |  | requirements/overview.md:16 | reference to SW-BRK-2 is out of date: it reads "[SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)" where tyr writes "[SW-BRK-2: Brake &amp;lt;b&gt;light&amp;lt;/b&gt; \| `on_off` output](software/brake-sw.md#brake-blightb--on_off-output)"; `tyr check --fix` rewrites it |
 | warning | `stale-query` |  | requirements/overview.md:27 | &lt;tyr-query&gt;'s text is out of date: its line 1 reads "- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)" where the query gives "- [SW-BRK-2: Brake &amp;lt;b&gt;light&amp;lt;/b&gt; \| `on_off` output](software/brake-sw.md#brake-blightb--on_off-output)" (and 1 more line); `tyr check --fix` rewrites it |
 
-… and 9 more: the full report has them all.
+… and 10 more: the full report has them all.
 
 0 findings unchanged
 
@@ -146,4 +146,4 @@ A review stands until the target changes: nothing waits for a review here. Read 
 
 </details>
 
-ok: 0 errors, 11 warnings
+ok: 0 errors, 12 warnings
