@@ -574,6 +574,7 @@ pub fn App() -> impl IntoView {
     });
     keys();
     crate::panes::close_stale_drawer();
+    crate::panes::keep_the_keyboard();
     // The window's title names the view, for the tab, the history and screen readers.
     crate::effects::effect(move || {
         let (persp, item, file) = s.route.with(|r| (r.persp, r.item.clone(), r.file.clone()));
@@ -970,7 +971,8 @@ fn keys() {
             // `e` and `R` wait first (`held`).
             "f" => {
                 e.prevent_default();
-                crate::keyboard::now(&["#filter"]);
+                crate::panes::show(Pane::Nav);
+                crate::keyboard::to(&["#filter"]);
             }
             _ => {}
         }

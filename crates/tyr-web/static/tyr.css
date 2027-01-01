@@ -906,6 +906,10 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* A narrow list keeps its room for the titles: the type is in the card. */
 #review-list { container-type: inline-size; }
 @container (max-width: 330px) { .queue .ltype { display: none; } }
+/* In Impact's narrow list what the row says beside the title goes to a second line. */
+#impact-list .queue li { flex-wrap: wrap; }
+#impact-list .queue li > .ltitle { flex-basis: 6em; }
+#impact-list .queue li > .state { margin-left: auto; }
 /* Every row as high as ROW_H (rows.rs): only those in sight are drawn. */
 #review-list .queue > li { height: 32px; }
 .queue li.list-head { cursor: auto; align-items: flex-end; }
@@ -1170,6 +1174,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
      five rows. */
   .tree { flex: 1 1 auto; min-height: 156px; }
   .inspector { max-height: none; }
+  /* A drawer as the window narrowed: in its place among the others, as wide as they are. */
+  .nav.drawer, .inspector.drawer { width: auto; box-shadow: none; }
   .doc-grid, .split { grid-template-columns: minmax(0, 1fr); }
   .outline, .splitter { display: none; }
   .doc-bar .to-focus-name { display: none; }

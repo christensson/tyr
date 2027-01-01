@@ -91,10 +91,7 @@ pub fn trace_here() {
         crate::state::save(OPEN_KEY, "1");
     }
     // The trace shows in the navigator: open it (a drawer in a narrow window).
-    let shown = untrack(|| crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav));
-    if !shown {
-        crate::panes::toggle(Pane::Nav);
-    }
+    crate::panes::show(Pane::Nav);
 }
 
 /// Items of `project` have other names (`now` gives an item's): the trace keeps its root,

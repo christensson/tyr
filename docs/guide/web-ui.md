@@ -162,8 +162,9 @@ Review, Search, Impact and Log start with the tree closed, each keeping its own 
 Model starts with both the tree and the item pane closed, keeping its own choice of each. A
 window too narrow for the panes closes the item pane, then the tree, then the outline, on
 its own until it is wider again; opened from its rail, such a pane slides over the view
-(**Esc** or a click outside closes it). Below 760 pixels the panes are shown one above the
-other.
+(**Esc** or a click outside closes it). Review and Impact need more room for what they
+compare: there the item pane closes below about 1090 pixels. Below 760 pixels the panes are
+shown one above the other, the tree closed to its bar until you open it.
 
 In the Log, Impact and Review, drag the border between the list and what is beside it (or
 focus it and press ← →) to share the width between them; each keeps its own. The list and

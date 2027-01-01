@@ -70,6 +70,19 @@ impl Pane {
 /// The main area keeps at least this width beside the panes.
 const MAIN_MIN: i32 = 360;
 
+/// What Review and Impact keep beside the item pane: a list, and the diff or the cards that
+/// are judged, which a narrower part wraps to a few words a line. The tree is open there only
+/// where the user opened it in that perspective, and leaves [`MAIN_MIN`] as everywhere.
+const PAIR_MIN: i32 = 720;
+
+/// The width `p` leaves the perspective.
+fn main_min(p: Pane, own: OwnTree) -> i32 {
+    match (p, own) {
+        (Pane::Inspector, OwnTree::Review | OwnTree::Impact) => PAIR_MIN,
+        _ => MAIN_MIN,
+    }
+}
+
 /// A closed pane's width: its rail.
 pub const RAIL: i32 = 28;
 
@@ -143,12 +156,13 @@ const CHOICE_KEYS: [&str; 9] = [
     "tyr-open-insp-model",
 ];
 
-/// Whether the user wants `p` open: as chosen, else every pane but those with a choice
-/// of their own in the perspective (`OwnTree`).
-pub fn wanted(c: &Choices, p: Pane, own: OwnTree) -> bool {
+/// Whether the user wants `p` open in a window `win` wide: as chosen, else every pane but
+/// those with a choice of their own in the perspective (`OwnTree`), and but the tree where
+/// the panes are stacked: it would stand above the perspective and push it down.
+pub fn wanted(c: &Choices, p: Pane, own: OwnTree, win: i32) -> bool {
     let at = choice_at(p, own);
     // The shared choices come first in `CHOICE_KEYS`; a perspective's own start closed.
-    c[at].unwrap_or(at < Pane::ALL.len())
+    c[at].unwrap_or(at < Pane::ALL.len() && (p != Pane::Nav || win >= STACKED))
 }
 
 /// The panes as laid out: which are open, and how wide each is when open.
@@ -167,8 +181,12 @@ fn taken(p: Pane, open: [bool; 3], ws: [i32; 3], doc: bool) -> i32 {
     }
 }
 
+/// The perspective as its panes are laid out: which have its own choice (`OwnTree`), and
+/// whether it is Document (the outline).
+type Shown = (OwnTree, bool);
+
 /// How wide `p` may be in a window `win` wide, beside the others as they are.
-fn room_in(p: Pane, open: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> i32 {
+fn room_in(p: Pane, open: [bool; 3], ws: [i32; 3], win: i32, (own, doc): Shown) -> i32 {
     let others: i32 = Pane::ALL
         .into_iter()
         .filter(|&o| o != p)
@@ -177,14 +195,15 @@ fn room_in(p: Pane, open: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> i32 {
         .filter(|&o| p == Pane::Outline || o != Pane::Outline)
         .map(|o| taken(o, open, ws, doc))
         .sum();
-    win - others - MAIN_MIN
+    win - others - main_min(p, own)
 }
 
-/// The panes in a window `win` wide (in Document when `doc`): those `want`ed open, less
+/// The panes of the perspective `shown` in a window `win` wide: those `want`ed open, less
 /// those it has no room for (an open pane needs its width, at most its default, and the
-/// perspective `MAIN_MIN`), the item pane closing first, then the tree, then the outline;
+/// perspective its [`main_min`]), the item pane closing first, then the tree, then the outline;
 /// and the widths `ws` made to fit, in the same order.
-pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> Layout {
+pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, shown: Shown) -> Layout {
+    let (own, doc) = shown;
     let mut open = want;
     if win >= STACKED {
         let modest = Pane::ALL.map(|p| ws[p.index()].min(p.spec().1));
@@ -193,7 +212,7 @@ pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> Layout {
                 .into_iter()
                 .map(|q| taken(q, open, modest, doc))
                 .sum::<i32>()
-                + MAIN_MIN;
+                + main_min(p, own);
             if need <= win {
                 break;
             }
@@ -209,7 +228,7 @@ pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> Layout {
             widths[p.index()],
             min,
             max,
-            room_in(p, open, widths, win, doc),
+            room_in(p, open, widths, win, shown),
         );
     }
     Layout { open, widths }
@@ -418,7 +437,10 @@ impl Panes {
             // A click outside the drawer closes it.
             let cb = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::Event)>::new(
                 move |ev: web_sys::Event| {
-                    let Some(p) = drawer.get_untracked() else {
+                    // Stacked, it stands above the perspective: closed under the pointer, the
+                    // click would meet what moves up into its place.
+                    let over = win.get_untracked() >= STACKED;
+                    let Some(p) = drawer.get_untracked().filter(|_| over) else {
                         return;
                     };
                     let inside = ev
@@ -458,9 +480,8 @@ impl Panes {
     }
 }
 
-/// The perspective shown: which panes have its own choice (`OwnTree`), and whether it is
-/// Document (the outline).
-fn persp() -> (OwnTree, bool) {
+/// The perspective shown.
+fn persp() -> Shown {
     store()
         .route
         .with(|r| (OwnTree::of(r.persp), r.persp == Persp::Document))
@@ -469,9 +490,9 @@ fn persp() -> (OwnTree, bool) {
 /// The panes as laid out now (tracked).
 pub fn layout() -> Layout {
     let p = &store().panes;
-    let (own, doc) = persp();
-    let want = p.choices.with(|c| Pane::ALL.map(|q| wanted(c, q, own)));
-    lay_out(want, p.widths.get(), p.win.get(), doc)
+    let (shown, win) = (persp(), p.win.get());
+    let want = (p.choices).with(|c| Pane::ALL.map(|q| wanted(c, q, shown.0, win)));
+    lay_out(want, p.widths.get(), win, shown)
 }
 
 /// Whether `p` is open in place (tracked).
@@ -505,6 +526,52 @@ pub fn close_stale_drawer() {
     });
 }
 
+/// What becomes of a pane that was open and is not laid out open any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closed {
+    /// It closes to its rail, which gets the keyboard if it was in the pane.
+    ToRail,
+    /// It stays, as a drawer.
+    Drawer,
+}
+
+/// A pane closed: by the user (`chosen` closed), by another perspective, or because the window
+/// narrowed. Only the last may come while the user is `typing` in it: then it stays.
+fn closed(same_persp: bool, chosen: Option<bool>, typing: bool) -> Closed {
+    match same_persp && chosen != Some(false) && typing {
+        true => Closed::Drawer,
+        false => Closed::ToRail,
+    }
+}
+
+/// What can be typed in.
+const FIELDS: &str = ":is([data-form], input, textarea, select, [contenteditable])";
+
+/// Follows the panes that close on their own, for the keyboard ([`closed`]).
+pub fn keep_the_keyboard() {
+    let s = store();
+    let was = StoredValue::new(None::<(Persp, [bool; 3])>);
+    crate::effects::effect(move || {
+        let now = (s.route.with(|r| r.persp), layout().open);
+        let Some((persp, open)) = was.try_update_value(|w| w.replace(now)).flatten() else {
+            return;
+        };
+        for p in Pane::ALL {
+            let i = p.index();
+            if !open[i] || now.1[i] {
+                continue;
+            }
+            let at = choice_at(p, OwnTree::of(now.0));
+            let chosen = s.panes.choices.with_untracked(|c| c[at]);
+            let typing = crate::keyboard::is_in(&format!("#{} {FIELDS}", p.id()));
+            match closed(persp == now.0, chosen, typing) {
+                Closed::Drawer => s.panes.drawer.set(Some(p)),
+                Closed::ToRail => left(p),
+            }
+        }
+    });
+}
+
 /// Open or close `p`, as its key and buttons do. Open in place when the window has room
 /// (the choice is saved), else as a drawer over the perspective (nothing saved).
 pub fn toggle(p: Pane) {
@@ -514,20 +581,24 @@ pub fn toggle(p: Pane) {
         left(p);
         return;
     }
-    let (own, doc) = untrack(persp);
+    let shown = untrack(persp);
+    let (own, doc) = shown;
     if p == Pane::Outline && !doc {
         store().toast("The outline is in the Document perspective", false);
         return;
     }
+    let win = ps.win.get_untracked();
     let mut want = ps
         .choices
-        .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, own)));
+        .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, own, win)));
     let now = untrack(layout);
     let open = !now.open[p.index()];
+    // The rail goes as its pane opens, by the key too.
+    if open && crate::keyboard::is_in(&format!("#{} > .rail", p.id())) {
+        crate::keyboard::to(&[&format!("#{} .pane-close", p.id())]);
+    }
     want[p.index()] = open;
-    if open
-        && !lay_out(want, ps.widths.get_untracked(), ps.win.get_untracked(), doc).open[p.index()]
-    {
+    if open && !lay_out(want, ps.widths.get_untracked(), win, shown).open[p.index()] {
         ps.drawer.set(Some(p));
         return;
     }
@@ -619,9 +690,9 @@ pub fn close_button(p: Pane) -> AnyView {
 /// How wide `p` may be with the window as wide as it is.
 fn room(p: Pane) -> i32 {
     let ps = &store().panes;
-    let (_, doc) = untrack(persp);
     let l = untrack(layout);
-    room_in(p, l.open, l.widths, ps.win.get_untracked(), doc)
+    let shown = untrack(persp);
+    room_in(p, l.open, l.widths, ps.win.get_untracked(), shown)
 }
 
 /// The most `p` may be now, as the separator announces it.
@@ -755,8 +826,13 @@ fn content_extent(e: &web_sys::Element, across: bool) -> f64 {
 
 /// The item pane where it is not seen: in its place, or over the page as a drawer.
 pub fn show_inspector() {
-    if !untrack(|| is_open(Pane::Inspector) || is_drawer(Pane::Inspector)) {
-        toggle(Pane::Inspector);
+    show(Pane::Inspector);
+}
+
+/// `p` where it is not seen, likewise.
+pub fn show(p: Pane) {
+    if !untrack(|| is_open(p) || is_drawer(p)) {
+        toggle(p);
     }
 }
 
@@ -929,12 +1005,15 @@ mod tests {
         }
         // Widths saved in a wide window leave the perspective room in a narrower one:
         // the inspector gives way first.
-        let ws = lay_out([true; 3], [600, 720, 480], 1280, false).widths;
+        let ws = lay_out([true; 3], [600, 720, 480], 1280, (OwnTree::No, false)).widths;
         assert_eq!(ws[0] + ws[1] + MAIN_MIN, 1280, "{ws:?}");
         assert_eq!(ws, [600, 320, 120], "{ws:?}");
         // The defaults fit a 1280px window as they are.
         let def = Pane::ALL.map(|p| p.spec().1);
-        assert_eq!(lay_out([true; 3], def, 1280, true).widths, def);
+        assert_eq!(
+            lay_out([true; 3], def, 1280, (OwnTree::No, true)).widths,
+            def
+        );
     }
 
     /// <tyr-item id="5d91316c-f990-43fb-9b99-951495099ed3" type="unittest">
@@ -956,18 +1035,18 @@ mod tests {
             OwnTree::Model,
         ];
         let none: Choices = [None; 9];
-        assert!(wanted(&none, Pane::Nav, OwnTree::No));
+        assert!(wanted(&none, Pane::Nav, OwnTree::No, 1440));
         for own in owns {
             assert!(
-                !wanted(&none, Pane::Nav, own),
+                !wanted(&none, Pane::Nav, own, 1440),
                 "{own:?} starts without the tree"
             );
             assert_eq!(
-                wanted(&none, Pane::Inspector, own),
+                wanted(&none, Pane::Inspector, own, 1440),
                 own != OwnTree::Model,
                 "{own:?}'s item pane"
             );
-            assert!(wanted(&none, Pane::Outline, own));
+            assert!(wanted(&none, Pane::Outline, own, 1440));
         }
         assert_eq!(OwnTree::of(Persp::Impact), OwnTree::Impact);
         assert_eq!(OwnTree::of(Persp::Log), OwnTree::Log);
@@ -975,34 +1054,34 @@ mod tests {
         assert_eq!(OwnTree::of(Persp::Check), OwnTree::No);
         let mut chosen: Choices = [None; 9];
         chosen[..5].copy_from_slice(&[Some(false), None, None, Some(true), Some(true)]);
-        assert!(!wanted(&chosen, Pane::Nav, OwnTree::No));
+        assert!(!wanted(&chosen, Pane::Nav, OwnTree::No, 1440));
         assert!(
-            wanted(&chosen, Pane::Nav, OwnTree::Review),
+            wanted(&chosen, Pane::Nav, OwnTree::Review, 1440),
             "Review keeps its own choice"
         );
         assert!(
-            wanted(&chosen, Pane::Nav, OwnTree::Search),
+            wanted(&chosen, Pane::Nav, OwnTree::Search, 1440),
             "Search keeps its own choice"
         );
         let mut impact = none;
         impact[5] = Some(true);
-        assert!(wanted(&impact, Pane::Nav, OwnTree::Impact));
+        assert!(wanted(&impact, Pane::Nav, OwnTree::Impact, 1440));
         assert!(
-            !wanted(&impact, Pane::Nav, OwnTree::Log),
+            !wanted(&impact, Pane::Nav, OwnTree::Log, 1440),
             "Log keeps its own"
         );
-        assert!(!wanted(&impact, Pane::Nav, OwnTree::Review));
+        assert!(!wanted(&impact, Pane::Nav, OwnTree::Review, 1440));
         // Model's item pane opened is Model's alone; the others' choices are not Model's.
         let mut model = none;
         model[8] = Some(true);
-        assert!(wanted(&model, Pane::Inspector, OwnTree::Model));
-        assert!(!wanted(&model, Pane::Nav, OwnTree::Model));
+        assert!(wanted(&model, Pane::Inspector, OwnTree::Model, 1440));
+        assert!(!wanted(&model, Pane::Nav, OwnTree::Model, 1440));
         let mut shared = none;
         shared[0] = Some(true);
         shared[1] = Some(false);
-        assert!(!wanted(&shared, Pane::Inspector, OwnTree::No));
-        assert!(!wanted(&shared, Pane::Nav, OwnTree::Model));
-        assert!(!wanted(&shared, Pane::Inspector, OwnTree::Model));
+        assert!(!wanted(&shared, Pane::Inspector, OwnTree::No, 1440));
+        assert!(!wanted(&shared, Pane::Nav, OwnTree::Model, 1440));
+        assert!(!wanted(&shared, Pane::Inspector, OwnTree::Model, 1440));
         // Every perspective's tree is stored apart, each at a key of its own.
         let mut at: Vec<usize> = [OwnTree::No]
             .into_iter()
@@ -1015,7 +1094,7 @@ mod tests {
         at.dedup();
         assert_eq!(at, (0..CHOICE_KEYS.len()).collect::<Vec<_>>());
         let def = Pane::ALL.map(|p| p.spec().1);
-        let open = |win, doc| lay_out([true; 3], def, win, doc).open;
+        let open = |win, doc| lay_out([true; 3], def, win, (OwnTree::No, doc)).open;
         assert_eq!(open(1440, true), [true; 3]);
         // The outline counts only in Document.
         assert_eq!(open(980, false), [true; 3]);
@@ -1025,13 +1104,93 @@ mod tests {
         // Stacked: nothing closes on its own.
         assert_eq!(open(700, true), [true; 3]);
         // The tree closed to its rail, the item pane keeps all of its width.
-        let l = lay_out([false, true, true], [600, 720, 200], 1280, false);
+        let l = lay_out(
+            [false, true, true],
+            [600, 720, 200],
+            1280,
+            (OwnTree::No, false),
+        );
         assert_eq!(l.widths[1], 720);
         // Narrow panes need less: a 200px tree stays open where the default would not.
         assert_eq!(
-            lay_out([true; 3], [200, 260, 120], 820, false).open,
+            lay_out([true; 3], [200, 260, 120], 820, (OwnTree::No, false)).open,
             [true; 3]
         );
+    }
+
+    /// <tyr-item id="82e22555-aa6e-44c8-8273-94a81be3a792" type="unittest">
+    /// A pane that closes leaves the keyboard to its rail, by the user's choice or on its own;
+    /// one with a field being typed in stays as a drawer where the window narrowed, and not
+    /// where the user closed it or went to another perspective. The key that goes to the
+    /// tree's filter opens a closed tree.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_pane_typed_in_stays_as_the_window_narrows() {
+        for chosen in [None, Some(true)] {
+            assert_eq!(closed(true, chosen, true), Closed::Drawer);
+            assert_eq!(closed(true, chosen, false), Closed::ToRail);
+            assert_eq!(closed(false, chosen, true), Closed::ToRail);
+        }
+        assert_eq!(closed(true, Some(false), true), Closed::ToRail);
+        // The app follows its panes from the start, and the filter's key opens the tree.
+        let shell = crate::shell::SOURCE;
+        assert!(shell.contains("crate::panes::keep_the_keyboard();"));
+        let f = shell.find("crate::panes::show(Pane::Nav);").unwrap();
+        assert!(
+            shell[f..]
+                .trim_start_matches("crate::panes::show(Pane::Nav);")
+                .trim_start()
+                .starts_with(r##"crate::keyboard::to(&["#filter"]);"##)
+        );
+    }
+
+    /// <tyr-item id="25fe3783-f925-4900-8407-b648b6c677dc" type="unittest">
+    /// Review and Impact keep 720 px beside the item pane, which closes to its rail under
+    /// 1088 px there and no wider than that elsewhere; the tree the user opened there stays as long
+    /// as in the other perspectives. Under 760 px, where the panes are stacked, the tree is
+    /// folded unless the user chose to have it open, and the item pane is open. A row of
+    /// Impact's list goes on in a second line where its title would have no room.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_diff_has_room_in_a_narrow_window() {
+        let none: Choices = [None; 9];
+        let def = Pane::ALL.map(|p| p.spec().1);
+        let open = |c: &Choices, own, win| {
+            let want = Pane::ALL.map(|p| wanted(c, p, own, win));
+            let l = lay_out(want, def, win, (own, false));
+            (l.open[0], l.open[1])
+        };
+        for own in [OwnTree::Review, OwnTree::Impact] {
+            assert_eq!(open(&none, own, 1088), (false, true), "{own:?}");
+            assert_eq!(open(&none, own, 1087), (false, false), "{own:?}");
+            assert_eq!(open(&none, own, 760), (false, false), "{own:?}");
+            // Opened by the user, it is not closed for the diff's sake.
+            let mut tree = none;
+            tree[choice_at(Pane::Nav, own)] = Some(true);
+            for win in [1339, 1087, 760] {
+                assert_eq!(open(&tree, own, win), (true, false), "{own:?} at {win}");
+            }
+            assert_eq!(open(&tree, own, 1340), (true, true), "{own:?}");
+            // A wide item pane gives way to the diff, not to less than its least width.
+            let wide = |win| lay_out([false, true, true], [280, 720, 200], win, (own, false));
+            assert_eq!(wide(1440).widths[1], 1440 - RAIL - PAIR_MIN);
+            assert_eq!(wide(1088).widths[1], 340);
+        }
+        assert_eq!(open(&none, OwnTree::Log, 900), (false, true));
+        assert_eq!(open(&none, OwnTree::No, 980), (true, true));
+        // Stacked.
+        assert_eq!(open(&none, OwnTree::No, STACKED), (true, false));
+        assert_eq!(open(&none, OwnTree::No, STACKED - 1), (false, true));
+        let mut chosen = none;
+        chosen[0] = Some(true);
+        assert_eq!(open(&chosen, OwnTree::No, 400), (true, true));
+        assert_eq!(open(&none, OwnTree::Review, 700), (false, true));
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains("#impact-list .queue li { flex-wrap: wrap; }"));
+        assert!(css.contains("#impact-list .queue li > .ltitle { flex-basis: 6em; }"));
     }
 
     /// <tyr-item id="ef36b830-f5c0-4902-a528-d58a018855a2" type="unittest">
@@ -1239,9 +1398,12 @@ mod tests {
         assert!(widths.iter().all(|w| *w == narrow), "{widths:?}");
         // At 760 px the panes still close for room; at 759 they stack and stay open.
         assert_eq!(
-            lay_out([true; 3], [300; 3], 760, true).open,
+            lay_out([true; 3], [300; 3], 760, (OwnTree::No, true)).open,
             [false, false, true]
         );
-        assert_eq!(lay_out([true; 3], [300; 3], 759, true).open, [true; 3]);
+        assert_eq!(
+            lay_out([true; 3], [300; 3], 759, (OwnTree::No, true)).open,
+            [true; 3]
+        );
     }
 }

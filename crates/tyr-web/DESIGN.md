@@ -255,8 +255,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   A window without room for a pane at its default width beside a 360 px perspective closes
   it on its own (the inspector first, then the tree, then the outline), not saved; opened
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
-  outside closes it). Focus moves to the rail when a pane closes, and to its close button
-  when it opens.
+  outside closes it). Focus moves to the rail when a pane closes, also on its own, and to
+  its close button when it opens; a pane with a field being typed in stays as a drawer when
+  the window narrows.
+  In Review and Impact the inspector leaves 720 px (`PAIR_MIN`): beside a 300 px list the
+  diff then has some 400 px at least, and about 500 px at 900. The tree, open there only by
+  the user's choice, leaves 360 px as everywhere. Stacked (under 760 px) the tree is a bar
+  until the user opens it: it took the top third of Browse and Check.
 - The navigator opens with its head (`.nav-head-row`, 28 px): "Tree" and its close chevron
   at the very top, as the inspector's close is at its top right. Then the pinned items,
   Current, and the tree's own head (`.nav-head`): By trace | By files with the buttons that
