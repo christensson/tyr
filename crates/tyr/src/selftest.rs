@@ -1465,10 +1465,10 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
     // The whole report is in the files: here its head, and where they are.
     let text = format == Format::Text;
     if let Some(file) = file {
-        file.write(match file.format {
-            Format::Json => &json,
-            Format::Text => &markdown,
-        })?;
+        match file.format {
+            Format::Json => file.write(&json)?,
+            Format::Text => file.write(&out_file::sealed(&markdown))?,
+        }
         if text {
             printed = format!("{}\n{}", report::head(&report), file.written());
         }

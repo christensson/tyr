@@ -720,6 +720,12 @@ fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
     )
 }
 
+/// The last line of the report, where it has a verdict.
+pub(crate) fn verdict_line(r: &ReportResult) -> Option<String> {
+    let v = r.verdict.as_ref()?;
+    Some(last_line(&v.check, v.events.as_ref()))
+}
+
 impl Text for ReportResult {
     fn text(&self, _s: &Styles) -> String {
         let mut out = format!("{MARKER}\n");
@@ -1558,12 +1564,6 @@ impl Text for ReportResult {
         }
         super::no_tags::without_tags(out)
     }
-}
-
-/// The last line of the report, where it has a verdict.
-pub(crate) fn verdict_line(r: &ReportResult) -> Option<String> {
-    let v = r.verdict.as_ref()?;
-    Some(last_line(&v.check, v.events.as_ref()))
 }
 
 /// The events of a target, a line for each: but two or more that pass and say nothing beside it

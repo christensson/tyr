@@ -1010,7 +1010,7 @@ fn a_search_leaves_no_git_running() {
 /// <tyr-item id="9c3e7b52-1f0a-4d86-8b7e-2a64d1c05f11" type="unittest">
 /// A file that isn't added yet makes the project differ from its last commit when the project
 /// reads something in it, and only then: one with a tag, in a folder git doesn't know, renamed,
-/// added but not committed, that could not be read, or in a submodule; the project's model, an
+/// added but not committed, that could not be read, or in a submodule, where one without doesn't count either; the project's model, an
 /// ignore file, the model of a folder. One without is given as beside the project, and counts
 /// once it is added. Of a whole repository only tracked files count.
 /// <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"></tyr-link>
@@ -1085,6 +1085,15 @@ fn a_file_not_added_counts_when_the_project_reads_it() {
     git(&p, &["commit", "-qm", "with it"]);
     assert!(!dirty(&["a.md"]));
     put(&p, "sub/y.md", "text\n");
-    assert!(!dirty(&["a.md"]));
-    assert!(dirty(&["a.md", "sub/y.md"]));
+    // The one with a tag that is added there doesn't make the other one count.
+    assert!(!dirty(&["a.md", "sub/x.md"]));
+    assert!(dirty(&["a.md", "sub/x.md", "sub/y.md"]));
+    gone("sub/y.md");
+    // These take files of the submodule out of the scan: what it holds is not all read.
+    for f in ["sub/.tyrignore", "sub/tyr-model.yaml"] {
+        put(&p, f, "x.md\n");
+        assert!(dirty(&["a.md"]), "{f}");
+        gone(f);
+    }
+    assert!(!dirty(&["a.md", "sub/x.md"]));
 }

@@ -559,7 +559,7 @@ fn a_hidden_repository_is_named_and_not_used() {
 /// <tyr-item id="b3233341-bb14-4e76-bf24-3dc4d0074b51" type="integrationtest">
 /// `--stamp` on `check`, `coverage`, `info` and `review --list` names tyr's version, the
 /// model file with the SHA-256 of its bytes and, with `vcs: git`, the last commit and
-/// whether the files differ (a file not added yet too), for the project and its external
+/// whether the files differ (a file not added yet too, if it holds a tag), for the project and its external
 /// project, as `stamp` in JSON and a last line `stamp: …` in text; without `vcs:` there is
 /// no commit and nothing else is said; `vcs: git` outside a work tree is named as the
 /// stamp's `problem` and the report is made all the same; without `--stamp` nothing
@@ -669,11 +669,14 @@ fn stamp_names_tyr_model_and_commit() {
         "{}",
         r.stdout
     );
-    // A file not added yet is read by the scan: it makes the files differ too.
+    // A file not added yet makes the files differ too when it holds a tag, and only then.
     assert!(git(top, &["commit", "-q", "-am", "Second"]));
     let clean = tyr(p, &["info", "--stamp", "--format", "json"]).json();
     assert_eq!(clean["stamp"]["vcs"]["dirty"], false);
     write_file(p, "requirements/new.md", "# New\n");
+    let s = tyr(p, &["info", "--stamp", "--format", "json"]).json();
+    assert_eq!(s["stamp"]["vcs"]["dirty"], false, "{s}");
+    write_file(p, "requirements/new.md", "<tyr-ref target=\"SW-BRK-1\">\n");
     let s = tyr(p, &["info", "--stamp", "--format", "json"]).json()["stamp"].clone();
     assert_eq!(s["vcs"]["dirty"], true, "{s}");
     let r = tyr(p, &["review", "SW-BRK-1", "--stamp"]);

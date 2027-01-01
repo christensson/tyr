@@ -684,7 +684,7 @@ gate. A report it cannot make, such as one with `--base` without `vcs: git`, exi
 Its last line is the check's verdict, or with `--events` the worst of the check's and the
 run's.
 
-The first line is `<!-- tyr-report -->`; then come the verdict (where the model says
+The first line is `<!-- tyr-report -->`; below the heading come the verdict (where the model says
 which values mean [done](model.md#which-values-mean-done), with how many items are decided; of a report limited to paths,
 `Only` and the paths first), the manifest (tyr's
 version and build, the model's SHA-256, the commit: the
@@ -705,7 +705,9 @@ ok: 0 errors, 0 warnings
 - **The ending says the format**: `.md` (or `.markdown`) Markdown, `.json` JSON. For a file with another
   ending `--format` says it; one that contradicts the ending is refused. tyr writes no HTML.
 - **An earlier report is replaced**, and so is an empty file. Any other file is refused and stays as
-  it is: requirements, the model, a note that quotes a report or has comments written below one.
+  it is: requirements, the model, a note that quotes a report, a Markdown report that somebody wrote
+  comments into. tyr knows its own by the digest (SHA-256) in the line below the heading, a comment that no
+  page shows; JSON by its fields.
 - **Whole or not at all**: where the file can't be written the exit status is 2, and the earlier
   report is still there.
 - A relative FILE goes under the directory of `-C`, else under the current one, also with

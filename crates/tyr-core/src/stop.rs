@@ -259,8 +259,9 @@ mod tests {
         // Before the commit is compared, and at the one file that it holds otherwise; before the
         // version, at its three files that differ (the logs are new), before its scan, and at
         // each of the two items compared; and at the one directory each time the work tree is
-        // compared: with the last commit, with the version, and for the changes not committed.
-        assert_eq!(looks[1] - looks[0], 12, "the version of a run: {looks:?}");
+        // compared: with the last commit and with the version. No changes are not committed: the
+        // logs, not added, are none of the project's files.
+        assert_eq!(looks[1] - looks[0], 11, "the version of a run: {looks:?}");
         let ws = open();
         let args = crate::api::wire::FindArgs {
             words: "version".into(),

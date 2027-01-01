@@ -149,7 +149,8 @@ fn a_copy_of_another_version_is_said() {
 /// A later commit of a project with the items and model of the version named, or that version
 /// with changes not committed, is not called the version in a report's manifest, on the line of
 /// the version now in a report on a change, in a stamp and in `projects`: these name the
-/// version and its commit beside the copy's. With the version out they call it that.
+/// version and its commit beside the copy's. With the version out they call it that, also beside
+/// a file that isn't added and holds no tag.
 /// <tyr-link type="verifies" target="4ecf029e-dda6-4ada-b243-509f25394b64"></tyr-link>
 /// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
 /// </tyr-item>
@@ -185,8 +186,11 @@ fn a_later_commit_is_not_called_the_version() {
     };
     looks("at the version", true);
     write_file(&lib, "f.c", "int limit = 5;\n");
+    // Not added and without a tag, it is none of the project's files.
+    looks("with a file of somebody's", true);
+    assert!(git(&lib, &["add", "-A"]));
     looks("with a change", false);
-    assert!(git(&lib, &["add", "-A"]) && git(&lib, &["commit", "-qm", "code"]));
+    assert!(git(&lib, &["commit", "-qm", "code"]));
     looks("a commit later", false);
 }
 

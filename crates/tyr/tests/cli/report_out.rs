@@ -103,11 +103,12 @@ fn the_file_is_what_is_printed() {
 }
 
 /// <tyr-item id="d7c22342-04dd-4355-97b0-ac175b7faeb2" type="integrationtest">
-/// `tyr report --out` and `tyr self-test --out` replace no file that is not an earlier report: a
-/// requirements document, the model, a source file, a run's results, a note that quotes a report
-/// and an item below a pasted one stay byte for byte, by any spelling of the path, with exit
-/// status 2, no verdict and a message that names the file and the way out; and so do a folder
-/// and, on Unix, a requirements document behind a symbolic link, a read-only report and a device.
+/// `tyr report --out` and `tyr self-test --out` replace no file that is not an earlier report:
+/// a requirements document, the model, a source file, a run's results, a note that quotes a
+/// report, a report that somebody wrote in or below, and an item below a pasted one stay byte
+/// for byte, by any spelling of the path, with exit status 2, no verdict and a message that
+/// names the file and the way out; and so do a folder and, on Unix, a requirements document
+/// behind a symbolic link, a read-only report and a device.
 /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -115,6 +116,10 @@ fn no_other_file_is_replaced() {
     let d = example();
     let p = d.path();
     let report = tyr(p, &["report"]).stdout;
+    let inside = report.replacen("\n**Check", "\nApproved by me.\n\n**Check", 1);
+    assert_ne!(inside, report);
+    std::fs::write(p.join("inside.md"), inside).unwrap();
+    std::fs::write(p.join("below.md"), format!("{report}\nok: 3 points.\n")).unwrap();
     std::fs::write(p.join("run.json"), "{\"events\": []}\n").unwrap();
     std::fs::write(p.join("note.md"), format!("# Review\n\n{report}")).unwrap();
     let pasted = format!(
@@ -142,6 +147,8 @@ fn no_other_file_is_replaced() {
         ("note.md", not_one),
         ("pasted.md", not_one),
         ("run.json", not_one),
+        ("inside.md", not_one),
+        ("below.md", not_one),
         ("folder.md", "is a folder: name the file"),
     ];
     if cfg!(unix) {
@@ -238,7 +245,7 @@ fn a_written_report_holds_no_tag() {
         "\n\n```text\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"note\">\nOne.\n</tyr-item>\n",
         "<tyr-event target=\"SW-BRK-1\" status=\"passed\"/>\n```\n\n",
         "Same:\n\n```text\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"note\">\n```\n\n",
-        "As `<tyr-ref target=\"x\">` says.\n"
+        "```text\nThree.\n</tyr-item>\n```\n\nAs `<tyr-ref target=\"x\">` says.\n"
     );
     let at = "presses the brake pedal.";
     change(p, doc, at, &format!("{at}{block}"));
@@ -246,6 +253,7 @@ fn a_written_report_holds_no_tag() {
     assert!(git(p, &["add", "-A"]));
     assert!(git(p, &["commit", "-q", "-m", "First"]));
     change(p, doc, "One.", "Two.");
+    change(p, doc, "Three.", "Four.");
     change(p, doc, "As `", "Now as `");
     let seen = || {
         let check = tyr(p, &["check", "--strict", "--unscanned", "--format", "json"]);
@@ -265,7 +273,9 @@ fn a_written_report_holds_no_tag() {
                 let r = write(p, args, file);
                 assert_eq!(r.code, 0, "{}", r.stderr);
             }
-            assert!(!read(p, file).contains("<tyr-"), "{args:?} {file}");
+            let text = read(p, file);
+            let held = text.contains("<tyr-") || text.contains("</tyr-");
+            assert!(!held, "{args:?} {file}");
             let now = seen();
             assert!(now == before, "{args:?} {file}: {now:?}\n{before:?}");
             let events = tyr(p, &["events", file, "--format", "json"]).json();
@@ -276,6 +286,7 @@ fn a_written_report_holds_no_tag() {
                     "> <pre lang=\"diff\">\n",
                     ">  &lt;tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"note\"&gt;\n",
                     "> -One.\n> +Two.\n",
+                    "> -Three.\n> +Four.\n>  &lt;/tyr-item&gt;\n> </pre>\n",
                     ">  &lt;tyr-event target=\"SW-BRK-1\" status=\"passed\"/&gt;\n",
                     "> <pre lang=\"text\">\n> &lt;tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"note\"&gt;\n> </pre>\n",
                 ] {

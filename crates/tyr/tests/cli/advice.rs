@@ -470,7 +470,10 @@ fn projects_shows_the_version_of_each_copy() {
     assert_eq!(j["projects"][1]["describe"], "v2.0", "{j}");
     assert_eq!(j["projects"][1]["vcs"]["dirty"], false, "{j}");
     assert!(j["projects"][0].get("vcs").is_none(), "{j}");
+    // Neither added nor of use to the project: no difference.
     write_file(&lib, "note.md", "A note.\n");
+    assert_eq!(ends(&app, "demo/lib"), format!("  at v2.0 ({})", short()));
+    assert!(git(&lib, &["add", "note.md"]));
     assert_eq!(
         ends(&app, "demo/lib"),
         format!("  at v2.0 ({}), uncommitted changes", short())

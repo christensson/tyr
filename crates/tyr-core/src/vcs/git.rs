@@ -392,8 +392,8 @@ struct Look {
     /// Files it does not track, and whether the project reads something in them: a tag,
     /// its model, a rule of what is scanned.
     untracked: Vec<(String, bool)>,
-    /// Whether the project reads a file in a repository nested in it, such as a submodule.
-    in_nested: bool,
+    /// The submodules in the project.
+    nested: Vec<String>,
     /// Files it does not track and does not name, since a setting ignores them, that the
     /// project reads.
     ignored: Vec<String>,
@@ -678,6 +678,24 @@ impl Git {
         Ok((changes, look))
     }
 
+    /// Whether a submodule with files that aren't added, `rest` of its line in `git status`, holds
+    /// one that the project reads.
+    fn nested_differs(&self, rest: &str, look: &Look, reads: &Reads) -> Result<bool> {
+        // Three modes and two commits, then the path from the top of the work tree.
+        let path = rest.splitn(6, ' ').nth(5).unwrap_or_default();
+        let named = |d: &&String| {
+            path.strip_suffix(d.as_str())
+                .is_some_and(|p| p.is_empty() || p.ends_with('/'))
+        };
+        // A name that git quotes: taken as changed rather than looked for.
+        let Some(dir) = look.nested.iter().filter(named).max_by_key(|d| d.len()) else {
+            return Ok(true);
+        };
+        let under = format!("{}{dir}/", reads.under);
+        let there = Git::open(&self.root.join(dir))?;
+        Ok(there.revision(&reads.under(&under))?.dirty)
+    }
+
     /// What the index says of the files of `reads`, and which are there that it does not know:
     /// one `git ls-files`, and a look at the files git was told not to look at and for the
     /// files that say what is scanned, in each directory that has a file to scan.
@@ -758,7 +776,7 @@ impl Git {
         }
         // A file in a submodule is that repository's.
         let within = |f: &str, d: &str| f.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
-        look.in_nested = unseen.iter().any(|f| nested.iter().any(|d| within(f, d)));
+        look.nested = nested.iter().map(|d| d.to_string()).collect();
         look.ignored = (unseen.into_iter())
             .filter(|f| !nested.iter().any(|d| within(f, d)))
             .filter(|f| crate::store::present(&self.root.join(f)))
@@ -1365,10 +1383,16 @@ impl Vcs for Git {
                 (self.changed(id, None, reads)?.iter()).any(|c| !c.beside)
             }
             // `1 .M S..U`: a submodule at its commit, with files in it that aren't added.
-            _ => (status.lines()).any(|l| match l.starts_with("1 .M S..U ") {
-                true => look.in_nested,
-                false => !l.starts_with(['#', '?']),
-            }),
+            _ => {
+                let mut changed = false;
+                for l in status.lines() {
+                    changed |= match l.strip_prefix("1 .M S..U ") {
+                        Some(rest) => self.nested_differs(rest, &look, reads)?,
+                        None => !l.starts_with(['#', '?']),
+                    };
+                }
+                changed
+            }
         };
         Ok(Revision {
             commit,

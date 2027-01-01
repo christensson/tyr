@@ -90,7 +90,7 @@ fn every_line_of_a_code_block_is_told_once() {
 /// <tyr-item id="5b1f0d5e-7a51-4c39-9f0f-1d6a2f3e8c02" type="unittest">
 /// A code block added or taken out whole keeps its lines, beside one that stays as it is and
 /// one that changed; a fence that changed is among the lines; text made code and code made text
-/// lose no line; spacing alone is no change where it is not to count.
+/// lose no line; a block in a list's entry is one and ends; spacing alone is no change where it is not to count.
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -111,6 +111,18 @@ fn whole_code_blocks_and_their_fences() {
     assert_eq!(
         d,
         "> A.\n>\n> ````diff\n> -```c\n> +```cpp\n>  x\n>  ```\n> ````\n"
+    );
+    // In a list's entry, whose marker stays; the text below it is no code.
+    let d = of(
+        "- ```c\n  x\n  ```\n\nOld text.\n",
+        "- ```c\n  y\n  ```\n\nNew text.\n",
+    );
+    assert_eq!(
+        d,
+        concat!(
+            "> ````diff\n>  - ```c\n> -  x\n> +  y\n>    ```\n> ````\n>\n",
+            "> <del>Old</del> <ins>New</ins> text.\n"
+        )
     );
     // Never closed: to the text's end.
     let d = of("A.\n\n```c\nx\ny\n", "A.\n\n```c\nx\nz\n");

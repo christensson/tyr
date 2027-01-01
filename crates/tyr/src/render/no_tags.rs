@@ -1,15 +1,20 @@
 //! A report that quotes tags of tyr's without holding one: Markdown in a project is read by the
 //! scan, which takes a tag in a quote's code block for a real one (ADR 0008, ADR 0041).
 
-use super::report::code::{closes, fence};
+use super::report::code::{closes, fence, marker};
 
-/// What every tag of tyr's starts with.
-const TAG: &str = "<tyr-";
+/// What every tag of tyr's starts with. A closing one alone is an error of `tyr check` too.
+pub(crate) const TAGS: [&str; 2] = ["<tyr-", "</tyr-"];
+
+/// Whether `text` holds a tag of tyr's, or the start of one.
+pub(crate) fn holds_tag(text: &str) -> bool {
+    TAGS.iter().any(|t| text.contains(t))
+}
 
 /// `md` with no tag of tyr's in it, showing the same: a code block that quotes one is written as
 /// `<pre>`, a code span as `<code>`, in which a renderer reads `&lt;`.
 pub(crate) fn without_tags(md: String) -> String {
-    if !md.contains(TAG) {
+    if !holds_tag(&md) {
         return md;
     }
     let lines: Vec<&str> = md.split_inclusive('\n').collect();
@@ -26,6 +31,7 @@ pub(crate) fn without_tags(md: String) -> String {
         };
         // The block's lines without the quote's markers, to its fence or the quote's end.
         let depth = prefix.matches('>').count();
+        let word = &text[marker(text)..];
         let mut inner = Vec::new();
         let mut end = at + 1;
         while let Some(l) = lines.get(end).and_then(|l| unquoted(l, depth)) {
@@ -35,18 +41,25 @@ pub(crate) fn without_tags(md: String) -> String {
             }
             inner.push(l);
         }
-        if inner.iter().any(|l| l.contains(TAG)) || text.contains(TAG) {
-            let word = text[n..].split_whitespace().next().unwrap_or_default();
+        if lines[at..end].iter().any(|l| holds_tag(l)) {
+            let prefix = &line[..line.len() - word.len()];
+            let word = word[n..].split_whitespace().next().unwrap_or_default();
             let plain = !word.is_empty() && word.chars().all(|c| c.is_alphanumeric() || c == '-');
             match plain {
                 true => out.push_str(&format!("{prefix}<pre lang=\"{word}\">\n")),
                 false => out.push_str(&format!("{prefix}<pre>\n")),
             }
-            for l in inner {
-                out.push_str(format!("{prefix}{}", escaped(l)).trim_end());
+            // Each line where it stands, in its quote and its list.
+            for (source, l) in lines[at + 1..].iter().zip(&inner) {
+                let source = source.trim_end_matches(['\n', '\r']);
+                let quoted = &source[..source.len() - l.len()];
+                out.push_str(format!("{quoted}{}", escaped(l)).trim_end());
                 out.push('\n');
             }
-            out.push_str(&format!("{prefix}</pre>\n"));
+            // The end stands as far in as the text of the list's entry.
+            let indent = " ".repeat(marker(text));
+            let quoted = &line[..line.len() - text.len()];
+            out.push_str(&format!("{quoted}{indent}</pre>\n"));
         } else {
             out.extend(lines[at..end].iter().copied());
         }
@@ -73,7 +86,7 @@ fn escaped(t: &str) -> String {
 
 /// A line of text, its code spans that quote a tag as `<code>`.
 fn spans(line: &str) -> String {
-    if !line.contains(TAG) {
+    if !holds_tag(line) {
         return line.to_string();
     }
     let in_table = line.trim_start_matches([' ', '>']).starts_with('|');
@@ -82,7 +95,7 @@ fn spans(line: &str) -> String {
     let mut rest = line;
     while let Some(open) = rest.find('`') {
         let n = run(&rest[open..]);
-        out.push_str(&rest[..open].replace(TAG, "&lt;tyr-"));
+        out.push_str(&no_start(&rest[..open]));
         let after = &rest[open + n..];
         let mut close = None;
         let mut from = 0;
@@ -100,13 +113,18 @@ fn spans(line: &str) -> String {
             continue;
         };
         let code = &after[..close];
-        match code.contains(TAG) {
+        match holds_tag(code) {
             true => out.push_str(&format!("<code>{}</code>", literal(code, in_table))),
             false => out.push_str(&rest[open..open + n + close + n]),
         }
         rest = &after[close + n..];
     }
-    out + &rest.replace(TAG, "&lt;tyr-")
+    out + &no_start(rest)
+}
+
+fn no_start(text: &str) -> String {
+    text.replace(TAGS[0], "&lt;tyr-")
+        .replace(TAGS[1], "&lt;/tyr-")
 }
 
 /// A span's text where Markdown is read: nothing in it formats. In a table `\|` is a `|`.
@@ -160,6 +178,18 @@ mod tests {
             (
                 "| `` <tyr-a \\| `b ``  | c |\n",
                 "| <code> &lt;tyr-a &#124; &#96;b </code>  | c |\n",
+            ),
+            (
+                "> - ```sh\n>   make </tyr-item>\n>   ```\n> **B**\n",
+                "> - <pre lang=\"sh\">\n>   make &lt;/tyr-item&gt;\n>   </pre>\n> **B**\n",
+            ),
+            (
+                "> 1. ```sh\n>    make\n>    ```\n> **B** </tyr-item>\n",
+                "> 1. ```sh\n>    make\n>    ```\n> **B** &lt;/tyr-item>\n",
+            ),
+            (
+                "  ```\n  <tyr-a>\n  ```\n",
+                "  <pre>\n  &lt;tyr-a&gt;\n  </pre>\n",
             ),
             ("a ` <tyr-a> b\n", "a ` &lt;tyr-a> b\n"),
         ] {

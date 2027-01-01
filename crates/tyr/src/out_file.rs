@@ -2,7 +2,7 @@
 //! replaced there, and the text as it is both printed and written (ADR 0041).
 //!
 //! The dangerous error is a file of the user's replaced by a report. So an older report is known
-//! by its start, its manifest and its end, and what is not surely one stays.
+//! by a digest of what it says ([`sealed`]), and what is not surely one stays.
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +11,7 @@ use serde::Serialize;
 use tyr_core::{err, store};
 
 use crate::cli::Format;
+use crate::render::no_tags::{TAGS, holds_tag};
 use crate::render::report::MARKER;
 
 /// A file that a report may be written to.
@@ -109,46 +110,56 @@ pub(crate) fn clean(text: &str) -> String {
 /// `value` as JSON, a tag of tyr's in a text written so that no reader takes it for one.
 pub(crate) fn json(value: &impl Serialize) -> Result<String> {
     // A `<` is only ever in a string.
-    let text = serde_json::to_string_pretty(value)?.replace("<tyr-", "\\u003ctyr-");
+    let mut text = serde_json::to_string_pretty(value)?;
+    for tag in TAGS {
+        text = text.replace(tag, &tag.replace('<', "\\u003c"));
+    }
     Ok(clean(&text) + "\n")
 }
 
-/// Whether `text` is a report that tyr wrote, and nothing else.
+/// What the line below a report's heading says before the digest and after it: a comment, which
+/// no page shows.
+const SEAL: (&str, &str) = (
+    "<!-- sha256 ",
+    ": with this, --out knows its own report -->",
+);
+
+/// A Markdown report with the digest of its text below the heading: one that somebody wrote in
+/// is then none that may be replaced.
+pub(crate) fn sealed(text: &str) -> String {
+    let end = text
+        .find("\n# ")
+        .filter(|_| text.starts_with(MARKER))
+        .map_or(0, |k| k + 1);
+    let end = end + text[end..].find('\n').map_or(0, |k| k + 1);
+    let digest = tyr_core::model::sha256_hex(text.as_bytes());
+    format!(
+        "{}{}{digest}{}\n{}",
+        &text[..end],
+        SEAL.0,
+        SEAL.1,
+        &text[end..]
+    )
+}
+
+/// Whether `text` is a report that tyr wrote, as it wrote it.
 fn is_report(text: &str) -> bool {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     match text.starts_with('{') {
         true => is_json_report(text),
         // No report holds a tag: a file with one is somebody's requirements or events.
-        false => !text.contains("<tyr-") && is_markdown_report(text),
+        false => !holds_tag(text) && is_markdown_report(&text.replace("\r\n", "\n")),
     }
 }
 
 fn is_markdown_report(text: &str) -> bool {
-    let has = |start: &str| text.lines().any(|l| l.starts_with(start));
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or_default();
-    let last = (text.lines().rev())
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or_default();
-    // Text below a report is somebody's.
-    if first == MARKER {
-        let verdict = last.split_once(": ").is_some_and(|(word, rest)| {
-            ["ok", "failed", "no events", "not all pass"].contains(&word)
-                && (rest.starts_with(|c: char| c.is_ascii_digit()) || rest.starts_with("check"))
-        });
-        return (lines.next()).is_some_and(|l| l.starts_with("# tyr report: "))
-            && has("<details><summary>Manifest</summary>")
-            && has("| tyr | ")
-            && has("| model | `")
-            && (verdict || last == "</details>" || last.starts_with("note: "));
-    }
-    first == "# tyr self-test report"
-        && has("- binary `")
-        && has("- cases sha256 `")
-        && has("Results sha256: `")
-        && ["### `", "**", "Verifies ", "```", "</pre>"]
-            .iter()
-            .any(|s| last.starts_with(s))
+    let heading = match text.strip_prefix(MARKER) {
+        Some(rest) => rest.starts_with("\n# tyr report: "),
+        None => text.starts_with("# tyr self-test report\n"),
+    };
+    // Without its line, and with it again: the same, or somebody changed it.
+    let seal = (text.lines().take(3)).find(|l| l.starts_with(SEAL.0) && l.ends_with(SEAL.1));
+    heading && seal.is_some_and(|l| sealed(&text.replacen(&format!("{l}\n"), "", 1)) == text)
 }
 
 fn is_json_report(text: &str) -> bool {
@@ -195,12 +206,14 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn only_a_whole_report_is_one() {
+        let report = &sealed(REPORT);
+        assert!(report.starts_with("<!-- tyr-report -->\n# tyr report: baseline\n<!-- sha256 "));
         let is = [
-            REPORT.to_string(),
-            format!("\u{feff}{REPORT}"),
-            REPORT.replace('\n', "\r\n"),
-            REPORT.replace("ok: 0 errors, 0 warnings\n", ""),
-            REPORT.replace("ok: 0 errors", "not all pass: check ok; 1 error"),
+            report.to_string(),
+            format!("\u{feff}{report}"),
+            report.replace('\n', "\r\n"),
+            sealed(&REPORT.replace("ok: 0 errors, 0 warnings\n", "")),
+            sealed("# tyr self-test report\n\n- tyr 0.2.0\n"),
         ];
         for text in &is {
             assert!(is_report(text), "{text}");
@@ -210,11 +223,16 @@ mod tests {
         let not = [
             String::new(),
             format!("{MARKER}\n"),
-            format!("{MARKER}\n# Requirements\n\n{REPORT}"),
-            format!("# Review\n\n{REPORT}"),
-            format!("{REPORT}\nMy comments on it.\n"),
-            REPORT.split("| model").next().unwrap().to_string(),
-            REPORT.replace("**Check:**", "<tyr-item id='a'/>"),
+            REPORT.to_string(),
+            format!("{MARKER}\n# Requirements\n\n{report}"),
+            format!("# Review\n\n{report}"),
+            format!("{report}\nMy comments on it.\n"),
+            format!("{report}note: mine\n"),
+            report.replace("**Check:**", "Mine.\n\n**Check:**"),
+            report.replace("</details>", "Mine.\n\n</details>"),
+            report.split("| model").next().unwrap().to_string(),
+            sealed(&REPORT.replace("**Check:**", "<tyr-item id='a'/>")),
+            sealed("# My notes\n"),
             format!("[{json}]"),
             format!("{{\"report\": {json}}}"),
             json.replacen('{', "{\"mine\": 1, ", 1),

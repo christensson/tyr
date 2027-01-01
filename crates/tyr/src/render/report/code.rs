@@ -208,7 +208,10 @@ fn block(out: &mut String, old: &[&str], new: &[&str], spacing: bool) {
         return;
     }
     let of_one = old.is_empty() || new.is_empty();
-    let fences = !of_one && (ka[0] != kb[0] || closed(old) != closed(new));
+    // The fence of a list's entry holds its marker too.
+    let listed = |b: &[&str]| b.first().is_some_and(|l| marker(l.trim_start()) > 0);
+    let fences =
+        listed(old) || listed(new) || !of_one && (ka[0] != kb[0] || closed(old) != closed(new));
     let bare = of_one && inner(old).is_empty() && inner(new).is_empty();
     let (old, new) = match fences || bare {
         true => (old, new),
@@ -243,11 +246,27 @@ pub(in crate::render) fn fence(line: &str) -> Option<(u8, usize)> {
     if line.len() - t.len() > 3 {
         return None;
     }
+    let t = &t[marker(t)..];
     let c = *t.as_bytes().first()?;
     let n = t.bytes().take_while(|&b| b == c).count();
     // Code in a line of text (```` ```a``` ````) is no fence.
     let code = c == b'`' && t[n..].contains('`');
     (matches!(c, b'`' | b'~') && n >= 3 && !code).then_some((c, n))
+}
+
+/// The length of the list marker that `line` starts with (`- `, `1. `), its spaces included.
+pub(in crate::render) fn marker(line: &str) -> usize {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let sign = match digits {
+        0 => line.starts_with(['-', '*', '+']),
+        _ => line[digits..].starts_with(['.', ')']),
+    };
+    let rest = line.get(digits + 1..).unwrap_or_default();
+    let spaces = rest.len() - rest.trim_start_matches(' ').len();
+    match sign && (1..=4).contains(&spaces) {
+        true => digits + 1 + spaces,
+        false => 0,
+    }
 }
 
 /// `line` closes a code block opened by `n` of `c`.

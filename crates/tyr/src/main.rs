@@ -2235,10 +2235,10 @@ fn run_project(
             let format = report_to.as_ref().map_or(f, |file| file.format);
             let text = match format {
                 Format::Json => out_file::json(&r)?,
-                Format::Text => out_file::clean(&r.text(&Styles {
+                Format::Text => out_file::sealed(&out_file::clean(&r.text(&Styles {
                     color: false,
                     tools: false,
-                })),
+                }))),
             };
             match report_to {
                 None => out(&text)?,
