@@ -164,13 +164,30 @@ soon confirmed unread. `tyr check` says nothing of them. They are told where you
 - [The report of a change](#a-change) counts the reviews that stand though their item changed since
   the base, and says of a link with another type than at the base that its review was of the old one.
 
-When the link may not hold any more, take its review off: remove the `reviewed` attribute in the
-file, and it waits for a review again. Commit that before you review it: the target is as it was, so
+When the link may not hold any more, [take its review back](#taking-a-review-back), and it waits for
+a review again. Commit that before you review it: the target is as it was, so
 `tyr review` would write the very line that was there, and the list would still name the old commit.
 A report from a base before both still names the link, since its review is the same in both versions.
 
 A type or a field that only got another name in the model is not told, nor is a reference written
 another way. A value renamed is, in every item that has it.
+
+### Taking a review back
+
+`tyr review ITEM --to TARGET --undo` takes back a review made too soon, and the link waits again:
+
+```
+$ tyr review SW-BRK-1 --to SYS-BRK-1 --undo
+taken back: SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency
+  refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect)
+took back 1 review: the link waits for review again
+```
+
+The link gets the mark it had before, so Review shows again what changed since then: the mark in the
+last commit, or where that has the review too, the one before the commit that recorded it. Where that
+is not known (no version control, a history squashed or cut off), the link has no mark and is
+unreviewed. It never counts as reviewed afterwards: a mark that holds for the target's text of now is
+taken out. Without `--to` and `--link` all of ITEM's reviews are taken back.
 
 ### When a decided item changes
 

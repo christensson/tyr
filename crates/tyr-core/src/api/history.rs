@@ -49,7 +49,7 @@ use pair::Untouched;
 use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
 pub use recorded::ReviewedIn;
-pub(super) use recorded::{Mark, Recorded, recorded};
+pub(super) use recorded::{Mark, Recorded, marks_before, recorded};
 pub use whose::whose;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]

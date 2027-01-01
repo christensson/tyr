@@ -341,6 +341,22 @@ Beside marking a link reviewed, both UIs' Review shall offer the answer no: a sh
 ```
 
 ```xml tyr
+<tyr-item id="29f840b4-26f2-46de-b68d-206c2f400e29" type="sw-req" status="implemented" uses="U4">
+```
+
+### Taking a review back
+
+`tyr review` with `undo` (`tyr review ITEM [--to TARGET] [--link TYPE] --undo`) shall take back the reviews of the links written in the items named, all or nothing, and say of each link how it stands then (`suspect` or `unreviewed`). Afterwards each of these links shall wait for review: no link shall count as reviewed once its review was taken back, and where one would, nothing shall be written. A link shall get the mark it had before, so that Review shows what changed since that one: of a mark that is not in the last commit the one that the last commit has, else the one before the commit that recorded it. It shall get none without version control, where the history does not tell, and where that mark is of the target's text of now or no fingerprint. A link that waits already shall be left as it is and said to wait, without a failure; so shall one that takes no part in review, its own item or its target being obsolete, say, with the reason. It shall be refused for a path, with a query, a group or a list, and while the target's file holds an unresolved merge conflict. An assistant may use it, since it only makes more links wait. Who takes a review back shall not be recorded.
+
+A UI that takes back a mark it made shall give the mark: it shall be taken back only where the files still hold it, a group's all together or none, and the refusal shall name the link that has another mark and the command that takes that one back.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-57</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="ce20e746-d2fa-4c42-b096-04a33011d54e" type="sw-req" status="implemented">
 ```
 

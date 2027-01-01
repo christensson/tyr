@@ -3214,6 +3214,41 @@ fn review_without_items_lists() {
     assert_eq!(text, format!("nothing to review ({note})\n"), "{r}");
 }
 
+/// <tyr-item id="445028fd-0717-470c-bb3c-a11fef16ac2a" type="integrationtest">
+/// An assistant takes reviews back with `tyr_review` and `undo`, of several items in one call
+/// too: the answer gives each link's state, and the links are listed as waiting.
+/// <tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_undone() {
+    let d = example();
+    let mut c = Client::start(d.path(), false);
+    let none = &c.call("tyr_review", json!({}))["structuredContent"]["links"];
+    assert_eq!(*none, json!([]));
+    let undo = json!({"items": ["SW-BRK-1", "SYS-BRK-1"], "undo": true});
+    let r = c.call("tyr_review", undo);
+    assert_ne!(r["isError"], true, "{r}");
+    let v = &r["structuredContent"];
+    assert_eq!(
+        (&v["undone"], &v["reviewed"]),
+        (&json!(true), &json!(false))
+    );
+    let links = v["links"].as_array().unwrap();
+    assert!(links.len() >= 2, "{r}");
+    for l in links {
+        assert_eq!(
+            (&l["state"], &l["was"]),
+            (&json!("unreviewed"), &json!("reviewed"))
+        );
+    }
+    let listed = c.call("tyr_review", json!({}));
+    let listed = listed["structuredContent"]["links"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(listed, links.len());
+}
+
 /// <tyr-item id="2706e9c6-0c75-4221-94f2-bba27ae3a5ac" type="integrationtest">
 /// `tyr_pins` with `project` naming an external project gives the same list, in the same
 /// order, as without, named from that project and saying whose list it is.

@@ -22,6 +22,7 @@ pub(in crate::api) mod kept;
 pub mod narrow;
 mod same;
 pub mod shown;
+pub mod undo;
 pub mod when;
 pub use same::{GroupTarget, ONE_BY_ONE, ONLY_SMALL, ReviewGroup, tyr_here};
 
@@ -32,7 +33,7 @@ pub struct ReviewArgs {
     #[serde(default, deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
-    /// Only links of this reviewed type.
+    /// Only links of this type.
     #[serde(default, rename = "link")]
     pub link_type: Option<String>,
     /// Only links to this item.
@@ -46,27 +47,35 @@ pub struct ReviewArgs {
     #[serde(default)]
     #[schemars(skip)]
     pub expected_item: Option<String>,
-    /// Mark this one of a list's `groups`, narrowed as the list was; refused if it changed.
+    /// Mark one of a list's `groups`, narrowed alike; refused if it changed.
     #[serde(default)]
     pub group: Option<String>,
-    /// Only links written in items this CEL query finds.
+    /// Only links of items this CEL query finds.
     #[serde(default)]
     pub query: Option<String>,
     /// List instead of marking.
     #[serde(default)]
     pub list: bool,
-    /// List the reviewed links too, each with its review's commit.
+    /// List reviewed links too, with their review's commit.
     #[serde(default)]
     pub all: bool,
-    /// At most this many links listed, `groups` whole; `count` has all.
+    /// At most this many links, `groups` whole; `count` has all.
     #[serde(default)]
     pub limit: Option<usize>,
     /// False: no history read, for no `reviewed_version`.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
-    /// With a list: the versions of tyr, model and commit.
+    /// List with the versions of tyr, model and commit.
     #[serde(default)]
     pub stamp: bool,
+    /// Take reviews of `items` back: the links wait again.
+    #[serde(default)]
+    pub undo: bool,
+    /// With `undo`, and in no schema: these marks that a UI made ([`undo::Made`]), all of them or
+    /// none, and only where the files hold them still.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub marks: Vec<undo::Made>,
     /// Set by the MCP server, so in no schema: only links that the call names are marked, not
     /// those of a path or a query ([`only_named`]).
     #[serde(default)]
@@ -93,6 +102,8 @@ impl Default for ReviewArgs {
             limit: None,
             reviewed_version: true,
             stamp: false,
+            undo: false,
+            marks: Vec::new(),
             by_assistant: false,
         }
     }
@@ -106,10 +117,11 @@ pub struct ReviewLink {
     pub link_type: String,
     /// The link's target (with its project, for one of another project).
     pub target: ItemSummary,
-    /// Where the link stands after this run: `suspect` or `unreviewed` when listed,
-    /// `reviewed` once marked.
+    /// Where the link stands after this run: `suspect` or `unreviewed` when listed or taken
+    /// back, `reviewed` once marked.
     pub state: String,
-    /// Once marked: where the link stood before, `suspect` or `unreviewed`.
+    /// Once marked: where the link stood before, `suspect` or `unreviewed`. Once
+    /// taken back: `reviewed`; absent for a link that waited already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
     /// When listed, for a suspect link with version control: the commit after which the
@@ -144,6 +156,9 @@ pub struct ReviewLink {
     /// (its `to` was given): which copy the text was that is now confirmed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub against: Option<String>,
+    /// Once marked: the fingerprint of the target that the link records now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
     /// Of a reviewed link (`all`): the commit that recorded the review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_in: Option<ReviewedIn>,
@@ -237,6 +252,10 @@ pub struct ReviewResult {
     pub current_count: Option<usize>,
     /// Whether the links were marked reviewed (false with `list`).
     pub reviewed: bool,
+    /// With `undo`: `links` wait for review now, those with `was` since their review was taken
+    /// back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
     /// When the items named have no link of their own to review: the links of this project
     /// *to* them that wait, which are reviewed in the items they are written in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -644,6 +663,12 @@ struct Pending {
 }
 
 pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
+    if args.undo {
+        return undo::run(ws, args);
+    }
+    if !args.marks.is_empty() {
+        bail!(InvalidInput, "`marks` are taken back: with `undo` only");
+    }
     let lists = args.group.is_none() && (args.list || args.items.is_empty());
     if args.group.is_some()
         && (args.list
@@ -708,6 +733,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
                 current: Vec::new(),
                 current_count: None,
                 reviewed: false,
+                undone: false,
                 to_these: None,
                 findings: Vec::new(),
                 elsewhere: match args.query {
@@ -720,19 +746,8 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         }
         bail!(NotAllowed, "{OPT_IN}");
     }
-    if let Some(t) = &args.link_type
-        && !reviewed.contains(&t.as_str())
-    {
-        let known = if ws.project().model.has_link(t) {
-            format!("'{t}' links are not reviewed")
-        } else {
-            format!("no link type '{t}'")
-        };
-        bail!(
-            InvalidInput,
-            "{known}; the reviewed link types are {}",
-            reviewed.join(", ")
-        );
+    if let Some(t) = &args.link_type {
+        reviewed_type(ws, t, &reviewed)?;
     }
     // Without items nothing is marked but a group: the links are listed, as `tyr review`
     // does.
@@ -850,6 +865,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             group: group_of.get(&k).map(|g| g.to_string()),
             first: list.then(|| first(&w, p.target)).flatten(),
             against: (!list).then(|| other_version(&w, p.target)).flatten(),
+            mark: None,
             reviewed_in: None,
         });
     }
@@ -882,6 +898,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             current,
             current_count: None,
             reviewed: false,
+            undone: false,
             to_these,
             findings: Vec::new(),
             elsewhere,
@@ -909,6 +926,9 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             None => by_item.push((p.item, vec![(p.link, print)])),
         }
     }
+    let marks: Vec<String> = (pending.iter())
+        .filter_map(|p| prints.get(&p.target).cloned())
+        .collect();
     let ids: Vec<String> = by_item
         .iter()
         .map(|(i, _)| ws.item(*i).id.clone())
@@ -939,6 +959,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         .map(|(k, l)| {
             let (changed, diff) = seen.get(&k).cloned().unzip();
             ReviewLink {
+                mark: marks.get(k).cloned(),
                 was: Some(l.state),
                 state: "reviewed".into(),
                 changed: changed.unwrap_or_default(),
@@ -956,12 +977,29 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         current: Vec::new(),
         current_count: None,
         reviewed: true,
+        undone: false,
         to_these: None,
         findings,
         elsewhere: Vec::new(),
         note: None,
         stamp: None,
     })
+}
+
+/// Refuse a link type `t` that is none of the `reviewed` ones.
+fn reviewed_type(ws: &Workspace, t: &str, reviewed: &[&str]) -> Result<()> {
+    if reviewed.contains(&t) {
+        return Ok(());
+    }
+    let known = match ws.project().model.has_link(t) {
+        true => format!("'{t}' links are not reviewed"),
+        false => format!("no link type '{t}'"),
+    };
+    bail!(
+        InvalidInput,
+        "{known}; the reviewed link types are {}",
+        reviewed.join(", ")
+    );
 }
 
 /// What marking the suspect links among `pending` that are written in the items `named` confirms,
@@ -1081,6 +1119,7 @@ fn current(
             group: None,
             first: first(&w, m.target),
             against: None,
+            mark: None,
             reviewed_in,
         })
         .collect())
@@ -1185,6 +1224,7 @@ fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<Review
                 group: None,
                 first: None,
                 against: None,
+                mark: None,
                 reviewed_in: None,
             };
             match by.iter_mut().find(|(p, _)| *p == other.project) {

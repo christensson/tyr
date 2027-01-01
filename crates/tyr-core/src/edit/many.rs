@@ -149,6 +149,13 @@ impl FilesPlan {
         self.done.iter().flatten().sum()
     }
 
+    /// Item `id` of the file at `path` as the plan leaves it; `None` when it does not change
+    /// that file.
+    pub fn item(&self, path: &Path, id: &str) -> Option<&crate::scan::Item> {
+        let (_, _, now) = self.files.iter().find(|(p, ..)| p == path)?;
+        now.parsed.items.iter().find(|it| it.id == id)
+    }
+
     /// Write the files: all or nothing, so that when one cannot be written, those before
     /// it are put back ([`together`]). With an item refused, its error and nothing written.
     pub fn write(mut self, model: &Model) -> Result<Written> {

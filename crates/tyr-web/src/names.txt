@@ -660,6 +660,7 @@ ReviewLink.first
 ReviewLink.group
 ReviewLink.history
 ReviewLink.item
+ReviewLink.mark
 ReviewLink.reviewed_version
 ReviewLink.state
 ReviewLink.target
@@ -673,6 +674,7 @@ ReviewResult.groups
 ReviewResult.links
 ReviewResult.note
 ReviewResult.reviewed
+ReviewResult.undone
 ReviewSkip.conflict
 ReviewSkip.first
 ReviewSkip.item

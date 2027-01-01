@@ -98,11 +98,57 @@ fn current_text(s: &Styles, r: &ReviewResult) -> String {
     out
 }
 
+/// The answer to `--undo`: each link asked about as it stands now, and how many reviews were
+/// taken back.
+fn undone_text(s: &Styles, r: &ReviewResult) -> String {
+    let mut out = String::new();
+    let mut last: Option<(&str, bool)> = None;
+    for l in &r.links {
+        let taken = l.was.is_some();
+        if last != Some((l.item.id.as_str(), taken)) {
+            let head = match taken {
+                true => "taken back",
+                false => "waits already",
+            };
+            out.push_str(&format!("{head}: {}\n", l.item.one_line(s)));
+            last = Some((&l.item.id, taken));
+        }
+        out.push_str(&format!(
+            "  {} → {} {}\n",
+            s.link(&l.link_type),
+            l.target.one_line(s),
+            review_mark(s, &l.state)
+        ));
+    }
+    for l in &r.skipped {
+        out.push_str(&format!(
+            "left as it is: {}\n  {} → {}: {}\n",
+            l.item.one_line(s),
+            s.link(&l.link_type),
+            l.target.one_line(s),
+            s.cmd(&l.reason),
+        ));
+    }
+    let n = (r.links.iter()).filter(|l| l.was.is_some()).count();
+    match n {
+        0 => out.push_str("nothing to take back\n"),
+        1 => out.push_str("took back 1 review: the link waits for review again\n"),
+        n => out.push_str(&format!(
+            "took back {n} reviews: the links wait for review again\n"
+        )),
+    }
+    out.push_str(&findings_text(s, &r.findings));
+    out
+}
+
 impl Text for ReviewResult {
     /// The groups of links with the same small change, then each item once, with its links
     /// below it as `tyr link` shows them, then the links not reviewed with the reason and what
     /// to do about each, then a count.
     fn text(&self, s: &Styles) -> String {
+        if self.undone {
+            return undone_text(s, self);
+        }
         let mut out = String::new();
         // A group marked is said in the last line: its links were listed.
         let group = self.groups.first().filter(|_| self.reviewed);

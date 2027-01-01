@@ -57,7 +57,7 @@ the command's summary from the help.
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it, also those of projects that use this one ([more](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)). |
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Refused for one in a Markdown file that a tag holds (`vcs: git`; `--force` deletes it): retire that with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N [--expected-line CODE]\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list [--all]] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list [--all]] [-q\|--query CEL] [--limit N] [--group ID] [--undo] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing; `ITEM --undo` takes reviews back ([more](#tyr-review)). |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. Says first when the changed item is [still decided as before](review-and-history.md#when-a-decided-item-changes). |
 
 Every write ends with what it changed in the report of `check --strict` about the items it
@@ -633,6 +633,13 @@ It confirms the links written in ITEM at once, and says what was confirmed: with
 `(was suspect: text)` with the `tyr diff` command that shows what changed since the review before.
 That is looked up for the items you name, not for those of a path or a query. When those are all current and links *to* ITEM wait, it
 says so with the command that lists them.
+
+`ITEM --undo` takes the reviews of ITEM's links back, all of them or those `--to` and `--link`
+name, and the links wait for review again. A link gets the mark it had before, so that Review shows
+what changed since then: the one in the last commit, or where that has the review too, the one before
+the commit that recorded it. Without version control, where the history doesn't tell, and where the
+mark before is of the target's text of now, the link gets none and is unreviewed. Of a link that waits
+already it says so and changes nothing (exit status 0). It takes items, not paths, `-q` or `--group`.
 
 - With version control a suspect link names the version it was reviewed against, which
   `--no-reviewed-version` leaves out, reading no history; so does the answer of a review with it.

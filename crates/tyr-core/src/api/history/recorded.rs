@@ -8,6 +8,9 @@
 //! the mark came into the history, not who judged, nor that anybody did: a mark can be copied
 //! with its item. Where the history does not tell, the reason is given and no commit named.
 
+mod before;
+pub(in crate::api) use before::marks_before;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,7 +23,7 @@ use crate::Result;
 use crate::api::Workspace;
 use crate::api::review::kept::{AsOf, Review};
 use crate::api::version::AtVersion;
-use crate::graph::{ItemRef, Member, key_in};
+use crate::graph::{ItemRef, Member, World, key_in};
 use crate::model::Model;
 use crate::review::{self, same::Counted};
 use crate::scan::{Item, Link, canonical_id};
@@ -309,7 +312,27 @@ struct Asked<'a> {
     types: Vec<String>,
 }
 
-impl Asked<'_> {
+impl<'a> Asked<'a> {
+    /// The review `mark` of the world `w`.
+    fn of(w: &World<'a>, mark: &Mark) -> Asked<'a> {
+        let item = w.item(mark.item);
+        let target = w.item(mark.target);
+        let model = &w
+            .member(mark.target.project)
+            .unwrap_or(w.own())
+            .project
+            .model;
+        let link = &item.links[mark.link];
+        Asked {
+            item,
+            link,
+            target,
+            model,
+            key: key_in(model, target),
+            types: vec![link.link_type.clone()],
+        }
+    }
+
     /// Whether `l`, a link of a version of the item, leads to the same target.
     fn to_target(&self, l: &Link) -> bool {
         l.target == self.link.target
@@ -459,16 +482,7 @@ impl History {
         for &n in these {
             let mark = marks[n];
             let item = w.item(mark.item);
-            let target = w.item(mark.target);
-            let there = w.member(mark.target.project).unwrap_or(m);
-            walk.asked.push(Asked {
-                item,
-                link: &item.links[mark.link],
-                target,
-                model: &there.project.model,
-                key: key_in(&there.project.model, target),
-                types: vec![item.links[mark.link].link_type.clone()],
-            });
+            walk.asked.push(Asked::of(&w, &mark));
             let i = walk.asked.len() - 1;
             if !has_own_id(&m, mark.item, item) {
                 walk.answers[i] = Some(Recorded::unknown("its item has no id of its own"));

@@ -1219,7 +1219,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Obsolete(_) => ("obsolete", none),
         Command::Review(r) => (
             "review",
-            serde_json::json!({"list": r.list, "items": r.targets, "group": r.group}),
+            serde_json::json!({"list": r.list, "items": r.targets, "group": r.group, "undo": r.undo}),
         ),
         Command::Model(m) => {
             let edits = m.replace.is_some() || m.content.is_some() || m.from.is_some();
@@ -2529,6 +2529,7 @@ fn run_project(
             to,
             expected,
             group,
+            undo,
             query,
             list,
             all,
@@ -2579,11 +2580,13 @@ fn run_project(
                 limit,
                 reviewed_version: !no_reviewed_version,
                 stamp,
+                undo,
+                marks: Vec::new(),
                 by_assistant: false,
             };
             let r = review::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
-            if f == Format::Text && !r.reviewed {
+            if f == Format::Text && !r.reviewed && !r.undone {
                 // What changed in each target since the version its links were reviewed
                 // against, once for each target and version.
                 let mut seen: Vec<(&tyr_core::api::ItemSummary, String)> = Vec::new();
@@ -3604,6 +3607,7 @@ mod tests {
             ("check", "check", false),
             ("review SW-1", "review", true),
             ("review --list SW-1", "review", false),
+            ("review SW-1 --undo", "review", true),
             ("review", "review", false),
             ("review --group 5b1e09c2a7d4f310", "review", true),
             ("review SW-1 --group 5b1e09c2a7d4f310", "review", true),

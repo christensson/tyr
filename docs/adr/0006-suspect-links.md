@@ -148,6 +148,11 @@ links as *suspect* until someone confirms them.
   links nobody doubts, and people would learn to confirm unread (in 200 commits of tyr, 142 of
   1,620 tests had other code below an unchanged item). The report of a change says it instead:
   what each review followed, which reviews stand though their item changed, and which tests have other code below an item that stayed.
+- Amended 2027-01: a review can be taken back (`--undo`), by a person or an assistant, since it only
+  makes more links wait. The link gets the mark it had before, read from the history, so that what is
+  to be judged again is the change since then; a mark is never guessed, and none that holds for
+  the target's text of now is written: the link must wait afterwards. A UI takes back only the mark
+  it made, while the files hold it.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

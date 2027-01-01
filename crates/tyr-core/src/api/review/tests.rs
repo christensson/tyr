@@ -5,7 +5,7 @@ use crate::api::Access;
 use std::path::Path;
 
 /// Run git in `dir` without the user's configuration.
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let ok = crate::vcs::command_outside_repository("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
         .args(["-c", "commit.gpgsign=false"])
@@ -25,7 +25,7 @@ fn id(n: usize) -> String {
 }
 
 /// Item `n` with `text` and links to `targets`.
-fn item(n: usize, text: &str, targets: &[usize]) -> String {
+pub(super) fn item(n: usize, text: &str, targets: &[usize]) -> String {
     let links: String = targets
         .iter()
         .map(|t| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(*t)))

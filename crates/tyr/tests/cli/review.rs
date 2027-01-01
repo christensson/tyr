@@ -1648,3 +1648,80 @@ fn review_reads_the_history_of_named_items_only() {
     assert!(one > 0 && forty <= one + 2, "{one} {forty}");
     assert!(path < one, "{path} {one}");
 }
+
+/// <tyr-item id="8e348a84-0d8c-49fa-a252-f120508360db" type="integrationtest" runs_on="linux, macos">
+/// `tyr review ITEM --undo` takes the reviews of an item back and says how each link stands then;
+/// `review --list --strict` fails again, the diff says `review removed`, a second time there is nothing to
+/// take back (exit status 0), and a path and `--group` are refused. It asks git as often for an
+/// item with one link as for one with forty recorded in one commit.
+/// <tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"></tyr-link>
+/// <tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_review_taken_back() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let model = "vcs: git\nitems:\n  - {name: req, fields: [{name: key, type: string, unique: true}]}\nlinks:\n  - {name: refines, from: req, to: [req], review: true}\n";
+    write_file(p, "tyr-model.yaml", model);
+    let id = |n: usize| format!("{n:08}-1111-4111-8111-111111111111");
+    let item = |n: usize, targets: std::ops::Range<usize>| {
+        let links: String = targets
+            .map(|t| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(t)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\nText {n}.\n{links}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let targets: String = (1..41).map(|n| item(n, 0..0)).collect();
+    write_file(p, "r.md", &targets);
+    write_file(p, "t.md", &(item(101, 1..2) + &item(102, 1..41)));
+    if !git(p, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "First"]));
+    assert_eq!(tyr(p, &["review", "."]).code, 0);
+    assert!(git(p, &["commit", "-qam", "Second"]));
+    assert_eq!(tyr(p, &["review", "--list", "--strict"]).code, 0);
+
+    let counted = CountedGit::new();
+    let (r, one) = counted.run(p, &["review", "R-101", "--undo"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("taken back: R-101 ")
+            && r.stdout
+                .contains("(unreviewed)\ntook back 1 review: the link waits for review again\n"),
+        "{}",
+        r.stdout
+    );
+    let (r, forty) = counted.run(p, &["review", "R-102", "--undo"]);
+    assert!(r.stdout.contains("took back 40 reviews: "), "{}", r.stdout);
+    assert!(one > 0 && forty <= one + 2, "{one} {forty}");
+
+    assert_eq!(tyr(p, &["review", "--list", "--strict"]).code, 1);
+    let r = tyr(p, &["diff", "R-101"]);
+    assert!(r.stdout.contains("(review removed)"), "{}", r.stdout);
+    let was = std::fs::read_to_string(p.join("t.md")).unwrap();
+    let r = tyr(p, &["review", "R-101", "--undo"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("waits already: R-101 ")
+            && r.stdout.ends_with("(unreviewed)\nnothing to take back\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["review", "t.md", "--undo"]);
+    assert!(
+        r.code == 2 && r.stderr.contains("is a path"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(
+        p,
+        &["review", "R-101", "--undo", "--group", "5b1e09c2a7d4f310"],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert_eq!(std::fs::read_to_string(p.join("t.md")).unwrap(), was);
+}

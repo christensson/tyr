@@ -327,7 +327,8 @@ or fields change, `tyr_check` reports the link as suspect. Read both items, adju
 source if needed, then confirm with `tyr_review {items: [source], to: target}`. Only links you name are confirmed: a path, `.`,
 a `query`, or several items without `to` is refused. Give
 `expected` too, the target's `hash` from `tyr_show`, so that a text changed since you read it
-is not confirmed. The list puts links with only the same small change (a renamed value, a key,
+is not confirmed. `tyr_review {items, to, undo: true}` takes back a review made too soon: the link
+waits again, with the mark it had before. The list puts links with only the same small change (a renamed value, a key,
 line breaks) in `groups`; confirm one with `tyr_review {group: ID}` only when the user agrees
 that the change means nothing new. Asked when a link was reviewed, use `tyr_review {list: true, all: true}`,
 narrowed by `items` or `to`: `reviewed_in` names the commit that recorded each review, not who judged, and in `changed_since`

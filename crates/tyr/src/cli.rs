@@ -608,7 +608,9 @@ pub enum Command {
     /// own links are current and links to them wait, it says so (`to_these` in JSON).
     /// Marking says of each suspect link of an ITEM what was confirmed: the parts of the target
     /// that changed and the `tyr diff` command that shows them. It ends with what the write
-    /// changed in `tyr check`'s report about the items reviewed (`findings` in JSON). A listing ends with the links
+    /// changed in `tyr check`'s report about the items reviewed (`findings` in JSON).
+    /// ITEM --undo takes reviews back: each link gets the mark it had before, or none, and
+    /// waits for review again. A listing ends with the links
     /// external projects write to these items that wait for review there, one line per
     /// project with the command that lists them (`elsewhere` in JSON): they are reviewed
     /// in their own project. In a model that reviews no link type, a listing says so and
@@ -1508,6 +1510,12 @@ pub struct ReviewCli {
     /// changed since.
     #[arg(long, value_name = "ID", conflicts_with_all = ["list", "expected", "no_reviewed_version", "stamp", "strict", "tui"])]
     pub group: Option<String>,
+    /// Take the reviews of ITEM's links back, those --to and --link name only: the links wait
+    /// for review again. Each gets the mark of the last commit, or where that has the review
+    /// too, the one before the commit that recorded it; none where that is not known, or is of
+    /// the target's text of now.
+    #[arg(long, requires = "targets", conflicts_with_all = ["expected", "group", "query", "list", "all", "limit", "no_reviewed_version", "stamp", "strict", "tui"])]
+    pub undo: bool,
     /// Only links written in items this CEL query finds (see `tyr list --help`).
     #[arg(short = 'q', long, value_name = "QUERY", conflicts_with = "tui")]
     pub query: Option<String>,
@@ -1991,7 +1999,9 @@ Examples:
   tyr review reqs/sw --to SYS-BRK-1 Only links to SYS-BRK-1 from items in reqs/sw/
   tyr review . --link verifies      Every 'verifies' link of the project
   tyr review --group 5b1e09c2a7d4f310
-                                    The links of that group of the list";
+                                    The links of that group of the list
+  tyr review SW-BRK-1 --to SYS-BRK-1 --undo
+                                    Take that review back";
 
 const SET_HELP: &str = "\
 Examples:
