@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use super::became::Became;
 use super::diff::{
-    ItemDiff, Part, Selection, check_fields, item_diffs, models_compared, of_these_parts,
+    ItemChange, ItemDiff, Part, Selection, check_fields, item_diffs, models_compared,
+    of_these_parts,
 };
 use super::from_text::{Found, Prose};
 use super::merge::NotKept;
@@ -30,6 +31,7 @@ mod gone;
 mod item;
 mod model;
 mod next;
+pub(super) mod pair;
 mod reach;
 mod recorded;
 mod whose;
@@ -41,6 +43,7 @@ pub(super) use model::take_models;
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{PastModels, TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
+use pair::Untouched;
 use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
 pub use recorded::ReviewedIn;
@@ -487,14 +490,16 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let changes = changes(project, vcs.as_ref(), base, head)?;
 
     let head_at = head.map_or(At::WorkingTree, At::Rev);
+    let at = (At::Rev(base), head_at);
     let v = versions(
         model,
         vcs.as_ref(),
         &mut ScanCache::default(),
-        (At::Rev(base), head_at),
+        at,
         &changes.files,
     )?;
-    let mut changed = classify(ws, &v, head.is_none(), &scope, None);
+    let untouched = Untouched::between(model, vcs.as_ref(), at);
+    let mut changed = classify(ws, &v, (head.is_none(), &untouched), &scope, None);
     with_parts(ws, project, None, &v, &mut changed);
     let mut reviews = Reviews::new();
     reviewed_since(project, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
@@ -545,8 +550,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         also_changed,
         upstream,
         reaches,
-    } = affected(ws, &w, &listed, &reviews, &mut changed);
-    let refers = refers(ws, &w, &changed, &affected);
+    } = affected(ws, &w, &listed, &reviews, &mut changed, head.is_none());
+    let refers = refers(ws, &w, &changed, &affected, head.is_none());
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -591,14 +596,16 @@ fn external_changes(
     let (base, head) = (revs.0.as_deref().unwrap_or(vcs.head()), revs.1.as_deref());
     let changes = changes(project, vcs.as_ref(), base, head)?;
     let head_at = head.map_or(At::WorkingTree, At::Rev);
+    let at = (At::Rev(base), head_at);
     let v = versions(
         model,
         vcs.as_ref(),
         &mut ScanCache::default(),
-        (At::Rev(base), head_at),
+        at,
         &changes.files,
     )?;
-    let mut changed = classify_external(ws, k, project, &v, head.is_none());
+    let untouched = Untouched::between(model, vcs.as_ref(), at);
+    let mut changed = classify_external(ws, k, project, &v, (head.is_none(), &untouched));
     with_parts(ws, project, Some(pid), &v, &mut changed);
     reviewed_since(project, vcs.as_ref(), &v, (base, head), k, reviews)?;
     Ok((changed, changes.left_out))
@@ -647,7 +654,7 @@ fn reviewed_since(
                 .is_none_or(|b| b.reviewed != l.reviewed)
             {
                 let target = crate::scan::canonical_id(&l.target);
-                reviews.insert((k, id.clone(), l.link_type.clone(), target));
+                reviews.insert((k, it.id.clone(), l.link_type.clone(), target));
             }
         }
     }
@@ -665,7 +672,8 @@ fn with_parts(
 ) {
     let items = (changed.iter_mut()).filter(|c| c.change == Change::Modified && !c.is_document());
     for c in items {
-        let (parts, other) = super::diff::parts_changed(ws, project, pid, v, &c.item.id);
+        let (parts, other) =
+            super::diff::parts_changed(ws, project, pid, v, v.name(&c.item, false));
         (c.parts, c.other_fields) = (parts, c.became.is_some() && other);
     }
 }
@@ -677,7 +685,7 @@ fn classify_external(
     k: usize,
     project: &crate::scan::Project,
     vs: &Versions,
-    working_tree: bool,
+    (working_tree, untouched): (bool, &Untouched),
 ) -> Vec<ChangedItem> {
     let (before, now) = (&vs.before, &vs.now);
     let model = &project.model;
@@ -689,10 +697,16 @@ fn classify_external(
         .collect();
     let pid = ws.snapshot().world().ids[k].map(str::to_string);
     let summary = |it: &Item| match index.get(it.id.as_str()) {
-        Some(&i) if working_tree => ws.summary_ref(crate::graph::ItemRef {
-            project: k,
-            item: i,
-        }),
+        Some(&i)
+            if working_tree
+                && project.items[i].file == it.file
+                && project.items[i].line == it.line =>
+        {
+            ws.summary_ref(crate::graph::ItemRef {
+                project: k,
+                item: i,
+            })
+        }
         _ => ItemSummary {
             project: pid.clone(),
             ..ItemSummary::new(project, it)
@@ -723,7 +737,9 @@ fn classify_external(
         });
     }
     for (id, (b, _)) in before {
-        let still_there = now.contains_key(id) || (working_tree && index.contains_key(id.as_str()));
+        let here = || index.get(b.id.as_str()).map(|&i| &project.items[i]);
+        let still_there = now.contains_key(id)
+            || working_tree && here().is_some_and(|it| !vs.is_another(it, untouched));
         if !still_there {
             out.push(ChangedItem {
                 change: Change::Removed,
@@ -896,7 +912,7 @@ pub(super) fn reviewed_version(
                       start: Option<&str>,
                       paths: Vec<String>,
                       then: &[&str]| {
-        let mut walk = ItemWalk::new(history, reads, &it.id, paths, start);
+        let mut walk = ItemWalk::new(history, reads, &it.id, paths, start).of(it, false);
         while let Some(c) = walk.next()? {
             let Some(now) = c.now else { continue };
             let then: Vec<&str> = (std::iter::once(c.commit.id.as_str()))
@@ -996,7 +1012,7 @@ pub(super) fn last_change(model: &Model, vcs: &dyn Vcs, it: &Item) -> Option<Com
     }
     let mut reads = ItemReads::of(&it.id);
     let paths = vec![it.file.clone()];
-    let mut walk = ItemWalk::new((model, vcs), &mut reads, &it.id, paths, None);
+    let mut walk = ItemWalk::new((model, vcs), &mut reads, &it.id, paths, None).of(it, false);
     walk.next().ok().flatten().map(|c| c.commit)
 }
 
@@ -1054,13 +1070,16 @@ fn committed<E>(
     Ok((true, if paths.is_empty() { own() } else { paths }))
 }
 
-/// The items of changed files, by id, each with the version of the file it is in.
+/// The items of changed files, by id, each with the version of the file it is in. Of items that
+/// share an id, all but one have a name of their own ([`pair::by_id`]).
 pub(super) type ItemsById = BTreeMap<String, (Item, Rc<Scanned>)>;
 
 /// The two versions of changed files: their items by id, and each file's versions.
 pub(super) struct Versions {
     pub(super) before: ItemsById,
     pub(super) now: ItemsById,
+    /// Where the items that share an id stand, before and now.
+    shared: [pair::Shared; 2],
     files: HashMap<String, FileVersions>,
 }
 
@@ -1079,9 +1098,57 @@ impl Versions {
         self.files.contains_key(path)
     }
 
+    /// The name that the item `it`, as it stands in the newer version, has in `now`, or with
+    /// `gone` the one that `it` of the older version has in `before`: its id, but for one that
+    /// shares it.
+    pub(super) fn name<'s>(&'s self, it: &'s ItemSummary, gone: bool) -> &'s str {
+        self.shared[usize::from(!gone)].name(&it.id, &it.file, it.line)
+    }
+
+    /// The name of the item that stands as `now` in the newer version, or as `was` in the older
+    /// one: `id`, but for one that shares it.
+    fn name_of<'s>(&'s self, id: &'s str, now: Option<&Item>, was: Option<&Item>) -> &'s str {
+        let [before, after] = &self.shared;
+        let at = |shared: &'s pair::Shared, it: &Item| shared.name(id, &it.file, it.line);
+        match (now, was) {
+            (Some(it), _) => at(after, it),
+            (None, Some(it)) => at(before, it),
+            (None, None) => id,
+        }
+    }
+
+    /// The name of item `it` of `project`, which may be older or newer than the two versions: of
+    /// items that share its id, the one with its key, else in its file.
+    pub(super) fn name_here(&self, project: &crate::scan::Project, it: &Item) -> String {
+        let like = |all: &ItemsById| {
+            let all: Vec<(&String, &Item)> = (pair::names(all, &it.id))
+                .filter_map(|name| Some((name, &all.get(name)?.0)))
+                .collect();
+            let at = pair::which(&project.model, all.iter().map(|(_, x)| *x), it, None)?;
+            Some(all[at].0.clone())
+        };
+        (like(&self.now).or_else(|| like(&self.before))).unwrap_or_else(|| it.id.clone())
+    }
+
+    /// Whether `it` of the working tree, with the id of one that is gone from the changed files,
+    /// is another item than that: it stands among these files as itself, or stood where it
+    /// stands before.
+    fn is_another(&self, it: &Item, untouched: &Untouched) -> bool {
+        pair::names(&self.now, &it.id).next().is_some() || untouched.has(self, &it.file, &it.id)
+    }
+
+    /// Whether `it` is the item that has its id itself in `all`.
+    fn has_its_id(all: &ItemsById, it: &Item) -> bool {
+        (all.get(&it.id)).is_some_and(|(x, _)| x.file == it.file && x.line == it.line)
+    }
+
     /// The prose the added item `it` was made from (`made`), or the removed item `it` was
     /// turned into, in the other version of its file (see [`super::from_text`]).
     pub(super) fn prose(&self, model: &Model, it: &Item, made: bool) -> Option<&Found> {
+        // Of items that share an id only the one that has it.
+        if !Self::has_its_id(if made { &self.now } else { &self.before }, it) {
+            return None;
+        }
         let f = self.files.get(&it.file)?;
         let (Some(old), Some(new)) = (&f.old, &f.new) else {
             return None;
@@ -1089,7 +1156,7 @@ impl Versions {
         let found = if made {
             f.made.get_or_init(|| {
                 let added: Vec<&Item> = (new.items.iter())
-                    .filter(|x| !self.before.contains_key(&x.id))
+                    .filter(|x| !self.before.contains_key(&x.id) && Self::has_its_id(&self.now, x))
                     .collect();
                 super::from_text::matches(
                     model,
@@ -1103,7 +1170,7 @@ impl Versions {
         } else {
             f.back.get_or_init(|| {
                 let removed: Vec<&Item> = (old.items.iter())
-                    .filter(|x| !self.now.contains_key(&x.id))
+                    .filter(|x| !self.now.contains_key(&x.id) && Self::has_its_id(&self.before, x))
                     .collect();
                 super::from_text::matches(
                     model,
@@ -1129,8 +1196,14 @@ pub(super) fn versions(
     changes: &[FileChange],
 ) -> Result<Versions> {
     let (base, head) = at;
-    let mut now = ItemsById::new();
-    let mut before = ItemsById::new();
+    let mut now = pair::WithId::new();
+    let mut before = pair::WithId::new();
+    let add = |to: &mut pair::WithId, v: &Rc<Scanned>| {
+        for it in &v.items {
+            let all = to.entry(it.id.clone()).or_default();
+            all.push((it.clone(), v.clone()));
+        }
+    };
     let mut files = HashMap::new();
     for c in changes {
         let mut new = None;
@@ -1141,19 +1214,13 @@ pub(super) fn versions(
         if c.status != FileStatus::Deleted
             && let Some(v) = version(model, vcs, cache, c.new.as_deref(), head, &c.path)?
         {
-            for it in &v.items {
-                now.entry(it.id.clone()).or_insert((it.clone(), v.clone()));
-            }
+            add(&mut now, &v);
             new = Some(v);
         }
         if c.status != FileStatus::Added
             && let Some(v) = version(model, vcs, cache, c.old.as_deref(), base, &c.path)?
         {
-            for it in &v.items {
-                before
-                    .entry(it.id.clone())
-                    .or_insert((it.clone(), v.clone()));
-            }
+            add(&mut before, &v);
             old = Some(v);
         }
         files.insert(
@@ -1166,7 +1233,13 @@ pub(super) fn versions(
             },
         );
     }
-    Ok(Versions { before, now, files })
+    let ([before, now], shared) = pair::by_id(model, before, now);
+    Ok(Versions {
+        before,
+        now,
+        shared,
+        files,
+    })
 }
 
 /// The items added, modified or removed between the two versions of changed files, in
@@ -1177,7 +1250,7 @@ pub(super) fn versions(
 fn classify(
     ws: &Workspace,
     vs: &Versions,
-    working_tree: bool,
+    (working_tree, untouched): (bool, &Untouched),
     scope: &Scope,
     only: Option<&str>,
 ) -> Vec<ChangedItem> {
@@ -1186,7 +1259,9 @@ fn classify(
     let project = ws.project();
     let graph = ws.graph();
     let summary = |it: &Item| match graph.by_id.get(&it.id) {
-        Some(&i) if working_tree => ws.summary(i),
+        Some(&i) if working_tree && ws.item(i).file == it.file && ws.item(i).line == it.line => {
+            ws.summary(i)
+        }
         _ => ItemSummary::new(project, it),
     };
     let mut changed = Vec::new();
@@ -1218,7 +1293,9 @@ fn classify(
     }
     for (id, (b, _)) in before.iter().filter(|(id, _)| wanted(id)) {
         // Gone from the changed files and, for the working tree, from the whole project.
-        let still_there = now.contains_key(id) || (working_tree && graph.by_id.contains_key(id));
+        let here = || graph.by_id.get(&b.id).map(|&i| ws.item(i));
+        let still_there = now.contains_key(id)
+            || working_tree && here().is_some_and(|it| !vs.is_another(it, untouched));
         if !still_there && scope.contains(&b.file) {
             changed.push(ChangedItem {
                 change: Change::Removed,
@@ -1553,15 +1630,15 @@ pub fn log_each(
     }
 }
 
-/// The diff of the item `id` between the two versions of `changes`; none when nothing
-/// compared differs.
+/// The diff of item `it` of the working tree between the two versions of `changes`; none when
+/// nothing compared differs.
 fn item_diff(
     ws: &Workspace,
     vcs: &dyn Vcs,
     args: &LogArgs,
     at: (At, At),
     changes: Vec<FileChange>,
-    id: &str,
+    it: &Item,
 ) -> Result<Vec<ItemDiff>> {
     let model = &ws.project().model;
     let changes: Vec<FileChange> = changes
@@ -1569,16 +1646,22 @@ fn item_diff(
         .filter(|c| in_project(model, &c.path))
         .collect();
     let v = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
+    if Untouched::between(model, vcs, at).has(&v, &it.file, &it.id) {
+        return Ok(Vec::new());
+    }
     Ok(item_diffs(
         ws,
         &v,
-        &[id.to_string()],
+        &[v.name_of(&it.id, Some(it), None).to_string()],
         &args.selection(),
         &args.options(),
         (vcs, at.1),
         false,
     ))
 }
+
+/// One item that is asked for alone: its id, and how it stands in the newer version and the older.
+type Only<'a> = (&'a str, Option<&'a Item>, Option<&'a Item>);
 
 /// The items a change of `files` touched, in `scope` (with `only`, that one alone), and with
 /// diffs what it did to each. With diffs, an item counts as changed only when its diff shows
@@ -1592,16 +1675,19 @@ fn changed_in(
     at: (At, At),
     files: &[FileChange],
     scope: &Scope,
-    only: Option<&str>,
+    only: Option<Only>,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
     let working_tree = matches!(at.1, At::WorkingTree);
-    let v = versions(&ws.project().model, vcs, cache, at, files)?;
-    let mut changed = classify(ws, &v, working_tree, scope, only);
+    let model = &ws.project().model;
+    let v = versions(model, vcs, cache, at, files)?;
+    let only = only.map(|(id, now, was)| v.name_of(id, now, was));
+    let untouched = Untouched::between(model, vcs, at);
+    let mut changed = classify(ws, &v, (working_tree, &untouched), scope, only);
     if !args.with_diffs() {
         return Ok((changed, Vec::new()));
     }
     let ids: Vec<String> = (changed.iter().filter(|c| !c.is_document()))
-        .map(|c| c.item.id.clone())
+        .map(|c| v.name(&c.item, c.change == Change::Removed).to_string())
         .collect();
     let mut found = item_diffs(
         ws,
@@ -1617,8 +1703,16 @@ fn changed_in(
         found.extend((documents.into_iter()).filter(|d| scope.contains(&d.item.file)));
         found.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     }
-    changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+    with_a_diff(&v, &mut changed, &found);
     Ok((changed, found))
+}
+
+/// Of the items `changed` between the versions `v`, those alone of which `found` has a diff.
+fn with_a_diff(v: &Versions, changed: &mut Vec<ChangedItem>, found: &[ItemDiff]) {
+    let found: HashSet<&str> = (found.iter())
+        .map(|d| v.name(&d.item, d.change == ItemChange::Removed))
+        .collect();
+    changed.retain(|c| found.contains(v.name(&c.item, c.change == Change::Removed)));
 }
 
 fn item_log_each(
@@ -1683,8 +1777,9 @@ fn item_log_each(
             at: from.own.clone(),
             paths: from.paths.clone(),
             given: from.given,
+            key: from.key.clone(),
         };
-        return item_log_commits(ws, vcs.as_ref(), args, &it.id, place, after, of, on);
+        return item_log_commits(ws, vcs.as_ref(), args, (it, false), place, after, of, on);
     }
     let since = (args.since.as_deref())
         .map(|s| since_commit(vcs.as_ref(), s))
@@ -1699,7 +1794,7 @@ fn item_log_each(
     let mut working_tree_diffs = Vec::new();
     if diffs && let Ok(changes) = changes {
         let at = (At::Rev(vcs.head()), At::WorkingTree);
-        working_tree_diffs = item_diff(ws, vcs.as_ref(), args, at, changes, &it.id)?;
+        working_tree_diffs = item_diff(ws, vcs.as_ref(), args, at, changes, it)?;
         // What is shown as uncommitted is what the diff shows.
         uncommitted = !working_tree_diffs.is_empty();
     }
@@ -1723,8 +1818,9 @@ fn item_log_each(
         at: vcs::Position::default(),
         paths,
         given: 0,
+        key: None,
     };
-    item_log_commits(ws, vcs.as_ref(), args, &it.id, place, after, of, on)
+    item_log_commits(ws, vcs.as_ref(), args, (it, false), place, after, of, on)
 }
 
 /// The log of an item that is not here under the name asked for.
@@ -1763,19 +1859,33 @@ fn gone_log_each(
                 at: f.own,
                 paths: f.paths,
                 given: f.given,
+                key: f.key,
             },
             f.after,
         ),
         None => (
             Place {
-                at: vcs::Position::default(),
+                at: vcs::Position {
+                    start: gone.start.unwrap_or_default(),
+                    read: 0,
+                },
                 paths: gone.paths,
                 given: 0,
+                key: None,
             },
             since.map(|c| c.id),
         ),
     };
-    item_log_commits(ws, vcs, args, &gone.id, place, after, of, on)
+    item_log_commits(
+        ws,
+        vcs,
+        args,
+        (&gone.then, gone.apart),
+        place,
+        after,
+        of,
+        on,
+    )
 }
 
 /// The commit that `since` names: the last one by that date, or the version. Which one it
@@ -1810,14 +1920,14 @@ fn since_commit(vcs: &dyn Vcs, since: &str) -> Result<Commit> {
     })
 }
 
-/// The commits that changed item `id` from a position and the files it is in there on, then
-/// the end; `after`: only those not in that commit's own history.
+/// The commits that changed item `it` from a position and the files it is in there on, then
+/// the end (`apart`: its id is known to be another item's too); `after`: only those not in that commit's own history.
 #[allow(clippy::too_many_arguments)]
 fn item_log_commits(
     ws: &Workspace,
     vcs: &dyn Vcs,
     args: &LogArgs,
-    id: &str,
+    (it, apart): (&Item, bool),
     place: Place,
     after: Option<String>,
     of: [u8; 8],
@@ -1826,9 +1936,11 @@ fn item_log_commits(
     let model = &ws.project().model;
     let limit = args.limit.unwrap_or(20).max(1);
     let depth = args.depth();
+    let id = it.id.as_str();
     let mut reads = ItemReads::of(id);
-    let mut walk =
-        ItemWalk::from((model, vcs), &mut reads, id, place, after.clone()).with_losses(ws);
+    let mut walk = ItemWalk::from((model, vcs), &mut reads, id, place, after.clone())
+        .with_losses(ws)
+        .of(it, apart);
     let mut cache = ScanCache::default();
     let mut end = LogEnd::default();
     let mut found = 0;
@@ -1850,6 +1962,7 @@ fn item_log_commits(
                 ext: Vec::new(),
                 paths: place.paths,
                 given: place.given,
+                key: place.key,
             };
             end.next = Some(next.encode());
             break;
@@ -1864,9 +1977,10 @@ fn item_log_commits(
             // Both versions come from the changes' content handles.
             let at = (At::Nowhere, At::Made(&c.commit.id));
             let all = Scope::default();
+            let only = (id, c.now.as_ref(), c.was.as_ref());
             cache.next_generation();
             (_, diffs) = of_the_commit(&c.sides(model, vcs)?, |files| {
-                changed_in(ws, vcs, args, &mut cache, at, files, &all, Some(id))
+                changed_in(ws, vcs, args, &mut cache, at, files, &all, Some(only))
             })?;
             // Commits that changed nothing compared are left out, and not counted as found.
             if diffs.is_empty() && not_kept.is_none() && args.filters() {
@@ -2313,22 +2427,44 @@ fn of_the_commit(
     sides: &[Vec<FileChange>],
     mut changed: impl FnMut(&[FileChange]) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)>,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
-    // Two documents may have one id by mistake (a copied file): their path tells them apart.
-    fn key(i: &ItemSummary) -> (String, Option<String>) {
-        let file = document::is_document(i).then(|| i.file.clone());
-        (i.id.clone(), file)
+    // Two documents may have one id by mistake (a copied file): their path tells them apart. So
+    // does the place of two items with one id (`several`), which is one for all sides where the
+    // merge has the item.
+    type Key = (String, Option<(String, usize)>);
+    fn key(c: &ChangedItem, several: &HashSet<String>) -> Key {
+        let i = &c.item;
+        let place = match (c.is_document(), several.contains(&i.id)) {
+            (true, _) => Some((i.file.clone(), 0)),
+            (false, true) if c.change == Change::Removed => Some((String::new(), 0)),
+            (false, true) => Some((i.file.clone(), i.line)),
+            (false, false) => None,
+        };
+        (i.id.clone(), place)
     }
-    fn same(a: &ItemSummary, b: &ItemSummary) -> bool {
-        a.id == b.id && (a.file == b.file || !document::is_document(a))
-    }
+    // One that the merge has is called the same against each side: with another key it is another
+    // item.
+    let alike = |a: &ChangedItem, b: &ChangedItem| {
+        let named = a.item.key.is_some() && b.item.key.is_some();
+        let removed = a.change == Change::Removed && b.change == Change::Removed;
+        a.is_document() || removed || !named || a.item.key == b.item.key
+    };
+    let mut several: HashSet<String> = HashSet::new();
     // The fewest files first: mostly they alone tell that the merge changed nothing itself.
     let mut order: Vec<usize> = (0..sides.len()).collect();
     order.sort_by_key(|&k| sides[k].len());
     let mut found: Vec<(usize, Vec<ChangedItem>, Vec<ItemDiff>)> = Vec::new();
     for k in order {
         let (mut items, diffs) = changed(&sides[k])?;
+        let mut ids: HashSet<&str> = HashSet::new();
+        for c in items.iter().filter(|c| !c.is_document()) {
+            if !ids.insert(&c.item.id) {
+                several.insert(c.item.id.clone());
+            }
+        }
         if let Some((_, before, _)) = found.last() {
-            items.retain(|c| before.iter().any(|b| same(&b.item, &c.item)));
+            let before: HashMap<Key, &ChangedItem> =
+                before.iter().map(|b| (key(b, &several), b)).collect();
+            items.retain(|c| (before.get(&key(c, &several))).is_some_and(|b| alike(b, c)));
         }
         if items.is_empty() {
             return Ok((Vec::new(), Vec::new()));
@@ -2336,23 +2472,39 @@ fn of_the_commit(
         found.push((k, items, diffs));
     }
     // The last has the items that all have.
-    let own: HashSet<(String, Option<String>)> = (found.last().iter())
-        .flat_map(|(_, items, _)| items.iter().map(|c| key(&c.item)))
+    let own: HashSet<Key> = (found.last().iter())
+        .flat_map(|(_, items, _)| items.iter().map(|c| key(c, &several)))
         .collect();
     found.sort_by_key(|(k, ..)| *k);
+    let by_key: Vec<HashMap<Key, Vec<&ChangedItem>>> = (found.iter())
+        .map(|(_, items, _)| {
+            let mut all: HashMap<Key, Vec<&ChangedItem>> = HashMap::new();
+            for c in items {
+                all.entry(key(c, &several)).or_default().push(c);
+            }
+            all
+        })
+        .collect();
     let (mut items, mut diffs) = (Vec::new(), Vec::new());
     for c in found.first().map_or(&[][..], |f| &f.1) {
-        if !own.contains(&key(&c.item)) {
+        let its_key = key(c, &several);
+        if !own.contains(&its_key) {
             continue;
         }
-        let (c, of) = (found.iter())
-            .find_map(|(_, items, diffs)| {
-                let c = items.iter().find(|o| same(&o.item, &c.item))?;
-                (c.change != Change::Added).then_some((c, diffs))
+        let (c, of) = (found.iter().zip(&by_key))
+            .find_map(|((.., diffs), by_key)| {
+                // Of several removed with one id, the one that was called so there.
+                let all = by_key.get(&its_key)?;
+                let c = (all.iter().find(|o| o.item.key == c.item.key)).or(all.first())?;
+                (c.change != Change::Added).then_some((*c, diffs))
             })
             .unwrap_or((c, &found[0].2));
         items.push(c.clone());
-        diffs.extend(of.iter().filter(|d| same(&d.item, &c.item)).cloned());
+        let its = |d: &&ItemDiff| {
+            let (a, b) = (&d.item, &c.item);
+            a.id == b.id && a.file == b.file && (c.is_document() || a.line == b.line)
+        };
+        diffs.extend(of.iter().filter(its).cloned());
     }
     Ok((items, diffs))
 }
@@ -2720,7 +2872,8 @@ fn external_changed_in(
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
     let working_tree = matches!(at.1, At::WorkingTree);
     let v = versions(&project.model, vcs, cache, at, files)?;
-    let mut changed = classify_external(ws, k, project, &v, working_tree);
+    let untouched = Untouched::between(&project.model, vcs, at);
+    let mut changed = classify_external(ws, k, project, &v, (working_tree, &untouched));
     if !args.with_diffs() {
         return Ok((changed, Vec::new()));
     }
@@ -2734,7 +2887,7 @@ fn external_changed_in(
         &args.options(),
         (vcs, at.1),
     );
-    changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+    with_a_diff(&v, &mut changed, &found);
     Ok((changed, found))
 }
 

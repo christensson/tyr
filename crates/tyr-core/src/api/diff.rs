@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::became::Became;
 use super::from_text::Prose;
 use super::history::{
-    self, At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, versions,
+    self, At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, pair::Untouched,
+    versions,
 };
 use super::scope::Scope;
 use super::version::{Changes, changes, commit_changes};
@@ -497,7 +498,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             .collect(),
     };
     let ids: Vec<String> = match (own, gone) {
-        (Some(i), _) => vec![ws.item(i).id.clone()],
+        (Some(i), _) => vec![v.name_here(project, ws.item(i)).to_string()],
         (None, Some(r)) => match find(ws, before, now, r) {
             Some(id) => vec![id],
             None if !documents.is_empty() => Vec::new(),
@@ -528,7 +529,15 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     });
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
-    let mut items = item_diffs(ws, &v, &ids, &sel, &opts, (vcs.as_ref(), at.1), single);
+    let untouched = own.filter(|&i| {
+        let it = ws.item(i);
+        Untouched::between(model, vcs.as_ref(), at).has(&v, &it.file, &it.id)
+    });
+    let mut items = match untouched {
+        // What changed is another item, which had the same id.
+        Some(i) => vec![unchanged(ws.summary(i))],
+        None => item_diffs(ws, &v, &ids, &sel, &opts, (vcs.as_ref(), at.1), single),
+    };
     items.extend(documents);
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     // The changes of the projects the model lists, each read through its own version control,
@@ -623,26 +632,26 @@ fn test_code_changed(
         all.push((was, now));
         for (k, it, text) in [(0, was, &old.text), (1, now, &new.text)] {
             let file = files[k].entry(&it.file);
-            file.or_insert((text, BTreeSet::new())).1.insert(id);
+            file.or_insert((text, BTreeSet::new())).1.insert(&it.id);
         }
     }
     let [was, is] = files.map(|files| {
-        let mut out: HashMap<String, String> = HashMap::new();
+        // By file too: two items may share an id.
+        let mut out: HashMap<&str, HashMap<String, String>> = HashMap::new();
         for (file, (text, ids)) in files {
             crate::stop::here();
             let path = project.model.root.join(file);
             let asked = |id: &str| ids.contains(id);
-            out.extend(crate::edit::places::test_code(
-                &project.model,
-                &path,
-                text,
-                &asked,
-            ));
+            let found = crate::edit::places::test_code(&project.model, &path, text, &asked);
+            out.entry(file).or_default().extend(found);
         }
         out
     });
+    let code = |all: &HashMap<&str, HashMap<String, String>>, it: &Item| {
+        all.get(it.file.as_str())?.get(&it.id).cloned()
+    };
     (all.into_iter())
-        .filter(|(_, it)| match (was.get(&it.id), is.get(&it.id)) {
+        .filter(|(old, it)| match (code(&was, old), code(&is, it)) {
             (Some(a), Some(b)) => a != b,
             // At no test in one of them: `check` says so.
             _ => false,
@@ -769,15 +778,17 @@ fn external_item(
         at,
         &changes.files,
     )?;
-    let id = &m.project.items[t.item].id;
-    let d = match (v.before.get(id), v.now.get(id)) {
+    let it = &m.project.items[t.item];
+    let name = v.name_here(m.project, it);
+    let untouched = Untouched::between(model, vcs.as_ref(), at).has(&v, &it.file, &it.id);
+    let d = match (v.before.get(&name), v.now.get(&name)) {
         // Its file did not change: neither did the item.
         (None, None) => unchanged(ws.summary_ref(t)),
+        _ if untouched => unchanged(ws.summary_ref(t)),
         (old, new) => compare(ws, m.project, Some(pid), &v, (old, new), sel, opts),
     };
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
-    let it = &m.project.items[t.item];
     let last_change = (default_versions
         && sel.everything()
         && !opts.ignore_whitespace
@@ -1193,7 +1204,8 @@ pub(super) fn item_diffs(
                 let mut d = compare(ws, ws.project(), None, v, (old, new), sel, opts);
                 if working_tree
                     && d.change != ItemChange::Removed
-                    && let Some(&i) = ws.graph().by_id.get(id)
+                    && let Some(&i) = ws.graph().by_id.get(&d.item.id)
+                    && (ws.item(i).file == d.item.file && ws.item(i).line == d.item.line)
                 {
                     d.item = ws.summary(i);
                 }
@@ -1291,9 +1303,11 @@ fn find(ws: &Workspace, before: &ItemsById, now: &ItemsById, reference: &str) ->
     if before.contains_key(&wanted) || now.contains_key(&wanted) {
         return Some(wanted);
     }
+    // Where items share an id, the beginning of it finds the one that has it.
+    let start = reference.to_ascii_lowercase();
     let mut found: BTreeSet<&String> = BTreeSet::new();
     for (id, (it, _)) in before.iter().chain(now.iter()) {
-        let prefix = reference.len() >= 4 && id.starts_with(&reference.to_ascii_lowercase());
+        let prefix = reference.len() >= 4 && *id == it.id && id.starts_with(&start);
         if prefix || item_key(project, it).as_deref() == Some(reference) {
             found.insert(id);
         }

@@ -10,7 +10,7 @@ change needs, common pitfalls.
   `still_decided.rs` what a write leaves decided though its content changed, for every front end;
   `left.rs` what is left of a write's findings after `check --fix`;
   `history.rs` log and impact (`history/item.rs` an item's commits, `history/whose.rs` the other projects a commit changed, `history/gone.rs` of one that is gone,
-  by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
+  by its id; `history/pair.rs` which of two items with one id is which in the other version; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
   reaches; `history/recorded.rs` the commit that recorded a link's review and what of its item changed since), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
   question, `ops/deleting`; ADR 0062), `link/pointing.rs` links pointed at

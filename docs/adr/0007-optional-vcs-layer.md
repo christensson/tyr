@@ -104,6 +104,14 @@ deleted first and put back in another file later) begins anew at the second. `ty
 any move in one commit are followed; `tyr log` of the project shows the rest. To look further
 would cost a search through all files (`git log -S`, 1 to 3 s) for every item's first commit.
 
+**Amended 2027-01: two items with one id.** Two items may have one id for a while
+(`duplicate-id`). A comparison then takes those with the same key, or else in the same file, as one
+item, and each other one as added or removed. Before, the first changed file of each version won, and
+a removal was told as a change of the item that stayed. An item that has its id alone in both versions
+is one item, whatever changed in it, its key too. Whatever links to the id is told as affected, since
+the link may have meant either. The log of one item follows its key where its id is shared, and stops
+where it was added beside the other one.
+
 **Amended 2026-12: one search for an item that is gone.** `tyr log S-3`, when nothing here is called
 `S-3`, runs `git log -S` for the key, and once more for the id of the item that had it: one question
 for an item that somebody asks for by name, not one for every item. It is stopped after 2 s together

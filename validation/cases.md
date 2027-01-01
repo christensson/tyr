@@ -3818,6 +3818,28 @@ Malfunction it reveals: A change reported to affect nothing once its links are r
 ```
 
 ```xml tyr
+<tyr-item id="10a95d10-6fa7-4262-868e-27c3afec3939" type="case">
+```
+
+### One of two items with one id removed
+
+Fault: At the base `R-1` and `R-2` have one id, and `R-3` and `R-4` another one. At the head `R-2` and `R-4` are gone; the file of `R-1` is untouched, and `R-3` has another text.
+
+Near miss: `R-5` has its id alone, and at the head it stands in another file, with another key and text: it is one item still.
+
+Expected: `report --base HEAD` and `report --since HEAD` list `R-2` and `R-4` as removed, `R-3` and `R-6` as modified, `R-6` moved from `e.md`, and `R-1` not at all. `T-1`, `T-2` and `T-3` are affected: a link to the shared id may have meant either.
+
+Malfunction it reveals: The removal of a requirement told as a change of another one, or not at all.
+
+```xml tyr
+<tyr-field name="case">report-change-duplicate-id</tyr-field>
+<tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+<tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="de56ed82-5eeb-48e6-867a-81807310c7ab" type="case">
 ```
 

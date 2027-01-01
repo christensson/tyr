@@ -17,6 +17,8 @@ pub(super) struct Next {
     pub(super) paths: Vec<String>,
     /// And how many of the commits found together there were listed ([`super::Place`]).
     pub(super) given: usize,
+    /// And the key the item has there, when it shared its id.
+    pub(super) key: Option<String>,
 }
 
 /// Where the log of an external project stopped, and its commits listed already though
@@ -199,6 +201,9 @@ impl Next {
                 after(w, &e.after);
                 w.list(&e.listed, |w, c| w.id(c));
             });
+            if let Some(key) = self.key.as_ref().filter(|k| !k.is_empty()) {
+                w.text(key);
+            }
         }
         b64_encode(&w.0)
     }
@@ -225,6 +230,9 @@ impl Next {
                     listed: r.list(NextReader::id)?,
                 })
             })?;
+            if !r.0.is_empty() {
+                next.key = Some(r.text().filter(|k| !k.is_empty())?);
+            }
         }
         r.0.is_empty().then_some(next)
     }

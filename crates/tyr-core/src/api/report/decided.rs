@@ -1,13 +1,14 @@
 //! What became of the items decided at the base (`done:`, ADR 0063): decided as before with
 //! another content, no longer decided, retired or gone. Each version is read by its own model.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{Named, is_zero, named};
 use crate::api::Workspace;
+use crate::api::history::pair;
 use crate::api::scope::Scope;
 use crate::api::still_decided::{self, links_gone, target};
 use crate::decided::{self, Decided};
@@ -122,17 +123,33 @@ pub(super) struct Found {
     pub notes: Vec<String>,
 }
 
-/// The items of `ws` by id; `None` for an id that several have.
-fn by_id(ws: &Workspace) -> HashMap<&str, Option<usize>> {
-    let mut all = HashMap::new();
-    for (i, it) in ws.project().items.iter().enumerate() {
-        if !it.id.is_empty() {
-            all.entry(it.id.as_str())
-                .and_modify(|at| *at = None)
-                .or_insert(Some(i));
+/// What an item of one version is in the other: an item there, none, or not known, where two
+/// items have its id and their keys do not tell.
+#[derive(Clone, Copy, PartialEq)]
+enum Other {
+    Is(usize),
+    None,
+    Unknown,
+}
+
+/// Each item of `base` with what it is in `head`, and the other way round.
+fn paired(base: &Workspace, head: &Workspace) -> [Vec<Other>; 2] {
+    let (then, now) = (base.project(), head.project());
+    let mut out = [then, now].map(|p| vec![Other::Unknown; p.items.len()]);
+    let (was, is) = (pair::places(then), pair::places(now));
+    for id in (was.keys().chain(is.keys())).collect::<BTreeSet<_>>() {
+        let of = |all: &BTreeMap<&str, Vec<usize>>| all.get(id).cloned().unwrap_or_default();
+        let p = pair::pair_at((then, &of(&was)), (now, &of(&is)));
+        if !p.sure {
+            continue;
         }
+        for (i, j) in p.both {
+            (out[0][i], out[1][j]) = (Other::Is(j), Other::Is(i));
+        }
+        p.before.iter().for_each(|&i| out[0][i] = Other::None);
+        p.now.iter().for_each(|&j| out[1][j] = Other::None);
     }
-    all
+    out
 }
 
 /// The value of a field as written.
@@ -202,7 +219,7 @@ fn same_type(old: &Item, new: &Item, now: &Model) -> bool {
 /// What became of the items of `base` in `scope` that were decided there. `rev`: its name.
 pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope: &Scope) -> Found {
     let (then, now) = (&base.project().model, &head.project().model);
-    let (was, is) = (by_id(base), by_id(head));
+    let [is, was] = paired(base, head);
     let mut counts: BTreeMap<(String, String), DecidedThen> = BTreeMap::new();
     let mut out = Found::default();
     // By type and field, the items of which the model alone says something else now.
@@ -215,12 +232,15 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
         if decided.is_empty() {
             continue;
         }
-        let at = is.get(old.id.as_str()).copied();
-        let new = at.flatten().map(|k| head.item(k));
+        let at = match is[i] {
+            Other::Is(k) => Some(k),
+            Other::None | Other::Unknown => None,
+        };
+        let new = at.map(|k| head.item(k));
         if !scope.contains(&old.file) && !new.is_some_and(|n| scope.contains(&n.file)) {
             continue;
         }
-        let twice = at == Some(None) || was.get(old.id.as_str()) == Some(&None);
+        let unknown = is[i] == Other::Unknown;
         let mut changed: Option<Vec<String>> = None;
         for Decided { field, value: v } in decided {
             let key = (old.item_type.clone(), field.name.clone());
@@ -236,7 +256,7 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
             let mut parts = Vec::new();
             let mut name = &field.name;
             let became = match new {
-                _ if twice => DecidedNow::NotCompared,
+                _ if unknown => DecidedNow::NotCompared,
                 None => DecidedNow::Gone,
                 Some(new) if new.obsolete => DecidedNow::Obsolete,
                 Some(new) => {
@@ -280,7 +300,7 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
                 DecidedNow::NotCompared => &mut c.not_compared,
             } += 1;
             out.changed.push(DecidedChanged {
-                item: match at.flatten().filter(|_| !twice) {
+                item: match at {
                     Some(k) => named(head, ItemRef::local(k)),
                     None => named(base, ItemRef::local(i)),
                 },
@@ -295,17 +315,14 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
             });
         }
     }
-    for it in &head.project().items {
-        let old = match was.get(it.id.as_str()) {
+    for (it, was) in head.project().items.iter().zip(was) {
+        let old = match was {
             // Without an id, or with one of two items: not known.
-            Some(None) => continue,
-            Some(Some(k)) => Some(base.item(*k)),
-            None => None,
+            Other::Unknown => continue,
+            Other::Is(k) => Some(base.item(k)),
+            Other::None => None,
         };
-        if it.obsolete
-            || !scope.contains(&it.file)
-            || !matches!(is.get(it.id.as_str()), Some(Some(_)))
-        {
+        if it.obsolete || !scope.contains(&it.file) {
             continue;
         }
         for d in decided::values(now, it) {

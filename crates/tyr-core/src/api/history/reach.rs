@@ -109,6 +109,7 @@ pub(super) fn refers(
     w: &World,
     changed: &[ChangedItem],
     affected: &[AffectedItem],
+    working_tree: bool,
 ) -> Vec<Refers> {
     let modified: HashMap<ItemRef, &ChangedItem> = (changed.iter())
         .filter(|c| c.affects && c.change == Change::Modified)
@@ -123,18 +124,24 @@ pub(super) fn refers(
         return Vec::new();
     }
     let ours = |s: &&ItemSummary| s.project.is_none();
-    let listed: HashSet<&str> = (changed.iter().filter(|c| c.affects).map(|c| &c.item))
-        .chain(affected.iter().map(|a| &a.item))
-        .filter(ours)
+    let listed: HashSet<&str> = (affected.iter().map(|a| &a.item).filter(ours))
         .map(|s| s.id.as_str())
         .collect();
+    let mut themselves: HashMap<&str, Vec<&ChangedItem>> = HashMap::new();
+    for c in changed.iter().filter(|c| c.affects && ours(&&c.item)) {
+        themselves.entry(&c.item.id).or_default().push(c);
+    }
+    let listed = |it: &crate::scan::Item| {
+        listed.contains(it.id.as_str())
+            || (themselves.get(it.id.as_str())).is_some_and(|all| is_among(all, it, working_tree))
+    };
     let project = ws.project();
     let mut out: Vec<Refers> = Vec::new();
     // Where `out` has an item, or a line of a document.
     let mut place: HashMap<(Option<usize>, &str, usize), usize> = HashMap::new();
     for r in project.refs.iter().filter(|r| r.list.is_none()) {
         let host = r.item.map(|i| &project.items[i]);
-        if host.is_some_and(|it| it.obsolete || listed.contains(it.id.as_str())) {
+        if host.is_some_and(|it| it.obsolete || listed(it)) {
             continue;
         }
         let crate::refs::Target::Found { item, .. } = crate::refs::target(w, r) else {
@@ -164,6 +171,15 @@ pub(super) fn refers(
     out
 }
 
+/// Whether `it` is one of the changed items `all`, which have its id. Another item may have had
+/// that id for a while: in the `working_tree` the place tells which one changed.
+fn is_among(all: &[&ChangedItem], it: &crate::scan::Item, working_tree: bool) -> bool {
+    let here = |c: &&ChangedItem| {
+        c.change != Change::Removed && c.item.file == it.file && c.item.line == it.line
+    };
+    !working_tree || all.iter().any(here)
+}
+
 /// The items the changed ones reach, breadth-first over this project and those its model
 /// lists (`listed`): downstream, and upstream of a change in another project
 /// ([`ImpactResult::upstream`]).
@@ -185,17 +201,25 @@ pub(super) fn affected(
     listed: &Listed,
     reviews: &Reviews,
     listed_changes: &mut [ChangedItem],
+    working_tree: bool,
 ) -> Reach {
     let changed = &*listed_changes;
     let project_of = |c: &ChangedItem| match &c.item.project {
         None => Some(0),
         Some(p) => w.index_of(p),
     };
-    let skipped: HashSet<(usize, String)> = (changed.iter().filter(|c| c.affects))
-        .filter_map(|c| Some((project_of(c)?, crate::scan::canonical_id(&c.item.id))))
-        .collect();
+    // Each with the places of the items that have the id.
+    let mut skipped: HashMap<(usize, String), Vec<&ChangedItem>> = HashMap::new();
+    for c in changed.iter().filter(|c| c.affects) {
+        if let Some(k) = project_of(c) {
+            let id = crate::scan::canonical_id(&c.item.id);
+            skipped.entry((k, id)).or_default().push(c);
+        }
+    }
     let id_of = |r: ItemRef| (r.project, crate::scan::canonical_id(&w.item(r).id));
-    let is_changed = |r: ItemRef| skipped.contains(&id_of(r));
+    let is_changed = |r: ItemRef| {
+        (skipped.get(&id_of(r))).is_some_and(|all| is_among(all, w.item(r), working_tree))
+    };
     let entry = |r: ItemRef, distance: usize, link: &str, via: String| AffectedItem {
         item: ws.summary_ref(r),
         distance,

@@ -190,7 +190,7 @@ pub(super) fn mark(
     // Each long sentence with the new item that has it, and the old one it stood in.
     let mut found: HashMap<String, (&str, Option<&str>)> = HashMap::new();
     for d in items.iter().filter(|d| is_new(d)) {
-        if let Some((id, (it, _))) = v.now.get_key_value(&d.item.id) {
+        if let Some((id, (it, _))) = v.now.get_key_value(v.name(&d.item, false)) {
             for s in long(it) {
                 found.entry(s).or_insert((id, None));
             }
@@ -238,13 +238,13 @@ pub(super) fn mark(
         .collect();
 
     for d in items.iter_mut().filter(|d| is_new(d)) {
-        let Some((it, _)) = v.now.get(&d.item.id) else {
+        let Some((name, (it, _))) = v.now.get_key_value(v.name(&d.item, false)) else {
             continue;
         };
         let mut from: Vec<&str> = Vec::new();
         for s in long(it) {
             if let Some((new, stood)) = found.get(s.as_str())
-                && *new == it.id
+                && new == name
                 && !from.contains(stood)
             {
                 from.push(stood);
@@ -259,12 +259,12 @@ pub(super) fn mark(
             .collect();
         let whole = (crate::check::passages(&it.data).iter())
             .all(|p| *p == Passage::Heading || *p != Passage::Code && there.contains(p));
-        let summary = |old: &Item| ItemSummary {
+        let summary = |(name, old): (&str, &Item)| ItemSummary {
             project: pid.map(str::to_string),
-            ..ItemSummary::new(project, v.now.get(&old.id).map_or(old, |(it, _)| it))
+            ..ItemSummary::new(project, v.now.get(name).map_or(old, |(it, _)| it))
         };
         d.stood_in = Some(StoodIn {
-            items: old.into_iter().map(summary).collect(),
+            items: from.into_iter().zip(old).map(summary).collect(),
             whole,
         });
     }

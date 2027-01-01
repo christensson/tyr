@@ -2412,6 +2412,17 @@
       ]
     },
     {
+      "case": "report-change-duplicate-id",
+      "hash": "78907c94517ed54b",
+      "id": "10a95d10-6fa7-4262-868e-27c3afec3939",
+      "title": "One of two items with one id removed",
+      "verifies": [
+        "SW-VCS-2",
+        "SW-VCS-7",
+        "SW-REP-3"
+      ]
+    },
+    {
       "case": "report-change-event-rules",
       "hash": "d8ce1015cda8b38c",
       "id": "8a2206d5-71ac-4d43-b3f3-7730e0fa5e6b",
@@ -5268,6 +5279,7 @@
     {
       "cases": [
         "report-change-document",
+        "report-change-duplicate-id",
         "report-change-findings",
         "report-change-in-force",
         "report-change-obsolete",

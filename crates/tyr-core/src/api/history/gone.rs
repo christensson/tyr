@@ -9,12 +9,13 @@
 use std::time::{Duration, Instant};
 
 use super::item::{ItemReads, ItemWalk};
-use super::{At, ScanCache, in_project, version};
+use super::pair::{self, Untouched};
+use super::{At, ScanCache, changes, in_project, version, versions};
 use crate::api::merge::What;
 use crate::api::{ItemSummary, Workspace};
-use crate::graph::value_text;
+use crate::graph::{key_in, value_text};
 use crate::scan::{Item, canonical_id};
-use crate::vcs::Vcs;
+use crate::vcs::{FileChange, Vcs};
 use crate::{Error, Result, err};
 
 /// How long the history is searched.
@@ -32,6 +33,12 @@ pub(super) struct Gone {
     pub(super) uncommitted: bool,
     /// It is here, under another name.
     pub(super) here: bool,
+    /// The item as it was then, or as it is here.
+    pub(super) then: Item,
+    /// The commit its history starts at, when that is not the last one.
+    pub(super) start: Option<String>,
+    /// Another item had its id too, and is not meant.
+    pub(super) apart: bool,
 }
 
 /// The item that had `name` last, when no item here has it now: `missing` says so, and is the
@@ -60,55 +67,195 @@ pub(super) fn find(
             ));
         }
     };
-    let Some((mut item, mut path)) = found else {
+    let Some(mut found) = found else {
         return Err(match stopped {
             None => missing,
             Some(back) => stopped_early(missing, within, back.as_deref()),
         });
     };
-    let id = item.id.clone();
+    let id = found.item.id.clone();
     let project = ws.project();
-    let its_key = |i: &ItemSummary| i.key.clone().unwrap_or_else(|| i.short_id.clone());
+    let model = &project.model;
     if let Some(now) = project.items.iter().find(|i| i.id == id) {
+        match went(ws, vcs, &found, now)? {
+            Went::On => {}
+            Went::As(key) => {
+                if let Some(gone) = later(ws, vcs, name, &key, now, until) {
+                    return Ok(gone);
+                }
+            }
+            Went::Apart => return apart(ws, vcs, name, found, now),
+        }
         let item = ItemSummary::new(project, now);
         return Ok(Gone {
             words: format!(
                 "no item is called {name} any more: it is {} now",
-                its_key(&item)
+                item.name()
             ),
             id,
-            paths: vec![path],
+            paths: vec![found.path],
+            then: now.clone(),
             item,
             uncommitted: false,
             here: true,
+            start: None,
+            apart: false,
         });
     }
     // It may have gone on under another key, or in another file: as it was last written.
     if canonical_id(name) != id
         && let (Some(last), _) = written(ws, vcs, &id, until)?
     {
-        (item, path) = last;
+        if pair::called_otherwise(model, &last.item, &found.item) {
+            match went(ws, vcs, &found, &last.item)? {
+                Went::On => {}
+                Went::As(key) => {
+                    if let Some(gone) = later(ws, vcs, name, &key, &last.item, until) {
+                        return Ok(gone);
+                    }
+                }
+                Went::Apart => return apart(ws, vcs, name, found, &last.item),
+            }
+        }
+        found = last;
     }
+    let Written { item, path, .. } = found;
     let mut cache = ScanCache::default();
-    let model = &project.model;
     let head = At::Rev(vcs.head());
     let there = version(model, vcs, &mut cache, None, head, &path)?
         .and_then(|v| v.items.iter().find(|i| i.id == id).cloned());
     let (words, last) = match &there {
-        Some(_) => (
-            "removed from the files, not committed yet".to_string(),
-            there.clone(),
-        ),
-        None => how(ws, vcs, &id, &path)?,
+        Some(_) => (NOT_COMMITTED.to_string(), there.clone()),
+        None => how(ws, vcs, (&item, false), &path, None)?,
     };
-    let summary = ItemSummary::new(project, &last.unwrap_or(item));
+    let then = last.unwrap_or(item);
     Ok(Gone {
         words: format!("{name} is not here any more: {words}"),
         id,
-        item: summary,
+        item: ItemSummary::new(project, &then),
+        then,
         paths: vec![path],
         uncommitted: there.is_some(),
         here: false,
+        start: None,
+        apart: false,
+    })
+}
+
+const NOT_COMMITTED: &str = "removed from the files, not committed yet";
+
+/// The answer for an item called `name` that got the key `key` and then went from beside
+/// `other`, which had its id too; `None` where it is `other` itself, by this name or a later one.
+fn later(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    name: &str,
+    key: &str,
+    other: &Item,
+    until: Instant,
+) -> Option<Gone> {
+    let left = until.saturating_duration_since(Instant::now());
+    if key == name || key_in(&ws.project().model, other).as_deref() == Some(key) || left.is_zero() {
+        return None;
+    }
+    let missing = err!(NotFound, "no item matches '{key}'");
+    let gone = find(ws, vcs, key, missing, left).ok()?;
+    (gone.apart && gone.id == other.id).then(|| Gone {
+        words: format!("{name} became {key}. {}", gone.words),
+        ..gone
+    })
+}
+
+/// The answer for the item `found`, called `name`, that went from beside `other`, which had its
+/// id too.
+fn apart(ws: &Workspace, vcs: &dyn Vcs, name: &str, found: Written, other: &Item) -> Result<Gone> {
+    let project = ws.project();
+    // Written by its last commit: what took it away is not committed.
+    let uncommitted = found.after && {
+        let there = version(
+            &project.model,
+            vcs,
+            &mut ScanCache::default(),
+            None,
+            At::Rev(vcs.head()),
+            &found.path,
+        )?;
+        let mut its = there.iter().flat_map(|v| &v.items);
+        its.any(|i| i.id == found.item.id && names(ws, i, name))
+    };
+    let start = (!found.after).then(|| found.commit.clone());
+    let words = match uncommitted {
+        true => NOT_COMMITTED.to_string(),
+        false => how(ws, vcs, (&found.item, true), &found.path, start.as_deref())?.0,
+    };
+    Ok(Gone {
+        words: format!(
+            "{name} is not here any more: {words}; its id is also that of {}, another item",
+            ItemSummary::new(project, other).name()
+        ),
+        id: found.item.id.clone(),
+        item: ItemSummary::new(project, &found.item),
+        then: found.item,
+        paths: vec![found.path],
+        uncommitted,
+        here: false,
+        start,
+        apart: true,
+    })
+}
+
+/// What became of an item when its name went.
+enum Went {
+    /// It went on, or nothing says otherwise.
+    On,
+    /// It went on under this key.
+    As(String),
+    /// It went, and the other item of its id, which was there before, stayed.
+    Apart,
+}
+
+/// What became of the item `found` when its name went, as the two versions of the files that
+/// this changed say. `other`: the item that had its id since.
+fn went(ws: &Workspace, vcs: &dyn Vcs, found: &Written, other: &Item) -> Result<Went> {
+    let project = ws.project();
+    let model = &project.model;
+    let id = found.item.id.as_str();
+    let of_the_files;
+    let (at, files) = match found.after {
+        false => ((At::Nowhere, At::Made(&found.commit)), &found.files),
+        true => {
+            // The name is in the last commit that wrote it: the files may lack it.
+            let changes = changes(project, vcs, vcs.head(), None)?;
+            of_the_files = changes.files;
+            ((At::Rev(vcs.head()), At::WorkingTree), &of_the_files)
+        }
+    };
+    let files: Vec<_> = (files.iter().filter(|f| in_project(model, &f.path)))
+        .cloned()
+        .collect();
+    let v = versions(model, vcs, &mut ScanCache::default(), at, &files)?;
+    let key = key_in(model, &found.item);
+    let its = |it: &Item| it.file == found.path && key_in(model, it) == key;
+    let Some(was) = pair::names(&v.before, id).find(|n| its(&v.before[*n].0)) else {
+        return Ok(Went::On);
+    };
+    if let Some((now, _)) = v.now.get(was) {
+        return Ok(key_in(model, now).map_or(Went::On, Went::As));
+    }
+    // Another one in the files of this change, or in one that it did not touch: that is the
+    // file where the other item is now, or one where it was.
+    let untouched = Untouched::between(model, vcs, at);
+    let stays = pair::names(&v.now, id).next().is_some() || untouched.has(&v, &other.file, id) || {
+        let mut reads = ItemReads::of(id);
+        let paths = vec![other.file.clone()];
+        let mut walk = ItemWalk::new((model, vcs), &mut reads, id, paths, None).of(other, true);
+        while walk.next()?.is_some() {}
+        let paths = walk.position().paths;
+        paths.iter().any(|p| untouched.has(&v, p, id))
+    };
+    Ok(match stays {
+        true => Went::Apart,
+        false => Went::On,
     })
 }
 
@@ -132,11 +279,22 @@ fn names(ws: &Workspace, item: &Item, name: &str) -> bool {
     unique.any(|v| value_text(v) == name) || id.len() >= 8 && item.id.starts_with(&id)
 }
 
-/// The item and its file, with how far back the search came when time ended it.
-type Written = (Option<(Item, String)>, Option<Option<String>>);
+/// An item that a name was written for, in the commit that did that last, or took it away.
+struct Written {
+    item: Item,
+    path: String,
+    commit: String,
+    /// What the commit changed.
+    files: Vec<FileChange>,
+    /// The item is as it was after the commit, not before it.
+    after: bool,
+}
+
+/// What was found, with how far back the search came when time ended it.
+type Search = (Option<Written>, Option<Option<String>>);
 
 /// The item called `name` that a commit last wrote, or took away.
-fn written(ws: &Workspace, vcs: &dyn Vcs, name: &str, until: Instant) -> Result<Written> {
+fn written(ws: &Workspace, vcs: &dyn Vcs, name: &str, until: Instant) -> Result<Search> {
     let model = &ws.project().model;
     let within = until.saturating_duration_since(Instant::now());
     if within.is_zero() {
@@ -161,7 +319,14 @@ fn written(ws: &Workspace, vcs: &dyn Vcs, name: &str, until: Instant) -> Result<
                 let v = version(model, vcs, &mut cache, Some(handle), At::Nowhere, &f.path)?;
                 let items = v.iter().flat_map(|v| &v.items);
                 if let Some(it) = items.into_iter().find(|i| names(ws, i, name)) {
-                    return Ok((Some((it.clone(), f.path.clone())), None));
+                    let found = Written {
+                        item: it.clone(),
+                        path: f.path.clone(),
+                        commit: c.commit.id.clone(),
+                        files: c.files.clone(),
+                        after: new,
+                    };
+                    return Ok((Some(found), None));
                 }
             }
         }
@@ -186,11 +351,20 @@ fn stopped_early(missing: Error, within: Duration, back: Option<&str>) -> Error 
 }
 
 /// By which commit the item went that is not in the last one, and the item as it was then.
-fn how(ws: &Workspace, vcs: &dyn Vcs, id: &str, path: &str) -> Result<(String, Option<Item>)> {
+/// `apart`: another item has its id too. `start`: the commit to look from, else the last one.
+fn how(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    (it, apart): (&Item, bool),
+    path: &str,
+    start: Option<&str>,
+) -> Result<(String, Option<Item>)> {
     let model = &ws.project().model;
+    let id = it.id.as_str();
     let mut reads = ItemReads::of(id);
-    let mut walk =
-        ItemWalk::new((model, vcs), &mut reads, id, vec![path.to_string()], None).with_losses(ws);
+    let mut walk = ItemWalk::new((model, vcs), &mut reads, id, vec![path.to_string()], start)
+        .with_losses(ws)
+        .of(it, apart);
     let short = |c: &str| c[..c.len().min(8)].to_string();
     let mut words: Option<String> = None;
     while let Some(c) = walk.next()? {

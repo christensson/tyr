@@ -10,6 +10,7 @@ use super::decided::{Found, decided_then};
 use super::why::{Reviews, reviews};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
+use crate::api::history::pair;
 use crate::api::version;
 
 /// How many of the reviews that stand though their item changed the verdict names.
@@ -816,13 +817,16 @@ fn inputs(
         };
         let Some(bm) = bs.member(kb) else { continue };
         let (b_commit, h_commit) = (bc.get(id).cloned().flatten(), hc.get(id).cloned().flatten());
-        let by_id = |p: &crate::scan::Project| -> BTreeMap<String, usize> {
-            (p.items.iter().enumerate())
-                .filter(|(_, it)| !it.id.is_empty())
-                .map(|(i, it)| (it.id.clone(), i))
-                .collect()
-        };
-        let (hi, bi) = (by_id(hm.project), by_id(bm.project));
+        let (hi, bi) = (pair::places(hm.project), pair::places(bm.project));
+        // Each item of the head with what it was at the base, and those only the base has.
+        let (mut here, mut gone) = (Vec::new(), Vec::new());
+        for id in (bi.keys().chain(hi.keys())).collect::<BTreeSet<_>>() {
+            let of = |all: &BTreeMap<&str, Vec<usize>>| all.get(id).cloned().unwrap_or_default();
+            let p = pair::pair_at((bm.project, &of(&bi)), (hm.project, &of(&hi)));
+            here.extend(p.both.into_iter().map(|(was, i)| (i, Some(was))));
+            here.extend(p.now.into_iter().map(|i| (i, None)));
+            gone.extend(p.before);
+        }
         let mut changed = Vec::new();
         let answer_for = |n: &Named| -> Vec<String> {
             let mut a: Vec<String> = (needed.get(&n.id).into_iter().flatten())
@@ -836,9 +840,9 @@ fn inputs(
             }
             a
         };
-        for (iid, &i) in &hi {
+        for (i, was) in here {
             let it = &hm.project.items[i];
-            let (change, became) = match bi.get(iid).map(|&j| &bm.project.items[j]) {
+            let (change, became) = match was.map(|j| &bm.project.items[j]) {
                 None => (Change::Added, None),
                 Some(was) if was.hash() == it.hash() => continue,
                 Some(was) => {
@@ -860,10 +864,7 @@ fn inputs(
                 item: n,
             });
         }
-        for (iid, &j) in &bi {
-            if hi.contains_key(iid) {
-                continue;
-            }
+        for j in gone {
             let n = named(
                 base,
                 ItemRef {

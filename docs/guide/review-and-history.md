@@ -368,7 +368,11 @@ S-3 6d0e9b1c req  Horn  reqs.md:14
 
 The first line says which commit removed it, which merge did not keep it, that it is removed and not
 committed yet, or which key it has now. If two items had the key in turn, it is the one that had it
-last; the log of the other one is found by its id. tyr searches the history for the key for at most
+last; the log of the other one is found by its id. If another item had the same id (a copied item,
+which `tyr check` reports as `duplicate-id`), the line ends with `its id is also that of S-1, another
+item`, and the log lists the commits of S-3 alone. `tyr diff`, `tyr impact`, the project's log and the
+report of a change also tell each of the two as itself, by its key, else by its file; a test that links
+to the id is affected by a change of either, since nobody can tell which one it meant. tyr searches the history for the key for at most
 2 s, and says so when it stopped before the beginning. A clone that lacks old files
 (`git clone --filter`) is not searched, which it says too.
 

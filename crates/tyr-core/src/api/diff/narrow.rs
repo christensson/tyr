@@ -856,7 +856,7 @@ impl<'a> Compare<'a> {
 
         let key = |d: &ItemDiff| {
             let doc = d.item.item_type == crate::model::DOC_TYPE;
-            (doc, d.item.id.clone(), d.item.file.clone())
+            (doc, d.item.id.clone(), d.item.file.clone(), d.item.line)
         };
         let mut limited: HashMap<_, ItemDiff> = limited.into_iter().map(|d| (key(&d), d)).collect();
         let documents: HashMap<&str, &ItemDiff> = (whole.iter())

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use memchr::memmem;
 
-use super::{At, ScanCache, Scanned, in_project, item_lines, version};
+use super::{At, ScanCache, Scanned, in_project, item_lines, pair, version};
 use crate::api::Workspace;
 use crate::api::merge::{self, Merge, NotKept};
 use crate::model::{FileType, Model};
@@ -308,6 +308,10 @@ pub(in crate::api) struct ItemCommit {
     pub(super) not_kept: Option<NotKept>,
     /// The item after it; `None` when it removed the item.
     pub(super) now: Option<Item>,
+    /// The item before it; `None` when it added the item.
+    pub(super) was: Option<Item>,
+    /// It added the item beside another one of its id: what comes before is the other's.
+    beside: bool,
     /// All it changed against each version before it, when that was read.
     whole: Option<Rc<CommitChanges>>,
 }
@@ -352,6 +356,12 @@ fn whole(vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
 /// The item in one version of the files a commit changed, with its file parsed.
 type Found = Option<(Item, Rc<Scanned>)>;
 
+/// Every item of the id, in one version of the files a commit changed.
+type Copies = Vec<(Item, Rc<Scanned>)>;
+
+/// The item before and after a commit, and whether it was added beside another one of its id.
+type Sides = (Found, Found, bool);
+
 /// Where a walk is, for a later one to go on from.
 #[derive(Clone)]
 pub(super) struct Place {
@@ -361,6 +371,8 @@ pub(super) struct Place {
     /// How many of the commits found when the next one is read were given already
     /// ([`ItemWalk::learn`]).
     pub(super) given: usize,
+    /// The key of the item there, when it is known to share its id with another item.
+    pub(super) key: Option<String>,
 }
 
 /// The commits that changed an item, newest first ([`ItemWalk::next`]).
@@ -386,6 +398,12 @@ pub(in crate::api) struct ItemWalk<'a> {
     given: usize,
     /// List also the merges that did not keep a change of the item, with what they lost.
     lost: Option<Lost<'a>>,
+    /// The item as the commits given so far found it: where several have its id, which it is.
+    item: Option<Item>,
+    /// The key it has there, once it is known to share its id.
+    key: Option<String>,
+    /// What comes before is another item's.
+    ended: bool,
 }
 
 /// The project whose items a loss is told of, and what was found by merge.
@@ -402,6 +420,16 @@ impl<'a> ItemWalk<'a> {
             ws,
             by_merge: HashMap::new(),
         });
+        self
+    }
+
+    /// The same walk, of the item that is `it` in the newest version: of several items with its
+    /// id only this one is followed. `apart`: it is known to share its id.
+    pub(in crate::api) fn of(mut self, it: &Item, apart: bool) -> ItemWalk<'a> {
+        self.item = Some(it.clone());
+        if apart && self.key.is_none() {
+            self.key = crate::graph::key_in(self.model, it);
+        }
         self
     }
 
@@ -422,6 +450,7 @@ impl<'a> ItemWalk<'a> {
             at,
             paths,
             given: 0,
+            key: None,
         };
         ItemWalk::from((model, vcs), reads, id, place, None)
     }
@@ -439,6 +468,7 @@ impl<'a> ItemWalk<'a> {
             at,
             mut paths,
             given,
+            key,
         } = place;
         paths.sort();
         paths.dedup();
@@ -457,6 +487,9 @@ impl<'a> ItemWalk<'a> {
             found_at: None,
             given,
             lost: None,
+            item: None,
+            key,
+            ended: false,
         }
     }
 
@@ -466,6 +499,7 @@ impl<'a> ItemWalk<'a> {
             at: self.at.clone(),
             paths: self.paths.clone(),
             given: self.given,
+            key: self.key.clone(),
         })
     }
 
@@ -487,7 +521,20 @@ impl<'a> ItemWalk<'a> {
                     Some(place) if !self.found.is_empty() => place.given += 1,
                     place => *place = None,
                 }
+                if let Some(it) = found.was.as_ref().or(found.now.as_ref()) {
+                    self.item = Some(it.clone());
+                    if self.key.is_some() {
+                        self.key = crate::graph::key_in(self.model, it);
+                    }
+                }
+                if found.beside {
+                    self.ended = true;
+                    self.found.clear();
+                }
                 return Ok(Some(found));
+            }
+            if self.ended {
+                return Ok(None);
             }
             let place = self.position();
             let Some(c) = self.commit(self.at.read)? else {
@@ -567,9 +614,9 @@ impl<'a> ItemWalk<'a> {
         let mut found = Vec::new();
         let mut elsewhere = false;
         for files in sides(c) {
-            let (old, new) = self.versions(&files)?;
+            let (old, new, beside) = self.versions(&files)?;
             elsewhere |= old.is_some() != new.is_some();
-            found.push((old, new));
+            found.push((old, new, beside));
         }
         let mut all = None;
         if elsewhere {
@@ -581,7 +628,7 @@ impl<'a> ItemWalk<'a> {
             }
             all = Some(c);
         }
-        let changed = found.iter().all(|side| match side {
+        let changed = found.iter().all(|(old, new, _)| match (old, new) {
             (None, None) => false,
             (Some((old, before)), Some((new, now))) => {
                 old.file != new.file || !item_lines(before, old).eq(item_lines(now, new))
@@ -595,7 +642,9 @@ impl<'a> ItemWalk<'a> {
         Ok((changed || not_kept.is_some()).then(|| ItemCommit {
             not_kept,
             commit: c.commit.clone(),
-            now: found.into_iter().find_map(|(_, new)| Some(new?.0)),
+            beside: found.iter().all(|(.., beside)| *beside),
+            was: (found.iter()).find_map(|(old, ..)| Some(old.as_ref()?.0.clone())),
+            now: found.into_iter().find_map(|(_, new, _)| Some(new?.0)),
             whole: all,
         }))
     }
@@ -675,17 +724,17 @@ impl<'a> ItemWalk<'a> {
     }
 
     /// The item before and after the change of `files`, neither when it is the same there.
-    fn versions(&mut self, files: &[FileChange]) -> Result<(Found, Found)> {
+    fn versions(&mut self, files: &[FileChange]) -> Result<Sides> {
         let mut same = true;
         for c in files.iter().filter(|c| in_project(self.model, &c.path)) {
             same = same && self.lines(c, false)? == self.lines(c, true)?;
         }
         if same {
-            return Ok((None, None));
+            return Ok((None, None, false));
         }
-        let old = self.item_in(files.iter(), false, &mut Vec::new())?;
-        let new = self.item_in(files.iter(), true, &mut Vec::new())?;
-        Ok((old, new))
+        let old = self.copies_in(files.iter(), false)?;
+        let new = self.copies_in(files.iter(), true)?;
+        Ok(self.followed(old, new))
     }
 
     /// The item before and after the change of `files`, which are all a commit changed: in
@@ -697,34 +746,106 @@ impl<'a> ItemWalk<'a> {
         files: &[FileChange],
         merge: bool,
         learnt: &mut Vec<String>,
-    ) -> Result<(Found, Found)> {
+    ) -> Result<Sides> {
         let (known, others): (Vec<&FileChange>, Vec<&FileChange>) =
             files.iter().partition(|c| self.paths.contains(&c.path));
-        let mut found = [None, None];
+        let mut found = [Copies::new(), Copies::new()];
+        // The other files it was found in, when it was not in those it is known to be in.
+        let mut came = [Vec::new(), Vec::new()];
         for (n, side) in found.iter_mut().enumerate() {
             let new = n == 1;
             if merge {
-                *side = self.item_in(files.iter(), new, learnt)?;
+                *side = self.copies_in(files.iter(), new)?;
                 continue;
             }
-            *side = self.item_in(known.iter().copied(), new, learnt)?;
-            if side.is_none() {
-                *side = self.item_in(others.iter().copied(), new, learnt)?;
+            *side = self.copies_in(known.iter().copied(), new)?;
+            if side.is_empty() {
+                *side = self.copies_in(others.iter().copied(), new)?;
+                came[n] = side.iter().map(|(it, _)| it.file.clone()).collect();
             }
         }
+        // An item of this id that one of these files has in both versions is another one.
+        for (n, came) in came.into_iter().enumerate() {
+            let there = others.iter().filter(|c| came.contains(&c.path)).copied();
+            for x in self.copies_in(there, n == 0)? {
+                let side = &mut found[1 - n];
+                if !side
+                    .iter()
+                    .any(|(it, _)| it.file == x.0.file && it.line == x.0.line)
+                {
+                    side.push(x);
+                }
+            }
+        }
+        let shared = found.iter().any(|side| side.len() > 1);
+        if !shared {
+            learnt.extend(found.iter().flatten().map(|(it, _)| it.file.clone()));
+        }
+        let there: Vec<Item> = match shared {
+            true => found.iter().flatten().map(|(it, _)| it.clone()).collect(),
+            false => Vec::new(),
+        };
         let [old, new] = found;
-        Ok((old, new))
+        let (old, new, beside) = self.followed(old, new);
+        if let Some((its, _)) = new.as_ref().or(old.as_ref()).filter(|_| shared) {
+            let all = there
+                .iter()
+                .filter(|it| !pair::called_otherwise(self.model, it, its));
+            learnt.extend(all.map(|it| it.file.clone()));
+        }
+        Ok((old, new, beside))
     }
 
-    /// The item in the version before the change of `files`, or in the `new` one: in the
-    /// first file that has it. Every file that has it goes into `learnt`.
-    fn item_in<'f>(
+    /// Of the items of this id before and after a commit, the one that is followed.
+    fn followed(&mut self, mut old: Copies, mut new: Copies) -> Sides {
+        let model = self.model;
+        if old.len() < 2 && new.len() < 2 {
+            let (old, new) = (old.pop(), new.pop());
+            // One with another key, where the item is known to share its id, is the other one.
+            let Some(key) = &self.key else {
+                return (old, new, false);
+            };
+            let newest = new.as_ref().or(old.as_ref());
+            let its = newest.and_then(|(it, _)| crate::graph::key_in(model, it));
+            return match its.is_some_and(|k| k != *key) {
+                true => (None, None, false),
+                false => (old, new, false),
+            };
+        }
+        let all = |side: &Copies| -> Vec<Item> { side.iter().map(|(it, _)| it.clone()).collect() };
+        let (was, is) = (all(&old), all(&new));
+        let paired = pair::pair(&pair::copies(model, &was), &pair::copies(model, &is));
+        let which = |all: &[&Item]| match &self.item {
+            Some(known) => pair::which(model, all.iter().copied(), known, self.key.as_deref()),
+            None => (!all.is_empty()).then_some(0),
+        };
+        let now = which(&is.iter().collect::<Vec<_>>());
+        let before = match now {
+            Some(j) => (paired.both.iter()).find_map(|&(i, n)| (n == j).then_some(i)),
+            // Gone by this commit, unless each of these is there after it too.
+            None => {
+                let gone: Vec<&Item> = paired.before.iter().map(|&i| &was[i]).collect();
+                which(&gone).map(|n| paired.before[n])
+            }
+        };
+        let beside = now.is_some() && before.is_none() && !old.is_empty();
+        let (old, new) = (
+            before.map(|i| old.swap_remove(i)),
+            now.map(|j| new.swap_remove(j)),
+        );
+        if let Some((it, _)) = new.as_ref().or(old.as_ref()) {
+            self.key = crate::graph::key_in(model, it);
+        }
+        (old, new, beside)
+    }
+
+    /// Every item of this id in the version before the change of `files`, or in the `new` one.
+    fn copies_in<'f>(
         &mut self,
         files: impl Iterator<Item = &'f FileChange>,
         new: bool,
-        learnt: &mut Vec<String>,
-    ) -> Result<Found> {
-        let mut found = None;
+    ) -> Result<Copies> {
+        let mut found = Copies::new();
         for c in files {
             let Some(handle) = handle(c, new) else {
                 continue;
@@ -732,12 +853,9 @@ impl<'a> ItemWalk<'a> {
             if !in_project(self.model, &c.path) || self.lines(c, new)?.is_empty() {
                 continue;
             }
-            let v = (self.reads).parsed(self.model, self.vcs, handle, &c.path)?;
-            if let Some(v) = v
-                && let Some(it) = v.items.iter().find(|it| it.id == self.id)
-            {
-                learnt.push(c.path.clone());
-                found.get_or_insert((it.clone(), v.clone()));
+            if let Some(v) = (self.reads).parsed(self.model, self.vcs, handle, &c.path)? {
+                let its = v.items.iter().filter(|it| it.id == self.id);
+                found.extend(its.map(|it| (it.clone(), v.clone())));
             }
         }
         Ok(found)
@@ -1279,10 +1397,10 @@ mod tests {
 
     /// <tyr-item id="ab7dcf8a-4119-425a-bf09-4e7946512e0c" type="unittest">
     /// An item is told by its id in the ways a file may hold it: an id in capitals, an id
-    /// given twice (the first counts), other line ends (which change the item's lines), a
-    /// tag over several lines, and tags in code, which are none: an item that a fence put
-    /// around it hides is gone until the fence is taken away. All in a project below the
-    /// repository's top.
+    /// given twice (its log tells only the first, the project's log the copy too), other line
+    /// ends (which change the item's lines), a tag over several lines, and tags in code, which
+    /// are none: an item that a fence put around it hides is gone until the fence is taken
+    /// away. All in a project below the repository's top.
     /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1343,7 +1461,14 @@ mod tests {
             "start",
         ];
         assert_eq!(summaries(&item_log(&ws, LogArgs::default())), want);
-        assert_eq!(of_the_project(&ws), want);
+        // The project's log tells the copy too, as an item of its own.
+        let project = of_the_project(&ws);
+        let (copy, own): (Vec<&str>, Vec<&str>) = (project.iter().map(String::as_str))
+            .partition(|c| ["once", "the copy", "twice"].contains(c));
+        assert_eq!(
+            (own, copy),
+            (want.to_vec(), vec!["once", "the copy", "twice"])
+        );
     }
 
     /// <tyr-item id="ab2226e0-8b16-419c-a98e-a864e90c580d" type="unittest">
