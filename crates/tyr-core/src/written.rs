@@ -137,12 +137,13 @@ fn version_line(label: &str, v: &VersionInfo, now: &[ExternalStamp]) -> String {
     if let Some(m) = &v.model {
         parts.push(format!(
             "model {} sha256 {}",
-            code(&m.file),
+            code_cell(&m.file),
             code(short(&m.sha256))
         ));
     }
     for e in &v.externals {
-        parts.push(format!("{} at {}", code(&e.id), external_at(Some(e), now)));
+        let at = external_at(Some(e), now);
+        parts.push(format!("{} at {at}", code_cell(&e.id)));
     }
     format!("| {label} | {} |\n", parts.join(", "))
 }
@@ -796,7 +797,7 @@ impl ReportResult {
                 out.push_str(" · **Events:** none given");
             }
             if let Some(e) = &v.events {
-                let made = (e.made.as_ref()).map_or(String::new(), |m| format!(", {m}"));
+                let made = (e.made.as_ref()).map_or(String::new(), |m| format!(", {}", cell(m)));
                 out.push_str(&format!(
                     " · **Events{}:** {}{made}",
                     if c.strict { " --strict" } else { "" },
@@ -928,13 +929,13 @@ impl ReportResult {
         ));
         t.push_str(&format!(
             "| model | {} sha256 {} |\n",
-            code(&m.model.file),
+            code_cell(&m.model.file),
             code(&m.model.sha256)
         ));
         if let Some(g) = &m.known_gaps {
             t.push_str(&format!(
                 "| known gaps | {} {} |\n",
-                code(&g.file),
+                code_cell(&g.file),
                 match g.sha256.is_empty() {
                     true => "cannot be read".to_string(),
                     false => format!("sha256 {}", code(&g.sha256)),
@@ -982,7 +983,7 @@ impl ReportResult {
             about.extend(e.problem.as_deref().map(cell));
             t.push_str(&format!(
                 "| external {} | {} |\n",
-                code(&e.id),
+                code_cell(&e.id),
                 about.join(", ")
             ));
         }
@@ -1005,7 +1006,7 @@ impl ReportResult {
                 "| scope | {} |\n",
                 self.scope
                     .iter()
-                    .map(|p| code(p))
+                    .map(|p| code_cell(p))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
@@ -1262,7 +1263,7 @@ impl ReportResult {
                 &mut out,
                 &format!(
                     "Since {} ({} changed{}, {} affected{}{})",
-                    self.base.as_ref().map_or("", |b| b.rev.as_str()),
+                    (self.base.as_ref()).map_or(String::new(), |b| cell(&b.rev)),
                     count(s.changed.count - s.only_reviewed, "item"),
                     became(s),
                     s.affected.count,
@@ -1689,7 +1690,7 @@ fn events_sections(out: &mut String, e: &crate::api::events::EventsResult, colum
                         None => "every run".to_string(),
                     },
                     cell(&r.reason).replace("\\|", "|"),
-                    rule_counts(r)
+                    cell(&rule_counts(r))
                 ));
             }
             b.push('\n');
@@ -1782,7 +1783,7 @@ fn events_sections(out: &mut String, e: &crate::api::events::EventsResult, colum
             for i in &x.items {
                 let letter = crate::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
-                    .map(|l| linking_words(l, &cell(&l.name)))
+                    .map(|l| cell(&linking_words(l, &l.name)))
                     .collect();
                 let status = match i.excused_by() {
                     Some(r) => format!("{} ({})", i.status.word(), letter(r)),
@@ -2061,98 +2062,4 @@ fn model_text(m: &crate::api::report::ModelChanges) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
-        marked(old, new, true, marks)
-    }
-
-    /// <tyr-item id="6d57b674-a0da-4108-bed6-b156ac071aa9" type="unittest">
-    /// Word diff keeps Markdown working: a changed heading, list item or quote keeps its
-    /// marker before the marks, and a fenced code block with a change is shown as a `diff`
-    /// block of its old and new lines, not with marks inside the code.
-    /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn word_diff_keeps_markdown_working() {
-        let d = diff(
-            "## Brake force\n\n- stops in 2 s\n> note one\n",
-            "## Brake torque\n\n- stops in 3 s\n> note two\n",
-            DiffMarks::Html,
-        );
-        assert!(
-            d.contains("> ## Brake <del>force</del> <ins>torque</ins>"),
-            "{d}"
-        );
-        assert!(d.contains("> - stops in <del>2</del>"), "{d}");
-        assert!(d.contains("> > note <del>one</del>"), "{d}");
-        let d = diff(
-            "## Brake\n\nText.\n\n```c\nint x = 1;\nint y = 2;\n```\n",
-            "## Brake\n\nText.\n\n```c\nint x = 5;\nint y = 2;\n```\n",
-            DiffMarks::Markdown,
-        );
-        assert!(
-            d.contains("> ```diff\n> -int x = 1;\n> +int x = 5;\n>  int y = 2;\n> ```\n"),
-            "{d}"
-        );
-        assert!(!d.contains("**"), "{d}");
-        // A text all gone reads as it was, unmarked.
-        let d = diff("Gone for good.\n", "", DiffMarks::Html);
-        assert_eq!(d, "> Gone for good.\n");
-        // A heading whose level changed takes the new one.
-        let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
-        assert!(d.starts_with("> ### Brake"), "{d}");
-    }
-
-    /// <tyr-item id="d67a18eb-de12-489a-950c-11b2e3330983" type="unittest">
-    /// In the change report a long field is a word diff below its name, in the list of
-    /// changes; one added is unmarked and said to be added; one only wrapped anew says
-    /// so.
-    /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
-    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn long_field_as_a_word_diff() {
-        let f = |old: Option<&str>, new: &str| FieldDiff {
-            name: "why".into(),
-            old: old.map(str::to_string),
-            new: Some(new.into()),
-            markdown: true,
-            ..FieldDiff::default()
-        };
-        assert_eq!(
-            long_field(&f(Some("- a\n- b 1"), "- a\n- b 2"), DiffMarks::Markdown),
-            "- `why`:\n\n  > - a\n  > - b ~~1~~**2**\n\n"
-        );
-        assert_eq!(
-            long_field(&f(None, "a\nb"), DiffMarks::Html),
-            "- `why` added:\n\n  > a\n  > b\n\n"
-        );
-        assert_eq!(
-            long_field(&f(Some("a\nb"), "a b"), DiffMarks::Html),
-            "- `why`: only line breaks or spacing changed\n"
-        );
-        // All gone: its lines as they were.
-        let gone = FieldDiff {
-            new: None,
-            ..f(Some("- a\n- b"), "")
-        };
-        assert_eq!(
-            long_field(&gone, DiffMarks::Html),
-            "- `why` removed:\n\n  > - a\n  > - b\n\n"
-        );
-        // Not Markdown: read as written.
-        let plain = FieldDiff {
-            markdown: false,
-            ..f(Some("# no *head*\n1. a_b 1"), "# no *head*\n1. a_b 2")
-        };
-        assert_eq!(
-            long_field(&plain, DiffMarks::Html),
-            concat!(
-                "- `why`:\n\n  > &#35; no &#42;head&#42;  \n",
-                "  > 1&#46; a_b <del>1</del><ins>2</ins>\n\n"
-            )
-        );
-    }
-}
+mod tests;

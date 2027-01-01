@@ -87,7 +87,8 @@ pub fn open_markdown(
         };
         out.push_str(&format!(
             "- {} ({}){of}{all_left}\n",
-            group.word, group.text
+            cell(&group.word),
+            cell(&group.text)
         ));
         let (first, later) = lines.split_at(n);
         let later: Vec<&[OpenRow]> = later.iter().copied().filter(nowhere).collect();
