@@ -4,6 +4,7 @@
 use super::words::Counts;
 use super::{CountGroup, RunRow, Status, Through, TypeSection, Verdict};
 use crate::graph::value_text;
+use std::collections::HashSet;
 
 /// Counts per value of the `group_by` fields as rows of cells: the names of the columns, a
 /// row per group (`-` for none) and one for all, which counts each item once. The columns
@@ -42,21 +43,34 @@ fn group_table<K: Ord + Copy>(
     head.extend(words.iter().map(|(_, w)| w.to_string()));
     head.push("in all".to_string());
     let mut rows = vec![head];
+    // Per field, the values that are no text: looked up, not searched in every row.
+    let others: Vec<HashSet<String>> = (by.iter())
+        .map(|f| {
+            (groups.iter().map(|g| &g.values[f]))
+                .filter(|o| !o.is_string() && !o.is_null())
+                .map(value_text)
+                .collect()
+        })
+        .collect();
     for g in groups {
-        let values = by.iter().map(|f| match &g.values[f] {
-            serde_json::Value::Null => "no value".to_string(),
-            v => {
-                let text = value_text(v).replace(['\r', '\n'], " ");
-                // A text that reads as a row of another kind is quoted.
-                let taken = ["no value", "in all"].contains(&text.as_str())
-                    || (groups.iter().map(|g| &g.values[f]))
-                        .any(|o| !o.is_string() && !o.is_null() && value_text(o) == text);
-                match v.is_string() && taken {
-                    true => format!("\"{text}\""),
-                    false => text,
+        #[cfg(test)]
+        crate::growth::step();
+        let values = by
+            .iter()
+            .zip(&others)
+            .map(|(f, others)| match &g.values[f] {
+                serde_json::Value::Null => "no value".to_string(),
+                v => {
+                    let text = value_text(v).replace(['\r', '\n'], " ");
+                    // A text that reads as a row of another kind is quoted.
+                    let taken =
+                        ["no value", "in all"].contains(&text.as_str()) || others.contains(&text);
+                    match v.is_string() && taken {
+                        true => format!("\"{text}\""),
+                        false => text,
+                    }
                 }
-            }
-        });
+            });
         rows.push(row(values.collect(), g.count, &g.counts));
     }
     let mut all = vec![String::new(); by.len()];

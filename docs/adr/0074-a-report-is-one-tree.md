@@ -14,11 +14,13 @@ went into the Markdown as they were.
 
 - **A report is built once, as a tree of blocks** (`ReportResult::tree`, types in
   `written/tree.rs`): headings, sections, facts, tables, lists, paragraphs, notes and compared
-  texts. Its parts say what they are: an item's name, a title, the word of a status with what
-  it means, code. Nothing in it is Markdown or HTML.
+  texts. Its parts say what they are: an item's name, a title, the word of a status of one
+  item, target or event with what it means, code. Nothing in it is Markdown or HTML.
 - **A writer turns it into text and escapes in one place** (`written/markdown.rs`). A writer
   matches every kind of block and inline without a `_`: a new one doesn't compile until each
-  writer has it. No writer reads Markdown to find out what something is.
+  writer has it. No writer reads Markdown to find out what something is. The one that writes
+  Markdown looks over its own text once, for a tag of tyr's that the scan would take for a real one
+  (`written/no_tags.rs`).
 - **The text of an item stays as its author wrote it**, mark-up included, in lines of pieces that
   are in both versions or in one. So a changed sign of mark-up is seen as a change too.
   A field that is no Markdown has the signs that would format it as characters of their own.
@@ -43,5 +45,6 @@ went into the Markdown as they were.
 ## Consequences
 
 - A new section or sentence of the report is written in the tree, once.
-- All text is escaped, so a name that holds `<`, `&` or `|` reads as itself everywhere.
+- All text is escaped, so a `<` or `&` in a name starts no HTML and a `|` ends no cell. In Markdown
+  a `*` or `_` in a name may still format, as it did.
 - The tree is made for a writer, not for a program: what reads a report by machine takes the JSON.

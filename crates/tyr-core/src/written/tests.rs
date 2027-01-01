@@ -29,6 +29,7 @@ fn run_since() -> Option<ReportResult> {
     let args = ReportArgs {
         since: Some("HEAD".into()),
         events: vec!["test-results/hil.xml".into(), "test-results/run.log".into()],
+        group_by: vec!["asil".into()],
         ..Default::default()
     };
     Some(report(&ws, &args).unwrap())
@@ -301,7 +302,7 @@ fn the_tree_holds_no_markup() {
 
 /// <tyr-item id="1eef4056-ee4c-4836-b662-b03537360816" type="unittest">
 /// The text of a report grows with its rows, not with their square: 16 times the items, gaps,
-/// findings, open rows, rows of a run and reasons, and 16 times the lines of a changed text,
+/// findings, open rows, rows and groups of a run and reasons, and 16 times the lines of a changed text,
 /// take about 16 times the steps and allocations, in the tree and in the Markdown.
 /// <tyr-link type="verifies" target="125b2f8c-b8b2-4639-ae5e-8fe8f8978cea"></tyr-link>
 /// </tyr-item>
@@ -341,6 +342,11 @@ fn a_report_is_written_in_linear_time() {
         let t = &mut r.events.as_mut().unwrap().types[0];
         fill(&mut t.through[0].items, n);
         fill(&mut t.targets, n);
+        let groups = &mut t.through[0].groups;
+        fill(groups, n);
+        for (k, g) in groups.iter_mut().enumerate() {
+            g.values.insert("asil".into(), k.into());
+        }
         fill(&mut t.sources, n);
         let rows: Vec<_> = (0..n)
             .map(|k| FindingNotAsked {
@@ -362,7 +368,7 @@ fn a_report_is_written_in_linear_time() {
         r
     };
     let (small, large) = (of(200), of(3200));
-    let tree = growth(0, || drop(small.tree()), || drop(large.tree()));
+    let tree = growth(200, || drop(small.tree()), || drop(large.tree()));
     assert!(tree.ratio() < LIMIT, "tree: {tree}");
     let (small, large) = (small.tree(), large.tree());
     let write = |t: &Report| drop(super::markdown::report(t, DiffMarks::Html));

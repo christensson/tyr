@@ -93,7 +93,7 @@ With `--base REV`, the report shall flag a changed model for the tool owner with
 
 ### Report output
 
-The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->`, its verdict open below it with how many items are decided (SW-CHECK-35: three of the fields counted and how many more) and what a run leaves open (SW-EVT-7), a report limited to paths naming them first in it, and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). A name it shows, of a revision, a run, a file or a project, shall read as it is in every place, also one that holds `<`, `&` or `|`. `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
+The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->`, its verdict open below it with how many items are decided (SW-CHECK-35: three of the fields counted and how many more) and what a run leaves open (SW-EVT-7), a report limited to paths naming them first in it, and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). A name it shows, of a revision, a run, a file or a project, shall be text in every place: a `<` or `&` in it starts no HTML, and a `|` ends no cell. `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-7</tyr-field>
@@ -123,7 +123,7 @@ Matching the findings of two versions for `report --base` shall take time that g
 
 ### A report's text made in linear time
 
-Making the text of a report (SW-REP-7) from its result shall take time that grows with its rows and the length of the texts compared, not with their square.
+Making the text of a report (SW-REP-7) from its result shall take time that grows with its rows, the groups of `--group-by` and the length of the texts compared, not with their square.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-25</tyr-field>

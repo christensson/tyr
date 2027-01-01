@@ -251,8 +251,13 @@ impl Line {
     }
 
     /// A sentence of tyr's for a list, whose code stands between backticks.
-    pub(super) fn sentence(mut self, t: &str) -> Line {
-        for (k, part) in t.split('`').enumerate() {
+    pub(super) fn sentence(self, t: &str) -> Line {
+        self.split(t, '`')
+    }
+
+    /// A sentence of tyr's for a list, whose code stands between two of `sign`.
+    pub(super) fn split(mut self, t: &str, sign: char) -> Line {
+        for (k, part) in t.split(sign).enumerate() {
             match k % 2 {
                 0 if part.is_empty() => {}
                 0 => self = self.said(part),

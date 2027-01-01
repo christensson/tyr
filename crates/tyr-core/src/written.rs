@@ -258,7 +258,8 @@ fn test_code(rows: Option<&Rows<Named>>) -> Option<Block> {
 
 /// The files changed outside of items, in tyr's words with their names as code.
 fn outside_words(o: &Outside) -> Line {
-    Line::default().sentence(&o.words_as(|name| format!("`{}`", name.replace('`', "'"))))
+    // Between signs that a shown name can't hold.
+    Line::default().split(&o.words_as(|name| format!("\0{name}\0")), '\0')
 }
 
 /// The files changed outside of items, a line each; nothing where none did.

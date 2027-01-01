@@ -1,6 +1,6 @@
 //! What a run says of a target or an item in words, the same in every front end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::{
     EventRow, EventsResult, Linking, Made, OpenRow, Overall, ScopeRule, SourceRow, Status,
@@ -589,9 +589,10 @@ impl Below<'_> {
 /// names, of the others the first.
 pub(crate) fn below<'a>(rows: &[&'a OpenRow]) -> Vec<Below<'a>> {
     let mut groups: Vec<Below> = Vec::new();
+    let mut at: HashMap<(&str, &str), usize> = HashMap::new();
     for r in rows {
-        let same = (groups.iter_mut()).find(|g| g.word == r.word && g.text == r.text);
-        match same {
+        let k = *at.entry((&r.word, &r.text)).or_insert(groups.len());
+        match groups.get_mut(k) {
             Some(g) => g.names.push(&r.name),
             None => groups.push(Below {
                 names: vec![&r.name],
