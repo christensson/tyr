@@ -51,6 +51,11 @@ pub(super) fn all() -> Vec<Built> {
             check: review_group_changed_reports,
         },
         Built {
+            name: "review-undone",
+            build: review_undone,
+            check: review_undone_reports,
+        },
+        Built {
             name: "hidden-changes",
             build: hidden_changes,
             check: hidden_changes_reports,
@@ -292,6 +297,49 @@ fn review_as_read(env: &Env, dir: &Path) -> Result<PathBuf, String> {
 
 /// The link whose target changed after it was read is suspect still, the other reviewed.
 fn review_as_read_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 4, &["a.md:3:1 warning suspect-link"], [0, 0, 0])
+}
+
+/// Two links reviewed and committed twice, the second time after their targets changed; the
+/// second review of the first link is then taken back.
+fn review_undone(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        env.run(dir, &args).map_err(|e| format!("{e:#}"))
+    };
+    let git = |args: &[&str]| super::change::git(dir, args).map_err(|e| format!("{e:#}"));
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    write(
+        &dir.join("tyr-model.yaml"),
+        &format!("vcs: git\n{REVIEWED}"),
+    )?;
+    for (n, file) in [(1, "a.md"), (2, "b.md")] {
+        let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(n));
+        let source = item(n + 2).replace("</tyr-item>", &format!("{link}</tyr-item>"));
+        write(&dir.join(file), &source)?;
+    }
+    git(&["init", "-q"])?;
+    for text in ["Within 5 s.", "Within 60 s."] {
+        let targets = item(1) + &item(2);
+        write(&dir.join("targets.md"), &targets.replace("Text.", text))?;
+        if run(&["review", "."])?.code != 0 {
+            return Err(format!("the links could not be reviewed for '{text}'"));
+        }
+        git(&["add", "-A"])?;
+        git(&["commit", "-qm", "reviewed"])?;
+    }
+    let done = run(&["review", &id(3), "--to", &id(1), "--undo"])?;
+    match (done.code, done.value["links"][0]["state"].as_str()) {
+        (0, Some("suspect")) => Ok(dir.to_path_buf()),
+        (code, state) => Err(format!(
+            "review --undo: exit status {code} and the link {}, expected 0 and suspect",
+            state.unwrap_or("not named")
+        )),
+    }
+}
+
+/// The link whose review was taken back is suspect, the other reviewed.
+fn review_undone_reports(got: &Value, codes: &[i32]) -> Vec<String> {
     wanted(got, codes, 4, &["a.md:3:1 warning suspect-link"], [0, 0, 0])
 }
 

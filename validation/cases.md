@@ -3885,7 +3885,7 @@ Malfunction it reveals: The removal of a requirement told as a change of another
 
 ### A review taken away
 
-Fault: Between the base and the head the links of `T-1` and `T-2` to `R-1`, and that of `T-5` to `R-2`, lose the review they had. `T-2` has another link that is reviewed meanwhile, and the text of `T-5` changes too.
+Fault: Between the base and the head the links of `T-1` and `T-2` to `R-1`, and that of `T-5` to `R-2`, lose the review they had, as `tyr review --undo` leaves a link that had none before. `T-2` has another link that is reviewed meanwhile, and the text of `T-5` changes too.
 
 Near miss: the review of `T-3` is the same, written with other quotes and at another place in the tag; that of `T-4` is new.
 
@@ -3897,6 +3897,7 @@ Malfunction it reveals: A review that was taken away shown as a change of layout
 <tyr-field name="case">report-change-review-lost</tyr-field>
 <tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
 <tyr-link type="verifies" target="fe646c77-3bc7-48a0-8f27-79fede5f5410"/>
+<tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"/>
 </tyr-item>
 ```
 
@@ -5216,6 +5217,24 @@ Malfunction it reveals: a link confirmed with a group for a change of its target
 ```xml tyr
 <tyr-field name="case">run-time/review-group-changed</tyr-field>
 <tyr-link type="verifies" target="f3121fe9-397d-4af3-8e22-e4cafc56f723"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f1ffe08c-c15f-472c-9e1b-4c0d56db830e" type="case">
+```
+
+### A link whose review was taken back waits, built at run time
+
+Fault: tyr self-test builds a project with version control and two links that were reviewed and committed, and again after the text of their targets changed; then it takes the second review of the first link back (`tyr review ITEM --to TARGET --undo`). Expected: the command says that the link is suspect, its mark being that of the first review, and `check` warns `suspect-link` for it. Built at run time, since a case in git holds one state of its files.
+
+Near miss: the second link, reviewed as often and not taken back: it is not reported.
+
+Malfunction it reveals: a link that still counts as reviewed after its review was taken back, so that a check passes over a target that nobody stands by.
+
+```xml tyr
+<tyr-field name="case">run-time/review-undone</tyr-field>
+<tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"/>
 </tyr-item>
 ```
 

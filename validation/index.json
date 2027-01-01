@@ -2550,12 +2550,13 @@
     },
     {
       "case": "report-change-review-lost",
-      "hash": "3214aa9b3be2ed50",
+      "hash": "12fb9d4b21c302cf",
       "id": "de56ed82-5eeb-48e6-867a-81807310c7ab",
       "title": "A review taken away",
       "verifies": [
         "SW-REP-3",
-        "SW-VCS-26"
+        "SW-VCS-26",
+        "SW-CHECK-57"
       ]
     },
     {
@@ -2715,6 +2716,15 @@
       "title": "A group is not confirmed after one of its targets changed, built at run time",
       "verifies": [
         "SW-CLI-27"
+      ]
+    },
+    {
+      "case": "run-time/review-undone",
+      "hash": "c31b5903ada2e692",
+      "id": "f1ffe08c-c15f-472c-9e1b-4c0d56db830e",
+      "title": "A link whose review was taken back waits, built at run time",
+      "verifies": [
+        "SW-CHECK-57"
       ]
     },
     {
@@ -3398,11 +3408,11 @@
         "SW-CHECK-9"
       ],
       "found_in": "0.2.0",
-      "hash": "fe43ad700bc75946",
+      "hash": "78811d2b899aae9a",
       "id": "0fe45ab2-1e8f-4f46-b72e-826eca42ae70",
       "key": "KI-33",
       "kind": "limit",
-      "text": "A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it, and `tyr report --base REV` counts the reviews that stand though their item changed since REV and names a link that had another type. Neither sees a change in the same commit as the review, without version control nothing is said, and the commit that gave a link another type counts as the one that recorded its review. Workaround: read these lines of the change report when a change is approved, and where an item means something else, take the `reviewed` attribute off its link: it then waits for a review, which fails `tyr check --strict`. Commit that before `tyr review ITEM --to TARGET`, which else writes the line it had; a report from an older base names the link still.",
+      "text": "A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it, and `tyr report --base REV` counts the reviews that stand though their item changed since REV and names a link that had another type. Neither sees a change in the same commit as the review, without version control nothing is said, and the commit that gave a link another type counts as the one that recorded its review. Workaround: read these lines of the change report when a change is approved, and where an item means something else, take the review of its link back (`tyr review ITEM --to TARGET --undo`): it then waits for a review, which fails `tyr check --strict`. Commit that before `tyr review ITEM --to TARGET`, which else writes the line it had; a report from an older base names the link still.",
       "title": "A review stands when its own item is reworded or its link gets another type",
       "uses": [
         "U4"
@@ -3686,6 +3696,19 @@
       "id": "c33ef0d1-5b0a-4dcb-8172-ee42547cc84e",
       "key": "SW-CHECK-9",
       "title": "Suspect and unreviewed links",
+      "uses": [
+        "U4"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-review-lost",
+        "run-time/review-undone"
+      ],
+      "hash": "0df4c41d95fea7f0",
+      "id": "29f840b4-26f2-46de-b68d-206c2f400e29",
+      "key": "SW-CHECK-57",
+      "title": "Taking a review back",
       "uses": [
         "U4"
       ]
@@ -5682,6 +5705,7 @@
       "name": "U4 suspect links",
       "requirements": [
         "SW-CHECK-9",
+        "SW-CHECK-57",
         "SW-CHECK-21",
         "SW-CLI-14",
         "SW-CLI-26",

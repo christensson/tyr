@@ -464,7 +464,7 @@ fn self_test_fails_nothing_without_git() {
         }
     }
     assert_eq!(results["not_run"], not_run.len());
-    // Exactly the cases that commit a base, and three built at run time: any other must run
+    // Exactly the cases that commit a base, and four built at run time: any other must run
     // without git.
     let mut change: Vec<String> = std::fs::read_dir(tyrs_cases())
         .unwrap()
@@ -478,8 +478,13 @@ fn self_test_fails_nothing_without_git() {
         .map(|(name, _)| name)
         .collect();
     change.extend(
-        ["hidden-changes", "merge-not-kept", "review-group-changed"]
-            .map(|n| format!("run-time/{n}")),
+        [
+            "hidden-changes",
+            "merge-not-kept",
+            "review-group-changed",
+            "review-undone",
+        ]
+        .map(|n| format!("run-time/{n}")),
     );
     change.sort();
     assert_eq!(not_run, change);
