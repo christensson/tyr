@@ -45,7 +45,7 @@ use change::{change, only_reviewed};
 use columns::Columns;
 use weakened::{exceptions_changed, weakened};
 use why::LinkId;
-pub use why::{ReviewAfter, ReviewDone};
+pub use why::{ReviewAfter, ReviewDone, ReviewKept};
 
 // A part of the report that can be asked for on its own (`sections`).
 #[derive(
@@ -361,6 +361,13 @@ pub struct ChangeVerdict {
     /// Links that lost the review they had at the base.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reviews_removed: usize,
+    /// Links whose review the change left though it changed the item they are written in: told,
+    /// never a fault.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reviews_kept: usize,
+    /// The first of them, for text output.
+    #[serde(skip)]
+    pub first_kept: Vec<String>,
     /// Items whose only change is a review: under the reviews done, not the changed items.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
@@ -908,6 +915,10 @@ pub struct ReportResult {
     pub gaps: Option<Vec<GapChange>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviews: Option<Rows<ReviewDone>>,
+    /// With `reviews`: the links whose review stands from before the base, of an item that
+    /// changed since in what counts in a review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviews_kept: Option<Rows<ReviewKept>>,
     /// Of a baseline, with a reviewed link type: every link whose review stands, each with the
     /// commit that recorded it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1040,6 +1051,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         findings: None,
         gaps: None,
         reviews: None,
+        reviews_kept: None,
         reviewed: None,
         model: None,
         inputs: None,

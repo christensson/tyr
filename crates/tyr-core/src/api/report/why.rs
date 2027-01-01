@@ -52,6 +52,8 @@ pub enum ReviewAfter {
     ModelChanged,
     /// The base has no such link.
     NewLink,
+    /// The link had another type at the base, and the review it has now: nobody reviewed it anew.
+    TypeChanged,
     /// The link had no review recorded.
     FirstReview,
     /// The target is not as the review recorded it: the link is suspect.
@@ -74,6 +76,9 @@ impl ReviewAfter {
             }
             ReviewAfter::ModelChanged => format!("{n} after a change of the model"),
             ReviewAfter::NewLink => one("of a new link", "of new links"),
+            ReviewAfter::TypeChanged => {
+                one("of a link of another type", "of links of another type") + " at the base"
+            }
             ReviewAfter::FirstReview => one(
                 "of a link without a review at the base",
                 "of links without a review at the base",
@@ -83,6 +88,34 @@ impl ReviewAfter {
             ReviewAfter::NotKnown => format!("{n} after what is not known"),
         }
     }
+}
+
+/// A link whose review the base had and the change left, though the item it is written in is not
+/// as it was. The review stands.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+pub struct ReviewKept {
+    pub item: String,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+    /// What of the item changed since the base, of what counts in a review: `type`, `text`, names
+    /// of fields.
+    pub changed: Vec<String>,
+}
+
+impl ReviewKept {
+    /// `SW-7 → SYS-12 (text)`.
+    pub fn words(&self) -> String {
+        let parts = self.changed.join(", ");
+        format!("{} → {} ({parts})", self.item, self.target)
+    }
+}
+
+/// What a change did to the reviews.
+#[derive(Default)]
+pub(super) struct Reviews {
+    pub done: Vec<ReviewDone>,
+    pub kept: Vec<ReviewKept>,
 }
 
 /// The parts of the item a link is written in that differ between two versions, but for the
@@ -139,17 +172,18 @@ struct Target<'a> {
 }
 
 /// The links of reviewed types whose review the change wrote: a fingerprint at the head
-/// that the base's link did not have, with the link's state at the base and what it followed.
-pub(super) fn reviews_done(
+/// that the base's link did not have, with the link's state at the base and what it followed. And
+/// those whose review it left, of an item that it changed.
+pub(super) fn reviews(
     head: &Workspace,
     base: &Workspace,
     base_open: &HashMap<LinkId, String>,
     unknown: &BTreeSet<String>,
     scope: &Scope,
-) -> Vec<ReviewDone> {
+) -> Reviews {
     let project = head.project();
     let reviewed = project.model.reviewed_types();
-    let mut out = Vec::new();
+    let mut out = Reviews::default();
     if reviewed.is_empty() {
         return out;
     }
@@ -167,40 +201,69 @@ pub(super) fn reviews_done(
             .then(|| base.graph().by_id.get(&it.id))
             .flatten()
             .map(|&k| base.item(k));
+        // What of the item changed, asked once for all its links.
+        let mut changed: Option<Vec<String>> = None;
         for l in &it.links {
             if !is_marked(l) || !reviewed.contains(&l.link_type.as_str()) {
                 continue;
             }
             let before = old.map_or(Vec::new(), |old| both.before(old, l));
-            if before.iter().any(|b| b.reviewed == l.reviewed) {
-                continue;
-            }
-            // Of two links to one target, the one that was reviewed.
-            let before = (before.iter().find(|b| is_marked(b))).or(before.first());
             let target = canonical_id(&l.target);
             let there = (l.project.as_deref()).filter(|_| !is_local(project, l));
-            let was = match before {
-                None => "new".to_string(),
-                Some(b) => {
-                    let id = (
-                        it.id.clone(),
-                        b.link_type.clone(),
-                        format!("{}:{}", b.project.as_deref().unwrap_or(""), target),
-                    );
-                    let open = base_open.get(&id).cloned();
-                    open.unwrap_or_else(|| "reviewed".to_string())
+            // The state of `b`, a link of the base, there.
+            let open = |b: &Link| {
+                let id = (
+                    it.id.clone(),
+                    b.link_type.clone(),
+                    format!("{}:{}", b.project.as_deref().unwrap_or(""), target),
+                );
+                base_open.get(&id).cloned()
+            };
+            if let Some(b) = before.iter().find(|b| b.reviewed == l.reviewed) {
+                let Some(old) = old.filter(|_| !it.obsolete) else {
+                    continue;
+                };
+                let changed = changed.get_or_insert_with(|| {
+                    let then = Then {
+                        item: old,
+                        model: &base.project().model,
+                        recorded: "",
+                    };
+                    parts_changed(&then, &project.model, it)
+                });
+                if !changed.is_empty() && open(b).is_none() && both.stands(l) {
+                    out.kept.push(ReviewKept {
+                        item: key_or_short(project, it),
+                        link_type: l.link_type.clone(),
+                        target: both.name(there, &target),
+                        changed: changed.clone(),
+                    });
                 }
+                continue;
+            }
+            let other = old
+                .filter(|_| before.is_empty())
+                .and_then(|old| both.of_another_type(old, it, l));
+            // Of two links to one target, the one that was reviewed.
+            let before = (before.iter().find(|b| is_marked(b))).or(before.first());
+            let was = match before.copied().or(other) {
+                None => "new".to_string(),
+                Some(b) => open(b).unwrap_or_else(|| "reviewed".to_string()),
             };
             let item = key_or_short(project, it);
             let name = both.name(there, &target);
-            let (after, why) = match own {
-                true => both.why((&item, it), (&name, l), old, before.copied()),
-                false => (
+            let (after, why) = match (own, other) {
+                (true, Some(b)) if !both.is_suspect(l) => (
+                    ReviewAfter::TypeChanged,
+                    format!("the link was {}; its review was of that", b.link_type),
+                ),
+                (true, _) => both.why((&item, it), (&name, l), old, before.copied()),
+                (false, _) => (
                     ReviewAfter::NotKnown,
                     format!("not known: {item} has no id of its own"),
                 ),
             };
-            out.push(ReviewDone {
+            out.done.push(ReviewDone {
                 item,
                 link_type: l.link_type.clone(),
                 target: name,
@@ -210,21 +273,48 @@ pub(super) fn reviews_done(
             });
         }
     }
-    out.sort();
+    out.done.sort();
+    out.kept.sort();
     out
 }
 
 impl<'a> Both<'a> {
+    /// Whether the target of `l` is as its review recorded it.
+    fn stands(&self, l: &Link) -> bool {
+        let recorded = l.reviewed.as_deref().unwrap_or_default();
+        (self.target(l)).is_ok_and(|t| !t.now.obsolete && matches(t.model, recorded, t.now))
+    }
+
+    /// Whether the target of `l` is known, and not as its review recorded it.
+    fn is_suspect(&self, l: &Link) -> bool {
+        let recorded = l.reviewed.as_deref().unwrap_or_default();
+        (self.target(l)).is_ok_and(|t| !matches(t.model, recorded, t.now))
+    }
+
+    /// Where a link leads: its project, when that is another one than that of `w`, and the id.
+    fn leads(w: &Workspace, l: &Link) -> (Option<String>, String) {
+        let there = l.project.clone().filter(|_| !is_local(w.project(), l));
+        (there, canonical_id(&l.target))
+    }
+
+    /// The link of `old`, the item at the base, that `l` of `it` was there, when its type is
+    /// another one since and its review the same. Not one that `it` has beside `l`.
+    fn of_another_type(&self, old: &'a Item, it: &Item, l: &Link) -> Option<&'a Link> {
+        let to = Self::leads(self.head, l);
+        (old.links.iter()).find(|b| {
+            b.reviewed == l.reviewed
+                && Self::leads(self.base, b) == to
+                && !(it.links.iter())
+                    .any(|o| o.link_type == b.link_type && Self::leads(self.head, o) == to)
+        })
+    }
+
     /// The links of `old`, the item at the base, that `l` was there: to the same target, of
     /// the same type, or of one that the model does not have any more.
     fn before(&self, old: &'a Item, l: &Link) -> Vec<&'a Link> {
-        let of = |w: &Workspace, l: &Link| {
-            let there = l.project.clone().filter(|_| !is_local(w.project(), l));
-            (there, canonical_id(&l.target))
-        };
-        let target = of(self.head, l);
+        let target = Self::leads(self.head, l);
         let to_it: Vec<&Link> = (old.links.iter())
-            .filter(|b| of(self.base, b) == target)
+            .filter(|b| Self::leads(self.base, b) == target)
             .collect();
         let same: Vec<&Link> = (to_it.iter().copied())
             .filter(|b| b.link_type == l.link_type)
@@ -726,5 +816,127 @@ mod tests {
             let why = "not known: project 'x/lib' is not available";
             p.says("HEAD", ReviewAfter::NotKnown, why);
         }
+    }
+
+    /// <tyr-item id="1fa55e31-31d8-465b-aee9-8181e6514f3e" type="unittest">
+    /// A report names a link whose review the base had and the change left, with what changed in
+    /// the item it is written in, by what counts in a review; not for another status, a link
+    /// added, a changed file name or a fingerprint recorded anew, which is a review done; not one
+    /// that is suspect, nor of an obsolete item, nor one of a new item. Nothing waits for it, and
+    /// the verdict but for its number is as without it.
+    /// <tyr-link type="verifies" target="7b8dcfbd-f80f-4d1a-81cc-71e6502dfc44"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reviews_that_stand_though_their_item_changed() {
+        let Some(p) = Project::new() else { return };
+        let said = |base: &str| -> Vec<String> {
+            let r = p.report(base);
+            let change = r.verdict.as_ref().unwrap().change.as_ref().unwrap();
+            let rows = (r.reviews_kept.as_ref()).map_or(Vec::new(), |k| k.rows.clone());
+            assert_eq!(change.reviews_kept, rows.len());
+            assert_eq!(change.first_kept.len(), rows.len().min(3));
+            rows.iter().map(ReviewKept::words).collect()
+        };
+        let before = p.report("HEAD").verdict.unwrap().check;
+        let before = (before.ok, before.warnings);
+        let nothing = Vec::<String>::new();
+        assert_eq!(said("HEAD"), nothing);
+        let t = std::fs::read_to_string(p.dir.join("t.md")).unwrap();
+        p.replace("t.md", "Holds.", "Holds long.");
+        assert_eq!(said("HEAD"), ["T-1 → R-1 (text)"]);
+        assert_eq!(p.why("HEAD"), [], "no review done");
+        let v = p.report("HEAD").verdict.unwrap();
+        assert_eq!((v.check.ok, v.check.warnings), before);
+        assert_eq!((v.suspect, v.unreviewed), (Some(0), Some(0)));
+        // Committed, and its file renamed.
+        std::fs::rename(p.dir.join("t.md"), p.dir.join("moved.md")).unwrap();
+        p.commit();
+        assert_eq!(said("HEAD~1"), ["T-1 → R-1 (text)"]);
+        assert_eq!(said("HEAD"), nothing);
+        // Its target changed too: suspect, then reviewed again.
+        p.replace("r.md", "Hold.", "Hold it.");
+        assert_eq!(said("HEAD~1"), nothing);
+        p.review("T-1");
+        assert_eq!(said("HEAD~1"), nothing);
+        p.says(
+            "HEAD~1",
+            ReviewAfter::BothChanged,
+            "both changed: R-1 (text), T-1 (text)",
+        );
+        p.replace("r.md", "Hold it.", "Hold.");
+        // Only what does not count, or nothing of the item.
+        let Some(q) = Project::new() else { return };
+        q.replace(
+            "tyr-model.yaml",
+            "  - name: test\n    fields:\n",
+            "  - name: test\n    fields:\n      - {name: status, type: string, suspect: false}\n",
+        );
+        q.commit();
+        let p = &q;
+        let kept = |p: &Project| p.report("HEAD").reviews_kept.map_or(0, |k| k.count);
+        for (from, to) in [
+            ("key=\"T-1\"", "key=\"T-1\" status=\"done\""),
+            (
+                "Holds.",
+                &format!("<tyr-link type=\"verifies\" target=\"{}\"/>\nHolds.", id(2)),
+            ),
+            ("key=\"T-1\"", "key=\"T-1\" obsolete=\"true\""),
+            (&id(11), &id(12)),
+        ] {
+            p.write("t.md", &t.replace(from, to));
+            if from == "key=\"T-1\"" && to.contains("obsolete") {
+                p.replace("t.md", "Holds.", "Held.");
+            }
+            assert_eq!(kept(p), 0, "{to}");
+        }
+        p.write("t.md", &t.replace("Holds.", "Held."));
+        assert_eq!(kept(p), 1);
+    }
+
+    /// <tyr-item id="b06e00d2-f7f2-427b-8b41-9d1890d9a23a" type="unittest">
+    /// Of a link with the review of the base and another type than there, the report says which
+    /// type it was and that its review was of that, whether or not its item changed otherwise.
+    /// A link written beside the one it was copied from is new, one whose type the model renamed
+    /// has its review still, and one reviewed again after a change of the target is told as new.
+    /// No link waits for a review by it.
+    /// <tyr-link type="verifies" target="43b22810-b5ab-4899-83c3-269cab12358e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_of_another_type_than_its_review() {
+        use ReviewAfter::*;
+        let Some(p) = Project::new() else { return };
+        p.replace(
+            "tyr-model.yaml",
+            "links:\n",
+            "links:\n  - {name: verifies_part, from: test, to: req, review: true}\n",
+        );
+        p.replace("t.md", "type=\"verifies\"", "type=\"verifies_part\"");
+        p.commit();
+        let before = p.report("HEAD").verdict.unwrap().check;
+        let before = (before.ok, before.warnings);
+        let part = std::fs::read_to_string(p.dir.join("t.md")).unwrap();
+        p.replace("t.md", "type=\"verifies_part\"", "type=\"verifies\"");
+        let was = "the link was verifies_part; its review was of that";
+        p.says("HEAD", TypeChanged, was);
+        let r = p.report("HEAD");
+        assert_eq!(r.reviews.unwrap().rows[0].was, "reviewed");
+        let v = r.verdict.unwrap();
+        assert_eq!((v.check.ok, v.check.warnings), before);
+        assert_eq!((v.suspect, v.unreviewed), (Some(0), Some(0)));
+        p.replace("t.md", "Holds.", "Holds long.");
+        p.says("HEAD", TypeChanged, was);
+        assert!(p.report("HEAD").reviews_kept.is_none());
+        // Suspect, and reviewed again.
+        p.replace("r.md", "Hold.", "Hold it.");
+        let suspect = "the link is suspect: R-1 is not as this review recorded it";
+        p.says("HEAD", SuspectAgain, suspect);
+        p.review("T-1");
+        p.says("HEAD", NewLink, "the link is new");
+        p.replace("r.md", "Hold it.", "Hold.");
+        // Both types side by side.
+        let line = part.lines().find(|l| l.contains("tyr-link")).unwrap();
+        let other = line.replace("verifies_part", "verifies");
+        p.write("t.md", &part.replace(line, &format!("{line}\n{other}")));
+        p.says("HEAD", NewLink, "the link is new");
     }
 }

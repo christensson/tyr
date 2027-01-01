@@ -11,7 +11,7 @@ change needs, common pitfalls.
   `history.rs` log and impact (`history/item.rs` an item's commits, `history/whose.rs` the other projects a commit changed, `history/gone.rs` of one that is gone,
   by its id; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
-  reaches; `history/recorded.rs` the commit that recorded a link's review), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
+  reaches; `history/recorded.rs` the commit that recorded a link's review and what of its item changed since), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
   question, `ops/deleting`; ADR 0062), `link/pointing.rs` links pointed at
   another item (`link --instead-of`, ADR 0064), `link/asking.rs` which links some items have and
   what pointing or removing them would do, in words and with the call, for both UIs (`ops/links`), `chapter.rs` a chapter's move and the look before it
@@ -33,7 +33,7 @@ change needs, common pitfalls.
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
   (`report/columns.rs` the fields of `--field` beside gaps and results,
-  `report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed), `find.rs` the items a
+  `report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed, and the reviews that stand though their item did), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
   TUI's `/`), `review/kept.rs` what a running front end remembers of reviewed versions, `review/narrow.rs` what a
   long list of links can be narrowed to, for both UIs; `from_text.rs` what diffs say of an item made from a

@@ -161,6 +161,8 @@ soon confirmed unread. `tyr check` says nothing of them. They are told where you
   changed in the item since [the commit that recorded the review](#when-a-link-was-reviewed), by what
   counts in a review: its type, its text and its fields, not those with `suspect: false`, nor an
   added link.
+- [The report of a change](#a-change) counts the reviews that stand though their item changed since
+  the base, and says of a link with another type than at the base that its review was of the old one.
 
 When the link may not hold any more, take its review off: remove the `reviewed` attribute in the
 file, and it waits for a review again.
@@ -670,7 +672,12 @@ the working tree, or with `--head REV`:
 - the reviews done, each with why, by what differs between the two versions: `SW-4 changed (text),
   T-1 did not`, `both changed: SW-4 (text), T-1 (text)`, `the link is new`. A test that changed
   beside its requirement may have changed after the review too. The first lines count them, as in
-  `3 reviews done (2 after a change of the target alone, 1 of a new link)`;
+  `3 reviews done (2 after a change of the target alone, 1 of a new link)`. A link that only got
+  another type has its old review: `the link was verifies_part; its review was of that`;
+- the reviews that stand though the item they are written in changed since REV, each with what
+  changed in it, and in a line of the verdict how many and the first three: `2 reviews stand though
+  the item they are written in changed since v1.0: SW-7 → SYS-12 (text), …`. Nothing waits for a
+  review by it ([what a review doesn't notice](#what-a-review-doesnt-notice));
 - in a line, the tests whose code changed though their items did not (below);
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer

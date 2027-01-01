@@ -206,7 +206,7 @@ With a run's events, the first line of the report shall say with each event type
 
 ### What a review followed
 
-With `--base REV`, the reviews done shall say of each link what its review followed (`why`, and `after` in JSON): that the target changed, with the parts that count in a review, and the item the link is written in did not (`target_changed`); that both changed, each with its parts (`both_changed`); that the target had changed before the base (`changed_before`); that the model counts other fields in a review (`model_changed`); that the link or its item is new (`new_link`); that the link had no review recorded at the base (`first_review`), with what changed; that the target is not as the review recorded it, so that the link is suspect (`suspect_again`); that it is the review the base had, written in another form (`same_review`); or that it is not known, with why (`not_known`), as where the project of the target is not available or its version at the base is not known. The first lines shall count the reviews by it.
+With `--base REV`, the reviews done shall say of each link what its review followed (`why`, and `after` in JSON): that the target changed, with the parts that count in a review, and the item the link is written in did not (`target_changed`); that both changed, each with its parts (`both_changed`); that the target had changed before the base (`changed_before`); that the model counts other fields in a review (`model_changed`); that the link or its item is new (`new_link`); that the link had another type at the base and the review it has now, which type that was and that the review was of it (`type_changed`), not where the item has the link of that type too; that the link had no review recorded at the base (`first_review`), with what changed; that the target is not as the review recorded it, so that the link is suspect (`suspect_again`); that it is the review the base had, written in another form (`same_review`); or that it is not known, with why (`not_known`), as where the project of the target is not available or its version at the base is not known. The first lines shall count the reviews by it.
 
 It shall be told from the two versions and the fingerprints the link has in them, wherever the item stands and whatever its key and the name of the link's type in the model are now; what lies between the versions, such as a merge, shall change nothing. A review the item itself changed after shall not be told as made after that change: the report shall say that the item may have changed later. The reviews themselves shall be no change of an item, and no author shall be named.
 
@@ -262,5 +262,24 @@ Without `--field` these lists shall be as they were, byte for byte. A name that 
 ```xml tyr
 <tyr-field name="key">SW-REP-17</tyr-field>
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7b8dcfbd-f80f-4d1a-81cc-71e6502dfc44" type="sw-req" status="implemented" uses="U5">
+```
+
+### Reviews that stand though their item changed
+
+With `--base REV`, the report shall name the links whose review the base had and that stands at the head, where the item the link is written in is not as it was at the base in what counts in a review (its type, its text, the fields that count, SW-MODEL-8): how many, with the first three, in a line of the verdict (`2 reviews stand though the item they are written in changed since v1.0: SW-7 → SYS-12 (text), …`), and each with what changed in a folded table beside the reviews done (`reviews_kept` in JSON, of the verdict and of the section `reviews`). Without one, neither shall be there.
+
+Not among them shall be a link of an item of which only a field marked `suspect: false`, a derived field, a review or a link changed, one that waits for a review in either version, one from or to an obsolete item, and one whose review the change recorded, which is under the reviews done. It shall be told from the two versions alone, without the history between them.
+
+It shall be information only: no link shall be suspect or wait for a review by it, and no other count, verdict or exit status shall differ.
+
+```xml tyr
+<tyr-field name="key">SW-REP-18</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```

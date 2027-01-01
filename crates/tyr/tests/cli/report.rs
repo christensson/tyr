@@ -883,6 +883,62 @@ fn report_says_what_a_review_followed() {
     assert!(r.stdout.contains(counts), "{}", r.stdout);
 }
 
+/// <tyr-item id="e82c28fb-3fde-49c2-b3d6-e0f9a421027c" type="integrationtest">
+/// `report --base` names below its first lines the reviews that stand though their item changed,
+/// with what changed, and lists them in a folded table that says that nothing waits by it; with
+/// `--summary` the line stays. A link of another type is counted as such. `check --strict` and
+/// `coverage --strict` end as without the changed items. Without such a review neither is there.
+/// <tyr-link type="verifies" target="7b8dcfbd-f80f-4d1a-81cc-71e6502dfc44"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_names_reviews_of_changed_items() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !case_with_base(p, "report-change-reviews-kept") {
+        return;
+    }
+    let line = "\n2 reviews stand though the item they are written in changed since HEAD: R-2 → R-1 (rationale), T-1 → R-1 (text)\n";
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert_eq!(r.stderr, "");
+    for want in [
+        line,
+        "1 review done (1 of a link of another type at the base)",
+        "| T-6 | verifies | R-1 | the link was verifies_part; its review was of that |",
+        "<details><summary>2 reviews stand though the item they are written in changed since HEAD</summary>\n\nA review stands until the target changes: nothing waits for a review here.",
+        "| Item | Link | Target | Changed in the item |\n|---|---|---|---|\n| R-2 | refines | R-1 | rationale |\n| T-1 | verifies | R-1 | text |\n",
+    ] {
+        assert!(r.stdout.contains(want), "no '{want}' in\n{}", r.stdout);
+    }
+    let r = tyr(p, &["report", "--base", "HEAD", "--summary"]);
+    assert!(r.stdout.contains(line), "{}", r.stdout);
+
+    // Only the two items that are told: every gate passes.
+    assert!(git(p, &["checkout", "-q", "HEAD", "."]));
+    for (file, from, to) in [
+        ("t.md", "Closes it once.", "Closes it ten times."),
+        ("r.md", "Saves power.", "Empty tanks burst."),
+    ] {
+        let text = std::fs::read_to_string(p.join(file)).unwrap();
+        let gates = || {
+            [
+                ["check", "--strict"],
+                ["coverage", "--strict"],
+                ["review", "--list"],
+            ]
+            .map(|a| tyr(p, &a))
+            .map(|r| (r.code, r.stdout))
+        };
+        let before = gates();
+        write_file(p, file, &text.replace(from, to));
+        assert_eq!(gates(), before);
+    }
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert!(r.stdout.contains(line), "{}", r.stdout);
+    assert!(git(p, &["checkout", "-q", "HEAD", "."]));
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert!(!r.stdout.contains("though the item"), "{}", r.stdout);
+}
+
 /// <tyr-item id="78d25652-e5d3-4e1d-9c60-626ee1b1ae0a" type="integrationtest">
 /// `report --base` and `--since` name in one line a test whose code changed below an item that
 /// did not, also committed, with `--head` and when its link was reviewed meanwhile, in few words

@@ -6,10 +6,13 @@
 use std::collections::HashMap;
 
 use super::closed::{Fates, Gone, fates, key, not_repaired, same_rule};
-use super::why::reviews_done;
+use super::why::{Reviews, reviews};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
 use crate::api::version;
+
+/// How many of the reviews that stand though their item changed the verdict names.
+const FIRST_KEPT: usize = 3;
 
 /// A finding's identity across two versions: its code, its item (by id, else its name as
 /// given) or its file, and its message without places (`FILE:LINE` and `line N`). Of a
@@ -444,9 +447,12 @@ pub(super) fn change(
         })
         .map(|(_, l)| l.clone())
         .collect();
-    let reviews = match &base_ws {
-        Some(b) => reviews_done(&head_ws, b, &base_open, &unknown, scope),
-        None => Vec::new(),
+    let Reviews {
+        done: reviews,
+        kept: reviews_kept,
+    } = match &base_ws {
+        Some(b) => reviews(&head_ws, b, &base_open, &unknown, scope),
+        None => Reviews::default(),
     };
 
     // Findings and gaps.
@@ -550,6 +556,10 @@ pub(super) fn change(
                 all
             }),
             reviews_removed,
+            reviews_kept: reviews_kept.len(),
+            first_kept: (reviews_kept.iter().take(FIRST_KEPT))
+                .map(ReviewKept::words)
+                .collect(),
             only_reviewed: reviewed,
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
@@ -584,6 +594,7 @@ pub(super) fn change(
     }
     if wants(Section::Reviews) {
         r.reviews = Some(Rows::new(reviews, size));
+        r.reviews_kept = (!reviews_kept.is_empty()).then(|| Rows::new(reviews_kept, size));
     }
     if wants(Section::Model) {
         r.model = Some(model_changes);

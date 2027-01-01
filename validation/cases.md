@@ -3860,6 +3860,27 @@ Malfunction it reveals: A review said to follow a change of the requirement alon
 ```
 
 ```xml tyr
+<tyr-item id="81dad449-68f3-4702-a349-b28d3cc72e46" type="case">
+```
+
+### Reviews that stand though their item changed
+
+Fault: Between the base and the head the text of `T-1` and the rationale of `R-2` change; each has a link to `R-1` that was reviewed before. The link of `T-6` to `R-1` was `verifies_part` and is `verifies` now, with the review it had.
+
+Near miss: Of `T-2` only the status changes, which does not count in a review (`suspect: false`), and `T-3` gets another link. `T-4` is reworded, whose link has no review, and so is `T-5`, whose requirement changed too, so that its link is suspect.
+
+Expected: `report --base HEAD` names two reviews that stand though their item changed, `R-2` (rationale) and `T-1` (text), in the verdict and in `reviews_kept`; one review done, that of `T-6`, whose link was `verifies_part`. `check` and the count of what waits are as without them.
+
+Malfunction it reveals: A reviewed link of a test whose text is another one passing unseen in the report of the change, or so many named whose review nothing touches that nobody reads them.
+
+```xml tyr
+<tyr-field name="case">report-change-reviews-kept</tyr-field>
+<tyr-link type="verifies" target="7b8dcfbd-f80f-4d1a-81cc-71e6502dfc44"/>
+<tyr-link type="verifies" target="43b22810-b5ab-4899-83c3-269cab12358e"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="18398c3a-c812-4a79-bbc5-30c20c05b429" type="case">
 ```
 

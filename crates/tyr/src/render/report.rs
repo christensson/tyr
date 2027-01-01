@@ -913,6 +913,17 @@ impl Text for ReportResult {
                     parts.push(format!("**not known: what changed in {}**", of.join(", ")));
                 }
                 out.push_str(&format!("**The change:** {}\n\n", parts.join(" · ")));
+                if ch.reviews_kept > 0 {
+                    let more = match ch.reviews_kept > ch.first_kept.len() {
+                        true => ", …",
+                        false => "",
+                    };
+                    out.push_str(&format!(
+                        "{}: {}{more}\n\n",
+                        kept_line(ch.reviews_kept, self.base.as_ref()),
+                        cell(&ch.first_kept.join(", "))
+                    ));
+                }
             }
         }
         // The manifest, always.
@@ -1438,6 +1449,24 @@ impl Text for ReportResult {
             }
             section(&mut out, &format!("Reviews done ({})", r.count), &t);
         }
+        if let Some(r) = &self.reviews_kept {
+            let mut t = String::new();
+            if !r.rows.is_empty() {
+                t.push_str(REVIEW_KEPT);
+                t.push_str("| Item | Link | Target | Changed in the item |\n|---|---|---|---|\n");
+                for l in &r.rows {
+                    t.push_str(&format!(
+                        "| {} | {} | {} | {} |\n",
+                        cell(&l.item),
+                        cell(&l.link_type),
+                        cell(&l.target),
+                        cell(&l.changed.join(", "))
+                    ));
+                }
+                t.push_str(&more(r));
+            }
+            section(&mut out, &kept_line(r.count, self.base.as_ref()), &t);
+        }
         if let Some(m) = &self.model {
             let t = model_text(m);
             section(
@@ -1776,6 +1805,22 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
         );
     }
 }
+
+/// `45 reviews stand though the item they are written in changed since v1.0`.
+fn kept_line(n: usize, base: Option<&VersionInfo>) -> String {
+    let (stand, they) = match n {
+        1 => ("stands", "it is"),
+        _ => ("stand", "they are"),
+    };
+    format!(
+        "{} {stand} though the item {they} written in changed since {}",
+        count(n, "review"),
+        base.map_or_else(|| "the base".to_string(), |b| cell(&b.rev))
+    )
+}
+
+/// What the list of the reviews that stand though their item changed says, and what it asks.
+const REVIEW_KEPT: &str = "A review stands until the target changes: nothing waits for a review here. Read whether the changed item still fits its target.\n\n";
 
 /// What the last column of the reviews done rests on.
 const REVIEW_WHY: &str = "Why is told from the base and the head. The item itself may have changed after its review.\n\n";
