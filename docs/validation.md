@@ -29,6 +29,9 @@ before citing it: this document does not replace it.
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui` (also of a test run: `events --tui`), `webui` (also of a test run: `--events`), `mcp` | no |
 | U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events`, `info --events` | yes |
 
+U5 is the JSON. The Markdown and the HTML page of `tyr report` are written from the same result, and no
+case or self-test reads them: archive the JSON as the evidence, and hand on the page.
+
 U3 in detail:
 
 - The items a model rule excepts are counted apart, with its reason.

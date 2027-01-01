@@ -327,6 +327,10 @@ pub(super) fn change(
             ..Default::default()
         },
     )?;
+    let versions: Vec<_> = (std::iter::once(&head_ws).chain(&base_ws))
+        .map(|w| w.project())
+        .collect();
+    r.shared_names = shared_names(&versions, &d.items);
     let limit = args.diff_limit.unwrap_or(DIFF_LIMIT);
     let reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
     let reviews_removed = (d.items.iter().flat_map(|i| &i.links))

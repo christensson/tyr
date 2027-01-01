@@ -834,6 +834,7 @@
       "--field safety",
       "--events run.log"
     ],
+    "project": "here",
     "trace": [
       {
         "covered": 1,

@@ -32,7 +32,7 @@ pub(super) fn items(items: &Rows<InventoryItem>, decided: &[String]) -> Block {
             .chain(["Place", "Hash"]);
         let rows = (items.rows.iter())
             .map(|i| {
-                let name = item(&i.name).say(if i.obsolete { " (obsolete)" } else { "" });
+                let name = home(&i.name).say(if i.obsolete { " (obsolete)" } else { "" });
                 let mut row = vec![name, data(&i.item_type), Line::default().title(&i.title)];
                 row.extend(field_cells(&cols, &i.fields));
                 row.extend([place(&i.file, i.line), code(&i.hash)]);
@@ -162,7 +162,10 @@ fn trace_rows(links: &str, rows: &Rows<TraceRow>) -> Vec<Block> {
     let of = (rows.rows.iter())
         .map(|r| {
             let linked = r.linked.iter().map(|l| item(l));
-            vec![named(&r.item), Line::join(linked, ", ")]
+            let mut of = named(&r.item);
+            let name = Inline::Item(joined(&r.item.name), At::Trace);
+            of.0[0] = Inline::Strong(Line(vec![name]));
+            vec![of, Line::join(linked, ", ")]
         })
         .collect();
     let table = Block::Table(Table::new(["Item", links], of));

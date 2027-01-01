@@ -195,6 +195,7 @@
         "count": 0
       }
     },
+    "project": "here",
     "trace": [
       {
         "covered": 1,

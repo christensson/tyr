@@ -12,6 +12,7 @@ use tyr_core::{err, store};
 
 use crate::cli::Format;
 use tyr_core::written::MARKER;
+use tyr_core::written::html::START;
 use tyr_core::written::no_tags::{TAGS, holds_tag};
 
 /// A file that a report may be written to.
@@ -28,19 +29,18 @@ impl OutFile {
     pub fn new(out: &Path, dir: &Path, given: Option<Format>) -> Result<OutFile> {
         let (shown, path) = (out.display().to_string(), dir.join(out));
         let ending = by_ending(out);
-        if let Some(Ending::Html) = ending {
-            return Err(err!(
-                InvalidInput,
-                "'{shown}': tyr writes no HTML report; name a file that ends in .md or .json"
-            )
-            .into());
-        }
         store::report_place(&path, &shown, is_report)?;
         let format = match (ending, given) {
-            (Some(Ending::Is(f)), Some(g)) if f != g => {
-                let (is, says, other) = match f {
-                    Format::Text => ("Markdown", "json", ".json"),
-                    Format::Json => ("JSON", "text", ".md"),
+            (Some(f), Some(g)) if f != g => {
+                let is = match f {
+                    Format::Text => "Markdown",
+                    Format::Json => "JSON",
+                    Format::Html => "HTML",
+                };
+                let (says, other) = match g {
+                    Format::Text => ("text", ".md"),
+                    Format::Json => ("json", ".json"),
+                    Format::Html => ("html", ".html"),
                 };
                 return Err(err!(
                     InvalidInput,
@@ -49,12 +49,12 @@ impl OutFile {
                 )
                 .into());
             }
-            (Some(Ending::Is(f)), _) | (_, Some(f)) => f,
+            (Some(f), _) | (_, Some(f)) => f,
             (_, None) => {
                 return Err(err!(
                     InvalidInput,
-                    "the ending of '{shown}' says no format: name a file that ends in .md or \
-                     .json, or give --format"
+                    "the ending of '{shown}' says no format: name a file that ends in .md, \
+                     .html or .json, or give --format"
                 )
                 .into());
             }
@@ -82,24 +82,29 @@ impl OutFile {
     }
 }
 
-enum Ending {
-    Is(Format),
-    Html,
-}
-
-fn by_ending(path: &Path) -> Option<Ending> {
+/// The format that the ending of `path` says.
+pub(crate) fn by_ending(path: &Path) -> Option<Format> {
     let ending = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ending.as_str() {
-        "md" | "markdown" => Ending::Is(Format::Text),
-        "json" => Ending::Is(Format::Json),
-        "html" | "htm" => Ending::Html,
+        "md" | "markdown" => Format::Text,
+        "json" => Format::Json,
+        "html" | "htm" => Format::Html,
         _ => return None,
     })
 }
 
-/// Whether `tyr self-test --out` means a file by `path`, and not a folder for its two.
-pub(crate) fn names_a_file(path: &Path) -> bool {
-    by_ending(path).is_some() && !store::is_dir(path)
+/// Whether `tyr self-test --out` means a file by `path`, and not a folder for its two; a page
+/// is refused, which only `tyr report` writes.
+pub(crate) fn names_a_file(path: &Path) -> Result<bool> {
+    match by_ending(path) {
+        Some(Format::Html) if !store::is_dir(path) => Err(err!(
+            InvalidInput,
+            "'{}': `tyr self-test` writes no HTML; name a file that ends in .md or .json",
+            path.display()
+        )
+        .into()),
+        ending => Ok(ending.is_some() && !store::is_dir(path)),
+    }
 }
 
 /// `text` as both ways write it: without the escape sequences that standard output leaves out.
@@ -117,20 +122,23 @@ pub(crate) fn json(value: &impl Serialize) -> Result<String> {
     Ok(clean(&text) + "\n")
 }
 
-/// What the line below a report's heading says before the digest and after it: a comment, which
-/// no page shows.
+/// What the line below a Markdown report's heading, or the marker of a page, says before the
+/// digest and after it: a comment, which no reader sees.
 const SEAL: (&str, &str) = (
     "<!-- sha256 ",
     ": with this, --out knows its own report -->",
 );
 
-/// A Markdown report with the digest of its text below the heading: one that somebody wrote in
-/// is then none that may be replaced.
+/// A Markdown report or a page with the digest of its text below its head: one that somebody
+/// wrote in is then none that may be replaced.
 pub(crate) fn sealed(text: &str) -> String {
-    let end = text
-        .find("\n# ")
-        .filter(|_| text.starts_with(MARKER))
-        .map_or(0, |k| k + 1);
+    let end = match text.strip_prefix(START) {
+        Some(_) => START.len(),
+        None => text
+            .find("\n# ")
+            .filter(|_| text.starts_with(MARKER))
+            .map_or(0, |k| k + 1),
+    };
     let end = end + text[end..].find('\n').map_or(0, |k| k + 1);
     let digest = tyr_core::model::sha256_hex(text.as_bytes());
     format!(
@@ -148,12 +156,14 @@ fn is_report(text: &str) -> bool {
     match text.starts_with('{') {
         true => is_json_report(text),
         // No report holds a tag: a file with one is somebody's requirements or events.
-        false => !holds_tag(text) && is_markdown_report(&text.replace("\r\n", "\n")),
+        false => !holds_tag(text) && is_sealed_report(&text.replace("\r\n", "\n")),
     }
 }
 
-fn is_markdown_report(text: &str) -> bool {
-    let heading = match text.strip_prefix(MARKER) {
+fn is_sealed_report(text: &str) -> bool {
+    let page = text.strip_prefix(START);
+    let heading = match page.unwrap_or(text).strip_prefix(MARKER) {
+        Some(rest) if page.is_some() => rest.starts_with('\n'),
         Some(rest) => rest.starts_with("\n# tyr report: "),
         None => text.starts_with("# tyr self-test report\n"),
     };
@@ -198,9 +208,11 @@ mod tests {
     );
 
     /// <tyr-item id="a5c031fb-c497-45eb-a5f4-c6327c191958" type="unittest">
-    /// An earlier report is known, also with a byte order mark, with CRLF and of one section only;
+    /// An earlier report is known, also with a byte order mark, with CRLF and of one section only, and
+    /// a page, with CRLF too;
     /// and none of these is one: the marker alone, the marker above requirements, a report with text
-    /// above or below it, one cut short, one that holds a tag; JSON that wraps a report, has a field
+    /// above or below it, one cut short, one that holds a tag,
+    /// a page without its digest or changed; JSON that wraps a report, has a field
     /// of its own or is cut short, a run's events as JSON.
     /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
     /// </tyr-item>
@@ -208,12 +220,18 @@ mod tests {
     fn only_a_whole_report_is_one() {
         let report = &sealed(REPORT);
         assert!(report.starts_with("<!-- tyr-report -->\n# tyr report: baseline\n<!-- sha256 "));
+        let plain = format!("{START}{MARKER}\n<html lang=\"en\">\n<p>ok</p>\n</html>\n");
+        let page = sealed(&plain);
+        let start = "<!DOCTYPE html>\n<!-- tyr-report -->\n<!-- sha256 ";
+        assert!(page.starts_with(start), "{page}");
         let is = [
             report.to_string(),
             format!("\u{feff}{report}"),
             report.replace('\n', "\r\n"),
             sealed(&REPORT.replace("ok: 0 errors, 0 warnings\n", "")),
             sealed("# tyr self-test report\n\n- tyr 0.2.0\n"),
+            page.clone(),
+            format!("\u{feff}{}", page.replace('\n', "\r\n")),
         ];
         for text in &is {
             assert!(is_report(text), "{text}");
@@ -233,6 +251,11 @@ mod tests {
             report.split("| model").next().unwrap().to_string(),
             sealed(&REPORT.replace("**Check:**", "<tyr-item id='a'/>")),
             sealed("# My notes\n"),
+            plain.clone(),
+            page.replace("ok", "OK"),
+            format!("{page}<!-- mine -->\n"),
+            sealed(&plain.replace("ok", "<tyr-item id='a'/>")),
+            sealed(&plain.replace(MARKER, "")),
             format!("[{json}]"),
             format!("{{\"report\": {json}}}"),
             json.replacen('{', "{\"mine\": 1, ", 1),
@@ -247,9 +270,9 @@ mod tests {
 
     /// <tyr-item id="9a0f3af8-b7d6-4301-80ca-7028622e1316" type="unittest">
     /// The ending of the file says the format in any case of letters; `--format` may agree or decide
-    /// where the ending says nothing; a contradiction, HTML and an ending that says nothing are
-    /// refused, naming what to write. For the self-test an ending of a report names a file, and any
-    /// other path and an existing folder a directory.
+    /// where the ending says nothing; a contradiction and an ending that says nothing are
+    /// refused, naming what to write. For the self-test an ending of a report names a file, one of a
+    /// page is refused, and any other path and an existing folder is a directory.
     /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -259,21 +282,28 @@ mod tests {
             Ok(f) => Ok(f.format),
             Err(e) => Err(e.to_string()),
         };
-        let (text, json) = (Format::Text, Format::Json);
+        let (text, json, html) = (Format::Text, Format::Json, Format::Html);
         for (name, given, is) in [
             ("a.md", None, text),
             ("a.MarkDown", Some(text), text),
             ("a.JSON", None, json),
             ("a.txt", Some(text), text),
             ("a", Some(json), json),
+            ("a.html", None, html),
+            ("a.HTM", Some(html), html),
+            ("page", Some(html), html),
         ] {
             assert_eq!(of(name, given), Ok(is), "{name}");
         }
         for (name, given, why) in [
             ("a.md", Some(json), "--format says json: leave out"),
             ("a.json", Some(text), "ends in .md"),
-            ("a.html", None, "writes no HTML report"),
-            ("a.HTM", Some(text), "writes no HTML report"),
+            (
+                "a.html",
+                Some(text),
+                "'a.html' is HTML by its ending, and --format says text",
+            ),
+            ("a.md", Some(html), "or name a file that ends in .html"),
             ("a.txt", None, "or give --format"),
             ("a", None, "or give --format"),
         ] {
@@ -282,7 +312,10 @@ mod tests {
         }
         std::fs::create_dir(dir.path().join("d.md")).unwrap();
         assert!(of("d.md", None).unwrap_err().contains("is a folder"));
-        assert!(names_a_file(Path::new("r/a.json")) && names_a_file(Path::new("a.html")));
-        assert!(!names_a_file(Path::new("reports")) && !names_a_file(&dir.path().join("d.md")));
+        assert!(names_a_file(Path::new("r/a.json")).unwrap());
+        assert!(!names_a_file(Path::new("reports")).unwrap());
+        assert!(!names_a_file(&dir.path().join("d.md")).unwrap());
+        let said = names_a_file(Path::new("a.html")).unwrap_err().to_string();
+        assert!(said.contains("writes no HTML"), "{said}");
     }
 }

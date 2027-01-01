@@ -769,3 +769,16 @@ As a tester, and as the one who reads the results of a run, I need to see beside
 <tyr-field name="key">STK-59</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100" type="stakeholder-req" priority="should">
+```
+
+### A report for a reader without tyr
+
+As a project lead who hands evidence to a customer or an assessor, I need a report as one file that opens in any browser, without tyr, a network or other files, can be read, searched and printed, and says the same as the Markdown report, so that they can judge it without learning a tool.
+
+```xml tyr
+<tyr-field name="key">STK-60</tyr-field>
+</tyr-item>
+```

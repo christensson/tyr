@@ -60,6 +60,19 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
             blocks(out, &s.body, marks);
             out.push_str("</details>\n");
         }
+        Block::Verdict(parts) => {
+            for (k, p) in parts.iter().enumerate() {
+                if k > 0 {
+                    out.push_str(" · ");
+                }
+                out.push_str("**");
+                inlines(out, &p.label, false);
+                out.push_str(p.sign);
+                out.push_str("** ");
+                inlines(out, &p.words, false);
+            }
+            out.push('\n');
+        }
         Block::Facts(facts) => {
             out.push_str("| | |\n|---|---|\n");
             for (name, value) in facts {
@@ -135,7 +148,7 @@ fn inlines(out: &mut String, l: &Line, in_cell: bool) {
 
 fn inline(out: &mut String, i: &Inline, in_cell: bool) {
     match i {
-        Inline::Text(t) | Inline::Item(t) => escape(out, t, true),
+        Inline::Text(t) | Inline::Item(t, _) => escape(out, t, true),
         Inline::Said(t) => escape(out, t, in_cell),
         Inline::Code(t) => {
             out.push('`');
@@ -156,6 +169,11 @@ fn inline(out: &mut String, i: &Inline, in_cell: bool) {
         }
         Inline::Title(t) => out.push_str(&title(t)),
         Inline::Status(word, _) => out.push_str(word),
+        Inline::Aside(l) => {
+            out.push('(');
+            inlines(out, l, in_cell);
+            out.push(')');
+        }
         Inline::Break if in_cell => out.push_str("<br>"),
         Inline::Break => out.push_str("\\\n"),
         Inline::Soft => out.push(if in_cell { ' ' } else { '\n' }),

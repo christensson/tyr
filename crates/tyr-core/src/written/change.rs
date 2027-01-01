@@ -40,16 +40,16 @@ pub(super) fn changed(r: &ReportResult, items: &Rows<ChangedItem>) -> Block {
 fn changed_item(body: &mut Vec<Block>, c: &ChangedItem) {
     let it = &c.item;
     let word = change_word(c.change, c.became);
-    let head = item(&qualified(it)).say(" ").title(&it.title);
+    let head = home(&qualified(it)).say(" ").title(&it.title);
     // A document is named by its path: its place says no more.
     let head = if it.item_type == crate::model::DOC_TYPE {
-        head.say(format!(" (document, {word})"))
+        head.say(" ").aside(say(format!("document, {word}")))
     } else {
-        let mut head = head.say(format!(" ({word}, "));
+        let mut about = say(format!("{word}, "));
         if let Some(p) = &it.project {
-            head = head.say("[").data(p).say("] ");
+            about = about.say("[").data(p).say("] ");
         }
-        head.and(place(&it.file, it.line)).say(")")
+        head.say(" ").aside(about.and(place(&it.file, it.line)))
     };
     body.push(Block::Heading(4, head));
 

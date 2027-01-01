@@ -18,6 +18,7 @@
 
 | | |
 |---|---|
+| project | Brake controller |
 | tyr | VERSION |
 | model | `tyr-model.yaml` sha256 `1df225e1d8347a2cb86a13a326066db3158f198e78aaed007da748ef8cb570ea` |
 | known gaps | `tyr-known-gaps.yaml` sha256 `69ae88f090ca20cd51b8f303a8a8a46b523341e16e654f6db5798165a2f67912` |

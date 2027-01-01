@@ -234,6 +234,7 @@
         "count": 0
       }
     },
+    "project": "product",
     "trace": [
       {
         "covered": 2,

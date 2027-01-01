@@ -160,6 +160,7 @@
     "options": [
       "--strict"
     ],
+    "project": "here",
     "trace": [
       {
         "covered": 1,

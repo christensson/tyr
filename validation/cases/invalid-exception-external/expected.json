@@ -190,6 +190,7 @@
         "count": 0
       }
     },
+    "project": "rig",
     "trace": [
       {
         "covered": 1,

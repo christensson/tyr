@@ -52,7 +52,10 @@ pub(super) fn open(rows: &[OpenRow], further: bool) -> Vec<Entry> {
         if group.word != EXCUSED {
             shown += n;
         }
-        let mut head = data(&group.word).say(" (").data(&group.text).say(")");
+        let mut head = status_or_text(&group.word)
+            .say(" (")
+            .data(&group.text)
+            .say(")");
         if !group.title.is_empty() {
             head = head.say(", ").data(&group.title);
         }

@@ -220,8 +220,8 @@ fn texts_of(blocks: &[Block], out: &mut Vec<String>) {
     fn line(l: &Line, out: &mut Vec<String>) {
         for i in &l.0 {
             match i {
-                Inline::Text(t) | Inline::Said(t) | Inline::Item(t) => out.push(t.clone()),
-                Inline::Strong(l) => line(l, out),
+                Inline::Text(t) | Inline::Said(t) | Inline::Item(t, _) => out.push(t.clone()),
+                Inline::Strong(l) | Inline::Aside(l) => line(l, out),
                 // As the project has them.
                 Inline::Title(_) | Inline::Code(_) => {}
                 Inline::Status(..) | Inline::Break | Inline::Soft => {}
@@ -236,6 +236,10 @@ fn texts_of(blocks: &[Block], out: &mut Vec<String>) {
                 line(&s.count, out);
                 texts_of(&s.body, out);
             }
+            Block::Verdict(parts) => parts.iter().for_each(|p| {
+                line(&p.label, out);
+                line(&p.words, out);
+            }),
             Block::Facts(f) => f.iter().for_each(|(a, b)| {
                 line(a, out);
                 line(b, out);
@@ -303,7 +307,8 @@ fn the_tree_holds_no_markup() {
 /// <tyr-item id="1eef4056-ee4c-4836-b662-b03537360816" type="unittest">
 /// The text of a report grows with its rows, not with their square: 16 times the items, gaps,
 /// findings, open rows, rows and groups of a run and reasons, and 16 times the lines of a changed text,
-/// take about 16 times the steps and allocations, in the tree and in the Markdown.
+/// take about 16 times the steps and allocations, in the tree, in the Markdown and
+/// in the page.
 /// <tyr-link type="verifies" target="125b2f8c-b8b2-4639-ae5e-8fe8f8978cea"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -374,6 +379,9 @@ fn a_report_is_written_in_linear_time() {
     let write = |t: &Report| drop(super::markdown::report(t, DiffMarks::Html));
     let md = growth(200, || write(&small), || write(&large));
     assert!(md.ratio() < LIMIT, "Markdown: {md}");
+    let write = |t: &Report| drop(super::html::page(t));
+    let html = growth(200, || write(&small), || write(&large));
+    assert!(html.ratio() < LIMIT, "the page: {html}");
 
     let text = |n: usize, word: &str| format!("- a {word} *line* of it\n").repeat(n);
     let text = |n| (text(n, "long"), text(n, "short"));

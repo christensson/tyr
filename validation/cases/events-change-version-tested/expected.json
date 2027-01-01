@@ -282,6 +282,7 @@
       "--strict",
       "--events run.log"
     ],
+    "project": "down",
     "trace": [],
     "verdict": {
       "check": {

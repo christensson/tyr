@@ -41,7 +41,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
 - **Careful edits:** a change rewrites only what it changes, and checks it
   ([Editing behaviour](docs/guide/configuration.md#editing-behaviour)).
 - **Evidence for safety work:** `tyr report` gives a baseline's or a change's evidence in
-  one report, `--stamp` names the tyr, model and commit behind a report, and
+  one report (Markdown, JSON or one HTML page), `--stamp` names the tyr, model and commit behind a report, and
   `tyr self-test` validates the installed binary
   ([Using tyr in a safety- or security-relevant project](docs/compliance-guide.md)).
 

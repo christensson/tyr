@@ -607,6 +607,7 @@
       "--events run.log",
       "--group-by safety"
     ],
+    "project": "vehicle",
     "trace": [],
     "verdict": {
       "check": {

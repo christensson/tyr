@@ -250,6 +250,7 @@
       "count": 1,
       "in_other_projects": 1
     },
+    "project": "down",
     "reviews": {
       "count": 0
     },
@@ -371,6 +372,7 @@
     "options": [
       "--since HEAD"
     ],
+    "project": "down",
     "reviewed": {
       "count": 0
     },

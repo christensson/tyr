@@ -796,6 +796,7 @@
     "options": [
       "--events \"*.log\""
     ],
+    "project": "part",
     "trace": [
       {
         "covered": 2,

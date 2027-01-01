@@ -26,6 +26,16 @@ went into the Markdown as they were.
   A field that is no Markdown has the signs that would format it as characters of their own.
 - **tyr's sentences that hold code between backticks are split when the tree is built.**
 - **The Markdown is byte for byte what it was**; eight reports are kept as files of a test.
+- **The page** (`written/html.rs`, `tyr report --out FILE.html`) is one file for a reader without tyr: no
+  script, font, picture or address outside, a style sheet of at most 3,000 bytes in the colours of the
+  web UI, and a Content-Security-Policy that lets nothing load or run. It says the words of the Markdown in
+  the same order (a test compares both for every validation case) with every section open, since what
+  is folded is neither printed nor always found.
+- **A name is a link by its place in the tree, not by its text.** A builder says which place tells of an
+  item (`At::Home`, `At::Trace`). The anchor is the name, so `report.html#SW-1` can be written in a
+  mail; a name that two items have, in either version, is no link (`ReportResult::shared_names`): none is
+  better than a wrong one.
+- **Every report names its project** (`name:`, else `id:` of the model): a file sent by mail says whose it is.
 - **It lives in `tyr-core`.** `tyr-server` depends on no other crate of tyr's and must be able to
   hand a report out. A document that is handed on is no user interface: what a UI shows stays in
   the UIs (ADR 0001).
@@ -42,9 +52,16 @@ went into the Markdown as they were.
   (ADR 0066) and are written only as Markdown. They keep their strings and take the escaping and the
   compared texts from the writer.
 
+- **Item texts rendered in the page.** A change of mark-up would not be seen, and a text could become
+  markup. They stand as written, with the changed words marked.
+- **Folded sections, a script to sort, pictures inside, `--html`.** What is folded isn't printed; sorting is
+  what tyr is for; a picture is many times the report, and a diff can't show its change; the ending of
+  `--out` says the format.
+
 ## Consequences
 
 - A new section or sentence of the report is written in the tree, once.
 - All text is escaped, so a `<` or `&` in a name starts no HTML and a `|` ends no cell. In Markdown
   a `*` or `_` in a name may still format, as it did.
 - The tree is made for a writer, not for a program: what reads a report by machine takes the JSON.
+- The page is of no classified use, as the Markdown is of none: U5 is the JSON.

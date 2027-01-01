@@ -10,6 +10,9 @@ pub(super) fn facts(r: &ReportResult) -> Vec<(Line, Line)> {
     let m = &r.manifest;
     let mut out: Vec<(Line, Line)> = Vec::new();
     let mut put = |name: &str, value: Line| out.push((say(name), value));
+    if let Some(name) = &r.project {
+        put("project", data(name));
+    }
     put(
         "tyr",
         match &m.build {

@@ -13,7 +13,7 @@ use crate::api::report::{
 
 /// The blocks above the report's sections.
 pub(super) fn blocks(r: &ReportResult, v: &Verdict) -> Vec<Block> {
-    let mut out = vec![Block::Para(first(r, v))];
+    let mut out = vec![Block::Verdict(first(r, v))];
     if let Some(e) = &v.events
         && (!e.open.is_empty() || e.without_events.is_some() || !e.untested.is_empty())
     {
@@ -33,22 +33,27 @@ pub(super) fn blocks(r: &ReportResult, v: &Verdict) -> Vec<Block> {
     out
 }
 
-fn first(r: &ReportResult, v: &Verdict) -> Line {
+/// `words` under `label`, which a colon ends.
+fn labelled(label: Line, words: Line) -> Labelled {
+    Labelled {
+        label,
+        sign: ":",
+        words,
+    }
+}
+
+fn first(r: &ReportResult, v: &Verdict) -> Vec<Labelled> {
     let (c, cov) = (&v.check, &v.coverage);
     let strict = if c.strict { " --strict" } else { "" };
-    let mut l = only_said(&r.scope)
-        .strong(say(format!("Check{strict}:")))
-        .say(" ")
-        .and(check_said(c))
-        .say(" · ")
-        .strong(say("Coverage:"))
-        .say(format!(
-            " {} of {} met, {}{}",
-            cov.met,
-            count(cov.rules, "rule"),
-            count(cov.gaps, "missing link"),
-            known_gaps::of_missing(cov.gaps, cov.known_gaps)
-        ));
+    let mut out: Vec<Labelled> = only_said(&r.scope).into_iter().collect();
+    out.push(labelled(say(format!("Check{strict}")), check_said(c)));
+    let mut l = say(format!(
+        "{} of {} met, {}{}",
+        cov.met,
+        count(cov.rules, "rule"),
+        count(cov.gaps, "missing link"),
+        known_gaps::of_missing(cov.gaps, cov.known_gaps)
+    ));
     for (n, what, said) in [
         (cov.no_items, "rule", " with no items yet"),
         (cov.none_needed, "rule", " no item needs"),
@@ -62,32 +67,27 @@ fn first(r: &ReportResult, v: &Verdict) -> Line {
     for line in cov.doubts.lines() {
         l = l.say(", ").strong(data(&line));
     }
+    out.push(labelled(say("Coverage"), l));
     if !v.decided.is_empty() {
-        l = l.say(" · ").strong(say("Decided:")).say(" ");
-        l += decided_said(&v.decided);
+        out.push(labelled(say("Decided"), decided_said(&v.decided)));
     }
     if let (Some(sus), Some(un)) = (v.suspect, v.unreviewed) {
         let sus = count(sus, "link");
-        l = (l.say(" · ").strong(say("Review:"))).say(format!(" {sus} suspect, {un} unreviewed"));
+        let words = say(format!("{sus} suspect, {un} unreviewed"));
+        out.push(labelled(say("Review"), words));
     }
     if v.events_not_given {
-        l = l.say(" · ").strong(say("Events:")).say(" none given");
+        out.push(labelled(say("Events"), say("none given")));
     }
     if let Some(e) = &v.events {
-        l = l
-            .say(" · ")
-            .strong(say(format!("Events{strict}:")))
-            .say(" ");
-        l += events_said(e, "none found");
+        let mut l = events_said(e, "none found");
         if let Some(made) = &e.made {
             l = l.say(", ").data(made);
         }
-        for t in &e.types {
-            l = l.say(" · ").strong(data(&t.label).say(":")).say(" ");
-            l += type_said(t);
-        }
+        out.push(labelled(say(format!("Events{strict}")), l));
+        out.extend((e.types.iter()).map(|t| labelled(data(&t.label), type_said(t))));
     }
-    l
+    out
 }
 
 /// The outcomes of an event type's targets, and the statuses through each link.
@@ -163,29 +163,39 @@ fn change(out: &mut Vec<Block>, r: &ReportResult, ch: &ChangeVerdict) {
         parts.push(strong(say("not known: what changed in ").and(of)));
     }
     let all = Line::join(parts, " · ");
-    out.push(Block::Para(strong(say("The change:")).say(" ").and(all)));
+    let mut put = |label: Line, words: Line| {
+        out.push(Block::Verdict(vec![labelled(label, words)]));
+    };
+    put(say("The change"), all);
     // Said too when nothing did: silence would read as if nobody had looked.
     let none = match r.scope.is_empty() {
         true => "no file with items or events changed in the project's folder",
         false => "no file with items or events changed under the paths given",
     };
     let outside = (ch.outside.as_ref()).map_or(say(none), outside_words);
-    out.push(Block::Para(
-        strong(say("Outside of items:")).say(" ").and(outside),
-    ));
+    put(say("Outside of items"), outside);
     for d in ch.decided.iter().filter(|d| !d.all_the_same()) {
-        let decided = say("Decided at ").and(at_base(r.base.as_ref())).say(":");
-        let of_type = strong(decided).say(" ").data(&d.item_type).say(" ");
-        out.push(Block::Para(of_type.data(&d.words())));
+        let decided = say("Decided at ").and(at_base(r.base.as_ref()));
+        put(decided, data(&d.item_type).say(" ").data(&d.words()));
     }
     if ch.reviews_kept > 0 {
-        let first = Line::join(ch.first_kept.iter().map(|n| item(n)), ", ");
+        let first = Line::join(ch.first_kept.iter().map(|k| kept(k)), ", ");
         let more = match ch.reviews_kept > ch.first_kept.len() {
             true => ", …",
             false => "",
         };
         let kept = kept_line(ch.reviews_kept, r.base.as_ref());
         out.push(Block::Para(kept.say(": ").and(first).say(more)));
+    }
+}
+
+/// A review that stands, from its words `ITEM → TARGET (what changed)`: its two names and the rest.
+fn kept(words: &str) -> Line {
+    let parts =
+        (words.split_once(" → ")).and_then(|(from, rest)| Some((from, rest.rsplit_once(" (")?)));
+    match parts {
+        Some((from, (to, why))) => item(from).say(" → ").and(item(to)).say(" (").data(why),
+        None => data(words),
     }
 }
 
@@ -269,17 +279,21 @@ fn events_said(e: &EventsVerdict, none: &str) -> Line {
 
 /// The paths a report is limited to, before its verdict: at most three, all are in the
 /// manifest. Nothing for a report of the whole project.
-fn only_said(scope: &[String]) -> Line {
+fn only_said(scope: &[String]) -> Option<Labelled> {
     const SHOWN: usize = 3;
     if scope.is_empty() {
-        return Line::default();
+        return None;
     }
     let shown = Line::join(scope.iter().take(SHOWN).map(code), ", ");
     let more = match scope.len().saturating_sub(SHOWN) {
         0 => String::new(),
         n => format!(" and {n} more"),
     };
-    (strong(say("Only")).say(" ").and(shown)).say(format!("{more} · "))
+    Some(Labelled {
+        label: say("Only"),
+        sign: "",
+        words: shown.say(more),
+    })
 }
 
 /// The report's last line: the check's verdict, and with a run's events the worst of both,

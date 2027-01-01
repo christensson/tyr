@@ -404,10 +404,20 @@ fn emit<T: Serialize>(
             color: true,
             tools: false,
         })),
+        Format::Html => Err(only_report_writes_html()),
     }
 }
 
+fn only_report_writes_html() -> anyhow::Error {
+    let said = "only `tyr report` writes HTML: leave out --format, or give text or json";
+    tyr_core::err!(InvalidInput, "{said}").into()
+}
+
 fn run(cli: Cli) -> Result<ExitCode> {
+    // Before anything is read or written.
+    if cli.global.format == Some(Format::Html) && !matches!(cli.command, Command::Report(_)) {
+        return Err(only_report_writes_html());
+    }
     // Who writes, in `TYR_LOCK_TRACE`'s lines.
     tyr_core::lock::front_end(match &cli.command {
         Command::Mcp(McpCli { port: None, .. }) => "stdio",
@@ -517,7 +527,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )
         .into());
     }
-    if let Some(why) = ignored(&cli.command) {
+    if let Some(why) = ignored(&cli.command, given) {
         return Err(tyr_core::err!(InvalidInput, "{why}").into());
     }
     match cli.command {
@@ -1470,6 +1480,7 @@ fn show_by_layout(
         })
     });
     match f {
+        Format::Html => return Err(only_report_writes_html()),
         Format::Json => {
             let mut v = serde_json::json!({ "items": laid });
             if let Some(a) = about {
@@ -1719,9 +1730,17 @@ fn for_the_ui(cmd: &Command) -> bool {
 }
 
 /// Why a command with a flag it would not look at is refused: one that says what `doc` shows
-/// beside a change, and `model --expected` without the change it is for.
-fn ignored(cmd: &Command) -> Option<&'static str> {
+/// beside a change, `model --expected` without the change it is for, and the marks of Markdown
+/// for a page. `given` is what `--format` says.
+fn ignored(cmd: &Command, given: Option<Format>) -> Option<&'static str> {
     match cmd {
+        Command::Report(a) => {
+            let ending = a.out.as_deref().and_then(out_file::by_ending);
+            let page = ending.or(given) == Some(Format::Html);
+            (page && a.diff_marks == "markdown").then_some(
+                "--diff-marks markdown is for a report in Markdown; HTML marks with <del> and <ins>: leave it out",
+            )
+        }
         Command::Doc(a) => {
             let edits = a.replace.is_some()
                 || a.add.is_some()
@@ -2239,6 +2258,7 @@ fn run_project(
                     color: false,
                     tools: false,
                 }))),
+                Format::Html => out_file::sealed(&out_file::clean(&r.html())),
             };
             match report_to {
                 None => out(&text)?,
@@ -2342,6 +2362,7 @@ fn run_project(
             let shown: Vec<list::ShowResult> =
                 refs.iter().map(|&r| list::show_ref(ws, r)).collect();
             match f {
+                Format::Html => return Err(only_report_writes_html()),
                 Format::Json => out(&format!(
                     "{}\n",
                     serde_json::to_string_pretty(&serde_json::json!({ "items": shown }))?

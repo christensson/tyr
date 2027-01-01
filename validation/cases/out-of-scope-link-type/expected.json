@@ -516,6 +516,7 @@
       "--strict",
       "--events run.log"
     ],
+    "project": "app",
     "trace": [],
     "verdict": {
       "check": {

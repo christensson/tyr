@@ -9,8 +9,8 @@ fn write(dir: &std::path::Path, args: &[&str], file: &str) -> Run {
 
 /// <tyr-item id="9ec1f42c-3ae2-4620-9413-a704e7cc8fbf" type="integrationtest">
 /// `tyr report --out FILE` writes the bytes that the same command prints, for a baseline, one
-/// since a version, with a run's events, with one section, short, and a change, each as Markdown
-/// and as JSON, also with an escape character in a title; it prints the file and the verdict,
+/// since a version, with a run's events, with one section, short, and a change, each as Markdown,
+/// as HTML and as JSON, also with an escape character in a title; it prints the file and the verdict,
 /// exits 0 though the check fails, and replaces each of its reports, also by one of another mode;
 /// the folder is made.
 /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
@@ -71,7 +71,11 @@ fn the_file_is_what_is_printed() {
         }
     }
     for args in &modes {
-        for (format, file) in [("text", "out/new/r.md"), ("json", "out/new/r.json")] {
+        for (format, file) in [
+            ("text", "out/new/r.md"),
+            ("html", "out/new/r.html"),
+            ("json", "out/new/r.json"),
+        ] {
             let printed = tyr(p, &[&["report", "--format", format], &args[..]].concat());
             assert_eq!(printed.code, 0, "{args:?}: {}", printed.stderr);
             // Twice: what each mode writes is known as a report of tyr's.
@@ -96,7 +100,7 @@ fn the_file_is_what_is_printed() {
         }
     }
     let left = files_under(&p.join("out"));
-    assert_eq!(left.len(), 2, "{:?}", left.keys());
+    assert_eq!(left.len(), 3, "{:?}", left.keys());
     // `>` makes the file first: an empty one is no one's.
     std::fs::write(p.join("out/empty.md"), "").unwrap();
     assert_eq!(write(p, &[], "out/empty.md").code, 0);
@@ -120,6 +124,12 @@ fn no_other_file_is_replaced() {
     assert_ne!(inside, report);
     std::fs::write(p.join("inside.md"), inside).unwrap();
     std::fs::write(p.join("below.md"), format!("{report}\nok: 3 points.\n")).unwrap();
+    let page = tyr(p, &["report", "--format", "html"]).stdout;
+    let inside = page.replacen("</header>", "<p>Approved by me.</p></header>", 1);
+    assert_ne!(inside, page);
+    std::fs::write(p.join("inside.html"), inside).unwrap();
+    std::fs::write(p.join("style.html"), page.replacen("#1d4ed8", "#1d4ed9", 1)).unwrap();
+    std::fs::write(p.join("index.html"), "<!DOCTYPE html>\n<p>Mine.</p>\n").unwrap();
     std::fs::write(p.join("run.json"), "{\"events\": []}\n").unwrap();
     std::fs::write(p.join("note.md"), format!("# Review\n\n{report}")).unwrap();
     let pasted = format!(
@@ -149,6 +159,9 @@ fn no_other_file_is_replaced() {
         ("run.json", not_one),
         ("inside.md", not_one),
         ("below.md", not_one),
+        ("inside.html", not_one),
+        ("style.html", not_one),
+        ("index.html", not_one),
         ("folder.md", "is a folder: name the file"),
     ];
     if cfg!(unix) {
@@ -159,6 +172,7 @@ fn no_other_file_is_replaced() {
         // A folder is the self-test's to write its two files into.
         let commands: &[&str] = match file {
             "folder.md" => &["report"],
+            page if page.ends_with(".html") => &["report"],
             _ => &["report", "self-test"],
         };
         for command in commands {
@@ -223,7 +237,7 @@ fn a_failed_write_keeps_the_older_report() {
 }
 
 /// <tyr-item id="dd969b75-1763-414a-9dbf-05194f76d235" type="integrationtest">
-/// Reports written into the project, as Markdown and JSON, that quote tags of items, references
+/// Reports written into the project, as Markdown, HTML and JSON, that quote tags of items, references
 /// and events, in a code block that changed, in one that did not and in a code span, add no item
 /// and no finding: `tyr check --strict`, `tyr list` and `tyr events` of the report say the same
 /// as before it was there, and it is an earlier report to the next run. The report shows each
@@ -268,7 +282,7 @@ fn a_written_report_holds_no_tag() {
     };
     let before = seen();
     for args in [&["--base", "HEAD"][..], &["--since", "HEAD"], &[]] {
-        for file in ["report.md", "report.json"] {
+        for file in ["report.md", "report.html", "report.json"] {
             for _ in 0..2 {
                 let r = write(p, args, file);
                 assert_eq!(r.code, 0, "{}", r.stderr);
@@ -306,8 +320,8 @@ fn a_written_report_holds_no_tag() {
 
 /// <tyr-item id="34cb5068-9dcd-4fa8-84ac-cdbe53da24fd" type="integrationtest">
 /// A relative `--out` is taken from the folder tyr was started in, with `-C` from that one, and
-/// with `--project` still from there, never from the other project's; a run that would write HTML
-/// or a format that the ending contradicts writes nothing.
+/// with `--project` still from there, never from the other project's; a run whose file's ending
+/// says no format or contradicts the one given writes nothing.
 /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -327,7 +341,7 @@ fn where_the_file_goes() {
     assert!(!top.join("brake-customer-reqs").join("c.md").exists());
     let before = files_under(&top);
     for args in [
-        ["--out", "e.html"],
+        ["--format=text", "--out=e.html"],
         ["--out", "e"],
         ["--format=json", "--out=e.md"],
     ] {
@@ -340,4 +354,86 @@ fn where_the_file_goes() {
         }
     }
     assert!(files_under(&top) == before);
+}
+
+/// <tyr-item id="7d76f08e-b6b6-4aeb-9b8b-ab46be6ef5b7" type="integrationtest">
+/// `--format html` with any command but `report`, and a page with `--diff-marks markdown`, asked for
+/// by `--format` or by the ending, are refused with what to do, and nothing is written; a page for
+/// `tyr self-test --out` too.
+/// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>
+/// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn only_a_report_is_a_page() {
+    let d = example();
+    let p = d.path();
+    let before = files_under(p);
+    for args in [
+        &["check"][..],
+        &["check", "--fix"],
+        &["init", "--force"],
+        &["show", "SW-BRK-1"],
+        &["set", "SW-BRK-1", "status=draft"],
+        &["delete", "SW-BRK-1"],
+        &["events", "test-results/run.log"],
+        &["schema"],
+        &["mcp"],
+        &["self-test"],
+    ] {
+        let r = tyr(p, &[args, &["--format", "html"]].concat());
+        assert_eq!((r.code, &*r.stdout), (2, ""), "{args:?}");
+        let said = "only `tyr report` writes HTML: leave out --format";
+        assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
+    }
+    let marks = ["report", "--diff-marks", "markdown"];
+    for (args, why) in [
+        (
+            [&marks[..], &["--format", "html"]].concat(),
+            "--diff-marks markdown is for",
+        ),
+        (
+            [&marks[..], &["--out", "r.HTM"]].concat(),
+            "--diff-marks markdown is for",
+        ),
+        (vec!["self-test", "--out", "r.html"], "writes no HTML"),
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!((r.code, &*r.stdout), (2, ""), "{args:?}");
+        assert!(r.stderr.contains(why), "{args:?}: {}", r.stderr);
+    }
+    assert!(files_under(p) == before);
+}
+
+/// <tyr-item id="34b5a4f8-515f-407a-8617-c748e2a40d0d" type="integrationtest">
+/// A report names its project in JSON, in the first row of the manifest and in the page's title: by
+/// the model's name, without one by its id, and without either not at all.
+/// <tyr-link type="verifies" target="68c2ce33-0819-44d2-a9bc-a4ff0ed4cd3a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_report_names_its_project() {
+    let d = example();
+    let p = d.path();
+    let report = |format: &str| tyr(p, &["report", "--section", "items", "--format", format]);
+    let shown = |name: Option<&str>| {
+        let json = report("json").json();
+        assert_eq!(json["project"].as_str(), name);
+        let (md, html) = (report("text").stdout, report("html").stdout);
+        let row = name.map_or(String::new(), |n| format!("| project | {n} |\n"));
+        let first = format!("|---|---|\n{row}| tyr | ");
+        assert!(md.contains(&first), "{md}");
+        let title = match name {
+            Some(n) => format!("{n}: baseline report"),
+            None => "tyr report: baseline".to_string(),
+        };
+        assert!(html.contains(&format!("<title>{title}</title>")), "{html}");
+        assert!(html.contains(&format!("<h1>{title}</h1>")));
+        let fact = name.map_or(String::new(), |n| format!("<dt>project</dt><dd>{n}</dd>\n"));
+        assert!(html.contains(&format!("<dl>\n{fact}<dt>tyr</dt>")));
+    };
+    shown(Some("Brake controller"));
+    change(p, "tyr-model.yaml", "name: Brake controller\n", "");
+    shown(Some("tyr/brake-example"));
+    let model = "files:\n  - {name: markdown}\nitems:\n  - name: note\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    shown(None);
 }

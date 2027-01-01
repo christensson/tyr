@@ -173,7 +173,8 @@ pub struct GlobalArgs {
 
     /// Output format [default: text].
     ///
-    /// Every read command and every change can print JSON.
+    /// Every read command and every change can print JSON; only `tyr report` HTML, one page
+    /// that needs no other file.
     #[arg(long, value_enum, global = true)]
     pub format: Option<Format>,
 
@@ -270,6 +271,8 @@ impl Cli {
 pub enum Format {
     Text,
     Json,
+    /// One page for a browser (only `tyr report`)
+    Html,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -1028,7 +1031,7 @@ pub struct ReportCli {
     )]
     pub group_by: Vec<String>,
     /// Write the report to FILE instead (relative to -C's DIR): Markdown in one that ends in
-    /// .md, JSON in .json; with another ending --format says which. An earlier report of
+    /// .md, a page for a browser in .html, JSON in .json; with another ending --format says which. An earlier report of
     /// tyr's there is replaced, any other file refused.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath)]
     pub out: Option<PathBuf>,

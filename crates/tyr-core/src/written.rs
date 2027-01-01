@@ -1,7 +1,7 @@
 //! `tyr report` as a document for a reader: [`ReportResult::tree`] says it once as a tree of
 //! blocks ([`tree`]), which [`markdown`] writes as Markdown to be posted on a code host or
-//! archived. Its first line is the marker `<!-- tyr-report -->` that a pipeline finds its
-//! comment by, and nothing is coloured (ADR 0074).
+//! archived, and [`html`] as one page for a browser. The Markdown's first line is the marker
+//! `<!-- tyr-report -->` that a pipeline finds its comment by, and it has no colour (ADR 0074).
 
 use crate::api::became::Became;
 use crate::api::events::words::count_of;
@@ -12,12 +12,13 @@ use crate::api::report::{
 };
 use crate::diagnostic::Diagnostic;
 use std::collections::BTreeMap;
-use tree::{Block, Line, Report, Section, Table, code, data, item, say, strong};
+use tree::{Block, Line, Report, Section, Table, code, data, item, link_state, say, strong};
 
 mod baseline;
 mod change;
 mod code;
 mod events;
+pub mod html;
 mod manifest;
 pub mod markdown;
 pub mod no_tags;
@@ -27,7 +28,7 @@ mod verdict;
 
 pub use markdown::{cell, field_line, marked, title};
 
-/// The first line of every report in Markdown.
+/// The first line of every report in Markdown, the second of a page.
 pub const MARKER: &str = "<!-- tyr-report -->";
 
 /// The last line of the report with its end, where it has a verdict.
@@ -40,6 +41,11 @@ impl ReportResult {
     /// The report as Markdown.
     pub fn markdown(&self) -> String {
         markdown::report(&self.tree(), self.marks)
+    }
+
+    /// The report as one page of HTML, which needs no other file.
+    pub fn html(&self) -> String {
+        html::page(&self.tree())
     }
 
     /// The report as a tree of blocks, for a writer.
@@ -80,12 +86,18 @@ impl ReportResult {
         if !self.notes.is_empty() {
             blocks.push(Block::Notes(self.notes.iter().map(|n| data(n)).collect()));
         }
-        let title = match self.mode {
-            Mode::Baseline => "tyr report: baseline",
-            Mode::Change => "tyr report: change",
+        let kind = match self.mode {
+            Mode::Baseline => "baseline",
+            Mode::Change => "change",
         };
+        let title = format!("tyr report: {kind}");
         Report {
-            title: title.to_string(),
+            page_title: match &self.project {
+                Some(name) => format!("{}: {kind} report", tree::joined(name)),
+                None => title.clone(),
+            },
+            title,
+            shared: self.shared_names.clone(),
             blocks,
             last: self.verdict.as_ref().map(verdict::last_line),
         }
@@ -180,7 +192,7 @@ fn links(list: &Rows<OpenLink>) -> Vec<Block> {
                 item(&l.item),
                 data(&l.link_type),
                 item(&l.target),
-                data(&l.state),
+                link_state(&l.state),
                 data(&l.reason),
             ]
         })

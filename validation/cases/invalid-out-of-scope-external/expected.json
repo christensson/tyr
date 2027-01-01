@@ -578,6 +578,7 @@
       "--strict",
       "--events windows.log"
     ],
+    "project": "rig",
     "trace": [],
     "verdict": {
       "check": {

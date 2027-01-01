@@ -580,6 +580,7 @@
     "options": [
       "--events run.log"
     ],
+    "project": "product",
     "trace": [
       {
         "covered": 2,

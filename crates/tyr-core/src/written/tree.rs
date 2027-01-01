@@ -2,6 +2,7 @@
 //! order and what each of them is (a name, a status, code), and no syntax of either. So what
 //! a report says is decided once, and each writer escapes in one place.
 
+use std::collections::BTreeSet;
 use std::ops::AddAssign;
 
 use crate::api::events::{Overall, Status, Verdict};
@@ -12,6 +13,10 @@ use crate::diff::Op;
 pub struct Report {
     /// Its first heading, in tyr's words.
     pub title: String,
+    /// The title of a page, which stands by itself: with the project's name, where it has one.
+    pub page_title: String,
+    /// Names that two items have, here or in the version compared with: none of them is a link.
+    pub shared: BTreeSet<String>,
     pub blocks: Vec<Block>,
     /// The verdict, where the report has one: a line of text that ends it.
     pub last: Option<Line>,
@@ -21,6 +26,8 @@ pub enum Block {
     /// A heading within a section, of the level 3 or 4 (the report's title has 1).
     Heading(u8, Line),
     Section(Section),
+    /// Parts of the verdict under a label each, in one paragraph.
+    Verdict(Vec<Labelled>),
     /// What the report was made from: a name and a value each.
     Facts(Vec<(Line, Line)>),
     Table(Table),
@@ -30,6 +37,14 @@ pub enum Block {
     Notes(Vec<Line>),
     /// The text of an item, compared.
     Quote(Quote),
+}
+
+/// What the verdict says under one label.
+pub struct Labelled {
+    pub label: Line,
+    /// What stands between the two where they share a line: a colon, or nothing.
+    pub sign: &'static str,
+    pub words: Line,
 }
 
 /// A part of the report that can be folded.
@@ -98,15 +113,29 @@ pub enum Inline {
     Code(String),
     Strong(Line),
     /// The name of an item: its key or short id, with its project where that is another.
-    Item(String),
+    Item(String, At),
     /// The title of an item, plain text.
     Title(String),
     /// The word of a status, a verdict or a severity.
     Status(&'static str, State),
+    /// What is said beside a heading, in parentheses.
+    Aside(Line),
     /// A line break that the reader sees.
     Break,
     /// Where the source may break the line; a space to the reader.
     Soft,
+}
+
+/// What a place that names an item is to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum At {
+    /// Where the report tells of the item: its row in the list of items, its heading among the
+    /// changed ones.
+    Home,
+    /// A row of the trace that says what is linked to it.
+    Trace,
+    /// Any other place.
+    Mention,
 }
 
 /// What a status means for the reader, whatever its word.
@@ -167,6 +196,31 @@ impl From<Severity> for Inline {
     }
 }
 
+/// The state of a link whose review does not stand, by its word.
+pub(super) fn link_state(word: &str) -> Line {
+    let known = ["suspect", "unreviewed"].into_iter().find(|w| *w == word);
+    match known {
+        Some(w) => Line(vec![Inline::Status(w, State::Open)]),
+        None => data(word),
+    }
+}
+
+/// `word` as the status it is, or as text.
+pub(super) fn status_or_text(word: &str) -> Line {
+    let verdict = (Verdict::ALL.into_iter())
+        .find(|v| v.word() == word)
+        .map(Inline::from);
+    let status = || {
+        (Status::ALL.into_iter())
+            .find(|s| s.word() == word)
+            .map(Inline::from)
+    };
+    match verdict.or_else(status) {
+        Some(i) => Line(vec![i]),
+        None => data(word),
+    }
+}
+
 /// `t` on one line: its words with a space between them.
 pub(super) fn joined(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
@@ -195,6 +249,11 @@ pub(super) fn code(t: impl Into<String>) -> Line {
 
 pub(super) fn item(name: &str) -> Line {
     Line::default().item(name)
+}
+
+/// The name of an item where the report tells of it.
+pub(super) fn home(name: &str) -> Line {
+    Line(vec![Inline::Item(joined(name), At::Home)])
 }
 
 pub(super) fn strong(l: Line) -> Line {
@@ -230,7 +289,7 @@ impl Line {
     }
 
     pub(super) fn item(self, name: &str) -> Line {
-        self.put(Inline::Item(joined(name)))
+        self.put(Inline::Item(joined(name), At::Mention))
     }
 
     pub(super) fn title(self, t: &str) -> Line {
@@ -239,6 +298,10 @@ impl Line {
 
     pub(super) fn strong(self, l: Line) -> Line {
         self.put(Inline::Strong(l))
+    }
+
+    pub(super) fn aside(self, l: Line) -> Line {
+        self.put(Inline::Aside(l))
     }
 
     pub(super) fn status(self, s: impl Into<Inline>) -> Line {

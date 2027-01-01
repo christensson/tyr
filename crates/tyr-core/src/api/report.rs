@@ -10,7 +10,7 @@
 //! matrices, and decides nothing of its own. It reads files and version control and
 //! nothing else: no host, no token.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,7 @@ use super::{ItemSummary, Workspace};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::graph::ItemRef;
 use crate::review::LinkReview;
+use crate::scan::Project;
 use crate::{Result, bail};
 
 mod change;
@@ -932,6 +933,9 @@ pub struct InputItem {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ReportResult {
     pub mode: Mode,
+    /// The project it is of: the model's `name`, else its `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     /// Which tyr, model and commit made the report (the stamp of `--stamp`).
     pub manifest: Stamp,
     /// The options it was made with that change what it says, as on the command line: all but
@@ -1007,6 +1011,9 @@ pub struct ReportResult {
     /// What could not be read as asked, and how the report took it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// For the page: the names that two items have, here or in the version compared with.
+    #[serde(skip)]
+    pub shared_names: BTreeSet<String>,
     /// The fields asked for, for the text output's columns.
     #[serde(skip)]
     pub columns: Vec<String>,
@@ -1098,8 +1105,12 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         summary: args.summary,
         limit: args.limit,
     };
+    let model = &ws.project().model;
     let mut r = ReportResult {
         mode,
+        project: ([&model.name, &model.id].into_iter().flatten())
+            .find(|name| !name.trim().is_empty())
+            .cloned(),
         manifest: match &at {
             Some(a) => a.stamp(&BTreeSet::new())?,
             None => super::stamp::stamp(ws)?,
@@ -1130,6 +1141,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         only_reviewed: 0,
         inputs_unknown: Vec::new(),
         notes: (at.as_ref()).map_or(Vec::new(), |a| a.notes(&BTreeSet::new())),
+        shared_names: BTreeSet::new(),
         columns: args.fields.clone(),
         marks: args.diff_marks,
         summary: args.summary,
@@ -1141,6 +1153,30 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,
     }
     Ok(r)
+}
+
+/// The names that two items have: of the `projects`, one in its versions, and of what `diff`
+/// says that an item was named before.
+fn shared_names(projects: &[&Project], diff: &[ItemDiff]) -> BTreeSet<String> {
+    let mut ids: HashMap<String, &str> = HashMap::new();
+    let mut shared = BTreeSet::new();
+    let now = (projects.iter()).flat_map(|p| {
+        (p.items.iter()).map(move |i| (crate::graph::key_or_short(p, i), i.id.as_str()))
+    });
+    for (name, id) in now.chain(diff.iter().map(|d| (d.item.name(), d.item.id.as_str()))) {
+        if *ids.entry(name.clone()).or_insert(id) != id {
+            shared.insert(name);
+        }
+    }
+    // An older value of a field may have been its key.
+    for d in diff {
+        for old in d.fields.iter().filter_map(|f| f.old.as_ref()) {
+            if ids.get(old).is_some_and(|id| *id != d.item.id) {
+                shared.insert(old.clone());
+            }
+        }
+    }
+    shared
 }
 
 /// Refuse a result file among the `paths` that `tyr COMMAND` is limited to beside the files
@@ -1504,6 +1540,7 @@ fn baseline(
     wants: &dyn Fn(Section) -> bool,
     r: &mut ReportResult,
 ) -> Result<()> {
+    r.shared_names = shared_names(&[ws.project()], &[]);
     let s = state(ws, args)?;
     let columns = Columns {
         ws,
@@ -1633,6 +1670,7 @@ fn baseline(
                 paths: args.paths.clone(),
             },
         )?;
+        r.shared_names = shared_names(&[now.project()], &d.items);
         let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
         let documents = (impact.changed.iter()).filter(|c| c.is_document());
         let documents: Vec<_> = documents.collect();

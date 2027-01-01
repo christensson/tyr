@@ -684,6 +684,7 @@ tyr report --out baseline.md                       # a baseline: everything as i
 tyr report --since v1.0 --out release.md           # the same, and what changed since v1.0
 tyr report --base main --out change.md             # a change: what a branch does to the project
 tyr report --events 'results/*.log' --out run.md   # a baseline with a run's test results
+tyr report --out baseline.html                     # as one page, for a reader without tyr
 ```
 
 It always exits 0, also when it lists errors: it reports, and `tyr check --strict` is the
@@ -709,12 +710,13 @@ written: baseline.md
 ok: 0 errors, 0 warnings
 ```
 
-- **The ending says the format**: `.md` (or `.markdown`) Markdown, `.json` JSON. For a file with another
-  ending `--format` says it; one that contradicts the ending is refused. tyr writes no HTML.
+- **The ending says the format**: `.md` (or `.markdown`) Markdown, `.html` (or `.htm`) a page for a browser,
+  `.json` JSON. For a file with another ending `--format` says it (`text`, `html`, `json`); one that
+  contradicts the ending is refused.
 - **An earlier report is replaced**, and so is an empty file. Any other file is refused and stays as
-  it is: requirements, the model, a note that quotes a report, a Markdown report that somebody wrote
-  comments into. tyr knows its own by the digest (SHA-256) in the line below the heading, a comment that no
-  page shows; JSON by its fields.
+  it is: requirements, the model, a note that quotes a report, a Markdown or HTML report that somebody
+  wrote comments into. tyr knows its own by the digest (SHA-256) in a comment near the start, which no
+  reader sees; JSON by its fields.
 - **Whole or not at all**: where the file can't be written the exit status is 2, and the earlier
   report is still there.
 - A relative FILE goes under the directory of `-C`, else under the current one, also with
@@ -724,6 +726,21 @@ A report written into the project adds nothing to it: a tag that it quotes, such
 code block, is written so that `tyr check` and `tyr events` don't read it (in a `<pre>` block instead of a
 code fence). With `>` instead of `--out`, the shell makes the file before tyr starts, and empties an earlier
 one, also when no report comes.
+
+### As a page
+
+`tyr report --out baseline.html` writes one HTML file to hand to somebody without tyr. It opens in any
+browser, and needs no network and no other file: it has no script, and nothing in it is loaded or sent.
+
+- It says the same as the Markdown report, in the same order, with every section open: the browser's search
+  finds everything, and printing (or saving as PDF) leaves nothing out.
+- The title names the project (the model's `name:`, else its `id:`), then comes the verdict, a line each.
+- An item's name is a link to where the page tells of it: in a baseline its row under Items, and from there to
+  its tests in the trace; in a change report its heading. `baseline.html#SW-BRK-1` opens the page there.
+- Texts in a change report stand as they are written, such as `**shall**`, with the changed words marked.
+- Some mail programs hold back `.html` files: send the PDF or a zip there.
+
+Archive the JSON as the evidence, and hand on the page.
 
 ### A baseline
 

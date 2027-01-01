@@ -117,6 +117,7 @@
     "options": [
       "--base HEAD"
     ],
+    "project": "down",
     "reviews": {
       "count": 0
     },
@@ -292,6 +293,7 @@
     "options": [
       "--since HEAD"
     ],
+    "project": "down",
     "since": {
       "affected": {
         "count": 0

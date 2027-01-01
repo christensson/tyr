@@ -346,8 +346,11 @@ pub(crate) fn report_args(args: &[String]) -> super::report::ReportArgs {
 }
 
 /// `report` as a case pins it: tyr's version and build left out of the manifest, which
-/// change with every release.
+/// change with every release. Its page says what its Markdown says.
 fn pinned_report(r: crate::Result<super::report::ReportResult>) -> Value {
+    if let Ok(r) = &r {
+        crate::written::html::tests::assert_same_words(r);
+    }
     let mut v = r.map_or_else(|e| json!({"error": e.to_string()}), |r| json!(r));
     if let Some(m) = v.get_mut("manifest").and_then(Value::as_object_mut) {
         m.remove("tyr");
@@ -1121,6 +1124,7 @@ mod tests {
     /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
     /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
     /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn report_change_cases() {
@@ -1136,6 +1140,7 @@ mod tests {
     /// nothing, with one `events-other-commit` warning.
     /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
     /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
+    /// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn events_change_cases() {

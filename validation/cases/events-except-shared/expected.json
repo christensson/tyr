@@ -428,6 +428,7 @@
     "options": [
       "--events run.log"
     ],
+    "project": "rig",
     "trace": [],
     "verdict": {
       "check": {

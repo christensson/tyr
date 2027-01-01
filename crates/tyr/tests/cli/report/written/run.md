@@ -19,6 +19,7 @@
 
 | | |
 |---|---|
+| project | Brake controller |
 | tyr | VERSION |
 | model | `tyr-model.yaml` sha256 `1df225e1d8347a2cb86a13a326066db3158f198e78aaed007da748ef8cb570ea` |
 | commit | `the-commit` (uncommitted changes) |

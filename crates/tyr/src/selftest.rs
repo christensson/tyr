@@ -1442,7 +1442,7 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
     let format = given.unwrap_or(Format::Text);
     // A path that can't be written is refused before the run.
     let file = match options.out.as_deref() {
-        Some(out) if out_file::names_a_file(out) => {
+        Some(out) if out_file::names_a_file(out)? => {
             Some(OutFile::new(out, &std::env::current_dir()?, given)?)
         }
         _ => None,
@@ -1460,14 +1460,15 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
     let json = out_file::json(&report)?;
     let mut printed = match format {
         Format::Json => json.clone(),
-        Format::Text => markdown.clone(),
+        // No page comes here: refused by then.
+        Format::Text | Format::Html => markdown.clone(),
     };
     // The whole report is in the files: here its head, and where they are.
     let text = format == Format::Text;
     if let Some(file) = file {
         match file.format {
             Format::Json => file.write(&json)?,
-            Format::Text => file.write(&out_file::sealed(&markdown))?,
+            Format::Text | Format::Html => file.write(&out_file::sealed(&markdown))?,
         }
         if text {
             printed = format!("{}\n{}", report::head(&report), file.written());

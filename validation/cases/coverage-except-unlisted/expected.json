@@ -158,6 +158,7 @@
         "count": 0
       }
     },
+    "project": "vehicle",
     "trace": [
       {
         "covered": 1,

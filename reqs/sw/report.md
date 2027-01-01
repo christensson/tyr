@@ -93,7 +93,7 @@ With `--base REV`, the report shall flag a changed model for the tool owner with
 
 ### Report output
 
-The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->`, its verdict open below it with how many items are decided (SW-CHECK-35: three of the fields counted and how many more) and what a run leaves open (SW-EVT-7), a report limited to paths naming them first in it, and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). A name it shows, of a revision, a run, a file or a project, shall be text in every place: a `<` or `&` in it starts no HTML, and a `|` ends no cell. `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
+The report shall be Markdown made to be posted (or one HTML page, SW-REP-21), its first line `<!-- tyr-report -->`, its verdict open below it with how many items are decided (SW-CHECK-35: three of the fields counted and how many more) and what a run leaves open (SW-EVT-7), a report limited to paths naming them first in it, and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). A name it shows, of a revision, a run, a file or a project, shall be text in every place: a `<` or `&` in it starts no HTML, and a `|` ends no cell. `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-7</tyr-field>
@@ -332,6 +332,65 @@ It shall be information only: no other count, verdict or exit status shall diffe
 ```xml tyr
 <tyr-field name="key">SW-REP-19</tyr-field>
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="db5fa453-0ba2-42d9-b555-293c1b36104e" type="sw-req" status="implemented">
+```
+
+### A report as one HTML page
+
+`tyr report --format html`, and `--out` with a file that ends in `.html` or `.htm`, shall write the report as one HTML page: the words of the Markdown report in the same order, under the heading `PROJECT: baseline report` or `PROJECT: change report`, its verdict first as a list of labels and words, then the contents with a link to each section, and every section open. A text of an item in a change report shall stand as it is written, its mark-up too, with the changed words marked. The status of an item, a link or a run shall be its word, never a colour or a sign alone.
+
+The page shall need nothing else: no script, no request, no other file; its style sheet shall be at most 3,000 bytes. It shall follow the reader's light or dark setting, print light and without the contents, and a table that is too wide shall scroll in a frame of its own. The same files and versions shall give the same bytes, and writing it shall take time in proportion to the report. `--format html` with any other command, and with `--diff-marks markdown`, shall be refused (`invalid-input`) before anything is read or written.
+
+```xml tyr
+<tyr-field name="key">SW-REP-21</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ab94c9f6-adff-429c-bd06-31b46c26a437" type="sw-req" status="implemented">
+```
+
+### Text stays text in the page
+
+Text of items, fields, files, events, revisions and projects shall be text in the HTML page: it starts no element and no attribute, a control character but a tab or a line end is shown as U+FFFD, and a sign that turns the direction of writing holds only for the text it stands in. No address in such a text shall become a link; a link shall lead only to a place in the page. The page shall carry a Content-Security-Policy that lets nothing be loaded, run or sent. It shall hold no tag of tyr's, so that one written into a project adds no item, no event and no finding.
+
+```xml tyr
+<tyr-field name="key">SW-REP-22</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="378de215-8699-4e19-87b6-5cbc4fe100ea" type="sw-req" status="implemented">
+```
+
+### Names as links in the page
+
+In the HTML page an item shall have one place, its row in the list of items or its heading among the changed items, with its name as the anchor, and its first row in the trace another; its name elsewhere shall be a link to its place, in the list of items to its row in the trace. A name that two items have, in the version reported on or the one compared with, one that the report tells nothing more of, and one that can be no anchor (with white space, a control character or `%`, or that starts with `s.` or `t.`) shall be no link.
+
+```xml tyr
+<tyr-field name="key">SW-REP-23</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="68c2ce33-0819-44d2-a9bc-a4ff0ed4cd3a" type="sw-req" status="implemented">
+```
+
+### A report names its project
+
+Every report shall name its project, by the `name:` of its model, else its `id:`: `project` in JSON, the first row of the manifest in Markdown and HTML, and the title of the HTML page. The report of a model without either shall have no such field or row.
+
+```xml tyr
+<tyr-field name="key">SW-REP-24</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```

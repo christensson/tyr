@@ -88,7 +88,7 @@ while a branch usually changes a few files.
   scanned only where a tag stands in it.
 - **Written to a file by tyr itself** (`--out FILE`, 2027-01; also `tyr self-test`). The ending says the
   format. What it must never do is replace somebody's file: so only an empty file or an earlier report
-  is replaced, a Markdown one known by the SHA-256 of its text in a comment below its heading (so one
+  is replaced, a Markdown one or a page (ADR 0074) known by the SHA-256 of its text in a comment near its start (so one
   with somebody's comments stays; its look alone could not tell), never one that holds a tag, and without a
   `--force`: deleting a file is clear and seldom needed. Written beside the file and renamed, without the
   write lock, since it is no file of the project's. Not over MCP: a server may run on another machine.

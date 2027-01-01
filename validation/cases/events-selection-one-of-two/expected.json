@@ -474,6 +474,7 @@
       "--strict",
       "--events run.log"
     ],
+    "project": "vehicle",
     "trace": [],
     "verdict": {
       "check": {

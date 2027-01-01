@@ -43,7 +43,7 @@ the command's summary from the help.
 | `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--strict] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it. Exit status 0 whatever the coverage, unless `--strict` makes it a gate ([more](#tyr-coverage)). |
 | `tyr known-gaps [--rule LINKTYPE]… [--field FIELD]… [--strict] [--add --reason TEXT [--check]] [ITEM\|PATH]…` | List the gaps a project accepts, or accept today's: by reason, of the rules, fields, items and paths named ([more](#tyr-known-gaps)). |
 | `tyr events [--type TYPE]… [--strict] [--summary] [-q QUERY] [--group-by FIELD,…] [--head REV] [--tui] [--readonly] [--no-mouse] PATH…` | Show what a run's events say of the items they annotate: which tests passed, and which requirements they verify. PATHs are the run's files, which the scan never reads; `--head` judges them at a version ([Events](events.md)). `--tui` opens the terminal UI on them, kept up to date ([more](events.md#in-the-terminal-ui)). |
-| `tyr report [--since REV \| --base REV] [--head REV] [--strict] [--summary] [--limit N] [--section SECTION]… [--field FIELD]… [--diff-marks html\|markdown] [--diff-limit N] [--events PATH]… [--group-by FIELD,…] [--out FILE] [PATH]…` | Report a baseline's or a change's evidence in Markdown (or JSON), to archive or to post on a merge request; `--out` writes it to a file, `.md` or `.json`; `--head` names the version reported on. Exit status 0: `tyr check --strict` is the gate ([Evidence reports](review-and-history.md#evidence-reports)). |
+| `tyr report [--since REV \| --base REV] [--head REV] [--strict] [--summary] [--limit N] [--section SECTION]… [--field FIELD]… [--diff-marks html\|markdown] [--diff-limit N] [--events PATH]… [--group-by FIELD,…] [--out FILE] [PATH]…` | Report a baseline's or a change's evidence in Markdown (or JSON, or as one HTML page), to archive, to post on a merge request or to hand on; `--out` writes it to a file, `.md`, `.html` or `.json`; `--head` names the version reported on. Exit status 0: `tyr check --strict` is the gate ([Evidence reports](review-and-history.md#evidence-reports)). |
 
 **Change**
 
@@ -106,7 +106,7 @@ take `--expected HASH`: the change is refused when it changed since you read it 
 
 Global options: `-C DIR` (run as if started in DIR; a relative path argument not found there
 is looked up where tyr was started, and a new file goes where its folder exists in the
-project), `--format text|json` (every read command and every change can print JSON),
+project), `--format text|json|html` (every read command and every change can print JSON, only `tyr report` HTML),
 `--color auto|always|never` (`NO_COLOR` is honoured), `--project-path ID=PATH` (where an
 external project is, for this run), `--no-externals` (do not load external projects) and
 `--project ID` (run in that external project, as if tyr had been started there, writing
