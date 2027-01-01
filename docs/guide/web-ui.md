@@ -50,8 +50,8 @@ looks, is not among them, and a branch switched in a folder that stays is an edi
 
 The top bar has the project, the eight perspectives (`1` to `8`) and **Go to…** (`Ctrl+K`),
 and at its right end what the check found, the agents' requests, the activity, the theme and
-the help. In a window too narrow for all of it the words go first, then the bar takes a second
-line. Choosing another project in the top bar keeps the perspective and, where the target
+the help. In Go to an item comes first when its key or short id is typed whole. In a window too
+narrow for all of it the words go first, then the bar takes a second line. Choosing another project in the top bar keeps the perspective and, where the target
 supports it, its view (Model's Source, Check's Coverage, and Check's Results when the model
 has events); it clears the old project's item, document file, search query and sort and
 Impact base, and falls back to Browse when the target is unavailable or lacks that

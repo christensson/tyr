@@ -342,6 +342,7 @@ impl App {
                 // themselves are below.
                 Opt {
                     aside: String::new(),
+                    names: Vec::new(),
                     label,
                     search: String::new(),
                     value,

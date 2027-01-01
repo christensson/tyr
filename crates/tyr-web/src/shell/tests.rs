@@ -747,6 +747,90 @@ fn search_finds_documents_by_path() {
     assert!(matches!(all.last(), Some(Choice::Item(..))));
 }
 
+/// <tyr-item id="7e1077d9-f09a-4470-b1bc-76499b5f080b" type="unittest">
+/// Go to offers an item whose key, short id or id is typed whole before all others: before
+/// one whose key it starts, one whose title holds it and one not obsolete, as a pin too. What
+/// names no item whole finds the same rows in the same order as before this was so.
+/// <tyr-link type="verifies" target="cdf03bd6-56f3-48f7-9d62-81b7914d8c92"></tyr-link>
+/// </tyr-item>
+#[test]
+fn go_to_puts_the_item_named_first() {
+    let row = |n: usize, key: &str, title: &str| Row {
+        title: Some(title.into()),
+        ..Row::test(&format!("{n:08}-aaaa"), key, "reqs/needs.md", n, &[])
+    };
+    let mut rows = vec![
+        row(1, "M-7", "N-1 is late"),
+        row(2, "N-10", "Stop"),
+        row(
+            3,
+            "N-1",
+            "The long title of the need that is meant, longer than any other here",
+        ),
+        row(4, "N-12", "Brake review coverage"),
+        row(5, "N-2", "Coverage of the tree"),
+        row(6, "N-20", "Tree of needs"),
+        row(7, "N-21", "Review a link, N-2 first"),
+        row(8, "COV-3", "New item in the tree"),
+        row(9, "TST-4", "A link reviewed"),
+        row(10, "TST-41", "Items new to the coverage"),
+    ];
+    rows[4].obsolete = true;
+    let pins: Vec<_> = (rows.iter())
+        .map(|r| crate::pins::PinRow {
+            reference: r.id.clone(),
+            name: r.name(),
+            item: r.name(),
+            id: r.id.clone(),
+            title: r.title(),
+            ty: "req".into(),
+            status: None,
+            file: r.file.clone(),
+            line: r.line,
+            obsolete: r.obsolete,
+            at: crate::pins::At::Here,
+        })
+        .collect();
+    let idx = Index::new(rows, Default::default(), 1);
+    let cmds = [("help", "Keys and help (?)"), ("new", "New item…")];
+    let found = |typed: &str, only_pins: bool| -> Vec<String> {
+        (choices(&idx, &pins, &cmds, typed, only_pins, &[]).into_iter())
+            .map(|c| match c {
+                Choice::Pin(p) => p.name.clone(),
+                Choice::Item(n, ..) => n,
+                Choice::File(f) => f,
+                Choice::Command(c, _) => c.to_string(),
+            })
+            .collect()
+    };
+    for (typed, first) in [
+        ("N-1", "N-1"),
+        (" n-1 ", "N-1"),
+        ("N-2", "N-2"),
+        ("00000003", "N-1"),
+        ("00000003-AAAA", "N-1"),
+    ] {
+        for only_pins in [false, true] {
+            assert_eq!(found(typed, only_pins)[0], first, "{typed} {only_pins}");
+        }
+    }
+    // Written down from the ranking before: part of a name changes nothing.
+    for (typed, rows) in [
+        ("coverage", "N-12 TST-41 N-2"),
+        ("tree", "N-20 COV-3 N-2"),
+        ("review link", "N-21"),
+        ("new item", "COV-3 new"),
+        ("n-", "M-7 N-10 N-20 N-12 N-21 N-1 N-2 reqs/needs.md"),
+        ("tst", "TST-4 TST-41"),
+        ("need", "reqs/needs.md N-20 N-1"),
+        ("link", "N-21 TST-4"),
+        ("cov", "N-12 COV-3 TST-41 N-2"),
+        ("0000000", ""),
+    ] {
+        assert_eq!(found(typed, false).join(" "), rows, "{typed}");
+    }
+}
+
 /// <tyr-item id="7e197fbf-5fc9-4d5b-8115-d5193f1444b4" type="unittest">
 /// The search finds the Markdown files without items yet (`doc` with `all`) by their
 /// path as it finds documents, once each.

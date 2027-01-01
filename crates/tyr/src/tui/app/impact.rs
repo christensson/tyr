@@ -129,6 +129,7 @@ impl App {
         let mut headers = Vec::new();
         let mut options = vec![Opt {
             aside: String::new(),
+            names: Vec::new(),
             label: row("the last commit", base.is_none()),
             search: format!("the last commit {}", vcs.head()),
             value: String::new(),
@@ -160,6 +161,7 @@ impl App {
             });
             options.push(Opt {
                 aside: String::new(),
+                names: Vec::new(),
                 label: row(&text, is_base(&c.commit.id)),
                 search: text,
                 value: id.to_string(),
@@ -186,6 +188,7 @@ impl App {
                 });
                 options.push(Opt {
                     aside: String::new(),
+                    names: Vec::new(),
                     label: row(
                         &format!("{kind:<6}  {}  {date}  {id}", r.name),
                         base_ref.is_some_and(|b| std::ptr::eq(b, r)),

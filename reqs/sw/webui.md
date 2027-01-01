@@ -774,7 +774,7 @@ The web UI shall show field names and the fixed values of enum and bool fields a
 
 ### Choosing fields and values in plain words
 
-The web UI's edit form, new item form, Search's columns menu and query builder shall name fields and show fixed values as the model's `display:` gives them, with the name or value as written faint beside one that reads otherwise and hidden from screen readers. A single value (an enum or a bool field's, the builder's field and value) shall be chosen in a combobox: opened by a click or by typing, filtered by the text shown or as written, moved through with the arrow keys and picked with Enter; Esc shall close it alone. Several values of a multiple enum field shall be ticked. What is written to the file and the query the builder writes shall keep the written value.
+The web UI's edit form, new item form, Search's columns menu and query builder shall name fields and show fixed values as the model's `display:` gives them, with the name or value as written faint beside one that reads otherwise and hidden from screen readers. A single value (an enum or a bool field's, the builder's field and value) shall be chosen in a combobox: opened by a click or by typing, filtered by the text shown or as written, one of the two typed whole first, moved through with the arrow keys and picked with Enter; Esc shall close it alone. Several values of a multiple enum field shall be ticked. What is written to the file and the query the builder writes shall keep the written value.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-46</tyr-field>
@@ -1293,5 +1293,19 @@ Where the web UI shows an item, a document's fields or a link of another project
 <tyr-field name="key">SW-WEB-97</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cdf03bd6-56f3-48f7-9d62-81b7914d8c92" type="sw-req" status="implemented">
+```
+
+### Go to puts the item named first
+
+Where an item's key, short id or id is typed whole in the web UI's Go to, upper and lower case alike, that item shall come before everything else offered, also when another item's key starts with what is typed or its title holds it, when the item itself is obsolete, and, among the pinned items (`'`), for a pin. What is typed whole changes the order of nothing else.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-98</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```

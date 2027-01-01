@@ -1141,6 +1141,7 @@ impl App {
                 let key = tyr_core::graph::key_or_short(p, it);
                 Opt {
                     aside: String::new(),
+                    names: Vec::new(),
                     label: format!("{key}  {}", it.title),
                     search: format!("{key} {}", it.title),
                     value: key,

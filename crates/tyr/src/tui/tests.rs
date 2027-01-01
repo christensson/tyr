@@ -5740,8 +5740,10 @@ fn focused_key(app: &App) -> String {
 
 /// <tyr-item id="bebe1968-9769-47c4-90d4-7b3db81dd2ab" type="unittest">
 /// Go to (`/`) with a key typed in full offers its item first, above a key it starts
-/// (SW-BRK-1 above SW-BRK-10) and one it is a scattered match of (SW-BRK-10 above
-/// SW-BRK-1 with a stray `0` in its text), so Enter goes there.
+/// (SW-BRK-1 above SW-BRK-10), one it is a scattered match of (SW-BRK-10 above
+/// SW-BRK-1 with a stray `0` in its text) and one before it whose title starts with that
+/// key, so Enter goes there. Other lists put the value typed in full first, and keep their
+/// order for a part of one.
 /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -5754,6 +5756,14 @@ fn go_to_puts_a_whole_key_first() {
             &mut ws,
             serde_json::json!({"type": "sw_req", "after": "SW-BRK-2", "title": "Hold 0 ms",
                 "fields": {"key": "SW-BRK-10", "asil": "B"}}),
+        )
+        .unwrap();
+    tyr_core::api::ops::find("create")
+        .unwrap()
+        .run(
+            &mut ws,
+            serde_json::json!({"type": "sw_req", "before": "SW-BRK-1",
+                "title": "SW-BRK-1 is late", "fields": {"key": "SW-AAA-7", "asil": "B"}}),
         )
         .unwrap();
     app.reload().unwrap();
@@ -5769,6 +5779,14 @@ fn go_to_puts_a_whole_key_first() {
         }
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(focused_key(&app), first);
+    }
+    use super::app::{Opt, Picker};
+    let values = ["not agreed", "agreed in part", "agreed"];
+    let mut p = Picker::new("", values.iter().map(|v| Opt::new(*v, *v)).collect());
+    for (input, order) in [("Agreed", [2, 0, 1]), ("agre", [0, 1, 2])] {
+        p.input = input.into();
+        p.refilter();
+        assert_eq!(p.filtered, order, "{input}");
     }
 }
 

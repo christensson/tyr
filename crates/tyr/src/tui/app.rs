@@ -192,7 +192,7 @@ pub struct Entry {
 }
 
 /// One choice in a picker.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Opt {
     pub label: String,
     /// Text searched by the fuzzy filter.
@@ -201,6 +201,9 @@ pub struct Opt {
     /// The name or value as written, drawn faint after the label where the label shows it
     /// otherwise (ADR 0037); empty: none.
     pub aside: String,
+    /// What names an item (its key and short id) or a document (its path); empty for an
+    /// option that its label, value or `aside` names.
+    pub names: Vec<String>,
 }
 
 impl Opt {
@@ -211,7 +214,16 @@ impl Opt {
             search: label.clone(),
             label,
             value: value.into(),
-            aside: String::new(),
+            ..Opt::default()
+        }
+    }
+
+    /// Whether `input` is its name, typed whole.
+    fn is_called(&self, input: &str) -> bool {
+        let one_of = |names: &[&str]| tyr_core::fuzzy::is_one_of(input, names);
+        match self.names.as_slice() {
+            [] => one_of(&[&self.label, &self.value, &self.aside]),
+            names => names.iter().any(|n| one_of(&[n])),
         }
     }
 
@@ -425,13 +437,15 @@ impl Picker {
         let typed = !self.input.trim().is_empty();
         let n = self.options.len() - usize::from(self.keep_last);
         let input = self.input.trim();
-        // How well what is typed is an option's name.
+        // How well what is typed is an option's name. Typed whole it comes before all that
+        // only holds it; places stay as their document has them.
         let as_name = |i: usize| match self.named(i) {
             Some(o) if typed && o.name == input => 3,
             Some(o) if typed && o.name.eq_ignore_ascii_case(input) => 2,
             Some(o) if typed => {
                 i32::from((o.name.to_lowercase()).starts_with(&input.to_lowercase()))
             }
+            None if self.places.is_empty() => i32::from(self.options[i].is_called(input)),
             _ => 0,
         };
         // By score, then for places the one last under a heading (what its words are most
@@ -3747,6 +3761,7 @@ impl App {
                 // `_`, `-` and `.` read as spaces too: "long name" finds Long_Name.md.
                 search: format!("{f} {} doc", f.replace(['_', '-', '.'], " ")),
                 value: format!("{DOC_OPT}{f}"),
+                names: vec![f.to_string()],
             })
             .collect()
     }
@@ -3804,6 +3819,7 @@ impl App {
                 it.data
             ),
             value: self.qualified(r),
+            names: vec![key, it.short_id().to_string()],
         }
     }
 

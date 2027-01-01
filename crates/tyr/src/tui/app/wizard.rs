@@ -1099,6 +1099,7 @@ impl App {
                 .iter()
                 .map(|t| Opt {
                     aside: String::new(),
+                    names: Vec::new(),
                     label: t.name.clone(),
                     search: t.name.clone(),
                     value: format!("{}\t\t", t.name),
@@ -1113,6 +1114,7 @@ impl App {
                 };
                 Opt {
                     aside: String::new(),
+                    names: Vec::new(),
                     label: format!("{}  {link}  this", w.item_type),
                     search: format!("{} {}", w.item_type, w.link),
                     value: format!("{}\t{}\t{side}", w.item_type, w.link),

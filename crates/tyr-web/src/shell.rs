@@ -29,7 +29,7 @@ mod requests;
 mod top_bar;
 
 pub use help::*;
-pub use palette::{fuzzy, unitemized_files};
+pub use palette::{WHOLE, fuzzy, unitemized_files};
 
 use feed::*;
 use inspector::*;

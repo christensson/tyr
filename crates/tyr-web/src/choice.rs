@@ -47,10 +47,12 @@ impl Choice {
 }
 
 /// How well `needle` (lower case) matches `c`, by its text shown or as written; `None`
-/// when it matches neither. Scored as the palette scores.
+/// when it matches neither. Scored as the palette scores: one of the two typed whole first.
 pub fn choice_matches(needle: &str, c: &Choice) -> Option<i32> {
     let hay = format!("{} {}", c.shown, c.value).to_lowercase();
-    crate::shell::fuzzy(needle, &hay)
+    let whole = tyr_core::fuzzy::is_one_of(needle, &[&c.shown, &c.value]);
+    let first = if whole { crate::shell::WHOLE } else { 0 };
+    Some(crate::shell::fuzzy(needle, &hay)? + first)
 }
 
 /// The places of the choices that match `needle`, best first (all, in order, for none).
@@ -525,8 +527,8 @@ mod tests {
     }
 
     /// <tyr-item id="702b3b83-5a35-45cb-83b3-2a33fbdc5d11" type="unittest">
-    /// A choice is found by its text shown or as written, ranked as the palette ranks; the
-    /// written text is kept beside it only where the two read apart.
+    /// A choice is found by its text shown or as written, ranked as the palette ranks, one
+    /// of the two typed whole first; the written text is kept beside it only where the two read apart.
     /// <tyr-link type="verifies" target="163cb664-bd16-4543-9642-3fb7fd9f8c27"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -545,6 +547,14 @@ mod tests {
         ];
         assert_eq!(filtered("", &all), [0, 1, 2]);
         assert_eq!(filtered("in_r", &all), [1]);
+        // Typed whole, as shown or as written, before what only holds it.
+        let numbers = [c("10", "10"), c("1", "1")];
+        assert_eq!(filtered("1", &numbers), [1, 0]);
+        let verdicts = [c("ok_late", "Passed"), c("ok", "pass"), c("no", "not pass")];
+        assert_eq!(filtered("Pass", &verdicts), [1, 0, 2]);
+        assert_eq!(filtered("OK", &verdicts), [1, 0]);
+        // Part of a name: the order they are given in.
+        assert_eq!(filtered("pas", &verdicts), [0, 1, 2]);
         assert_eq!(filtered("  ", &all), [0, 1, 2]);
     }
 }

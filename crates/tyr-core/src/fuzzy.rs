@@ -39,6 +39,13 @@ pub fn as_typed(query: &str, text: &str) -> bool {
     (query.split_whitespace()).all(|w| text.contains(&w.to_lowercase()))
 }
 
+/// Whether what is typed is one of `names` whole, upper and lower case alike: what it names
+/// comes before all that only holds it. Nothing typed names nothing.
+pub fn is_one_of(query: &str, names: &[&str]) -> bool {
+    let typed = query.trim().to_lowercase();
+    !typed.is_empty() && names.iter().any(|n| n.to_lowercase() == typed)
+}
+
 /// The least score of a word found as it is typed (a substring).
 const SUBSTRING: i64 = 1000;
 /// The bonus of a word that is a whole whitespace-separated word of the text.
@@ -103,7 +110,7 @@ fn find(hay: &[char], needle: &[char]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{leave_scattered, matched, score};
+    use super::{is_one_of, leave_scattered, matched, score};
 
     /// <tyr-item id="1715786b-1ce2-405b-8a80-29094684fd27" type="unittest">
     /// Fuzzy matching accepts subsequences and ranks closer matches first: a word found as
@@ -163,5 +170,19 @@ mod tests {
         assert_eq!(left("ac"), (150, 3));
         assert_eq!(left("ale"), (147, 147));
         assert_eq!(left("probe ac"), (3, 3));
+    }
+
+    /// <tyr-item id="74a4a085-7437-4305-8189-e4916b2894fd" type="unittest">
+    /// What is typed names something only whole: blanks around it and upper and lower case
+    /// do not count, part of the name or more than it does, and nothing typed names nothing.
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_name_is_typed_whole() {
+        assert!(is_one_of(" n-1 ", &["M-7", "N-1"]));
+        assert!(is_one_of("Ärende", &["ÄRENDE"]));
+        assert!(!is_one_of("N-1", &["N-10", "N-1 is late"]));
+        assert!(!is_one_of("N-1 is", &["N-1"]));
+        assert!(!is_one_of(" ", &["", "N-1"]));
     }
 }

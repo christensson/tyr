@@ -30,6 +30,26 @@ pub fn fuzzy(needle: &str, hay: &str) -> Option<i32> {
     Some(score - (h.len() as i32 / 20))
 }
 
+/// What is added to the score of what is typed whole: more than any [`fuzzy`] gives.
+pub const WHOLE: i32 = 1_000_000;
+
+/// How well an item called `name`, with the id `id`, matches `needle` (lower case), and
+/// whether it holds the words as typed: one named by its key, its id or the start of it that
+/// a short id is comes before everything else, whatever its title.
+fn item_score(needle: &str, name: &str, id: &str, title: &str) -> Option<(i32, bool)> {
+    let by_id = needle.len() >= 8 && id.starts_with(needle);
+    if by_id || tyr_core::fuzzy::is_one_of(needle, &[name]) {
+        return Some((WHOLE, true));
+    }
+    let hay = format!("{name} {title}").to_lowercase();
+    Some((fuzzy(needle, &hay)?, typed(needle, &hay)))
+}
+
+/// Whether every word of `words` is in `hay` as typed.
+fn typed(words: &str, hay: &str) -> bool {
+    words.split_whitespace().all(|w| hay.contains(w))
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Choice {
     /// An item: its name, title and type.
@@ -46,6 +66,7 @@ pub enum Choice {
 /// the pinned items in their order, the commands, the documents (fewer than the items),
 /// then the items. With `only_pins` (`'`): the pinned items alone, those matching.
 /// `unitemized`: Markdown files without items yet (`doc` with `all`), found by path too.
+/// An item or pin named whole, by its key or id, comes first ([`item_score`]).
 /// What only has the letters typed, scattered, is offered while nothing holds the words.
 pub fn choices(
     index: &Index,
@@ -56,17 +77,14 @@ pub fn choices(
     unitemized: &[String],
 ) -> Vec<Choice> {
     let needle = needle.trim().to_lowercase();
-    // Whether every word of `words` is in `hay` as typed.
-    let typed = |words: &str, hay: &str| words.split_whitespace().all(|w| hay.contains(w));
     let best = |out: &mut Vec<(i32, bool, Choice)>| {
         tyr_core::fuzzy::leave_scattered(out, |r| r.1);
     };
     if only_pins {
         let mut out: Vec<(i32, bool, Choice)> = (pins.iter())
             .filter_map(|p| {
-                let hay = format!("{} {}", p.name, p.title).to_lowercase();
-                let sc = fuzzy(&needle, &hay)?;
-                Some((sc, typed(&needle, &hay), Choice::Pin(Box::new(p.clone()))))
+                let (sc, as_typed) = item_score(&needle, &p.name, &p.id, &p.title)?;
+                Some((sc, as_typed, Choice::Pin(Box::new(p.clone()))))
             })
             .collect();
         best(&mut out);
@@ -77,11 +95,10 @@ pub fn choices(
     }
     let mut out: Vec<(i32, bool, Choice)> = Vec::new();
     for r in &index.rows {
-        let hay = format!("{} {}", r.name(), r.title()).to_lowercase();
-        if let Some(sc) = fuzzy(&needle, &hay) {
+        if let Some((sc, as_typed)) = item_score(&needle, &r.name(), &r.id, &r.title()) {
             out.push((
                 sc + if r.obsolete { -10 } else { 0 },
-                typed(&needle, &hay),
+                as_typed,
                 Choice::Item(r.name(), r.title(), r.ty.clone()),
             ));
         }
