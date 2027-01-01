@@ -20,7 +20,7 @@ pub struct PlainKey {
 }
 
 /// The keys of `keys` (key → the item's id) written as plain text in the file at `path`,
-/// in file order: in the texts of items that are not obsolete and, in Markdown, in the
+/// in file order: in the texts of items that are not obsolete nor in a quote and, in Markdown, in the
 /// prose between items, where [`add_refs`] could write a reference and nothing else reads
 /// the word (not in tags, code, links, addresses, paths, HTML, front matter, headings or
 /// references); an item's own key in its own text is left out. A key is a word as
@@ -63,7 +63,7 @@ fn mentions_a_key(path: &Path, keys: &std::collections::HashMap<&str, &str>) -> 
 }
 
 /// Whether `text` holds one of `keys` as a word.
-fn holds_a_key(text: &str, keys: &std::collections::HashMap<&str, &str>) -> bool {
+pub(crate) fn holds_a_key(text: &str, keys: &std::collections::HashMap<&str, &str>) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     text.split(|c: char| !word(c))
         .any(|w| keys.contains_key(w.trim_end_matches('-')))
@@ -99,7 +99,7 @@ fn plain_keys_in(doc: &Doc, keys: &std::collections::HashMap<&str, &str>) -> Vec
         let (Some(id), Some(close)) = (raw.attr("id"), raw.close.as_ref()) else {
             continue;
         };
-        if raw.attr("obsolete").map(str::trim) == Some("true") {
+        if raw.attr("obsolete").map(str::trim) == Some("true") || doc.quoted(raw) {
             continue;
         }
         hosts.push((Some(id), raw.open.end..close.start, raw.tag_spans()));
@@ -177,13 +177,14 @@ fn plain_keys_in(doc: &Doc, keys: &std::collections::HashMap<&str, &str>) -> Vec
 /// [`plain_keys`] finds them) as a reference by key, `<tyr-ref target="KEY"/>`, for the
 /// reference fix to complete; with `only`, an item's id, those in its text. The file is
 /// parsed again before it is written, and the edit is refused if any item's tags, fields or
-/// links would change. Returns the keys written, the `span` of each that of its reference.
+/// links would change. Returns the keys written, each with the number of its reference among
+/// those of the file, as [`crate::refs::RefFix::nth`] counts them.
 pub fn fix_plain_keys(
     model: &Model,
     path: &Path,
     keys: &std::collections::HashMap<&str, &str>,
     only: Option<&str>,
-) -> Result<Vec<PlainKey>> {
+) -> Result<Vec<(usize, PlainKey)>> {
     if !mentions_a_key(path, keys)? {
         return Ok(Vec::new());
     }
@@ -193,16 +194,16 @@ pub fn fix_plain_keys(
         found.retain(|p| p.host.as_deref() == Some(id));
     }
     if found.is_empty() {
-        return Ok(found);
+        return Ok(Vec::new());
     }
     let mut edits: Vec<(Range<usize>, String)> = Vec::with_capacity(found.len());
     let mut longer = 0; // by how much the references before it made the text longer
-    for p in &mut found {
+    let mut starts = Vec::with_capacity(found.len());
+    for p in &found {
         let tag = format!("<tyr-ref target=\"{}\"/>", escape_attr(&p.key));
-        let (was, at) = (p.span.clone(), p.span.start + longer);
-        longer += tag.len() - was.len();
-        p.span = at..at + tag.len();
-        edits.push((was, tag));
+        starts.push(p.span.start + longer);
+        longer += tag.len() - p.span.len();
+        edits.push((p.span.clone(), tag));
     }
     let out = apply_edits(&doc.text, edits);
     let check = Doc::from_text(model, path, out.clone())?;
@@ -211,7 +212,13 @@ pub fn fix_plain_keys(
             .map(|it| (it.raw_id.clone(), it.raw_fields.len(), it.links.len()))
             .collect()
     };
-    let read_back = check.parsed.raw_refs.len() == doc.parsed.raw_refs.len() + found.len()
+    let refs = check.parsed.raw_refs.iter().enumerate();
+    let nth: Vec<usize> = refs
+        .filter(|(_, r)| starts.binary_search(&r.open.start).is_ok())
+        .map(|(n, _)| n)
+        .collect();
+    let read_back = nth.len() == found.len()
+        && check.parsed.raw_refs.len() == doc.parsed.raw_refs.len() + found.len()
         && shape(&doc.parsed) == shape(&check.parsed);
     if !read_back {
         bail!(
@@ -221,5 +228,5 @@ pub fn fix_plain_keys(
         );
     }
     doc.save_checked(&out, model, check)?;
-    Ok(found)
+    Ok(nth.into_iter().zip(found).collect())
 }

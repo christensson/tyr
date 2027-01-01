@@ -23,7 +23,8 @@ wrong with the check clean (finding 12). Turning a mention into a reference by h
   or, in Markdown, in a document's prose between items: where `tyr ref` could write a
   reference and nothing else reads the word. Not in tags, code, links, URLs, paths, HTML,
   front matter, headings (an anchor would change) or existing references, and not an
-  item's own key in its own text. Obsolete items are left alone on both sides: their key
+  item's own key in its own text. What is code, a link, a heading or HTML is what Markdown
+  reads as such, over several lines, in lists and quotes too. Obsolete items are left alone on both sides: their key
   in a text is history, and their text is released. Keys of external projects are
   not looked for: the same key may name items in several projects, and their text is
   theirs.

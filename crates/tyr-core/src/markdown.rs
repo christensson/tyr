@@ -4,6 +4,7 @@ mod anchors;
 mod footnotes;
 mod inline;
 mod links;
+mod prose;
 mod words;
 pub use anchors::Anchors;
 pub(crate) use anchors::is_place;
@@ -15,6 +16,7 @@ pub use inline::{
 };
 pub(crate) use links::without_own;
 pub use links::{LinkKind, Written, links, written};
+pub(crate) use prose::not_prose;
 pub(crate) use words::Words;
 
 /// The alert types GitHub and GitLab know, in their spelling for a label.

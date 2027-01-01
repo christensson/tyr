@@ -1095,7 +1095,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
     let mut unchecked_columns = std::collections::BTreeMap::new();
     crate::refs::check_tables(w, &mut out, &mut unchecked_columns, &mut told);
     if model.plain_keys.is_some() {
-        out.extend(plain_keys(project, graph));
+        out.extend(plain_keys(w));
     }
     out.extend(broken_links::broken_links(project, graph));
 
@@ -2166,10 +2166,27 @@ pub fn key_index(project: &Project, graph: &crate::graph::Graph) -> HashMap<Stri
     keys
 }
 
+/// The keys of the items of the projects that the model lists, each with the id of (the first)
+/// one: as plain text, such a key may mean that project's item.
+pub fn keys_elsewhere<'a>(w: &World<'a>) -> HashMap<String, &'a str> {
+    let mut keys = HashMap::new();
+    for &k in &crate::users::Listed::new(w).loaded {
+        let (Some(m), Some(id)) = (w.member(k), w.ids[k]) else {
+            continue;
+        };
+        for key in (m.project.items.iter()).filter_map(|it| crate::graph::item_key(m.project, it)) {
+            keys.entry(key).or_insert(id);
+        }
+    }
+    keys
+}
+
 /// With `plain_keys` in the model: a warning for each key of an item of this project
 /// written as plain text in an item's text or a document's prose (ADR 0018).
-fn plain_keys(project: &Project, graph: &crate::graph::Graph) -> Vec<Diagnostic> {
+fn plain_keys(w: &World) -> Vec<Diagnostic> {
+    let (project, graph) = (w.own().project, w.own().graph);
     let index = key_index(project, graph);
+    let elsewhere = keys_elsewhere(w);
     let keys: HashMap<&str, &str> = (index.iter())
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
@@ -2202,6 +2219,12 @@ fn plain_keys(project: &Project, graph: &crate::graph::Graph) -> Vec<Diagnostic>
             };
             let how = if fix {
                 "`tyr check --fix` writes it as a reference".to_string()
+            } else if p.mentions > 1 && elsewhere.contains_key(&p.key) {
+                // `--all` leaves it: the text may mean either.
+                format!(
+                    "it stands {} times in {from}'s text, and {} has an item with this key too: for this project's, write `<tyr-ref target=\"{}\"/>` in its place and run `tyr check --fix`",
+                    p.mentions, elsewhere[&p.key], p.key
+                )
             } else if p.mentions > 1 {
                 format!(
                     "it stands {} times in {from}'s text: `tyr ref {from} --all` writes it and every other key there as references",

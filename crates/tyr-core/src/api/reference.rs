@@ -15,7 +15,7 @@ pub use all::AllWritten;
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RefArgs {
-    /// Where to write: an item, or a Markdown file for its text outside items.
+    /// An item, or a Markdown file for its text outside items.
     pub from: String,
     /// The items referred to (`PROJECT:ITEM` in another project).
     #[serde(default, deserialize_with = "super::one_or_many")]
@@ -65,7 +65,7 @@ pub struct RefArgs {
     #[serde(default)]
     pub remove: bool,
     /// With `remove`: a line of the list or table (`doc` gives it). Else: the first such
-    /// heading from this line on.
+    /// heading from there on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Every item key typed in `from` (a file: in its items too) becomes a reference.

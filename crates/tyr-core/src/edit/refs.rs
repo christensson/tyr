@@ -522,70 +522,69 @@ pub(super) fn not_text_common(doc: &Doc) -> Vec<Range<usize>> {
     not_text
 }
 
-/// What else in a Markdown file is not prose, for keys written as plain text: front matter,
-/// HTML comments and tags (autolinks among them), link reference definitions and shortcut
-/// links (`[KEY]`), indented code and setext headings. `tyr ref` names its mention; the
-/// plain-key fix rewrites without asking, so it leaves out more.
+/// What else in a file is not prose, for keys written as plain text, as Markdown reads it
+/// ([`crate::markdown::not_prose`]), in a comment after its marker. `tyr ref` names its
+/// mention; the plain-key fix rewrites without asking, so it leaves out more.
 pub(super) fn not_prose(doc: &Doc) -> Vec<Range<usize>> {
     static HTML: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?s)<!--.*?-->|</?[A-Za-z][^<>\n]*>|\[[^\]\n]*\]").expect("valid regex")
     });
-    let text = &doc.scan_view;
-    let mut out: Vec<Range<usize>> = HTML.find_iter(text).map(|m| m.range()).collect();
-    // Front matter: `---` on the first line, to the next `---` line.
-    let bom = text.len() - text.trim_start_matches('\u{feff}').len();
-    if let Some(rest) = text[bom..].strip_prefix("---")
-        && rest.starts_with(['\n', '\r'])
-        && let Some(end) = rest.find("\n---")
-    {
-        out.push(0..bom + 3 + end + 4);
+    let view = &doc.scan_view;
+    let mut out: Vec<Range<usize>> = HTML.find_iter(view).map(|m| m.range()).collect();
+    if doc.layout.markdown {
+        let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
+        let found = crate::markdown::not_prose(&doc.text[bom..]);
+        out.extend(found.into_iter().map(|r| bom + r.start..bom + r.end));
+        return out;
     }
-    let lines: Vec<(usize, usize)> = {
-        let mut v = Vec::new();
-        let mut ls = 0;
-        while ls < text.len() {
-            let le = doc.line_end(ls);
-            v.push((ls, le));
-            ls = le + 1;
+    // The lines of the comments: where each starts and ends, where its text does (its white
+    // space as the file has it), and how long the marker before that is, or the code.
+    let mut read: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let mut s = 0;
+    while s < view.len() {
+        let e = (doc.line_end(s) + 1).min(view.len());
+        let shown = view[s..e].trim_end_matches(['\n', '\r']);
+        let lead = shown.len() - shown.trim_start().len();
+        let marker = doc.text[s..s + lead].trim_end().len();
+        read.push((s, e, s + lead, marker));
+        s = e;
+    }
+    // Their text, each line from after the marker and a space on, wherever the code stands; where
+    // a comment has none on its lines, without the white space they all start with. And where
+    // each line starts there and in the file.
+    let mut text = String::with_capacity(view.len());
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    for run in read.chunk_by(|a, b| a.3 == 0 && b.3 == 0) {
+        let blank = |&(s, e, ..): &(usize, usize, usize, usize)| view[s..e].trim().is_empty();
+        let mut common: Option<&str> = None;
+        for &(s, _, from, _) in run.iter().filter(|l| !blank(l)) {
+            let white = &doc.text[s..from];
+            common = Some(match common {
+                None => white,
+                Some(c) => {
+                    let same = c.bytes().zip(white.bytes()).take_while(|(a, b)| a == b);
+                    c.get(..same.count()).unwrap_or_default()
+                }
+            });
         }
-        v
+        let common = common.unwrap_or_default().len();
+        for &(s, e, start, marker) in run {
+            let from = match marker {
+                0 => (s + common).min(start),
+                m => (s + m + 1).min(start),
+            };
+            lines.push((text.len(), from));
+            text.push_str(doc.text.get(from..start).unwrap_or_default());
+            text.push_str(&view[start..e]);
+        }
+    }
+    let in_file = |at: usize| {
+        let n = lines.partition_point(|l| l.0 <= at).saturating_sub(1);
+        lines[n].1 + at - lines[n].0
     };
-    let blank = |(s, e): (usize, usize)| text[s..e].trim().is_empty();
-    let mut code = false;
-    for (n, &(s, e)) in lines.iter().enumerate() {
-        let line = text[s..e].trim_end_matches('\r');
-        let t = line.trim_start();
-        let mut indent = line.len() - t.len();
-        // In a comment the text starts after the marker and a space, wherever the code stands.
-        let marker = doc.text[s..s + indent].trim_end().len();
-        if marker > 0 {
-            indent = (indent - marker).saturating_sub(1);
-        }
-        // Link reference definition: `[label]: address "title"`.
-        if indent <= 3 && t.starts_with('[') && t.contains("]:") {
-            out.push(s..e);
-        }
-        // Indented code: after a blank line (or more code), not a list item.
-        let list = t.starts_with(['-', '*', '+'])
-            || t.chars().take_while(char::is_ascii_digit).count() > 0;
-        let prev_blank = n == 0 || blank(lines[n - 1]);
-        code = !t.is_empty()
-            && (indent >= 4 || (marker == 0 && line.starts_with('\t')))
-            && !list
-            && (prev_blank || code);
-        if code {
-            out.push(s..e);
-        }
-        // Setext heading: a line of text above `===` or `---`.
-        if n > 0
-            && !prev_blank
-            && t.len() >= 2
-            && indent <= 3
-            && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
-        {
-            out.push(lines[n - 1].0..e);
-        }
-    }
+    let found = crate::markdown::not_prose(&text);
+    let found = found.into_iter().filter(|r| !r.is_empty());
+    out.extend(found.map(|r| in_file(r.start)..in_file(r.end - 1) + 1));
     out
 }
 

@@ -77,49 +77,130 @@ fn refuse_others(args: &RefArgs) -> Result<()> {
 /// those that are left, each with the reason.
 struct Keys {
     write: HashMap<String, String>,
-    leave: HashMap<String, String>,
+    leave: HashMap<String, Why>,
 }
 
-fn keys_of(ws: &Workspace, from: &str) -> Keys {
+/// Why a key is left.
+enum Why {
+    /// Two items have it, or its item's id.
+    Shared,
+    /// Its item has no id.
+    NoId,
+    /// The project with this id has an item with it too: which one the text means is not known.
+    Elsewhere(String),
+}
+
+impl Why {
+    /// What to tell of the key `p`, left in the text of `from`, a word of a command.
+    fn say(&self, p: &PlainKey, from: &str) -> String {
+        let key = &p.key;
+        match self {
+            Why::Shared => {
+                "two items have this key, or its item's id (`tyr check` names them)".into()
+            }
+            Why::NoId => "its item has no id yet; `tyr check --fix` gives it one".into(),
+            Why::Elsewhere(id) if p.mentions == 1 => format!(
+                "project {id} has an item with this key too; `tyr ref {from} {key}` refers to this project's, `tyr ref {from} {id}:{key}` to the other"
+            ),
+            Why::Elsewhere(id) => format!(
+                "project {id} has an item with this key too, and it stands {} times there; write `<tyr-ref target=\"{key}\"/>` for this project's or `<tyr-ref project=\"{id}\" target=\"{key}\"/>` for the other in its place, and run `tyr check --fix`",
+                p.mentions
+            ),
+        }
+    }
+}
+
+fn keys_of(ws: &Workspace) -> Keys {
     let project = ws.project();
     let mut write = crate::check::key_index(project, ws.graph());
     let mut leave = HashMap::new();
     for it in project.items.iter().filter(|it| !it.obsolete) {
-        let Some(k) = item_key(project, it) else {
-            continue;
-        };
-        if !write.contains_key(&k) {
-            let why = "two items have this key, or its item's id (`tyr check` names them)";
-            leave.insert(k, why.to_string());
+        if let Some(k) = item_key(project, it).filter(|k| !write.contains_key(k)) {
+            leave.insert(k, Why::Shared);
+        }
+    }
+    let snap = ws.snapshot();
+    for (key, id) in crate::check::keys_elsewhere(&snap.world()) {
+        if write.remove(&key).is_some() {
+            leave.insert(key, Why::Elsewhere(id.to_string()));
         }
     }
     write.retain(|k, id| {
         if id.is_empty() {
-            let why = "its item has no id yet; `tyr check --fix` gives it one";
-            leave.insert(k.clone(), why.to_string());
+            leave.insert(k.clone(), Why::NoId);
         }
         !id.is_empty()
     });
-    // A key that a listed project has too: which of the two the text means is not known.
-    let snap = ws.snapshot();
-    let w = snap.world();
-    for &k in &crate::users::Listed::new(&w).loaded {
-        let (Some(m), Some(id)) = (w.member(k), w.ids[k]) else {
+    Keys { write, leave }
+}
+
+/// Whether item `i` is in a quote, where tyr writes nothing in it.
+fn in_quote(ws: &Workspace, i: usize) -> bool {
+    let (p, it) = (ws.project(), ws.item(i));
+    let quoted = crate::diagnostic::Code::ItemInQuote;
+    (p.diagnostics.iter()).any(|d| d.code == quoted && d.file == it.file && d.line == it.line)
+}
+
+/// The keys that stand in the file `rel` at `path` (with `only`, in that item's text) and are
+/// left, and the items whose whole text is, each with the reason.
+fn left(
+    ws: &Workspace,
+    path: &std::path::Path,
+    rel: &str,
+    only: Option<&str>,
+    from: &str,
+    keys: &Keys,
+) -> Result<Vec<String>> {
+    let p = ws.project();
+    let named = |k: &str| (k.to_string(), String::new());
+    let leave: HashMap<String, String> = keys.leave.keys().map(|k| named(k)).collect();
+    let mut out = BTreeMap::new();
+    for found in crate::edit::plain_keys(&p.model, path, &borrowed(&leave))? {
+        let host = (found.host.as_deref()).and_then(|id| p.items.iter().find(|it| it.id == id));
+        // With no id to tell it by, an item's own key is found too.
+        let own = host.and_then(|it| item_key(p, it)).as_ref() == Some(&found.key);
+        if own || only.is_some() && found.host.as_deref() != only {
             continue;
+        }
+        let name = host.map(|it| crate::graph::key_or_short(p, it));
+        let place = match &name {
+            Some(n) if only.is_none() => format!(" in {n}"),
+            _ => String::new(),
         };
-        for it in &m.project.items {
-            let Some(key) = item_key(m.project, it) else {
-                continue;
-            };
-            if write.remove(&key).is_some() {
-                let why = format!(
-                    "project {id} has an item with this key too; `tyr ref {from} {key}` refers to this project's, `tyr ref {from} {id}:{key}` to the other"
-                );
-                leave.insert(key, why);
-            }
+        let why = keys.leave[&found.key].say(&found, name.as_deref().unwrap_or(from));
+        let at = (found.key.clone(), name);
+        out.insert(at, format!("{}{place}: {why}", found.key));
+    }
+    let mut out: Vec<String> = out.into_values().collect();
+    if only.is_some() {
+        return Ok(out);
+    }
+    for (i, it) in p.items.iter().enumerate() {
+        if it.file != rel || it.obsolete {
+            continue;
+        }
+        let why = match it.id.is_empty() {
+            true => "it has no id yet; `tyr check --fix` gives it one",
+            false if in_quote(ws, i) => "it is in a quote, where tyr writes nothing",
+            false => continue,
+        };
+        let mut ids = borrowed(&keys.write);
+        ids.extend(leave.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        let own = item_key(p, it);
+        ids.remove(own.as_deref().unwrap_or_default());
+        if crate::edit::holds_a_key(&it.data, &ids) {
+            out.push(format!("the text of the item on line {}: {why}", it.line));
         }
     }
-    Keys { write, leave }
+    Ok(out)
+}
+
+/// Whether tyr reads the file `rel` at `path`, or would with a tag in it.
+fn would_read(ws: &Workspace, path: &std::path::Path, rel: &str) -> bool {
+    let p = ws.project();
+    p.known_files.iter().any(|f| f == rel)
+        || (crate::store::walker(&p.model).build())
+            .any(|e| e.is_ok_and(|e| p.model.rel_path(e.path()) == p.model.rel_path(path)))
 }
 
 /// `keys` as [`crate::edit::plain_keys`] takes them.
@@ -148,6 +229,9 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                     "{name} has no id yet; run `tyr check --fix` first"
                 );
             }
+            if in_quote(ws, i) {
+                bail!(NotAllowed, "{name} is {}", crate::parse::IN_QUOTE);
+            }
             Some(it.id.clone())
         }
     };
@@ -158,19 +242,12 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             "{rel} is of no file type that the model reads (`file_types`)"
         );
     }
-    let keys = keys_of(ws, &command_word(&args.from));
-    let here = |p: &PlainKey| only.is_none() || p.host == only;
-    let mut left = BTreeMap::new();
-    for p in crate::edit::plain_keys(&model, &path, &borrowed(&keys.leave))? {
-        // `leave` gives the reason in place of an id, so an item's own key is found here too.
-        let own = p.host.as_deref().is_some_and(|id| {
-            let it = ws.project().items.iter().find(|it| it.id == id);
-            it.and_then(|it| item_key(ws.project(), it)).as_ref() == Some(&p.key)
-        });
-        if here(&p) && !own {
-            left.insert(p.key.clone(), format!("{}: {}", p.key, keys.leave[&p.key]));
-        }
+    if !would_read(ws, &path, &rel) {
+        return Err(not_read(&rel));
     }
+    let keys = keys_of(ws);
+    let from = command_word(&args.from);
+    let left = left(ws, &path, &rel, only.as_deref(), &from, &keys)?;
     let mut out = RefResult {
         file: rel.clone(),
         line: host.map_or(0, |i| ws.item(i).line),
@@ -182,7 +259,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         changed: false,
         checked: false,
         all: Some(AllWritten {
-            left: left.into_values().collect(),
+            left,
             ..AllWritten::default()
         }),
         removed: None,
@@ -191,7 +268,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     };
     let ids = borrowed(&keys.write);
     let mut found = crate::edit::plain_keys(&model, &path, &ids)?;
-    found.retain(here);
+    found.retain(|p| only.is_none() || p.host == only);
     let Some(first) = found.first() else {
         return Ok(out);
     };
@@ -250,34 +327,32 @@ fn all_findings(
     Ok(out)
 }
 
-/// Write the ids and texts of the references `written` by key in the file `rel`, as
-/// `tyr check --fix` does; others in the file, also those out of date, stay as they are.
+/// Write the ids and texts of the references `written` by key in the file `rel`, each with its
+/// number there, as `tyr check --fix` does; others in the file, also those out of date, stay as
+/// they are.
 fn complete(
     ws: &mut Workspace,
     path: &std::path::Path,
     rel: &str,
-    written: &[PlainKey],
+    written: &[(usize, PlainKey)],
 ) -> Result<()> {
-    let model = ws.project().model.clone();
-    let text = crate::scan::read_text(path)?.unwrap_or_default();
-    let scan = crate::scan::scan_text(&model, path, rel, &text);
-    let at: HashSet<usize> = written.iter().map(|p| p.span.start).collect();
-    // By their place in the file's order, which is that of `RefFix::nth`.
-    let nth: HashSet<usize> = (scan.iter().flat_map(|s| s.raw_refs.iter().enumerate()))
-        .filter(|(_, r)| at.contains(&r.open.start))
-        .map(|(n, _)| n)
-        .collect();
+    let nth: HashSet<usize> = written.iter().map(|(n, _)| *n).collect();
     let mut fixes = crate::refs::fixes(&ws.snapshot().world());
     let mut mine = fixes.remove(rel).unwrap_or_default();
     mine.retain(|f| nth.contains(&f.nth));
     if mine.len() != written.len() {
-        bail!(
-            NotAllowed,
-            "tyr would not read the references in {rel}: an ignore file (`.gitignore`, `.tyrignore`), a hidden folder or one with its own model leaves it out; nothing was written"
-        );
+        return Err(not_read(rel));
     }
+    let model = ws.project().model.clone();
     crate::edit::update_refs(&model, path, &mine)?;
     ws.refresh_written()
+}
+
+fn not_read(rel: &str) -> crate::Error {
+    crate::err!(
+        NotAllowed,
+        "tyr does not read {rel}: an ignore file (`.gitignore`, `.tyrignore`), a hidden folder or one with its own model leaves it out; nothing was written"
+    )
 }
 
 #[cfg(test)]

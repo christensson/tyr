@@ -629,7 +629,7 @@ pub(super) struct Tag<'a> {
 
 /// The definition a line starts with, `[label]: address "title"`: its label and where its
 /// address stands. A footnote's is none.
-fn definition(line: &str) -> Option<(&str, Range<usize>)> {
+pub(super) fn definition(line: &str) -> Option<(&str, Range<usize>)> {
     static DEFINITION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r#"\A\s*\[((?:[^\[\]\\]|\\.)+)\]:\s*(<[^<>]*>|[^\s<]\S*)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\z"#,

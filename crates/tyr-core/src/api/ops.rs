@@ -435,8 +435,9 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`known_gaps` without `add` or with `check`, `review` with `list`, or with none of `items`, `group` and `undo`; `edit_model`, `set`,
-    /// `create` and `ref` with `check`), or
+    /// only read (`known_gaps` without `add` or with `check`, `review` with `list` or with none
+    /// of `items`, `group` and `undo`, or `edit_model`, `set`, `create` and `ref` with
+    /// `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
     /// front end decides by this rule (the command line through its registry operation):
@@ -1113,7 +1114,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Refer to items in `from`'s text: a mention of `to`'s key becomes a `<tyr-ref>`, or `list`/`table` add the items to one, which `query` keeps up to date. `remove` takes any out. Not a link: no coverage.",
+            description: "Refer to items in `from`'s text: a mention of `to`'s key (`all`: every key) becomes a `<tyr-ref>`, or `list`/`table` add the items to one, which `query` keeps up to date. `remove` takes any out. Not a link: no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,

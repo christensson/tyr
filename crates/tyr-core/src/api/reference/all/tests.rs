@@ -195,12 +195,35 @@ fn every_key_and_no_other_byte() {
     run(&mut open(&home), &args("f.md")).unwrap();
     let now = std::fs::read_to_string(home.join("f.md")).unwrap();
     assert_eq!(marked(&now), front);
+    // A comment without a marker on its lines, as deep as the class it stands in.
+    for indent in ["", "    ", "\t"] {
+        let lines = [
+            "/*",
+            "<tyr-item id=\"0000000c-1111-4111-8111-111111111111\" type=\"req\">",
+            "Ä {R-1}.",
+            "",
+            "Uses {R-2}:",
+            "",
+            "    R-1 in code",
+            "",
+            "\tR-1 too",
+            "",
+            "and {R-1}",
+            "</tyr-item>",
+            "*/",
+        ];
+        let code: String = lines.iter().map(|l| format!("{indent}{l}\n")).collect();
+        let (_d, home) = project(&[("a.md", &typed(&text)), ("c.c", &typed(&code))]);
+        run(&mut open(&home), &args("c.c")).unwrap();
+        let now = std::fs::read_to_string(home.join("c.c")).unwrap();
+        assert_eq!(marked(&now), code);
+    }
     // A file without an item, and the comments of a source file.
     // There a doc comment, also of a function in a module, is no indented code, but may hold it.
     let code = concat!(
         "mod m {\n\n",
         "    /// <tyr-item id=\"0000000b-1111-4111-8111-111111111111\" type=\"req\">\n",
-        "    /// As {R-1} says.\n",
+        "    /// As {R-1} says, {R-2} and {R-1}.\n",
         "    ///\n",
         "    ///     let a = R-1;\n",
         "    ///\n",
@@ -212,14 +235,17 @@ fn every_key_and_no_other_byte() {
     let (_d, home) = project(&[
         ("a.md", &typed(&text)),
         ("plain.md", "Only R-1 here.\n"),
-        ("a.rs", &code.replace("{R-1}", "R-1")),
+        (
+            "a.rs",
+            &code.replace("{R-1}", "R-1").replace("{R-2}", "R-2"),
+        ),
     ]);
     let r = run(&mut open(&home), &args("plain.md")).unwrap();
     assert_eq!(r.all.unwrap().refs, 1);
     let now = std::fs::read_to_string(home.join("plain.md")).unwrap();
     assert_eq!(marked(&now), "Only {R-1} here.\n");
     let r = run(&mut open(&home), &args("a.rs")).unwrap();
-    assert_eq!(r.all.unwrap().refs, 1);
+    assert_eq!(r.all.unwrap().refs, 3);
     let now = std::fs::read_to_string(home.join("a.rs")).unwrap();
     assert_eq!(marked(&now), code);
 }
@@ -328,18 +354,19 @@ fn all_or_nothing() {
 /// <tyr-item id="7cf4cfe4-6d64-4dcc-90fb-be603d9ac6c2" type="unittest">
 /// `ref` with `all` leaves, and names with the reason, a key that a listed project has too, one
 /// of two items and one of an item without an id; it is refused beside every argument that
-/// shapes another reference, and for an obsolete item; `check` is refused without it.
+/// shapes another reference, and for an obsolete item; `check` is refused without it. The
+/// `plain-key` warning of a key that `all` leaves says how to write a reference by hand.
 /// <tyr-link type="verifies" target="71f9e7a5-4e76-487a-b2cf-f8ca86ab2cef"></tyr-link>
 /// </tyr-item>
 #[test]
 fn keys_left_and_calls_refused() {
     let text = [
         "R-9, R-1, R-7 and R-8.\n".to_string(),
-        item(1, "One R-9.", &[]),
+        item(1, "One R-9, R-9.", &[]),
         item(9, "Nine, R-9 itself.", &[]),
         item(7, "Seven.", &[]),
         item(17, "Seven.", &[]).replace("R-17", "R-7"),
-        item(8, "Eight.", &[]).replace(&format!("id=\"{}\" ", id(8)), ""),
+        item(8, "Eight, R-1.", &[]).replace(&format!("id=\"{}\" ", id(8)), ""),
         item(6, "Gone, R-1.", &[]).replacen("type=", "obsolete=\"true\" type=", 1),
     ]
     .join("\n");
@@ -354,6 +381,8 @@ fn keys_left_and_calls_refused() {
             "R-7: two items have this key, or its item's id (`tyr check` names them)",
             "R-8: its item has no id yet; `tyr check --fix` gives it one",
             "R-9: project t/other has an item with this key too; `tyr ref a.md R-9` refers to this project's, `tyr ref a.md t/other:R-9` to the other",
+            "R-9 in R-1: project t/other has an item with this key too, and it stands 2 times there; write `<tyr-ref target=\"R-9\"/>` for this project's or `<tyr-ref project=\"t/other\" target=\"R-9\"/>` for the other in its place, and run `tyr check --fix`",
+            "the text of the item on line 31: it has no id yet; `tyr check --fix` gives it one",
         ]
     );
     let now = std::fs::read_to_string(home.join("a.md")).unwrap();
@@ -361,6 +390,24 @@ fn keys_left_and_calls_refused() {
         marked(&now).starts_with("R-9, {R-1}, R-7 and R-8.\n"),
         "{now}"
     );
+    // Nor does the check send to `--all` for a key which that leaves.
+    std::fs::write(
+        home.join("tyr-model.yaml"),
+        format!("{MODEL}plain_keys: warn\n"),
+    )
+    .unwrap();
+    let warned = open(&home);
+    let scope = crate::api::scope::Scope::resolve(&warned, &[]).unwrap();
+    let said = crate::api::check::diagnostics(&warned, &scope, true, false);
+    let said: Vec<&str> = (said.iter().map(|d| d.message.as_str()))
+        .filter(|m| m.contains("stands 2 times"))
+        .collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    for m in said {
+        assert!(m.contains("t/other has an item with this key too"), "{m}");
+        assert!(m.contains("`<tyr-ref target=\"R-9\"/>`"), "{m}");
+    }
+    std::fs::write(home.join("tyr-model.yaml"), MODEL).unwrap();
     // An item's own key is no key left.
     let r = run(&mut ws, &args("R-9")).unwrap();
     assert!(!r.changed && r.all.unwrap().left.is_empty());
@@ -392,4 +439,99 @@ fn keys_left_and_calls_refused() {
         ..args("a.md")
     };
     assert!(refused(&mut ws, alone).contains("`check` goes with `all`"));
+}
+
+/// <tyr-item id="39ac46dc-ad6b-4b82-ad56-7ad7d65dea47" type="unittest">
+/// What Markdown reads as code, as a link, as a heading or as HTML holds no plain key, however it
+/// is written: a fence in a quote and in a list, indented code below a heading and with a dash,
+/// code and a link over two lines, a tag over two lines, `<pre>`, `<code>` and `<script>`,
+/// headings of several lines and in a quote. The text around each does, in tables, lists and
+/// quotes too.
+/// <tyr-link type="verifies" target="71f9e7a5-4e76-487a-b2cf-f8ca86ab2cef"></tyr-link>
+/// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+/// </tyr-item>
+#[test]
+fn markdown_that_is_no_prose() {
+    let shapes = [
+        "> Quoted {R-1}:\n>\n> ```\n> R-1\n> ```\n>\n> and {R-1}\n",
+        "- entry {R-1}\n\n  ```text\n  R-1\n  ```\n\n  more {R-1}\n- {R-2}\n",
+        "Code `over\nR-1 two` lines, {R-1}.\n",
+        "### Head\n    R-1 below it\n\nText {R-1}.\n",
+        "Text {R-1}.\n\n    - R-1 in code\n    1 R-1\n\nAnd {R-1}.\n",
+        "See [many R-1\nwords](b.md) and {R-1}.\n",
+        "See [many R-1\nwords][lab] and {R-1}.\n\n[lab]: b.md \"R-1\"\n",
+        "A <span\n title=\"x R-1 y\">word</span>, {R-1}.\n",
+        "<div\n title=\"x R-1 y\">\n</div>\n\n{R-1}\n",
+        "<pre>\nR-1\n</pre>\n\n{R-1}\n",
+        "<script>\nlet a = R-1;\n</script>\n\n{R-1}\n",
+        "<pre>\nx\n\nR-1\n</pre>\n\n{R-1}\n",
+        "> <PRE class=\"x\">\n>\n> R-1\n> </PRE>\n>\n> {R-1}\n",
+        "```html\n<pre>\n```\n\n{R-1}\n\n```html\n</pre>\n```\n",
+        "An <a href=\"b.md\"><abbr>x</abbr> R-1</A>, {R-1}.\n",
+        "Inline <code>a R-1</CODE>, <a href=\"b.md\">to R-1 there</a>, {R-1}.\n",
+        "R-1 over\ntwo lines\n===\n\n{R-1}\n",
+        "> R-1 quoted\n> ---\n>\n> {R-1}\n",
+        "| a | b |\n|---|---|\n| {R-1} | `R-1` |\n| x {R-2} | {R-1} |\n",
+        "1. {R-1}\n   - {R-2}, **{R-1}**\n\n{R-1}\n",
+        "<!-- R-1\n\nR-1 -->\n\n{R-1}\n",
+        "Costs $R-1$ and {R-1}.\n\n$$\nR-1\n$$\n\n{R-1}\n",
+        "Ä {R-1}, åR-1 – {R-2}…\n",
+    ];
+    let items = item(1, "One.", &[]) + "\n" + &item(2, "Two.", &[]);
+    for shape in shapes {
+        let text = typed(shape);
+        // In a document's prose, and in an item's text.
+        let of = |t: &str| format!("# Doc\n\n{t}\n{}", item(3, t, &[]));
+        let (_d, home) = project(&[("i.md", &items), ("a.md", &of(&text))]);
+        run(&mut open(&home), &args("a.md")).unwrap();
+        let now = std::fs::read_to_string(home.join("a.md")).unwrap();
+        assert_eq!(marked(&now), of(shape));
+    }
+}
+
+/// <tyr-item id="e4e5fa0a-9125-4974-ab32-f5f20d831499" type="unittest">
+/// `ref` with `all` and `check` refuses what the write refuses: a file that an ignore file leaves
+/// out, one in a folder with its own model and one of no type the model reads. An item in a quote
+/// is refused too, and named when its file is given, where the rest is written.
+/// <tyr-link type="verifies" target="71f9e7a5-4e76-487a-b2cf-f8ca86ab2cef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_tyr_does_not_write() {
+    let quoted = item(3, "After R-1.", &[]);
+    let quoted: String = quoted.lines().map(|l| format!("> {l}\n")).collect();
+    let text = format!("{}\n{quoted}\nAnd R-1.\n", item(1, "One.", &[]));
+    let (d, home) = project(&[
+        ("a.md", &text),
+        (".tyrignore", "left.md\n"),
+        ("left.md", "R-1\n"),
+        ("b.bin", "R-1\n"),
+    ]);
+    std::fs::create_dir(home.join("own")).unwrap();
+    std::fs::write(home.join("own").join("tyr-model.yaml"), "id: t/own\n").unwrap();
+    std::fs::write(home.join("own").join("c.md"), "R-1\n").unwrap();
+    let before = files(d.path());
+    for (from, why) in [
+        ("left.md", "tyr does not read left.md"),
+        ("own/c.md", "tyr does not read own/c.md"),
+        ("b.bin", "no file type that the model reads"),
+        ("R-3", "in a blockquote"),
+    ] {
+        for check in [false, true] {
+            let args = RefArgs {
+                check,
+                ..args(from)
+            };
+            let e = run(&mut open(&home), &args).unwrap_err();
+            assert!(e.message.contains(why), "{e}");
+        }
+    }
+    assert_eq!(files(d.path()), before);
+    let all = run(&mut open(&home), &args("a.md")).unwrap().all.unwrap();
+    assert_eq!((all.refs, all.items, all.document), (1, 0, true));
+    assert_eq!(
+        all.left,
+        ["the text of the item on line 8: it is in a quote, where tyr writes nothing"]
+    );
+    let now = std::fs::read_to_string(home.join("a.md")).unwrap();
+    assert_eq!(marked(&now), text.replace("And R-1.", "And {R-1}."));
 }

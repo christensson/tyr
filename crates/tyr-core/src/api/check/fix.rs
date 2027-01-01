@@ -574,7 +574,7 @@ fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Ve
             if n == 0 {
                 continue;
             }
-            hosts.extend(found.into_iter().filter_map(|p| p.host));
+            hosts.extend(found.into_iter().filter_map(|(_, p)| p.host));
             wrote = true;
             match fixed.iter_mut().find(|f| f.file == rel) {
                 Some(f) => f.plain_keys = n,
