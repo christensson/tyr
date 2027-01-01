@@ -588,7 +588,11 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
                     Some(j) => name(ws.summary(j)),
                     None => r.file.clone(),
                 };
-                let cmd = format!("`tyr ref {from} --remove {me}`");
+                let cmd = format!(
+                    "`tyr ref {} --remove {}`",
+                    super::name_word(&from),
+                    super::name_word(&me)
+                );
                 if !removes.contains(&cmd) {
                     removes.push(cmd);
                 }
@@ -598,9 +602,10 @@ fn asked(ws: &Workspace, args: &DeleteArgs) -> Result<Asked> {
             }
         }
         let released = released::released(ws, &documents);
+        let words: Vec<String> = args.items.iter().map(|i| super::name_word(i)).collect();
         let words = match args.keep_text {
-            true => format!("{} --keep-text", args.items.join(" ")),
-            false => args.items.join(" "),
+            true => format!("{} --keep-text", words.join(" ")),
+            false => words.join(" "),
         };
         let named = match named.is_empty() {
             true => None,

@@ -195,7 +195,10 @@ async fn check_target(
                             [] => refused(
                                 StatusCode::NOT_FOUND,
                                 "not-found",
-                                format!("{from} has no link to {to} (see `tyr show {from}`)"),
+                                format!(
+                                    "{from} has no link to {to} (see `tyr show {}`)",
+                                    tyr_core::api::name_word(&from)
+                                ),
                             ),
                             _ => refused(
                                 StatusCode::BAD_REQUEST,
@@ -222,7 +225,7 @@ async fn check_target(
                         "{} has no {link_type} link to {}: its links to it: {has} (see `tyr show {}`)",
                         name_of(&from),
                         name_of(&to),
-                        name_of(&from)
+                        tyr_core::api::name_word(&name_of(&from))
                     ),
                 ));
             }

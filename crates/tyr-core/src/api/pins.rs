@@ -235,7 +235,7 @@ impl<'a> Owner<'a> {
                     opened.as_deref().unwrap_or("the project opened"),
                     super::projects::in_own_directory(
                         &self.here.project().model.root,
-                        &format!("pin {}", pin.name())
+                        &format!("pin {}", super::name_word(&pin.name()))
                     )
                 )
             }

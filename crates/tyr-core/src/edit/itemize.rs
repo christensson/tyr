@@ -164,12 +164,14 @@ pub fn find_prose(
         let range = match hits.len() {
             0 if line.is_some() => bail!(
                 NotFound,
-                "the text is not in the prose of {rel} from line {} on; read it with `tyr doc {rel} --outline --format json`",
-                line.unwrap_or(0)
+                "the text is not in the prose of {rel} from line {} on; read it with `tyr doc {} --outline --format json`",
+                line.unwrap_or(0),
+                crate::api::name_word(&rel)
             ),
             0 => bail!(
                 NotFound,
-                "the text is not in the prose of {rel}: give it as `tyr doc {rel} --outline --format json` shows it, outside every item"
+                "the text is not in the prose of {rel}: give it as `tyr doc {} --outline --format json` shows it, outside every item",
+                crate::api::name_word(&rel)
             ),
             1 => hits[0].clone(),
             n => bail!(

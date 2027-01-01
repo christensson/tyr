@@ -501,16 +501,20 @@ pub fn in_own_directory(dir: &Path, command: &str) -> String {
     }
 }
 
-/// `dir` as one word of a command, in double quotes (which a POSIX shell and Windows take
-/// alike) when it holds a character a shell reads otherwise, `"`, `$` and `` ` `` escaped.
+/// `dir` as one word of a command, in double quotes when it holds a character a
+/// shell reads otherwise, `"`, `$` and `` ` `` escaped; on Windows as [`crate::shell::windows_word`]
+/// writes it.
 /// A Windows directory is named without its verbatim `\\?\` prefix where it means the same
 /// without ([`shown_dir`]).
 pub fn dir_word(dir: &Path) -> String {
-    let d = shown_dir(dir);
+    crate::shell::word(&shown_dir(dir), posix_dir)
+}
+
+fn posix_dir(d: &str) -> String {
     let plain =
         !d.is_empty() && (d.chars()).all(|c| c.is_alphanumeric() || "-_./:\\+,=@%~".contains(c));
     match plain {
-        true => d,
+        true => d.to_string(),
         false => {
             let escaped: String = (d.chars())
                 .flat_map(|c| match c {
@@ -997,7 +1001,7 @@ mod tests {
         assert_eq!(in_own_directory(Path::new("/b"), "tui"), "tyr -C /b tui");
         assert_eq!(
             in_own_directory(Path::new("/it's/$b"), ""),
-            "tyr -C \"/it's/\\$b\""
+            crate::shell::command_here("tyr -C \"/it's/\\$b\"")
         );
         // Windows: a verbatim directory without `\\?\`, quoted for a space as any other.
         let dir = |d: &str| in_own_directory(Path::new(d), "webui");
@@ -1021,7 +1025,8 @@ mod tests {
             r"\\?\C:\a\",
             r"\\?\C:",
         ] {
-            assert_eq!(dir(d), format!("tyr -C \"{d}\" webui"));
+            let word = crate::shell::word(d, |d| format!("\"{d}\""));
+            assert_eq!(dir(d), format!("tyr -C {word} webui"));
         }
         let long = format!(r"\\?\C:\{}", "a".repeat(260));
         assert_eq!(dir(&long), format!("tyr -C \"{long}\" webui"));

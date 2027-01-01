@@ -421,12 +421,12 @@ pub(super) fn opened_again(ws: &Workspace, chosen: &dyn Fn(ItemRef) -> bool) -> 
             let reason = &before.entries[entry].reason;
             format!(
                 "{}: '{}' was accepted as missing until this change: {}. A person can accept \
-                 it again: `tyr known-gaps --add {} {flag} --reason={}`",
+                 it again: `tyr known-gaps --add {} {flag} {}`",
                 crate::users::some_of(&names, "and"),
                 missing.words(),
                 reason.trim_end_matches('.'),
                 words.join(" "),
-                super::command_word(reason)
+                super::flag_word("--reason", reason)
             )
         })
         .collect()

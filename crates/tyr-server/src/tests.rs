@@ -1652,8 +1652,10 @@ async fn access_comes_from_the_authenticator() {
 
 /// <tyr-item id="09f2558e-2a62-4a74-9a22-863fd067fe38" type="unittest">
 /// A write a browser sends with its session cookie is published under the name of the
-/// principal the request authenticated as (`you`), and hello names the same user.
+/// principal the request authenticated as (`you`), and hello names the same user. It says that
+/// the server runs on Windows, where it does, for the commands the browser shows.
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_names_its_principal() {
@@ -1699,6 +1701,7 @@ async fn a_write_names_its_principal() {
     assert_eq!(r.status, 200, "{}", r.body);
     let hello: serde_json::Value = serde_json::from_str(&r.body).unwrap();
     assert_eq!(hello["user"], "you");
+    assert_eq!(hello["windows"] == true, cfg!(windows));
 }
 
 /// <tyr-item id="2d487cdb-f908-4f9d-9d6a-840fca63f5e4" type="unittest">

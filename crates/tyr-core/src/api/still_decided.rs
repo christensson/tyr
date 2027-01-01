@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Workspace, command_word};
+use super::{Workspace, command_word, flag_word};
 use crate::decided::{self, Decided};
 use crate::edit::Change;
 use crate::model::Model;
@@ -106,7 +106,7 @@ impl Looked {
             format!(" --project {}", command_word(&p))
         });
         let back = (self.back.flatten()).map(|(field, value)| {
-            format!("tyr set {named} {field}={}{project}", command_word(&value))
+            format!("tyr set {named} {}{project}", flag_word(&field, &value))
         });
         let mut parts = self.parts;
         for (link_type, to) in self.links {

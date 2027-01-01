@@ -561,6 +561,7 @@ impl Judged<'_> {
 
     /// The command that judges the files given at `rev`.
     pub(super) fn command(&self, rev: &str) -> String {
+        let rev = crate::api::name_word(rev);
         let paths: Vec<String> = (self.paths.iter().map(|p| p.trim()))
             .filter(|p| !p.is_empty())
             .map(crate::api::command_word)

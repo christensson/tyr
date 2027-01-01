@@ -244,6 +244,10 @@ fn mend(b: &Broken, names: &HashMap<&str, Option<String>>, new: &str) -> String 
 /// `text` in quotes: it holds parentheses, brackets or quotes. In double ones where that needs no
 /// `\\`, which would be no part of the text over MCP.
 fn quoted(text: &str) -> String {
+    crate::shell::word(text, posix_quoted)
+}
+
+fn posix_quoted(text: &str) -> String {
     if text.contains('\'') && !text.contains(['"', '$', '`', '\\', '!']) {
         return format!("\"{text}\"");
     }

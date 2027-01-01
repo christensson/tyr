@@ -79,5 +79,6 @@ whether it holds and which later decision amends or replaces it.
 - [0072: The Linux program brings its allocator](0072-the-linux-program-brings-its-allocator.md)
 - [0073: Only fields the model names stand beside a result](0073-only-fields-the-model-names-stand-beside-a-result.md)
 - [0074: A report is one tree, and a writer makes its text](0074-a-report-is-one-tree.md)
+- [0075: One form of a word for every Windows shell](0075-one-form-of-a-word-for-every-windows-shell.md)
 
 <!-- End of the generated list -->

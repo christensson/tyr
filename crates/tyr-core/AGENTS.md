@@ -76,7 +76,10 @@ change needs, common pitfalls.
   each entry and those an error is about (`ops/model_lines`), `trace.rs` the trace schema
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer (`comment/strings.rs`: strings that hold code or end in ways of their own), `conformance.rs` tests every format passes),
-  `error.rs` (Error, ErrorKind, `bail!`/`err!`), `sort.rs` (stable sorts through one copy of std's, for the wasm's size), `lock.rs` (WriteLock: in order, timed,
+  `error.rs` (Error, ErrorKind, `bail!`/`err!`), `shell.rs` (a word of a command tyr shows,
+  quoted for the shells of the computer with the project; ADR 0075: every name, path or text in a hint's
+  command goes through `api::command_word`, `flag_word` for `--flag=value`, or `name_word`),
+  `sort.rs` (stable sorts through one copy of std's, for the wasm's size), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022;
   `lock/cut_off.rs` the note by which a write cut off by a kill is told, and `edit::written()`
   after a change's last file, which ends it), `pins.rs` and

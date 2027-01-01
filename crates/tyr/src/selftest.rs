@@ -329,7 +329,8 @@ impl Case {
             .collect()
     }
 
-    /// The reports it expects: `expected.json` without what is written by hand.
+    /// The reports it expects: `expected.json` without what is written by hand, its commands as
+    /// this system quotes them.
     fn wanted(&self) -> Value {
         let mut want = self.expected.clone();
         if let Some(o) = want.as_object_mut() {
@@ -337,12 +338,23 @@ impl Case {
             o.remove("codes");
             o.remove("expects");
         }
+        commands_here(&mut want);
         want
     }
 
     /// Whether it says by hand that its commands give an error (`"expects": "error"`).
     fn expects_error(&self) -> bool {
         self.expected["expects"] == "error"
+    }
+}
+
+/// Every command in `v` as [`tyr_core::shell::commands_here`] writes it.
+fn commands_here(v: &mut Value) {
+    match v {
+        Value::String(s) => *s = tyr_core::shell::commands_here(s),
+        Value::Array(a) => a.iter_mut().for_each(commands_here),
+        Value::Object(o) => o.values_mut().for_each(commands_here),
+        _ => {}
     }
 }
 

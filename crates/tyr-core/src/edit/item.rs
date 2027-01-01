@@ -1643,7 +1643,8 @@ fn written<'a>(
         bail!(
             NotAllowed,
             "the new item would be read as part of another: {rel} has an item without \
-             </tyr-item> (`tyr check {rel}` shows where); close it first"
+             </tyr-item> (`tyr check {}` shows where); close it first",
+            crate::api::name_word(&rel)
         );
     };
     if check.format.name() == "yaml" {

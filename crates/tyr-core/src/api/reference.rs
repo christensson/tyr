@@ -405,7 +405,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 "{} has no reference to {} (`tyr show {}` lists what refers to it)",
                 args.from,
                 args.to.join(", "),
-                args.to[0]
+                super::name_word(&args.to[0])
             )
         } else {
             e
@@ -469,7 +469,7 @@ fn place_of(ws: &Workspace, args: &RefArgs) -> Result<(std::path::PathBuf, Strin
                 NotFound,
                 "no item and no file '{}'; start a document with `tyr doc {} --add TITLE`",
                 args.from,
-                args.from
+                super::name_word(&args.from)
             ),
             r => r?,
         };
@@ -731,7 +731,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                     InvalidInput,
                     "{name} has no key to find in the text; give the text that names it, `tyr ref {from} {name} --mention TEXT`, or list it: `tyr ref {from} {name} --list`",
                     name = w.item(t).short_id(),
-                    from = args.from
+                    from = super::name_word(&args.from)
                 ),
             }
         }
@@ -754,8 +754,8 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 NotFound,
                 "{}; give the text that names it, `tyr ref {from} {to} --mention TEXT`, or list the item: `tyr ref {from} {to} --list`",
                 e.message,
-                from = args.from,
-                to = args.to[0]
+                from = super::name_word(&args.from),
+                to = super::name_word(&args.to[0])
             )
         } else {
             e

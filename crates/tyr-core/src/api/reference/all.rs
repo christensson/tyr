@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::Serialize;
 
 use super::{RefArgs, RefResult, findings_of, place_of};
-use crate::api::{ItemSummary, Workspace, command_word, new_findings};
+use crate::api::{ItemSummary, Workspace, command_word, name_word, new_findings};
 use crate::edit::PlainKey;
 use crate::graph::item_key;
 use crate::{Result, bail};
@@ -100,7 +100,9 @@ impl Why {
             }
             Why::NoId => "its item has no id yet; `tyr check --fix` gives it one".into(),
             Why::Elsewhere(id) if p.mentions == 1 => format!(
-                "project {id} has an item with this key too; `tyr ref {from} {key}` refers to this project's, `tyr ref {from} {id}:{key}` to the other"
+                "project {id} has an item with this key too; `tyr ref {from} {}` refers to this project's, `tyr ref {from} {}` to the other",
+                name_word(key),
+                name_word(&format!("{id}:{key}"))
             ),
             Why::Elsewhere(id) => format!(
                 "project {id} has an item with this key too, and it stands {} times there; write `<tyr-ref target=\"{key}\"/>` for this project's or `<tyr-ref project=\"{id}\" target=\"{key}\"/>` for the other in its place, and run `tyr check --fix`",

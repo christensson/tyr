@@ -584,8 +584,10 @@ fn by_words(words: &str) -> String {
 /// `--search` with `words`, for a command.
 fn search_flag(words: &str) -> String {
     // `=`: words that start with a dash would be read as a flag.
-    let equals = if words.starts_with('-') { '=' } else { ' ' };
-    format!("--search{equals}{}", crate::api::command_word(words))
+    match words.starts_with('-') {
+        true => crate::api::flag_word("--search", words),
+        false => format!("--search {}", crate::api::command_word(words)),
+    }
 }
 
 /// The scope of `paths`; the refusal of one that is not there says how to find an item, or
@@ -1203,8 +1205,8 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
     {
         bail!(
             InvalidInput,
-            "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {name}={}`",
-            want.unwrap_or_default()
+            "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {}`",
+            crate::shell::joined(name, want.unwrap_or_default(), str::to_string)
         );
     }
     let multiple = defs.iter().any(|d| d.multiple);

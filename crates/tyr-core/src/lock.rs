@@ -240,12 +240,7 @@ const OTHER_DIR: &str = "set `TYR_RUNTIME_DIR` to a private directory, the same 
 /// `path` as one word for a shell: as it is, or in single quotes.
 #[cfg(unix)]
 fn shell_word(path: &Path) -> String {
-    let p = path.display().to_string();
-    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,".contains(c);
-    match p.chars().all(plain) {
-        true => p,
-        false => format!("'{}'", p.replace('\'', "'\\''")),
-    }
+    crate::shell::single_quoted(&path.display().to_string(), "/._-+:@%,")
 }
 
 /// [`private_dir`], whose errors name `var` as the setting that chooses another one.
@@ -459,7 +454,7 @@ impl Holder {
 /// This process's command line for [`Holder`]: the program's name and its arguments, on
 /// one line, at most 100 characters.
 fn command_line() -> String {
-    let mut args = std::env::args_os();
+    let mut args = crate::shell::arguments().into_iter();
     let program = args
         .next()
         .map(PathBuf::from)

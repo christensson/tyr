@@ -970,7 +970,7 @@ pub fn remove_refs(model: &Model, path: &Path, host: RefHost, what: RefRemove) -
                 NotFound,
                 "no list or table at line {line} of {} (`tyr doc {} --outline` gives their lines)",
                 model.rel_path(path),
-                model.rel_path(path)
+                crate::api::name_word(&model.rel_path(path))
             ),
         }
     };

@@ -67,13 +67,18 @@ pub fn read_only_reason(
             "Read-only here: this project's model no longer lists '{id}' under externals."
         ));
     };
+    use tyr_core::api::name_word;
     let own = |command: &str| {
         tyr_core::api::projects::in_own_directory(std::path::Path::new(dir), command)
     };
     let review = review.map_or(String::new(), |(item, target)| {
         format!(
             "mark the link reviewed with `{}`, or ",
-            own(&format!("review {item} --to {target}"))
+            own(&format!(
+                "review {} --to {}",
+                name_word(item),
+                name_word(target)
+            ))
         )
     });
     Some(format!(

@@ -903,8 +903,9 @@ fn project_log_with_git() {
     // A query given as one: `diff` takes it with `-q`, which `log` has not.
     let r = tyr(p, &["diff", "asil == \"D\""]);
     assert!(
-        r.stderr
-            .contains("To filter with a query, use -q 'asil == \"D\"'"),
+        r.stderr.contains(&tyr_core::shell::command_here(
+            "To filter with a query, use -q 'asil == \"D\"'"
+        )),
         "{}",
         r.stderr
     );

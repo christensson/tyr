@@ -1,7 +1,7 @@
 //! The files of a run named in a UI: one line of text, quoted as in a shell (ADR 0060).
 
 use crate::Result;
-use crate::api::command_word;
+use crate::api::posix_word;
 use crate::bail;
 
 /// The names in `line`, as a shell would hand them to `tyr events`; it expands nothing, and
@@ -10,10 +10,16 @@ pub fn names(line: &str) -> Result<Vec<String>> {
     split(line, cfg!(windows))
 }
 
-/// The line that [`names`] reads as `paths`.
+/// The line that [`names`] reads as `paths`: in the form tyr reads on every system, not the one
+/// of this computer's shells.
 pub fn line(paths: &[String]) -> String {
-    let words = paths.iter().map(|p| command_word(p.trim()));
+    let words = paths.iter().map(|p| posix_word(p.trim()));
     words.collect::<Vec<_>>().join(" ")
+}
+
+/// The words of `line` as a POSIX shell reads it.
+pub(crate) fn posix_words(line: &str) -> Result<Vec<String>> {
+    split(line, false)
 }
 
 /// On Windows `\` parts a path: there it only escapes a quote.

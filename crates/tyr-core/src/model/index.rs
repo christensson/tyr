@@ -185,11 +185,10 @@ fn typed(path: &Path) -> String {
 }
 
 fn quoted(p: &str) -> String {
-    if p.contains(char::is_whitespace) {
-        format!("\"{p}\"")
-    } else {
-        p.to_string()
-    }
+    crate::shell::word(p, |p| match p.contains(char::is_whitespace) {
+        true => format!("\"{p}\""),
+        false => p.to_string(),
+    })
 }
 
 /// Read the index file `index` and return the directory of the project it names.

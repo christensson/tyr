@@ -6,6 +6,7 @@ use crate::latest::Latest;
 use crate::state::TypeOf;
 use tyr_core::api::heading_and_rest;
 use tyr_core::api::wire::FindArgs;
+use tyr_core::shell;
 
 /// The splits offered, the one taken, what becomes of each block, and the items it makes.
 #[derive(Clone)]
@@ -792,7 +793,8 @@ fn body() -> AnyView {
         if let Some(items) = a["items"].as_array() {
             let (t, f) = (ty.get(), file.get_value());
             return format!(
-                "tyr create {t} {f} --from items.json   ({} items)",
+                "tyr create {t} {} --from items.json   ({} items)",
+                tyr_core::api::name_word(&f),
                 items.len()
             );
         }
@@ -2254,20 +2256,36 @@ pub(super) fn first_line(s: &str) -> String {
     }
 }
 
-/// `w` as one word for a shell.
+/// `w` as one word for a shell of the computer with the project ([`shell::set_windows`]).
 pub(crate) fn shell_word(w: &str) -> String {
-    let plain = !w.is_empty()
-        && w.chars()
-            .all(|c| c.is_alphanumeric() || "-_./:=,+@%#".contains(c));
-    match plain {
-        true => w.to_string(),
-        false => format!("'{}'", w.replace('\'', "'\\''")),
-    }
+    shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%#"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="bb15fc5a-0eaf-4ed6-83dd-b5cc1c894ca2" type="unittest">
+    /// The commands shown are for the shells of the computer the server runs on: each greeting
+    /// says whether that is Windows, before anything is drawn from it. For any other a word is
+    /// quoted as it was, `#` being no reason to.
+    /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn commands_are_for_the_servers_shells() {
+        for code in [include_str!("../main.rs"), include_str!("../state.rs")] {
+            let set = code
+                .find("tyr_core::shell::set_windows(h.windows);")
+                .unwrap();
+            let after = code[set..].lines().nth(1).unwrap();
+            assert!(after.contains("hello.set(Some(h));"), "{after}");
+        }
+        if !cfg!(windows) {
+            assert_eq!(shell_word("a#b,c=%"), "a#b,c=%");
+            assert_eq!(shell_word("it's $5"), "'it'\\''s $5'");
+            assert_eq!(shell_word(""), "''");
+        }
+    }
 
     /// <tyr-item id="4885274c-fde3-4459-8f13-e1c7b2e20f79" type="unittest">
     /// The other fields of a new item have the controls their kinds need: a choice that

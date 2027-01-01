@@ -113,8 +113,9 @@ impl App {
         let sum = self.ws.summary_ref(f);
         let name = sum.key.unwrap_or(sum.short_id);
         format!(
-            "{name} is in project {}: run `tyr log {name}` there for its history",
-            sum.project.unwrap_or_default()
+            "{name} is in project {}: run `tyr log {}` there for its history",
+            sum.project.unwrap_or_default(),
+            tyr_core::api::name_word(&name)
         )
     }
 

@@ -424,6 +424,9 @@ pub struct Hello {
     /// 0 without a stream.
     #[serde(default)]
     pub window: u64,
+    /// The server runs on Windows: the commands shown are for the shells there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub windows: bool,
     /// The result files the server was started with, as one line quoted for a shell.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub events: String,

@@ -23,7 +23,7 @@ use super::check::in_code::{Committed, committed, marked, still};
 use super::diff::{is_marked, short};
 use super::history::{At, ScanCache, Scanned, in_project, item_lines, version};
 use super::scope::Scope;
-use super::{ItemSummary, Workspace, command_word};
+use super::{ItemSummary, Workspace, command_word, name_word};
 use crate::Result;
 use crate::model::Model;
 use crate::scan::{Item, canonical_id};
@@ -225,7 +225,7 @@ impl NotKept {
                     What::Changed => format!(
                         " ({}; `tyr diff --base {} --head {m} {}`)",
                         l.parts.join(", "),
-                        s.name,
+                        name_word(&s.name),
                         command_word(self.name(&l.item))
                     ),
                     _ => String::new(),
@@ -249,7 +249,7 @@ impl NotKept {
                 Some(from) => format!(
                     " (`tyr diff --base {} --head {} {}`)",
                     short(from),
-                    r.by,
+                    name_word(&r.by),
                     command_word(self.name(&r.item))
                 ),
                 None => String::new(),
@@ -344,7 +344,7 @@ impl NotKept {
             Some(m) => format!("`tyr diff --commit {}` shows it", short(m)),
             None => {
                 let all: Vec<String> = (bases.iter())
-                    .map(|b| format!("`tyr diff --base {b}`"))
+                    .map(|b| format!("`tyr diff --base {}`", name_word(b)))
                     .collect();
                 let show = if all.len() == 1 { "shows" } else { "show" };
                 format!("{} {show} it", all.join(" and "))
@@ -389,7 +389,7 @@ impl NotKept {
                 (None, Some(from)) => format!(
                     "`tyr diff --base {} --head {}` shows how",
                     short(from),
-                    first.by
+                    name_word(&first.by)
                 ),
                 (None, None) => "look whether that is meant".into(),
             };

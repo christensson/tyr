@@ -50,6 +50,7 @@ mod review;
 mod selections;
 mod selftest;
 mod set;
+mod shells;
 mod show;
 mod source_code;
 mod table_columns;

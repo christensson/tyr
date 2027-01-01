@@ -669,6 +669,23 @@ fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
     wrong
 }
 
+/// Whether the report `have`, written on Linux, is `want` but for how commands are quoted on
+/// this system.
+fn same_here(have: &str, want: &str) -> bool {
+    fn here(v: &mut Value) {
+        match v {
+            Value::String(s) => *s = crate::shell::commands_here(s),
+            Value::Array(a) => a.iter_mut().for_each(here),
+            Value::Object(o) => o.values_mut().for_each(here),
+            _ => {}
+        }
+    }
+    let parsed = |t: &str| serde_json::from_str::<Value>(t).unwrap();
+    let mut have = parsed(have);
+    here(&mut have);
+    have == parsed(want)
+}
+
 /// The result of one case: its name, what went wrong (nothing when it passed) and the
 /// codes its expected report gives.
 fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
@@ -705,7 +722,7 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
         let tmp = dir.join("expected.json.new");
         std::fs::write(&tmp, &want).unwrap();
         std::fs::rename(&tmp, &path).unwrap();
-    } else if want != have {
+    } else if want != have && !same_here(&have, &want) {
         wrong.push(format!(
             "the report differs from expected.json:\n{}",
             diff(&have, &want)

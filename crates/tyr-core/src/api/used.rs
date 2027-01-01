@@ -174,7 +174,9 @@ fn said_by_home(
             [] => {}
             [one] => out.push(format!(
                 "warning[suspect-link]: {here}, the link from {one} to {name} is suspect now \
-                 (`tyr review {one} --to {name}` once it is checked)"
+                 (`tyr review {} --to {}` once it is checked)",
+                super::name_word(one),
+                super::name_word(name)
             )),
             many => out.push(format!(
                 "warning[suspect-link]: {here}, {} links to {name} are suspect now, from {} \

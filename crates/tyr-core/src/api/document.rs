@@ -1121,7 +1121,8 @@ pub(crate) fn check_prose_expected(
     if !same {
         bail!(
             Conflict,
-            "the text in {rel} changed since it was read (no prose there has the hash {e} any more); read it again with `tyr doc {rel} --outline --format json`"
+            "the text in {rel} changed since it was read (no prose there has the hash {e} any more); read it again with `tyr doc {} --outline --format json`",
+            super::name_word(rel)
         );
     }
     Ok(())

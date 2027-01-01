@@ -518,7 +518,8 @@ fn check_item_read(ws: &Workspace, i: usize, expected: &str) -> Result<()> {
     let name = ws.summary(i).name();
     bail!(
         Conflict,
-        "{name}{ITEM_CHANGED}; read it again with `tyr show {name}`"
+        "{name}{ITEM_CHANGED}; read it again with `tyr show {}`",
+        super::name_word(&name)
     )
 }
 
@@ -807,7 +808,10 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     {
         let item = ws.summary(s.item).name();
         let others = match pending.iter().any(|p| p.item == s.item) {
-            true => format!("; its other links one at a time: `tyr review {item} --to TARGET`"),
+            true => format!(
+                "; its other links one at a time: `tyr review {} --to TARGET`",
+                super::name_word(&item)
+            ),
             false => String::new(),
         };
         let before = match s.conflict {
@@ -1314,11 +1318,12 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<(Vec<usize>, Vec<usize>)
             // `--link` is left out: a link type of this project's model is not the other's.
             let there = |project: &str, name: &str| {
                 let to = (review.to.as_deref()).map_or(String::new(), |t| {
-                    format!(" --to {}", target_there(ws, t, project))
+                    format!(" --to {}", super::name_word(&target_there(ws, t, project)))
                 });
                 format!(
-                    "review it there (`tyr {}review {name}{to}`)",
-                    ws.tyr_in(project)
+                    "review it there (`tyr {}review {}{to}`)",
+                    ws.tyr_in(project),
+                    super::name_word(name)
                 )
             };
             let i = ws.resolve_own_hinted(a, "review the links of", there)?;

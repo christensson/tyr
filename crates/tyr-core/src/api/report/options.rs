@@ -5,7 +5,7 @@ use std::path::{Component, Path};
 
 use super::{DIFF_LIMIT, DiffMarks, ReportArgs};
 use crate::api::events::{as_given, glob_dir, plain, shown, slashed};
-use crate::api::{Workspace, command_word as word, operands};
+use crate::api::{Workspace, command_word as word, flag_word, operands};
 
 /// The options of `args` that change what a report for `ws` says, as on the command line. No
 /// path of the machine is among them.
@@ -38,7 +38,7 @@ impl ReportArgs {
                 .map(|(name, value)| format!("{name} {}", word(&typed(value)))),
         );
         all.push("report".into());
-        // With `/` on Windows too: a `\` would need quotes that not every shell there has.
+        // With `/` on Windows too, as the manifest has them.
         let args = ReportArgs {
             events: self.events.iter().map(|e| typed(e)).collect(),
             ..self.clone()
@@ -75,7 +75,7 @@ impl ReportArgs {
         let mut flag = |name: &str, value: Option<String>| {
             out.push(match value {
                 // Else it would be read as the next flag.
-                Some(v) if v.starts_with('-') => format!("--{name}={}", word(&v)),
+                Some(v) if v.starts_with('-') => flag_word(&format!("--{name}"), &v),
                 Some(v) => format!("--{name} {}", word(&v)),
                 None => format!("--{name}"),
             });
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(
             command(
                 json!({
-                    "head": "v1.0", "since": "HEAD~1", "strict": true, "summary": true, "limit": 5,
+                    "head": "v1.0", "since": "HEAD^", "strict": true, "summary": true, "limit": 5,
                     "sections": ["items"], "fields": ["asil"], "diff_marks": "markdown",
                     "diff_limit": 9, "events": ["/logs/*.xml", "it's å.log", "-x.log"],
                     "group_by": ["asil", "rig"], "paths": ["reqs", "-a b"],
@@ -277,7 +277,7 @@ mod tests {
                 true
             ),
             concat!(
-                "tyr -C \"a b\" --project lib report --no-externals --since \"HEAD~1\" --head v1.0 ",
+                "tyr -C \"a b\" --project lib report --no-externals --since \"HEAD^\" --head v1.0 ",
                 "--strict --summary --limit 5 --section items --field asil --diff-marks markdown ",
                 "--diff-limit 9 --events \"/logs/*.xml\" --events \"it's å.log\" ",
                 "--events=-x.log --group-by asil,rig --out r.md -- reqs \"-a b\""
@@ -285,7 +285,7 @@ mod tests {
         );
         assert_eq!(
             command(json!({"base": "main", "head": "$x"}), &[], false),
-            "tyr report --base main --head '$x' --out r.md"
+            crate::shell::command_here("tyr report --base main --head '$x' --out r.md")
         );
     }
 

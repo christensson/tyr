@@ -923,7 +923,9 @@ fn part_of_a_run() {
     let r = events(&[r#"type == "prd_req""#]);
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(
-        r.stderr.contains("use -q 'type == \"prd_req\"'"),
+        r.stderr.contains(&tyr_core::shell::command_here(
+            "use -q 'type == \"prd_req\"'"
+        )),
         "{}",
         r.stderr
     );

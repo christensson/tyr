@@ -136,8 +136,12 @@ pub fn ref_args(
     Ok(a)
 }
 
-/// Quote a word for a POSIX shell when it needs it.
+/// Quote a word for a shell of the computer with the project when it needs it.
 fn sh(w: &str) -> String {
+    tyr_core::shell::word(w, posix)
+}
+
+fn posix(w: &str) -> String {
     if !w.is_empty()
         && w.chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./:,".contains(c))

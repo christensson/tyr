@@ -212,9 +212,10 @@ impl<'a> Leaving<'a> {
         };
         err!(
             NotAllowed,
-            "{name} cannot be {} its comment: {why}; edit {}:{lines} (`tyr edit {name}`)",
+            "{name} cannot be {} its comment: {why}; edit {}:{lines} (`tyr edit {}`)",
             self.how,
-            self.model.rel_path(&self.doc.path)
+            self.model.rel_path(&self.doc.path),
+            crate::api::name_word(&name)
         )
     }
 

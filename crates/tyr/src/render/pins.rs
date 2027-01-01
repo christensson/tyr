@@ -37,7 +37,10 @@ impl Text for tyr_core::api::pins::PinsResult {
                     false => name,
                 };
                 let why = match p.gone {
-                    true => format!("no longer in the project: `tyr unpin {by}`"),
+                    true => format!(
+                        "no longer in the project: `tyr unpin {}`",
+                        tyr_core::api::name_word(by)
+                    ),
                     false => "its project is not available (see `tyr projects`)".to_string(),
                 };
                 format!("{lead}{}  {}  {}", pad("", tw), p.item.title, s.warn(&why))

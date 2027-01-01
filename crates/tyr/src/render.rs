@@ -75,6 +75,8 @@ pub use tools::TOOL_PREFIX;
 #[cfg(feature = "mcp")]
 pub use tools::error_for_tools;
 pub use tools::for_tools;
+#[cfg(all(test, feature = "mcp"))]
+pub(crate) use tools::for_tools_from;
 use trace::{arrow, broken};
 
 /// A result that can be shown as text.

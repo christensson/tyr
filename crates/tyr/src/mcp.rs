@@ -1473,8 +1473,9 @@ mod tests {
 
     /// <tyr-item id="98a0df07-567c-480f-b296-c6592a036919" type="unittest">
     /// A hint's backticked `tyr` command becomes its tool with the arguments named, as an
-    /// assistant calls it.
+    /// assistant calls it, also one whose words are written for the shells of Windows.
     /// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+    /// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn hints_name_tools() {
@@ -1528,6 +1529,31 @@ mod tests {
             crate::render::for_tools("(`tyr -C \"a b\" init` starts one) or `tyr -C PATH`"),
             "(`tyr_init` on `tyr -C \"a b\" mcp` starts one) or `tyr -C PATH mcp`"
         );
+        // Written for the shells of Windows, the words are shown as elsewhere; in a command
+        // that stays one, as they are there.
+        for (windows, shown) in [
+            (
+                "`tyr set A-1 --% \"title=the \"\"on\"\" lamp\" --project a/b`",
+                "`tyr_set (A-1, 'title=the \"on\" lamp', project: a/b)`",
+            ),
+            (
+                "`tyr link \"--instead-of=-a b\" A-1 NEW`",
+                "`tyr_link (instead_of: \"-a b\", A-1, NEW)`",
+            ),
+            (
+                "`tyr -C --% \"C:\\my $a\" check`",
+                "`tyr_check` on `tyr -C --% \"C:\\my $a\" mcp`",
+            ),
+        ] {
+            assert_eq!(crate::render::for_tools_from(windows, true), shown);
+        }
+        // A name that reads as a flag, as it is quoted for either system.
+        for windows in [false, true] {
+            assert_eq!(
+                crate::render::for_tools_from("`tyr show \"--1 a\"`", windows),
+                "`tyr_show (\"--1 a\")`"
+            );
+        }
         assert_eq!(
             crate::render::for_tools("`tyr point --status 3f9a1c2e` says"),
             "`tyr_point (status: 3f9a1c2e)` says"

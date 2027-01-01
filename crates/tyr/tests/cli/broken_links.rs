@@ -359,7 +359,8 @@ fn the_same_links_are_told_in_every_copy() {
     ];
     assert_eq!(all.len(), starts.len(), "{all:#?}");
     for (told, start) in all.iter().zip(starts) {
-        assert!(told.starts_with(start), "{told}\n{start}");
+        let start = tyr_core::shell::commands_here(start);
+        assert!(told.starts_with(&start), "{told}\n{start}");
     }
     // Built here, and the nested repository there: the same.
     write_file(d.path(), "build/api.md", "# Api\n");
@@ -478,7 +479,9 @@ fn a_broken_link_no_command_changes_names_its_line() {
     let one = told(d.path());
     assert!(one[0].starts_with("a.md:1:1: "), "{one:?}");
     assert!(
-        one[0].contains("--replace \"(it's.md)\" --with '(PATH)'"),
+        one[0].contains(&tyr_core::shell::command_here(
+            "--replace \"(it's.md)\" --with '(PATH)'"
+        )),
         "{one:?}"
     );
 }

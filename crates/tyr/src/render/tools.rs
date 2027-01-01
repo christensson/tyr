@@ -6,6 +6,11 @@ pub const TOOL_PREFIX: &str = "tyr_";
 /// Messages are written for the command line; over MCP, a command in backticks
 /// (`` `tyr review SW-1 --to SYS-2` ``) is named as its tool (`` `tyr_review (SW-1, to: SYS-2)` ``).
 pub fn for_tools(msg: &str) -> String {
+    for_tools_from(msg, tyr_core::shell::on_windows())
+}
+
+/// [`for_tools`], the commands of `msg` written as on Windows when `windows`.
+pub(crate) fn for_tools_from(msg: &str, windows: bool) -> String {
     if !msg.contains("`tyr ") {
         return msg.to_string();
     }
@@ -19,7 +24,7 @@ pub fn for_tools(msg: &str) -> String {
             break;
         };
         let cmd = &span[..end];
-        out.push_str(&as_tool(&cmd[4..]).unwrap_or_else(|| cmd.to_string()));
+        out.push_str(&as_tool(&cmd[4..], windows).unwrap_or_else(|| cmd.to_string()));
         rest = &span[end..];
     }
     out.push_str(rest);
@@ -53,8 +58,34 @@ fn words_of(cmd: &str) -> Vec<&str> {
     .collect()
 }
 
+/// The command of `words`, each quoted as it is on Linux.
+fn plainly(words: &[String]) -> String {
+    let posix = tyr_core::api::posix_word;
+    let all = (words.iter()).map(
+        |w| match w.strip_prefix("--").and_then(|f| f.split_once('=')) {
+            Some((flag, value)) => format!("--{flag}={}", posix(value)),
+            None => posix(w),
+        },
+    );
+    all.collect::<Vec<_>>().join(" ")
+}
+
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
-fn as_tool(cmd: &str) -> Option<String> {
+fn as_tool(cmd: &str, windows: bool) -> Option<String> {
+    // As Windows' shells need it (ADR 0075): the words themselves, quoted as elsewhere.
+    if windows && (cmd.contains("--% ") || cmd.contains("\"--")) {
+        let words = tyr_core::shell::windows_words(cmd);
+        return match words.as_slice() {
+            [c, dir, rest @ ..] if c == "-C" => {
+                let server = format!("tyr -C {} mcp", tyr_core::shell::windows_word(dir));
+                match rest {
+                    [] => Some(server),
+                    rest => Some(format!("{}` on `{server}", as_tool(&plainly(rest), false)?)),
+                }
+            }
+            words => as_tool(&plainly(words), false),
+        };
+    }
     // `-C DIR COMMAND` runs in another directory: over MCP, the tool of a server started
     // there (`tyr_check` on `tyr -C sw/reqs mcp`).
     if let Some(rest) = cmd.strip_prefix("-C ") {
@@ -67,7 +98,7 @@ fn as_tool(cmd: &str) -> Option<String> {
         let server = format!("tyr -C {dir} mcp");
         return Some(match rest.trim() {
             "" => server,
-            rest => format!("{}` on `{server}", as_tool(rest)?),
+            rest => format!("{}` on `{server}", as_tool(rest, windows)?),
         });
     }
     // The user's own files: no tool changes them.

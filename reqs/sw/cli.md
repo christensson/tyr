@@ -505,3 +505,21 @@ A report shall hold no tag of tyr's that it quotes, neither in Markdown, where a
 <tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f" type="sw-req" status="implemented">
+```
+
+### Commands that a shell reads as they are meant
+
+Every name, path and text in a command that tyr shows (a hint of any front end, the command of a form of the web UI or beside a report) shall reach tyr as it is when the command is pasted into a shell of the computer where the project is, and start nothing else.
+
+On Linux and macOS the shell is a POSIX shell. On Windows the one command shall serve Windows PowerShell 5.1, PowerShell 7 and `cmd.exe` alike: a word as it is where all of them take it so, else in double quotes, and where PowerShell would read something in those (`"`, a curly quote, `$`, a backtick), for an empty word, one that ends in `\` and one with `%NAME%`, in double quotes after `--%`, each `"` doubled and the first letter of NAME outside the quotes. What no such form holds shall be cut off, with `…` in its place: a text from its second line on, and from a `|` or `&&` within curly quotes, which PowerShell takes for double ones. tyr on Windows shall leave out an argument `--%`. The server of the web UI shall tell the browser whether it runs on Windows; what the browser runs on shall not count. Over MCP, where no shell reads them, the words shall stand without `--%` and doubled quotes.
+
+Not covered are, on Linux and macOS, the hints that write a name without quotes (most names of items need none), and on Windows a shell other than these, a curly quote without its partner in one word and `|` or `&&` in a later one, a word that is `--%` itself, and `!NAME!` in a `cmd.exe` that was told to expand it.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-36</tyr-field>
+<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+</tyr-item>
+```

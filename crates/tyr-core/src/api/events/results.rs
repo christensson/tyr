@@ -29,6 +29,7 @@ use crate::store::Stands;
 mod by_item;
 mod naming;
 pub use by_item::{ByItem, NOTHING_OF_IT};
+pub(crate) use naming::posix_words;
 pub use naming::{line, names};
 
 /// The files a person named, and the version to judge them at.
@@ -628,15 +629,16 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
 /// `tyr events PATH… --strict`, from the directory the UI was started in.
 pub(crate) fn command(ws: &Workspace, args: &ResultsArgs) -> String {
     let named: Vec<String> = (args.paths.iter())
-        .filter(|p| !p.trim().is_empty())
-        .cloned()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(command_word)
         .collect();
     let project = ws.home_id().map(|id| format!("--project {id} "));
     let head = args.head.as_deref().map(command_word);
     format!(
         "tyr {}events {}{} --strict",
         project.unwrap_or_default(),
-        line(&named),
+        named.join(" "),
         head.map_or(String::new(), |h| format!(" --head {h}")),
     )
 }

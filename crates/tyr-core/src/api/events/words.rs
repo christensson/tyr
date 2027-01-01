@@ -6,8 +6,8 @@ use super::{
     EventRow, EventsResult, Linking, Made, OpenRow, Overall, ScopeRule, SourceRow, Status,
     TargetRow, TypeSection, Verdict, letter,
 };
-use crate::api::ItemSummary;
 use crate::api::report::{EventTypeVerdict, VersionInfo};
+use crate::api::{ItemSummary, name_word};
 
 /// How many there are of each outcome or status.
 pub type Counts<K> = BTreeMap<K, usize>;
@@ -413,7 +413,11 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     if let Some((item, l)) = suspect.first() {
         let test = &l.name;
         let how = match l.is_local() {
-            true => format!(" (`tyr review {test} --to {item}`)"),
+            true => format!(
+                " (`tyr review {} --to {}`)",
+                name_word(test),
+                name_word(item)
+            ),
             false => ", in the test's project".to_string(),
         };
         // Changed since the run too, only another run ends it.

@@ -353,11 +353,13 @@ fn markdown_heading(text: &str) -> Option<&str> {
 /// The remedy for a unique value given twice: a value ending in a number gets the next
 /// free one of its prefix in `numbered`, any other a placeholder; `name` names the item.
 fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &str) -> String {
+    let name = crate::api::name_word(name);
     let prefix = value.trim_end_matches(|c: char| c.is_ascii_digit());
     match numbered.filter(|_| prefix.len() < value.len()) {
         Some(p) => {
             let next = crate::api::create::next_free(p, field, prefix);
-            format!("the next free is {next} (`tyr set {name} --field {field}={next}`)")
+            let value = crate::shell::joined(field, &next, str::to_string);
+            format!("the next free is {next} (`tyr set {name} --field {value}`)")
         }
         None => format!("give one of them another value (`tyr set {name} --field {field}=VALUE`)"),
     }
@@ -1300,7 +1302,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 let command = match lost.is_empty() {
                     true => format!(
                         " (`tyr link {} {} TARGET`)",
-                        crate::graph::unique_name(project, graph, it),
+                        crate::api::name_word(&crate::graph::unique_name(project, graph, it)),
                         c.link
                     ),
                     false => String::new(),
@@ -1455,7 +1457,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                     "the text is still the placeholder of the template {} (`{shown}`): write \
                      the real one (`tyr set {} --text TEXT`)",
                     name.display().to_string().replace('\\', "/"),
-                    crate::graph::key_or_short(project, it)
+                    crate::api::name_word(&crate::graph::key_or_short(project, it))
                 ),
             ));
             continue;
@@ -1471,7 +1473,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
             format!(
                 "{what} is still the template's placeholder (`TODO: …`): write the real one \
                  (`tyr set {} {flag} {value}`)",
-                crate::graph::key_or_short(project, it)
+                crate::api::name_word(&crate::graph::key_or_short(project, it))
             ),
         ));
     }
@@ -2211,13 +2213,11 @@ fn plain_keys(w: &World) -> Vec<Diagnostic> {
                     || id[..8].to_string(),
                     |it| crate::graph::key_or_short(project, it),
                 ),
-                None if file
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || "/._-+:@,".contains(c)) =>
-                {
-                    file.to_string()
-                }
-                None => format!("'{}'", file.replace('\'', "'\\''")),
+                None => crate::shell::word(file, |f| crate::shell::single_quoted(f, "/._-+:@,")),
+            };
+            let word = match &p.host {
+                Some(_) => crate::api::name_word(&from),
+                None => from.clone(),
             };
             let how = if fix {
                 "`tyr check --fix` writes it as a reference".to_string()
@@ -2229,11 +2229,14 @@ fn plain_keys(w: &World) -> Vec<Diagnostic> {
                 )
             } else if p.mentions > 1 {
                 format!(
-                    "it stands {} times in {from}'s text: `tyr ref {from} --all` writes it and every other key there as references",
+                    "it stands {} times in {from}'s text: `tyr ref {word} --all` writes it and every other key there as references",
                     p.mentions
                 )
             } else {
-                format!("`tyr ref {from} {}` writes it as a reference", p.key)
+                format!(
+                    "`tyr ref {word} {}` writes it as a reference",
+                    crate::api::name_word(&p.key)
+                )
             };
             out.push(Diagnostic {
                 item: None,

@@ -45,6 +45,7 @@ pub mod refs;
 pub mod resolver;
 pub mod review;
 pub mod scan;
+pub mod shell;
 pub mod sort;
 pub mod stop;
 pub mod store;

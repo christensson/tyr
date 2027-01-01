@@ -239,8 +239,9 @@ fn paths_limit_commands() {
     assert!(r.stderr.contains("is outside the project"), "{}", r.stderr);
     let r = tyr(&sw, &["list", "asil == \"D\""]);
     assert!(
-        r.stderr
-            .contains("To filter with a query, use -q 'asil == \"D\"'"),
+        r.stderr.contains(&tyr_core::shell::command_here(
+            "To filter with a query, use -q 'asil == \"D\"'"
+        )),
         "{}",
         r.stderr
     );
@@ -248,9 +249,9 @@ fn paths_limit_commands() {
     for (command, instead) in [("impact", "diff"), ("log", "diff"), ("check", "list")] {
         let r = tyr(&sw, &[command, "asil == \"D\""]);
         assert!(
-            r.stderr.contains(&format!(
+            r.stderr.contains(&tyr_core::shell::commands_here(&format!(
                 "takes no query; `tyr {instead} -q 'asil == \"D\"'`"
-            )),
+            ))),
             "{}",
             r.stderr
         );

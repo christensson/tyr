@@ -1156,7 +1156,10 @@ fn review_a_group() {
     let j = tyr(p, &["review", "--list", "-q", q, "--format", "json"]).json();
     assert_eq!(j["groups"][0]["links"], 2, "{j}");
     let command = j["groups"][0]["command"].as_str().unwrap();
-    assert!(command.ends_with(" --query 'key != \"T-2\"'"), "{command}");
+    assert!(
+        command.ends_with(&tyr_core::shell::command_here(" --query 'key != \"T-2\"'")),
+        "{command}"
+    );
     assert_ne!(j["groups"][0]["group"], id.as_str());
 
     let refused = |args: &[&str]| {

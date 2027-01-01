@@ -40,6 +40,7 @@ use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
+use tyr_core::shell;
 use tyr_core::written::Form;
 
 /// The allocator on Linux, whichever C library tyr is built for (ADR 0072): musl's has one lock
@@ -299,14 +300,17 @@ fn tyr_main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
     CompleteEnv::with_factory(Cli::command).complete();
 
-    let args: Vec<String> = std::env::args().collect();
+    let given = shell::arguments();
+    let args: Vec<String> = (given.iter())
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     // `tyr` alone asks what tyr can do: the short help, on stdout, and no error.
     if args.len() == 1 {
         let mut cmd = Cli::command_with_logo(None);
         let _ = cmd.print_help();
         return ExitCode::SUCCESS;
     }
-    let matches = Cli::command_with_logo(Cli::color_in(&args)).get_matches();
+    let matches = Cli::command_with_logo(Cli::color_in(&args)).get_matches_from(given);
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
         Err(e) => e.exit(),
@@ -463,7 +467,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             // Read-only from here (`readonly: true`): a write names this command in the
             // external's own directory.
-            let args: Vec<String> = std::env::args().skip(1).collect();
+            let args: Vec<String> = (shell::arguments().iter().skip(1))
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
             home = s.home_project(&command_elsewhere(&args));
             // It is run in its own folder, never in a project above it or another in its place.
             // What makes it or says where it is runs without it.
@@ -805,7 +811,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             tui_text_only(f)?;
             if let Some(p) = &a.project {
                 bail!(
-                    "--tui shows this project's items; open the other project's TUI instead: `tyr --project {p} tui`"
+                    "--tui shows this project's items; open the other project's TUI instead: `tyr --project {} tui`",
+                    api::name_word(p)
                 );
             }
             let ws = open(access(a.readonly))?;
@@ -931,10 +938,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Review(a) if a.tui => {
             tui_text_only(f)?;
             if !a.list && !a.targets.is_empty() {
+                let words: Vec<String> = a.targets.iter().map(|t| api::name_word(t)).collect();
                 bail!(
                     "`tyr review {}` marks links reviewed; to open them in the terminal UI, list them: `tyr review --list {} --tui`",
-                    a.targets.join(" "),
-                    a.targets.join(" ")
+                    words.join(" "),
+                    words.join(" ")
                 );
             }
             let ws = open(access(a.readonly))?;
@@ -1814,15 +1822,9 @@ fn command_elsewhere(args: &[String]) -> String {
     out.join(" ")
 }
 
-/// `w` as one word for a shell: as it is, or in single quotes.
+/// `w` as one word for a shell: as it is, or in quotes.
 fn shell_word(w: &str) -> String {
-    let plain = !w.is_empty()
-        && w.chars()
-            .all(|c| c.is_alphanumeric() || "-_./:=,+@%".contains(c));
-    match plain {
-        true => w.to_string(),
-        false => format!("'{}'", w.replace('\'', "'\\''")),
-    }
+    shell::word(w, |w| shell::single_quoted(w, "-_./:=,+@%"))
 }
 
 /// Read-only when asked for, else read-write.
@@ -2745,7 +2747,7 @@ fn run_project(
             };
             if a.markdown {
                 // Lossy: a path that is no Unicode is one here too.
-                let given: Vec<String> = (std::env::args_os().skip(1))
+                let given: Vec<String> = (shell::arguments().iter().skip(1))
                     .map(|a| shell_word(&a.to_string_lossy()))
                     .collect();
                 let since = match &args.commit {
@@ -3117,15 +3119,15 @@ fn query_hint(ws: &Workspace, paths: &[String], asks: Asks) -> Result<()> {
             .iter()
             .any(|t| p.contains(t));
         if looks_like_query && !ws.locate(p).exists() {
-            let query = p.replace('\'', "'\\''");
+            let query = shell::word(p, |p| shell::single_quoted(p, ""));
             let hint = match asks {
-                Asks::Query => format!("To filter with a query, use -q '{query}'"),
+                Asks::Query => format!("To filter with a query, use -q {query}"),
                 Asks::Changes => format!(
-                    "This command takes no query; `tyr diff -q '{query}'` shows what changed in \
+                    "This command takes no query; `tyr diff -q {query}` shows what changed in \
                      the items it finds"
                 ),
                 Asks::Nothing => format!(
-                    "This command takes no query; `tyr list -q '{query}'` lists the items it finds"
+                    "This command takes no query; `tyr list -q {query}` lists the items it finds"
                 ),
             };
             bail!("no file or directory '{p}'. {hint}");
@@ -3143,7 +3145,9 @@ fn init(
 ) -> Result<ExitCode> {
     // Only here: over MCP `force` stays an argument that nothing suggests. The command as
     // given, `-C DIR` and all: elsewhere it would start another model over.
-    let given: Vec<String> = std::env::args().skip(1).map(|a| shell_word(&a)).collect();
+    let given: Vec<String> = (shell::arguments().iter().skip(1))
+        .map(|a| shell_word(&a.to_string_lossy()))
+        .collect();
     let over = format!("tyr {} --force", given.join(" "));
     let args = api::init::InitArgs { force, id, index };
     let r = api::init::run_locking(dir, &args, &write_lock).map_err(|mut e| {
@@ -3183,6 +3187,7 @@ fn completions(shell: &str) -> Result<ExitCode> {
 mod tests {
     use super::{command_elsewhere, ends_by_itself, operation, writes};
     use clap::CommandFactory;
+    use tyr_core::shell::command_here;
 
     /// <tyr-item id="248b3d40-409f-40e9-98d0-927ea28e93d7" type="unittest">
     /// The command a refusal names in an external's own directory is the one given, without
@@ -3201,15 +3206,15 @@ mod tests {
                 "--title",
                 "It's new"
             ])),
-            "set A-1 --title 'It'\\''s new'"
+            command_here("set A-1 --title 'It'\\''s new'")
         );
         assert_eq!(
             command_elsewhere(&args(&["-C", "d", "tui", "--project=x", "-f", "key=K-#"])),
-            "tui -f 'key=K-#'"
+            command_here("tui -f 'key=K-#'")
         );
         assert_eq!(
             command_elsewhere(&args(&["list", "--", "a b"])),
-            "list -- 'a b'"
+            command_here("list -- 'a b'")
         );
         // A value that looks like `-CDIR` is kept.
         assert_eq!(

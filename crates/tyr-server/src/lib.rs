@@ -538,6 +538,7 @@ fn hello_of(app: &App, who: &Principal) -> Hello {
         mcp: app.mcp_url.clone(),
         requests: app.hub.points.all(),
         window: 0,
+        windows: tyr_core::shell::on_windows(),
         events: app.hub.runs.started_with(),
         events_head: app.hub.runs.started_at().unwrap_or_default(),
     }

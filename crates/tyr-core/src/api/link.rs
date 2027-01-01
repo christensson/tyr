@@ -382,8 +382,8 @@ fn check_link(ws: &Workspace, f: usize, to: &Target, given: Option<&str>) -> Res
             let lt = given.map(|t| format!("{t} ")).unwrap_or_default();
             e.message.push_str(&format!(
                 "; the other way round it is: `tyr link {} {lt}{}`",
-                ws.name_across(b),
-                ws.name_across(a)
+                crate::api::name_word(&ws.name_across(b)),
+                crate::api::name_word(&ws.name_across(a))
             ));
         }
         e

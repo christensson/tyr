@@ -2674,6 +2674,7 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
         Some(i) => crate::graph::unique_name(own.project, own.graph, &own.project.items[i]),
         None => r.file.clone(),
     };
+    let from = crate::api::name_word(&from);
     if let Some(write) = project_in_target(w, &r.target, r.project.as_deref()) {
         return format!("reference to {}{reads}: {write}", r.target);
     }
@@ -2694,7 +2695,8 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
                 "reference to {}{reads}, which is not in project '{p}' as found here. Is that \
                  copy up to date (`tyr projects` shows where it is and its commit)? If it is, point the \
                  reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
-                r.target, r.target
+                r.target,
+                crate::api::name_word(&r.target)
             );
         }
         None => {
@@ -2719,7 +2721,8 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
     format!(
         "reference to {}{reads}, which no item here has: bring the item back if it was lost, \
          point the reference at the item meant, or remove it (`tyr ref {from} --remove {}`)",
-        r.target, r.target
+        r.target,
+        crate::api::name_word(&r.target)
     )
 }
 

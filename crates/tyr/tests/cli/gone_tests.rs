@@ -183,6 +183,7 @@ fn a_test_that_is_gone_closes_no_known_gap() {
     assert_ne!(shorter, list);
 
     let again = "R-1: 'incoming verifies from test' was accepted as missing until this change: The bench comes in May. A person can accept it again: `tyr known-gaps --add R-1 --rule verifies --reason=\"The bench comes in May.\"`";
+    let again = &tyr_core::shell::commands_here(again);
     for args in [
         &["unlink", &id(11), "verifies", "R-1"][..],
         &["delete", &id(11)],

@@ -3678,7 +3678,8 @@ fn check_lists_broken_links() {
     assert!(s.contains("brake.md:168  the link"), "{s}");
     // In full beside the list: it is in no item.
     assert!(s.contains("Broken link ─"), "{s}");
-    assert!(s.contains("'(PATH)'`"), "{s}");
+    let path = tyr_core::shell::command_here("'(PATH)'");
+    assert!(s.contains(&format!("{path}`")), "{s}");
     assert!(s.contains("enter to its line"), "{s}");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.perspective, Perspective::Document);

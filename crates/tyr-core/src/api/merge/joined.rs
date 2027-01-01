@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::*;
+use crate::api::flag_word;
 use crate::api::review::current_marks;
 use crate::decided;
 
@@ -374,7 +375,7 @@ impl NotKept {
                     j.what(),
                     one_line(&j.item),
                     j.with(),
-                    j.name,
+                    name_word(&j.name),
                     command_word(self.name(&j.item))
                 )
             }));
@@ -390,7 +391,7 @@ impl NotKept {
                 j.name,
                 j.what(),
                 j.with(),
-                j.name,
+                name_word(&j.name),
                 command_word(self.name(&j.item))
             )
         })
@@ -416,10 +417,10 @@ impl NotKept {
             let first = these().find(|j| j.back.is_some());
             let how = match first.and_then(|j| Some((j, j.back.as_ref()?))) {
                 Some((j, back)) => format!(
-                    "read {them}, then leave {them} so or set {} back (`tyr set {} {field}={}`)",
+                    "read {them}, then leave {them} so or set {} back (`tyr set {} {}`)",
                     if n == 1 { "it" } else { "one" },
                     command_word(self.name(&j.item)),
-                    command_word(back)
+                    flag_word(field, back)
                 ),
                 None => format!("read {them}"),
             };

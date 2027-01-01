@@ -994,7 +994,9 @@ impl Workspace {
                         };
                         out.push(format!(
                             "warning[suspect-link]: the link from {shown} to {me} is suspect now \
-                             (`tyr {there}review {one} --to {to}` once it is checked)"
+                             (`tyr {there}review {} --to {}` once it is checked)",
+                            name_word(one),
+                            name_word(&to)
                         ))
                     }
                     many => {
@@ -2279,7 +2281,8 @@ fn compare_hash(name: &str, now: String, expected: &str) -> Result<()> {
     if now != expected {
         bail!(
             Conflict,
-            "{name}{CHANGED_SINCE_READ} (its hash is {now}, not {expected}); read it again with `tyr show {name}`"
+            "{name}{CHANGED_SINCE_READ} (its hash is {now}, not {expected}); read it again with `tyr show {}`",
+            name_word(name)
         );
     }
     Ok(())
@@ -2591,23 +2594,43 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
     })
 }
 
-/// `text` as one word of a command that a hint names: as it is, or quoted. In single quotes
-/// only where double ones would let a shell read it (`$`, a quote).
+/// `text` as one word of a command that a hint names: as it is, or quoted for the shells of
+/// this computer ([`crate::shell::word`]); for a POSIX shell in single quotes only where double
+/// ones would let it read the text (`$`, a quote).
 pub fn command_word(text: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,".contains(c);
-    if !text.is_empty() && text.chars().all(plain) {
-        text.to_string()
-    } else if text.contains(['"', '$', '`', '\\', '!']) {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    } else {
-        format!("\"{text}\"")
+    crate::shell::word(text, posix_word)
+}
+
+/// [`command_word`] as a POSIX shell reads it, on every system.
+pub fn posix_word(text: &str) -> String {
+    let single = text.contains(['"', '$', '`', '\\', '!']);
+    match single || (!text.is_empty() && crate::shell::is_plain(text, PLAIN)) {
+        true => crate::shell::single_quoted(text, PLAIN),
+        false => format!("\"{text}\""),
     }
+}
+
+/// What a POSIX shell takes as it stands, besides letters and digits.
+const PLAIN: &str = "/._-+:@%,";
+
+/// `text` as one word of a command whose hint never quoted it: as it is, and on Windows as
+/// [`command_word`] writes it.
+pub fn name_word(text: &str) -> String {
+    crate::shell::word(text, str::to_string)
+}
+
+/// `flag=value` of a command, the value as [`command_word`] writes it.
+pub fn flag_word(flag: &str, value: &str) -> String {
+    crate::shell::joined(flag, value, posix_word)
 }
 
 /// `words` of a command that a hint names, each written by [`command_word`], as its
 /// operands: after a `--` when one begins with `-`, which would be read as a flag.
 pub fn operands<W: AsRef<str>>(words: &[W]) -> String {
-    let flag = |w: &W| w.as_ref().trim_start_matches(['"', '\'']).starts_with('-');
+    let flag = |w: &W| {
+        let w = w.as_ref().strip_prefix("--% ").unwrap_or(w.as_ref());
+        w.trim_start_matches(['"', '\'']).starts_with('-')
+    };
     let all: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
     match words.iter().any(flag) {
         true => format!("-- {}", all.join(" ")),
@@ -2625,10 +2648,10 @@ pub fn point_command(from: &[String], link_type: Option<&str>, old: &str) -> Str
 pub fn point_at_command(from: &[String], link_type: Option<&str>, to: &str, old: &str) -> String {
     let words = from.iter().map(String::as_str).chain(link_type).chain([to]);
     let words: Vec<String> = words.map(command_word).collect();
-    let (words, word) = (operands(&words), command_word(old));
+    let words = operands(&words);
     let old = match old.starts_with('-') {
-        true => format!("--instead-of={word}"),
-        false => format!("--instead-of {word}"),
+        true => flag_word("--instead-of", old),
+        false => format!("--instead-of {}", command_word(old)),
     };
     // After a `--` nothing is a flag.
     match words.starts_with("-- ") {

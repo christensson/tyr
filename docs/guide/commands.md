@@ -100,6 +100,11 @@ tyr matches itself (Windows shells do not expand them). The whole project is alw
 so links to items elsewhere resolve and count. Without PATH, a command covers the whole
 project. `events` takes the run's files (or globs) instead, which the scan does not read.
 
+**Commands that tyr shows.** You can paste a command from a hint, the web UI or a report into your
+shell. On Windows it is written so that PowerShell and `cmd.exe` both read it: words in double
+quotes, and `--%` before one that PowerShell would change, such as a title with `$` or `"`
+(`tyr set SW-1 --title --% "the ""on"" lamp"`). tyr leaves out the `--%` that `cmd.exe` passes on.
+
 **Refusing a change made meanwhile.** Commands that change an item, a document or the model
 take `--expected HASH`: the change is refused when it changed since you read it (see
 [Editing behaviour](configuration.md#editing-behaviour)).

@@ -1314,7 +1314,10 @@ links:
         let there = review(dir, narrow(None)).unwrap();
         let of_file = there.groups[0].clone();
         assert!(of_file.group != shown && of_file.links == 3, "{of_file:?}");
-        let ends = format!("{} t.md --query 'type == \"test\"'", of_file.group);
+        let ends = crate::shell::command_here(&format!(
+            "{} t.md --query 'type == \"test\"'",
+            of_file.group
+        ));
         assert!(of_file.command.ends_with(&ends), "{}", of_file.command);
         assert_eq!(
             group(dir, &of_file.group).unwrap_err().kind,

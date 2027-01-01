@@ -1624,6 +1624,7 @@ impl Store {
                 self.requests.set(requests);
                 self.run_files.of_home(home(&h));
                 self.defs_follow(&h.projects);
+                tyr_core::shell::set_windows(h.windows);
                 self.hello.set(Some(h));
                 self.results_may_differ(None);
                 if new_instance {

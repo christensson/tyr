@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::diag;
+use crate::api::{command_word, name_word};
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::edit::places::NoTest;
 use crate::graph::{Graph, World, unique_name};
@@ -40,6 +41,7 @@ pub(super) fn no_test_function(
         true => it.location(),
         false => unique_name(project, graph, it),
     };
+    let name = name_word(&name);
     let gone = format!("if the test is gone, delete it (`tyr delete {name}`)");
     match why {
         NoTest::Above(code) => format!(
@@ -160,8 +162,8 @@ impl There<'_> {
     fn names(&self, it: &Item) -> (String, String) {
         let name = crate::graph::unique_name(self.project, self.graph, it);
         match self.pid {
-            Some(pid) => (name.clone(), format!("{pid}:{name}")),
-            None => (name.clone(), name),
+            Some(pid) => (name.clone(), name_word(&format!("{pid}:{name}"))),
+            None => (name.clone(), name_word(&name)),
         }
     }
 
@@ -189,7 +191,7 @@ pub(super) fn review_diags(
     {
         return;
     }
-    let from = crate::graph::unique_name(src, src_graph, it);
+    let from = name_word(&crate::graph::unique_name(src, src_graph, it));
     let (to, to_command) = there.names(target);
     let conflict = there.conflict(it, target, &to);
     if let Some(r) = &l.reviewed
@@ -422,8 +424,8 @@ pub(super) fn duplicate_id(
     let which: &[&Item] = if more { &[it] } else { &[it, first] };
     let deletes: Vec<String> = (which.iter())
         .map(|x| match x.location() {
-            at if at.contains(' ') => format!("`tyr delete \"{at}\"`"),
-            at => format!("`tyr delete {at}`"),
+            at if at.contains(' ') => format!("`tyr delete {}`", command_word(&at)),
+            at => format!("`tyr delete {}`", name_word(&at)),
         })
         .collect();
     let which = format!(" ({})", deletes.join(" or "));

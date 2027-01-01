@@ -132,6 +132,7 @@ fn unlink_removes_every_link_named_or_none() {
     ] {
         let r = tyr(p, &[&["unlink"], args].concat());
         assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        let says = tyr_core::shell::commands_here(says);
         assert_eq!(r.stderr, format!("error: {says}\n"), "{args:?}");
         assert_eq!(read(p, "t.md"), was, "{args:?}");
     }
@@ -183,6 +184,7 @@ fn a_link_not_there_is_named_as_the_user_did() {
     ] {
         let r = tyr(p, &[&["unlink"], args].concat());
         assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        let says = tyr_core::shell::commands_here(says);
         assert_eq!(r.stderr, format!("error: {says}\n"), "{args:?}");
         assert_eq!(read(p, "t.md"), was, "{args:?}");
     }

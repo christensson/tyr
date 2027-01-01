@@ -133,6 +133,7 @@ fn start(s: Store) {
                 // items come at that revision (the app loads them, `shell::App`).
                 let rev = h.projects.iter().find(|p| p.home).map_or(0, |p| p.revision);
                 s.run_files.of_home(state::home(&h));
+                tyr_core::shell::set_windows(h.windows);
                 s.hello.set(Some(h));
                 route_from_location(s);
                 let project = s.project();
