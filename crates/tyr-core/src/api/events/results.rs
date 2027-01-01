@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::outdated::Versions;
 use super::words::{
     NO_REVIEW, count_of, judged_line, made_elsewhere, outdated_lines, qualified, section_counts,
-    verdict_words,
+    untested_lines, verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
@@ -672,7 +672,7 @@ fn alert(r: &EventsResult, notes: usize, at: &str) -> Option<String> {
 }
 
 /// The lines of `tyr events` that stand beside its lists: what to do about outdated passes,
-/// where a missing link may be, whose run it is, files that hold nothing, and what is not known.
+/// what passes without a test in some run, where a missing link may be, whose run it is, files that hold nothing, and what is not known.
 fn notes(r: &EventsResult) -> Vec<String> {
     let of_type = |t: &TypeSection| {
         let may_be = t.through.iter().filter_map(|x| {
@@ -681,6 +681,7 @@ fn notes(r: &EventsResult) -> Vec<String> {
         });
         outdated_lines(t)
             .into_iter()
+            .chain(untested_lines(t))
             .chain(may_be)
             .collect::<Vec<_>>()
     };

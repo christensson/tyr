@@ -323,6 +323,9 @@ events:
         reason: Only the storm unit has it.
 ```
 
+A rule that matches the *tests* of one variant excuses more than it seems: the requirement then passes
+without a test on the other one, and `tyr events` [says so](#out-of-scope-of-a-run) in a line of its own.
+
 ```text
     partly  R-1 5e6f7a8b sw_req  Stop in time  ← T-1 partly (missing in mini)
     pass    R-2 6f7a8b9c sw_req  Warn of a storm  ← T-2 pass
@@ -566,7 +569,7 @@ test, or the requirements it verifies, from the runs their `sources` hold for:
 
 ```yaml
     out_of_scope:
-      - items: 'type == "test"'
+      - items: 'type == "test" || type == "sw_req"'
         sources: 'machine == "build-1" && variant == "pro"'
         reason: The build machine only has the basic variant.    # a combination that does not exist
       - items: 'type == "sw_req" && edition == "pro"'
@@ -697,6 +700,23 @@ scope on that rig, although no rule names it. That is what a rule about an envir
 means. A rule meant for requirements names their type (`type == "sw_req" && …`): it
 excuses those requirements and no test, so a test that verifies such a requirement and
 another one still leaves the other one without a result.
+
+**A run that no test of a requirement was needed in is named.** A rule can't say whether a test needs
+another rig, so that the requirement is rightly passed by it, or was only ever written for one variant.
+Where the model names the [runs a result is expected in](#a-result-in-each-run), a requirement passes in
+both cases, and a line below the counts says in which run nobody tested it:
+
+```text
+  no test in mini: SW-PWR-5 (T-26 is out of scope there by rule (a)); if it holds for mini, it is not verified there
+  no test in rig-2: 28 items, SW-1, SW-2, SW-3 and 25 more, as their tests are out of scope there
+```
+
+It is no finding: the status, the counts and `--strict` stay as they are. In JSON it is `untested` of the
+event type and `untested_in` of each item, for a gate of your own. What a rule about the
+requirement itself excuses is not named: say so where a requirement doesn't hold for a variant, or where a
+run doesn't exist (a rule that matches the requirements as well as the tests). In a product line let
+each project [judge its own results](product-lines.md#judging-the-products-results) too: there such a
+requirement is `out of scope` and no longer `pass`.
 
 `tyr events`, `tyr report --events` and `tyr model` show each rule lettered with its
 reason; `events` and the report add the sources it held for and the items it put out of

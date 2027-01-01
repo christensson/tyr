@@ -175,6 +175,7 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             });
             x.left_out += all - x.items.len();
         }
+        t.untested = super::beside::untested(&t.runs, &t.through);
         let all = t.targets.len();
         (t.targets)
             .retain(|r| at(&r.item).is_some_and(|r| found.contains(&r) || evidence.contains(&r)));
@@ -295,7 +296,7 @@ mod tests {
             v.as_object_mut().unwrap().remove("query");
             v.as_object_mut().unwrap().remove("query_problems");
             for t in v["types"].as_array_mut().unwrap() {
-                for k in ["targets", "left_out", "matching"] {
+                for k in ["targets", "left_out", "matching", "untested"] {
                     t.as_object_mut().unwrap().remove(k);
                 }
                 for x in t["through"].as_array_mut().into_iter().flatten() {

@@ -431,6 +431,9 @@ pub struct EventsVerdict {
     /// The files without an event beside others that have some, in words, for text output.
     #[serde(skip)]
     pub without_events: Option<String>,
+    /// The items that pass without a test in some run, in words, for text output.
+    #[serde(skip)]
+    pub untested: Vec<String>,
     pub errors: usize,
     pub warnings: usize,
     pub types: Vec<EventTypeVerdict>,
@@ -1327,6 +1330,9 @@ fn events_verdict(ws: &Workspace, e: &super::events::EventsResult) -> EventsVerd
     EventsVerdict {
         open: super::events::open(ws, e),
         without_events: e.without_events(),
+        untested: (e.types.iter())
+            .flat_map(super::events::words::untested_lines)
+            .collect(),
         ok: e.ok,
         all_pass: e.all_pass,
         overall: e.overall(),

@@ -213,6 +213,16 @@ impl Scope {
         self.excusing(t, items, self.runs.get(run)?)
     }
 
+    /// The rule about target `t` by which expected run `run` needs no result of it for `x`, an
+    /// item that the run is meant to judge; `None` where a result is expected, or no rule but
+    /// one about `x` itself says otherwise.
+    pub(super) fn rule_of_target(&self, t: ItemRef, x: ItemRef, run: usize) -> Option<usize> {
+        self.rule_of_run(t, &[x], run)?;
+        (self.runs[run].iter())
+            .filter(|&&s| self.rule_at(x, s).is_none())
+            .find_map(|&s| self.rule_at(t, s))
+    }
+
     /// The rule by which no result of target `t` is needed for any of `items`, in any run.
     pub(super) fn rule_of_all(&self, t: ItemRef, items: &[ItemRef]) -> Option<usize> {
         self.excusing(t, items, &self.all)

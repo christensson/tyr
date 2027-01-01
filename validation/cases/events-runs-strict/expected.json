@@ -291,6 +291,9 @@
                     "name": "T-1",
                     "outcome": "pass"
                   }
+                ],
+                "untested_in": [
+                  "build-1 pro"
                 ]
               },
               {
@@ -311,13 +314,28 @@
                     "name": "T-2",
                     "outcome": "pass"
                   }
+                ],
+                "untested_in": [
+                  "build-1 pro"
                 ]
               }
             ],
             "link": "verifies"
           }
         ],
-        "type": "result"
+        "type": "result",
+        "untested": [
+          {
+            "count": 2,
+            "items": [
+              "R-1",
+              "R-2"
+            ],
+            "runs": [
+              "build-1 pro"
+            ]
+          }
+        ]
       }
     ],
     "warnings": 0
@@ -658,6 +676,9 @@
                       "name": "T-1",
                       "outcome": "pass"
                     }
+                  ],
+                  "untested_in": [
+                    "build-1 pro"
                   ]
                 },
                 {
@@ -678,13 +699,28 @@
                       "name": "T-2",
                       "outcome": "pass"
                     }
+                  ],
+                  "untested_in": [
+                    "build-1 pro"
                   ]
                 }
               ],
               "link": "verifies"
             }
           ],
-          "type": "result"
+          "type": "result",
+          "untested": [
+            {
+              "count": 2,
+              "items": [
+                "R-1",
+                "R-2"
+              ],
+              "runs": [
+                "build-1 pro"
+              ]
+            }
+          ]
         }
       ],
       "warnings": 0

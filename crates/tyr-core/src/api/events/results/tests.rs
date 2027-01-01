@@ -958,3 +958,34 @@ fn an_item_says_when_its_verdict_is_for_another_text() {
         "this verdict is for another text of demo/lib:K-33 than the one shown here"
     );
 }
+
+/// <tyr-item id="5f0c6a3e-9d0f-4b0c-8a61-2c8f0f7b9e14" type="unittest">
+/// A run in which no test of a passing requirement was expected stands in both UIs among the
+/// notes, in the words of `tyr events`, and at the requirement in the item pane, and at no other.
+/// <tyr-link type="verifies" target="30416584-546b-4777-94a3-f03c79d294b1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_without_a_test_stands_in_the_uis() {
+    let ws = Workspace::open(
+        &cases::cases_dir().join("events-runs-untested"),
+        Access::ReadOnly,
+    )
+    .unwrap();
+    let at = ResultsArgs {
+        paths: vec!["*.log".into()],
+        head: None,
+    };
+    let (shown, by_item) = super::judged(&ws, &at, &Kept::default());
+    assert!(!shown.failed && shown.open == 0);
+    let line = "no test in a: R-1 (T-1 is out of scope there by rule (a)); if it holds for a, it is not verified there";
+    assert_eq!(shown.rows.iter().filter(|r| r.text == line).count(), 1);
+    for (n, text) in [
+        (1, "1 target; no test in a"),
+        (2, "1 target"),
+        (3, "2 targets"),
+    ] {
+        let id = format!("aaaaaaaa-0000-4000-8000-00000000000{n}");
+        let pane = by_item.item(&shown, None, &id);
+        assert_eq!(own(&pane, &id, 1)[0].text, text);
+    }
+}

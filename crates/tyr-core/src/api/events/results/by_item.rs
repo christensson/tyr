@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::open::{List, Section};
-use super::super::words::{count_of, linking_reasons, qualified, target_reasons};
+use super::super::words::{count_of, linking_reasons, qualified, target_reasons, untested_words};
 use super::super::{
     EventsResult, Linking, OpenRow, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
 };
@@ -233,13 +233,16 @@ impl Run {
                     Status::NoLinkNeeded => x.exceptions[k].reason.clone(),
                     _ => reason(&t.out_of_scope, k),
                 });
+                let mut why = vec![why.unwrap_or(tests)];
+                why.extend(untested_words(i));
+                why.retain(|w| !w.is_empty());
                 out.push(OpenRow {
                     id: id.to_string(),
                     title: match t.through.len() {
                         1 => label.clone(),
                         _ => format!("{label} through {}", x.link).trim().to_string(),
                     },
-                    ..row(1, i.status.word(), why.unwrap_or(tests))
+                    ..row(1, i.status.word(), why.join("; "))
                 });
                 for l in &i.targets {
                     self.target(t, s, l, out);

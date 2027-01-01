@@ -31,7 +31,7 @@ repository, since a commit cannot name itself.
   another one does not hold there: a missing value read as `null` would make `lane != "web"`
   true, and excuse a machine that never came. Sources of a type without the key expect nothing
   beside the named runs. For an item, the runs that it and the target both need count, so a requirement of one
-  edition passes by its test in that edition.
+  edition passes by its test in that edition; a run that only the target doesn't need is named (ADR 0046).
 - **A gate with the key has no gaps**: an event type that expects results is judged though no file
   has any, and a test without a result fails `--strict` though it links to nothing.
 - **Each project says what it needs.** An event source taken from another project may have its

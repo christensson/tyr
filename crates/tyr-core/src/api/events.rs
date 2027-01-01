@@ -28,6 +28,7 @@ use crate::review::LinkReview;
 use crate::{Result, bail, err};
 
 mod apart;
+mod beside;
 mod external;
 pub(crate) mod open;
 pub(crate) mod outdated;
@@ -350,6 +351,9 @@ impl Linking {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct StatusRow {
     pub item: ItemSummary,
+    /// The item itself: its id may be another project's too.
+    #[serde(skip)]
+    pub(crate) at: ItemRef,
     pub status: Status,
     /// When the item itself is out of scope and its status is `out_of_scope`: by this
     /// rule (an index into the section's `out_of_scope`); absent beside any other status.
@@ -359,10 +363,31 @@ pub struct StatusRow {
     /// `exceptions`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exception: Option<usize>,
+    /// When it passes: the expected runs, by name, in which a rule excuses every target that
+    /// links to it, and none the item itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untested_in: Vec<String>,
+    /// For each of them, the targets that are excused there, and by which rules.
+    #[serde(skip)]
+    pub(in crate::api) untested_by: Vec<(Vec<String>, BTreeSet<usize>)>,
     pub targets: Vec<Linking>,
     /// In a `report` with `fields`: those it has, as written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, String>,
+}
+
+/// The items that pass though no target was expected for them in some of the runs, of every
+/// link of `through`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Untested {
+    /// The runs, by name.
+    pub runs: Vec<String>,
+    pub count: usize,
+    /// The first of the items.
+    pub items: Vec<String>,
+    /// Of a single item: its targets, and the rules that excuse them there.
+    #[serde(skip)]
+    pub(in crate::api) by: Option<(Vec<String>, BTreeSet<usize>)>,
 }
 
 impl StatusRow {
@@ -555,6 +580,10 @@ pub struct TypeSection {
     /// ones and those out of scope; absent when there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub without_result: Option<WithoutResult>,
+    /// The items that pass without a target expected for them in some of the `runs`, with
+    /// `query` only those it matches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untested: Vec<Untested>,
 }
 
 impl TypeSection {
@@ -1750,17 +1779,19 @@ impl<'a> Judged<'a> {
                 *counts.entry(o).or_insert(0) += 1;
             }
         }
-        let through = match &def.outcome {
+        let mut through = match &def.outcome {
             None => Vec::new(),
             Some(o) => (o.through.iter())
                 .map(|link| self.through(def, link, &outcomes, &by_target, (&scope, &runs)))
                 .collect(),
         };
+        runs.name_untested(&mut through, &by_target, &scope);
         let without_result = (def.outcome.as_ref())
             .and_then(|_| self.without_result(def, &vias, &outcomes, (&scope, &runs)));
         let in_runs = self.count_runs(def, &mut runs, &by_target, &vias, &scope);
         found.extend(self.out_of_their_scope(def, &by_target, &index, &mut scope));
         let section = TypeSection {
+            untested: beside::untested(&runs.rows, &through),
             event_type: def.name.clone(),
             label: def.label.clone(),
             outcome: def.outcome.as_ref().map(|o| OutcomeRule {

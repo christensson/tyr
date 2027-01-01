@@ -388,3 +388,19 @@ A report shall say above the items of a run that a pass means that every linked 
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="30416584-546b-4777-94a3-f03c79d294b1" type="sw-req" status="implemented" uses="U7">
+```
+
+### An item no test is expected for in a run
+
+Where runs are named in which a result is expected (SW-EVT-16) and an item through a link passes, also when that pass is outdated, tyr shall name each of these runs in which an `out_of_scope` rule excuses every target that links to the item by a link of `outcome.through`, no such target has a result and no rule excuses the item itself. A run that no file came from is one of them. The status, the counts, the verdict and the exit status shall stay as they are, with `--strict` too: a test that needs a certain rig and a test meant for one variant look the same in the model.
+
+It shall be said once below the counts of the event type, for the runs that leave out the same items together: the runs, and of a single item its tests and the rules that excuse them, of several how many there are and the first three. So `tyr events`, with `--summary` too and with a query of the items it matches, the results in both UIs and `tyr report --events` shall say it, and both UIs at the item. In JSON the event type shall have it as `untested`, and the item as `untested_in`. Without named runs nothing of it shall be said.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-27</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```

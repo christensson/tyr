@@ -362,6 +362,7 @@ with the uses and versions it affects and its workaround. Read it for the versio
 | KI-29: items in a submodule's own files are not compared | A model of its own in the submodule, listed as an external; the change report run there too |
 | KI-32: a merge can drop or retire what a branch changed, and the check passes | `not_kept` of `tyr diff --commit HEAD --format json` for each merge since the last run, in the pipeline of the main branch ([After a merge](guide/review-and-history.md#after-a-merge)); the change report read in the review (A12) |
 | KI-33: a review stands when its own item is reworded or its link gets another type | In the change report, read the reviews that stand though their item changed since the base (`reviews_kept`) and the links that had another type ([What a review doesn't notice](guide/review-and-history.md#what-a-review-doesnt-notice)) |
+| KI-34: a requirement passes without a test in a run where a rule excuses its tests | Read the line `no test in RUN: …` of `tyr events`, or refuse `untested` in its JSON (A15) |
 
 ## Where the standards are answered
 

@@ -308,6 +308,51 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     out
 }
 
+/// "no test in a": the expected runs in which no test of an item that passes was expected.
+pub(super) fn untested_words(i: &super::StatusRow) -> Option<String> {
+    (!i.untested_in.is_empty()).then(|| format!("no test in {}", first_names(&i.untested_in)))
+}
+
+/// The items that pass without a target expected for them in some of the runs: a line for the
+/// runs that leave out the same ones, whose length does not grow with them.
+pub fn untested_lines(t: &TypeSection) -> Vec<String> {
+    let line = |u: &super::Untested| {
+        let runs = first_names(&u.runs);
+        match &u.by {
+            Some((targets, rules)) => {
+                let letters: Vec<String> = (rules.iter())
+                    .map(|&r| format!("({})", letter(r)))
+                    .collect();
+                format!(
+                    "no test in {runs}: {} ({} {} out of scope there by rule{} {}); if it holds for {}, it is not verified there",
+                    u.items[0],
+                    first_names(targets),
+                    if targets.len() == 1 { "is" } else { "are" },
+                    if letters.len() == 1 { "" } else { "s" },
+                    letters.join(", "),
+                    if u.runs.len() == 1 {
+                        runs.as_str()
+                    } else {
+                        "one of them"
+                    },
+                )
+            }
+            None => {
+                let more = match u.count - u.items.len() {
+                    0 => String::new(),
+                    n => format!(" and {n} more"),
+                };
+                format!(
+                    "no test in {runs}: {}, {}{more}, as their tests are out of scope there",
+                    count_of(u.count, "item"),
+                    u.items.join(", "),
+                )
+            }
+        }
+    };
+    t.untested.iter().map(line).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

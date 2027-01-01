@@ -1319,6 +1319,15 @@
       ]
     },
     {
+      "case": "events-runs-untested",
+      "hash": "b8d90446a66292af",
+      "id": "103374c1-a5ee-47c5-ab32-2fec4cc8ee61",
+      "title": "A requirement that no test is expected for in one order",
+      "verifies": [
+        "SW-EVT-27"
+      ]
+    },
+    {
       "case": "events-scope-retired-order",
       "hash": "2bba9253a01cb90b",
       "id": "53de60e9-51f8-406a-b127-51fe925928b6",
@@ -3333,6 +3342,22 @@
       "uses": [
         "U4"
       ]
+    },
+    {
+      "affects": [
+        "SW-EVT-27",
+        "SW-EVT-9"
+      ],
+      "found_in": "0.2.0",
+      "hash": "87472e1939cf4dee",
+      "id": "3e233ed2-c740-4a9a-9b66-2e9e621ab07c",
+      "key": "KI-34",
+      "kind": "limit",
+      "text": "An `out_of_scope` rule that matches tests says that a run needs no result of them, and not why: a test that needs a certain rig, and one written for a single variant, look the same. So with `expect_each` a requirement passes when its tests passed in the runs that need them, though no test was expected in another run, and `tyr events --strict` accepts it. Notice it in the line `no test in RUN: …` below the counts of `tyr events`, in both UIs and in `tyr report --events`, and in JSON in `untested`, which a pipeline can refuse. Without `expect_each` nobody has said that each run counts, and nothing is said. Workaround: let a rule about tests name only those whose requirements need no result in that run, and a rule about requirements those that do not hold there; for a product line let each project judge its own runs too, where such a requirement is `out of scope` and no pass.",
+      "title": "A requirement passes without a test in a run where a rule excuses its tests",
+      "uses": [
+        "U7"
+      ]
     }
   ],
   "requirements": [
@@ -4378,6 +4403,18 @@
       "title": "A pass over a link with no review recorded",
       "uses": [
         "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-runs-untested"
+      ],
+      "hash": "2138bfffa1470482",
+      "id": "30416584-546b-4777-94a3-f03c79d294b1",
+      "key": "SW-EVT-27",
+      "title": "An item no test is expected for in a run",
+      "uses": [
         "U7"
       ]
     },
@@ -5620,6 +5657,7 @@
         "SW-EVT-22",
         "SW-EVT-7",
         "SW-EVT-24",
+        "SW-EVT-27",
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",

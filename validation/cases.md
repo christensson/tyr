@@ -5352,6 +5352,26 @@ Malfunction it reveals: A result asked for where a rule excuses it, or not asked
 ```
 
 ```xml tyr
+<tyr-item id="103374c1-a5ee-47c5-ab32-2fec4cc8ee61" type="case">
+```
+
+### A requirement that no test is expected for in one order
+
+Fault: With `--strict`, `R-1` holds for both orders, and its only test, `T-1`, is written for order b: rule (a) puts it out of scope of order a.
+
+Near miss: `T-2` is written for order b too, but rule (b) says that order a does not have what it verifies, `R-2`; and `R-3` has beside such a test another one, `T-4`, that passed in each order.
+
+Expected: Every requirement passes and `events` is ok; `R-1` alone is named as untested in order a (`untested_in`, `untested`).
+
+Malfunction it reveals: A requirement that passes for an order in which nobody tested it, without a word, or an order that does not have it named as a gap.
+
+```xml tyr
+<tyr-field name="case">events-runs-untested</tyr-field>
+<tyr-link type="verifies" target="30416584-546b-4777-94a3-f03c79d294b1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bb48f24c-bdeb-45d7-bd59-7902df4c0dcb" type="case">
 ```
 

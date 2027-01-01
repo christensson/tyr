@@ -852,7 +852,7 @@ impl Text for ReportResult {
             }
             out.push_str("\n\n");
             if let Some(e) = &v.events
-                && (!e.open.is_empty() || e.without_events.is_some())
+                && (!e.open.is_empty() || e.without_events.is_some() || !e.untested.is_empty())
             {
                 let listed = |t: &tyr_core::api::events::TypeSection| {
                     !t.targets.is_empty() || t.through.iter().any(|x| !x.items.is_empty())
@@ -860,7 +860,7 @@ impl Text for ReportResult {
                 let below = (self.events.iter()).any(|e| e.types.iter().any(listed));
                 out.push_str("**The run in short:**\n\n");
                 out.push_str(&super::events::open_markdown(&e.open, below, cell, title));
-                if let Some(line) = &e.without_events {
+                for line in e.without_events.iter().chain(&e.untested) {
                     out.push_str(&format!("- {}\n", cell(line)));
                 }
                 out.push('\n');

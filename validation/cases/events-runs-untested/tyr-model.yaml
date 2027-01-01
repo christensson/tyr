@@ -1,0 +1,36 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: order, type: enum, values: [a, b]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: only_in, type: order}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: only_in, type: order}
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: result
+    expect_each: [order]
+    fields:
+      - {name: order, type: order, required: true}
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "test" && only_in == "b"'
+        sources: 'order != "b"'
+        reason: The test is written for order b.
+      - items: 'type == "req" && only_in == "b"'
+        sources: 'order != "b"'
+        reason: Only order b has it.

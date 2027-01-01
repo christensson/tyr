@@ -1,0 +1,852 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 7,
+    "links": 4,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "a.log",
+        "sha256": "9391a8918f8ed7d3bf3c55b60bde424330a88eaede31c52e99224c095891e4f5",
+        "sources": 1
+      },
+      {
+        "events": 4,
+        "file": "b.log",
+        "sha256": "7dab84bf6ea014972276987dc5097043d803058f43655da8868f83d1ddb0cc7a",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 4
+        },
+        "events": 5,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"test\" && only_in == \"b\"",
+            "items_out": 3,
+            "reason": "The test is written for order b.",
+            "sources": "order != \"b\""
+          },
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && only_in == \"b\"",
+            "items_out": 0,
+            "reason": "Only order b has it.",
+            "sources": "order != \"b\""
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "runs": [
+          {
+            "counts": {
+              "pass": 1
+            },
+            "fields": {
+              "order": "a"
+            },
+            "name": "a",
+            "out_of_scope": 3,
+            "source_type": "run",
+            "sources": [
+              0
+            ]
+          },
+          {
+            "counts": {
+              "pass": 4
+            },
+            "fields": {
+              "order": "b"
+            },
+            "name": "b",
+            "out_of_scope": 0,
+            "source_type": "run",
+            "sources": [
+              1
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "order": "a"
+            },
+            "file": "a.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 4,
+            "fields": {
+              "order": "b"
+            },
+            "file": "b.log",
+            "line": 1,
+            "targets": 4,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "b.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 16,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 13,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Written for order b.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "b.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 21,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 18,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Written for order b, as what it verifies.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "b.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 26,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 23,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Written for order b, beside another test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "a.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "b.log",
+                "line": 5,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 31,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "key": "T-4",
+              "line": 28,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "title": "Of both orders.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 3
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Of both orders, tested in one.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ],
+                "untested_in": [
+                  "a"
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Of order b alone.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Of both orders, tested in each.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  },
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                    "name": "T-4",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "untested": [
+          {
+            "count": 1,
+            "items": [
+              "R-1"
+            ],
+            "runs": [
+              "a"
+            ]
+          }
+        ]
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 7,
+    "items_by_type": {
+      "req": 3,
+      "test": 4
+    },
+    "links": 4,
+    "links_by_type": {
+      "verifies": 4
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": true,
+      "errors": 0,
+      "files": [
+        {
+          "file": "a.log",
+          "sha256": "9391a8918f8ed7d3bf3c55b60bde424330a88eaede31c52e99224c095891e4f5"
+        },
+        {
+          "file": "b.log",
+          "sha256": "7dab84bf6ea014972276987dc5097043d803058f43655da8868f83d1ddb0cc7a"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 2,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 5,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 4
+          },
+          "targets": 4,
+          "through": {
+            "verifies": {
+              "pass": 3
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "a.log",
+          "sha256": "9391a8918f8ed7d3bf3c55b60bde424330a88eaede31c52e99224c095891e4f5",
+          "sources": 1
+        },
+        {
+          "events": 4,
+          "file": "b.log",
+          "sha256": "7dab84bf6ea014972276987dc5097043d803058f43655da8868f83d1ddb0cc7a",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 4
+          },
+          "events": 5,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"test\" && only_in == \"b\"",
+              "items_out": 3,
+              "reason": "The test is written for order b.",
+              "sources": "order != \"b\""
+            },
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && only_in == \"b\"",
+              "items_out": 0,
+              "reason": "Only order b has it.",
+              "sources": "order != \"b\""
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "runs": [
+            {
+              "counts": {
+                "pass": 1
+              },
+              "fields": {
+                "order": "a"
+              },
+              "name": "a",
+              "out_of_scope": 3,
+              "source_type": "run",
+              "sources": [
+                0
+              ]
+            },
+            {
+              "counts": {
+                "pass": 4
+              },
+              "fields": {
+                "order": "b"
+              },
+              "name": "b",
+              "out_of_scope": 0,
+              "source_type": "run",
+              "sources": [
+                1
+              ]
+            }
+          ],
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "order": "a"
+              },
+              "file": "a.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 4,
+              "fields": {
+                "order": "b"
+              },
+              "file": "b.log",
+              "line": 1,
+              "targets": 4,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "b.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 16,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Written for order b.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "b.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 21,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 18,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Written for order b, as what it verifies.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "b.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 26,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 23,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "Written for order b, beside another test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "a.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "b.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 31,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "key": "T-4",
+                "line": 28,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "title": "Of both orders.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 3
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Of both orders, tested in one.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ],
+                  "untested_in": [
+                    "a"
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Of order b alone.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Of both orders, tested in each.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                      "name": "T-4",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "untested": [
+            {
+              "count": 1,
+              "items": [
+                "R-1"
+              ],
+              "runs": [
+                "a"
+              ]
+            }
+          ]
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 7,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "e0138af4c5e9af13",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Of both orders, tested in one.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "094a1bfbbcfdf8a0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Of order b alone.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "df9a88a96c0e395f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Of both orders, tested in each.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "fbaf1b8dccd8afe8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 13,
+          "title": "Written for order b.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "745343354221b212",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 18,
+          "title": "Written for order b, as what it verifies.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "1f1ebac5c2cf6036",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 23,
+          "title": "Written for order b, beside another test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "04c04f843cc36792",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 28,
+          "title": "Of both orders.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "a.log",
+          "sha256": "9391a8918f8ed7d3bf3c55b60bde424330a88eaede31c52e99224c095891e4f5"
+        },
+        {
+          "file": "b.log",
+          "sha256": "7dab84bf6ea014972276987dc5097043d803058f43655da8868f83d1ddb0cc7a"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "3756833934b542fad82129272f9dc27111bd75a0eb79eba425c3673a9e632d28"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events \"*.log\""
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 5,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 4
+            },
+            "targets": 4,
+            "through": {
+              "verifies": {
+                "pass": 3
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

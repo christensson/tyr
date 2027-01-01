@@ -1137,10 +1137,12 @@ fn counts_per_value_of_a_field() {
 /// the test and at its requirement, and the rule that excuses a run without a file; one
 /// machine's file alone, and an empty one beside it, fail `--strict`, and the same files without
 /// `expect_each` do not; `--group-by` with a field of the run says where its results are; `tyr
-/// model` says what is expected and the report shows the same table.
+/// model` says what is expected and the report shows the same table. A run in which every test
+/// of a passing requirement is excused is named below the counts of both.
 /// <tyr-link type="verifies" target="95ddfce5-9791-4c49-be43-52c034ebf68e"></tyr-link>
 /// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
 /// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// <tyr-link type="verifies" target="30416584-546b-4777-94a3-f03c79d294b1"></tyr-link>
 /// </tyr-item>
 #[test]
 fn events_per_expected_run() {
@@ -1161,6 +1163,7 @@ fn events_per_expected_run() {
         "  (missing in build-1 basic, bench-1 basic)\n      [3] bench-1 pro  pass (passed)  pro.log:4\n",
         "  ← T-3 partly (missing in build-1 basic, bench-1 basic)\n",
         "  3 targets: 1 partly, 2 pass; 3 items through verifies: 1 partly, 2 pass\n",
+        "  no test in build-1 pro: 2 items, R-1, R-2, as their tests are out of scope there\n",
     ] {
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
     }
@@ -1169,6 +1172,7 @@ fn events_per_expected_run() {
         "Runs by machine, variant:\n\n| machine | variant |  | none | out of scope | pass | in all |\n",
         "| build-1 | pro | no source | - | 3 | - | 3 |\n",
         "partly (missing in build-1 basic, bench-1 basic)",
+        "\n- no test in build-1 pro: 2 items, R-1, R-2, as their tests are out of scope there\n",
     ] {
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
     }

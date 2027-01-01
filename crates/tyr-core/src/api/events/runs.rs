@@ -115,7 +115,7 @@ impl Runs {
     }
 
     /// The events of `events` that are of each run, looked at once however many runs there are.
-    fn by_run<'a>(&self, events: &[&'a Ev]) -> Vec<Vec<&'a Ev>> {
+    pub(super) fn by_run<'a>(&self, events: &[&'a Ev]) -> Vec<Vec<&'a Ev>> {
         let mut out = vec![Vec::new(); self.rows.len()];
         for &e in events {
             #[cfg(test)]
@@ -293,7 +293,7 @@ impl Judged<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use super::super::{EventsArgs, EventsResult, Status, Verdict, run};
@@ -301,7 +301,7 @@ mod tests {
     use crate::vcs::testing::{git, has_git};
 
     /// A model with the event sources `sources` and the rules `rules`.
-    fn model(dir: &Path, sources: &str, rules: &str) {
+    pub(in crate::api::events) fn model(dir: &Path, sources: &str, rules: &str) {
         let text = format!(
             concat!(
                 "files:\n  - {{name: markdown, tags: hidden}}\n",
@@ -318,18 +318,18 @@ mod tests {
         std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
     }
 
-    const RUN: &str = concat!(
+    pub(in crate::api::events) const RUN: &str = concat!(
         "  - name: run\n    default_event: result\n    expect_each: machine\n",
         "    fields: [{name: machine, type: machine}, {name: lane, type: string}]\n",
     );
-    const DESK: &str = "  - {name: desk, default_event: result}\n";
+    pub(in crate::api::events) const DESK: &str = "  - {name: desk, default_event: result}\n";
 
     fn id(kind: char, n: u8) -> String {
         format!("{kind}{n:07x}-0000-4000-8000-00000000000a")
     }
 
     /// `reqs` requirements `R1`, …, and tests `T1`, … that verify the requirements listed.
-    fn items(dir: &Path, reqs: u8, tests: &[&[u8]]) {
+    pub(in crate::api::events) fn items(dir: &Path, reqs: u8, tests: &[&[u8]]) {
         let mut text = String::new();
         for r in 1..=reqs {
             text += &format!(
@@ -371,7 +371,7 @@ mod tests {
         out
     }
 
-    fn judged(dir: &Path, sources: &[(&str, &str)]) -> EventsResult {
+    pub(in crate::api::events) fn judged(dir: &Path, sources: &[(&str, &str)]) -> EventsResult {
         std::fs::write(dir.join("run.log"), log(sources)).unwrap();
         let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
         let args = EventsArgs {
@@ -394,8 +394,8 @@ mod tests {
         items.iter().find(|i| i.item.title == title).unwrap().status
     }
 
-    const B1: &str = "\"run\" machine=\"b1\"";
-    const B2: &str = "\"run\" machine=\"b2\"";
+    pub(in crate::api::events) const B1: &str = "\"run\" machine=\"b1\"";
+    pub(in crate::api::events) const B2: &str = "\"run\" machine=\"b2\"";
 
     /// <tyr-item id="378f3e8c-5b1a-422c-9f12-1be10e4d17ca" type="unittest">
     /// A test passes only when it passed on each machine: with a pass on one it is partly and

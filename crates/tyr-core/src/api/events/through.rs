@@ -215,6 +215,9 @@ impl Judged<'_> {
                 };
                 StatusRow {
                     item: self.ws.summary_ref(x),
+                    at: x,
+                    untested_in: Vec::new(),
+                    untested_by: Vec::new(),
                     status,
                     // Only where the rule changed the status: a fail stays a fail.
                     out_of_scope: own.filter(|_| status == Status::OutOfScope),

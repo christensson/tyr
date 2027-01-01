@@ -1,6 +1,6 @@
 # Known issues
 
-The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-33 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
+The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-34 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
 
 ```xml tyr
 <tyr-item id="48965f9a-5a26-4967-a3b2-9bdfe43fe49c" type="known-issue"
@@ -261,5 +261,23 @@ A review is of the target's text: only a change of the target makes the link sus
 ```xml tyr
 <tyr-field name="key">KI-33</tyr-field>
 <tyr-link type="affects" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3e233ed2-c740-4a9a-9b66-2e9e621ab07c" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U7">
+```
+
+### A requirement passes without a test in a run where a rule excuses its tests
+
+An `out_of_scope` rule that matches tests says that a run needs no result of them, and not why: a test that needs a certain rig, and one written for a single variant, look the same. So with `expect_each` a requirement passes when its tests passed in the runs that need them, though no test was expected in another run, and `tyr events --strict` accepts it. Notice it in the line `no test in RUN: …` below the counts of `tyr events`, in both UIs and in `tyr report --events`, and in JSON in `untested`, which a pipeline can refuse. Without `expect_each` nobody has said that each run counts, and nothing is said. Workaround: let a rule about tests name only those whose requirements need no result in that run, and a rule about requirements those that do not hold there; for a product line let each project judge its own runs too, where such a requirement is `out of scope` and no pass.
+
+```xml tyr
+<tyr-field name="key">KI-34</tyr-field>
+<tyr-link type="affects" target="30416584-546b-4777-94a3-f03c79d294b1"/>
+<tyr-link type="affects" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
 </tyr-item>
 ```

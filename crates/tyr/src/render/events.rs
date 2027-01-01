@@ -9,7 +9,7 @@ use tyr_core::api::events::words::{
     Counts, counts_text, judged_line, verdict_words, without_result,
 };
 pub use tyr_core::api::events::words::{
-    linking_words, outdated_lines, qualified, section_counts, target_words,
+    linking_words, outdated_lines, qualified, section_counts, target_words, untested_lines,
 };
 use tyr_core::api::events::{
     CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
@@ -548,6 +548,9 @@ fn totals_text(s: &Styles, t: &TypeSection, out: &mut String) {
     }
     for l in outdated_lines(t) {
         out.push_str(&format!("  {}\n", s.warn(&s.cmd(&l))));
+    }
+    for l in untested_lines(t) {
+        out.push_str(&format!("  {l}\n"));
     }
 }
 

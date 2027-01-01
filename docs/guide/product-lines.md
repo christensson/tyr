@@ -173,6 +173,11 @@ Name the requirement type in the rule: a rule that also matches tests excuses th
 requirements only those tests verify, so without `type == "prd_req"` a selected
 requirement whose test did not run would read `out of scope` instead of `none`.
 
+Where the product itself expects a result [in each run](events.md#a-result-in-each-run) of its variants, a
+requirement whose only test is written for one of them passes there, and `tyr events` names it in
+the line `no test in …`. Judged in the project of the other variant, over that variant's results alone,
+it reads `out of scope` with the rule, and no longer `pass`.
+
 ```sh
 cd examples/wiper-vehicle
 tyr events ../wiper-platform/test-results/rig-base.log --strict
