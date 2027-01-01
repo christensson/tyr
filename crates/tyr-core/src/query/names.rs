@@ -1009,8 +1009,8 @@ fn misused(e: &IdedExpr, bound: &[&str]) -> Option<String> {
         Expr::Call(c) => {
             let of_args = match (c.func_name.as_str(), c.args.as_slice()) {
                 (EQUALS | NOT_EQUALS | LESS | LESS_EQUALS | GREATER | GREATER_EQUALS, [a, b]) => {
-                    (Some(a).filter(|_| other(b)).and_then(taken))
-                        .or_else(|| Some(b).filter(|_| other(a)).and_then(taken))
+                    (other(b).then_some(a).and_then(taken))
+                        .or_else(|| other(a).then_some(b).and_then(taken))
                 }
                 (ADD | SUBSTRACT | MULTIPLY | DIVIDE | MODULO, [a, b]) => {
                     taken(a).or_else(|| taken(b))
