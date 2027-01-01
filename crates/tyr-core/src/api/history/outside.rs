@@ -34,7 +34,12 @@ pub struct Outside {
 impl Outside {
     /// `3 files changed: src/a.c, src/b.c, tools/run.sh`, with what is not named as a number.
     pub fn words(&self) -> String {
-        let names = &self.files[..self.files.len().min(NAMED)];
+        self.words_as(str::to_string)
+    }
+
+    /// The same with each name as `name` writes it.
+    pub fn words_as(&self, name: impl Fn(&str) -> String) -> String {
+        let names: Vec<String> = (self.files.iter().take(NAMED)).map(|f| name(f)).collect();
         let s = if self.count == 1 { "" } else { "s" };
         let mut out = format!("{} file{s} changed", self.count);
         let others = self.in_other_projects;
@@ -58,6 +63,14 @@ impl Outside {
         out
     }
 
+    /// With the first `names` of the files named.
+    pub(in crate::api) fn cut(&self, names: usize) -> Outside {
+        Outside {
+            files: self.files.iter().take(names).cloned().collect(),
+            ..*self
+        }
+    }
+
     /// The line of every front end: `Outside of items, 1 file changed: src/a.c`; `None` where
     /// nothing did.
     pub fn line(&self) -> Option<String> {
@@ -72,8 +85,8 @@ pub(in crate::api) struct Asked<'a> {
     /// Where the newer version is read.
     pub(in crate::api) head: At<'a>,
     pub(in crate::api) scope: &'a Scope,
-    /// Whether the answer says what changed in the model file.
-    pub(in crate::api) model_told: bool,
+    /// The files of which it says what changed: the model, say.
+    pub(in crate::api) told: Vec<String>,
     /// The documents it says moved, from and to.
     pub(in crate::api) moved: Vec<(&'a str, &'a str)>,
 }
@@ -91,12 +104,11 @@ pub(in crate::api) fn of(
         scope,
         ..
     } = asked;
-    let model_file = model.rel_path(&model.model_path);
     let moved = moved_whole(asked);
     // Whether it is new, and its path.
     let mut files: Vec<(bool, &str)> = (changes.all.iter())
         .filter(|c| c.status != FileStatus::LeftOut && scope.contains(&c.path))
-        .filter(|c| !(asked.model_told && c.path == model_file))
+        .filter(|c| !asked.told.contains(&c.path))
         .filter(|c| !moved.contains(c.path.as_str()))
         .filter(|c| {
             crate::stop::here();

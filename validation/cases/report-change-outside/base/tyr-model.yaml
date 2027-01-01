@@ -1,0 +1,10 @@
+vcs: git
+files:
+  - {name: rust, extensions: [.rs]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}

@@ -1,0 +1,336 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2f2584914b485d71d1671c857e0332515bc0a7357b6f41a26a9c34342396ca9e"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 1,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 3,
+            "file": "words.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000013",
+            "key": "R-3",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+            "title": "Requirement 3, in other words.",
+            "type": "req"
+          },
+          "text": {
+            "added": 4,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "Requirement "
+              },
+              {
+                "op": "delete",
+                "text": "3."
+              },
+              {
+                "op": "insert",
+                "text": "3, in other words."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 5
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8155b9f6003240e143be507187418d322788d80be454bb2e7db636fbdd121faa"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8155b9f6003240e143be507187418d322788d80be454bb2e7db636fbdd121faa"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "items[req].fields[note]: added"
+      ]
+    },
+    "options": [
+      "--base HEAD"
+    ],
+    "outside": {
+      "count": 6,
+      "files": [
+        "code.c",
+        "gone.c",
+        "table.md",
+        "test.rs",
+        "new.c"
+      ],
+      "in_other_projects": 1
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "outside": {
+          "count": 6,
+          "files": [
+            "code.c",
+            "gone.c",
+            "table.md"
+          ],
+          "in_other_projects": 1
+        },
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 5
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "2f2584914b485d71d1671c857e0332515bc0a7357b6f41a26a9c34342396ca9e"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "blank.md",
+          "hash": "bda22fc4f691e456",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "R-4",
+          "line": 1,
+          "title": "Requirement 4.",
+          "type": "req"
+        },
+        {
+          "file": "blank.md",
+          "hash": "9e954483f7d6aeeb",
+          "id": "aaaaaaaa-0000-4000-8000-000000000015",
+          "key": "R-5",
+          "line": 5,
+          "title": "Requirement 5.",
+          "type": "req"
+        },
+        {
+          "file": "table.md",
+          "hash": "018e66986af6e8ba",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "R-1",
+          "line": 1,
+          "title": "Requirement 1.",
+          "type": "req"
+        },
+        {
+          "file": "table.md",
+          "hash": "fec8f2dbe720d2f6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "R-2",
+          "line": 9,
+          "title": "Requirement 2.",
+          "type": "req"
+        },
+        {
+          "file": "test.rs",
+          "hash": "9fbc930e9c297378",
+          "id": "aaaaaaaa-0000-4000-8000-000000000021",
+          "key": "T-1",
+          "line": 1,
+          "title": "Brakes.",
+          "type": "test"
+        },
+        {
+          "file": "words.md",
+          "hash": "727ca902f2c83f2a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "R-3",
+          "line": 1,
+          "title": "Requirement 3, in other words.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8155b9f6003240e143be507187418d322788d80be454bb2e7db636fbdd121faa"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 5,
+        "rows": [
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "blank.md",
+            "item": "R-4",
+            "line": 1,
+            "message": "tags are not in ```xml tyr blocks, so rendered Markdown does not show them together; `tyr check --fix` rewrites them (files: tags: fenced)",
+            "severity": "warning"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "blank.md",
+            "item": "R-5",
+            "line": 5,
+            "message": "tags are not in ```xml tyr blocks, so rendered Markdown does not show them together; `tyr check --fix` rewrites them (files: tags: fenced)",
+            "severity": "warning"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "table.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "tags are not in ```xml tyr blocks, so rendered Markdown does not show them together; `tyr check --fix` rewrites them (files: tags: fenced)",
+            "severity": "warning"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "table.md",
+            "item": "R-2",
+            "line": 9,
+            "message": "tags are not in ```xml tyr blocks, so rendered Markdown does not show them together; `tyr check --fix` rewrites them (files: tags: fenced)",
+            "severity": "warning"
+          },
+          {
+            "code": "tag-style",
+            "col": 1,
+            "file": "words.md",
+            "item": "R-3",
+            "line": 1,
+            "message": "tags are not in ```xml tyr blocks, so rendered Markdown does not show them together; `tyr check --fix` rewrites them (files: tags: fenced)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--since HEAD"
+    ],
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 1,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "words.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "R-3",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Requirement 3, in other words.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "items[req].fields[note]: added"
+        ]
+      },
+      "outside": {
+        "count": 6,
+        "files": [
+          "code.c",
+          "gone.c",
+          "table.md"
+        ],
+        "in_other_projects": 1
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 5
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

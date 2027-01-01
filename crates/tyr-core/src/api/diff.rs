@@ -101,6 +101,10 @@ pub struct DiffArgs {
     /// [`DiffResult::test_code`].
     #[serde(skip)]
     pub test_code: BTreeSet<String>,
+    /// Set by `report`, so in no schema: how many files to name in [`DiffResult::outside`]
+    /// (default 3), and those not to count since the report says what changed in them.
+    #[serde(skip)]
+    pub outside: Option<(usize, Vec<String>)>,
 }
 
 /// One of the two versions compared.
@@ -579,12 +583,17 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
 
     let outside = match args.item.is_none() && sel.everything() {
         true => {
+            let (names, mut told) =
+                (args.outside.clone()).unwrap_or((super::history::outside::NAMED, Vec::new()));
+            if !model_lines.is_empty() {
+                told.push(model.rel_path(&model.model_path));
+            }
             let asked = super::history::outside::Asked {
                 changes: &changes,
                 versions: &v,
                 head: at.1,
                 scope: &scope,
-                model_told: !model_lines.is_empty(),
+                told,
                 moved: (items.iter())
                     .filter(|d| d.item.project.is_none())
                     .filter(|d| super::history::document::is_document(&d.item))
@@ -592,12 +601,11 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                     .map(|m| (m.from.as_str(), m.to.as_str()))
                     .collect(),
             };
-            let of = super::history::outside::of;
-            Some(of(
+            Some(super::history::outside::of(
                 model,
                 vcs.as_ref(),
                 &asked,
-                super::history::outside::NAMED,
+                names,
             )?)
         }
         false => None,

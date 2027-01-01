@@ -347,30 +347,7 @@ uncommitted changes
 - A document without fields is never listed, nor one whose tag got only another `id` or
   `tyr-layout`.
 
-**What no item holds**, such as code, a table between two requirements or a script, changes
-without any item changing. `tyr impact` and `tyr diff` (also with `-c`) say how many such files
-there are and name the first three, also where no item changed:
-
-```
-No item changed from v1 to v2.
-Outside of items, 2 files changed: src/speedwatch.c, tools/run.sh
-```
-
-- Every file inside the project's folder counts, whatever it is, also a new one that git does not
-  know yet, one removed (a renamed one by both names) and one that only became executable. tyr
-  can't know which are code, or matter: look at them with `git diff`. Without the line there is none.
-- A file with items counts when something beside them changed, such as the code of a test. What
-  the items' rows say already doesn't count, nor do blank lines and line ends in a file tyr reads;
-  the model file counts in `impact`, and in `diff` where no change of the model is listed.
-- Files in a folder with a tyr model of its own are counted as another project's, not named.
-- **Code in a folder beside the project isn't seen here**, though it is in the same git repository:
-  where the code stands next to the folder of the requirements, no line says nothing about it.
-- An open terminal or web UI may not notice a change of a file tyr doesn't read: press `r` there, or
-  load the page again.
-- With paths only the files under them count. A diff of one item, with a query, or with `--only` or
-  `--field`, doesn't say it.
-- `impact` also names the tests whose code changed though their item did not, where the model says
-  [`test_function`](model.md): `The code below 1 test changed, its item did not: T-1`.
+How many files changed beside the items, such as code, they say too ([below](#what-no-item-holds)).
 
 Before a change, `tyr trace ITEM --down` shows what one of that item would reach; `tyr impact`
 says so when nothing changed.
@@ -407,6 +384,33 @@ where a folder among its files is itself laid out as a repository (`HEAD`, `obje
 nothing and says so. A folder you received with its own `.git` (an unpacked archive, a shared
 drive) is trusted, as git trusts it: its settings can start a program when tyr reads the
 history, so read its `.git/config` first, or clone it (`git clone FOLDER NEW`) and work there.
+
+### What no item holds
+
+Code, a table between two requirements or a script changes without any item changing. `tyr impact`
+and `tyr diff` (also with `-c`) say how many such files there are and name the first three, also where
+no item changed:
+
+```
+No item changed from v1 to v2.
+Outside of items, 2 files changed: src/speedwatch.c, tools/run.sh
+```
+
+- Every file inside the project's folder counts, whatever it is, also a new one that git does not
+  know yet, one removed (a renamed one by both names) and one that only became executable. tyr
+  can't know which are code, or matter: look at them with `git diff`. Without the line there is none.
+- A file with items counts when something beside them changed, such as the code of a test. What
+  the items' rows say already doesn't count, nor do blank lines and line ends in a file tyr reads;
+  the model file counts in `impact`, and in `diff` where no change of the model is listed.
+- Files in a folder with a tyr model of its own are counted as another project's, not named.
+- **Code in a folder beside the project isn't seen here**, though it is in the same git repository:
+  where your code stands there, a missing line doesn't mean that no code changed.
+- An open terminal or web UI may not notice a change of a file tyr doesn't read: press `r` there, or
+  load the page again.
+- With paths only the files under them count. A diff of one item, with a query, or with `--only` or
+  `--field`, doesn't say it.
+- `impact` also names the tests whose code changed though their item did not, where the model says
+  [`test_function`](model.md): `The code below 1 test changed, its item did not: T-1`.
 
 ### After a merge
 
@@ -700,7 +704,7 @@ that project, such as the product whose requirements your tests verify.
 
 `--since REV` adds the items now obsolete, removed, in force again, added and changed since then, in
 this order (a document whose own fields changed among them), a short value of a field with the old
-and the new one (`safety_class: 2 → 1`, `key: R-5 → R-20`), those affected, and the model's changes. An item whose only change is a review is counted apart, there and in
+and the new one (`safety_class: 2 → 1`, `key: R-5 → R-20`), those affected, the files changed [outside of items](#what-no-item-holds), and the model's changes. An item whose only change is a review is counted apart, there and in
 a change report (`67 items changed and 3 with only a review`).
 
 `--events PATH` (repeatable; quote a glob) adds what a run's events say, as
@@ -776,6 +780,10 @@ the working tree, or with `--head REV`:
   do not tell which is which, and a note says where the model alone, by another `done:`, makes an
   item decided or not;
 - in a line, the tests whose code changed though their items did not (below);
+- how many files of the project's folder changed in what no item holds, such as code or a table between
+  two requirements ([what counts](#what-no-item-holds)): a line of the verdict names the first three,
+  `**Outside of items:** 2 files changed: …`, or says `none in the project's folder`, which is no word
+  on code in a folder beside the project. The list has 50 of them, or `--limit N`;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer
   required, unique or suspect, an enum or pattern field that takes any text, a wording rule that asks

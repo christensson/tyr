@@ -296,6 +296,19 @@ pub(super) fn change(
         ));
     }
 
+    // The model.
+    let base_model = model_at(&*vcs, &ws.project().model, base_rev)?;
+    let model_changes = model_changes(
+        &head_ws,
+        &*vcs,
+        &ws.project().model,
+        base_rev,
+        args.head.as_deref(),
+        &base_model,
+    )?;
+
+    // The verdict names some files with `summary` too, as it names reviews kept.
+    let names = size.files().max(NAMED);
     // Changed items, as `diff` gives them, with the word diffs.
     let d = crate::api::diff::diff(
         ws,
@@ -305,6 +318,7 @@ pub(super) fn change(
             paths: args.paths.clone(),
             context: Some(0),
             test_code: test_types(&head_ws),
+            outside: Some((names, model_changes.files.clone())),
             ..Default::default()
         },
     )?;
@@ -511,17 +525,6 @@ pub(super) fn change(
     };
     let gaps_count = |f: fn(&GapChange) -> usize| gaps.iter().map(f).sum::<usize>();
 
-    // The model.
-    let base_model = model_at(&*vcs, &ws.project().model, base_rev)?;
-    let model_changes = model_changes(
-        &head_ws,
-        &*vcs,
-        &ws.project().model,
-        base_rev,
-        args.head.as_deref(),
-        &base_model,
-    )?;
-
     // Inputs: the externals whose version moved.
     let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
     let unknown =
@@ -569,6 +572,7 @@ pub(super) fn change(
                 .map(ReviewKept::words)
                 .collect(),
             only_reviewed: reviewed,
+            outside: (d.outside.as_ref()).map(|o| o.cut(NAMED)),
             model_changed: model_changes.changed,
             inputs_changed: !inputs.is_empty(),
             inputs_unknown: unknown.iter().map(|(id, _)| id.clone()).collect(),
@@ -580,6 +584,7 @@ pub(super) fn change(
         r.decided_changed = (!decided.changed.is_empty()).then(|| Rows::new(decided.changed, size));
         r.test_code_changed = test_code_changed(&d, size);
         r.only_reviewed = reviewed;
+        r.outside = d.outside.as_ref().map(|o| o.cut(size.files()));
     }
     if wants(Section::Impact) {
         r.impact = Some(Impact {

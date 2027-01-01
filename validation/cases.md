@@ -4005,6 +4005,26 @@ Malfunction it reveals: A test that checks nothing any more and still reads as i
 ```
 
 ```xml tyr
+<tyr-item id="f79d0414-eead-4cdd-bf52-eaa4058bbc2b" type="case">
+```
+
+### Files changed beside the items
+
+Fault: between the base and the head five files change in what no item holds: a table between the requirements `R-1` and `R-2`, `code.c`, which holds no item, `gone.c`, removed, the body of a test below `T-1` in `test.rs`, and `new.c`, which version control does not know yet.
+
+Near miss: `words.md`, where only the text of `R-3` changes, `blank.md`, where a blank line comes between two items, and the model, whose changes the report lists. `own/` has a model of its own: a file there changes, which is counted and not named.
+
+Expected: `report --base HEAD` counts six files outside of items, names the first three in the verdict and five in the list, and says that one is in the folder of another project; `report --since HEAD` has the same count. No finding and no gap is introduced.
+
+Malfunction it reveals: a change of code, of a table or of an emptied test that a change report passes over in silence, or an item's own change told twice.
+
+```xml tyr
+<tyr-field name="case">report-change-outside</tyr-field>
+<tyr-link type="verifies" target="0cef1961-6854-454e-8f48-d0cd2c152c83"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0463f516-a918-4e41-8c59-a1ef88e6d0ea" type="case">
 ```
 

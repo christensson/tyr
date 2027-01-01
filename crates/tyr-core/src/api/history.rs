@@ -548,7 +548,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
             versions: &v,
             head: head_at,
             scope: &scope,
-            model_told: false,
+            told: Vec::new(),
             moved: (changed.iter())
                 .filter_map(|c| c.document.moved.as_ref())
                 .map(|m| (m.from.as_str(), m.to.as_str()))

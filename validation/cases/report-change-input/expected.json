@@ -246,6 +246,10 @@
     "options": [
       "--base HEAD"
     ],
+    "outside": {
+      "count": 1,
+      "in_other_projects": 1
+    },
     "reviews": {
       "count": 0
     },
@@ -259,6 +263,10 @@
         "inputs_changed": true,
         "made_suspect": 1,
         "model_changed": false,
+        "outside": {
+          "count": 1,
+          "in_other_projects": 1
+        },
         "reviews_done": 0
       },
       "check": {
@@ -425,6 +433,10 @@
       },
       "model": {
         "changed": false
+      },
+      "outside": {
+        "count": 1,
+        "in_other_projects": 1
       }
     },
     "trace": [

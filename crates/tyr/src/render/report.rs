@@ -10,6 +10,8 @@ use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line
 use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::words::{Doubts, status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
+use tyr_core::api::history::Outside;
+use tyr_core::api::history::outside::NAMED;
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DecidedChanged, DecidedNow, DiffMarks,
@@ -917,6 +919,13 @@ impl Text for ReportResult {
                     parts.push(format!("**not known: what changed in {}**", of.join(", ")));
                 }
                 out.push_str(&format!("**The change:** {}\n\n", parts.join(" · ")));
+                // Said too when nothing did: silence would read as if nobody had looked.
+                let none = match self.scope.is_empty() {
+                    true => "none in the project's folder",
+                    false => "none under the paths given",
+                };
+                let outside = (ch.outside.as_ref()).map_or(none.into(), |o| o.words_as(code));
+                out.push_str(&format!("**Outside of items:** {outside}\n\n"));
                 for d in ch.decided.iter().filter(|d| !d.all_the_same()) {
                     out.push_str(&format!(
                         "**Decided at {}:** {} {}\n\n",
@@ -1277,6 +1286,7 @@ impl Text for ReportResult {
                 t.push_str(&more(&s.changed));
             }
             t.push_str(&test_code(s.test_code_changed.as_ref()));
+            t.push_str(&outside(s.outside.as_ref()));
             t.push_str(&affected_text(&s.affected, s.upstream.as_ref()));
             t.push_str(&model_text(&s.model));
             section(
@@ -1305,6 +1315,7 @@ impl Text for ReportResult {
             }
             t.push_str(&more(c));
             t.push_str(&test_code(self.test_code_changed.as_ref()));
+            t.push_str(&outside(self.outside.as_ref()));
             let reviewed = match self.only_reviewed {
                 0 => String::new(),
                 n => format!(", and {n} with only a review"),
@@ -1979,6 +1990,39 @@ fn test_code(rows: Option<&Rows<Named>>) -> String {
     };
     let tests = count(rows.count, "test");
     format!("\nThe code below {tests} changed, {items}{named}\n")
+}
+
+/// The files changed outside of items, a line each; nothing where none did.
+fn outside(o: Option<&Outside>) -> String {
+    let Some(o) = o else {
+        return String::new();
+    };
+    // At most three are named in a line of their own.
+    if o.files.len() <= NAMED {
+        return format!("\nOutside of items, {}\n", o.words_as(code));
+    }
+    let mut t = format!(
+        "\nOutside of items, {} changed:\n\n",
+        count(o.count, "file")
+    );
+    for f in &o.files {
+        t.push_str(&format!("- {}\n", code(f)));
+    }
+    let others = o.in_other_projects;
+    let mut rest = Vec::new();
+    match o.count.saturating_sub(o.files.len() + others) {
+        0 => {}
+        n => rest.push(format!("{n} more")),
+    }
+    match others {
+        0 => {}
+        1 => rest.push("1 in the folder of another project".to_string()),
+        n => rest.push(format!("{n} in folders of other projects")),
+    }
+    if !rest.is_empty() {
+        t.push_str(&format!("\nand {}\n", rest.join(", and ")));
+    }
+    t
 }
 
 /// The items affected downstream, then the upstream ones linked to a change.

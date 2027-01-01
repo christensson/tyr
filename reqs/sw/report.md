@@ -234,6 +234,24 @@ The line shall be no finding: no link shall be suspect by it, and no exit status
 ```
 
 ```xml tyr
+<tyr-item id="0cef1961-6854-454e-8f48-d0cd2c152c83" type="sw-req" status="implemented" uses="U5">
+```
+
+### Files changed outside of items
+
+With `--base`, the report shall say below the line of the change how many files of the project's folder changed in what no item holds, as `tyr diff` counts them (SW-VCS-32), and name the first three (`**Outside of items:** 2 files changed: …`); where none did, that there is none in the project's folder (or under the paths given), since silence would read as if nobody had looked. With `--summary` too. The section `changed` shall list them, at most 50 or `--limit`, and how many more. With `--since` the section `since` shall have the line, nothing where none changed. In JSON it is `outside` in the verdict's `change`, in the report and in `since`, absent where nothing changed.
+
+The model file and the list of known gaps shall not count where the report says what changed in them, nor a file that only holds what the report says of its items. Files outside the project's folder shall be neither counted nor named.
+
+It shall be no finding: no other count, verdict or exit status shall differ.
+
+```xml tyr
+<tyr-field name="key">SW-REP-20</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="6ff295cc-f98c-4a5d-b021-414d23871023" type="sw-req" status="implemented" uses="U5">
 ```
 

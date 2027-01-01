@@ -1022,6 +1022,77 @@ fn report_names_tests_whose_code_changed() {
     assert!(!of(&["--base", "HEAD"]).contains("The code below"));
 }
 
+/// <tyr-item id="afa9bbe1-05be-4538-9dc6-a8d0f5f95c3d" type="integrationtest">
+/// `report --base` always says in its verdict what changed outside of items: how many files with
+/// the first three, also with `--summary`, or none in the project's folder or under the paths
+/// given, where a file beside the folder changed too. The list names as many as `--limit`, else 50;
+/// `--since` has the line, and nothing where none changed. The check and the exit status stay.
+/// <tyr-link type="verifies" target="0cef1961-6854-454e-8f48-d0cd2c152c83"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_counts_files_outside_of_items() {
+    let d = tempfile::tempdir().unwrap();
+    let (top, p) = (d.path(), &d.path().join("project"));
+    std::fs::create_dir(p).unwrap();
+    if !git(top, &["init", "-q"]) {
+        return;
+    }
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems: [{name: req}]\n",
+    );
+    let item =
+        "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\">\nStop.\n</tyr-item>\n";
+    write_file(p, "r.md", item);
+    write_file(top, "beside.c", "1\n");
+    assert!(git(top, &["add", "-A"]) && git(top, &["commit", "-qm", "base"]));
+    let of = |args: &[&str]| {
+        let r = tyr(p, &[&["report", "--strict"], args].concat());
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{args:?}");
+        assert!(r.stdout.contains("**Check --strict:** ok"), "{}", r.stdout);
+        r.stdout
+    };
+    write_file(top, "beside.c", "2\n");
+    let none = "\n**Outside of items:** none in the project's folder\n";
+    assert!(of(&["--base", "HEAD"]).contains(none));
+    assert!(!of(&["--since", "HEAD"]).contains("utside of items"));
+    for n in 10..70 {
+        write_file(p, &format!("{n}.c"), "1\n");
+    }
+    let three = "60 files changed: `10.c`, `11.c`, `12.c` and 57 more\n";
+    let verdict = format!("\n**Outside of items:** {three}");
+    let line = format!("\nOutside of items, {three}");
+    let out = of(&["--base", "HEAD"]);
+    assert!(out.contains(&verdict), "{out}");
+    let list = "\nOutside of items, 60 files changed:\n\n- `10.c`\n- `11.c`\n";
+    assert!(out.contains(list), "{out}");
+    assert!(out.contains("- `59.c`\n\nand 10 more\n"), "{out}");
+    let out = of(&["--base", "HEAD", "--limit", "60"]);
+    assert!(
+        out.contains("- `69.c`\n") && !out.contains("\nand "),
+        "{out}"
+    );
+    let out = of(&["--base", "HEAD", "--limit", "2"]);
+    assert!(out.contains(&verdict), "{out}");
+    assert!(
+        out.contains("60 files changed: `10.c`, `11.c` and 58 more\n"),
+        "{out}"
+    );
+    let out = of(&["--base", "HEAD", "--summary"]);
+    assert!(out.contains(&verdict) && !out.contains("- `10.c`"), "{out}");
+    assert!(of(&["--since", "HEAD"]).contains(&line));
+    let out = of(&["--base", "HEAD", "r.md"]);
+    assert!(
+        out.contains("**Outside of items:** none under the paths given\n"),
+        "{out}"
+    );
+    // A change to what no item holds and no more: told, and still no changed item.
+    assert!(git(top, &["add", "-A"]) && git(top, &["commit", "-qm", "code"]));
+    let out = of(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(out.contains(&verdict), "{out}");
+}
+
 /// <tyr-item id="584217a9-df94-4d21-b058-60cc0aad88bb" type="integrationtest">
 /// The baseline report lists every reviewed link in a folded table, of each reviewed type and
 /// without a run, with the commit that recorded it and never a name, also with `--head REV`,

@@ -19,7 +19,8 @@ use super::became::Became;
 use super::check::CheckArgs;
 use super::coverage::{Doubts, OtherVersion, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
-use super::history::ImpactArgs;
+use super::history::outside::NAMED;
+use super::history::{ImpactArgs, Outside};
 use super::history::{ReviewedIn, recorded};
 use super::how_far::{Progress, decided_short};
 use super::review::ReviewArgs;
@@ -243,11 +244,25 @@ impl<T> Rows<T> {
     }
 }
 
+/// How many files changed outside of items a change report lists without `limit`.
+const FILES_LISTED: usize = 50;
+
 /// How big the lists may be.
 #[derive(Debug, Clone, Copy)]
 struct Size {
     summary: bool,
     limit: Option<usize>,
+}
+
+impl Size {
+    /// How many files outside of items are named: a change can have thousands, and the rest
+    /// is a number.
+    fn files(self) -> usize {
+        match self.summary {
+            true => 0,
+            false => self.limit.unwrap_or(FILES_LISTED),
+        }
+    }
 }
 
 /// A version compared: the revision named, its commit, its model.
@@ -376,6 +391,10 @@ pub struct ChangeVerdict {
     /// Items whose only change is a review: under the reviews done, not the changed items.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
+    /// What changed in no item, such as code: how many files of the project's folder, the first
+    /// three by name; absent when nothing did. What it means for the items is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     pub model_changed: bool,
     pub inputs_changed: bool,
     /// External projects whose version at the base is not known: each is taken as it is now
@@ -716,6 +735,9 @@ pub struct ChangedItem {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ModelChanges {
     pub changed: bool,
+    /// The files it says the changes of.
+    #[serde(skip)]
+    files: Vec<String>,
     /// What changed, one line each, as `diff` gives it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
@@ -750,6 +772,9 @@ pub struct Since {
     /// How many of `changed` have a review as their only change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
+    /// What changed in no item, such as code; absent when nothing did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     pub affected: Rows<Affected>,
     /// How many more items downstream changed themselves: they are in `changed`.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -936,6 +961,9 @@ pub struct ReportResult {
     /// and that did not change themselves: said, never a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_code_changed: Option<Rows<Named>>,
+    /// With `changed`: the verdict's `outside` with more files by name: 50, or `limit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact: Option<Impact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1076,6 +1104,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         since: None,
         changed: None,
         test_code_changed: None,
+        outside: None,
         impact: None,
         findings: None,
         gaps: None,
@@ -1567,6 +1596,9 @@ fn baseline(
         let head = at.map(|a| a.commit().to_string());
         let vcs = now.vcs()?;
         let commit = vcs.show(since)?.commit.id;
+        let model = &now.project().model;
+        let base_model = model_at(&*vcs, model, since)?;
+        let model_changes = model_changes(ws, &*vcs, model, since, head.as_deref(), &base_model)?;
         let d = super::diff::diff(
             now,
             &DiffArgs {
@@ -1575,6 +1607,7 @@ fn baseline(
                 paths: args.paths.clone(),
                 context: Some(0),
                 test_code: test_types(ws),
+                outside: Some((NAMED, model_changes.files.clone())),
                 ..Default::default()
             },
         )?;
@@ -1618,8 +1651,6 @@ fn baseline(
         changed.sort_by_key(|c| order(c.change, c.became));
         let became = |b| changed.iter().filter(|c| c.became == Some(b)).count();
         let (now_obsolete, in_force) = (became(Became::NowObsolete), became(Became::InForce));
-        let model = &now.project().model;
-        let base_model = model_at(&*vcs, model, since)?;
         r.notes.extend(d.notes.iter().cloned());
         r.notes.extend(impact.notes.iter().cloned());
         r.notes.sort();
@@ -1640,7 +1671,8 @@ fn baseline(
             affected: Rows::new(affected(&impact.affected), size),
             also_changed: impact.also_changed,
             upstream: upstream(&impact, size),
-            model: model_changes(ws, &*vcs, model, since, head.as_deref(), &base_model)?,
+            outside: d.outside.clone(),
+            model: model_changes,
         });
     }
     Ok(())
@@ -1733,12 +1765,15 @@ fn model_changes(
     if old == new && taken_lines.is_empty() && known_lines.is_empty() {
         return Ok(ModelChanges {
             changed: false,
+            files: Vec::new(),
             lines: Vec::new(),
             weakened: Vec::new(),
             exceptions_changed: Vec::new(),
             notes,
         });
     }
+    let list = (!known_lines.is_empty()).then(|| crate::known_gaps::FILE.to_string());
+    let file = (old != new).then(|| model.rel_path(&model.model_path));
     let mut lines = crate::model::model_changes(old.as_deref(), new.as_deref());
     lines.extend(taken_lines);
     lines.extend(known_lines);
@@ -1749,6 +1784,7 @@ fn model_changes(
     weaker.extend(accepted);
     Ok(ModelChanges {
         changed: true,
+        files: file.into_iter().chain(list).collect(),
         lines,
         notes,
         weakened: weaker,

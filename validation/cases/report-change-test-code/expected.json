@@ -102,6 +102,13 @@
     "options": [
       "--base HEAD"
     ],
+    "outside": {
+      "count": 2,
+      "files": [
+        "a.rs",
+        "b.rs"
+      ]
+    },
     "reviews": {
       "count": 0
     },
@@ -125,6 +132,13 @@
         "inputs_changed": false,
         "made_suspect": 0,
         "model_changed": false,
+        "outside": {
+          "count": 2,
+          "files": [
+            "a.rs",
+            "b.rs"
+          ]
+        },
         "reviews_done": 0
       },
       "check": {
@@ -255,6 +269,13 @@
       },
       "model": {
         "changed": false
+      },
+      "outside": {
+        "count": 2,
+        "files": [
+          "a.rs",
+          "b.rs"
+        ]
       },
       "test_code_changed": {
         "count": 1,
