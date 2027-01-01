@@ -938,7 +938,7 @@ fn an_agreed_item_that_the_other_branch_reworded_is_named() {
 /// resolved with a third text, both branches' rewordings of an agreed item in one, an item that
 /// one of them moved to another file, one of three branches, and a field that counts in place
 /// of the text. Not the branch's own pair, the same on both, a conflict resolved to one side, a
-/// field or key that does not count, a link, an item agreed in the merge itself, an obsolete
+/// field that does not count, a link, an item agreed in the merge itself, an obsolete
 /// one, nor a model that says of no value that it is decided.
 /// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
 /// </tyr-item>

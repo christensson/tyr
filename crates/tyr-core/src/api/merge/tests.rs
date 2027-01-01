@@ -541,6 +541,57 @@ fn by_id(told: &str, ws: &Workspace) -> String {
     }
 }
 
+/// <tyr-item id="b7cb5afb-3fa5-4a8a-b4b8-a1e2a2f68025" type="unittest">
+/// The reviews of an item that a merge joined with another text are found in work that grows
+/// with its links, not with their square: an item with 400 links is no more than 64 times the
+/// work of one with 25, and git is asked as often.
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn many_reviews_of_one_item_are_joined_in_one_go() {
+    if !has_git() {
+        return;
+    }
+    let work = |links: usize| {
+        let d = tempfile::tempdir().unwrap();
+        let mut base: Project = (0..=links).map(new).collect();
+        for n in 1..=links {
+            let link = format!("link refines {n:08x}");
+            base[0].parts.insert(link, String::new());
+        }
+        let mut import = Import::default();
+        let start = import.commit(&[], &files(&base));
+        let (mut one, mut two) = (base.clone(), base);
+        // What a review records of each target, as tyr calculates it.
+        let text = files(&one).into_iter().map(|(_, t)| t).collect::<String>();
+        std::fs::write(d.path().join("tyr-model.yaml"), MODEL).unwrap();
+        std::fs::write(d.path().join("all.md"), text).unwrap();
+        let all = crate::scan::Project::load(d.path()).unwrap();
+        for it in all.items.iter().filter(|it| it.id != id(0)) {
+            let print = crate::review::fingerprint(&all.model, it);
+            (one[0].parts).insert(format!("review of refines {}", &it.id[..8]), print);
+        }
+        std::fs::remove_file(d.path().join("all.md")).unwrap();
+        let mut merge = one.clone();
+        for p in [&mut two, &mut merge] {
+            p[0].parts.insert("text".into(), "Another text.".into());
+        }
+        let sides = [&one, &two].map(|p| import.commit(&[start], &files(p)));
+        let m = import.commit(&sides, &files(&merge));
+        import.write(d.path());
+        let ws = on(d.path(), m);
+        let _ = crate::vcs::take_runs();
+        let _once = crate::vcs::once();
+        let (found, made) = crate::alloc_count::allocations(|| of_the_last(&ws));
+        assert_eq!(found.unwrap().joined.len(), links);
+        (made, crate::vcs::take_runs().len())
+    };
+    let ((few, asked), (many, still)) = (work(25), work(400));
+    assert_eq!(asked, still);
+    let ratio = many as f64 / few as f64;
+    assert!(ratio < crate::growth::LIMIT, "{few} and {many}: {ratio:.1}");
+}
+
 /// A start, and a merge of two branches from it: the second one's change dropped or kept.
 /// Between, `commits` commits on both branches, of another file.
 fn long(import: &mut Import, items: usize, commits: usize, kept: bool) -> usize {

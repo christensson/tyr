@@ -6,6 +6,8 @@
 //! An older review is left out: a review stays when its own item is reworded (ADR 0006), and each
 //! merge of two edits would name all of them.
 
+use std::collections::HashSet;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -60,26 +62,50 @@ fn is_content(model: &Model, item_type: &str, part: &Part) -> bool {
     }
 }
 
-/// Whether `of` has the review `value` of what `part` points to, by a link of any type: a type
-/// that has another name now is no other review.
-fn reviewed(of: &Parts, part: &Part, value: &str) -> bool {
-    reviews(of, part).any(|v| v == value)
+/// The copies of an item in some versions, each by a number: two with one number are of one
+/// content.
+struct Contents {
+    /// By version and copy.
+    of: Vec<Vec<usize>>,
 }
 
-/// The reviews in `of` of what the review `part` is of.
-fn reviews<'p>(of: &'p Parts, part: &Part) -> impl Iterator<Item = &'p String> {
-    let Part::Review(_, to, project) = part else {
-        unreachable!("asked of a review alone");
-    };
-    of.iter().filter_map(move |(p, v)| match p {
-        Part::Review(_, t, q) if t == to && q == project => Some(v),
+impl Contents {
+    fn new<'p>(model: &Model, versions: impl IntoIterator<Item = &'p Read>) -> Contents {
+        let mut distinct: Vec<Vec<(&Part, &String)>> = Vec::new();
+        let mut number = |c: &'p Parts| {
+            let has = content(model, c);
+            distinct.iter().position(|d| *d == has).unwrap_or_else(|| {
+                distinct.push(has);
+                distinct.len() - 1
+            })
+        };
+        let of = (versions.into_iter())
+            .map(|v| v.copies.iter().map(&mut number).collect())
+            .collect();
+        Contents { of }
+    }
+
+    /// Whether versions `a` and `b` have a copy of one content.
+    fn same(&self, a: usize, b: usize) -> bool {
+        self.of[a].iter().any(|x| self.of[b].contains(x))
+    }
+}
+
+/// What a review is of, and its value. By a link of any type: a type that has another name now
+/// is no other review.
+type Review<'p> = (&'p str, Option<&'p str>, &'p str);
+
+fn review<'p>((part, value): (&'p Part, &'p String)) -> Option<Review<'p>> {
+    match part {
+        Part::Review(_, to, project) => Some((to, project.as_deref(), value)),
         _ => None,
-    })
+    }
 }
 
 impl Look<'_> {
     /// What the merge has of an item with these `versions` that says yes to a content which no
-    /// branch, nor the commit they went apart at, had it for.
+    /// branch, nor the commit they went apart at, had it for. Each part is looked at once for
+    /// each version, however many links the item has.
     pub(super) fn joined(&self, versions: &[Read]) -> Vec<Yes> {
         let model = &self.ws.project().model;
         let (merge, n) = (&versions[0], self.sides.len());
@@ -87,16 +113,30 @@ impl Look<'_> {
         if merge.obsolete() {
             return out;
         }
+        let item_type = |m: &Parts| m.get(&Part::Type).cloned().unwrap_or_default();
+        let says_yes = |m: &Parts| {
+            let reviewed = |p: &Part| matches!(p, Part::Review(t, ..) if model.reviewed_type(t));
+            m.keys().any(reviewed)
+                || (decided::fields(model, &item_type(m))).any(|f| {
+                    (m.get(&Part::Field(f.name.clone()))).is_some_and(|v| f.done.contains(v))
+                })
+        };
+        if !merge.copies.iter().any(says_yes) {
+            return out;
+        }
+        let contents = Contents::new(model, versions);
         // Not the start that is made of two: no commit has that.
-        let real = &versions[1..self.revs.len()];
-        for m in &merge.copies {
-            let now = content(model, m);
-            let had = |part: &Part, value: &String| {
-                (real.iter().flat_map(|v| &v.copies))
-                    .any(|c| c.get(part) == Some(value) && content(model, c) == now)
+        let real = 1..self.revs.len();
+        for (m, now) in merge.copies.iter().zip(&contents.of[0]) {
+            // The copies of a branch or a start with the same content.
+            let alike = || {
+                (real.clone()).flat_map(|v| {
+                    (versions[v].copies.iter().zip(&contents.of[v]))
+                        .filter(|(_, c)| *c == now)
+                        .map(|(c, _)| c)
+                })
             };
-            let item_type = m.get(&Part::Type).map_or("", String::as_str);
-            for f in decided::fields(model, item_type) {
+            for f in decided::fields(model, &item_type(m)) {
                 let part = Part::Field(f.name.clone());
                 let Some(value) = m.get(&part).filter(|v| f.done.contains(v)) else {
                     continue;
@@ -107,126 +147,177 @@ impl Look<'_> {
                     copies.any(|c| c.get(&part) == Some(value))
                 });
                 if let Some(by) = by
-                    && !had(&part, value)
+                    && !alike().any(|c| c.get(&part) == Some(value))
                 {
                     out.push((by, part, value.clone()));
                 }
             }
-            for (part, value) in m {
-                let Part::Review(link_type, ..) = part else {
-                    continue;
-                };
-                // The same review in the form that `check --fix` writes now.
-                let old_form = || {
-                    (versions.iter().flat_map(|v| &v.copies))
-                        .any(|c| reviews(c, part).any(|v| crate::review::is_old_form(v)))
-                };
-                let had = || {
-                    (real.iter().flat_map(|v| &v.copies))
-                        .any(|c| reviewed(c, part, value) && content(model, c) == now)
-                };
-                if !model.reviewed_type(link_type) || had() || old_form() {
-                    continue;
-                }
-                let by = (1..=n).find(|i| self.joined_review(versions, part, value, *i));
-                out.extend(by.map(|by| (by, part.clone(), value.clone())));
-            }
+            self.joined_reviews(versions, &contents, m, alike().collect(), &mut out);
         }
         out.sort_unstable();
         out.dedup();
         out
     }
 
-    /// Whether branch `i` recorded the review `value` since it left another branch, and that one
-    /// changed what counts of the item.
-    fn joined_review(&self, versions: &[Read], part: &Part, value: &str, i: usize) -> bool {
+    /// The reviews of the copy `m` in the merge that a branch recorded since it left another
+    /// one, which changed what counts of the item, into `out`; `alike`: the copies before with
+    /// the content of `m`.
+    fn joined_reviews(
+        &self,
+        versions: &[Read],
+        contents: &Contents,
+        m: &Parts,
+        alike: Vec<&Parts>,
+        out: &mut Vec<Yes>,
+    ) {
         let model = &self.ws.project().model;
-        let has = |v: usize| (versions[v].copies.iter()).any(|c| reviewed(c, part, value));
-        let same = |a: usize, b: usize| {
-            (versions[a].copies.iter()).any(|a| {
-                (versions[b].copies.iter()).any(|b| content(model, a) == content(model, b))
-            })
-        };
-        let others = (1..=self.sides.len()).filter(|j| *j != i && versions[*j].there());
-        has(i)
-            && others.into_iter().any(|j| {
-                (self.starts(i, j).into_iter()).all(|b| match b.filter(|b| versions[*b].there()) {
-                    Some(b) => !has(b) && !same(j, b),
-                    // New on both: theirs without the review, and written otherwise.
-                    None => !has(j) && !same(j, i),
+        let n = self.sides.len();
+        let has: Vec<HashSet<Review>> = (versions.iter())
+            .map(|v| v.copies.iter().flatten().filter_map(review).collect())
+            .collect();
+        let had: HashSet<Review> = alike.into_iter().flatten().filter_map(review).collect();
+        // The same review in the form that `check --fix` writes now.
+        let old_form: HashSet<_> = (has.iter().flatten())
+            .filter(|(.., value)| crate::review::is_old_form(value))
+            .map(|(to, project, _)| (*to, *project))
+            .collect();
+        for (part, value) in m {
+            let (Part::Review(link_type, ..), Some(this)) = (part, review((part, value))) else {
+                continue;
+            };
+            if !model.reviewed_type(link_type)
+                || had.contains(&this)
+                || old_form.contains(&(this.0, this.1))
+            {
+                continue;
+            }
+            let recorded = |i: usize| {
+                let mut others = (1..=n).filter(|j| *j != i && versions[*j].there());
+                others.any(|j| {
+                    let mut starts = self.starts(i, j).into_iter();
+                    starts.all(|b| match b.filter(|b| versions[*b].there()) {
+                        Some(b) => !has[b].contains(&this) && !contents.same(j, b),
+                        // New on both: theirs without the review, and written otherwise.
+                        None => !has[j].contains(&this) && !contents.same(j, i),
+                    })
                 })
-            })
+            };
+            let by = (1..=n).find(|i| has[*i].contains(&this) && recorded(*i));
+            out.extend(by.map(|by| (by, part.clone(), value.clone())));
+        }
     }
 
     /// Of `yes`, what the files still have as the merge has it: `was` the item there, `now` in
     /// the files.
     pub(super) fn still_joined(&self, yes: &mut Vec<Yes>, was: &Read, now: &Read) {
-        let model = &self.ws.project().model;
+        if now.obsolete() {
+            yes.clear();
+        }
+        if yes.is_empty() {
+            return;
+        }
+        let contents = Contents::new(&self.ws.project().model, [was, now]);
         yes.retain(|(_, part, value)| {
-            let with = |r: &Read, of: Option<&[(&Part, &String)]>| {
-                (r.copies.iter()).any(|c| {
-                    c.get(part) == Some(value) && of.is_none_or(|of| content(model, c) == of)
-                })
+            let with = |r: &Read, v: usize| -> Vec<usize> {
+                (r.copies.iter().zip(&contents.of[v]))
+                    .filter(|(c, _)| c.get(part) == Some(value))
+                    .map(|(_, content)| *content)
+                    .collect()
             };
-            !now.obsolete()
-                && (was.copies.iter())
-                    .filter(|c| c.get(part) == Some(value))
-                    .any(|c| with(now, Some(&content(model, c))))
+            let there = with(now, 1);
+            with(was, 0).iter().any(|c| there.contains(c))
         });
     }
 
     /// `yes` of the item with the copies `at` in each version, as it is told.
     pub(super) fn tell_joined(
         &self,
-        (by, part, value): Yes,
+        yes: Vec<Yes>,
         at: &[Vec<Copy>],
-        item: ItemSummary,
-    ) -> Option<Joined> {
+        item: &ItemSummary,
+    ) -> Vec<Joined> {
         let model = &self.ws.project().model;
-        let it = |v: usize| at[v].first().map(|(s, k)| &s.items[*k]);
-        let (then, now) = (it(by)?, it(0)?);
-        let mut told = Joined {
-            field: None,
-            value: None,
-            link: None,
-            by: self.revs[by].clone(),
-            name: self.side_name(by),
-            parts: decided::parts((model, then), (model, now)),
-            back: None,
-            to: String::new(),
-            item,
+        // Of two copies, the one that says it.
+        let copy = |v: usize, part: &Part, value: &String| -> Option<&Item> {
+            let all = || at[v].iter().map(|(s, k)| &s.items[*k]);
+            let says = |it: &&Item| parts_of(model, it).get(part) == Some(value);
+            match at[v].len() {
+                0 | 1 => all().next(),
+                _ => all().find(says).or_else(|| all().next()),
+            }
         };
-        match part {
-            Part::Review(link_type, to, project) => {
-                if self.of_now && !self.is_current(&now.id, &link_type, &to, project.as_deref()) {
-                    return None;
+        let current = match self.of_now && yes.iter().any(|y| matches!(y.1, Part::Review(..))) {
+            true => Some(self.current(&item.id)),
+            false => None,
+        };
+        let mut compared: Vec<((*const Item, *const Item), Vec<String>)> = Vec::new();
+        let mut out = Vec::new();
+        for (by, part, value) in yes {
+            if current.as_ref().is_some_and(|c| {
+                matches!(&part, Part::Review(t, to, p) if !c.contains(&(t.clone(), to.clone(), p.clone())))
+            }) {
+                continue;
+            }
+            let (Some(then), Some(now)) = (copy(by, &part, &value), copy(0, &part, &value)) else {
+                continue;
+            };
+            let pair = (std::ptr::from_ref(then), std::ptr::from_ref(now));
+            let parts = match compared.iter().find(|(of, _)| *of == pair) {
+                Some((_, parts)) => parts.clone(),
+                None => {
+                    let parts = decided::parts((model, then), (model, now));
+                    compared.push((pair, parts.clone()));
+                    parts
                 }
-                told.to = self.target(&to, &project);
-                told.link = Some(format!("{link_type} {}", told.to));
+            };
+            let mut told = Joined {
+                field: None,
+                value: None,
+                link: None,
+                by: self.revs[by].clone(),
+                name: self.side_name(by),
+                parts,
+                back: None,
+                to: String::new(),
+                item: item.clone(),
+            };
+            match part {
+                Part::Review(link_type, to, project) => {
+                    told.to = self.target(&to, &project);
+                    told.link = Some(format!("{link_type} {}", told.to));
+                }
+                Part::Field(field) => {
+                    told.back = (decided::fields(model, &now.item_type))
+                        .find(|f| f.name == field)
+                        .and_then(decided::back)
+                        .map(str::to_string);
+                    told.field = Some(field);
+                    told.value = Some(value);
+                }
+                _ => continue,
             }
-            Part::Field(field) => {
-                told.back = (decided::fields(model, &now.item_type))
-                    .find(|f| f.name == field)
-                    .and_then(decided::back)
-                    .map(str::to_string);
-                told.field = Some(field);
-                told.value = Some(value);
-            }
-            _ => return None,
+            out.push(told);
         }
-        Some(told)
+        out
     }
 
-    /// Whether the review of this link of item `id` stands in the files. One that does not is
-    /// named by the check itself.
-    fn is_current(&self, id: &str, link_type: &str, to: &str, project: Option<&str>) -> bool {
+    /// The links of item `id` whose review stands in the files, by type, target and project.
+    /// One that does not stand is named by the check itself.
+    fn current(&self, id: &str) -> HashSet<(String, String, Option<String>)> {
         let Some(&i) = self.ws.graph().by_id.get(id) else {
-            return false;
+            return HashSet::new();
         };
         let links = &self.ws.item(i).links;
-        (current_marks(self.ws, [i], Some(link_type), None).iter())
+        (current_marks(self.ws, [i], None, None).iter())
             .map(|m| &links[m.link])
-            .any(|l| canonical_id(&l.target) == to && l.project.as_deref() == project)
+            .map(|l| {
+                (
+                    l.link_type.clone(),
+                    canonical_id(&l.target),
+                    l.project.clone(),
+                )
+            })
+            .collect()
     }
 }
 

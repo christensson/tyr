@@ -1434,7 +1434,7 @@ pub struct CommitLog {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<ChangedItem>,
     /// For an item's log, of a merge: what it did not keep of the item, which another branch
-    /// had changed. Such a merge is listed though the item is as on one of its sides.
+    /// had changed, or joined that no branch had together. Such a merge is listed though the item is as on one of its sides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_kept: Option<NotKept>,
     /// With diffs: what the commit changed in the item, or in each item it changed.

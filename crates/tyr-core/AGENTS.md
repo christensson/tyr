@@ -26,6 +26,7 @@ change needs, common pitfalls.
   hold: its answers, words and arguments, `split/own.rs` the item's own links: which part keeps each, and the reviews they lose, `split/undo.rs` a split taken back, kept in the process only); `set/keys.rs` what a
   new key rewrites (ADR 0015);
   `merge.rs` what a merge did not keep of its branches, for `diff --commit`, `check` and both UIs
+  (`merge/joined.rs`: what it joined, a yes beside a content it was not given for)
   (`Watching` asks git once for all projects of a repository; ADR 0068);
   `diff/narrow.rs` a diff by a query, asked of both versions read whole, and what it leaves out
   (ADR 0066), `diff/stood.rs` in which item a new item's text stood before;
@@ -136,6 +137,7 @@ change needs, common pitfalls.
   keys), `itemize.rs` (a document's text into items), `yaml.rs` (where a comment may stand in a YAML file),
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
+  `decided.rs` (what is decided by `done:`, and what differs between two versions of its content),
   `diff.rs`, `resolver.rs` (externals), `vcs/` (`Reads`: the files looked at past git's word, ADR
   0061; `vcs/once.rs` each question to git once per command, and what ends that, ADR 0007;
   `vcs/watched.rs` what the UIs look at to notice a commit or a moved tag, without git; `vcs/across.rs` which version of

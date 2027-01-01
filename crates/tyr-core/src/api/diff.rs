@@ -77,7 +77,7 @@ pub struct DiffArgs {
     /// The new version (default: the working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// What this commit changed; a merge: also what it lost (`not_kept`). Not with `base` or `head`.
+    /// What this commit changed; a merge: also what it lost or joined (`not_kept`). Not with `base` or `head`.
     #[serde(default)]
     pub commit: Option<String>,
     /// Only these parts (default: all).

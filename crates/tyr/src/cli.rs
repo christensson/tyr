@@ -461,7 +461,8 @@ pub enum Command {
     /// they changed, a line each) and those of the external projects, read through their own
     /// version control, marked `[PROJECT]`.
     ///
-    /// With an item, also the merges that did not keep a change of it, and what is gone
+    /// With an item, also the merges that did not keep a change of it, or that have it decided
+    /// or reviewed with a content no branch had so, and what is gone or joined
     /// (`tyr diff --commit MERGE` lists that for every item). An item that is not here any
     /// more is searched for in the history by its key or id, for at most 2 s: the log says
     /// how it went.
@@ -2206,7 +2207,8 @@ pub struct DiffCli {
     #[arg(long, value_name = "REV")]
     pub head: Option<String>,
     /// What this commit changed: the version before it against it; of a merge also what it did
-    /// not keep of the branches it joined. For another project's item, a commit of that
+    /// not keep of the branches it joined, and what it has decided or reviewed with a content
+    /// that no branch had so. For another project's item, a commit of that
     /// project's history.
     #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
     pub commit: Option<String>,

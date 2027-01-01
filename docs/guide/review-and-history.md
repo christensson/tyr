@@ -388,7 +388,8 @@ warning: S-1 is obsolete by the last commit, merge e62a913d, and the other branc
 **What the merge joined.** One branch agrees to an item, the other rewords it: git joins the two
 without a conflict, and the item is agreed with a text that nobody agreed to. Where the model says
 [which values mean done](model.md#which-values-mean-done), tyr names an item that is decided with
-another content (its type, its text or a field that counts in a review) than on any branch:
+another content (its type, its text or a field that counts in a review) than on any branch that has
+it decided:
 
 ```text
 warning: S-1 is agreed by the last commit, merge 3fd898e4, with a text that no branch had agreed: read it, then leave it so or set it back (`tyr set S-1 status=in_review`)

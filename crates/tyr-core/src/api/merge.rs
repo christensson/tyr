@@ -64,7 +64,7 @@ pub struct NotKept {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<Retired>,
     /// Decided (`done:`) or reviewed on a branch, and with another content in the merge than on
-    /// any branch.
+    /// any branch that has it so.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined: Vec<Joined>,
     /// Conflicts in code that no branch had, by file and line; `check` alone asks.
@@ -521,6 +521,9 @@ struct Seen {
     /// The projects, by their roots, of which the last commit keeps everything: whatever
     /// their files are by now.
     kept: BTreeSet<std::path::PathBuf>,
+    /// Those of which it does not, or joined what no branch had together: what the files have by
+    /// now is compared each time.
+    told: BTreeSet<std::path::PathBuf>,
     /// By project: the files with what looks like a conflict in code, and those of them in
     /// which the last commit has one.
     in_code: HashMap<std::path::PathBuf, (Vec<String>, Vec<Committed>)>,
@@ -553,6 +556,7 @@ impl Watching {
                 state: state.clone(),
                 made: crate::vcs::last_made_on(model),
                 kept: BTreeSet::new(),
+                told: BTreeSet::new(),
                 in_code: HashMap::new(),
             });
             self.seen.len() - 1
@@ -562,6 +566,9 @@ impl Watching {
             return Vec::new();
         };
         let root = &model.root;
+        if seen.told.contains(root) {
+            return of_commit(ws, made).map_or(Vec::new(), |n| n.warnings());
+        }
         let looked = marked(ws);
         let known = (seen.in_code.get(root)).is_some_and(|(files, _)| files == looked);
         if seen.kept.contains(root) && (known || looked.is_empty()) {
@@ -586,6 +593,7 @@ impl Watching {
                         None
                     }
                     Some(_) => {
+                        seen.told.insert(root.clone());
                         return of_commit(ws, made).map_or(Vec::new(), |n| n.warnings());
                     }
                 }
@@ -1177,8 +1185,9 @@ impl<'a> Look<'a> {
                     by: self.side_name(by[0]),
                 });
             }
-            for yes in std::mem::take(&mut found.joined) {
-                out.joined.extend(self.tell_joined(yes, &at, shown(0)));
+            if !found.joined.is_empty() {
+                let yes = std::mem::take(&mut found.joined);
+                out.joined.extend(self.tell_joined(yes, &at, &shown(0)));
             }
         }
         let place = |i: &ItemSummary| (i.file.clone(), i.line);
