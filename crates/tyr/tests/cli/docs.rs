@@ -36,6 +36,10 @@ fn markdown_under(dir: &str) -> Vec<String> {
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
             if p.is_dir() {
+                // A build beside the tests adds and removes folders there.
+                if p.file_name().is_some_and(|n| n == "target") {
+                    continue;
+                }
                 walk(root, &p, out);
             } else if p.extension().is_some_and(|x| x == "md") {
                 let rel = p.strip_prefix(root).unwrap();
@@ -55,13 +59,20 @@ fn markdown_under(dir: &str) -> Vec<String> {
     out
 }
 
-/// The documents whose links are checked: README, the changelog, AGENTS.md (the root's and
-/// each crate's), the shipped skills, `docs/` and each example's README.
+/// The notes for coding agents beside a crate: those under `crates`, and xtask's.
+fn crate_notes() -> Vec<String> {
+    (["crates", "xtask"].into_iter().flat_map(markdown_under))
+        .filter(|f| f.ends_with("/AGENTS.md"))
+        .collect()
+}
+
+/// The documents whose links are checked: README, the changelog, AGENTS.md (the root's,
+/// each crate's and xtask's), the shipped skills, `docs/` and each example's README.
 fn documents() -> Vec<String> {
     let mut out: Vec<String> = ["README.md", "CHANGELOG.md", "AGENTS.md"]
         .map(String::from)
         .into();
-    out.extend((markdown_under("crates").into_iter()).filter(|f| f.ends_with("/AGENTS.md")));
+    out.extend(crate_notes());
     out.extend(markdown_under("skills"));
     out.extend(markdown_under("docs"));
     out.extend(
@@ -125,16 +136,15 @@ fn documentation_links_resolve() {
 
 /// <tyr-item id="0b7de227-f237-4756-a169-2d43dc6674af" type="integrationtest">
 /// The root's AGENTS.md says in its first lines that a crate's is read before that crate is
-/// changed, and names each there is; beside each stands a CLAUDE.md that takes it in.
+/// changed, and names each there is, xtask's among them; beside each stands a
+/// CLAUDE.md that takes it in.
 /// <tyr-link type="verifies" target="faed23c0-f1d3-4930-a789-edc328865630"></tyr-link>
 /// </tyr-item>
 #[test]
 fn the_notes_of_each_crate_are_named_first() {
     let read = |f: &str| std::fs::read_to_string(repo().join(f)).unwrap_or_default();
-    let crates: Vec<String> = (markdown_under("crates").into_iter())
-        .filter(|f| f.ends_with("/AGENTS.md"))
-        .collect();
-    assert_eq!(crates.len(), 3, "{crates:?}");
+    let crates = crate_notes();
+    assert_eq!(crates.len(), 5, "{crates:?}");
     let root = read("AGENTS.md");
     let first = root.split("\n\n").nth(1).unwrap();
     assert!(first.starts_with("**Before you change a crate, read its `AGENTS.md`:**"));

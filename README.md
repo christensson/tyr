@@ -290,7 +290,7 @@ Next: the [user guide](docs/guide/README.md).
 
 **For contributors:** [architecture](docs/architecture.md), the
 [decisions (ADRs)](docs/adr/README.md), [AGENTS.md](AGENTS.md) (notes for coding agents, with
-one per crate),
+one beside most crates and `xtask`),
 [ideas not started](docs/ideas.md), the [web UI's plan](docs/plans/web-ui.md) (built; kept
 as the record) and the [agent trials](docs/agent-trials/README.md) (how assistants fare
 with tyr's MCP server and guide).

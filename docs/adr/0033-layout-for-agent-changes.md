@@ -3,7 +3,7 @@
 Status: accepted (2026-12). Keeps ADR 0001 (crates by layer) and ADR 0003 (one operation,
 every front end). Since then `tui/tests.rs` and `tui/ui.rs` have parts too (`tui/tests/`,
 `tui/ui/`), a new concern in a file of its own. Amended 2026-12: the map this
-speaks of is split by crate, `crates/NAME/AGENTS.md`, the root's holding what every change needs;
+speaks of is split by crate, `crates/NAME/AGENTS.md` and `xtask/AGENTS.md`, the root's holding what every change needs;
 and unit tests past about 300 lines get a file of their own.
 
 ## Context

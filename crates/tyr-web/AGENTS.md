@@ -1,8 +1,8 @@
 # tyr-web: notes for coding agents
 
 The browser app (Leptos, wasm32). The root's `AGENTS.md` comes first: principles, what every
-change needs, how the app is built into tyr (`cargo xtask web`), common pitfalls. `DESIGN.md`
-says how it looks and behaves.
+change needs, common pitfalls. How the app is built into tyr (`cargo xtask web`) and when to
+build it again: `xtask/AGENTS.md`, Pitfalls. `DESIGN.md` says how it looks and behaves.
 
 ## Map
 - `src` (a workspace of its own): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`

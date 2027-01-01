@@ -1,9 +1,10 @@
 # tyr: notes for coding agents
 
 **Before you change a crate, read its `AGENTS.md`:** `crates/tyr-core/AGENTS.md` (the core),
-`crates/tyr/AGENTS.md` (command line, MCP, terminal UI) or `crates/tyr-web/AGENTS.md` (the
-browser app). Each holds the map of its files and the pitfalls of that crate; what every change
-needs is here, with `crates/tyr-server` and `xtask`.
+`crates/tyr/AGENTS.md` (command line, MCP, terminal UI), `crates/tyr-server/AGENTS.md` (the web
+UI's server), `crates/tyr-web/AGENTS.md` (the browser app) or `xtask/AGENTS.md` (the build tasks;
+also for the web app's build, CI and releases). Each holds the map of its files and the pitfalls
+of that crate; what every change needs is here.
 
 tyr ("Type Your Requirements") keeps requirements as `<tyr-item>` tags in Markdown and source
 comments, checked against `tyr-model.yaml`. A UI-free core (`crates/tyr-core`) serves four
@@ -50,18 +51,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   file starts with a `//!` line that says what it holds; a new one too).
 - `crates/tyr-regex/src/lib.rs`: what the core calls of the `regex` crate, over one engine, for the
   browser (ADR 0020, "One regex engine").
-- `crates/tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed`
-  events, rescans without echo; `reading` runs a read until nobody waits for it;
-  `hub/entries.rs` what the opened project's model says of the others, asked before a write;
-  `hub/look.rs` the look at all projects, which lets waiting writes go first), `lib.rs`
-  (routes, Host/Origin/cookie/token checks, assets), `results.rs` (a run's results for the
-  web UI: judged when a browser asks; the files each window named, ADR 0060; the first page,
-  `ops/how_far`, which never judges), `using.rs` (`ops/users`: the projects that use one,
-  counted again only after a change that concerns it), `auth.rs`, `watch.rs` (notify, a 2 s
-  look, a walk every `watch.walk_every`), `gz.rs` (assets gzipped), `address.rs` (where the
-  server is reached), `point.rs` (point requests, ADR 0023), `tests.rs` (its tests;
-  `tests/family.rs` a product and the projects using it, `tests/family/turns.rs` writes during a look, `tests/entries.rs` its model changed); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.
-  Read the pitfalls of `crates/tyr-core/AGENTS.md` too: documents, reads by name, `vcs::once()`.
+- `crates/tyr-server/src`: the web UI's server, also MCP over HTTP. Map and pitfalls:
+  `crates/tyr-server/AGENTS.md`.
 - Tests: `#[cfg(test)]` at the end of each file up to about 300 lines, past that in
   `x/tests.rs` (ADR 0033; the server's are in `crates/tyr-server/src/tests.rs`, most of the
   TUI's in `tui/tests.rs`);
@@ -84,12 +75,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   stays; no number is used twice). `tyr self-test` runs them through the binary, after
   `validation/control` (wrong in one line on purpose); `run-time/NAME` items are the cases
   it builds when it runs.
-- `xtask` (own workspace too): `web`, `verify` (`verify/growth.rs`: by how much the app grew since
-  main), `bench locks` (`bench.rs`),
-  `bench linked N` (`bench/linked.rs`: a product and N projects using it in one server),
-  `release-check` (`release.rs`; its tests are items, run by CI and `verify`),
-  `test-events` (`events.rs`: a lane's `cargo test` kept, then events per test item, the
-  fn below it; verify's step "test events"; ADR 0045).
+- `xtask` (own workspace too): `web`, `verify`, `bench`, `release-check`, `test-events`. Map and
+  pitfalls, with `.github/workflows/`: `xtask/AGENTS.md`.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `docs/guide/`: the user guide, a chapter per README section of old (`commands.md`,
   `terminal-ui.md`, `web-ui.md` checked against the help); `docs/adr/README.md` the ADR
@@ -100,16 +87,6 @@ is in `docs/architecture.md` and `docs/adr/`.
   `docs/compliance-guide.md`, `docs/ci-check-setup.md`, `docs/development-process.md` (the
   process, with what it lacks), `docs/known-issues.md`, `CHANGELOG.md` (`[Unreleased]`
   first; each section starts with "Classified uses").
-- `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
-  runs, `tyr check --strict --unscanned` and coverage included; `cargo deny` with
-  `deny.toml`; every test lane through `xtask test-events run`, and the `evidence` job,
-  the gate on tyr's own results, kept 90 days; ADR 0045);
-  `build.yml` builds the four targets' archives from one commit for `dev-release.yml`
-  (after CI passes on main, or by hand; replaces the `dev` pre-release, README
-  "Development builds") and `release.yml` (a signed tag `vX.Y.Z`: release-check, build,
-  `tyr self-test` per target, CI's events of the commit judged, publish; by hand a dry
-  run; ADR 0043). Never tag or
-  publish without the user.
 
 ## Every change (the `tyr-change` skill has the details)
 - One change per session (`tyr-change` §0): the next change starts after `/clear` or
@@ -132,10 +109,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   (`documentation_links_resolve`).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
   (`--web --full` for a web change). `--web` runs the browser tests too, where there is a
-  Chrome (else it says so). Without `--full` it leaves out, and names, the compiling
-  steps that no file changed since `main` is built into (`xtask/src/verify/changed.rs`) and,
-  without default features, the CLI tests that end the same in both builds
-  (`verify/slim.rs`); `--all` runs them. What each runs, the wasm budgets, `--jobs`,
+  Chrome (else it says so). What each runs, the wasm budgets, `--jobs`,
   `TYR_VERIFY_JOBS` and `TYR_TEST_THREADS`, the review agent and the tmux and browser
   checks: `tyr-change` §3–4.
   One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`; of a
@@ -143,7 +117,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   Without `-p tyr` cargo gives the dependencies fewer features than the workspace's tests
   have and builds a second set of them and of the core.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or
-  session trailers (the user's rule wins over any harness reminder). Branches:
+  session trailers (the user's rule wins over any harness reminder). Never tag or
+  publish without the user. Branches:
   `git switch --no-track -c NAME origin/main`, first push `git push -u origin NAME`.
 - Commit messages: subject, blank line, body. Subject `<prefix>: <Subject>` (the
   prefix names the scope, such as `check: Name the obsolete target`; left out when no
@@ -200,17 +175,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `docs/diagnostics.md`; with `cases` for the name, the reports in `validation/cases` and
   `validation/index.json` (read the diff: a changed report is a changed decision). A new
   diagnostic code needs a case, a new case its `case` item.
-- Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`
-  (git keeps only the folder), which build.rs embeds: rebuild tyr after it. `verify --web`
-  leaves the larger `--quick` build embedded: run `cargo xtask web` before a release build of
-  tyr.
-  Without assets a placeholder page is served (`TYR_REQUIRE_WEB=1` fails the build
-  instead). tyr-core must keep compiling to wasm32.
-- CI builds tyr-server without the web app; locally `assets/` usually holds one, so a
-  plain `verify` never lints the code build.rs generates for the placeholder.
-  `TYR_NO_WEB=1` builds the placeholder anyway (`verify --full`'s pinned clippy sets it);
-  with `TYR_REQUIRE_WEB=1` too the build is refused. Code under
-  `#[cfg(windows)]`/`unix`/`target_os` is linted for Windows and macOS only by
+- Code under `#[cfg(windows)]`/`unix`/`target_os` is linted for Windows and macOS only by
   `verify --full` (`target/cross`).
 - Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
   TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.

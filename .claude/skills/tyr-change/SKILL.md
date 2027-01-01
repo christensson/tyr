@@ -19,7 +19,8 @@ description: How to make a change in the tyr repository from plan to report — 
 
 ## 1. Plan
 - Read the `AGENTS.md` of each crate the change touches (`crates/tyr-core`, `crates/tyr`,
-  `crates/tyr-web`) first: the map of its files and its pitfalls are there, not in the root's.
+  `crates/tyr-server`, `crates/tyr-web`, `xtask`) first: the map of its files and its
+  pitfalls are there, not in the root's.
 - Name the stakeholder requirement (`reqs/stakeholder`) the wish serves. List in the plan
   which STK is added or extended and which sw-reqs (`reqs/sw/<area>.md`) change.
 - Ask real choices with AskUserQuestion: previews for layouts, the first option marked

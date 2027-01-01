@@ -176,6 +176,7 @@ change needs, common pitfalls.
 - `vcs::once()` keeps git's answers for one command or request: hold it on the stack of that, never
   in a value that outlives it, and in a UI only after the state of the history
   (`vcs::Watched`) that its answer is kept by was noted (ADR 0007, "Each question once").
+- tyr-core must keep compiling to wasm32.
 - In the browser `regex` is `crates/tyr-regex`: a method or option of the crate that the core did not
   call yet goes in there too, and into its comparison with the crate (the wasm32 build names what is
   missing: `cargo build -p tyr-core --target wasm32-unknown-unknown`). `regex`, `regex-automata` and

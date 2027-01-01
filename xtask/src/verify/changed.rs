@@ -67,14 +67,14 @@ pub fn needs(file: &str) -> Needs {
     ALL
 }
 
-/// Whether `file` is the notes for agents of a crate (`crates/NAME/AGENTS.md`, and the
-/// `CLAUDE.md` that names them).
+/// Whether `file` is the notes for agents of a crate (`crates/NAME/AGENTS.md` or
+/// `xtask/AGENTS.md`, and the `CLAUDE.md` that names them).
 fn notes(file: &str) -> bool {
-    let mut parts = file.split('/');
-    parts.next() == Some("crates")
-        && parts.next().is_some()
-        && matches!(parts.next(), Some("AGENTS.md" | "CLAUDE.md"))
-        && parts.next().is_none()
+    let parts: Vec<&str> = file.split('/').collect();
+    matches!(
+        parts[..],
+        ["crates", _, "AGENTS.md" | "CLAUDE.md"] | ["xtask", "AGENTS.md" | "CLAUDE.md"]
+    )
 }
 
 /// The steps a run needs, and a sentence that says from what.
@@ -235,6 +235,8 @@ mod tests {
             // Notes for agents, in no build; a file of that name elsewhere is not one of them.
             ("crates/tyr-core/AGENTS.md", NONE),
             ("crates/tyr-web/CLAUDE.md", NONE),
+            ("xtask/AGENTS.md", NONE),
+            ("xtask/src/AGENTS.md", ALL),
             ("crates/tyr/src/AGENTS.md", PROGRAM),
             // No rule knows them.
             ("docs/tyr-logo.svg", ALL),
@@ -346,7 +348,7 @@ mod tests {
             let name = file.rsplit('/').next().unwrap();
             let build = ["Cargo.toml", "Cargo.lock", "build.rs"].contains(&name)
                 || file.starts_with(".cargo/")
-                || file.starts_with("xtask/");
+                || (file.starts_with("xtask/") && !notes(file));
             // `build.rs` is a module of the browser app too.
             if build && *file != "crates/tyr-web/src/build.rs" {
                 assert_eq!(needs(file), ALL, "{file}");
