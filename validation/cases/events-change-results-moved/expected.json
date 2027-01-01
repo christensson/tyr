@@ -127,7 +127,7 @@
         }
       ],
       "notes": [
-        "the last commit <head> only adds results read here to commit <base>, on which they were made: taken as the version tested"
+        "commit <head> only adds results read here to commit <base>, on which they were made: taken as the version tested"
       ],
       "ok": true,
       "strict": true,

@@ -1461,7 +1461,7 @@ fn baseline(
     };
     let events = (!args.events.is_empty())
         .then(|| {
-            super::events::judge_at(
+            super::events::judge_for_report(
                 ws,
                 at,
                 &super::events::EventsArgs {
@@ -1475,7 +1475,6 @@ fn baseline(
                     // The manifest names the version, as that of a checkout of it does.
                     head: None,
                 },
-                &mut Default::default(),
             )
         })
         .transpose()?;

@@ -3,6 +3,9 @@ AffectedItem.link
 AffectedItem.review
 AffectedItem.reviewed
 AffectedItem.via
+Beside.id
+Beside.link
+Beside.name
 Caption.asks
 Caption.finds
 Caption.more
@@ -707,6 +710,7 @@ RunRow.name
 ScopeInfo.items
 ScopeInfo.paths
 ScopeRule.items
+ScopeRule.judged
 ScopeRule.reason
 Seg.changed
 Seg.text
@@ -780,6 +784,7 @@ Stamp.known_gaps
 Stamp.model
 Stamp.tyr
 Stamp.vcs
+StatusRow.beside
 StatusRow.fields
 StatusRow.item
 StatusRow.status
@@ -841,6 +846,8 @@ TypeSection.label
 TypeSection.left_out
 TypeSection.targets
 TypeSection.type
+Untested.count
+Untested.items
 ValueChange.count
 ValueChange.items
 ValueChange.name

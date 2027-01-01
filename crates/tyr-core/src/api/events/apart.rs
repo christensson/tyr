@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::outdated::{Other, Run};
 use super::words::count_of as count_words;
-use super::{Judged, slashed};
+use super::{Judged, Whose, slashed};
 use crate::model::Model;
 use crate::vcs::{Apart, Held, HeldAs, IGNORE_FILES, Vcs};
 
@@ -106,9 +106,9 @@ impl Judged<'_> {
             same.push(n);
             let short = |c: &str| c.get(..12).unwrap_or(c).to_string();
             let (run, with) = (short(commit), short(&head.commit));
-            let which = match self.named() {
-                Some(_) => "",
-                None => "the last ",
+            let which = match self.whose {
+                Whose::Last => "the last ",
+                Whose::Named | Whose::Report => "",
             };
             let taken = "taken as the version tested";
             let told = match (&head.version, since) {

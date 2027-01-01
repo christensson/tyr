@@ -512,12 +512,12 @@ fn a_variant_is_judged_with_the_product_it_named() {
 }
 
 /// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d05" type="integrationtest">
-/// `tyr report --head r1` gives, byte for byte, what `tyr report` gives in a clean checkout of r1 with the product at the version named, in Markdown and JSON, with a run's events and with `--since`; paths the version does not hold are refused.
+/// `tyr report --head r1` gives, byte for byte, what `tyr report` gives in a clean checkout of r1 with the product at the version named, in Markdown and JSON, with a run's events, also of another commit, which is then compared with the one the report is of and not with the last one, and with `--since`; paths the version does not hold are refused.
 /// <tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_baseline_of_a_version_is_that_of_its_checkout() {
-    let Some((d, lib, app, [one, _])) = product(", version: v1.0") else {
+    let Some((d, lib, app, [one, r1])) = product(", version: v1.0") else {
         return;
     };
     let t = item(11, "test", "T-1", "Tries twice.", &verifies(1, "x/lib"));
@@ -535,6 +535,12 @@ fn a_baseline_of_a_version_is_that_of_its_checkout() {
     write_file(&app, "added.md", "Changed here.\n");
     run(&app, "own.log", &r2, &[11, 12]);
     product_run(&app, &one);
+    // Runs on another commit of each project.
+    run(&app, "old.log", &r1, &[11]);
+    let v2 = git_out(&lib, &["rev-parse", "v2.0"]);
+    product_run(&app, v2.trim());
+    std::fs::rename(app.join("product.log"), app.join("new-product.log")).unwrap();
+    product_run(&app, &one);
     let there = common::real_path(d.path()).join("there");
     for (dir, name, rev) in [(&lib, "lib", "v1.0"), (&app, "app", "r2")] {
         common::copy_dir(dir, &there.join(name));
@@ -544,6 +550,13 @@ fn a_baseline_of_a_version_is_that_of_its_checkout() {
         vec!["report"],
         vec!["report", "--strict", "--summary"],
         vec!["report", "--events", "own.log", "--events", "product.log"],
+        vec![
+            "report",
+            "--events",
+            "old.log",
+            "--events",
+            "new-product.log",
+        ],
         vec!["report", "--since", "r1", "t.md"],
         vec![
             "report", "--since", "r1", "--events", "own.log", "--format", "json",
@@ -554,6 +567,10 @@ fn a_baseline_of_a_version_is_that_of_its_checkout() {
         assert_eq!(got.code, 0, "{}", got.stderr);
         assert_eq!(got.stdout, want.stdout, "{args:?}");
         assert!(got.stdout.contains(&r2), "{}", got.stdout);
+        assert!(!got.stdout.contains("last commit"), "{}", got.stdout);
+        let old = args.contains(&"old.log");
+        let of = format!("not commit {}, which this report is of: ", &r2[..12]);
+        assert_eq!(got.stdout.contains(&of), old, "{}", got.stdout);
     }
     let r = tyr(&app, &["report", "--head", "r2", "added.md"]);
     assert_eq!(r.code, 2);

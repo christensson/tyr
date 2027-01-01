@@ -132,7 +132,7 @@
           "col": 1,
           "file": "results/run.log",
           "line": 1,
-          "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version; its items and model are the same, 1 other file differs (lib.c); to judge them at that version: `tyr events results/run.log --head <base>`",
+          "message": "field 'commit' names commit '<base>', not commit <head>, which this report is of: these events were made on another version; its items and model are the same, 1 other file differs (lib.c); to judge them at that version: `tyr events results/run.log --head <base>`",
           "severity": "warning"
         }
       ],

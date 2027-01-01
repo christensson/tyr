@@ -873,6 +873,29 @@ pub(crate) fn judge_at(
     args: &EventsArgs,
     versions: &mut Versions,
 ) -> Result<EventsResult> {
+    let whose = match args.head.is_some() {
+        true => Whose::Named,
+        false => Whose::Last,
+    };
+    judge_as(ws, at, args, versions, whose)
+}
+
+/// The run judged for a report, on the version `at` or on the project as it is.
+pub(crate) fn judge_for_report(
+    ws: &Workspace,
+    at: Option<&AtVersion>,
+    args: &EventsArgs,
+) -> Result<EventsResult> {
+    judge_as(ws, at, args, &mut Versions::default(), Whose::Report)
+}
+
+fn judge_as(
+    ws: &Workspace,
+    at: Option<&AtVersion>,
+    args: &EventsArgs,
+    versions: &mut Versions,
+    whose: Whose,
+) -> Result<EventsResult> {
     let model = &ws.project().model;
     if let (true, Some(a)) = (model.events.is_empty(), at) {
         bail!(
@@ -906,7 +929,7 @@ pub(crate) fn judge_at(
     view::check_group_by(ws, &args.types, &args.group_by)?;
     let paths = files(ws, &args.paths)?;
     let labels = labels(ws, &paths);
-    let mut judged = Judged::new(ws, args, at);
+    let mut judged = Judged::new(ws, args, at, whose);
     for ((path, _), (label, inside)) in paths.iter().zip(labels) {
         if inside {
             judged.inside.insert(label.clone());
@@ -1185,14 +1208,24 @@ struct Missing {
     id: String,
 }
 
+/// How the words name the commit a run is compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whose {
+    /// The project's last one.
+    Last,
+    /// That of the version the run itself is asked at (`--head`), by its name.
+    Named,
+    /// The one a report is of: the same words of a version as in a checkout of it (ADR 0059),
+    /// where it need not be the last of the project.
+    Report,
+}
+
 /// The events of the files read so far.
 struct Judged<'a> {
     ws: &'a Workspace,
     /// The version judged, whose workspace `ws` is; none for the working tree.
     at: Option<&'a AtVersion>,
-    /// Whether the version is one the run itself is asked at (`--head`), and is named; not in
-    /// a report on a version, whose words are those of a checkout of it.
-    named: bool,
+    whose: Whose,
     /// The files as they were given.
     paths: &'a [String],
     /// The event types asked for; all when empty.
@@ -1229,12 +1262,17 @@ struct Judged<'a> {
 }
 
 impl<'a> Judged<'a> {
-    fn new(ws: &'a Workspace, args: &'a EventsArgs, at: Option<&'a AtVersion>) -> Judged<'a> {
+    fn new(
+        ws: &'a Workspace,
+        args: &'a EventsArgs,
+        at: Option<&'a AtVersion>,
+        whose: Whose,
+    ) -> Judged<'a> {
         let world = ws.snapshot().world();
         Judged {
             ws,
             at,
-            named: args.head.is_some(),
+            whose,
             paths: &args.paths,
             asked: &args.types,
             listed: crate::users::Listed::new(&world),

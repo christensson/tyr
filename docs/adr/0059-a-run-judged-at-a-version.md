@@ -42,7 +42,8 @@ not enough: its product has to be at the version it had then.
 - **The baseline of a version is that of its checkout**: the same bytes as `tyr report` in a clean
   checkout of it, with its externals at their versions. The manifest names the commit, and no
   other place says that the report was made from elsewhere. What differs is said in the manifest
-  and notes: a project taken as it is now, a template that changed since.
+  and notes: a project taken as it is now, a template that changed since. Its messages about a run
+  say `which this report is of`, not `the last commit`, so that they are true in both (2027-01).
 - **Without `--head` nothing changes**, but that the `events-other-commit` warning ends with the
   command that judges the run at its version.
 

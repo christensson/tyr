@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::words::first_names;
-use super::{Ev, Judged, TypeSection, Verdict};
+use super::{Ev, Judged, TypeSection, Verdict, Whose};
 use crate::api::version::AtVersion;
 use crate::api::version::named::CopyIs;
 use crate::diagnostic::{Code, Severity};
@@ -163,7 +163,7 @@ impl Judged<'_> {
     fn head(&mut self, k: usize) -> &Result<Head, String> {
         // Version control is asked with the project as it is now, whatever version is judged.
         let ws = self.at.map_or(self.ws, |a| a.now());
-        let (world, at) = (&self.world, self.at);
+        let (world, at, whose) = (&self.world, self.at, self.whose);
         self.heads.entry(k).or_insert_with(|| {
             let none = "its model has no `vcs: git`";
             let there = match at {
@@ -196,7 +196,10 @@ impl Judged<'_> {
             // one with the same items.
             if let Some(there) = there {
                 let (commit, version) = match named {
-                    Some((commit, name)) if commit != there => (commit, Some(name)),
+                    // A report says it as in a checkout.
+                    Some((commit, name)) if commit != there || whose == Whose::Report => {
+                        (commit, Some(name))
+                    }
                     _ => (there, None),
                 };
                 return Ok(Head {
@@ -372,6 +375,12 @@ impl Judged<'_> {
                     let v = head.version.as_deref().unwrap_or_default();
                     format!("version {v} of {id} ({short}), which this model names")
                 }
+                (None, 0) if self.whose == Whose::Report => {
+                    format!("commit {short}, which this report is of")
+                }
+                (None, _) if self.whose == Whose::Report => {
+                    format!("commit {short} of {id}, as this report has it")
+                }
                 (None, 0) => format!("the project's last commit {short}"),
                 (None, _) => format!("the last commit {short} of {id}"),
                 (Some(a), 0) => format!("commit {short} of {}, which is judged", a.info.rev),
@@ -497,7 +506,7 @@ impl Judged<'_> {
 
     /// The version judged, where the words name it.
     pub(super) fn named(&self) -> Option<&AtVersion> {
-        self.at.filter(|_| self.named)
+        self.at.filter(|_| self.whose == Whose::Named)
     }
 
     /// The command that judges the files given at `rev`.

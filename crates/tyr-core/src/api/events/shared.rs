@@ -232,7 +232,7 @@ mod tests {
             let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
             move || {
                 let args = EventsArgs::default();
-                let judged = Judged::new(&ws, &args, None);
+                let judged = Judged::new(&ws, &args, None, crate::api::events::Whose::Last);
                 assert_eq!(judged.copies(&r.types).len(), n);
             }
         };
