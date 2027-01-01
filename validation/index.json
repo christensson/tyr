@@ -798,8 +798,26 @@
       ]
     },
     {
+      "case": "events-change-link-type-later",
+      "hash": "3ff5466b167ef73a",
+      "id": "f35a6686-c388-437e-8f21-928eda212527",
+      "title": "A link that says more of a test than it did at the run",
+      "verifies": [
+        "SW-EVT-26"
+      ]
+    },
+    {
+      "case": "events-change-linked-later",
+      "hash": "f8cfe6e78de2f8f0",
+      "id": "fcf54fc8-a065-498d-8544-e2a041a682ad",
+      "title": "A test linked to a requirement after its run",
+      "verifies": [
+        "SW-EVT-26"
+      ]
+    },
+    {
       "case": "events-change-other-items",
-      "hash": "7f93891d8d813e1d",
+      "hash": "1b4e335ba4063784",
       "id": "612a757a-cada-4084-84cb-845df7362b24",
       "title": "Changes since the run that no pass is about",
       "verifies": [
@@ -3303,11 +3321,11 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "c9d7f769be55d8e7",
+      "hash": "bc414b32a1da0547",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. That a test's own code changed, or was emptied, below an item that stayed as it was makes no link suspect and fails no gate; `tyr report --since` and `--base` name such tests in a line, and where a quote in a regular expression (`/\"/`) stands before a comment, a test of which only that comment changed too. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). A link made, or given another type, after the run leaves the pass a pass, which is told where the run's version is known (`pass_younger`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. That a test's own code changed, or was emptied, below an item that stayed as it was makes no link suspect and fails no gate; `tyr report --since` and `--base` name such tests in a line, and where a quote in a regular expression (`/\"/`) stands before a comment, a test of which only that comment changed too. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
       "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
@@ -4347,7 +4365,7 @@
         "events-outdated-strict",
         "run-time/hidden-changes"
       ],
-      "hash": "9550bd0c0aa2d9b5",
+      "hash": "45cc4951b38da9f0",
       "id": "d70f20f2-70b5-4d71-be94-32ede97ae148",
       "key": "SW-EVT-15",
       "title": "A pass older than its item",
@@ -4435,12 +4453,25 @@
       "cases": [
         "events-link-unreviewed"
       ],
-      "hash": "ca4310182f831e0c",
+      "hash": "ffc12f28a3938e3b",
       "id": "46d19a0e-b4e6-4cfb-8013-08f5f32c7894",
       "key": "SW-EVT-24",
       "title": "A pass over a link with no review recorded",
       "uses": [
         "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-change-link-type-later",
+        "events-change-linked-later"
+      ],
+      "hash": "c61933ffa5c6f9ed",
+      "id": "972214ec-cd5f-4442-a90b-cddc594ecbd6",
+      "key": "SW-EVT-26",
+      "title": "A pass over a link younger than its run",
+      "uses": [
         "U7"
       ]
     },
@@ -5710,6 +5741,7 @@
         "SW-EVT-22",
         "SW-EVT-7",
         "SW-EVT-24",
+        "SW-EVT-26",
         "SW-EVT-27",
         "SW-EVT-28",
         "SW-MODEL-20",

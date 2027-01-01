@@ -12,8 +12,8 @@ use serde_json::{Map, Value, json};
 
 use super::outdated::Versions;
 use super::words::{
-    NO_REVIEW, beside_words, count_of, judged_line, made_elsewhere, outdated_lines, qualified,
-    section_counts, untested_lines, verdict_words,
+    beside_words, count_of, judged_line, linked_since_line, made_elsewhere, outdated_lines,
+    pass_reasons, qualified, section_counts, untested_lines, verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
@@ -672,7 +672,7 @@ fn alert(r: &EventsResult, notes: usize, at: &str) -> Option<String> {
 }
 
 /// The lines of `tyr events` that stand beside its lists: what to do about outdated passes,
-/// what passes without a test in some run, where a missing link may be, whose run it is, files that hold nothing, and what is not known.
+/// what passes over a link younger than the run or without a test in some run, where a missing link may be, whose run it is, files that hold nothing, and what is not known.
 fn notes(r: &EventsResult) -> Vec<String> {
     let of_type = |t: &TypeSection| {
         let may_be = t.through.iter().filter_map(|x| {
@@ -681,6 +681,7 @@ fn notes(r: &EventsResult) -> Vec<String> {
         });
         outdated_lines(t)
             .into_iter()
+            .chain(linked_since_line(t))
             .chain(untested_lines(t))
             .chain(may_be)
             .collect::<Vec<_>>()
@@ -774,8 +775,7 @@ fn rows(ws: &Workspace, r: &EventsResult) -> (Vec<OpenRow>, usize) {
                         let of = ws.summary_ref(l.at);
                         let (word, text) = match l.out_of_scope {
                             Some(k) => (Status::OutOfScope.word(), format!("rule {}", letter(k))),
-                            None if l.unreviewed => (l.outcome.word(), NO_REVIEW.to_string()),
-                            None => (l.outcome.word(), String::new()),
+                            None => (l.outcome.word(), pass_reasons(l).join("; ")),
                         };
                         OpenRow {
                             level: 2,

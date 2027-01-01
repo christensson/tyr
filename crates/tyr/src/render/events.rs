@@ -9,8 +9,8 @@ use tyr_core::api::events::words::{
     Counts, counts_text, judged_line, verdict_words, without_result,
 };
 pub use tyr_core::api::events::words::{
-    beside_words, linking_words, outdated_lines, qualified, section_counts, target_words,
-    untested_lines,
+    Doubts, beside_words, linked_since_line, linking_words, outdated_lines, qualified,
+    section_counts, target_words, untested_lines,
 };
 use tyr_core::api::events::{
     CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
@@ -372,13 +372,16 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
         .filter_map(|x| Some((x, x.matching.as_ref()?)))
         .collect();
     let matching: Vec<_> = (through.iter())
-        .map(|(x, m)| (x.link.as_str(), m.count, &m.counts, m.pass_unreviewed))
+        .map(|(x, m)| (x.link.as_str(), m.count, &m.counts, m.doubts()))
         .collect();
     let others: Vec<_> = (through.iter())
         .map(|(x, m)| {
-            let unreviewed = x.pass_unreviewed - m.pass_unreviewed;
+            let doubts = Doubts {
+                unreviewed: x.pass_unreviewed - m.pass_unreviewed,
+                younger: x.pass_younger - m.pass_younger,
+            };
             let counts = rest(&x.counts, &m.counts);
-            (x, x.item_count() - m.count, counts, unreviewed)
+            (x, x.item_count() - m.count, counts, doubts)
         })
         .collect();
     let others: Vec<_> = (others.iter())
@@ -557,7 +560,7 @@ fn totals_text(s: &Styles, t: &TypeSection, out: &mut String) {
     for l in outdated_lines(t) {
         out.push_str(&format!("  {}\n", s.warn(&s.cmd(&l))));
     }
-    for l in untested_lines(t) {
+    for l in linked_since_line(t).into_iter().chain(untested_lines(t)) {
         out.push_str(&format!("  {l}\n"));
     }
 }

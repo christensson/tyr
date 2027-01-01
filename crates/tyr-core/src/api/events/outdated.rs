@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::words::first_names;
+use super::younger::{Beside, Younger};
 use super::{Ev, Judged, TypeSection, Verdict, Whose};
 use crate::api::version::AtVersion;
 use crate::api::version::named::CopyIs;
@@ -32,7 +33,9 @@ use crate::vcs::{Apart, FileStatus, Reads, Vcs};
 
 /// The items of a project as one commit holds them, by id, with copies of one id.
 pub(crate) struct Then {
-    items: HashMap<String, Vec<Item>>,
+    pub(super) items: HashMap<String, Vec<Item>>,
+    /// The names of the link types of its model.
+    pub(super) links: HashSet<String>,
 }
 
 /// What was read at commits, by the project's root and the commit. A commit never
@@ -85,7 +88,7 @@ pub(super) struct Other {
     /// that is known.
     pub(super) apart: Option<Vec<Apart>>,
     /// The items there, once read.
-    then: Option<Arc<Then>>,
+    pub(super) then: Option<Arc<Then>>,
     /// It and the commit compared with differ only in results of the run: no other version.
     pub(super) only_results: bool,
 }
@@ -108,6 +111,8 @@ pub(super) struct Since {
     pub(super) changed: Vec<String>,
     /// The commits of the runs.
     pub(super) commits: Vec<String>,
+    /// When neither changed: the runs that carry the pass do not hold the link.
+    pub(super) younger: Option<Younger>,
 }
 
 /// What was compared, each once: a requirement may have many tests.
@@ -122,6 +127,8 @@ pub(super) struct Readings {
     foreign: RefCell<BTreeSet<usize>>,
     /// The items that a run's commit does not hold, or not so that they could be compared.
     unread: RefCell<BTreeSet<ItemRef>>,
+    /// The commits beside those of the runs, where a link is looked for.
+    pub(super) beside: RefCell<Beside>,
 }
 
 /// The commit `written` names, whole; or why it is not known here. Only a hash names one:
@@ -353,11 +360,7 @@ impl Judged<'_> {
             };
             match read.map_err(|e| e.message).and_then(|r| r) {
                 Ok(project) => {
-                    let mut items: HashMap<String, Vec<Item>> = HashMap::new();
-                    for it in project.items {
-                        items.entry(it.id.clone()).or_default().push(it);
-                    }
-                    let then = Arc::new(Then { items });
+                    let then = Arc::new(Then::of(project));
                     versions.insert(key, then.clone());
                     self.others[n].then = Some(then);
                 }
@@ -554,6 +557,13 @@ impl Judged<'_> {
         };
         self.readings.known.borrow_mut().insert((n, r), read);
         read
+    }
+
+    /// Whether item `r` is known to read otherwise now than at other commit `n`, or not to be
+    /// there yet.
+    pub(super) fn reads_otherwise(&self, n: usize, r: ItemRef) -> bool {
+        self.others[n].project == r.project
+            && matches!(self.reading(n, r), Reading::Changed | Reading::NotThere)
     }
 
     /// Whether other commit `n` would hold an item of `file` if it had it: version control

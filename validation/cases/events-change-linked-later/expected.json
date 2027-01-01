@@ -1,0 +1,569 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log",
+    "--events",
+    "again.log"
+  ],
+  "codes": [
+    "events-other-commit"
+  ],
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "events-other-commit",
+        "col": 1,
+        "file": "run.log",
+        "line": 1,
+        "message": "field 'commit' names commit '<base>', not the project's last commit <head>: these events were made on another version; 1 file with items differs (r.md); to judge them at that version: `tyr events run.log again.log --head <base>`",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "7ad56d57c4e56f00bc3c2b8fc24df5cd14077c8905a57e9b896aa345c38c2c2c",
+        "sources": 1
+      },
+      {
+        "events": 1,
+        "file": "again.log",
+        "sha256": "88cc0a2a75c282b1e8406ab0d5489991019554ead1f6fcdaefd4996abb960544",
+        "sources": 1
+      }
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 2
+        },
+        "events": 3,
+        "label": "Test results",
+        "linked_since": {
+          "count": 1,
+          "links": [
+            "R-2 ← T-1"
+          ]
+        },
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 2,
+            "fields": {
+              "commit": "<base>"
+            },
+            "file": "run.log",
+            "line": 1,
+            "other_commit": true,
+            "targets": 2,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "commit": "<head>"
+            },
+            "file": "again.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 13,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "Measures the time.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "again.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 22,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 19,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "Reads the voltage.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 3
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Within 5 s.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Always.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "linked_since": [
+                      "<base>"
+                    ],
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Below 40 V.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies",
+            "pass_younger": 1
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 1
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "events-other-commit",
+          "col": 1,
+          "file": "run.log",
+          "line": 1,
+          "message": "field 'commit' names commit '<base>', not commit <head>, which this report is of: these events were made on another version; 1 file with items differs (r.md); to judge them at that version: `tyr events run.log again.log --head <base>`",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "7ad56d57c4e56f00bc3c2b8fc24df5cd14077c8905a57e9b896aa345c38c2c2c",
+          "sources": 1
+        },
+        {
+          "events": 1,
+          "file": "again.log",
+          "sha256": "88cc0a2a75c282b1e8406ab0d5489991019554ead1f6fcdaefd4996abb960544",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 2
+          },
+          "events": 3,
+          "label": "Test results",
+          "linked_since": {
+            "count": 1,
+            "links": [
+              "R-2 ← T-1"
+            ]
+          },
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 2,
+              "fields": {
+                "commit": "<base>"
+              },
+              "file": "run.log",
+              "line": 1,
+              "other_commit": true,
+              "targets": 2,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "commit": "<head>"
+              },
+              "file": "again.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "Measures the time.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "again.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 22,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 19,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "Reads the voltage.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 3
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Within 5 s.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Always.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "linked_since": [
+                        "<base>"
+                      ],
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Below 40 V.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies",
+              "pass_younger": 1
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "fdb9cb628495eec0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Within 5 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d33f304f30c1bced",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Always.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c5ca0cab01bc3ce7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Below 40 V.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "589f3efc6868dd7e",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 13,
+          "title": "Measures the time.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "20916a826e140f9e",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 19,
+          "title": "Reads the voltage.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "7ad56d57c4e56f00bc3c2b8fc24df5cd14077c8905a57e9b896aa345c38c2c2c"
+        },
+        {
+          "file": "again.log",
+          "sha256": "88cc0a2a75c282b1e8406ab0d5489991019554ead1f6fcdaefd4996abb960544"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "b3487b782cb2c884078a0435a2d4a911d738c7273c3ff14b7f63f954ebcb000b"
+      },
+      "vcs": {
+        "commit": "<head>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events run.log",
+      "--events again.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "other_commit": 1,
+        "types": [
+          {
+            "events": 3,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 2
+            },
+            "pass_younger": {
+              "verifies": 1
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "pass": 3
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

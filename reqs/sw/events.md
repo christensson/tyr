@@ -225,7 +225,7 @@ With a query (`tyr events --query QUERY`, `query` of `tyr_events`), of the items
 
 ### A pass older than its item
 
-An item through a link that every target linking to it passed shall have the status `outdated_pass` (`outdated pass`) instead of pass when one of those passes is not of the present wording: when the target's link to the item is suspect as `tyr check` finds it (the item changed since the link was reviewed), also over a `PROJECT:LINK`; or when the item or the target reads otherwise now than in every run in which the target passed. What an item read as in a run shall be known only for a source whose `role: commit` field names by its hash (7 characters or more) another commit than the last one of the project that version control holds: the item as that commit holds it, compared by its review fingerprint, whether or not the link type is reviewed, so that line endings, a move and a link are no change. A link with no review recorded (told apart, SW-EVT-24), a run on the last commit (or one whose results alone were committed since, SW-EVT-17) and one of which that is not known (no version control, no commit named, a commit not in the repository or not readable, an item of another project than the commit's, a commit without the target or with the item possibly in a file that version control does not hold or cannot give as text) shall be no such mark, and fail, not concluded, partly and none shall stay as they are; an item out of scope of the run (SW-EVT-9) shall be out of scope. `--strict` shall not accept the status and `--summary` shall list it. The target's own outcome shall stay pass. Each such target shall be marked at the item (`link suspect`, `suspect` in JSON), and the text shall give the command that reviews the link; or named with the commits and with which of the two changed (`changed_since` and `changed` in JSON, `changed_since` also at the target), and the text shall say to run the target again, also after the review of a suspect link. Where a passing source has no version control or commit, or an item of another project than the commit's or one the commit does not hold could not be compared, and where the project of a passing run has uncommitted changes other than the run's files (naming at most five of the items of such passes, targets and those they link to, that read otherwise than in its last commit or are not in it, and the number of the others), one line each (`notes`) shall say that it is not known, which `--strict` accepts. The number of processes started shall not grow with the results.
+An item through a link that every target linking to it passed shall have the status `outdated_pass` (`outdated pass`) instead of pass when one of those passes is not of the present wording: when the target's link to the item is suspect as `tyr check` finds it (the item changed since the link was reviewed), also over a `PROJECT:LINK`; or when the item or the target reads otherwise now than in every run in which the target passed. What an item read as in a run shall be known only for a source whose `role: commit` field names by its hash (7 characters or more) another commit than the last one of the project that version control holds: the item as that commit holds it, compared by its review fingerprint, whether or not the link type is reviewed, so that line endings, a move and a link are no change (a link of the pass itself that is younger than the run is told, SW-EVT-26). A link with no review recorded (told apart, SW-EVT-24), a run on the last commit (or one whose results alone were committed since, SW-EVT-17) and one of which that is not known (no version control, no commit named, a commit not in the repository or not readable, an item of another project than the commit's, a commit without the target or with the item possibly in a file that version control does not hold or cannot give as text) shall be no such mark, and fail, not concluded, partly and none shall stay as they are; an item out of scope of the run (SW-EVT-9) shall be out of scope. `--strict` shall not accept the status and `--summary` shall list it. The target's own outcome shall stay pass. Each such target shall be marked at the item (`link suspect`, `suspect` in JSON), and the text shall give the command that reviews the link; or named with the commits and with which of the two changed (`changed_since` and `changed` in JSON, `changed_since` also at the target), and the text shall say to run the target again, also after the review of a suspect link. Where a passing source has no version control or commit, or an item of another project than the commit's or one the commit does not hold could not be compared, and where the project of a passing run has uncommitted changes other than the run's files (naming at most five of the items of such passes, targets and those they link to, that read otherwise than in its last commit or are not in it, and the number of the others), one line each (`notes`) shall say that it is not known, which `--strict` accepts. The number of processes started shall not grow with the results.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-15</tyr-field>
@@ -378,7 +378,7 @@ Where the model reviews the link from the tests (`review: true`, of the project 
 - at the target, `T-7 pass (no review recorded)`; in a report the column of the reviews says it;
 - in JSON `unreviewed` at the target and `pass_unreviewed` beside the counts, of the whole run and of what a query matches.
 
-The number shall be the same in each. Of a link type that is not reviewed, an obsolete item, a target that did not pass, is out of scope or whose pass is outdated (SW-EVT-15), and an item of another status, nothing of it shall be counted, and without any nothing be said.
+The number shall be the same in each, and beside it stands no other doubt of a pass: that links are younger than the run (SW-EVT-26) is counted there only where nothing of this is. Of a link type that is not reviewed, an obsolete item, a target that did not pass, is out of scope or whose pass is outdated (SW-EVT-15), and an item of another status, nothing of it shall be counted, and without any nothing be said.
 
 A report shall say above the items of a run that a pass means that every linked test passed, and that tyr does not know whether they test all the item says.
 
@@ -386,6 +386,31 @@ A report shall say above the items of a run that a pass means that every linked 
 <tyr-field name="key">SW-EVT-24</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="972214ec-cd5f-4442-a90b-cddc594ecbd6" type="sw-req" status="implemented" uses="U7">
+```
+
+### A pass over a link younger than its run
+
+An item through a link that a target passed over, where the pass is not outdated (SW-EVT-15) but the run did not have that link, shall keep the status, counts, verdict and exit status it has without this requirement, with `--strict` too, and the link shall be told as younger than the run: the target and the item read as they did, so the run stays evidence of what the target does, and new is only the claim that it is about this item.
+
+A link is younger than the run when each run that carries the pass (where a result is expected in named runs, SW-EVT-16, each of one of them) is of another commit than the one judged, and the items as that commit holds them have the target without a link of that type to the item. Compared are the item's id and the link's type, so that a move of either item, a new key, another way to write the tag, a review and a link taken out and written again are none; a type that the model no longer has and one that the commit's model did not have are one that was renamed. A link that stood on a branch in a version as old as the run's commit or older, and was joined since, is as old as the run. Nothing shall be said where it is not known: a run that names no commit, one that is not in the repository or not readable, the one judged or that of another project than the target's, a commit without the target, and a link there that names its target by key or short id.
+
+It shall be told:
+
+- at the target, in each list and report that names it: `T-1 pass (linked since the run, 1f731a1)`, or `T-3 pass (its link was verifies_part at the run, 1f731a1)` where the commit has a link of another type to the item that is no longer there;
+- where the passes are counted, in the places of SW-EVT-24: `2 pass (1 of them linked since the run)`, but not beside a count that says a pass over a link with no review recorded: one doubt stands there;
+- by `tyr events` and the results in both UIs in one line below the counts, which names the first three links that items pass over and how many more there are, and what to do: `linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again`;
+- in JSON as `linked_since` (the commits) and `linked_as` at the target, as `pass_younger` beside the counts, of the items not in `pass_unreviewed`, and as `linked_since` of the event type, also with `--summary`.
+
+How often version control is asked shall not grow with the links or the results.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-26</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```
 

@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12). Adds to ADR 0044 (events), whose list of things left for later
 named the target's fingerprint per event; uses ADR 0006 (reviewed links) and ADR 0041 (the
-project as another version holds it).
+project as another version holds it). Amended 2027-01: a link younger than the run is told.
 
 ## Context
 
@@ -29,8 +29,19 @@ commit the run names.
 - **A change since the run marks a pass**, where the run's source names a commit (`role:
   commit`) other than the last one: tyr reads the items as that commit holds them and compares
   the item and the test with the present ones by what a review counts (the fingerprint), so
-  that a line ending, a moved item or a new link is no change. It needs no `review: true`. One
+  that a line ending or a moved item is no change. It needs no `review: true`. One
   run in which both read as they do now is enough.
+- **A link younger than the run is told, and the pass stays** (2027-01). Where no run that
+  carries the pass was made with the link it counts over, or the link had another type then, the
+  target says `linked since the run`. The test and the item read as they did, so the run is still
+  evidence of what the test does; new is the claim that it tests this item, and running the same
+  test again doesn't check that. A team that links its bench tests at the end of a phase would
+  otherwise repeat them for a word. Once committed, such a run is of another commit and fails
+  `--strict` in any case. Links are compared by the item's id and the link's type; a type renamed in
+  the model is the same link; where a run's commit isn't known, nothing is said. A link made on a
+  branch before the run's commit and merged after it is as old as the run, so git is asked once
+  per commit what was joined since, and only where such a link was found. Beside the count stands
+  one doubt still: a link without a review before a later one.
 - **Only what is known marks a pass.** Without version control, without a commit in the source,
   with a commit that is not in the repository (a shallow clone) or cannot be read, for an item
   of another project than the commit's, and for a test that the commit does not hold (so the
@@ -55,6 +66,10 @@ commit the run names.
   it), and fails nothing.
 - **Comparing texts.** A new line ending or a moved tag would mark passes, and a mark that is
   often wrong is soon ignored.
+- **An outdated pass for a younger link.** It would say "not of the present wording", which is
+  untrue, and only repeating the test would end it, though that shows nothing new.
+- **Asking git who wrote a link when.** The commit of the run answers it, without a question per
+  link.
 - **Asking git for each item.** The cost would grow with the results. One scan per commit does
   not, and what a commit holds never changes, so it can be kept.
 

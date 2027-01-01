@@ -182,22 +182,38 @@ impl Judged<'_> {
     }
 
     /// [`Judged::since`] in the expected runs `needed`: a pass in one of them that is of
-    /// another wording is not made good by one in another run.
+    /// another wording is not made good by one in another run. With `x` the link to it, which the
+    /// runs may not have had ([`Judged::younger`]).
     pub(super) fn since_in(
         &self,
         runs: &Runs,
         needed: &[usize],
         t: ItemRef,
-        x: Option<ItemRef>,
+        x: Option<(ItemRef, &external::Via)>,
         events: &[&Ev],
     ) -> Since {
+        let of = |events: &[&Ev]| {
+            let mut s = self.since(t, x.map(|x| x.0), events).unwrap_or_default();
+            if let Some((x, via)) = x.filter(|_| s.commits.is_empty()) {
+                s.younger = self.younger(t, x, via, events);
+            }
+            s
+        };
         if needed.is_empty() {
-            return self.since(t, x, events).unwrap_or_default();
+            return of(events);
         }
         let mut out = Since::default();
         let by_run = runs.by_run(events);
         for &r in needed {
-            let since = self.since(t, x, &by_run[r]).unwrap_or_default();
+            let since = of(&by_run[r]);
+            out.younger = match (out.younger.take(), since.younger) {
+                (Some(mut all), Some(y)) => {
+                    all.was = all.was.filter(|w| y.was.as_ref() == Some(w));
+                    all.commits.extend(y.commits);
+                    Some(all)
+                }
+                (a, b) => a.or(b),
+            };
             for (list, more) in [
                 (&mut out.changed, since.changed),
                 (&mut out.commits, since.commits),
@@ -209,6 +225,8 @@ impl Judged<'_> {
                 }
             }
         }
+        // One doubt is enough: run again, it is of the link too.
+        out.younger = out.younger.filter(|_| out.commits.is_empty());
         out
     }
 

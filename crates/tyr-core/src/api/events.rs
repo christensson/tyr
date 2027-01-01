@@ -44,6 +44,7 @@ mod view;
 pub(crate) use external::judged_projects;
 pub(crate) use unnamed::judged_by;
 pub mod words;
+mod younger;
 pub use open::{EXCUSED, OpenRow, RESULTS_ABOVE, open};
 use outdated::{Head, Other, Readings, Run, Versions};
 use runs::Runs;
@@ -314,6 +315,13 @@ pub struct Linking {
     pub changed_since: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
+    /// When it passed, and reads as it did then, as the item does: the commits of the runs it
+    /// passed in, where none of them has this link. Its pass counts all the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_since: Vec<String>,
+    /// With `linked_since`: the type its link to the item had there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_as: Option<String>,
     /// Its link to the item, by its place in the target, and where its review stands; `None`
     /// for a link that is not reviewed.
     #[serde(skip)]
@@ -345,6 +353,17 @@ impl Linking {
     pub fn is_local(&self) -> bool {
         self.at.is_local()
     }
+}
+
+/// The links that the runs they pass by did not have, of every link of `through`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LinkedSince {
+    pub count: usize,
+    /// The first of them, as `ITEM ← TARGET`.
+    pub links: Vec<String>,
+    /// The target of the first.
+    #[serde(skip)]
+    pub(in crate::api) target: String,
 }
 
 /// An item that targets link to, with its status.
@@ -415,6 +434,14 @@ impl StatusRow {
         self.status == Status::Pass && self.targets.iter().any(|t| t.unreviewed)
     }
 
+    /// Whether it passes, one of its tests over a link younger than the run, and none over a
+    /// link with no review recorded, which is said first.
+    pub fn passes_younger(&self) -> bool {
+        self.status == Status::Pass
+            && !self.passes_unreviewed()
+            && self.targets.iter().any(|t| !t.linked_since.is_empty())
+    }
+
     /// The model rule that excuses the item itself: an index into the section's
     /// `out_of_scope`, or into the link's `exceptions`, as its status says.
     pub fn excused_by(&self) -> Option<usize> {
@@ -440,6 +467,9 @@ pub struct Matching<K: Ord> {
     /// Of items: how many of those that pass do so over a link with no review recorded.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pass_unreviewed: usize,
+    /// Of items: how many of the others that pass do so over a link younger than the run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_younger: usize,
 }
 
 impl<K: Ord> Matching<K> {
@@ -449,6 +479,7 @@ impl<K: Ord> Matching<K> {
             count: 0,
             counts: BTreeMap::new(),
             pass_unreviewed: 0,
+            pass_younger: 0,
         };
         for k in rows {
             m.count += 1;
@@ -489,6 +520,9 @@ pub struct Through {
     /// How many of those that pass do so over a link with no review recorded, of the whole run.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pass_unreviewed: usize,
+    /// How many of the others that pass do so over a link younger than the run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_younger: usize,
     /// With `query`: the items it matches, those out of scope too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching<Status>>,
@@ -503,6 +537,25 @@ pub struct Through {
     /// Items not listed, by `summary`, `query` or `group_by`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
+}
+
+impl<K: Ord> Matching<K> {
+    /// Beside the count of those that pass.
+    pub fn doubts(&self) -> words::Doubts {
+        words::Doubts {
+            unreviewed: self.pass_unreviewed,
+            younger: self.pass_younger,
+        }
+    }
+}
+
+impl Through {
+    pub(crate) fn doubts(&self) -> words::Doubts {
+        words::Doubts {
+            unreviewed: self.pass_unreviewed,
+            younger: self.pass_younger,
+        }
+    }
 }
 
 /// The model's `outcome` of an event type.
@@ -606,6 +659,10 @@ pub struct TypeSection {
     /// `query` only those it matches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untested: Vec<Untested>,
+    /// The links younger than the run that items pass over, with `query` only of the items it
+    /// matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_since: Option<LinkedSince>,
 }
 
 impl TypeSection {
@@ -1871,6 +1928,7 @@ impl<'a> Judged<'a> {
         found.extend(self.out_of_their_scope(def, &by_target, &index, &mut scope));
         let section = TypeSection {
             untested: beside::untested(&runs.rows, &through),
+            linked_since: younger::linked_since(&through),
             event_type: def.name.clone(),
             label: def.label.clone(),
             outcome: def.outcome.as_ref().map(|o| OutcomeRule {

@@ -445,6 +445,8 @@ LinkView.project
 LinkView.review
 LinkView.target
 LinkView.type
+LinkedSince.count
+LinkedSince.links
 Linking.changed
 Linking.id
 Linking.name

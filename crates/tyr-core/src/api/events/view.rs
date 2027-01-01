@@ -171,11 +171,13 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             }
             x.matching = Some(Matching {
                 pass_unreviewed: x.items.iter().filter(|i| i.passes_unreviewed()).count(),
+                pass_younger: x.items.iter().filter(|i| i.passes_younger()).count(),
                 ..Matching::of(x.items.iter().map(|i| Some(i.status)))
             });
             x.left_out += all - x.items.len();
         }
         t.untested = super::beside::untested(&t.runs, &t.through);
+        t.linked_since = super::younger::linked_since(&t.through);
         let all = t.targets.len();
         (t.targets)
             .retain(|r| at(&r.item).is_some_and(|r| found.contains(&r) || evidence.contains(&r)));
@@ -296,7 +298,13 @@ mod tests {
             v.as_object_mut().unwrap().remove("query");
             v.as_object_mut().unwrap().remove("query_problems");
             for t in v["types"].as_array_mut().unwrap() {
-                for k in ["targets", "left_out", "matching", "untested"] {
+                for k in [
+                    "targets",
+                    "left_out",
+                    "matching",
+                    "untested",
+                    "linked_since",
+                ] {
                     t.as_object_mut().unwrap().remove(k);
                 }
                 for x in t["through"].as_array_mut().into_iter().flatten() {

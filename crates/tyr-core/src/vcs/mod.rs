@@ -451,6 +451,12 @@ pub trait Vcs {
         let _ = (commit, of);
         Ok(false)
     }
+    /// Of the commits that `to` has and `from` does not, those that stood beside `from` and are as
+    /// old or older: the last one of each branch. None on one line of history.
+    fn joined_since(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let _ = (from, to);
+        crate::bail!(NotAllowed, "{} cannot compare two commits", self.name())
+    }
     /// The commits, newest first, that changed files under `paths` (files or directories;
     /// empty for the whole project), each with every file it changed, also outside
     /// `paths`. A merge comes with its files against each version it joined

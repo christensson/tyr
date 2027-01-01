@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
-use tyr_core::api::events::words::{status_counts, without_result_short};
+use tyr_core::api::events::words::{Doubts, status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
@@ -841,8 +841,7 @@ impl Text for ReportResult {
                         parts[0].push_str(&format!(", {none}"));
                     }
                     for (link, per) in &t.through {
-                        let unreviewed = t.pass_unreviewed.get(link).copied().unwrap_or(0);
-                        let st: Vec<String> = (status_counts(per, unreviewed).into_iter())
+                        let st: Vec<String> = (status_counts(per, Doubts::of(t, link)).into_iter())
                             .map(|(_, said)| said)
                             .collect();
                         let st = match st.is_empty() {

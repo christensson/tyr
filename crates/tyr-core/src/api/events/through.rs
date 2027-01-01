@@ -122,10 +122,11 @@ impl Judged<'_> {
                         };
                         let since = match (outcome, of) {
                             (Verdict::Pass, Some(ev)) => {
-                                self.since_in(runs, &runs_of.needed, t, Some(x), ev)
+                                self.since_in(runs, &runs_of.needed, t, Some((x, &via)), ev)
                             }
                             _ => Default::default(),
                         };
+                        let younger = since.younger.unwrap_or_default();
                         let mut l = Linking {
                             name: self.name(t),
                             id: w.item(t).id.clone(),
@@ -144,6 +145,8 @@ impl Judged<'_> {
                             suspect: suspect.contains(&(t, x)),
                             changed_since: since.commits,
                             changed: since.changed,
+                            linked_since: younger.commits,
+                            linked_as: younger.was,
                             unreviewed: false,
                             link: link_of(t, x),
                             review: None,
@@ -202,6 +205,8 @@ impl Judged<'_> {
                             unreviewed: false,
                             changed_since: Vec::new(),
                             changed: Vec::new(),
+                            linked_since: Vec::new(),
+                            linked_as: None,
                             link: link_of(t, x),
                             review: None,
                             reviewed_in: None,
@@ -254,6 +259,7 @@ impl Judged<'_> {
             exceptions,
             may_be_in,
             pass_unreviewed: items.iter().filter(|i| i.passes_unreviewed()).count(),
+            pass_younger: items.iter().filter(|i| i.passes_younger()).count(),
             items,
             counts,
             matching: None,

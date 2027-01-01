@@ -2094,7 +2094,7 @@ Fault: The run was made on an earlier commit, so there is a warning. Since then 
 
 Near miss: `events-change-reworded`, where what they say changed.
 
-Expected: `events` and the baseline report warn once with `events-other-commit`, and no item is `outdated_pass`: `R-1` and `R-2` pass, `R-3` is `no_link`.
+Expected: `events` and the baseline report warn once with `events-other-commit`, and no item is `outdated_pass`: `R-1` and `R-2` pass, `R-3` is `no_link`. That the link of `T-2` to `R-1` is younger than the run is told beside the pass.
 
 Malfunction it reveals: a move, a line ending or a new link called a change of the requirement, so that the mark is soon ignored.
 
@@ -2102,6 +2102,46 @@ Malfunction it reveals: a move, a line ending or a new link called a change of t
 <tyr-field name="case">events-change-other-items</tyr-field>
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fcf54fc8-a065-498d-8544-e2a041a682ad" type="case">
+```
+
+### A test linked to a requirement after its run
+
+Fault: `T-1` passed on an earlier commit, and only afterwards it was linked to `R-2`: the run says nothing of whether it tests that.
+
+Near miss: The link of `T-1` to `R-1` stood at the run. That of `T-3` to `R-3` did not, but `T-3` passed again on the last commit, which has it.
+
+Expected: all three requirements pass and are counted so. `T-1` at `R-2` alone is `linked since the run`, with its commit, and 1 of the 3 is counted as that.
+
+Malfunction it reveals: a requirement counted as tested by a run that was made before anybody said that the test is about it, without a word; or that word at a link the run had, so that it is soon ignored.
+
+```xml tyr
+<tyr-field name="case">events-change-linked-later</tyr-field>
+<tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f35a6686-c388-437e-8f21-928eda212527" type="case">
+```
+
+### A link that says more of a test than it did at the run
+
+Fault: At the run `T-1` tested a part of `R-1` (`verifies_part`); since then its link is `verifies`, so the old pass counts for the whole.
+
+Near miss: The model renamed the link type `approves` to `confirms`, and with it the link of `T-2` to `R-2`. Nothing else is claimed by it.
+
+Expected: both pass. `T-1` names the type its link had at the run, and 1 item through `verifies` is counted as linked since; of `T-2` nothing is said.
+
+Malfunction it reveals: a test of a part taken for one of the whole without a word, or a renamed link type taken for a new claim.
+
+```xml tyr
+<tyr-field name="case">events-change-link-type-later</tyr-field>
+<tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"/>
 </tyr-item>
 ```
 

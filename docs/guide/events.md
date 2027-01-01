@@ -264,6 +264,23 @@ test again ends it.
 The test itself still reads `pass`: it did pass. In JSON `suspect`, `changed_since` (the commits)
 and `changed` (the names) mark it at the item.
 
+**A link younger than the run.** A test that passed and was linked to a requirement only
+afterwards still passes it: neither reads otherwise than in the run. But nobody looked at that
+run as a test of this requirement, so tyr says it at the test, beside the count and in a line of
+its own:
+
+```text
+    pass  SW-2 99fabbe4 sw_req  Stop in time  ← T-1 pass (linked since the run, 1f731a1)
+    pass  SW-3 53f01fb8 sw_req  Warn in time  ← T-3 pass (its link was verifies_part at the run, 1f731a1)
+  2 targets: 2 pass; 3 items through verifies: 3 pass (2 of them linked since the run)
+  linked since the run: SW-2 ← T-1, SW-3 ← T-3 (verifies_part before): read whether the runs tested these items, or run the tests again
+```
+
+One run that had the link is enough to end it. A moved test or requirement, a new key, and a link
+type renamed in the model are no new link, nor is one that was made on a branch before the run's
+commit and merged after it. Where some passes also have no review recorded, the count says only
+that. In JSON: `linked_since` and `linked_as` at the test, `pass_younger` beside the counts.
+
 **Where tyr cannot know**, a pass counts as always, and the output says so:
 
 - A run on the last commit is compared with nothing. If the project has uncommitted changes, a

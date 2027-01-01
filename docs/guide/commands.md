@@ -789,8 +789,8 @@ To repair   2 errors, 3 warnings  (`tyr check`)
 - **Tested**: only with `--events PATH`, a run's files or globs, in quotes. How many requirements
   pass and how many don't, counted as [`tyr events`](events.md) judges them, an outdated pass and
   one without a result apart, with the run's commit, and how many of those that pass do so over a
-  [link with no review recorded](events.md#outdated-passes). A failing test that links to no requirement
-  reads `1 fail outside these items`:
+  [link with no review recorded, or else one made after the run](events.md#outdated-passes). A
+  failing test that links to no requirement reads `1 fail outside these items`:
 
   ```text
   $ tyr info --events 'build/logs/*.log'

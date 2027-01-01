@@ -14,7 +14,7 @@ use crate::api::events::open::TARGETS;
 use crate::api::events::results::{
     NOT_THE_EVIDENCE, PROBLEMS, Shown, TARGETS_PASS, Tone, WHOLE_RUN, judged_ago,
 };
-use crate::api::events::words::{count_of, made_elsewhere, over_unreviewed};
+use crate::api::events::words::{Doubts, count_of, made_elsewhere};
 use crate::api::events::{EventsResult, Status, TypeSection, Verdict};
 use crate::api::report::{EventTypeVerdict, event_type_verdicts};
 use crate::api::stamp::FileStamp;
@@ -413,10 +413,10 @@ fn type_rows(t: &Tested, x: &TestedType, label: &str) -> Vec<Row> {
     // A pass all the same, so said after what the others are looked at for.
     for (row, (link, counts)) in out.iter_mut().zip(&x.counts.through) {
         let pass = counts.get(&Status::Pass).copied().unwrap_or(0);
-        let n = x.counts.pass_unreviewed.get(link).copied().unwrap_or(0);
-        if let Some(said) = over_unreviewed(n, pass) {
+        let doubts = Doubts::of(&x.counts, link);
+        if let Some(said) = doubts.beside(pass) {
             let mut said = part(Tone::Warn, said);
-            if x.to_review.contains(link) {
+            if doubts.unreviewed > 0 && x.to_review.contains(link) {
                 said.open = Some(Open::Review);
             }
             row.parts.insert(1, said);

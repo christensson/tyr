@@ -1613,6 +1613,48 @@ impl Vcs for Git {
         Ok(missing.trim().is_empty())
     }
 
+    fn joined_since(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let (from, to) = (self.commit(from)?, self.commit(to)?);
+        let listed = self.run(&[
+            "rev-list",
+            "--topo-order",
+            "--reverse",
+            "--parents",
+            "--timestamp",
+            &to,
+            &format!("^{from}"),
+            "--",
+        ])?;
+        // Those made on `from`, which come after it, and those that are not.
+        let mut after: HashSet<&str> = HashSet::from([from.as_str()]);
+        let mut beside: Vec<(i64, &str, Vec<&str>)> = Vec::new();
+        for line in listed.lines() {
+            let mut words = line.split(' ');
+            let (Some(Ok(at)), Some(id)) = (words.next().map(str::parse), words.next()) else {
+                bail!(Internal, "git rev-list gave '{line}'");
+            };
+            let parents: Vec<&str> = words.collect();
+            match parents.iter().any(|p| after.contains(p)) {
+                true => {
+                    after.insert(id);
+                }
+                false => beside.push((at, id, parents)),
+            }
+        }
+        if beside.is_empty() {
+            return Ok(Vec::new());
+        }
+        let made = self.run(&["log", "-1", "--format=%ct", &from, "--"])?;
+        let made: i64 = (made.trim().parse())
+            .map_err(|_| err!(Internal, "git log gave the time '{}'", made.trim()))?;
+        beside.retain(|(at, _, _)| *at <= made);
+        let before: HashSet<&str> = (beside.iter()).flat_map(|b| b.2.iter().copied()).collect();
+        Ok((beside.iter())
+            .filter(|b| !before.contains(b.1))
+            .map(|b| b.1.to_string())
+            .collect())
+    }
+
     fn apart(&self, from: &str, to: &str) -> Result<Vec<Apart>> {
         let (from, to) = (&*self.commit(from)?, &*self.commit(to)?);
         let top = self.top()?;

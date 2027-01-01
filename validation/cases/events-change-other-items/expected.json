@@ -35,6 +35,12 @@
         },
         "events": 2,
         "label": "Test results",
+        "linked_since": {
+          "count": 1,
+          "links": [
+            "R-1 ← T-2"
+          ]
+        },
         "outcome": {
           "fail": [
             "failed"
@@ -151,6 +157,9 @@
                   },
                   {
                     "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "linked_since": [
+                      "<base>"
+                    ],
                     "name": "T-2",
                     "outcome": "pass"
                   }
@@ -177,7 +186,8 @@
                 ]
               }
             ],
-            "link": "verifies"
+            "link": "verifies",
+            "pass_younger": 1
           }
         ],
         "type": "result"
@@ -215,6 +225,12 @@
           },
           "events": 2,
           "label": "Test results",
+          "linked_since": {
+            "count": 1,
+            "links": [
+              "R-1 ← T-2"
+            ]
+          },
           "outcome": {
             "fail": [
               "failed"
@@ -331,6 +347,9 @@
                     },
                     {
                       "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "linked_since": [
+                        "<base>"
+                      ],
                       "name": "T-2",
                       "outcome": "pass"
                     }
@@ -357,7 +376,8 @@
                   ]
                 }
               ],
-              "link": "verifies"
+              "link": "verifies",
+              "pass_younger": 1
             }
           ],
           "type": "result"
@@ -467,6 +487,9 @@
             "label": "Test results",
             "outcomes": {
               "pass": 2
+            },
+            "pass_younger": {
+              "verifies": 1
             },
             "targets": 2,
             "through": {

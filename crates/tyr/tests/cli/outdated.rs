@@ -197,6 +197,84 @@ fn a_change_since_the_run() {
     assert!(!r.stdout.contains("outdated"), "{}", r.stdout);
 }
 
+/// <tyr-item id="d35adf39-0048-40b2-9af3-d0940ccda2c3" type="integrationtest">
+/// A requirement whose test was linked to it after the run, or whose link tested only a part then,
+/// passes in `events`, with `--summary` and `--strict` too, `report` and `info` as before, and each
+/// says so beside its count in one number; the test names the run's commit, `events` what to do,
+/// and JSON the links, with `--summary` too. A query counts those it matches.
+/// <tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_link_younger_than_the_run() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    let case = cases.join("events-change-linked-later");
+    common::copy_dir(&case.join("base"), p);
+    if !git(p, &["init", "-q"]) {
+        return;
+    }
+    write_file(p, ".gitignore", "*.log\n");
+    let first = commit(p);
+    let short = &first[..7];
+    std::fs::copy(case.join("r.md"), p.join("r.md")).unwrap();
+    let last = commit(p);
+    for (log, of) in [("run.log", &first), ("again.log", &last)] {
+        let text = std::fs::read_to_string(case.join(log)).unwrap();
+        let text = text.replace("<base>", of).replace("<head>", of);
+        write_file(p, log, &text);
+    }
+    let said = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    let count = "3 pass (1 of them linked since the run)\n";
+    let line =
+        "\n  linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again\n";
+    let row = format!("← T-1 pass (linked since the run, {short})\n");
+    let out = said(&["events", "*.log"]);
+    for want in [count, line, row.as_str(), "\nok: "] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    assert_eq!(out.matches("(linked since").count(), 1, "{out}");
+    let out = said(&["events", "*.log", "--summary"]);
+    for want in [count, line] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    let out = said(&["report", "--events", "*.log"]);
+    for want in [
+        "through verifies: 3 pass (1 of them linked since the run)",
+        &format!("| pass | T-1 pass (linked since the run, {short}) |"),
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    let out = said(&["info", "--events", "*.log"]);
+    assert!(
+        out.contains("3 pass, 1 of them linked since the run"),
+        "{out}"
+    );
+    let out = said(&["events", "*.log", "--query", "key == \"R-1\""]);
+    for want in [
+        "1 item through verifies: 1 pass\n",
+        "2 pass (1 of them linked since the run)\n",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    assert!(!out.contains("read whether"), "{out}");
+    let j = tyr(p, &["events", "*.log", "--summary", "--format", "json"]).json();
+    let t = &j["types"][0];
+    assert_eq!(
+        t["linked_since"],
+        json!({"count": 1, "links": ["R-2 ← T-1"]})
+    );
+    assert_eq!(t["through"][0]["pass_younger"], 1);
+    // Only the other commit fails `--strict`, as it does without such a link.
+    let r = tyr(p, &["events", "*.log", "--strict"]);
+    assert!(r.stdout.contains("0 errors, 1 warning"), "{}", r.stdout);
+    assert!(!r.stdout.contains("not all pass"), "{}", r.stdout);
+}
+
 /// <tyr-item id="f9070936-a9df-4df6-bba8-56962299b32b" type="integrationtest">
 /// How files are checked out makes no pass outdated: a run on the last commit passes with
 /// `--strict` in the repository, in a shallow clone, in a clone with CRLF line endings and on

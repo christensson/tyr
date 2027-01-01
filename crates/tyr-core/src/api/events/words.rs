@@ -39,24 +39,48 @@ impl Status {
 /// What stands at a pass over a link that has none.
 pub const NO_REVIEW: &str = "no review recorded";
 
-/// How many of `pass` items that pass do so over a link with no review recorded, beside that
-/// count: "2 of them over a link with no review recorded"; `None` for none. The only place that says it.
-pub fn over_unreviewed(unreviewed: usize, pass: usize) -> Option<String> {
-    let link = "over a link with no review recorded";
-    (unreviewed > 0).then(|| match (unreviewed == pass, pass) {
-        (true, 1) => link.to_string(),
-        (true, _) => format!("all {link}"),
-        (false, _) => format!("{unreviewed} of them {link}"),
-    })
+/// Of items that pass, how many do so over a link that may be doubted.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Doubts {
+    /// With no review recorded.
+    pub unreviewed: usize,
+    /// Of the others: younger than the run.
+    pub younger: usize,
+}
+
+impl Doubts {
+    /// Of the items through `link`.
+    pub fn of(t: &EventTypeVerdict, link: &str) -> Doubts {
+        let n = |of: &BTreeMap<String, usize>| of.get(link).copied().unwrap_or(0);
+        Doubts {
+            unreviewed: n(&t.pass_unreviewed),
+            younger: n(&t.pass_younger),
+        }
+    }
+
+    /// What stands beside the count of `pass` items: "2 of them over a link with no review
+    /// recorded", else "1 of them linked since the run", one doubt at a time; `None` for none.
+    /// The only place that says it.
+    pub fn beside(self, pass: usize) -> Option<String> {
+        let (n, what) = match self.unreviewed {
+            0 => (self.younger, "linked since the run"),
+            n => (n, "over a link with no review recorded"),
+        };
+        (n > 0).then(|| match (n == pass, pass) {
+            (true, 1) => what.to_string(),
+            (true, _) => format!("all {what}"),
+            (false, _) => format!("{n} of them {what}"),
+        })
+    }
 }
 
 /// The items per status, in order: "1 fail, 6 pass (2 of them over a link with no review recorded)".
-pub fn status_counts(counts: &Counts<Status>, unreviewed: usize) -> Vec<(Status, String)> {
+pub fn status_counts(counts: &Counts<Status>, doubts: Doubts) -> Vec<(Status, String)> {
     (Status::ALL.iter())
         .filter_map(|s| counts.get(s).map(|n| (*s, *n)))
         .map(|(s, n)| {
             let said = format!("{n} {}", s.word());
-            let beside = over_unreviewed(unreviewed, n).filter(|_| s == Status::Pass);
+            let beside = doubts.beside(n).filter(|_| s == Status::Pass);
             (s, beside.map_or(said.clone(), |b| format!("{said} ({b})")))
         })
         .collect()
@@ -80,16 +104,33 @@ pub fn linking_words(l: &Linking, name: &str) -> String {
 pub(super) fn linking_reasons(l: &Linking) -> Vec<String> {
     let mut why = Vec::new();
     why.extend(missing_words(&l.missing_in));
-    // A report has a column for it.
-    if l.unreviewed && l.review.is_none() {
-        why.push(NO_REVIEW.to_string());
-    }
+    why.extend(pass_reasons(l));
     if l.suspect {
         why.push("link suspect".to_string());
     }
     if !l.changed_since.is_empty() {
         let changed = l.changed.join(" and ");
-        why.push(format!("{changed} {}", since_words(&l.changed_since)));
+        why.push(format!(
+            "{changed} {}",
+            since_words("changed", &l.changed_since)
+        ));
+    }
+    why
+}
+
+/// What a reader must know of a link that a pass counts over: that it has no review, and that it
+/// is younger than the run.
+pub(super) fn pass_reasons(l: &Linking) -> Vec<String> {
+    let mut why = Vec::new();
+    // A report has a column for it.
+    if l.unreviewed && l.review.is_none() {
+        why.push(NO_REVIEW.to_string());
+    }
+    if !l.linked_since.is_empty() {
+        why.push(match &l.linked_as {
+            Some(was) => format!("its link was {was} at {}", the_runs(&l.linked_since)),
+            None => since_words("linked", &l.linked_since),
+        });
     }
     why
 }
@@ -108,7 +149,7 @@ pub fn target_words(t: &TargetRow) -> Option<String> {
 
 /// [`target_words`], each by itself.
 pub(super) fn target_reasons(t: &TargetRow) -> Vec<String> {
-    let since = (!t.changed_since.is_empty()).then(|| since_words(&t.changed_since));
+    let since = (!t.changed_since.is_empty()).then(|| since_words("changed", &t.changed_since));
     missing_words(&t.missing_in)
         .into_iter()
         .chain(since)
@@ -116,10 +157,15 @@ pub(super) fn target_reasons(t: &TargetRow) -> Vec<String> {
 }
 
 /// "changed since the run, 1f731a1", or of several commits "since the runs, …".
-fn since_words(commits: &[String]) -> String {
+fn since_words(what: &str, commits: &[String]) -> String {
+    format!("{what} since {}", the_runs(commits))
+}
+
+/// "the run, 1f731a1", "the runs, 1f731a1, 52ab90c".
+fn the_runs(commits: &[String]) -> String {
     let short: Vec<&str> = (commits.iter()).map(|c| c.get(..7).unwrap_or(c)).collect();
     let runs = if short.len() == 1 { "run" } else { "runs" };
-    format!("changed since the {runs}, {}", short.join(", "))
+    format!("the {runs}, {}", short.join(", "))
 }
 
 /// An item's name, with its project's id for an external project's item.
@@ -194,14 +240,7 @@ pub fn without_result_short(t: &EventTypeVerdict) -> Option<String> {
 /// without a result, then its items per status through each link.
 pub fn section_counts(t: &TypeSection) -> String {
     let items: Vec<_> = (t.through.iter())
-        .map(|x| {
-            (
-                x.link.as_str(),
-                x.item_count(),
-                &x.counts,
-                x.pass_unreviewed,
-            )
-        })
+        .map(|x| (x.link.as_str(), x.item_count(), &x.counts, x.doubts()))
         .collect();
     counts_text(
         (t.target_count(), &t.counts),
@@ -212,11 +251,11 @@ pub fn section_counts(t: &TypeSection) -> String {
 }
 
 /// Targets, then the items through each link, each with how many per outcome or status;
-/// and how many pass over a link with no review recorded; `view`: of a filtered output, where the items out of scope are not listed.
+/// and how many pass over a link that may be doubted; `view`: of a filtered output, where the items out of scope are not listed.
 pub fn counts_text(
     (targets, outcomes): (usize, &Counts<Verdict>),
     without: Option<String>,
-    items: &[(&str, usize, &Counts<Status>, usize)],
+    items: &[(&str, usize, &Counts<Status>, Doubts)],
     view: bool,
 ) -> String {
     let per: Vec<String> = (outcomes.iter())
@@ -227,8 +266,8 @@ pub fn counts_text(
         false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
     }];
     parts.extend(without);
-    for (link, count, counts, unreviewed) in items {
-        let per: Vec<String> = (status_counts(counts, *unreviewed).into_iter())
+    for (link, count, counts, doubts) in items {
+        let per: Vec<String> = (status_counts(counts, *doubts).into_iter())
             .map(|(st, said)| match view && st == Status::OutOfScope {
                 true => format!("{said} (not listed)"),
                 false => said,
@@ -363,6 +402,26 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     out
 }
 
+/// The links younger than the run that items pass over, and what to do about them, in one line.
+pub fn linked_since_line(t: &TypeSection) -> Option<String> {
+    let l = t.linked_since.as_ref()?;
+    let names = l.links.join(", ");
+    Some(match l.count - l.links.len() {
+        _ if l.count == 1 => format!(
+            "linked since the run: {names}: read whether that run tested it, or run {} again",
+            l.target
+        ),
+        more => format!(
+            "linked since the run: {names}{}: read whether the runs tested these items, or run the tests again",
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        ),
+    })
+}
+
 /// "no test in a": the expected runs in which no test of an item that passes was expected.
 pub(super) fn untested_words(i: &super::StatusRow) -> Option<String> {
     (!i.untested_in.is_empty()).then(|| format!("no test in {}", first_names(&i.untested_in)))
@@ -472,11 +531,22 @@ mod tests {
             }
         }
         assert!(told > 0 && others == 0, "{told} {others}");
-        let of = |unreviewed, pass| over_unreviewed(unreviewed, pass);
+        let both = |unreviewed, younger, pass| {
+            let doubts = Doubts {
+                unreviewed,
+                younger,
+            };
+            doubts.beside(pass)
+        };
+        let of = |unreviewed, pass| both(unreviewed, 0, pass);
         assert_eq!(of(0, 3), None);
         let link = "over a link with no review recorded";
         assert_eq!(of(1, 1).unwrap(), link);
         assert_eq!(of(3, 3).unwrap(), format!("all {link}"));
         assert_eq!(of(2, 3).unwrap(), format!("2 of them {link}"));
+        // One doubt, that there is no review first.
+        assert_eq!(both(1, 2, 3).unwrap(), format!("1 of them {link}"));
+        assert_eq!(both(0, 2, 3).unwrap(), "2 of them linked since the run");
+        assert_eq!(both(0, 3, 3).unwrap(), "all linked since the run");
     }
 }
