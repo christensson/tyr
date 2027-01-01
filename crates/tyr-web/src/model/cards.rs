@@ -299,6 +299,14 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>, source: &str) {
         type_list(o, &l.from);
         o.push_str("</td><td>");
         type_list(o, &l.to);
+        if l.outside {
+            pill(
+                o,
+                "outside selection",
+                "dim",
+                "the target is left out of the selections on purpose",
+            );
+        }
         o.push_str("</td><td>");
         if l.coverage.is_empty() {
             o.push_str("<span class=\"muted\">—</span>");
@@ -313,14 +321,6 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>, source: &str) {
                 "reviewed",
                 "rev",
                 "a change to the target makes the link suspect",
-            );
-        }
-        if l.outside {
-            pill(
-                o,
-                "outside selection",
-                "rev",
-                "the target is left out of the selections on purpose",
             );
         }
         o.push_str("</td><td class=\"num mt-num\">");
@@ -772,6 +772,8 @@ mod tests {
             1,
             "{h}"
         );
+        // At the target, not among the marks of reviews.
+        assert!(second.contains("mt-pill dim"), "{h}");
     }
 
     /// <tyr-item id="ac1e865f-4621-4614-a996-f0173017d4d4" type="unittest">
