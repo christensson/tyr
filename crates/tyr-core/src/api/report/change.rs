@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use super::closed::{Fates, Gone, fates, key, not_repaired, same_rule};
+use super::decided::{Found, decided_then};
 use super::why::{Reviews, reviews};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
@@ -455,6 +456,11 @@ pub(super) fn change(
         None => Reviews::default(),
     };
 
+    let decided = (base_ws.as_ref()).map_or_else(Found::default, |b| {
+        decided_then(&head_ws, b, base_rev, scope)
+    });
+    r.notes.extend(decided.notes);
+
     // Findings and gaps.
     let (introduced, mut closed, unchanged) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
@@ -557,6 +563,7 @@ pub(super) fn change(
             }),
             reviews_removed,
             reviews_kept: reviews_kept.len(),
+            decided: decided.counts,
             first_kept: (reviews_kept.iter().take(FIRST_KEPT))
                 .map(ReviewKept::words)
                 .collect(),
@@ -569,6 +576,7 @@ pub(super) fn change(
     }
     if wants(Section::Changed) {
         r.changed = Some(Rows::new(changed, size));
+        r.decided_changed = (!decided.changed.is_empty()).then(|| Rows::new(decided.changed, size));
         r.test_code_changed = test_code_changed(&d, size);
         r.only_reviewed = reviewed;
     }

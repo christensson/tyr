@@ -1,0 +1,14 @@
+# Synthetic project: what became of the requirements agreed at the base. Some are as they were,
+# others changed and are still called agreed.
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: status, type: {type: enum, values: [draft, in_review, agreed], done: [agreed]}, suspect: false}
+      - {name: limit, type: float}
+      - {name: owner, type: string, suspect: false}
+links:
+  - {name: refines, from: req, to: req}

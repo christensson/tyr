@@ -1,0 +1,902 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "09121914e5c4ec46b49d605f5cbbde31931bfb4146914e1d7cfb995ee8b65be4"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 9,
+      "rows": [
+        {
+          "became": "now_obsolete",
+          "change": "retired",
+          "fields": [
+            {
+              "name": "obsolete",
+              "new": "true"
+            }
+          ],
+          "item": {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 16,
+            "obsolete": true,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "The horn sounds.",
+            "type": "req"
+          }
+        },
+        {
+          "change": "removed",
+          "fields": [
+            {
+              "name": "key",
+              "old": "R-7"
+            },
+            {
+              "name": "status",
+              "old": "agreed"
+            }
+          ],
+          "item": {
+            "end_line": 35,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "key": "R-7",
+            "line": 32,
+            "short_id": "aaaaaaaa",
+            "title": "The door locks.",
+            "type": "req"
+          },
+          "links": [
+            {
+              "change": "removed",
+              "item": {
+                "end_line": 5,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "key": "R-1",
+                "line": 3,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "title": "The valve closes.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000001",
+              "type": "refines"
+            }
+          ],
+          "text": {
+            "added": 0,
+            "removed": 3,
+            "words": [
+              {
+                "op": "delete",
+                "text": "The door locks."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 10,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 7,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "The pump stops within 4 s.",
+            "type": "req"
+          },
+          "text": {
+            "added": 1,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The pump stops within "
+              },
+              {
+                "op": "delete",
+                "text": "2 "
+              },
+              {
+                "op": "insert",
+                "text": "4 "
+              },
+              {
+                "op": "equal",
+                "text": "s."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 14,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 12,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "The lamp lights.",
+            "type": "req"
+          },
+          "links": [
+            {
+              "change": "removed",
+              "item": {
+                "end_line": 5,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "key": "R-1",
+                "line": 3,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "title": "The valve closes.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000001",
+              "type": "refines"
+            }
+          ]
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "limit",
+              "new": "10.0",
+              "old": "10"
+            },
+            {
+              "name": "owner",
+              "new": "Bo",
+              "old": "Ada"
+            }
+          ],
+          "item": {
+            "end_line": 26,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "R-5",
+            "line": 21,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "The fan",
+            "type": "req"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 41,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000009",
+                "key": "R-9",
+                "line": 38,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000009",
+                "title": "The brake holds.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000009",
+              "type": "refines"
+            }
+          ],
+          "text": {
+            "added": 0,
+            "removed": 0,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The fan\nturns."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "status",
+              "new": "in_review",
+              "old": "agreed"
+            }
+          ],
+          "item": {
+            "end_line": 31,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-6",
+            "line": 28,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "The tank holds 6 l.",
+            "type": "req"
+          },
+          "text": {
+            "added": 1,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The tank holds "
+              },
+              {
+                "op": "delete",
+                "text": "5 "
+              },
+              {
+                "op": "insert",
+                "text": "6 "
+              },
+              {
+                "op": "equal",
+                "text": "l."
+              }
+            ]
+          }
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "status",
+              "new": "agreed",
+              "old": "draft"
+            }
+          ],
+          "item": {
+            "end_line": 36,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000008",
+            "key": "R-8",
+            "line": 33,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000008",
+            "title": "The belt moves.",
+            "type": "req"
+          }
+        },
+        {
+          "change": "modified",
+          "fields": [
+            {
+              "name": "limit",
+              "new": "6",
+              "old": "5"
+            }
+          ],
+          "item": {
+            "end_line": 41,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "key": "R-9",
+            "line": 38,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "title": "The brake holds.",
+            "type": "req"
+          }
+        },
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 46,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000010",
+            "key": "R-10",
+            "line": 43,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+            "title": "The light blinks twice.",
+            "type": "req"
+          },
+          "text": {
+            "added": 2,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The light "
+              },
+              {
+                "op": "delete",
+                "text": "blinks."
+              },
+              {
+                "op": "insert",
+                "text": "blinks twice."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "decided_changed": {
+      "count": 6,
+      "rows": [
+        {
+          "became": "changed",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "name": "R-2",
+            "title": "The pump stops within 4 s."
+          },
+          "now": "agreed",
+          "parts": [
+            "text"
+          ],
+          "was": "agreed"
+        },
+        {
+          "became": "changed",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "name": "R-3",
+            "title": "The lamp lights."
+          },
+          "now": "agreed",
+          "parts": [
+            "link refines R-1"
+          ],
+          "was": "agreed"
+        },
+        {
+          "became": "changed",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "name": "R-9",
+            "title": "The brake holds."
+          },
+          "now": "agreed",
+          "parts": [
+            "limit"
+          ],
+          "was": "agreed"
+        },
+        {
+          "became": "no_longer",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "name": "R-6",
+            "title": "The tank holds 6 l."
+          },
+          "now": "in_review",
+          "parts": [
+            "text"
+          ],
+          "was": "agreed"
+        },
+        {
+          "became": "obsolete",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "name": "R-4",
+            "title": "The horn sounds."
+          },
+          "now": "agreed",
+          "was": "agreed"
+        },
+        {
+          "became": "gone",
+          "field": "status",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "name": "R-7",
+            "title": "The door locks."
+          },
+          "was": "agreed"
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 0
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "09121914e5c4ec46b49d605f5cbbde31931bfb4146914e1d7cfb995ee8b65be4"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "also_changed": 1,
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "09121914e5c4ec46b49d605f5cbbde31931bfb4146914e1d7cfb995ee8b65be4"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "options": [
+      "--base HEAD"
+    ],
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "decided": [
+          {
+            "changed": 3,
+            "decided": 8,
+            "field": "status",
+            "gone": 1,
+            "newly": 1,
+            "no_longer": 1,
+            "obsolete": 1,
+            "same": 2,
+            "type": "req",
+            "values": [
+              "agreed"
+            ]
+          }
+        ],
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "progress": [
+        {
+          "done": 6,
+          "field": "status",
+          "invalid": 0,
+          "total": 8,
+          "type": "req",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 1,
+              "done": false,
+              "value": "in_review"
+            },
+            {
+              "count": 6,
+              "done": true,
+              "value": "agreed"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "09121914e5c4ec46b49d605f5cbbde31931bfb4146914e1d7cfb995ee8b65be4"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 9,
+      "rows": [
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "f0669943b77213bf",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 3,
+          "title": "The valve closes.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "2a988f7ffee33e1d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "The pump stops within 4 s.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "f7cff940a0cb74a6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 12,
+          "title": "The lamp lights.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "feff59f2410af839",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 16,
+          "obsolete": true,
+          "title": "The horn sounds.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "354206b520e866f0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 21,
+          "title": "The fan",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "in_review"
+          },
+          "file": "r.md",
+          "hash": "3ed617fa1442b1bd",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 28,
+          "title": "The tank holds 6 l.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "efc7f581ef7e749d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 33,
+          "title": "The belt moves.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "agreed"
+          },
+          "file": "r.md",
+          "hash": "89cd4edb5773709b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "R-9",
+          "line": 38,
+          "title": "The brake holds.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "draft"
+          },
+          "file": "r.md",
+          "hash": "8f8c8c06e853107e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000010",
+          "key": "R-10",
+          "line": 43,
+          "title": "The light blinks twice.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "09121914e5c4ec46b49d605f5cbbde31931bfb4146914e1d7cfb995ee8b65be4"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--since HEAD"
+    ],
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "also_changed": 1,
+      "changed": {
+        "count": 9,
+        "rows": [
+          {
+            "became": "now_obsolete",
+            "change": "retired",
+            "item": {
+              "end_line": 19,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "key": "R-4",
+              "line": 16,
+              "obsolete": true,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "title": "The horn sounds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "removed",
+            "item": {
+              "end_line": 35,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000007",
+              "key": "R-7",
+              "line": 32,
+              "short_id": "aaaaaaaa",
+              "title": "The door locks.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 10,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "key": "R-2",
+              "line": 7,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "title": "The pump stops within 4 s.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 14,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "R-3",
+              "line": 12,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "title": "The lamp lights.",
+              "type": "req"
+            },
+            "parts": [
+              "links"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "limit",
+                "new": "10.0",
+                "old": "10"
+              },
+              {
+                "name": "owner",
+                "new": "Bo",
+                "old": "Ada"
+              }
+            ],
+            "item": {
+              "end_line": 26,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "key": "R-5",
+              "line": 21,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "title": "The fan",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "status",
+                "new": "in_review",
+                "old": "agreed"
+              }
+            ],
+            "item": {
+              "end_line": 31,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "key": "R-6",
+              "line": 28,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "title": "The tank holds 6 l.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "status",
+                "new": "agreed",
+                "old": "draft"
+              }
+            ],
+            "item": {
+              "end_line": 36,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000008",
+              "key": "R-8",
+              "line": 33,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000008",
+              "title": "The belt moves.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "modified",
+            "fields": [
+              {
+                "name": "limit",
+                "new": "6",
+                "old": "5"
+              }
+            ],
+            "item": {
+              "end_line": 41,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000009",
+              "key": "R-9",
+              "line": 38,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000009",
+              "title": "The brake holds.",
+              "type": "req"
+            },
+            "parts": [
+              "fields"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 46,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000010",
+              "key": "R-10",
+              "line": 43,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "The light blinks twice.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      },
+      "now_obsolete": 1
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "progress": [
+        {
+          "done": 6,
+          "field": "status",
+          "invalid": 0,
+          "total": 8,
+          "type": "req",
+          "unset": 0,
+          "values": [
+            {
+              "count": 1,
+              "done": false,
+              "value": "draft"
+            },
+            {
+              "count": 1,
+              "done": false,
+              "value": "in_review"
+            },
+            {
+              "count": 6,
+              "done": true,
+              "value": "agreed"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

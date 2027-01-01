@@ -939,6 +939,39 @@ fn report_names_reviews_of_changed_items() {
     assert!(!r.stdout.contains("though the item"), "{}", r.stdout);
 }
 
+/// <tyr-item id="7dab80dd-6085-4b1d-9a74-f6d7f8c2b9a8" type="integrationtest">
+/// `report --base` says in a line of the verdict what became of the items decided at the base,
+/// also with `--summary`, and names each that is not the same in a folded table; the line is not
+/// there when all are the same.
+/// <tyr-link type="verifies" target="2a8fb65d-30d0-4481-a5cb-84d32872994f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_says_what_became_of_decided_items() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !case_with_base(p, "report-change-decided") {
+        return;
+    }
+    let line = "\n**Decided at HEAD:** req 8 agreed; of these 2 the same, 3 changed and still agreed, 1 no longer agreed, 1 obsolete, 1 gone · 1 newly agreed\n";
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    for want in [
+        line,
+        "<details><summary>Decided at HEAD, and not the same now (6)</summary>\n\nNothing here was set back",
+        "| Item | Was | Now | What changed |\n|---|---|---|---|\n| R-2 The pump stops within 4 s. | agreed | agreed | text |\n",
+        "| R-3 The lamp lights. | agreed | agreed | link refines R-1 |\n",
+        "| R-6 The tank holds 6 l. | agreed | in_review | text |\n",
+        "| R-7 The door locks. | agreed | gone |  |\n",
+    ] {
+        assert!(r.stdout.contains(want), "no '{want}' in\n{}", r.stdout);
+    }
+    let r = tyr(p, &["report", "--base", "HEAD", "--summary"]);
+    assert!(r.stdout.contains(line), "{}", r.stdout);
+    assert!(git(p, &["checkout", "-q", "HEAD", "."]));
+    let r = tyr(p, &["report", "--base", "HEAD"]);
+    assert!(!r.stdout.contains("Decided at"), "{}", r.stdout);
+}
+
 /// <tyr-item id="78d25652-e5d3-4e1d-9c60-626ee1b1ae0a" type="integrationtest">
 /// `report --base` and `--since` name in one line a test whose code changed below an item that
 /// did not, also committed, with `--head` and when its link was reviewed meanwhile, in few words

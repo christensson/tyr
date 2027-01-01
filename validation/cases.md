@@ -3881,6 +3881,26 @@ Malfunction it reveals: A reviewed link of a test whose text is another one pass
 ```
 
 ```xml tyr
+<tyr-item id="5f6f0a51-0c0e-4b7e-9f0b-6a9d1d7f3b52" type="case">
+```
+
+### What became of the agreed requirements
+
+Fault: Eight requirements were agreed at the base. Of `R-2` the text is another one and it is still agreed, `R-9` has another limit, and `R-3` lost its link to `R-1`; `R-4` is obsolete, `R-6` was reworded and set back to `in_review`, and `R-7` is gone.
+
+Near miss: `R-1` is as it was. Of `R-5` only the owner changes, which does not count (`suspect: false`), its text is wrapped otherwise, its limit is written `10.0` for `10`, and it gets another link. `R-10` is a draft in both versions, with another text, and `R-8` was a draft and is agreed now.
+
+Expected: `report --base HEAD` says in the verdict that of eight agreed two are the same, three changed and still agreed, one no longer agreed, one obsolete and one gone, and one newly agreed; `decided_changed` has the six with what changed, `R-2` (text), `R-3` (link refines R-1) and `R-9` (limit) first. `check` and every other count are as without it.
+
+Malfunction it reveals: A requirement taken for agreed as it is now though the yes was given to another text, or one that was retired or is gone counted among those that are the same.
+
+```xml tyr
+<tyr-field name="case">report-change-decided</tyr-field>
+<tyr-link type="verifies" target="2a8fb65d-30d0-4481-a5cb-84d32872994f"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="18398c3a-c812-4a79-bbc5-30c20c05b429" type="case">
 ```
 

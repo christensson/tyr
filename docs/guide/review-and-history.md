@@ -194,6 +194,13 @@ the same call. The command names the value that the model lists before the first
 that one is a refusal such as `rejected`, there is none.
 
 Lists and the first pages say nothing of it: the files don't tell for which text a value was given.
+Ask with the version at which it was agreed, `tyr report --base m2 --section verdict,changed`:
+
+```
+**Decided at m2:** req 20 agreed; of these 12 the same, 7 changed and still agreed, 1 obsolete · 4 newly agreed
+```
+
+A table below names each that is not the same, with what changed, those still agreed first.
 
 ### When a link was reviewed
 
@@ -734,6 +741,10 @@ the working tree, or with `--head REV`:
   changed in it, and in a line of the verdict how many and the first three: `2 reviews stand though
   the item they are written in changed since v1.0: SW-7 → SYS-12 (text), …`. Nothing waits for a
   review by it ([what a review doesn't notice](#what-a-review-doesnt-notice));
+- what became of the items that were decided at REV: in the first lines how many are the same, and
+  each other one with its value then and now ([When a decided item
+  changes](#when-a-decided-item-changes)). Two items with one id are not compared, and a note says
+  where the model alone, by another `done:`, makes an item decided or not;
 - in a line, the tests whose code changed though their items did not (below);
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer

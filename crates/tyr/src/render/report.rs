@@ -12,8 +12,9 @@ use tyr_core::api::events::words::{status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
-    Change, ChangedItem as ReportChanged, CheckVerdict, DiffMarks, EventsVerdict, ExternalVersion,
-    Mode, Named, OpenLink, ReportResult, Reviewed, Rows, TraceRow, VersionInfo, Words,
+    Change, ChangedItem as ReportChanged, CheckVerdict, DecidedChanged, DecidedNow, DiffMarks,
+    EventsVerdict, ExternalVersion, Mode, Named, OpenLink, ReportResult, Reviewed, Rows, TraceRow,
+    VersionInfo, Words,
 };
 use tyr_core::api::stamp::ExternalStamp;
 use tyr_core::diagnostic::Diagnostic;
@@ -913,6 +914,14 @@ impl Text for ReportResult {
                     parts.push(format!("**not known: what changed in {}**", of.join(", ")));
                 }
                 out.push_str(&format!("**The change:** {}\n\n", parts.join(" · ")));
+                for d in ch.decided.iter().filter(|d| !d.all_the_same()) {
+                    out.push_str(&format!(
+                        "**Decided at {}:** {} {}\n\n",
+                        at_base(self.base.as_ref()),
+                        cell(&d.item_type),
+                        cell(&d.words())
+                    ));
+                }
                 if ch.reviews_kept > 0 {
                     let more = match ch.reviews_kept > ch.first_kept.len() {
                         true => ", …",
@@ -1301,6 +1310,14 @@ impl Text for ReportResult {
                 &mut out,
                 &format!("Changed items ({}{reviewed})", c.count),
                 &t,
+            );
+        }
+        if let Some(r) = &self.decided_changed {
+            let base = at_base(self.base.as_ref());
+            section(
+                &mut out,
+                &format!("Decided at {base}, and not the same now ({})", r.count),
+                &decided_changed(r),
             );
         }
         if let Some(i) = &self.impact {
@@ -1823,8 +1840,49 @@ fn kept_line(n: usize, base: Option<&VersionInfo>) -> String {
     format!(
         "{} {stand} though the item {they} written in changed since {}",
         count(n, "review"),
-        base.map_or_else(|| "the base".to_string(), |b| cell(&b.rev))
+        at_base(base)
     )
+}
+
+/// The base by the name it was given.
+fn at_base(base: Option<&VersionInfo>) -> String {
+    base.map_or_else(|| "the base".to_string(), |b| cell(&b.rev))
+}
+
+/// What the list of the items that are not as they were decided says, and what it asks.
+const DECIDED_CHANGED: &str = "Nothing here was set back by tyr. An item that changed and is still decided carries the yes that another content got: read whether it holds.\n\n";
+
+/// The items decided at the base that are not the same now.
+fn decided_changed(r: &Rows<DecidedChanged>) -> String {
+    let mut t = String::new();
+    if r.rows.is_empty() {
+        return t;
+    }
+    t.push_str(DECIDED_CHANGED);
+    t.push_str("| Item | Was | Now | What changed |\n|---|---|---|---|\n");
+    for d in &r.rows {
+        let value = || d.now.clone().unwrap_or_else(|| format!("no {}", d.field));
+        let now = match d.became {
+            DecidedNow::Changed | DecidedNow::Otherwise => value(),
+            DecidedNow::NoLonger if d.now.as_ref() == Some(&d.was) => {
+                format!("{}, which the model does not count as decided now", d.was)
+            }
+            DecidedNow::NoLonger => value(),
+            DecidedNow::Obsolete => "obsolete".to_string(),
+            DecidedNow::Gone => "gone".to_string(),
+            DecidedNow::NotCompared => "not known: two items have its id".to_string(),
+        };
+        t.push_str(&format!(
+            "| {} {} | {} | {} | {} |\n",
+            cell(&d.item.name),
+            title(&d.item.title),
+            cell(&d.was),
+            cell(&now),
+            cell(&d.parts.join(", "))
+        ));
+    }
+    t.push_str(&more(r));
+    t
 }
 
 /// What the list of the reviews that stand though their item changed says, and what it asks.

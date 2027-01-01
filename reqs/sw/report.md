@@ -283,3 +283,22 @@ It shall be information only: no link shall be suspect or wait for a review by i
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2a8fb65d-30d0-4481-a5cb-84d32872994f" type="sw-req" status="implemented" uses="U5">
+```
+
+### What became of the items that were decided
+
+With `--base REV`, the report shall say of the items that were decided at the base (`done:`, SW-MODEL-31) and not obsolete there, by type and field, how many are the same now, changed and still decided by the same value, decided by another one, no longer decided, obsolete, gone and not compared, which together are all of them, and how many are decided since: a line of the verdict (`**Decided at m2:** req 20 agreed; of these 12 the same, 7 changed and still agreed, 1 obsolete · 4 newly agreed`), left out where all are the same. In the section `changed` a table shall name each that is not the same, with its value then and now and what changed, those still decided first (`decided` of the verdict and `decided_changed` in JSON).
+
+What changed is told as at a write (SW-EDIT-35), and a name that only the model changed is no change. Each version shall be read by its own model and items be matched by id, wherever they stand. Not compared shall be an item whose id two items have in one of the versions, and one of a field that the model at the head no longer gives `done:`. Where the model alone, and no change of the item, makes it decided or not, a note shall say so, and the item shall not count as decided since.
+
+It shall be information only: no other count, verdict or exit status shall differ.
+
+```xml tyr
+<tyr-field name="key">SW-REP-19</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

@@ -117,9 +117,10 @@ wording rules (`required_words`, `one_requirement`) on requirement types.
 
 **A7. Every requirement change is merged through an approved change review.**
 No direct push to main. The approver reads the host's diff of the files, and the pipeline's
-`tyr report --base` comment: changed requirements as word diffs, links made suspect,
-findings and gaps introduced, model and input changes. An item made from existing prose is
-marked "made from the text", with only the changed words shown.
+`tyr report --base` comment: changed requirements as word diffs, those still called
+decided though they changed, links made suspect, findings and gaps introduced, model and input
+changes. An item made from existing prose is marked "made from the text", with only the changed
+words shown.
 - Why: the change review is the record of the change and of its review. The host's diff is
   independent of tyr: it is what makes a wrong write by tyr visible.
 - If not met: no record of who reviewed what, and tyr's writes go unchecked.

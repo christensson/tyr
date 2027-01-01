@@ -512,7 +512,8 @@ field_types:
 - A type taken from another project ([Several projects](several-projects.md)) brings its `done`,
   so that it means the same in every project that takes it; an entry with `from:` can give none of
   its own. A project that needs another meaning defines a type of its own.
-- What is decided is decided for a text. A write that changes the text and leaves the value says so
+- What is decided is decided for a text. A write that changes the text and leaves the value says so,
+  and a report of a change lists such items
   ([When a decided item changes](review-and-history.md#when-a-decided-item-changes)); tyr sets no
   value back.
 - `tyr report --base` names it among the weakened rules when more values mean done, or items are no

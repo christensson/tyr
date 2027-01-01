@@ -2355,6 +2355,15 @@
       ]
     },
     {
+      "case": "report-change-decided",
+      "hash": "82b6268f6625675b",
+      "id": "5f6f0a51-0c0e-4b7e-9f0b-6a9d1d7f3b52",
+      "title": "What became of the agreed requirements",
+      "verifies": [
+        "SW-REP-19"
+      ]
+    },
+    {
       "case": "report-change-document",
       "hash": "a80424ca150fcd92",
       "id": "2e1a154f-b5df-48e7-b52a-2db80299ee5e",
@@ -5386,6 +5395,18 @@
     },
     {
       "cases": [
+        "report-change-decided"
+      ],
+      "hash": "907e8df720530153",
+      "id": "2a8fb65d-30d0-4481-a5cb-84d32872994f",
+      "key": "SW-REP-19",
+      "title": "What became of the items that were decided",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
         "report-change-nested-model",
         "run-time/hidden-changes"
       ],
@@ -5566,6 +5587,7 @@
         "SW-REP-16",
         "SW-REP-17",
         "SW-REP-18",
+        "SW-REP-19",
         "SW-VCS-22",
         "SW-VCS-23"
       ],

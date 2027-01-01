@@ -18,6 +18,22 @@
     "changed": {
       "count": 0
     },
+    "decided_changed": {
+      "count": 1,
+      "rows": [
+        {
+          "became": "no_longer",
+          "field": "grade",
+          "item": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "name": "R-1",
+            "title": "Built, and approved by nobody."
+          },
+          "now": "mid",
+          "was": "mid"
+        }
+      ]
+    },
     "findings": {
       "closed": {
         "count": 0
@@ -94,6 +110,10 @@
         "field_types[status] (from up).done: `implemented` counts as done now"
       ]
     },
+    "notes": [
+      "`done:` of req grade is not as it was at HEAD: for 1 item the model, not a change of the item, says otherwise whether it is decided",
+      "`done:` of req status is not as it was at HEAD: for 1 item the model, not a change of the item, says otherwise whether it is decided"
+    ],
     "options": [
       "--base HEAD"
     ],
@@ -103,6 +123,28 @@
     "verdict": {
       "change": {
         "compared": true,
+        "decided": [
+          {
+            "decided": 2,
+            "field": "grade",
+            "no_longer": 1,
+            "same": 1,
+            "type": "req",
+            "values": [
+              "mid",
+              "high"
+            ]
+          },
+          {
+            "decided": 1,
+            "field": "status",
+            "same": 1,
+            "type": "req",
+            "values": [
+              "approved"
+            ]
+          }
+        ],
         "findings_closed": 0,
         "findings_introduced": 0,
         "gaps_closed": 0,

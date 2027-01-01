@@ -36,6 +36,7 @@ use crate::{Result, bail};
 mod change;
 mod closed;
 mod columns;
+mod decided;
 mod options;
 mod weakened;
 mod why;
@@ -43,6 +44,7 @@ mod why;
 pub use change::without_places;
 use change::{change, only_reviewed};
 use columns::Columns;
+pub use decided::{DecidedChanged, DecidedNow, DecidedThen};
 use weakened::{exceptions_changed, weakened};
 use why::LinkId;
 pub use why::{ReviewAfter, ReviewDone, ReviewKept};
@@ -365,7 +367,10 @@ pub struct ChangeVerdict {
     /// never a fault.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reviews_kept: usize,
-    /// The first of them, for text output.
+    /// What became of the items decided at the base (`done:`), a type and field each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decided: Vec<DecidedThen>,
+    /// The first of `reviews_kept`, for text output.
     #[serde(skip)]
     pub first_kept: Vec<String>,
     /// Items whose only change is a review: under the reviews done, not the changed items.
@@ -906,6 +911,10 @@ pub struct ReportResult {
     pub since: Option<Since>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Rows<ChangedItem>>,
+    /// With `changed`: the items decided at the base that are not the same, or not so decided,
+    /// now; those still decided first, for another content than was agreed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_changed: Option<Rows<DecidedChanged>>,
     /// Items at a test function (`test_function: true` of their type) whose code below changed
     /// and that did not change themselves: said, never a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1055,6 +1064,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         gaps: None,
         reviews: None,
         reviews_kept: None,
+        decided_changed: None,
         reviewed: None,
         model: None,
         inputs: None,
