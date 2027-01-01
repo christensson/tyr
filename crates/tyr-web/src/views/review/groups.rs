@@ -5,6 +5,10 @@
 use tyr_core::api::review::card::{GROUP_ANSWERS, GroupAnswer};
 use tyr_core::api::review::{self as core};
 
+use std::collections::HashMap;
+
+use tyr_core::api::review::undo::MadeHere;
+
 use super::rows::{List, Rows, Small};
 use super::*;
 use crate::effects::{part, words};
@@ -20,6 +24,14 @@ pub struct InReview {
     pub only: RwSignal<Option<narrow::Only>>,
     /// How many links were marked since the page opened.
     pub marked: RwSignal<usize>,
+    /// The marks made in this window that `U` takes back, by project.
+    pub made: RwSignal<HashMap<String, MadeHere>>,
+    /// How many answers are on their way that add to those or take from them.
+    pub sent: StoredValue<usize>,
+    /// The links whose review was taken back, to be chosen once the list has them, and the
+    /// project's revision since which it does; no links while that is on its way. None once the
+    /// user chose something else.
+    pub back: RwSignal<Option<(Vec<String>, u64)>>,
     /// The item focused when the chosen row was settled last.
     pub focus: StoredValue<Option<Focus>>,
     /// The user narrowed the list, or widened it, and chose no row since.
@@ -38,6 +50,9 @@ impl InReview {
             small: RwSignal::new(None),
             only: RwSignal::new(None),
             marked: RwSignal::new(0),
+            made: RwSignal::new(HashMap::new()),
+            sent: StoredValue::new(0),
+            back: RwSignal::new(None),
             focus: StoredValue::new(None),
             own: StoredValue::new(false),
             awaited: StoredValue::new(false),
@@ -50,6 +65,7 @@ impl InReview {
         self.asks.with_value(crate::latest::Latest::forget);
         if self.only.with_untracked(|o| *o != only) {
             self.own.set_value(true);
+            self.back.set(None);
             self.awaited.set_value(true);
             self.only.set(only);
         }
@@ -61,6 +77,7 @@ impl InReview {
         self.small.set(None);
         self.narrow(None);
         self.focus.set_value(None);
+        self.back.set(None);
     }
 
     pub fn turn(self, words: &str, open: bool) {
@@ -295,7 +312,9 @@ impl Card {
         self.list.moved.set_value(false);
         self.asked.set(None);
         crate::keyboard::after(&["#review-list"]);
+        let made = undo::marking();
         let then = move |r: Result<Value, api::ApiError>| {
+            made(r.as_ref().ok());
             no::written(self.writing, &g.id);
             match r {
                 Ok(_) => {

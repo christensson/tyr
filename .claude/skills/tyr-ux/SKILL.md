@@ -145,7 +145,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
 
 - **Same perspectives and keys.** 1–8 (the TUI's), `j` `k` / ↑ ↓
   through the tree (in Search, Log, Impact and Review the list's rows), `f` filter, `y` `Y`, `e` edit, `R`
-  mark reviewed, `r`, `A` activity (`a` too), `p` pin, `'` the pins, `s` a diff inline or
+  mark reviewed, `U` take the last one back, `r`, `A` activity (`a` too), `p` pin, `'` the pins, `s` a diff inline or
   side by side, `v` its text as rich text or Markdown (in Model: Summary or Source), `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help

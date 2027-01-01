@@ -105,7 +105,8 @@ fn a_group_is_one_row() {
 /// <tyr-item id="cff2ced9-db24-4e73-9371-30173f5b1eed" type="unittest">
 /// A link the user chose stays chosen when its group is found, the group opened; one that
 /// stood chosen on its own gives way to the closed group. What is gone leaves its place to
-/// the next link of its group, else to what stands there. A group stays chosen as its id
+/// the nearest below it that is still there, also when others or its group went with it, and
+/// after the last one to the first row. A group stays chosen as its id
 /// changes, until the user focuses an item that is not in it.
 /// <tyr-link type="verifies" target="341fe634-bb24-4a69-a1a4-34a2e44e5d09"></tyr-link>
 /// <tyr-link type="verifies" target="52ec8eaa-4bcb-48d7-abab-1a6620db741e"></tyr-link>
@@ -117,12 +118,12 @@ fn what_is_chosen_stays_chosen() {
     let (v, found) = grouped(&[1, 2, 3, 4]);
     let open = [words.clone()];
     let closed = Rows::of(&v, Some(&found), &[], None);
-    let opened = Rows::of(&v, Some(&found), &open, None);
+    let opened = std::sync::Arc::new(Rows::of(&v, Some(&found), &open, None));
     let to = |line, open, take| Some(Settled { line, open, take });
     let link = |i: usize, at: usize, touched: bool| Was {
         link: Some(link_id(&closed.links[i])),
-        within: opened.group_of(i).map(|_| words.clone()),
-        at: Some(at),
+        list: Some(opened.clone()),
+        at,
         touched,
         ..Was::default()
     };
@@ -147,19 +148,36 @@ fn what_is_chosen_stays_chosen() {
         settle(&closed, &link(0, 1, true), &id("i2"), true),
         to(Small(0), false, false)
     );
-    // Marked: the next of the group, after its last one its first.
-    let without = |i: usize| {
-        let left = without_links(&v, &[link_id(&closed.links[i])]).unwrap();
-        Rows::of(&left, Some(&found), &open, None)
+    // Marked: the next below, after the group's last one what follows the group, whatever
+    // leaves with it; after the last of all the first row.
+    let without = |gone: &[usize], open: &[String]| {
+        let ids: Vec<String> = gone.iter().map(|&i| link_id(&closed.links[i])).collect();
+        Rows::of(&without_links(&v, &ids).unwrap(), Some(&found), open, None)
     };
-    let next = settle(&without(2), &link(2, 2, true), &id("i2"), false).unwrap();
-    assert_eq!((next.line, next.take), (Link(2), true));
-    let next = settle(&without(4), &link(4, 4, true), &id("i4"), false).unwrap();
-    assert_eq!((next.line, next.take), (Link(1), true));
-    // A group stays; gone, what stands in its place.
+    let next = |gone: &[usize], at: usize, open: &[String]| {
+        let (l, i) = (without(gone, open), gone[0]);
+        let focus = id(closed.links[i]["item"]["id"].as_str().unwrap());
+        let now = settle(&l, &link(i, at, true), &focus, false).unwrap();
+        assert!(now.take);
+        match now.line {
+            Link(i) => l.links[i]["item"]["id"].as_str().unwrap().to_string(),
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!(next(&[2], 2, &open), "i3");
+    assert_eq!(next(&[2, 1, 3], 2, &open), "i4", "others gone at once");
+    assert_eq!(next(&[4], 4, &open), "i5");
+    assert_eq!(
+        next(&[4, 1, 2, 3], 4, &open),
+        "i5",
+        "the group gone with it"
+    );
+    assert_eq!(next(&[5], 6, &[]), "Small(0)");
+    // A group stays; gone, the first of its links that stands alone now.
     let group = Was {
         group: Some(words.clone()),
-        at: Some(0),
+        list: Some(closed.clone().into()),
+        at: 0,
         touched: true,
         ..Was::default()
     };
@@ -168,10 +186,7 @@ fn what_is_chosen_stays_chosen() {
     assert_eq!(at(&closed, "i6", true), to(Link(5), false, false));
     assert_eq!(at(&closed, "i2", true), to(Small(0), false, false));
     let none = Rows::of(&v, None, &[], None);
-    assert_eq!(
-        at(&none, "i6", false),
-        to(none.stops()[0].clone(), false, true)
-    );
+    assert_eq!(at(&none, "i6", false), to(Link(1), false, true));
     // Opened anew: the group that holds the focused item's link, else the first row.
     let new = Was::default();
     assert_eq!(

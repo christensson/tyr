@@ -711,7 +711,7 @@ fn before_keys() {
     });
 }
 
-/// What `e` or `R`, pressed now, does when no letter follows: on the item or the link that was
+/// What `e`, `R` or `U`, pressed now, does when no letter follows: on the item or the link that was
 /// shown then.
 fn held(key: &str) -> Callback<()> {
     let s = store();
@@ -723,6 +723,15 @@ fn held(key: &str) -> Callback<()> {
     };
     let (marks, was) = (key == "R", link());
     let run = if marks { mark_shown } else { edit_focused };
+    if key == "U" {
+        // Of no link shown, so it stands while another is chosen.
+        return Callback::new(move |()| {
+            let same = |r: &crate::state::Route| (&r.project, r.persp) == (&at.project, at.persp);
+            if s.route.with_untracked(same) {
+                crate::views::take_back();
+            }
+        });
+    }
     Callback::new(move |()| {
         if s.route.with_untracked(|r| *r == at) && (!marks || was == link()) {
             run();

@@ -135,6 +135,9 @@ pub fn say_read_only(note: Option<&str>) -> bool {
 /// and no warning, that an item is decided as before with another content.
 pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     let (mut t, warn) = written(v, done, project);
+    if v["links"][0]["mark"].is_string() {
+        t = format!("{t} · {}", tyr_core::api::review::undo::TAKES_BACK);
+    }
     if let Ok(still) = serde_json::from_value::<StillDecided>(v["still"].clone()) {
         t = format!("{t} · {}", still.words(false));
     }
@@ -2741,7 +2744,9 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool, bool) + 
     if crate::keyboard::is_in("#mark-reviewed") {
         crate::keyboard::now(&["#review-list"]);
     }
+    let made = crate::views::review_marking();
     write_in_form("review", args, crate::state::MARKED, move |r| {
+        made(r.as_ref().ok());
         let mut changed = false;
         if let Err(e) = r.as_ref().map_err(Clone::clone) {
             let target = crate::views::name_of(&link["target"]);

@@ -12,12 +12,14 @@ pub(super) mod narrow;
 pub(super) mod no;
 mod reworded;
 pub(super) mod rows;
+pub(super) mod undo;
 pub mod when;
 
 pub use groups::InReview;
 pub use narrow::{open as show_only, show_all};
 pub use no::press_no;
 use rows::{List, Rows};
+pub use undo::{marking as review_marking, take_back};
 
 /// What tells link `l` of the list from every other: its item, type and target.
 pub fn link_id(l: &Value) -> String {
@@ -390,6 +392,7 @@ pub(super) fn review() -> AnyView {
             && matches!(focus(), Focus::Pending(_))
     });
     rows.settle();
+    undo::follow(rows);
     let chosen_id = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(link_id)));
     // The link as the cards draw it: not drawn again as an edit above its items moves them.
     let drawn = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(as_drawn)));
@@ -604,7 +607,8 @@ pub(super) fn review() -> AnyView {
                     Some(Ok(_)) => view! { <h2>{words(heading)}</h2> }.into_any(),
                 })}
                 {part(move || none_waits.get().then(|| {
-                    untrack(|| when::reviewed_links(None, tyr_core::api::review::when::SHOW))
+                    let when = untrack(|| when::reviewed_links(None, tyr_core::api::review::when::SHOW));
+                    view! { <p>{undo::button()}</p>{when} }.into_any()
                 }))}
                 // Outside the list's closure: what is typed stays as the list is read again.
                 {part(move || many.get().then(narrow::view))}
@@ -619,7 +623,7 @@ pub(super) fn review() -> AnyView {
                     {rows.view()}
                     {part(nothing)}
                     // Below the rows, all that comes and goes: nothing moves a row under the mouse.
-                    <p class="list-place muted">{part(place)}{part(marked)}{found.said()}</p>
+                    <p class="list-place muted">{part(place)}{part(marked)}{undo::button()}{found.said()}</p>
                 }.into_any()))}
             </div>
             // Outside the list's closure, as the cards' separator: a drag survives a rescan.

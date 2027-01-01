@@ -188,6 +188,25 @@ impl Rows {
             .collect()
     }
 
+    /// What shows here what `line` of `old` shows: a link, or its group while that is closed;
+    /// of a group that is none any more the first of its links.
+    fn same(&self, old: &Rows, line: &Line) -> Option<Line> {
+        let link = |i: &usize| {
+            let i = self.place(&link_id(&old.links[*i]))?;
+            let closed = self.group_of(i).filter(|&k| !self.groups[k].open);
+            Some(closed.map_or(Line::Link(i), Line::Small))
+        };
+        match line {
+            Line::Link(i) => link(i),
+            Line::Small(k) => {
+                let g = &old.groups[*k];
+                let named = self.group_named(&g.words).map(Line::Small);
+                named.or_else(|| g.members.iter().find_map(link))
+            }
+            _ => None,
+        }
+    }
+
     fn item(&self, i: usize) -> &str {
         self.links[i]["item"]["id"].as_str().unwrap_or("")
     }
@@ -238,13 +257,13 @@ impl Rows {
 /// What was chosen before the list changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Was {
-    /// A link, by its [`link_id`], and the words of the group it was in.
+    /// A link, by its [`link_id`].
     pub link: Option<String>,
-    pub within: Option<String>,
     /// A group, by its words.
     pub group: Option<String>,
-    /// Its place among [`Rows::stops`].
-    pub at: Option<usize>,
+    /// The list it was in, and its place among the [`Rows::stops`] of that.
+    pub list: Option<Arc<Rows>>,
+    pub at: usize,
     /// The user chose it, or something else, since Review was opened.
     pub touched: bool,
 }
@@ -261,9 +280,10 @@ pub struct Settled {
 
 /// What is chosen in `l`, given what was, the focused item, and whether the user focused it
 /// since (`other`): the same link or group. A link in a closed group stays chosen, its group
-/// opened, when the user chose it; else its group is chosen. For what is gone the next link of
-/// its group, else what shows a link of the focused item, else what stands in its place. `None`
-/// while the focused item is not known, and for an empty list.
+/// opened, when the user chose it; else its group is chosen. For what is gone the nearest of
+/// what stood below it and is still there, by what it is, as headings and a group's row may have
+/// gone with it; with none the first row. `None` while the focused item is not known, and for an
+/// empty list.
 pub fn settle(l: &Rows, was: &Was, focus: &Focus, other: bool) -> Option<Settled> {
     let stops = l.stops();
     let (item, pending) = match focus {
@@ -297,23 +317,23 @@ pub fn settle(l: &Rows, was: &Was, focus: &Focus, other: bool) -> Option<Settled
         let first = (other && !holds(&Line::Small(k))).then(of_item).flatten();
         return to(first.unwrap_or(Line::Small(k)), false, false);
     }
-    let at = was.at.unwrap_or(0).min(stops.len().checked_sub(1)?);
-    if let Some(k) = was.within.as_ref().and_then(|w| l.group_named(w)) {
-        let next = (stops[at..].iter().chain(&stops[..at]))
-            .find(|s| matches!(s, Line::Link(i) if l.group_of(*i) == Some(k)));
-        if let Some(next) = next {
-            return to(next.clone(), false, true);
-        }
-    }
-    if (was.group.is_none() || other)
+    let first = stops.first()?;
+    let new = was.link.is_none() && was.group.is_none();
+    if (new || other)
         && let Some(first) = of_item()
     {
         return to(first, false, false);
     }
-    if pending && was.link.is_none() && was.group.is_none() {
+    if pending && new {
         return None;
     }
-    to(stops[at].clone(), false, true)
+    let below = was.list.as_ref().and_then(|old| {
+        // A group from itself on: its links may stand alone now.
+        let from = was.at + usize::from(was.group.is_none());
+        let below = old.stops().into_iter().skip(from);
+        below.into_iter().find_map(|s| l.same(old, &s))
+    });
+    to(below.unwrap_or_else(|| first.clone()), false, true)
 }
 
 /// What the list tells of what was chosen as it is read again.
@@ -473,16 +493,13 @@ impl List {
     }
 
     /// `line` is chosen, with nothing said of its item.
-    pub fn set(self, l: &Rows, line: &Line) {
-        let at = l.stops().iter().position(|s| s == line);
+    pub fn set(self, l: &Arc<Rows>, line: &Line) {
+        let at = l.stops().iter().position(|s| s == line).unwrap_or(0);
         let small = store().in_review.small;
         self.was.update_value(|w| {
-            (w.at, w.link, w.group, w.within) = (at, None, None, None);
+            (w.list, w.at, w.link, w.group) = (Some(l.clone()), at, None, None);
             match line {
-                Line::Link(i) => {
-                    w.link = Some(link_id(&l.links[*i]));
-                    w.within = l.group_of(*i).map(|k| l.groups[k].words.clone());
-                }
+                Line::Link(i) => w.link = Some(link_id(&l.links[*i])),
                 Line::Small(k) => w.group = Some(l.groups[*k].words.clone()),
                 _ => {}
             }
@@ -516,6 +533,7 @@ impl List {
         self.was.update_value(|w| w.touched = true);
         self.moved.set_value(false);
         store().in_review.own.set_value(false);
+        store().in_review.back.set(None);
         self.set(&l, line);
     }
 
@@ -531,6 +549,19 @@ impl List {
         if let Some(k) = l.group_of(i) {
             store().in_review.turn(&l.groups[k].words, true);
         }
+    }
+
+    /// The links `ids`, whose review was taken back, are in the list again: one is chosen as the
+    /// user's, of several the first, which gives way to their closed group once that is found.
+    /// Whether one of them is there.
+    pub fn back(self, ids: &[String]) -> bool {
+        let first = (self.now()).and_then(|l| ids.iter().find(|id| l.place(id).is_some()));
+        let Some(id) = first else { return false };
+        self.reveal(id);
+        if ids.len() > 1 {
+            self.was.update_value(|w| w.touched = false);
+        }
+        true
     }
 
     /// What is chosen follows the list and the focused item ([`settle`]). The list is read

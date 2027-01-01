@@ -54,8 +54,9 @@ pub fn access_told(was: &[(String, bool)], now: &[ServedProject]) -> String {
 }
 
 /// The notice of a link marked reviewed: one after the other, each takes the last one's
-/// place, but for one that says what the check now finds.
+/// place, but for one that says what the check now finds; so does that of a review taken back.
 pub const MARKED: &str = "Marked reviewed";
+const TAKEN_BACK: &str = "Took back ";
 
 /// How long a message stays (ms): one that asks for a look longer; one that a write waits
 /// until the write has given up at the latest, should nothing tell of its end.
@@ -76,7 +77,8 @@ fn still(t: &[Toast], held: Option<u64>) -> usize {
 
 /// `new` comes below the others, in the place of one that says the same.
 pub(super) fn put(t: &mut Vec<Toast>, new: Toast, held: Option<u64>) {
-    let marked = |x: &Toast| x.text.starts_with(MARKED) && x.plain();
+    let starts = |x: &Toast| [MARKED, TAKEN_BACK].iter().any(|t| x.text.starts_with(t));
+    let marked = |x: &Toast| starts(x) && x.plain();
     let still = still(t, held);
     let mut k = 0;
     t.retain(|x| {
@@ -191,7 +193,7 @@ mod tests {
     }
     /// <tyr-item id="77ba0ba2-1b4e-47c8-9776-7d3243b7a318" type="unittest">
     /// The notice of a link marked reviewed takes the place of the last one's, so that going
-    /// through a list piles up none; one that names a finding stays, as do other notices.
+    /// through a list piles up none, and so does that of one taken back; one that names a finding stays, as do other notices.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -202,10 +204,15 @@ mod tests {
             (2, "Saved: K-1", ""),
             (3, "Marked reviewed: b verifies K-1 — check: broken", "warn"),
             (4, "Marked reviewed: c verifies K-1", ""),
+            (
+                5,
+                "Took back c verifies → K-1: it waits again (suspect).",
+                "",
+            ),
         ] {
             put(&mut t, toast(n, text, kind), None);
         }
-        assert_eq!(seen(&t).0, [2, 3, 4]);
+        assert_eq!(seen(&t).0, [2, 3, 5]);
     }
 
     /// <tyr-item id="84747002-7581-4e7e-a471-ec955bec2854" type="unittest">

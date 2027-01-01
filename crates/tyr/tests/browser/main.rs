@@ -412,3 +412,68 @@ fn a_link_is_not_marked_for_a_text_just_changed() {
         link.contains("reviewed=") && !before.contains(link)
     });
 }
+
+/// <tyr-item id="9fe55def-23dd-4bf5-9c9d-ab6f14705d59" type="integrationtest" runs_on="linux">
+/// `U` in Review takes the last review made in the window back, and its button does, also with
+/// nothing left to review: the file is as before, the link chosen again. Pressed while the
+/// answer to `R` is on its way it writes nothing and says so. Where another program wrote
+/// another mark since, nothing is written and the notice says how the link stands.
+/// <tyr-link type="verifies" target="62b86bb6-866e-44f2-9f3b-74310b0a4e30"></tyr-link>
+/// </tyr-item>
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "lane browser: needs Chrome and the browser app (cargo xtask verify --web)"]
+fn a_review_is_taken_back() {
+    let (s, c) = (Served::new(), Chrome::new());
+    let link = "<tyr-link type=\"refines\" target=\"11111111-1111-4111-8111-111111111111\"/>";
+    let p2 = "<tyr-field name=\"key\">P-2</tyr-field>\n";
+    s.change(
+        &format!("{p2}</tyr-item>\n```\n"),
+        &format!(
+            "{p2}{link}\n</tyr-item>\n```\n\n```xml tyr\n\
+             <tyr-item id=\"33333333-3333-4333-8333-333333333333\" type=\"req\">\n```\n\n\
+             ## Rest\n\nThe pump shall rest.\n\n```xml tyr\n\
+             <tyr-field name=\"key\">P-3</tyr-field>\n{link}\n</tyr-item>\n```\n"
+        ),
+    );
+    let bare = s.text();
+    let marks = |n: usize| move |t: &str| t.matches("reviewed=").count() == n;
+    let (list, item) = ("#review-list", ".item-card");
+    let w = s.window(&c, "review?item=P-2");
+    w.shows(item, "The pump shall stop.");
+    w.shows(".changed-card", "The pump shall start.");
+
+    // By its button: `R` and `U` typed at once would be of a word.
+    let sent = w.hold("review", || w.press(".changed-card", "Mark reviewed (R)"));
+    w.letter('U');
+    w.shows(NOTICES, "The last answer is still being written.");
+    assert_eq!(s.text(), bare);
+    sent.release();
+    w.file(&s.file(), "one link reviewed", marks(1));
+    w.shows(item, "The pump shall rest.");
+    w.shows(NOTICES, "U takes it back");
+    let one = s.text();
+    w.shows(".changed-card", "The pump shall start.");
+    w.letter('R');
+    w.file(&s.file(), "both links reviewed", marks(2));
+    w.shows(list, "No links to review");
+
+    w.press(list, "Take back (U)");
+    w.file(&s.file(), "the last one taken back", marks(1));
+    assert_eq!(s.text(), one);
+    w.shows(item, "The pump shall rest.");
+    w.shows(
+        NOTICES,
+        "Took back P-3 refines → P-1: it waits again (unreviewed).",
+    );
+
+    let mark = one.split("reviewed=\"").nth(1).unwrap();
+    let mark = &mark[..mark.find('"').unwrap()];
+    s.change(mark, &format!("v2:sha256:{}", "0".repeat(64)));
+    let now = s.text();
+    w.letter('U');
+    w.shows(NOTICES, "P-2 refines → P-1");
+    w.shows(NOTICES, "waits already: nothing to take back");
+    w.drops(list, "Take back (U)");
+    assert_eq!(s.text(), now);
+}

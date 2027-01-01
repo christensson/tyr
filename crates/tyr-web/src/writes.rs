@@ -165,6 +165,14 @@ const CALLS: &[(&str, &str, Says)] = &[
     ),
     ("views/review.rs", "review", Reads("version_read")),
     (
+        "views/review/undo.rs",
+        "review",
+        Each(
+            &[("views/review/undo.rs", r#""marks": made"#)],
+            "the marks made here, which the files must still hold",
+        ),
+    ),
+    (
         "views/review/groups.rs",
         "review",
         There("views/review/groups.rs", r#"json!({"group": id})"#),

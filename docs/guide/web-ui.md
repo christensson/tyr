@@ -459,6 +459,12 @@ press ↑ ↓) to give either more room.
 the item itself meanwhile, nothing is marked, a message says so, and the card shows the new text,
 or does already: look again, then `R`.
 
+**Take back** (`U`), below the list, takes the last review made in this window back, as
+`tyr review ITEM --undo` does: the link [waits again](review-and-history.md#taking-a-review-back)
+and is chosen. Pressed again, it takes back the one before it; the links of a group marked at once
+come back together. Where a link has another mark by now, because somebody reviewed it since,
+nothing is written and the notice gives the command that takes that one back.
+
 **No…** (`x`) is the other answer, for a link that does not hold: change the item's title or text,
 change the linked item, point the link at another item, remove it, or leave it suspect and go on.
 Click one or press its letter; `Esc` closes the menu. A link you point at another item leaves the list
@@ -948,7 +954,7 @@ named goes: an item changed after it is asked about again, or left as it is with
 ### Review changed links
 
 `5` opens [Review](#review): read what changed in the linked item, then **Mark reviewed**
-(`R`) and go on with the next link, or **No…** (`x`) for what to do when it does not hold.
+(`R`) and go on with the next link below, **Take back** (`U`) for the last one marked, or **No…** (`x`) for what to do when it does not hold.
 Many links after one small change are [one row](#many-links-after-one-small-change), marked
 together after a question.
 
@@ -1052,6 +1058,7 @@ wait a moment (150 ms) for a next one. `j`, `k`, digits and arrows never wait.
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves; not within a typed word |
 | `R` | Mark the link reviewed (Review), a group of links after a question; not within a typed word |
+| `U` | Take the last review made in this window back (Review), a group's whole; again: the one before it; not within a typed word |
 | → ←, Enter | In Review, show or hide the links of the group |
 | `x` | What to do when the link does not hold (Review): `T` `e` change its item's title or text, `C` change the linked item, `i` point the link at another item, `x` remove the link, `g` leave it and go on, `Esc` close; of a group: `o` judge its links one by one, `g` leave them and go on |
 | `r` | Read the project again |

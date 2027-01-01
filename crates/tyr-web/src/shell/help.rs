@@ -78,6 +78,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "mark the link reviewed (Review), a group of links after a question; not within a typed word",
     ),
     (
+        "U",
+        "take the last review made in this window back (Review), a group's whole; again: the one before it; not within a typed word",
+    ),
+    (
         "→ ←, Enter",
         "in Review, show or hide the links of the group",
     ),

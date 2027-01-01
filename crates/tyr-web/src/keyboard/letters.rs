@@ -51,7 +51,7 @@ pub fn press(key: &str, now: f64, last: Option<&Last>) -> Press {
     });
     match key {
         _ if on || next => Press::Drop,
-        "e" | "R" => Press::Wait,
+        "e" | "R" | "U" => Press::Wait,
         _ => Press::Run,
     }
 }
@@ -69,8 +69,8 @@ fn held(waiting: &str, key: &str, press: Press) -> Held {
     match (waiting, key) {
         (w, k) if w == k => Held::Stays,
         (_, "Escape") => Held::Goes,
-        // Marked, then on to the next at once.
-        ("R", _) if press != Press::Drop => Held::Runs,
+        // Marked, or taken back, then on to the next at once.
+        ("R" | "U", _) if press != Press::Drop => Held::Runs,
         _ => Held::Goes,
     }
 }
@@ -88,7 +88,7 @@ thread_local! {
     static TOLD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// A key pressed on the page, no form around it. `act` gives what `e` and `R` do here, once
+/// A key pressed on the page, no form around it. `act` gives what `e`, `R` and `U` do here, once
 /// they waited. Whether the key is done with.
 pub fn take(e: &web_sys::KeyboardEvent, act: impl Fn(&str) -> Callback<()>) -> bool {
     let key = e.key();
@@ -192,7 +192,7 @@ mod tests {
 
     /// <tyr-item id="12c0e8b6-2367-45be-8cd5-f35073eb2df6" type="unittest">
     /// A word typed on the page opens no editor and marks nothing: its letters after the
-    /// first are dropped, `e` and `R` wait for a next letter. Alone they run; so do `j`, `k`,
+    /// first are dropped, `e`, `R` and `U` wait for a next letter. Alone they run; so do `j`, `k`,
     /// digits, arrows and the same key again at any speed.
     /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
     /// </tyr-item>
@@ -214,6 +214,11 @@ mod tests {
         // Pressed twice at once it is done once: the next link has not been read.
         assert_eq!(word("RR", 90.0), ("ww".into(), ran(&["R"])));
         assert_eq!(word("RR", 300.0), ("ww".into(), ran(&["R", "R"])));
+        // `U` as `R`.
+        assert_eq!(word("Under", 90.0), ("wxxxx".into(), ran(&[])));
+        assert_eq!(word("UU", 90.0), ("ww".into(), ran(&["U"])));
+        assert_eq!(word("Uj", 30.0), ("w.".into(), ran(&["U"])));
+        assert_eq!(word("RU", 300.0), ("ww".into(), ran(&["R", "U"])));
         assert_eq!(word("ti", 199.0).0, ".x");
         assert_eq!(word("ti", 201.0).0, "..");
         let keys = typed(&["R", "ArrowDown", "t", "ArrowDown", "e", "Escape"], 30.0);

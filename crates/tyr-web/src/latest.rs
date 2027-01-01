@@ -407,7 +407,8 @@ views/document.rs 2
 views/impact.rs 1
 views/log.rs 3
 views/overview.rs 1
-views/results.rs 1";
+views/results.rs 1
+views/review/undo.rs 2";
 
     /// `code` without what is asked in a [`Question`].
     fn without_questions(code: &str) -> String {
