@@ -349,12 +349,9 @@ fn an_old_link_is_not_told() {
     assert_eq!(said(&repo.judged(&[&none]), "R-2"), "");
 
     // A shallow clone does not have the run's commit.
-    let clone = repo.dir.join(".git").join("clone");
-    let to = clone.to_str().unwrap();
-    git(
-        &repo.dir,
-        &["clone", "-q", "--depth", "1", &file_url(&repo.dir), to],
-    );
+    let (inside, from) = (repo.dir.join(".git"), file_url(&repo.dir));
+    git(&inside, &["clone", "-q", "--depth", "1", &from, "clone"]);
+    let clone = inside.join("clone");
     std::fs::copy(repo.dir.join("run.log"), clone.join("run.log")).unwrap();
     let log = std::fs::read_to_string(clone.join("run.log")).unwrap();
     std::fs::write(clone.join("run.log"), log.replace(&none, &a)).unwrap();
