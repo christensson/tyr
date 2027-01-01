@@ -136,6 +136,8 @@ pub enum At {
     Trace,
     /// Any other place.
     Mention,
+    /// The item of another project, without that project's name: it leads nowhere.
+    Bare,
 }
 
 /// What a status means for the reader, whatever its word.
@@ -254,6 +256,11 @@ pub(super) fn item(name: &str) -> Line {
 /// The name of an item where the report tells of it.
 pub(super) fn home(name: &str) -> Line {
     Line(vec![Inline::Item(joined(name), At::Home)])
+}
+
+/// The name of another project's item without the project.
+pub(super) fn bare(name: &str) -> Line {
+    Line(vec![Inline::Item(joined(name), At::Bare)])
 }
 
 pub(super) fn strong(l: Line) -> Line {

@@ -358,7 +358,7 @@ The page shall need nothing else: no script, no request, no other file; its styl
 
 ### Text stays text in the page
 
-Text of items, fields, files, events, revisions and projects shall be text in the HTML page: it starts no element and no attribute, a control character but a tab or a line end is shown as U+FFFD, and a sign that turns the direction of writing holds only for the text it stands in. No address in such a text shall become a link; a link shall lead only to a place in the page. The page shall carry a Content-Security-Policy that lets nothing be loaded, run or sent. It shall hold no tag of tyr's, so that one written into a project adds no item, no event and no finding.
+Text of items, fields, files, events, revisions and projects shall be text in the HTML page: it starts no element and no attribute, a control character but a tab or a line end, and a sign that turns the direction of writing, is shown as U+FFFD. No address in such a text shall become a link; a link shall lead only to a place in the page. The page shall carry a Content-Security-Policy that lets nothing be loaded, run or sent. It shall hold no tag of tyr's, so that one written into a project adds no item, no event and no finding.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-22</tyr-field>
@@ -372,7 +372,7 @@ Text of items, fields, files, events, revisions and projects shall be text in th
 
 ### Names as links in the page
 
-In the HTML page an item shall have one place, its row in the list of items or its heading among the changed items, with its name as the anchor, and its first row in the trace another; its name elsewhere shall be a link to its place, in the list of items to its row in the trace. A name that two items have, in the version reported on or the one compared with, one that the report tells nothing more of, and one that can be no anchor (with white space, a control character or `%`, or that starts with `s.` or `t.`) shall be no link.
+In the HTML page an item shall have one place, its row in the list of items or its heading among the changed items, with its name as the anchor, and its first row in the trace another; its name elsewhere shall be a link to its place, in the list of items to its row in the trace. A name that two items have, in the version reported on or the one compared with, one of another project given without that project, one that the report tells nothing more of, and one that can be no anchor (with white space, a control character or `%`, or that starts with `s.` or `t.`) shall be no link.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-23</tyr-field>

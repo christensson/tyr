@@ -77,7 +77,7 @@ impl<'a> Places<'a> {
             Some((name, At::Trace)) => {
                 trace.insert(name);
             }
-            Some((_, At::Mention)) | None => {}
+            Some((_, At::Mention | At::Bare)) | None => {}
         };
         for b in &r.blocks {
             let Block::Section(s) = b else { continue };
@@ -108,6 +108,7 @@ impl<'a> Places<'a> {
             At::Home => trace(),
             At::Trace => home(),
             At::Mention => home().or_else(trace),
+            At::Bare => None,
         }
     }
 }
@@ -143,7 +144,8 @@ fn address(before: &str, name: &str) -> String {
 }
 
 /// `t` as text, or as the value of an attribute in quotes: the one place that escapes. A
-/// control character is shown as the sign for one that can't be.
+/// control character is shown as the sign for one that can't be, and so is one that turns the
+/// direction of writing: it would turn tyr's words beside it.
 fn escape(out: &mut String, t: &str) {
     for c in t.chars() {
         match c {
@@ -153,6 +155,7 @@ fn escape(out: &mut String, t: &str) {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
             '\n' | '\t' => out.push(c),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => out.push('\u{fffd}'),
             c if c.is_control() => out.push('\u{fffd}'),
             c => out.push(c),
         }
@@ -163,11 +166,6 @@ fn escaped(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     escape(&mut out, t);
     out
-}
-
-/// Whether `t` may turn the direction of what follows it on its line.
-fn turns(t: &str) -> bool {
-    t.contains(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
 }
 
 /// The words of a line, for the contents.
@@ -184,6 +182,16 @@ fn plain(out: &mut String, l: &Line) {
             Inline::Break | Inline::Soft => out.push(' '),
         }
     }
+}
+
+/// Whether `l` has a word so long that a table with it may be wider than paper, where nobody
+/// can scroll: it may break anywhere there.
+fn holds_long_word(l: &Line) -> bool {
+    const LONG: usize = 30;
+    let mut text = String::new();
+    plain(&mut text, l);
+    let mut words = text.split(|c: char| c.is_whitespace() || c == '-');
+    words.any(|w| w.len() > LONG && w.chars().count() > LONG)
 }
 
 /// The anchor of a section: the first words of its title, and a number where another has it.
@@ -208,14 +216,7 @@ fn section_anchor(title: &str, taken: &mut HashMap<String, usize>) -> String {
 
 impl<'a> Page<'a> {
     fn text(&mut self, t: &str) {
-        match turns(t) {
-            true => {
-                self.out.push_str("<bdi>");
-                escape(&mut self.out, t);
-                self.out.push_str("</bdi>");
-            }
-            false => escape(&mut self.out, t),
-        }
+        escape(&mut self.out, t);
     }
 
     /// The sections with their counts, each a link to it.
@@ -351,7 +352,7 @@ impl<'a> Page<'a> {
             At::Home if self.places.homes.contains(name) => "",
             // The first of its rows.
             At::Trace if self.places.trace.contains(name) && self.traced.insert(name) => "t.",
-            At::Home | At::Trace | At::Mention => return,
+            At::Home | At::Trace | At::Mention | At::Bare => return,
         };
         _ = write!(self.out, " id=\"{before}{}\"", escaped(name));
     }
@@ -377,7 +378,11 @@ impl<'a> Page<'a> {
 
     fn cells(&mut self, tag: &str, cells: &'a [Line], numbers: usize) {
         for (k, c) in cells.iter().enumerate() {
-            let class = if k < numbers { "" } else { " class=\"n\"" };
+            let class = match k < numbers {
+                false => " class=\"n\"",
+                true if holds_long_word(c) => " class=\"l\"",
+                true => "",
+            };
             _ = write!(self.out, "<{tag}{class}>");
             self.line(c);
             _ = write!(self.out, "</{tag}>");

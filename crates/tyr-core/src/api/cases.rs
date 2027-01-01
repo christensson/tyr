@@ -1120,7 +1120,8 @@ mod tests {
     /// `base/`, committed in a new repository at run time, and the head laid over it)
     /// gives the `report --base HEAD` its `expected.json` holds: findings and coverage
     /// gaps introduced and closed, links made suspect, a review done, a rule made weaker, a
-    /// base whose model does not load, and an input project's new item.
+    /// base whose model does not load, and an input project's new item; its page says the words
+    /// of its Markdown in their order.
     /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
     /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
     /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
@@ -1137,7 +1138,8 @@ mod tests {
     /// names in `base/`, committed in a new repository at run time, and the head committed
     /// after it) gives the `events` and the baseline report its `expected.json` holds: a
     /// requirement and a test reworded since are outdated passes, and other changes mark
-    /// nothing, with one `events-other-commit` warning.
+    /// nothing, with one `events-other-commit` warning; the report's page says the words of its
+    /// Markdown in their order.
     /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
     /// <tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"></tyr-link>
     /// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>

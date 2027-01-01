@@ -736,7 +736,7 @@ browser, and needs no network and no other file: it has no script, and nothing i
   finds everything, and printing (or saving as PDF) leaves nothing out.
 - The title names the project (the model's `name:`, else its `id:`), then comes the verdict, a line each.
 - An item's name is a link to where the page tells of it: in a baseline its row under Items, and from there to
-  its tests in the trace; in a change report its heading. `baseline.html#SW-BRK-1` opens the page there.
+  its first row in the trace, where its links are; in a change report its heading. `baseline.html#SW-BRK-1` opens the page there.
 - Texts in a change report stand as they are written, such as `**shall**`, with the changed words marked.
 - Some mail programs hold back `.html` files: send the PDF or a zip there.
 

@@ -35,6 +35,7 @@ went into the Markdown as they were.
   item (`At::Home`, `At::Trace`). The anchor is the name, so `report.html#SW-1` can be written in a
   mail; a name that two items have, in either version, is no link (`ReportResult::shared_names`): none is
   better than a wrong one.
+- **Paper can't scroll**: a cell with a word of more than 30 characters may break it anywhere in print.
 - **Every report names its project** (`name:`, else `id:` of the model): a file sent by mail says whose it is.
 - **It lives in `tyr-core`.** `tyr-server` depends on no other crate of tyr's and must be able to
   hand a report out. A document that is handed on is no user interface: what a UI shows stays in

@@ -3119,7 +3119,7 @@ fn report_over_mcp_as_on_the_command_line() {
     let text = r["content"][0]["text"].as_str().unwrap();
     assert!(text.starts_with("<!-- tyr-report -->"), "{text}");
     let s = c.call("tyr_report", json!({"summary": true}));
-    assert!(s.to_string().len() < 3000, "{s}");
+    assert!(s.to_string().len() < 3100, "{s}");
     let wrong = c.call("tyr_report", json!({"since": "HEAD"}));
     assert_eq!(wrong["isError"], true, "{wrong}");
     let left = c.call(

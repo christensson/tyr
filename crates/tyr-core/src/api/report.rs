@@ -1105,12 +1105,9 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         summary: args.summary,
         limit: args.limit,
     };
-    let model = &ws.project().model;
     let mut r = ReportResult {
         mode,
-        project: ([&model.name, &model.id].into_iter().flatten())
-            .find(|name| !name.trim().is_empty())
-            .cloned(),
+        project: project_name(ws),
         manifest: match &at {
             Some(a) => a.stamp(&BTreeSet::new())?,
             None => super::stamp::stamp(ws)?,
@@ -1155,6 +1152,14 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     Ok(r)
 }
 
+/// The project a report is of: the model's `name`, else its `id`.
+fn project_name(ws: &Workspace) -> Option<String> {
+    let model = &ws.project().model;
+    ([&model.name, &model.id].into_iter().flatten())
+        .find(|name| !name.trim().is_empty())
+        .cloned()
+}
+
 /// The names that two items have: of the `projects`, one in its versions, and of what `diff`
 /// says that an item was named before.
 fn shared_names(projects: &[&Project], diff: &[ItemDiff]) -> BTreeSet<String> {
@@ -1163,14 +1168,23 @@ fn shared_names(projects: &[&Project], diff: &[ItemDiff]) -> BTreeSet<String> {
     let now = (projects.iter()).flat_map(|p| {
         (p.items.iter()).map(move |i| (crate::graph::key_or_short(p, i), i.id.as_str()))
     });
-    for (name, id) in now.chain(diff.iter().map(|d| (d.item.name(), d.item.id.as_str()))) {
+    for (name, id) in now.chain(
+        diff.iter()
+            .map(|d| (d.item.full_name(), d.item.id.as_str())),
+    ) {
         if *ids.entry(name.clone()).or_insert(id) != id {
             shared.insert(name);
         }
     }
-    // An older value of a field may have been its key.
-    for d in diff {
-        for old in d.fields.iter().filter_map(|f| f.old.as_ref()) {
+    // The older value of a key, of an item of this project.
+    let is_key = |d: &ItemDiff, field: &str| {
+        let of = (projects.iter()).filter_map(|p| p.model.item_type(&d.item.item_type));
+        of.flat_map(|t| t.field(field))
+            .any(|f| f.unique || f.name == "key")
+    };
+    for d in diff.iter().filter(|d| d.item.project.is_none()) {
+        let keys = d.fields.iter().filter(|f| is_key(d, &f.name));
+        for old in keys.filter_map(|f| f.old.as_ref()) {
             if ids.get(old).is_some_and(|id| *id != d.item.id) {
                 shared.insert(old.clone());
             }

@@ -18,7 +18,7 @@ pub(crate) struct Seen {
 }
 
 const ELEMENTS: &str = "html head meta title style body header nav main h1 h2 h3 dl dt dd p ul li b \
-                        a code pre small div table thead tbody tr th td blockquote ins del br bdi";
+                        a code pre small div table thead tbody tr th td blockquote ins del br";
 
 fn decoded(t: &str) -> String {
     let mut out = String::new();
@@ -58,10 +58,19 @@ pub(crate) fn seen(html: &str) -> Seen {
         rest = &rest[end + 1..];
         if let Some(name) = tag.strip_prefix('/') {
             assert_eq!(open.pop(), Some(name), "before {rest:.80}");
+            // In a block of code its sign says what changed, as in the Markdown.
+            if MARKS.iter().any(|(tag, _)| *tag == name) && !open.contains(&"pre") {
+                text.push_str(END);
+            }
             continue;
         }
         let (name, attributes) = tag.split_once(' ').unwrap_or((tag, ""));
         assert!(ELEMENTS.split(' ').any(|e| e == name), "<{tag}>");
+        if let Some((_, sign)) = MARKS.iter().find(|(tag, _)| *tag == name)
+            && !open.contains(&"pre")
+        {
+            text.push_str(sign);
+        }
         if !["meta", "br"].contains(&name) {
             open.push(name);
         }
@@ -72,7 +81,7 @@ pub(crate) fn seen(html: &str) -> Seen {
                 ("tr" | "h2" | "h3", "id=") => assert!(ids.insert(value), "twice: <{tag}>"),
                 ("a", "href=") => links.push(value),
                 ("b", "class=") => assert!(["ok", "warn", "err"].contains(&&*value), "<{tag}>"),
-                ("div" | "th" | "td", "class=") => assert!(["t", "n"].contains(&&*value)),
+                ("div" | "th" | "td", "class=") => assert!(["t", "n", "l"].contains(&&*value)),
                 ("html", "lang=") | ("nav", "aria-label=") => {}
                 ("meta", "charset=" | "name=" | "content=" | "http-equiv=") => {}
                 _ => panic!("<{tag}>"),
@@ -99,6 +108,10 @@ fn percent_decoded(t: &str) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+/// What stands for the start of a mark of changed words, and for its end.
+const MARKS: [(&str, &str); 2] = [("del", "⊖"), ("ins", "⊕")];
+const END: &str = "⊗";
+
 /// The words of `text` in order, and the signs that say something, without the lines that open
 /// or close a block of code.
 fn words(text: &str) -> Vec<String> {
@@ -117,7 +130,7 @@ fn words(text: &str) -> Vec<String> {
             if !word.is_empty() {
                 out.push(std::mem::take(&mut word));
             }
-            if "→←−…+%=".contains(c) {
+            if "→←−…+%=<>/-⊖⊕⊗".contains(c) {
                 out.push(c.to_string());
             }
         }
@@ -125,28 +138,28 @@ fn words(text: &str) -> Vec<String> {
     out
 }
 
-/// The Markdown `md` as the text a reader sees.
+/// The Markdown `md` as the text a reader sees, without the signs of its tables, lists and
+/// quotes, a [`MARKS`] sign where a mark of changed words starts and ends.
 fn shown(md: &str) -> String {
     let mut out = String::new();
     // Below the marker and the heading, in which the two differ.
     for l in md.lines().skip(2) {
-        let mut l = l.to_string();
-        for tag in [
-            "<details>",
-            "</details>",
-            "<summary>",
-            "</summary>",
-            "<br>",
-            "<del>",
-            "</del>",
-            "<ins>",
-            "</ins>",
-            "<pre>",
-            "</pre>",
-            "<code>",
-            "</code>",
-        ] {
-            l = l.replace(tag, " ");
+        let start = l.trim_start();
+        if start.starts_with("|---") {
+            continue;
+        }
+        let quoted = start.strip_prefix('>');
+        let mut l = match quoted {
+            Some(rest) => rest.to_string(),
+            None => start.strip_prefix("- ").unwrap_or(start).to_string(),
+        };
+        for (tag, sign) in MARKS {
+            l = l.replace(&format!("<{tag}>"), sign);
+            l = l.replace(&format!("</{tag}>"), END);
+        }
+        for tag in ["details", "summary", "br", "pre", "code"] {
+            l = l.replace(&format!("<{tag}>"), " ");
+            l = l.replace(&format!("</{tag}>"), " ");
         }
         if let Some(at) = l.find("<pre lang=\"") {
             l.truncate(at);
@@ -164,6 +177,10 @@ fn shown(md: &str) -> String {
 /// Every validation case is looked at (`api/cases.rs`).
 pub(crate) fn assert_same_words(r: &ReportResult) {
     let (md, html) = (r.markdown(), r.html());
+    let title = escaped(&r.tree().page_title);
+    assert!(
+        html.contains(&format!("<h1>{title}</h1>")) && html.contains(&format!("<title>{title}<"))
+    );
     let (md, page) = (words(&shown(&md)), words(&seen(&html).text));
     if let Some(k) = (0..md.len().max(page.len())).find(|k| md.get(*k) != page.get(*k)) {
         let near =
@@ -226,8 +243,8 @@ fn hostile() -> Option<(tempfile::TempDir, Workspace)> {
 /// Of a project whose name, titles, texts, key, file name and results hold scripts, tags with
 /// handlers, quotes, a `javascript:` address, an escape character and a sign that turns the
 /// direction, the page of a baseline with a run and of a change holds only elements and attributes
-/// of tyr's, each closed, no link out of the page, and all of it as text, the turned text in an
-/// element of its own; its policy lets nothing load, and it holds no tag of tyr's.
+/// of tyr's, each closed, no link out of the page, and all of it as text, the two signs
+/// shown as signs that can't be; its policy lets nothing load, and it holds no tag of tyr's.
 /// <tyr-link type="verifies" target="ab94c9f6-adff-429c-bd06-31b46c26a437"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -250,12 +267,12 @@ fn hostile_text_stays_text() {
             "{html}"
         );
         assert!(html.contains(&format!("content=\"{POLICY}\"")));
-        assert!(html.contains("<bdi>") && !html.contains('\u{1b}'));
+        assert!(!html.contains(['\u{1b}', '\u{202e}']));
         assert!(!super::super::no_tags::holds_tag(&html));
         for text in [
             holds,
             "onerror='alert(2)'",
-            "Brake `<b>` | \u{202e}thgil\u{fffd}[31m åäö 漢字",
+            "Brake `<b>` | \u{fffd}thgil\u{fffd}[31m åäö 漢字",
         ] {
             assert!(page.text.contains(text), "{text}: {}", page.text);
         }
@@ -285,7 +302,7 @@ fn of(blocks: Vec<Block>, shared: &[&str]) -> Report {
 /// <tyr-item id="330ca6a3-6fd2-4518-8a01-3083a33d30fd" type="unittest">
 /// A name leads to the item's row in the list and from there to its first row in the trace, also
 /// one with letters that an address escapes; one listed twice, one that two items have, one with
-/// white space, a `%` or the start of another anchor and one not in the report are no link, and no
+/// white space, one of another project under its bare name, a `%` or the start of another anchor and one not in the report are no link, and no
 /// `id` stands twice, also of two sections with one title or none that an anchor can have.
 /// <tyr-link type="verifies" target="378de215-8699-4e19-87b6-5cbc4fe100ea"></tyr-link>
 /// </tyr-item>
@@ -301,7 +318,13 @@ fn names_lead_to_their_place() {
     let trace = (0..2).flat_map(|_| rows(At::Trace)).collect();
     let html = page(&of(
         vec![
-            Block::Para(item("A-1").say(" ").and(item("gone"))),
+            Block::Para(
+                item("A-1")
+                    .say(" ")
+                    .and(item("gone"))
+                    .say(" ")
+                    .and(bare("A-1")),
+            ),
             section(
                 "Items",
                 vec![Block::Table(Table::new(["Item"], rows(At::Home)))],
@@ -337,7 +360,7 @@ fn names_lead_to_their_place() {
     assert_eq!((count("#%C3%84%2F2"), count("#x%22y")), (3, 2));
     assert_eq!(page.links.len(), 4 + 3 + 3 + 3 + 2, "{:?}", page.links);
     assert!(
-        html.contains("<p><a href=\"#A-1\">A-1</a> <code>gone</code></p>"),
+        html.contains("<p><a href=\"#A-1\">A-1</a> <code>gone</code> <code>A-1</code></p>"),
         "{html}"
     );
     assert!(html.contains("<li><a href=\"#s.trace\">Trace</a> <small>1 item</small></li>"));
@@ -382,9 +405,72 @@ fn a_name_of_two_items_is_no_link() {
     }
 }
 
+/// <tyr-item id="40cfd22f-2b82-48b4-851b-6ebc12a7ed44" type="unittest">
+/// An item with the key of another project's item, both changed since the base, keeps its place, and
+/// the new link to the other one, told by its bare name, leads nowhere; so does the item whose key
+/// was the value of another item's ordinary field. A change report of two versions names the
+/// project as the later one does, whatever the working tree says.
+/// <tyr-link type="verifies" target="378de215-8699-4e19-87b6-5cbc4fe100ea"></tyr-link>
+/// <tyr-link type="verifies" target="68c2ce33-0819-44d2-a9bc-a4ff0ed4cd3a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn another_project_s_item_is_another() {
+    if !has_git() {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let (top, root) = crate::disk::tests::brake();
+    let change = |file: &std::path::Path, from: &str, to: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from), "{from}");
+        std::fs::write(file, text.replace(from, to)).unwrap();
+    };
+    let (sw, sys) = (
+        root.join("requirements/software/brake-sw.md"),
+        root.join("requirements/system/brake.md"),
+    );
+    let model = root.join("tyr-model.yaml");
+    let customers = root.with_file_name("brake-customer-reqs");
+    let customers = customers.join("requirements/customer.md");
+    let link = "<tyr-link type=\"satisfies\" target=\"bb96ba9b-";
+    let standard = "ISO 26262 functional safety";
+    change(&sw, "SW-BRK-2</", "CUS-BRK-3</");
+    change(&sys, link, "<!-- bb96ba9b-");
+    change(&sys, standard, "SW-BRK-1</tyr-field> <!--");
+    let top = top.path();
+    git(top, &["init", "-q"]);
+    git(top, &["add", "-A"]);
+    git(top, &["commit", "-qm", "First"]);
+    change(&sys, "<!-- bb96ba9b-", link);
+    change(&sys, "SW-BRK-1</tyr-field> <!--", standard);
+    change(&sw, "brake software shall", "brake software always shall");
+    change(&customers, "shall", "always shall");
+    change(&model, "name: Brake controller", "name: Later");
+    git(top, &["add", "-A"]);
+    git(top, &["commit", "-qm", "Second"]);
+    change(&model, "name: Later", "name: Draft");
+    let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+    let args = ReportArgs {
+        base: Some("HEAD~1".into()),
+        head: Some("HEAD".into()),
+        ..Default::default()
+    };
+    let r = report(&ws, &args).unwrap();
+    assert_eq!(r.project.as_deref(), Some("Later"));
+    let (html, page) = (r.html(), seen(&r.html()));
+    assert!(r.shared_names.is_empty(), "{:?}", r.shared_names);
+    for name in ["CUS-BRK-3", "SW-BRK-1"] {
+        assert!(page.ids.contains(name), "{name}: {:?}", page.ids);
+    }
+    let told = "link added: <code>satisfies</code> → <code>CUS-BRK-3</code>";
+    assert!(html.contains(told), "{html}");
+    assert_same_words(&r);
+}
+
 /// <tyr-item id="ecc70c21-d3cd-4912-bf27-1eaf149f66bb" type="unittest">
 /// The page's style is at most 3,000 bytes, names no address and no file, and takes each of its
-/// colours from the web UI; the page has no script, and the text of a change keeps its lines: an
+/// colours from the web UI; it has the dark colours on a screen alone, no contents in print and a
+/// frame that scrolls for a table, where a long word may break on paper; the page has no script, and the text of a change keeps its lines: an
 /// empty one before a block of code, a heading bold, a row of a table and code in the letters of
 /// code, each changed line of code with its sign, and no end of a line of Windows'.
 /// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>
@@ -392,6 +478,14 @@ fn a_name_of_two_items_is_no_link() {
 #[test]
 fn the_page_is_small_and_plain() {
     assert!(STYLE.len() <= 3000, "{}", STYLE.len());
+    for rule in [
+        "@media screen and (prefers-color-scheme:dark){",
+        "@media print{",
+        "nav{display:none}",
+        ".t{overflow-x:auto;",
+    ] {
+        assert!(STYLE.contains(rule), "{rule}");
+    }
     assert!(!STYLE.contains("url(") && !STYLE.contains("@import") && !STYLE.contains(['\r', '<']));
     let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -407,6 +501,13 @@ fn the_page_is_small_and_plain() {
         let known = web.contains(&format!("#{hex}")) || (hex.len() == 3 && web.contains(&long));
         assert!(known, "#{hex} is no colour of the web UI");
     }
+
+    let cells = |word: &str| {
+        let table = Table::new(["Item"], vec![vec![say(word)]]);
+        page(&of(vec![Block::Table(table)], &[]))
+    };
+    assert!(cells(&"long_name_".repeat(4)).contains("<td class=\"l\">long_name_"));
+    assert!(cells(&"a name-".repeat(9)).contains("<td>a name-a name"));
 
     let quote = |old: &str, new: &str| {
         let quote = super::super::texts::compared(old, new, true);

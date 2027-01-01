@@ -77,6 +77,8 @@ fn changed_item(body: &mut Vec<Block>, c: &ChangedItem) {
             LinkChange::Unreviewed => "review removed: ",
         };
         let target = match &l.item {
+            // Its bare name: another item here may have it.
+            Some(i) if i.project.is_some() => bare(&i.name()),
             Some(i) => item(&i.name()),
             None => item(crate::scan::short_id(&l.target)),
         };

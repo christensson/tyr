@@ -276,6 +276,7 @@ pub(super) fn change(
             });
         }
     }
+    r.project = project_name(&head_ws);
     let base_ws = base_at.snapshot.map(|snap| {
         let mut w = ws.clone();
         w.snapshot = std::sync::Arc::new(snap);
