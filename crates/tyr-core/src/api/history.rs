@@ -332,20 +332,22 @@ pub struct Reached {
 /// A file of the project, not of a nested project or a hidden directory.
 pub(super) fn in_project(model: &Model, rel: &str) -> bool {
     let mut dir = model.root.clone();
-    let parts: Vec<&str> = rel.split('/').collect();
-    for p in &parts[..parts.len().saturating_sub(1)] {
-        if p.starts_with('.') {
-            return false;
-        }
+    let mut folders = rel.split('/').rev().skip(1).collect::<Vec<_>>();
+    folders.reverse();
+    let nested = folders.into_iter().any(|p| {
         dir.push(p);
-        if MODEL_NAMES
-            .iter()
-            .any(|n| crate::store::is_file(&dir.join(n)))
-        {
-            return false;
-        }
-    }
-    model.file_type_for(&model.root.join(rel)).is_some()
+        (MODEL_NAMES.iter()).any(|n| crate::store::is_file(&dir.join(n)))
+    });
+    !nested && may_be_in_project(model, rel)
+}
+
+/// [`in_project`] of a version: without a look at which directories are projects now.
+pub(super) fn may_be_in_project(model: &Model, rel: &str) -> bool {
+    let hidden = rel.rsplit_once('/').is_some_and(|(folders, _)| {
+        let mut names = folders.split('/');
+        names.any(|p| p.starts_with('.'))
+    });
+    !hidden && model.file_type_for(&model.root.join(rel)).is_some()
 }
 
 /// Where a version of a file is read from when its change carries no content handle.

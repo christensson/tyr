@@ -87,6 +87,7 @@ fn versions(top: &Path, apart: Option<&str>) {
         item(14, "sw", "Same.", &["refines 4"]),
         item(17, "sw", "Same.", &["refines base:7"]),
     ];
+    write_file(&own, "more/sw.md", &item(19, "sw", "Old.", &[]));
     let referring = format!("See <tyr-ref target=\"{}\">SYS-1</tyr-ref>.", uuid(1));
     write_file(
         &own,
@@ -124,6 +125,7 @@ fn versions(top: &Path, apart: Option<&str>) {
         four.replacen("Old.", "New.", 1),
     ];
     write_file(&own, "sys.md", &new.concat());
+    swap(&own, "more/sw.md", "Old.", "New.");
     done(&own, &["review", "SW-12", "--to", "SYS-1"]);
     commit(&repositories[0], "B");
 }
@@ -233,7 +235,7 @@ fn nothing_later_changes_what_a_version_affects() {
 
     let rewrite = |file: &str, from: &str, to: &str| swap(&own, file, from, to);
     let model = |from: &str, to: &str| rewrite("tyr-model.yaml", from, to);
-    let later: [(&str, &dyn Fn()); 15] = [
+    let later: [(&str, &dyn Fn()); 17] = [
         ("affected items deleted", &|| {
             write_file(&own, "sw.md", &item(18, "sw", "Same.", &[]));
             std::fs::remove_file(own.join("test.md")).unwrap();
@@ -274,13 +276,22 @@ fn nothing_later_changes_what_a_version_affects() {
             let sys = read(&own, "sys.md");
             write_file(&own, "sys.md", &(sys + &item(2, "sys", "Old.", &[])));
         }),
-        ("the other project not listed, and deleted", &|| {
+        ("the other project no longer listed", &|| {
             model("externals:\n  - {id: p/base, path: ../base}\n", "");
             model(", \"p/base:prd\"]", "]");
             model(
                 "  - {name: allocates, from: sys, to: \"p/base:prd\", direction: down}\n",
                 "",
             );
+        }),
+        ("a directory a project of its own", &|| {
+            write_file(&own.join("more"), "tyr-model.yaml", BASE);
+            swap(&own, "sw.md", "Same.", "Other.");
+        }),
+        ("a file no longer held, and ignored", &|| {
+            assert!(git(top, &["rm", "-q", "--cached", "own/sw.md"]));
+            write_file(top, ".gitignore", "sw.md\n");
+            rewrite("sys.md", "New.", "Newer.");
         }),
         ("one more project listed", &|| {
             write_file(

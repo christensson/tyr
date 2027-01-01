@@ -570,9 +570,9 @@ impl Judge<'_> {
         let made = |text: &str| Arc::new(read(self.model, to, text, &[]));
         if let Tree::Version { over, extra, .. } = self.tree {
             let there = (extra.iter().find(|(f, _)| f == to)).map(|(_, t)| t.as_str());
-            let text = match (over.get(to), there) {
-                (Some(t), _) => t.as_deref()?.to_string(),
-                (None, Some(t)) => t.to_string(),
+            let text = match (there, over.get(to)) {
+                (Some(t), _) => t.to_string(),
+                (None, Some(t)) => t.as_deref()?.to_string(),
                 (None, None) => crate::store::read_utf8(&path).ok()??,
             };
             return Some((made(&text), None));

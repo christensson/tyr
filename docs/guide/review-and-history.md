@@ -334,9 +334,10 @@ show an item, are left out.
 
 With `--head REV` the links, the model and the marks are those of that version: the answer is the
 one that a clean checkout of REV gives, next month too. A review made after REV doesn't count. What of
-the change still waits today is what `tyr impact --base REV` without `--head` says, and
+the change still waits today is what the same command without `--head` says, and
 `tyr review --list` lists every link that waits. Of another project whose version at REV is not
-known, a note says that it is taken as it is now.
+known, a note says that it is taken as it is now, and of one that is no longer in the folder that the
+model names, that it is not available.
 
 tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
@@ -827,7 +828,8 @@ the change that holds the commit says who agreed to it. `--section reviews` give
 With `--base REV` (as in `impact`; CI passes the merge base), the report compares REV with
 the working tree, or with `--head REV`, a later version. Everything is then of that version, as in a
 clean checkout of it: its links, model and reviews, the commit in the manifest, the paths given. The same
-report can be made again years later:
+report can be made again years later. What can't be read as it was, another project or a template, is
+named in a note:
 
 - the changed items, among them the documents whose own fields changed, with their field and link
   changes and their text as a word diff

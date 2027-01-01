@@ -312,7 +312,11 @@ impl<'a> Names<'a> {
             };
             for c in files {
                 let gone = matches!(c.status, FileStatus::Added | FileStatus::LeftOut);
-                if gone || !in_project(model, &c.path) {
+                let ours = match self.now {
+                    None => in_project(model, &c.path),
+                    Some(_) => may_be_in_project(model, &c.path),
+                };
+                if gone || !ours {
                     continue;
                 }
                 crate::stop::here();

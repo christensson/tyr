@@ -41,8 +41,16 @@ impl At {
             crate::bail!(InvalidInput, "the model at {rev} does not load: {why}");
         };
         let mut files = vcs.files_at(rev)?.unwrap_or_default();
-        // Those of a submodule too.
-        files.extend(snap.project.known_files.iter().cloned());
+        // Those of a submodule too, as far as it is here.
+        for (path, commit) in vcs.nested(rev)? {
+            let dir = ws.project().model.root.join(&path);
+            let git = (crate::store::exists(&dir.join(".git")))
+                .then(|| crate::vcs::git_at(&dir))
+                .flatten();
+            let inside = git.and_then(|git| git.files_at(&commit).ok().flatten());
+            let inside = inside.unwrap_or_default().into_iter();
+            files.extend(inside.map(|f| format!("{path}/{f}")));
+        }
         let mut there = ws.clone();
         there.held = Some(Arc::new(files));
         there.snapshot = Arc::new(snap);
@@ -370,6 +378,10 @@ fn read_at(
                 if super::history::in_project(&at_model, &c.path)
                     && let Some(t) = text()?
                 {
+                    // One that version control does not hold may stand here all the same.
+                    if !beside {
+                        over.insert(c.path.clone(), None);
+                    }
                     extra.push((c.path, t));
                 }
             }
@@ -441,9 +453,14 @@ pub(super) fn changes(
     let (modes, all): (Vec<FileChange>, Vec<FileChange>) =
         (vcs.changed(base, head, &asked)?.into_iter()).partition(|c| c.mode == Mode::Alone);
     let modes = modes.into_iter().map(|c| c.path).collect();
+    // Which directories are projects of their own, a version says itself (below).
+    let ours = match head {
+        None => super::history::in_project,
+        Some(_) => super::history::may_be_in_project,
+    };
     let mut files: Vec<FileChange> = (all.iter())
         .filter(|c| c.status != FileStatus::LeftOut)
-        .filter(|c| super::history::in_project(model, &c.path))
+        .filter(|c| ours(model, &c.path))
         .cloned()
         .collect();
     let left_out = left_out(model, &all, base);

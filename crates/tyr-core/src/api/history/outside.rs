@@ -384,6 +384,8 @@ struct Others<'a> {
     model: &'a Model,
     /// The paths of their models.
     models: HashSet<String>,
+    /// Whether the newer version is a revision: of what is here now only a repository counts.
+    at_rev: bool,
 }
 
 impl<'a> Others<'a> {
@@ -399,7 +401,11 @@ impl<'a> Others<'a> {
             let held = held.iter().map(String::as_str).filter(is_model);
             models.extend(held.map(str::to_string));
         }
-        Ok(Others { model, models })
+        Ok(Others {
+            model,
+            models,
+            at_rev: matches!(head, At::Rev(_)),
+        })
     }
 
     /// Whether `path` is in one of them, or is one (a repository nested in this one). Each
@@ -413,8 +419,9 @@ impl<'a> Others<'a> {
             let is = MODEL_NAMES.iter().any(|n| {
                 let file = format!("{dir}/{n}");
                 let here = root.join(&file);
+                let counts = || !self.at_rev || crate::store::exists(&root.join(dir).join(".git"));
                 self.models.contains(&file)
-                    || here != self.model.model_path && crate::store::is_file(&here)
+                    || here != self.model.model_path && crate::store::is_file(&here) && counts()
             });
             known.insert(dir.to_string(), is);
             is

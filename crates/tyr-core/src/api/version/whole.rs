@@ -276,6 +276,9 @@ impl AtVersion {
     }
 }
 
+/// The commit of an external project at a version, or why it is not known.
+type CommitOrWhy<'a> = (Option<&'a str>, Option<&'a str>);
+
 /// The stamp a checkout of the version `rev`, the commit `commit`, gives, whose project `there`
 /// has, with the projects `also` ([`stamp::stamp_with`]); `of` an external project its commit at
 /// that version, or why it is not known.
@@ -283,7 +286,7 @@ pub(crate) fn stamp_there<'a>(
     there: &Workspace,
     also: &BTreeSet<String>,
     (rev, commit): (&str, &str),
-    of: &dyn Fn(&str) -> Option<(Option<&'a str>, Option<&'a str>)>,
+    of: &dyn Fn(&str) -> Option<CommitOrWhy<'a>>,
 ) -> Result<Stamp> {
     let clean = |commit: Option<&str>| {
         Some(Revision {
