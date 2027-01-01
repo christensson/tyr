@@ -294,6 +294,7 @@ ImpactResult.also_changed
 ImpactResult.base
 ImpactResult.changed
 ImpactResult.head
+ImpactResult.model_changed
 ImpactResult.note
 ImpactResult.notes
 ImpactResult.outside
@@ -619,6 +620,8 @@ QueryWritten.note
 QueryWritten.q
 Reached.items
 Reached.project
+Recorded.file
+Recorded.path
 RefResult.all
 RefResult.changed
 RefResult.checked

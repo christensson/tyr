@@ -223,6 +223,10 @@ pub struct ImpactResult {
     /// for the items is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
+    /// The model changed between the two versions, in what `diff` lists as `model`: a rule may
+    /// judge every item otherwise now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub model_changed: bool,
     /// Items at a test function (`test_function: true` of their type) whose code below changed
     /// and who did not: nothing of it is suspect, and nobody is asked to review it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -276,14 +280,36 @@ pub fn test_code_words(tests: &[&str]) -> Option<String> {
     ))
 }
 
+/// The line of every front end on a model that changed from `base` to `head` (as
+/// [`ImpactResult`] names them), with the command that says how: of the whole project, since
+/// `diff` of paths does not look at the model.
+pub fn model_changed_words(base: &str, head: &str) -> String {
+    let mut command = "tyr diff".to_string();
+    let working_tree = head == WORKING_TREE;
+    if base != "HEAD" || !working_tree {
+        command.push_str(&format!(" --base {}", crate::api::command_word(base)));
+    }
+    if !working_tree {
+        command.push_str(&format!(" --head {}", crate::api::command_word(head)));
+    }
+    format!("The model changed: `{command}` shows how")
+}
+
+/// [`ImpactResult::head`] without a head revision.
+const WORKING_TREE: &str = "working tree";
+
 impl ImpactResult {
-    /// What changed beside the items, a line each: the files, and the tests whose code did.
+    /// What changed beside the items, a line each: the model, the files, and the tests whose
+    /// code did.
     pub fn beside(&self) -> Vec<String> {
+        let model = (self.model_changed).then(|| model_changed_words(&self.base, &self.head));
         let files = self.outside.as_ref().and_then(Outside::line);
         let tests: Vec<&str> = (self.test_code_changed.iter())
             .map(|i| i.key.as_deref().unwrap_or(&i.short_id))
             .collect();
-        files.into_iter().chain(test_code_words(&tests)).collect()
+        (model.into_iter().chain(files))
+            .chain(test_code_words(&tests))
+            .collect()
     }
 
     /// The other projects reached, in words: `demo/cust-a (2 items), demo/cust-b (1 item)`.
@@ -557,11 +583,20 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         },
         outside::NAMED,
     )?;
+    // As `diff` lists it, whatever paths the changes are limited to: a rule is about items in
+    // any of them.
+    let (model_lines, model_notes) = model_diff(
+        model,
+        &Repositories::new(vcs.as_ref()),
+        Between::Versions(at.0, at.1),
+        &changes.all,
+    )?
+    .with_notes();
     let types = super::report::test_types(ws);
     let test_code_changed = super::diff::test_code_changed(ws, &v, &types, &scope, head.is_none());
     let mut reviews = Reviews::new();
     reviewed_since(project, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
-    let mut notes: Vec<String> = changes.note().into_iter().collect();
+    let mut notes: Vec<String> = changes.note().into_iter().chain(model_notes).collect();
     let w = ws.snapshot().world();
     let listed = Listed::new(&w);
     if scope.is_all() {
@@ -619,8 +654,9 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     Ok(ImpactResult {
         vcs: vcs.name().to_string(),
         base: base.to_string(),
-        head: head.unwrap_or("working tree").to_string(),
+        head: head.unwrap_or(WORKING_TREE).to_string(),
         scope: scope.labels().to_vec(),
+        model_changed: !model_lines.is_empty(),
         outside: Some(outside).filter(|o| o.count > 0),
         test_code_changed,
         note: changed.is_empty().then(|| BEFORE_A_CHANGE.to_string()),

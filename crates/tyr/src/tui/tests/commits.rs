@@ -173,10 +173,11 @@ fn a_diff_says_where_the_text_stood() {
 
 /// <tyr-item id="2375e8cd-3da0-455f-aaf8-f4dff2b78c1b" type="unittest">
 /// Impact says at 160 and 100 columns which files with items or events changed outside of
-/// items, also where no item did, and nothing of code without; and the Log at its end how many
+/// items, also where no item did, and nothing of code without, and that the model changed; and the Log at its end how many
 /// commits it does not list.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn what_no_item_holds_is_told() {
@@ -202,6 +203,20 @@ fn what_no_item_holds_is_told() {
             "{w}: {s}"
         );
     }
+    assert_eq!(app.impact.as_ref().unwrap().notes[0], line);
+    // A changed rule is said before it, and no longer once it is as it was.
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        format!("{model}description: Ours.\n"),
+    )
+    .unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    let said = "The model changed: `tyr diff` shows how";
+    assert_eq!(app.impact.as_ref().unwrap().notes[..2], [said, line]);
+    assert!(screen(&app, 100, 30).contains("The model changed"));
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    press(&mut app, KeyCode::Char('r'));
     assert_eq!(app.impact.as_ref().unwrap().notes[0], line);
     press(&mut app, KeyCode::Char('7'));
     press(&mut app, KeyCode::Char('z'));

@@ -554,3 +554,82 @@ fn a_removed_review_is_said() {
         "{report}"
     );
 }
+
+/// <tyr-item id="aef00b48-e5db-4d98-984a-5109cd923c60" type="integrationtest">
+/// A changed rule of the model is said by `impact` in a line of its own, with the `tyr diff` of
+/// the same versions, which lists it: where no item changed, for paths, and for versions named. So
+/// is a definition taken from another project that changed there. A comment in the model file, and
+/// a rule of a listed project that is not taken, are no change, as `diff` has it.
+/// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_says_that_the_model_changed() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path();
+    if !git(top, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let lib = |values: &str, rule: &str| {
+        format!(
+            "id: x/lib\nvcs: git\nfield_types:\n  - {{name: level, type: enum, values: [{values}]}}\nitems:\n  - name: need\nlinks:\n  - {{name: about, from: need, to: need{rule}}}\n"
+        )
+    };
+    let app = |rule: &str| {
+        format!(
+            "id: x/app\nvcs: git\nexternals:\n  - {{id: x/lib, path: ../lib, uses: {{field_types: [level]}}}}\nitems:\n  - name: req\n    fields: [{{name: level, type: level}}]\nlinks:\n  - {{name: about, from: req, to: req{rule}}}\n"
+        )
+    };
+    write_file(top, "lib/tyr-model.yaml", &lib("low, high", ""));
+    write_file(top, "app/tyr-model.yaml", &app(""));
+    let text = "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\" level=\"low\">\nStop.\n</tyr-item>\n";
+    write_file(top, "app/a/r.md", text);
+    assert!(git(top, &["add", "-A"]) && git(top, &["commit", "-qm", "First"]));
+    assert!(git(top, &["tag", "v1"]));
+    let dir = top.join("app");
+
+    // `args` of both commands: the line, and that `diff` with what it names lists the model.
+    let said = |args: &[&str], versions: &[&str]| {
+        let r = tyr(&dir, &[&["impact"], args, versions].concat());
+        let words = [&["tyr", "diff"], versions].concat().join(" ");
+        let line = format!("The model changed: `{words}` shows how\n");
+        assert!(r.stdout.contains(&line), "{}{}", r.stdout, r.stderr);
+        let json = tyr(
+            &dir,
+            &[&["impact", "--format", "json"], args, versions].concat(),
+        )
+        .json();
+        assert_eq!(json["model_changed"], true, "{json}");
+        let diff = tyr(&dir, &[&["diff", "--format", "json"], versions].concat()).json();
+        assert!(!diff["model"].as_array().unwrap().is_empty(), "{diff}");
+    };
+    let silent = || {
+        let r = tyr(&dir, &["impact"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(!r.stdout.contains("The model changed"), "{}", r.stdout);
+        let json = tyr(&dir, &["impact", "--format", "json"]).json();
+        assert!(json["model_changed"].is_null(), "{json}");
+        let diff = tyr(&dir, &["diff", "--format", "json"]).json();
+        assert!(diff["model"].is_null(), "{diff}");
+    };
+    silent();
+    write_file(top, "app/tyr-model.yaml", &format!("# Ours.\n{}", app("")));
+    silent();
+    write_file(top, "app/tyr-model.yaml", &app(", review: true"));
+    said(&[], &[]);
+    said(&["a"], &[]);
+    assert!(git(top, &["commit", "-qam", "Second"]));
+    silent();
+    said(&[], &["--base", "v1"]);
+    said(&[], &["--base", "v1", "--head", "HEAD"]);
+
+    // The project it takes `level` from.
+    write_file(
+        top,
+        "lib/tyr-model.yaml",
+        &lib("low, high", ", review: true"),
+    );
+    silent();
+    write_file(top, "lib/tyr-model.yaml", &lib("low, mid, high", ""));
+    said(&[], &[]);
+}

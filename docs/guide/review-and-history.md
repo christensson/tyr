@@ -423,7 +423,8 @@ Outside of items, 2 files with items or events changed: reqs/limits.md, tests/te
   tag shown in backticks, a code fence or a string is no item; the tag of an event counts wherever it
   stands, as `tyr events` reads it. A file that git ignores counts only when tyr reads items in it.
 - What the items' rows say already doesn't count, nor do blank lines and line ends in a file tyr
-  reads. The model holds no items: `tyr diff` and `tyr report` list its changes, `tyr impact` doesn't.
+  reads. The model holds no items and isn't counted: `tyr impact` says in a line of its own that
+  it changed, and `tyr diff` and `tyr report` list how.
 - A file that can't be read, such as a folder that is a git repository of its own (a submodule),
   counts: tyr can't tell that it holds none.
 - Files in a folder with a tyr model of its own are counted as another project's by the same rule,

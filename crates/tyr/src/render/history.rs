@@ -25,7 +25,7 @@ impl Text for ImpactResult {
         if self.changed.is_empty() {
             out.push_str(&format!("No item changed from {base} to {head}.\n"));
             for l in self.beside() {
-                out.push_str(&format!("{l}\n"));
+                out.push_str(&format!("{}\n", s.cmd(&l)));
             }
             if let Some(n) = &self.note {
                 out.push_str(&format!("{}\n", s.cmd(n)));
@@ -85,7 +85,7 @@ impl Text for ImpactResult {
             out.push_str(&format!("{} {reached}\n", s.bold("Reaches")));
         }
         for l in self.beside() {
-            out.push_str(&format!("{l}\n"));
+            out.push_str(&format!("{}\n", s.cmd(&l)));
         }
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));

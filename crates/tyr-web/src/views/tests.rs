@@ -2683,6 +2683,11 @@ fn what_no_item_holds_is_said_beside_the_items() {
         [line, "n"]
     );
     assert!(beside_items(&json!({"changed": []})).is_empty());
+    let model = json!({"model_changed": true, "base": "v1", "head": "working tree", "outside": files["outside"]});
+    assert_eq!(
+        beside_items(&model),
+        ["The model changed: `tyr diff --base v1` shows how", line]
+    );
     let tests =
         json!({"test_code_changed": [{"key": "T-1", "short_id": "0a"}, {"short_id": "0b"}]});
     assert_eq!(
