@@ -679,10 +679,11 @@ fn before_keys() {
         else {
             return;
         };
-        let over = s.palette.get_untracked()
-            || s.help.get_untracked()
-            || s.feed.get_untracked()
-            || s.report.with_untracked(Option::is_some);
+        // The Report dialog's keys are its own, on its text and links too: none waits or runs here.
+        if s.report.with_untracked(Option::is_some) {
+            return;
+        }
+        let over = s.palette.get_untracked() || s.help.get_untracked() || s.feed.get_untracked();
         // What lies over the page closes first.
         let closes = e.key() == "Escape"
             && (s.find.open.get_untracked()

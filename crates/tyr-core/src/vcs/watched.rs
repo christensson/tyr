@@ -47,9 +47,19 @@ impl Watched {
     /// control is asked where it is only for a project not seen before, or whose repository may
     /// be another by now; and where it gave no answer, again at each `walk`.
     pub fn look<'m>(&mut self, models: impl IntoIterator<Item = &'m Model>, walk: bool) -> State {
+        self.look_as(models.into_iter().map(|m| (m, m.vcs)), walk)
+    }
+
+    /// [`Watched::look`] with the version control each project is read through, which is not its own
+    /// where its model names none and the project that opened it has one.
+    pub fn look_as<'m>(
+        &mut self,
+        models: impl IntoIterator<Item = (&'m Model, Option<VcsKind>)>,
+        walk: bool,
+    ) -> State {
         let mut was = std::mem::take(&mut self.at);
-        for model in models {
-            let Some(kind) = model.vcs else { continue };
+        for (model, kind) in models {
+            let Some(kind) = kind else { continue };
             if self.at.contains_key(&model.root) {
                 continue;
             }
@@ -62,7 +72,8 @@ impl Watched {
             });
             let repository = known.unwrap_or_else(|| {
                 self.asked += 1;
-                let paths = super::open(model, &model.root).map(|v| v.watch_paths());
+                let found = super::open_if_there(Some(kind), model).ok().flatten();
+                let paths = found.map(|v| v.watch_paths());
                 Repository {
                     kind,
                     place,

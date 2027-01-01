@@ -160,7 +160,8 @@ pub fn dialog() -> AnyView {
     let s = store();
     let project = memo(move || s.route.with(|r| r.project.clone()));
     effect(move || {
-        project.track();
+        // Read, not only tracked: a memo that nobody read hears of no change.
+        project.with(|_| ());
         s.report.set(None);
     });
     part(move || s.report.get().map(|o| untrack(|| form(o))))

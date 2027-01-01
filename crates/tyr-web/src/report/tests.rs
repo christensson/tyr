@@ -141,7 +141,9 @@ fn a_report_is_a_file_and_says_so() {
         assert!(other.contains(part), "{part}");
     }
     let switch = CODE.split("pub fn dialog()").nth(1).unwrap();
-    assert!(switch.contains("project.track();\n        s.report.set(None);"));
+    assert!(switch.contains("project.with(|_| ());\n        s.report.set(None);"));
+    // A memo only tracked is not read: its first read later is a change, and none before it is heard of.
+    assert!(!CODE.contains(".track()"));
     for (bytes, said) in [
         (812, "812 bytes"),
         (999, "999 bytes"),
@@ -174,6 +176,10 @@ fn the_keyboard_stays_in_the_dialog() {
     let keys = shell.split("fn keys()").nth(1).unwrap();
     let first = keys.find("s.report.with_untracked(Option::is_some)");
     assert!(first.unwrap() < keys.find("// Ctrl+F").unwrap());
+    // Before any key is heard, so that `R` on a link or a text of it marks nothing below.
+    let before = shell.split("fn before_keys()").nth(1).unwrap();
+    let first = before.find("if s.report.with_untracked(Option::is_some) {\n            return;");
+    assert!(first.unwrap() < before.find("keyboard::stray(&e)").unwrap());
     let back = shell
         .split("gives the keyboard back to where it was")
         .nth(1);

@@ -378,6 +378,9 @@ pub struct Hub {
     /// many of them were stopped.
     #[cfg(test)]
     pub(crate) reading: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Runs once a report is made, before its files are looked at again.
+    #[cfg(test)]
+    pub(crate) made: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(crate) stopped: Arc<std::sync::atomic::AtomicUsize>,
     /// The projects counted for the first page of one they use, each time.
@@ -492,6 +495,8 @@ impl Hub {
             rounds: Mutex::new(vec![round.counts()]),
             #[cfg(test)]
             reading: Mutex::new(None),
+            #[cfg(test)]
+            made: Mutex::new(None),
             #[cfg(test)]
             stopped: Default::default(),
             #[cfg(test)]

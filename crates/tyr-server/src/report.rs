@@ -7,6 +7,7 @@
 //! before, as for an assistant, and again after: one made while they changed is made once more, and
 //! then refused.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path as UrlPath, State};
@@ -14,7 +15,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::Response;
 use tyr_core::api::report::{ReportArgs, report};
 use tyr_core::api::wire::{SaveReportArgs, SavedReport};
-use tyr_core::api::{Workspace, events::results};
+use tyr_core::api::{Home, Workspace, events::results};
 use tyr_core::err;
 use tyr_core::vcs::{Watched, once};
 use tyr_core::written::verdict_line;
@@ -22,13 +23,18 @@ use tyr_core::written::verdict_line;
 use crate::hub::{Hub, Project};
 use crate::{App, answer, asked};
 
-/// The options the server was started with that say where the project is.
+/// The options the server was started with that say where the project is, and where that was.
 #[derive(Debug, Clone, Default)]
 pub struct Started {
     /// `-C` and each `--project-path`, with what was given.
     pub global: Vec<(&'static str, String)>,
     /// `--project`.
     pub project: Option<String>,
+    /// The project that opened this one as its external, through whose version control the
+    /// command reads the history of one that names none.
+    pub home: Option<Home>,
+    /// The folder it was started in.
+    pub dir: PathBuf,
 }
 
 pub(crate) async fn save_report(
@@ -106,6 +112,9 @@ impl Hub {
                 .unwrap_or_else(|| err!(Busy, "not read yet")));
         };
         let mut ws = self.seen_from_home(p, read.clone());
+        if let (true, Some(home)) = (p.home, &self.started.home) {
+            ws = ws.with_home(Some(home.clone()));
+        }
         let args = self.report_args(p, &mut ws, ask)?;
         // Each project loaded, and the one that an external's history is read through.
         let home = self.home().workspace().ok().map(|(h, _)| h);
@@ -114,8 +123,13 @@ impl Hub {
             let members = world.members.iter().flatten();
             (members.map(|m| &m.project.model)).chain(home.iter().map(|h| &h.project().model))
         };
+        // A project whose model names no version control is read through that of the one it is
+        // opened from: its history is looked at too.
+        let opener = self.started.home.as_ref().and_then(|h| h.vcs);
+        let through = models().find_map(|m| m.vcs).or(opener);
+        let read_as = || models().map(|m| (m, m.vcs.or(through)));
         let mut history = Watched::default();
-        let before = history.look(models(), true);
+        let before = history.look_as(read_as(), true);
         let made = {
             let _once = once();
             report(&ws, &args).map(|r| {
@@ -129,8 +143,12 @@ impl Hub {
                 }
             })
         };
+        #[cfg(test)]
+        if let Some(hook) = self.made.lock().unwrap().clone() {
+            hook();
+        }
         // A refusal may come of the change too.
-        match self.differs(&read, &disk, &named) || history.look(models(), true) != before {
+        match self.differs(&read, &disk, &named) || history.look_as(read_as(), true) != before {
             true => Ok(None),
             false => made.map(Some),
         }
@@ -185,7 +203,12 @@ impl Hub {
     /// The command that writes the report `args` of `p` into `name`, run where the server was
     /// started.
     fn report_command(&self, p: &Project, args: &ReportArgs, skip: bool, name: &str) -> String {
-        let Started { global, project } = &self.started;
+        let Started {
+            global,
+            project,
+            home: _,
+            dir,
+        } = &self.started;
         let home = self.home().dir.display().to_string();
         let mut all: Vec<(&str, &str)> = global.iter().map(|(n, v)| (*n, v.as_str())).collect();
         match (p.home, project) {
@@ -200,6 +223,12 @@ impl Hub {
                 all.push(("--project", &p.id));
             }
         }
-        args.command(&all, skip, name)
+        // `--out` counts from the folder of `-C`, which may be a project nobody named.
+        let whole = dir.join(name).display().to_string();
+        let out = match all.iter().any(|(n, _)| *n == "-C") {
+            true => whole.as_str(),
+            false => name,
+        };
+        args.command(&all, skip, out)
     }
 }

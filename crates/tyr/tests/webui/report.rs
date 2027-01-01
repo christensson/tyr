@@ -69,8 +69,15 @@ fn same(
             );
             let command = made["command"].as_str().unwrap().to_string();
             let file = dir.join(name);
-            // As the browser saved it: the command knows it for a report and replaces it.
-            std::fs::write(&file, text).unwrap();
+            // Another report stands there, as an earlier one: the command replaces it, and a
+            // command that writes elsewhere leaves it.
+            let strict = ask["strict"] == true;
+            ask["strict"] = (!strict).into();
+            let (_, other) = http(port, "POST", &path, &headers, &ask.to_string());
+            let other = body(&other)["result"]["text"].clone();
+            let other = other.as_str().unwrap();
+            assert!(other != text, "{command}");
+            std::fs::write(&file, other).unwrap();
             run_command(dir, runtime, &command);
             let written = std::fs::read(&file).unwrap();
             assert!(written == text.as_bytes(), "{command} writes another file");
@@ -166,11 +173,27 @@ fn a_report_is_what_the_command_writes() {
     assert!(commands.iter().all(|c| c.starts_with(&of)), "{commands:?}");
     drop(s);
 
-    // Of a linked project, opened as one.
+    // Of a linked project, opened as one: its model names no version control, and its history is
+    // read through that of the project it is opened from, here in the repository around both.
+    let around = |args: &[&str]| {
+        let o = tyr_core::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(top)
+            .output();
+        assert!(o.unwrap().status.success(), "{args:?}");
+    };
+    around(&["init", "-q"]);
+    around(&["add", "brake-customer-reqs"]);
+    around(&["commit", "-q", "-m", "First"]);
     let rt = tempfile::tempdir().unwrap();
     let (s, port, bearer) = served(p, rt.path(), &["--project", library, "webui"]);
-    let commands = same((port, &bearer), (p, rt.path()), "_", &[json!({})]);
+    let asks = [json!({}), json!({"base": ""})];
+    let commands = same((port, &bearer), (p, rt.path()), "_", &asks);
     let of = format!("tyr --project {library} report ");
     assert!(commands[0].starts_with(&of), "{commands:?}");
+    // The name has the commit, which only that history tells.
+    assert!(!commands[0].ends_with("-baseline.html"), "{commands:?}");
     drop(s);
 }

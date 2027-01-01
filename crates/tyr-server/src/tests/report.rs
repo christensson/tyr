@@ -193,7 +193,7 @@ async fn a_report_is_of_the_files_as_they_are() {
 /// <tyr-item id="0c6b39b7-2ce0-4a6e-8158-360d0708e238" type="unittest">
 /// While a report is made another tab reads and writes; the report is then made once more and holds
 /// what was written. One whose files change each time it is made is refused as busy, without a text,
-/// after the second time, and so is one with a commit made meanwhile.
+/// after the second time.
 /// <tyr-link type="verifies" target="7c626dbb-2ce6-493c-b6c4-c0a9561ad6da"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -254,6 +254,54 @@ async fn a_report_is_of_one_state() {
         assert!(status == 503 && why["kind"] == "busy", "{why}");
         assert!(why["message"].as_str().unwrap().contains("twice"), "{why}");
         assert_eq!(made.load(SeqCst), 2);
+    })
+    .await;
+}
+
+/// <tyr-item id="9e59b634-8ef7-4275-a932-98a01b96ecd7" type="unittest">
+/// A commit made once the report had read the history has it made once more, and refused as busy
+/// when another follows: of the project itself, and of one it uses whose model names no version
+/// control and whose repository is its own.
+/// <tyr-link type="verifies" target="7c626dbb-2ce6-493c-b6c4-c0a9561ad6da"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_meanwhile_is_seen() {
+    if !has_git() {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let (d, root) = example();
+    let model = std::fs::read_to_string(root.join("tyr-model.yaml")).unwrap();
+    std::fs::write(root.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+    let customer = d.path().join("brake-customer-reqs");
+    for dir in [&root, &customer] {
+        git(dir, &["init", "-q"]);
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-qm", "First"]);
+    }
+    let (port, token, _, hub) = serve(&root).await;
+    let library = (hub.projects().iter())
+        .find(|p| !p.home)
+        .map(|p| p.id.clone())
+        .unwrap();
+    blocking(move || {
+        for (p, dir) in [("_", &root), (library.as_str(), &customer)] {
+            for (commits, refused) in [(1, false), (2, true)] {
+                let (n, at) = (Arc::new(AtomicUsize::new(0)), dir.clone());
+                let made = n.clone();
+                *hub.made.lock().unwrap() = Some(Arc::new(move || {
+                    if n.fetch_add(1, SeqCst) < commits {
+                        git(&at, &["commit", "-q", "--allow-empty", "-m", "Meanwhile"]);
+                    }
+                }));
+                let r = ask(port, &token, p, json!({}));
+                assert_eq!(made.load(SeqCst), 2, "{p}");
+                match r {
+                    Err((503, why)) if refused => assert_eq!(why["kind"], "busy"),
+                    r => assert!(r.is_ok() && !refused, "{p}, {commits}"),
+                }
+            }
+        }
     })
     .await;
 }

@@ -647,6 +647,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let started = tyr_server::report::Started {
                 global: dirs.chain(paths).collect(),
                 project: global.project.clone(),
+                home: home.clone(),
+                dir: cwd.clone(),
             };
             let results = match a.events.is_empty() {
                 true => None,

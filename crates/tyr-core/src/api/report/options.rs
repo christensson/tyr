@@ -44,7 +44,7 @@ impl ReportArgs {
             ..self.clone()
         };
         all.extend(args.options(skip));
-        all.push(format!("--out {}", word(out)));
+        all.push(format!("--out {}", word(&typed(out))));
         let paths: Vec<String> = self.paths.iter().map(|p| word(p)).collect();
         if !paths.is_empty() {
             all.push(operands(&paths));
