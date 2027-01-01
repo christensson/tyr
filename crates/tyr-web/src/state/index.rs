@@ -476,7 +476,8 @@ impl Index {
         let mut by_key = HashMap::new();
         let mut names = HashSet::new();
         for (i, r) in rows.iter().enumerate() {
-            by_id.insert(r.id.clone(), i);
+            // Of two items with one id the first, as links do.
+            by_id.entry(r.id.clone()).or_insert(i);
             if let Some(k) = &r.key {
                 by_key.insert(k.clone(), i);
             }
@@ -591,6 +592,16 @@ impl Index {
         match &r.key {
             Some(k) => (k != name).then(|| k.clone()),
             None => (was?.key.is_some()).then(|| r.id.clone()),
+        }
+    }
+
+    /// What [`Index::find`] finds `row` of this index by: its id, or for an item whose id is that
+    /// of an earlier one its key. One without a key is found as the earlier one.
+    pub fn found_by<'a>(&self, row: &'a Row) -> &'a str {
+        let first = self.by_id.get(&row.id).map(|&i| &self.rows[i]);
+        match &row.key {
+            Some(k) if first.is_some_and(|f| !std::ptr::eq(f, row)) => k,
+            _ => &row.id,
         }
     }
 

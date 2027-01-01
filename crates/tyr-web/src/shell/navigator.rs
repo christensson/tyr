@@ -69,7 +69,11 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
         // first place.
         let rows = views::ORDER.with(|o| o.borrow().clone());
         let kept = KEPT.with(|k| k.borrow().clone()).filter(|k| {
-            k.last().map(|(_, id)| id) == focus.as_deref().and_then(|i| idx.find(i)).map(|r| &r.id)
+            k.last().map(|(_, id)| id.as_str())
+                == focus
+                    .as_deref()
+                    .and_then(|i| idx.find(i))
+                    .map(|r| idx.found_by(r))
                 && crate::tree::keeps(&rows, k)
         });
         let path = kept
@@ -201,9 +205,10 @@ pub(super) fn Navigator() -> impl IntoView {
         views::ORDER.with(|o| *o.borrow_mut() = order);
     });
     let focused = move || {
-        s.route
-            .with(|r| r.item.clone())
-            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
+        s.route.with(|r| r.item.clone()).and_then(|i| {
+            s.index
+                .with(|x| x.find(&i).map(|r| x.found_by(r).to_string()))
+        })
     };
     // The ready-made filters' counts, as the TUI shows them: items, each once.
     let quick_ids = move |which: Quick| -> HashSet<String> {
@@ -657,10 +662,10 @@ pub(super) fn Navigator() -> impl IntoView {
                             }
                             NavKind::Item { has_children, open } => {
                                 let Some(r) = s.index.with_untracked(|i| i.find(&row.id).cloned()) else { return ().into_any() };
-                                let is_focus = f.as_deref() == Some(r.id.as_str());
+                                let is_focus = f.as_deref() == Some(row.id.as_str());
                                 // A root though something is above it (by files an item is never at the
                                 // top).
-                                let note = s.index.with_untracked(|x| match x.by_id.get(&r.id) {
+                                let note = s.index.with_untracked(|x| match x.by_id.get(&row.id) {
                                     Some(&i) if row.depth == 0 && !x.is_root(i) => {
                                         crate::tree::root_note(x, s.show_obsolete.get_untracked(), i)
                                     }

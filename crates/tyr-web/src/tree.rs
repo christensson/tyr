@@ -280,10 +280,10 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
         for d in dirs_of(&row.file).chain([row.file.as_str()]) {
             out.push((std::mem::replace(&mut group, d.to_string()), d.to_string()));
         }
-        out.push((group, row.id.clone()));
+        out.push((group, idx.found_by(row).to_string()));
         return out;
     }
-    let Some(&target) = idx.by_id.get(&row.id) else {
+    let Some(target) = idx.rows.iter().position(|r| std::ptr::eq(r, row)) else {
         return Vec::new();
     };
     if !obsolete && idx.rows[target].obsolete {
@@ -341,7 +341,9 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
     let found =
         (roots(idx, obsolete).into_iter()).any(|r| find(r, target, ch, &far, &mut stack, &mut end));
     let way = if found { stack } else { end };
-    let ids: Vec<String> = way.iter().map(|&i| idx.rows[i].id.clone()).collect();
+    let ids: Vec<String> = (way.iter())
+        .map(|&i| idx.found_by(&idx.rows[i]).to_string())
+        .collect();
     path_of_chain(&ids)
 }
 
@@ -598,11 +600,12 @@ fn files_in(
             dim: false,
         });
         if open {
-            let (items, n) = trimmed(folds, file, items.clone(), |&i| idx.rows[i].id.clone());
+            let id = |&i: &usize| idx.found_by(&idx.rows[i]).to_string();
+            let (items, n) = trimmed(folds, file, items.clone(), id);
             for i in items {
                 out.push(NavRow {
-                    id: idx.rows[i].id.clone(),
-                    place: place_in(file, &idx.rows[i].id),
+                    id: id(&i),
+                    place: place_in(file, &id(&i)),
                     depth: depth + 1,
                     kind: NavKind::Item {
                         has_children: false,
@@ -706,10 +709,11 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
         let kids: Vec<usize> = (w.ch[i].iter().copied())
             .filter(|c| w.keep[*c] == Some(true) && *c != i && !path.contains(c))
             .collect();
-        let place = place_in(above, &r.id);
+        let id = w.idx.found_by(r);
+        let place = place_in(above, id);
         let open = w.folds.is_open(&place, w.filtering) && depth < MAX_DEPTH;
         out.push(NavRow {
-            id: r.id.clone(),
+            id: id.to_string(),
             place: place.clone(),
             depth,
             kind: NavKind::Item {
@@ -724,12 +728,16 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
                 id: format!("{DEEPER}{place}"),
                 place: format!("{DEEPER}{place}"),
                 depth: depth + 1,
-                kind: NavKind::Deeper { item: r.id.clone() },
+                kind: NavKind::Deeper {
+                    item: id.to_string(),
+                },
                 dim: true,
             });
         }
         if open {
-            let (kids, n) = trimmed(w.folds, &place, kids, |&c| w.idx.rows[c].id.clone());
+            let (kids, n) = trimmed(w.folds, &place, kids, |&c| {
+                w.idx.found_by(&w.idx.rows[c]).to_string()
+            });
             path.push(i);
             for c in kids {
                 emit(w, c, depth + 1, &place, path, out);
@@ -809,6 +817,57 @@ mod tests {
             obsolete: true,
         };
         names(&nav_rows(idx, &shown, folds))
+    }
+
+    /// <tyr-item id="c95dd478-e0f5-4fd6-8430-2eaeccc3aa22" type="unittest">
+    /// Of two items with one id each has a row of its own in both trees, found by its key where
+    /// its id finds the earlier one, and only the row of the one focused is the focus's; an item
+    /// with an id of its own is found by it, and so is the later one without a key.
+    /// <tyr-link type="verifies" target="01d3d017-7030-4914-92ed-b18fc00fa541"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn two_items_with_one_id_are_two_rows() {
+        let row = |id: &str, key: &str, file: &str, title: &str| {
+            let mut r = Row::test(id, key, file, 1, &[]);
+            r.title = Some(title.into());
+            r
+        };
+        let mut nameless = row("x", "", "d.md", "No key");
+        nameless.key = None;
+        let rows = vec![
+            row("x", "R-2", "b.md", "The copy"),
+            row("x", "R-1", "a.md", "The first"),
+            row("y", "R-3", "c.md", "Another"),
+            nameless,
+        ];
+        let idx = Index::new(rows, Default::default(), 1);
+        let title = |name: &str| idx.find(name).and_then(|r| r.title.clone()).unwrap();
+        assert_eq!(title("x"), "The first");
+        assert_eq!(
+            (title("R-2"), title("R-1")),
+            ("The copy".into(), "The first".into())
+        );
+        let mut folds = Folds::default();
+        folds.unfold_all();
+        for files in [false, true] {
+            let shown = Shown {
+                files,
+                filtering: false,
+                matches: &|_| true,
+                obsolete: false,
+            };
+            let rows = nav_rows(&idx, &shown, &folds);
+            let items: Vec<&NavRow> = (rows.iter())
+                .filter(|r| matches!(r.kind, NavKind::Item { .. }))
+                .collect();
+            let ids: Vec<&str> = items.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(ids, ["x", "R-2", "y", "x"], "files: {files}");
+            let path = path_to(&idx, files, false, "R-2");
+            assert_eq!(path.last().unwrap().1, "R-2");
+            let at = place_of(&rows, Some(&path), "R-2").unwrap();
+            assert_eq!(title(&rows[at].id), "The copy");
+            assert_ne!(place_of(&rows, None, "x"), Some(at));
+        }
     }
 
     /// <tyr-item id="cd1f6130-8328-4e92-a345-1101043ec703" type="unittest">
