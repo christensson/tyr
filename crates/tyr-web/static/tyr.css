@@ -1721,6 +1721,8 @@ button.primary[aria-disabled="true"] { opacity: .55; cursor: default; }
 .no-menu .point-form { margin: 0; padding: 0; border: 0; background: none; }
 .change-form pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
 .change-form[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }
+/* A grid lets a row of what is cut off shrink to nothing in a low window. */
+.change-form .notice { white-space: normal; overflow: visible; }
 .change-form .notice.others, .change-form .lacks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .search-split { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: var(--s2) var(--s3) var(--s3); }
 .sgrid { flex: 0 0 var(--share, 35%); min-height: 0; overflow: auto; position: relative; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); }

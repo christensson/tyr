@@ -1638,3 +1638,15 @@ fn coverage_gives_its_numbers_first() {
     assert!(css.contains("\n.coverage .bar { width: 80px;"));
     assert!(css.contains("\n.coverage td.rule { min-width: 12em; }"));
 }
+
+/// <tyr-item id="2e934f5a-1da9-4981-a798-466faf859b74" type="unittest">
+/// What the form of Change items says above its fields, such as that others are chosen now, wraps
+/// and is not cut off, whatever room the window leaves the form.
+/// <tyr-link type="verifies" target="12954266-19b4-4c7a-9fa6-4eebe2567ff7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn change_form_notices_stay_readable() {
+    let css = include_str!("../../static/tyr.css");
+    let own = css.find("\n.change-form .notice { white-space: normal; overflow: visible; }");
+    assert!(own.unwrap() > css.find("\n.notice {").unwrap());
+}
