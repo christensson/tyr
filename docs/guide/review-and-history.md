@@ -428,7 +428,7 @@ Outside of items, 2 files with items or events changed: reqs/limits.md, tests/te
   counts: tyr can't tell that it holds none.
 - Files in a folder with a tyr model of its own are counted as another project's by the same rule,
   not named. Files in a folder beside the project are not looked at, though they may be in the same git
-  repository.
+  repository, nor does `tyr log` count the commits that change only such files.
 - An open terminal or web UI may not notice a change of a file tyr doesn't read: press `r` there, or
   load the page again.
 - With paths only the files under them count. A diff of one item, with a query, or with `--only` or

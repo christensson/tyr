@@ -299,7 +299,8 @@ The other options:
 - `--summary` counts the diagnostics per code instead, with the first three of each and the
   keys of up to 20 items.
 - `--errors` lists the errors only and counts the warnings in the last line, such as for a
-  commit hook in a project with known gaps. The exit status stays the same.
+  [commit hook](../ci-check-setup.md#a-hook-before-each-commit) in a project with known gaps. The
+  exit status stays the same.
 - `--require-externals` makes an unavailable external project an error instead of a warning, and
   so a copy that is not the `version` the model names of it
   ([which version of it](several-projects.md#which-version-of-it)).
@@ -691,7 +692,8 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
   that continues: the same arguments with `--next`.
 - Commits that changed no item are not listed, but counted at the end: `3 of the commits looked
   at changed no item and are not listed.` Merges and the other projects' commits are left out of
-  that number, and so are commits with no file in the project's folder, which are not looked at.
+  that number. Commits that change only files outside of the project's folder are not listed, and not
+  counted in that number either.
 - `--tui` opens the log in the terminal UI's Log perspective.
 
 ### `tyr diff`

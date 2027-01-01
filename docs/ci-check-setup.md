@@ -259,6 +259,38 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "Baseline evidence" evidence/*
 ```
 
+## A hook before each commit
+
+The gate in CI is the one that counts. A git hook finds a broken link sooner, on your own computer.
+`tyr check` reads the files as they stand in your folder, not as they are staged: with a broken file
+staged and mended since, but not staged again, it says `ok` and the broken one is committed. So the hook
+writes what is staged into a temporary folder and checks that. Save it as `.git/hooks/pre-commit` and make
+it executable (`chmod +x .git/hooks/pre-commit`):
+
+```sh
+#!/bin/sh
+# Refuse a commit whose staged files fail `tyr check`.
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+git checkout-index --all --prefix="$tmp/" || exit 1
+# Git names this repository to its hooks, which the copy is not.
+unset $(git rev-parse --local-env-vars)
+cd "$tmp" || exit 1
+tyr check
+```
+
+- It refuses what `tyr check` fails on, errors; with `tyr check --strict` warnings too. `git commit
+  --no-verify` goes past it.
+- Where the project is in a subfolder of the repository, go there: `cd "$tmp/path/to/project"`.
+- Another project outside of the repository that the model finds by a relative `path:` isn't found from the
+  temporary folder, nor is one in a submodule, which the copy leaves out: links into it are then not
+  checked, which is a warning, and a model that takes definitions from it can't be read, which refuses
+  every commit. Say where it is: put `top=$PWD` before the `cd`, and
+  `tyr check --project-path demo/lib="$top/../lib"` at the end. One that your own `tyr-projects.yml`
+  has is found.
+- Git for Windows runs hooks with a shell of its own; this one has not been tried there.
+
 ## After setting it up
 
 - Make the check job a required check
