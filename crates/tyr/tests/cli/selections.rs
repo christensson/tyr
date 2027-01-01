@@ -1147,6 +1147,68 @@ fn links_to_a_type_of_which_nothing_is_selected() {
     told(0);
 }
 
+/// <tyr-item id="8caebdcf-e535-4cdf-8baf-bb58b9c2b2bc" type="integrationtest">
+/// A write that changes what a selection item selects names the item with what came and went,
+/// and counts only the other tables out of date: `tyr check --fix` would write the new rows
+/// unseen. Text written to the selection item itself is told once, and a write that changes no
+/// selection says nothing of it, also while one waits to be reviewed.
+/// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_names_what_a_selection_gains_or_loses() {
+    let (_d, _lamp, boat) = pair(&[STORM]);
+    let model = read(&boat, "tyr-model.yaml");
+    let model = model.replace(
+        "links:\n",
+        "  - name: order\n    fields: [{name: key, type: string, unique: true}]\nlinks:\n  - {name: asks, from: order, to: need}\n",
+    );
+    write_file(&boat, "tyr-model.yaml", &model);
+    let asked = "<tyr-query q='type == \"need\" && linked_from(\"asks\")'/>";
+    change(&boat, "scope.md", STORM, asked);
+    let table = format!("<tyr-table columns=\"key\">\n{asked}\n</tyr-table>\n");
+    write_file(&boat, "notes.md", &table);
+    let orders = format!(
+        "<tyr-item id=\"{}\" type=\"order\" key=\"ORD-1\">\nSail.\n<tyr-link type=\"asks\" target=\"{}\"/>\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"need\" key=\"N-8\">\nA mast.\n</tyr-item>\n",
+        id('d', 1),
+        id('d', 2),
+        id('d', 2),
+    );
+    write_file(&boat, "orders.md", &orders);
+    assert_eq!(tyr(&boat, &["check", "--fix"]).code, 0);
+
+    let named = |change: &str| {
+        format!(
+            "warning[stale-table]: SCOPE-1: its selection changed since it was written ({change}); review it, then `tyr check --fix`"
+        )
+    };
+    let other = "warning[stale-table]: 1 table is out of date (`tyr check --fix`)";
+    let r = tyr(&boat, &["obsolete", "ORD-1"]);
+    for want in [named("−N-8").as_str(), other] {
+        assert_eq!(r.stdout.matches(want).count(), 1, "{want}\n{}", r.stdout);
+    }
+    // Another write: no news.
+    let r = tyr(&boat, &["set", "N-8", "--title", "A tall mast."]);
+    assert!(!r.stdout.contains("stale-table"), "{}", r.stdout);
+    let r = tyr(&boat, &["obsolete", "--undo", "ORD-1"]);
+    assert!(!r.stdout.contains("its selection"), "{}", r.stdout);
+    assert_eq!(tyr(&boat, &["check", "--fix"]).code, 0);
+    // The selection item itself.
+    let r = tyr(
+        &boat,
+        &[
+            "set",
+            "SCOPE-1",
+            "--replace",
+            "linked_from",
+            "--with",
+            "!linked_from",
+        ],
+    );
+    let own = named("+N-1, −N-8").replace("SCOPE-1: ", "");
+    assert_eq!(r.stdout.matches(&own).count(), 1, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("its selection").count(), 1, "{}", r.stdout);
+}
+
 /// <tyr-item id="8f3d6b20-4e17-4c95-a1d8-60b2e7f4c9a3" type="integrationtest">
 /// `check` names what came into a selection and left it since its rows were written, once for a
 /// selection item with several texts, and `check --fix` names what it wrote, also as JSON: of

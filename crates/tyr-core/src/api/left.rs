@@ -27,8 +27,8 @@ impl<'a> From<&'a Diagnostic> for Reported<'a> {
 /// after a fix of `file`; before the write it reported `was`. A line that names `tyr check
 /// --fix` is looked for among those of the file; one counting the texts out of date anywhere
 /// counts them anew, and goes when there are no more than there were in other files before
-/// the write. What a fix does
-/// not mend stays.
+/// the write; one of a selection that changed stays while it is reported in any file. What a
+/// fix does not mend stays.
 pub fn left(said: &[String], file: &str, was: &[Reported], now: &[Reported]) -> Vec<String> {
     let count = |all: &[Reported], code: &str| all.iter().filter(|d| d.code == code).count();
     (said.iter())
@@ -44,8 +44,14 @@ pub fn left(said: &[String], file: &str, was: &[Reported], now: &[Reported]) -> 
             }
             let (head, message) = line.split_once("]: ")?;
             let code = head.split_once('[')?.1;
-            let still =
-                |d: &Reported| d.file == file && d.code == code && message.starts_with(d.message);
+            // A selection that changed is told wherever it stands, named before the message.
+            let still = |d: &Reported| {
+                d.code == code
+                    && match crate::refs::says_selection_changed(message) {
+                        true => message.ends_with(d.message),
+                        false => d.file == file && message.starts_with(d.message),
+                    }
+            };
             now.iter().any(still).then(|| line.clone())
         })
         .collect()
@@ -61,8 +67,8 @@ mod tests {
     /// <tyr-item id="f29161c5-6c74-47bc-a2b7-133a5736e369" type="unittest">
     /// Once the references of a text saved are written, its findings no longer ask for `tyr
     /// check --fix`, and what the save caused stays: a link that is suspect now, and a list
-    /// elsewhere that lacks the item. What could not be written stays too, and texts out of
-    /// date from before the save are no news.
+    /// elsewhere that lacks the item, and a selection elsewhere that changed. What could not be
+    /// written stays too, and texts out of date from before the save are no news.
     /// <tyr-link type="verifies" target="ce0fc7af-b4b6-479c-aa79-5b38a0124be2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -141,6 +147,20 @@ mod tests {
         assert_eq!(one, std::slice::from_ref(list));
         let old = [stale("list.md")];
         assert!(super::left(&two, "a.md", &old, &old).is_empty());
+        // A selection that changed stays until its own rows are written, wherever they are.
+        let changed =
+            "its selection changed since it was written (−R-1); review it, then `tyr check --fix`";
+        let line = [format!("warning[stale-table]: SCOPE-1: {changed}")];
+        let scope = |code| Reported {
+            file: "scope.md",
+            code,
+            message: changed,
+        };
+        assert_eq!(
+            super::left(&line, "a.md", &[], &[scope("stale-table")]),
+            line
+        );
+        assert!(super::left(&line, "a.md", &[], &[scope("stale-query")]).is_empty());
         // Nothing fixed: all of it holds. The list was out of date before.
         let text = format!("Again, see <tyr-ref target=\"{b}\"/>.");
         let args = json!({"item": "R-1", "title": "One again", "text": text});

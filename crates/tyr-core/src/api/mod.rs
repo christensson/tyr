@@ -837,7 +837,7 @@ impl Workspace {
     /// each item, `missing-incoming-link` left out unless `incoming_rules`; with `incoming`,
     /// one line naming the links of other items to them that are suspect; and a line
     /// counting the references, one the lists and one the tables anywhere that are out of
-    /// date ([`stale_lines`]). A write
+    /// date, and one for each selection that changed ([`stale_lines`]). A write
     /// answers with the lines that are new since before it ([`new_findings`]), so that the
     /// check after it is not a call of its own.
     pub(crate) fn findings(
@@ -933,6 +933,8 @@ impl Workspace {
         let scope = scope::Scope::resolve(self, &[])?;
         let diags = check::diagnostics(self, &scope, true, false);
         let mut each = Vec::new();
+        // The selections told among the lines of their own item.
+        let mut told: Vec<&crate::diagnostic::Diagnostic> = Vec::new();
         for id in ids {
             let mut out = Vec::new();
             let Some(i) = self.project().items.iter().position(|it| it.id == *id) else {
@@ -943,6 +945,9 @@ impl Workspace {
             for d in &diags {
                 let inside = d.file == it.file && it.line <= d.line && d.line <= it.end_line;
                 if inside && (incoming_rules || d.code != Code::MissingIncomingLink) {
+                    if crate::refs::says_selection_changed(&d.message) {
+                        told.push(d);
+                    }
                     let line = crate::diagnostic::line_after_write(d);
                     if !out.contains(&line) {
                         out.push(line);
@@ -1019,7 +1024,8 @@ impl Workspace {
             }
             each.push(out);
         }
-        Ok((each, stale_lines(&diags)))
+        let others = (diags.iter()).filter(|d| !told.iter().any(|t| std::ptr::eq(*t, *d)));
+        Ok((each, stale_lines(others)))
     }
 
     /// This workspace with the files written through it read again
@@ -2395,19 +2401,29 @@ pub fn flags_in_words(message: &str) -> String {
 
 /// The lines of a write's findings counting the references, lists, tables and known gaps out of date
 /// among `diags`: one for each code that `check` reports them by, none for a code not there.
-pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String> {
-    (STALE.iter())
-        .filter_map(|(code, _)| {
-            // One that a fix does not mend is no news of a write.
-            let mended = |d: &&crate::diagnostic::Diagnostic| {
-                d.code == *code
-                    && (*code != crate::diagnostic::Code::StaleKnownGap
-                        || d.message.contains("`tyr check --fix`"))
-            };
-            let n = diags.iter().filter(mended).count();
-            (n > 0).then(|| stale_line(code.as_str(), n)).flatten()
-        })
-        .collect()
+/// Before them a line for each item whose selection changed, with what came and went: counted
+/// among the tables, `tyr check --fix` would write it unseen (ADR 0047).
+pub(crate) fn stale_lines<'a>(
+    diags: impl Iterator<Item = &'a crate::diagnostic::Diagnostic>,
+) -> Vec<String> {
+    let (selections, diags): (Vec<_>, Vec<_>) =
+        diags.partition(|d| crate::refs::says_selection_changed(&d.message));
+    let named = selections.into_iter().map(|d| {
+        let name = d.item.as_deref().unwrap_or(&d.file);
+        let line = crate::diagnostic::line_after_write(d);
+        line.replacen("]: ", &format!("]: {name}: "), 1)
+    });
+    let counted = (STALE.iter()).filter_map(|(code, _)| {
+        // One that a fix does not mend is no news of a write.
+        let mended = |d: &&&crate::diagnostic::Diagnostic| {
+            d.code == *code
+                && (*code != crate::diagnostic::Code::StaleKnownGap
+                    || d.message.contains("`tyr check --fix`"))
+        };
+        let n = diags.iter().filter(mended).count();
+        (n > 0).then(|| stale_line(code.as_str(), n)).flatten()
+    });
+    named.chain(counted).collect()
 }
 
 /// The codes that report a text out of date, and what each is of; with them the known gaps that

@@ -635,11 +635,10 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
             out.push(line);
         }
     }
-    let elsewhere: Vec<_> = (diags.iter())
+    let elsewhere = (diags.iter())
         .filter(|d| diags.iter().any(|o| o.code == d.code && o.file != key))
-        .cloned()
-        .collect();
-    out.extend(super::stale_lines(&elsewhere));
+        .filter(|d| d.file != key || !crate::refs::says_selection_changed(&d.message));
+    out.extend(super::stale_lines(elsewhere));
     Ok(out)
 }
 

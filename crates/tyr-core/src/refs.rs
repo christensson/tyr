@@ -1968,13 +1968,21 @@ pub fn table_current(w: &World, li: usize) -> bool {
     columns.names.is_empty() || compared(&lines()) == own.lists[li].content
 }
 
+/// How the finding of a selection item whose selection changed starts.
+const SELECTION_CHANGED: &str = "its selection changed since it was written";
+
+/// Whether the message of a finding says that the selection of an item changed.
+pub(crate) fn says_selection_changed(message: &str) -> bool {
+    message.contains(SELECTION_CHANGED)
+}
+
 /// What a stale text in `item` says when that is a selection item which selects something else
 /// than is written: once for the item, whose changes are found over all its lists and tables.
 fn selection_changed(w: &World, item: Option<usize>, told: &mut HashSet<usize>) -> Option<String> {
     let item = item.filter(|&i| in_selection(w, Some(i)) && told.insert(i))?;
     let changes = crate::query::Changes::of(w, item)?;
     Some(format!(
-        "its selection changed since it was written ({}); review it, then `tyr check --fix`",
+        "{SELECTION_CHANGED} ({}); review it, then `tyr check --fix`",
         changes.words()
     ))
 }
