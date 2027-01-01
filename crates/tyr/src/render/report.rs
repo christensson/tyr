@@ -1563,21 +1563,6 @@ impl Text for ReportResult {
     }
 }
 
-/// An event's outcome with the value that gave it, and what stands beside it: "fail (failed):
-/// 2026-12-20, sheet 27".
-fn outcome_said(t: &tyr_core::api::events::TypeSection, e: &EventRow) -> String {
-    let by = t.outcome.as_ref().and_then(|o| e.fields.get(&o.field));
-    let said = match (e.outcome, by) {
-        (Some(v), Some(by)) => format!("{} ({})", v.word(), cell(&value_text(by))),
-        (Some(v), None) => v.word().to_string(),
-        (None, _) => "event".to_string(),
-    };
-    match super::events::beside_result(t, e) {
-        beside if beside.is_empty() => said,
-        beside => format!("{said}: {}", cell(&beside)),
-    }
-}
-
 /// The events of a target, a line for each: but two or more that pass and say nothing beside it
 /// are counted, with their sources, whose places the table of sources has.
 fn result_lines(
@@ -1632,6 +1617,21 @@ fn source_numbers(of: &[usize]) -> String {
         .collect();
     let word = if of.len() == 1 { "source" } else { "sources" };
     format!("{word} {}", parts.join(", "))
+}
+
+/// An event's outcome with the value that gave it, and what stands beside it: "fail (failed):
+/// 2026-12-20, sheet 27".
+fn outcome_said(t: &tyr_core::api::events::TypeSection, e: &EventRow) -> String {
+    let by = t.outcome.as_ref().and_then(|o| e.fields.get(&o.field));
+    let said = match (e.outcome, by) {
+        (Some(v), Some(by)) => format!("{} ({})", v.word(), cell(&value_text(by))),
+        (Some(v), None) => v.word().to_string(),
+        (None, _) => "event".to_string(),
+    };
+    match super::events::beside_result(t, e) {
+        beside if beside.is_empty() => said,
+        beside => format!("{said}: {}", cell(&beside)),
+    }
 }
 
 /// The targets of an item, `from`, and what stands beside them and is no part of its status.

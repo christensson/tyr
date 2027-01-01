@@ -132,8 +132,13 @@ pub(super) fn name_sources(model: &Model, runs: &[RunRow], sources: &mut [Source
         // A field that parts no two sources that those before it leave together says nothing.
         let mut parts: Vec<Vec<String>> = vec![Vec::new(); of.len()];
         let mut used: Vec<&str> = Vec::new();
+        // Of these, those a name holds only the start of.
+        let mut cut: HashSet<&str> = HashSet::new();
         let apart = |parts: &[Vec<String>]| parts.iter().collect::<HashSet<_>>().len();
-        for f in defs.iter().filter(tells) {
+        // Those meant for it first: a number can be a tester's too, so only where it is needed.
+        let (meant, free): (Vec<&FieldDef>, Vec<&FieldDef>) =
+            (defs.iter().filter(tells)).partition(|f| f.with_results || of_run(f));
+        for f in meant.into_iter().chain(free) {
             if used.len() == FIELDS || apart(&parts) == of.len() {
                 break;
             }
@@ -145,6 +150,10 @@ pub(super) fn name_sources(model: &Model, runs: &[RunRow], sources: &mut [Source
             if apart(&with) > apart(&parts) {
                 parts = with;
                 used.push(&f.name);
+                let value = |k: usize| sources[k].fields.get(&f.name).map(value_text);
+                if of.iter().filter_map(|&k| value(k)).any(|v| is_cut(&v)) {
+                    cut.insert(&f.name);
+                }
             }
         }
         for (p, &k) in parts.iter().zip(of) {
@@ -168,7 +177,9 @@ pub(super) fn name_sources(model: &Model, runs: &[RunRow], sources: &mut [Source
                 run: name.clone(),
                 name,
                 beside: said(defs, has, |f| f.with_results && !in_run(f)),
-                rest: said(defs, has, |f| f.with_results && !in_run(f) && !named(f)),
+                rest: said(defs, has, |f| {
+                    f.with_results && !in_run(f) && (!named(f) || cut.contains(&*f.name))
+                }),
                 listed: said(defs, has, listed),
                 more: sources[k].said.more.saturating_sub(shown),
             };
@@ -226,10 +237,16 @@ fn told_apart(out: &mut [Said], sources: &[SourceRow]) {
     }
 }
 
+const LONGEST: usize = 40;
+
+/// Whether `v` stands in a name only in part.
+fn is_cut(v: &str) -> bool {
+    one_line(v).chars().count() > LONGEST
+}
+
 /// A value cut to a length that still names a run.
 fn short(v: &str) -> String {
-    const LONGEST: usize = 40;
-    match v.chars().count() > LONGEST {
+    match is_cut(v) {
         true => v.chars().take(LONGEST - 1).chain(['…']).collect(),
         false => v.to_string(),
     }

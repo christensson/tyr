@@ -804,7 +804,8 @@ To repair   2 errors, 3 warnings  (`tyr check`)
   pass and how many don't, counted as [`tyr events`](events.md) judges them, an outdated pass and
   one without a result apart, with the run's commit, and how many of those that pass do so over a
   [link with no review recorded, or else one made after the run](events.md#outdated-passes). A
-  failing test that links to no requirement reads `1 fail outside these items`:
+  failing test that links to no requirement reads `1 fail outside these items`, and an outdated pass
+  under a requirement that another test fails `1 outdated pass below these items`:
 
   ```text
   $ tyr info --events 'build/logs/*.log'

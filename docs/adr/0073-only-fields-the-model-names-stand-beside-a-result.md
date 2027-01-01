@@ -22,7 +22,7 @@ tyr can't know that a field holds a name: fields are the model's, and so are the
   commit, and how many others the file has**: `3 more fields in the file`. So nobody takes them for
   lost, and a reader knows where to look.
 - **A run is named by fields that can't be a name by accident**: those with the key or in
-  `expect_each`, and integers and booleans. An enum needs the key, since it can list people. Where
+  `expect_each`, and integers and booleans where these are not enough. An enum needs the key, since it can list people. Where
   these don't tell two runs apart, the result file does, then the line.
 - **JSON keeps every field**, the data of an MCP answer too. It is what the file holds, for a program
   that asked for it; a filter there would break those that read a field the model doesn't name. The

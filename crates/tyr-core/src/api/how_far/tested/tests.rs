@@ -71,7 +71,7 @@ fn the_words_of_what_a_run_says() {
             "events-outdated",
             "run.log",
             &[
-                "5 req: 2 pass, ?1 of them over a link with no review recorded → Review, !1 fail, ?1 outdated pass, 1 out of scope",
+                "5 req: 2 pass, ?1 of them over a link with no review recorded → Review, !1 fail, ?1 outdated pass, 1 out of scope, ?1 outdated pass below these items",
             ],
         ),
         (
@@ -413,7 +413,7 @@ fn a_pass_over_a_link_without_review_leads_there() {
 /// <tyr-item id="324df30a-63d0-4750-9fa2-366196e2d43f" type="unittest">
 /// The first page says beside the passing tests of an event type that goes through no link how
 /// many of them are outdated, and of one that goes through links, where the counts are of items,
-/// how many outdated passes stand below none of them; in the counts of Results both stand
+/// how many outdated passes stand below none of them, or below one that is no outdated pass; in the counts of Results both stand
 /// beside the tests. Without an outdated pass neither says a word of it.
 /// <tyr-link type="verifies" target="6da6b174-017f-439c-ba38-9b5de7eec5a1"></tyr-link>
 /// </tyr-item>
@@ -460,6 +460,19 @@ fn outdated_passes_no_item_tells() {
         counts.starts_with("4 targets: 1 fail, 3 pass, 2 of them outdated; "),
         "{counts}"
     );
+    // Beside a failed test its requirement is a fail, and tells nothing of T-1's pass.
+    let log = std::fs::read_to_string(work.join("run.log")).unwrap();
+    let failed = "00b\" status=\"passed\"";
+    rewrite("run.log", failed, &failed.replace("passed", "failed"));
+    let second = "<tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-000000000002\"/>";
+    let both = second.replace("000002", "000001");
+    rewrite("r.md", second, &format!("{second}\n{both}"));
+    let (first, _) = first_page();
+    assert!(
+        first.contains(", ?1 outdated pass below these items"),
+        "{first}"
+    );
+    std::fs::write(work.join("run.log"), log).unwrap();
     rewrite("tyr-model.yaml", ", through: [verifies]", "");
     let (first, counts) = first_page();
     assert_eq!(first, "4 test: 3 pass, ?1 of them outdated, !1 fail");

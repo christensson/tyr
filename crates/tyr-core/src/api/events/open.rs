@@ -196,10 +196,10 @@ fn files(r: &EventsResult, out: &mut Vec<OpenRow>) {
         // The runs in it, as far as they can be told.
         let mut runs: Vec<String> = Vec::new();
         for src in r.types.iter().flat_map(|t| &t.sources) {
-            // The file is named beside it.
-            let run = &src.said.run;
-            if src.file == file && !run.is_empty() && !runs.contains(run) {
-                runs.push(run.clone());
+            // The file is named beside it, and a comma parts the runs.
+            let run = src.said.run.replace(", ", " ");
+            if src.file == file && !run.is_empty() && !runs.contains(&run) {
+                runs.push(run);
             }
         }
         out.push(OpenRow {

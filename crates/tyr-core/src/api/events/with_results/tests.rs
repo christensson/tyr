@@ -61,8 +61,8 @@ fn names(r: &EventsResult) -> Vec<&str> {
 }
 
 /// <tyr-item id="54498e90-59b7-4aa6-b557-aa2db6e6e092" type="unittest">
-/// Two runs never have one name: fields with `with_results`, a number and a `bool` tell them
-/// apart, in words; a text or an enum without the key, which may say who tested, does not, and
+/// Two runs never have one name: fields with `with_results`, and where these don't a number and a
+/// `bool` tell them apart, in words, a value that is cut there whole beside the result; a text or an enum without the key, which may say who tested, does not, and
 /// then the file does, the line in one file, and the whole path where two files have one name.
 /// A single run has no name.
 /// <tyr-link type="verifies" target="5cc9024c-fa22-4a1a-a242-9629c6a7538c"></tyr-link>
@@ -98,6 +98,22 @@ fn two_runs_never_have_one_name() {
         &[("a.log", &[&long("1")]), ("b.log", &[&long("2")])],
     );
     assert_eq!(names(&r), ["a.log", "b.log"]);
+    // The start in the name, so the whole value beside the result.
+    let (one, two) = (long("1"), "rig=\"b\"");
+    let r = judge(fields, &[("a.log", &[&one, two])]);
+    let said = &r.types[0].sources[0].said;
+    assert!(said.name.ends_with('…'), "{said:?}");
+    assert!(said.rest.ends_with("r1"), "{said:?}");
+    assert_eq!(r.types[0].sources[1].said.rest, "rig b");
+    // A tester's number, given first in the model, only where nothing else parts the runs.
+    let fields = concat!(
+        "      - {name: tester, type: int}\n",
+        "      - {name: date, type: string, with_results: true}\n",
+    );
+    let a = "tester=\"4711\" date=\"2026-12-20\"";
+    let b = "tester=\"4712\" date=\"2026-12-21\"";
+    let r = judge(fields, &[("a.log", &[a, b])]);
+    assert_eq!(names(&r), ["2026-12-20", "2026-12-21"]);
 }
 
 /// <tyr-item id="27093e26-eaf0-4689-a864-2982990692db" type="unittest">

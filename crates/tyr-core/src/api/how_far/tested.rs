@@ -71,9 +71,10 @@ pub struct TestedType {
     /// such as a failing test that links to nothing.
     #[serde(skip)]
     alone: BTreeMap<Verdict, usize>,
-    /// Likewise, how many passed and are outdated.
+    /// How many passed, are outdated and make no item an outdated pass: below no item, and
+    /// below items of another status, such as one that another test fails.
     #[serde(skip)]
-    alone_outdated: usize,
+    alone_outdated: [usize; 2],
     /// The item type of the targets, and of the items through each link; `None`: several.
     #[serde(skip)]
     target_type: Option<String>,
@@ -96,24 +97,35 @@ fn one_type<'a>(mut items: impl Iterator<Item = &'a ItemSummary>) -> Option<Stri
 }
 
 /// The targets of `t` that do not pass and stand below no item counted, by outcome; and how many
-/// such pass and are outdated.
-fn alone(ws: &Workspace, t: &TypeSection) -> (BTreeMap<Verdict, usize>, usize) {
-    let (mut out, mut outdated) = (BTreeMap::new(), 0);
+/// passed, are outdated and make no item counted an outdated pass: of those below none, and of
+/// the others.
+fn alone(ws: &Workspace, t: &TypeSection) -> (BTreeMap<Verdict, usize>, [usize; 2]) {
+    let (mut out, mut outdated) = (BTreeMap::new(), [0; 2]);
     if t.through.is_empty() {
         return (out, outdated);
     }
     // By project too: a copy of an item has the same id.
-    let linked: HashSet<(Option<String>, String)> = (t.through.iter())
-        .flat_map(|x| x.items.iter().flat_map(|i| &i.targets))
-        .map(|l| ws.summary_ref(l.at))
-        .map(|it| (it.project, it.id))
-        .collect();
+    let mut linked: HashSet<(Option<String>, String)> = HashSet::new();
+    let mut told: HashSet<(Option<String>, String)> = HashSet::new();
+    for i in t.through.iter().flat_map(|x| &x.items) {
+        for l in &i.targets {
+            let it = ws.summary_ref(l.at);
+            let at = (it.project, it.id);
+            if i.status == Status::OutdatedPass && l.outdated() {
+                told.insert(at.clone());
+            }
+            linked.insert(at);
+        }
+    }
     for row in &t.targets {
         let at = (row.item.project.clone(), row.item.id.clone());
-        match row.outcome.filter(|_| !linked.contains(&at)) {
-            Some(Verdict::Pass) => outdated += usize::from(row.outdated()),
-            Some(v) => *out.entry(v).or_default() += 1,
-            None => {}
+        let below = linked.contains(&at);
+        if row.outdated() && !told.contains(&at) {
+            outdated[usize::from(below)] += 1;
+        }
+        match row.outcome.filter(|_| !below) {
+            Some(v) if v != Verdict::Pass => *out.entry(v).or_default() += 1,
+            _ => {}
         }
     }
     // Where results are expected in named runs, one without any is missing.
@@ -407,10 +419,12 @@ fn type_rows(t: &Tested, x: &TestedType, label: &str) -> Vec<Row> {
             let p = part(tone, format!("{n} {word} outside these items"));
             (last.parts).push(counts(p, t, *n, (TARGETS, v.word()), title(None)));
         }
-        if x.alone_outdated > 0 {
-            let word = Status::OutdatedPass.word();
-            let said = format!("{} {word} outside these items", x.alone_outdated);
-            last.parts.push(part(Tone::Warn, said));
+        for (n, place) in x.alone_outdated.iter().zip(["outside", "below"]) {
+            if *n > 0 {
+                let word = Status::OutdatedPass.word();
+                let said = format!("{n} {word} {place} these items");
+                last.parts.push(part(Tone::Warn, said));
+            }
         }
     }
     let says_so = |r: &Row| r.parts.iter().any(|p| p.tone != Tone::Plain);

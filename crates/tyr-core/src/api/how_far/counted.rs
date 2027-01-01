@@ -228,8 +228,13 @@ mod tests {
             }
         }
         assert!(opened > 80, "{opened}");
-        // The type of this run goes through no link, so Results lists no target without a result.
-        assert_eq!(alone, ["events-group-by-targets: 1 not run"]);
+        // The type of the first run goes through no link, so Results lists no target without a
+        // result; in the second the test stands at its item, which has another status.
+        let want = [
+            "events-group-by-targets: 1 not run",
+            "events-outdated: 1 outdated pass below these items",
+        ];
+        assert_eq!(alone, want);
         // Each number stands at the rows of its own word.
         for (said, group, of) in words {
             let said = said.trim_end_matches(" in the events");

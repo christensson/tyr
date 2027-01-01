@@ -288,7 +288,7 @@ its own:
     pass  SW-2 99fabbe4 sw_req  Stop in time  ← T-1 pass (linked since the run, 1f731a1)
     pass  SW-3 53f01fb8 sw_req  Warn in time  ← T-3 pass (its link was verifies_part at the run, 1f731a1)
   2 targets: 2 pass; 3 items through verifies: 3 pass (2 of them linked since the run)
-  linked since the run: SW-2 ← T-1, SW-3 ← T-3 (verifies_part before): read whether the runs tested these items, or run the tests again
+  linked since the run: SW-2 ← T-1, SW-3 ← T-3 (verifies_part before): read whether the runs tested these items, or run the tests again on a later commit
 ```
 
 One run that had the link is enough to end it. A moved test or requirement, a new key, and a link
@@ -490,7 +490,7 @@ not all pass: 5 events in 2 files; 0 errors, 1 warning; --strict fails on it
   Which came first it doesn't know.
 - **A run is named** by its `expect_each` fields ([A result in each run](#a-result-in-each-run)),
   else by the values that tell the runs apart, such as the environment here: of fields with
-  `with_results: true`, integers and booleans. Where these don't, by its file and line.
+  `with_results: true`, then integers and booleans. Where these don't, by its file and line.
 - **`passed in a file with an error`** is a result that may well be right, in a file that can't
   be relied on. Mend the file first.
 - **What the model excuses** follows, a line for each rule or exception that did something, with
