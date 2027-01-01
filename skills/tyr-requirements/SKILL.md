@@ -183,7 +183,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
   one by its place, `FILE:LINE`, after asking which when the two differ and carrying over, in the
   file, what the message says only the other has; then check again, as that moves lines. After a git merge, look at `tyr_diff {base: "HEAD"}` and
   `{base: "MERGE_HEAD"}` before it is committed: values, links or items may be gone though the
-  check passes, and an item may be agreed with a text that only the other branch had; the
+  check passes, and an item may be agreed or reviewed with a text that only the other branch had; the
   `note` of `tyr_check` names them.
 - Reorganize with `tyr_move {items, before|after|under|line|to}` (`line` alone: above the
   function there, in a source file; items keep ids, links and review

@@ -63,7 +63,8 @@ pub struct NotKept {
     /// Obsolete or gone in the merge by one branch, though another one changed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<Retired>,
-    /// Decided (`done:`) on a branch, and with another content in the merge than on any branch.
+    /// Decided (`done:`) or reviewed on a branch, and with another content in the merge than on
+    /// any branch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined: Vec<Joined>,
     /// Conflicts in code that no branch had, by file and line; `check` alone asks.
@@ -180,7 +181,7 @@ impl NotKept {
             }
             items.retain(|l| l.change != What::Changed || !l.parts.is_empty());
         }
-        (self.joined).retain(|j| keep(&j.field) || j.parts.iter().any(|p| keep(p)));
+        self.joined.retain(|j| j.kept_by(&keep));
         self.only(|_| true)
     }
 
@@ -397,6 +398,7 @@ impl NotKept {
             ));
         }
         out.extend(self.joined_warnings(&by));
+        out.extend(self.joined_reviews_warning(&this, shows));
         if !self.in_code.is_empty() {
             let all = &self.in_code;
             let places: Vec<String> = (all.iter().take(NAMED))
@@ -451,7 +453,10 @@ pub fn of_the_last(ws: &Workspace) -> Option<NotKept> {
         if project.in_conflict() {
             return None;
         }
-        return told(not_kept(ws, ws.vcs().ok()?.as_ref(), Merge::Waiting, None));
+        let vcs = ws.vcs().ok()?;
+        let mut look = Look::at(ws, vcs.as_ref(), Merge::Waiting, None).ok()??;
+        look.of_now = true;
+        return told(look.run());
     }
     of_commit(ws, &crate::vcs::last_made_on(&project.model)?)
 }
@@ -463,7 +468,7 @@ fn of_commit(ws: &Workspace, made: &(String, Vec<String>)) -> Option<NotKept> {
     }
     let vcs = ws.vcs().ok()?;
     let mut look = Look::of(ws, vcs.as_ref(), Some(made.0.clone()), made.1.clone(), None);
-    look.beside = true;
+    (look.beside, look.of_now) = (true, true);
     let kept = told(look.run());
     let in_code = committed(ws, vcs.as_ref(), &made.0, &made.1).unwrap_or_default();
     with_code(ws, made, kept, &in_code)
@@ -602,17 +607,10 @@ pub fn not_kept(
     merge: Merge,
     only: Option<&str>,
 ) -> Result<Option<NotKept>> {
-    let (id, sides) = match merge {
-        Merge::Commit(rev) => {
-            let (id, on) = vcs.made_on(rev)?;
-            (Some(id), on)
-        }
-        Merge::Waiting => (None, vcs.joining()?.unwrap_or_default()),
-    };
-    if sides.len() < 2 {
-        return Ok(None);
+    match Look::at(ws, vcs, merge, only)? {
+        Some(look) => look.run(),
+        None => Ok(None),
     }
-    Look::of(ws, vcs, id, sides, only).run()
 }
 
 /// One part of an item, for comparing it alone.
@@ -723,6 +721,8 @@ struct Look<'a> {
     only: Option<&'a str>,
     /// Leave out what the files have back since the commit.
     beside: bool,
+    /// Leave out the reviews that do not stand in the files: the check names those.
+    of_now: bool,
     /// The commits where two branches went apart, by the branches' numbers.
     bases: HashMap<(usize, usize), Vec<usize>>,
     /// Where two went apart at two commits, the one that these came from.
@@ -866,12 +866,30 @@ impl<'a> Look<'a> {
             sides,
             only,
             beside: false,
+            of_now: false,
             bases: HashMap::new(),
             before: HashMap::new(),
             together: HashMap::new(),
             cache: ScanCache::default(),
             items: BTreeMap::new(),
         }
+    }
+
+    /// The look at `merge`; `None` when it is none.
+    fn at(
+        ws: &'a Workspace,
+        vcs: &'a dyn Vcs,
+        merge: Merge,
+        only: Option<&'a str>,
+    ) -> Result<Option<Look<'a>>> {
+        let (id, sides) = match merge {
+            Merge::Commit(rev) => {
+                let (id, on) = vcs.made_on(rev)?;
+                (Some(id), on)
+            }
+            Merge::Waiting => (None, vcs.joining()?.unwrap_or_default()),
+        };
+        Ok((sides.len() > 1).then(|| Look::of(ws, vcs, id, sides, only)))
     }
 
     /// How a command names branch `i` (from 1): while the merge waits, by the names git has for
@@ -1175,8 +1193,7 @@ impl<'a> Look<'a> {
         out.dropped.sort_by_key(|l| (l.change, place(&l.item)));
         out.retired
             .sort_by_key(|r| (r.removed, r.changed_by.clone(), place(&r.item)));
-        out.joined
-            .sort_by_key(|j| (place(&j.item), j.field.clone()));
+        out.joined.sort_by_key(|j| (place(&j.item), j.order()));
         let another = |i: &&ItemSummary| {
             (i.key.as_deref()).is_some_and(|k| match self.ws.resolve(k) {
                 Ok(now) => self.ws.item(now).id != i.id,
@@ -1190,16 +1207,7 @@ impl<'a> Look<'a> {
 
     /// A part as people name it; `had`: the branch had it, else it had taken it out.
     fn words(&self, part: &Part, had: bool) -> String {
-        let target = |target: &str, project: &Option<String>| {
-            let full = match project {
-                Some(p) => format!("{p}:{target}"),
-                None => target.to_string(),
-            };
-            match self.ws.resolve_any(&full) {
-                Ok(r) => name(&self.ws.summary_ref(r)).to_string(),
-                Err(_) => crate::scan::short_id(target).to_string(),
-            }
-        };
+        let target = |to: &str, project: &Option<String>| self.target(to, project);
         let words = match part {
             Part::Type => "type".into(),
             Part::Text => "text".into(),
@@ -1212,6 +1220,18 @@ impl<'a> Look<'a> {
         match had {
             true => words,
             false => format!("{WITHOUT}{words}"),
+        }
+    }
+
+    /// What a link points to, as messages name it.
+    fn target(&self, target: &str, project: &Option<String>) -> String {
+        let full = match project {
+            Some(p) => format!("{p}:{target}"),
+            None => target.to_string(),
+        };
+        match self.ws.resolve_any(&full) {
+            Ok(r) => name(&self.ws.summary_ref(r)).to_string(),
+            Err(_) => crate::scan::short_id(target).to_string(),
         }
     }
 

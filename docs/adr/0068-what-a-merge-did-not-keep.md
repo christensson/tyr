@@ -27,7 +27,10 @@ its review, the obsolete mark (`api/merge.rs`).
   0063) with another content than on any branch that has it decided. Both changes were kept, so
   nothing is lost; but nobody said yes to that. Asked is only whether some branch, or the commit
   they went apart at, had the pair, not who changed what. A value that no branch has is left out: it
-  was given in the merge, to what stands there.
+  was given in the merge, to what stands there. Likewise a review recorded on one branch in an item
+  that another one changed. A review older than the branches is left out: its item may be reworded
+  without a word (ADR 0006), and each merge of two edits would name all of them. A target changed on
+  the other side needs nothing: the link is suspect.
 - **Not told: a choice.** Where both branches changed the same part and the merge has one of the
   two, somebody decided at a conflict. A third value is somebody's too. The exception is a text that
   both changed in different lines, of which the merge has one side alone: nobody needed to choose.

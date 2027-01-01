@@ -960,11 +960,6 @@ fn only_an_agreement_to_another_content_is_named() {
         REWORD(p);
         ok(p, &["move", "11111111", "--to", "other.md"]);
     };
-    fn in_place(p: &Path, from: &str, to: &str) {
-        let t = std::fs::read_to_string(p.join("z.md")).unwrap();
-        assert!(t.contains(from), "{t}");
-        std::fs::write(p.join("z.md"), t.replace(from, to)).unwrap();
-    }
     const LONG: Edit = |p| {
         set(
             p,
@@ -1154,6 +1149,135 @@ fn only_an_agreement_to_another_content_is_named() {
     );
 }
 
+/// <tyr-item id="56a02f25-616b-4a1e-9fae-5e19b99fe06b" type="integrationtest">
+/// One branch reviews a link and another changes the item it is written in: `check` names the
+/// link while the merge waits and when it is the last commit, `diff --commit` and the item's
+/// log too. Not a review from before the branches, though both reworded its item, nor one of a
+/// branch that has the item as the merge, nor one whose item only got another status; `check`
+/// not one that is suspect, since its target changed too.
+/// <tyr-link type="verifies" target="99896054-d3ec-449c-b061-a1dc2807879f"></tyr-link>
+/// <tyr-link type="verifies" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_review_of_an_item_that_another_branch_changed_is_named() {
+    let Some((_d, p)) = repository("docs") else {
+        return;
+    };
+    const LONG: Edit = |p| {
+        set(p, &["S-1", "--text", "One.\n\nTwo.\n\nThree."]);
+        for to in ["S-2", "S-3"] {
+            ok(p, &["link", "S-1", "refines", to, "--unreviewed"]);
+        }
+    };
+    const REVIEWED: Edit = |p| {
+        LONG(p);
+        REVIEW(p);
+    };
+    const REVIEW: Edit = |p| drop(ok(p, &["review", "S-1"]));
+    const FIRST: Edit = |p| in_place(p, "One.", "First.");
+    const LAST: Edit = |p| in_place(p, "Three.", "Last.");
+    const BOTH: Edit = |p| {
+        FIRST(p);
+        REVIEW(p);
+    };
+    const TARGET: Edit = |p| {
+        FIRST(p);
+        set(p, &["S-2", "--text", "Another text."]);
+        set(p, &["S-3", "--text", "Another text."]);
+    };
+    const TOLD: &str = "review of refines S-2: text, review of refines S-3: text";
+    // The start, both branches, what `diff --commit` tells, and whether `check` does.
+    let shapes: [(&str, Edit, Edit, Edit, &str, bool); 8] = [
+        ("reviewed, reworded", LONG, REVIEW, FIRST, TOLD, true),
+        ("reworded, reviewed", LONG, FIRST, REVIEW, TOLD, true),
+        (
+            "its own pair",
+            LONG,
+            BOTH,
+            |p| set(p, &["S-3", "-f", "owner=Ann"]),
+            "",
+            false,
+        ),
+        ("both reviewed", LONG, BOTH, REVIEW, "", false),
+        ("an old review", REVIEWED, FIRST, LAST, "", false),
+        (
+            "an old one again",
+            REVIEWED,
+            |p| {
+                LAST(p);
+                REVIEW(p);
+            },
+            FIRST,
+            "",
+            false,
+        ),
+        (
+            "a status",
+            LONG,
+            REVIEW,
+            |p| set(p, &["S-1", "-f", "status=draft"]),
+            "",
+            false,
+        ),
+        ("the target too", LONG, REVIEW, TARGET, TOLD, false),
+    ];
+    for (name, start, one, two, want, said_too) in shapes {
+        branch(&p, "start", "main", start);
+        branch(&p, "one", "start", one);
+        branch(&p, "two", "start", two);
+        if !git(&p, &["merge", "-q", "--no-ff", "--no-commit", "one"]) {
+            // The review beside the status, in neighbouring lines.
+            assert_eq!(name, "a status");
+            sure(&p, &["checkout", "-q", "one", "--", "."]);
+            two(&p);
+            sure(&p, &["add", "-A"]);
+        }
+        let waits = said(&p);
+        let line = "warning: this merge keeps reviews of items that another branch changed: \
+                    S-1 → S-2, S-1 → S-3; read them again (`tyr diff --base ";
+        assert_eq!(waits.contains(line), said_too, "{name}: {waits}");
+        commit(&p, "Merge");
+        assert_eq!(joined(&p, "HEAD"), want, "{name}");
+        let m = id(&p, "HEAD");
+        let line = format!(
+            "warning: the last commit, merge {m}, keeps reviews of items that another branch \
+             changed: S-1 → S-2, S-1 → S-3; read them again (`tyr diff --commit {m}` shows it)\n"
+        );
+        let has = said(&p);
+        assert_eq!(has, if said_too { line } else { String::new() }, "{name}");
+        if name == "reviewed, reworded" {
+            let by = id(&p, "one");
+            let show = format!("`tyr diff --base {by} --head {m} S-1`");
+            assert_eq!(
+                not_kept(&p, "HEAD")["lines"],
+                serde_json::json!([
+                    "Reviewed on a branch, with another content here:",
+                    format!("  review of refines S-2  S-1 11111111 req  Flaps (text)  {show}"),
+                    format!("  review of refines S-3  S-1 11111111 req  Flaps (text)  {show}"),
+                ])
+            );
+            let log = ok(&p, &["log", "S-1"]);
+            let row = format!("kept of {by}: review of refines S-2, with another content (text)");
+            assert!(log.contains(&row), "{log}");
+            // One of the two links waits for a review again in the files: it alone goes.
+            let t = std::fs::read_to_string(p.join("z.md")).unwrap();
+            let at = t.find(" reviewed=").unwrap();
+            let end = at + 11 + t[at + 11..].find('"').unwrap() + 1;
+            std::fs::write(p.join("z.md"), format!("{}{}", &t[..at], &t[end..])).unwrap();
+            let s = tyr(&p, &["check"]).stderr;
+            assert!(
+                s.contains("keeps a review of an item that another branch changed: S-1 → S-"),
+                "{s}"
+            );
+            sure(&p, &["checkout", "-q", "--", "."]);
+            commit(&p, "Next");
+            assert_eq!(said(&p), "");
+        }
+        sure(&p, &["switch", "-q", "-f", "main"]);
+        sure(&p, &["branch", "-q", "-D", "start", "one", "two"]);
+    }
+}
+
 /// What merge `rev` joined: each yes, with what is other than on its branch.
 fn joined(p: &Path, rev: &str) -> String {
     let v = not_kept(p, rev);
@@ -1172,4 +1296,11 @@ fn joined(p: &Path, rev: &str) -> String {
         format!("{what}: {}", parts.join("+"))
     });
     all.collect::<Vec<_>>().join(", ")
+}
+
+/// Write `to` for `from` in the project's document.
+fn in_place(p: &Path, from: &str, to: &str) {
+    let t = std::fs::read_to_string(p.join("z.md")).unwrap();
+    assert!(t.contains(from), "{t}");
+    std::fs::write(p.join("z.md"), t.replace(from, to)).unwrap();
 }

@@ -329,6 +329,7 @@ ItemSummary.type
 Joined.by
 Joined.field
 Joined.item
+Joined.link
 Joined.parts
 Joined.value
 Judged.beside

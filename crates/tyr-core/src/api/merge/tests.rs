@@ -16,7 +16,7 @@ const MODEL: &str = concat!(
     "      - {name: owner, type: string, suspect: false}\n",
     "      - {name: tags, type: string, multiple: true}\n",
     "      - {name: status, type: {type: enum, values: [draft, agreed], done: [agreed]}}\n",
-    "links:\n  - {name: refines, from: req, to: req}\n",
+    "links:\n  - {name: refines, from: req, to: req, review: true}\n",
 );
 
 fn id(n: usize) -> String {
@@ -184,9 +184,14 @@ fn change(p: &mut Project, d: &mut Dice, fresh: &mut usize, kinds: usize) {
             set(p, &to, None);
             set(p, &to.replace("link", "review of"), None);
         }
-        10 if p[k].parts.contains_key(&to) => {
-            let review = to.replace("link", "review of");
-            (p[k].parts).insert(review, format!("v2:sha256:{:016x}", d.of(3)));
+        10 => {
+            let links = p[k].parts.keys().filter(|k| k.starts_with("link "));
+            let links: Vec<String> = links.cloned().collect();
+            if !links.is_empty() {
+                let review = links[d.of(links.len())].replace("link", "review of");
+                let value = format!("v2:sha256:{:016x}", d.of(3));
+                p[k].parts.insert(review, value);
+            }
         }
         11 => match p[k].parts.remove("obsolete") {
             Some(_) => {}
@@ -240,6 +245,23 @@ fn joined_plainly(
         && let Some(i) = with("status")
     {
         out.push(format!("by {i}: status agreed"));
+    }
+    for k in m.keys().filter(|k| k.starts_with("review of ")) {
+        // Recorded on one branch since the start, the item changed on the other since then.
+        let recorded = |i: usize| {
+            let (one, two) = (sides[i].as_ref()?, sides[1 - i].as_ref()?);
+            let new = one.get(k) == m.get(k)
+                && match base {
+                    Some(b) => b.get(k) != m.get(k) && content(two) != content(b),
+                    None => two.get(k) != m.get(k) && content(two) != content(one),
+                };
+            new.then_some(i)
+        };
+        if !together(k)
+            && let Some(i) = recorded(0).or_else(|| recorded(1))
+        {
+            out.push(format!("by {i}: {k}"));
+        }
     }
     out
 }
@@ -358,7 +380,12 @@ fn told_of(found: &Option<NotKept>, sides: &[String]) -> BTreeSet<String> {
     for j in &found.joined {
         let (n, i) = (number(&j.item), side(&j.by));
         assert!(!j.parts.is_empty());
-        out.insert(format!("joined {n} by {i}: {} {}", j.field, j.value));
+        let what = match (&j.link, &j.field, &j.value) {
+            (Some(link), ..) => format!("review of {link}"),
+            (_, Some(field), Some(value)) => format!("{field} {value}"),
+            _ => panic!("{j:?}"),
+        };
+        out.insert(format!("joined {n} by {i}: {what}"));
     }
     for r in &found.retired {
         for c in &r.changed_by {
@@ -372,10 +399,13 @@ fn told_of(found: &Option<NotKept>, sides: &[String]) -> BTreeSet<String> {
 fn at_random(seed: u64, kinds: usize) -> [Project; 4] {
     let mut d = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut base: Project = (0..5).map(new).collect();
-    for (n, it) in base.iter_mut().enumerate().filter(|(n, _)| n % 2 == 0) {
-        let to = format!("refines {:08x}", n + 1);
-        it.parts.insert("status".into(), "agreed".into());
+    for (n, it) in base.iter_mut().enumerate() {
+        let to = format!("refines {:08x}", (n + 1) % 4);
         it.parts.insert(format!("link {to}"), String::new());
+        if n % 2 > 0 {
+            continue;
+        }
+        it.parts.insert("status".into(), "agreed".into());
         let review = format!("v2:sha256:{n:016x}");
         it.parts.insert(format!("review of {to}"), review);
     }
@@ -488,13 +518,15 @@ fn random_merges_are_told_as_a_plain_comparison_finds() {
         assert_eq!(have, want, "seed {}: {of:#?}", seed + 1);
         loud += usize::from(!want.is_empty());
         for w in want {
-            *kinds
-                .entry(w.split(' ').next().unwrap().to_string())
-                .or_insert(0) += 1;
+            let kind = match w.starts_with("joined ") && w.contains("review of ") {
+                true => "reviewed",
+                false => w.split(' ').next().unwrap(),
+            };
+            *kinds.entry(kind.to_string()).or_insert(0) += 1;
         }
     }
     assert!((80..380).contains(&loud), "{loud} of 400");
-    assert_eq!(kinds.len(), 6, "{kinds:?}");
+    assert_eq!(kinds.len(), 7, "{kinds:?}");
     assert!(kinds.values().all(|n| *n >= 5), "{kinds:?}");
 }
 

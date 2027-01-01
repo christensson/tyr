@@ -413,7 +413,8 @@ Where a version of a project it could match, or with paths one it follows links 
 - what one branch changed, added or removed and the merge has as it was before, or not at all, unless another branch changed the same part to what the merge has: somebody decided that;
 - what every branch still had and the merge has not;
 - an item that one branch made obsolete or removed while another changed what a review of it looks at;
-- an item that is decided (a value under `done:` in the model) with another content than on any branch that has it decided so, such as an agreed text that another branch reworded (`joined` in JSON): nobody decided that content. Content is the type, the text and the fields that count in a review, but not how far the item is (a field with `done:`, `status`). Where a branch or the commit they went apart at has the two together, nothing shall be said of it, nor of a value that no branch has: it was given in the merge, to what stands there.
+- an item that is decided (a value under `done:` in the model) with another content than on any branch that has it decided so, such as an agreed text that another branch reworded (`joined` in JSON): nobody decided that content. Content is the type, the text and the fields that count in a review, but not how far the item is (a field with `done:`, `status`). Where a branch or the commit they went apart at has the two together, nothing shall be said of it, nor of a value that no branch has: it was given in the merge, to what stands there;
+- likewise a review that a branch recorded since they went apart, of a link whose own item another branch changed in its content since then. A review older than that shall not be told, nor one that only has the older form of its fingerprint on a side: an item may be reworded without its own links being asked about (SW-CHECK-9).
 
 White space, a move of the item and what tyr writes itself (the text of a reference, the rows of a query) shall be no change. An item, paths or parts given with the command shall limit it, a query shall not. Where a merge joins more branches than two, each pair shall be compared; where two branches went apart at two commits, since each had joined the other, what these have together shall be the start, else only what holds against each of these shall be told.
 
@@ -424,6 +425,7 @@ It shall name the commit of the branch, the item and the parts, with the `tyr di
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 <tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
 

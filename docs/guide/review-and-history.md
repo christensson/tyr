@@ -392,10 +392,14 @@ another content (its type, its text or a field that counts in a review) than on 
 
 ```text
 warning: S-1 is agreed by the last commit, merge 3fd898e4, with a text that no branch had agreed: read it, then leave it so or set it back (`tyr set S-1 status=in_review`)
+warning: the last commit, merge 3fd898e4, keeps reviews of items that another branch changed: S-1 → S-2, S-1 → S-3; read them again (`tyr diff --commit 3fd898e4` shows it)
 ```
 
-If the text is right, leave it: the line goes with the next commit. It is no longer named either
-once the files have another status or text.
+The second line is of links: one branch reviewed them, the other changed the item they are written
+in. Only reviews made since the branches went apart are named, and not one that is suspect anyway.
+
+If all is right, leave it: the lines go with the next commit. An item is no longer named either once
+the files have another status, text or review.
 
 All this is a hint and fails no check, with `--strict` either, since a merge may be meant so
 (`git merge -s ours`). Bring back what you miss with `tyr set`, `tyr link` or `tyr obsolete
@@ -409,12 +413,14 @@ Not kept by this merge (what 762a5ce2 brought):
   added    S-3 33333333 req  Horn
 Decided on a branch, with another content here:
   status agreed  S-2 22222222 req  Fan (text)  `tyr diff --base 762a5ce2 --head 3fd898e4 S-2`
+Reviewed on a branch, with another content here:
+  review of refines S-3  S-2 22222222 req  Fan (text)  `tyr diff --base 762a5ce2 --head 3fd898e4 S-2`
 ```
 
 What it does not say:
 
 - **A squash, a rebase, a cherry-pick, a fast-forward**: nothing in the repository tells that
-  something was joined, so nothing lost there is seen, nor an agreement that now stands beside
+  something was joined, so nothing lost there is seen, nor an agreement or a review that now stands beside
   another text. A project that only rebases never sees
   these lines. Compare with the other branch before you delete it
   (`tyr diff --base OTHER-BRANCH`), or read `tyr report --base` in the merge request.
@@ -436,8 +442,8 @@ tyr diff --base HEAD         # what the merge changes in this branch
 tyr diff --base MERGE_HEAD   # what it changes in the other one
 ```
 
-A line in a pipeline that fails when a merge dropped something, or joined an agreement with another
-text (it needs the whole history,
+A line in a pipeline that fails when a merge dropped something, or joined an agreement or a review with
+another text (it needs the whole history,
 `fetch-depth: 0` or `GIT_DEPTH: 0`):
 
 ```sh
@@ -565,7 +571,8 @@ There is less to resolve when a chapter is moved in a commit of its own that is 
 every branch it joined, such as those of a conflict resolved by hand. What a branch brought
 in is listed under the branch's own commits. The log of one item names the same commits, also
 those of a branch whose version of the item the merge did not keep, and then that merge too, with
-what is gone, and a merge that joined an agreement with another text:
+what is gone, and a merge that joined an agreement or a review with another
+text:
 
 ```console
 $ tyr log S-1
