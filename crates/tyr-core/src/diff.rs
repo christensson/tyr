@@ -281,7 +281,8 @@ fn spaced_words(text: &str) -> Vec<(&str, &str)> {
 
 /// The word diff of two texts: one running text with removed and added words marked.
 /// Only words are compared, so a paragraph that was merely wrapped differently is equal.
-/// Kept words carry the whitespace of the new text.
+/// Kept words carry the whitespace of the new text. A removed word stays on its line, its own
+/// line breaks gone, but in a text that is all gone: that has no other lines.
 pub fn words(old: &str, new: &str) -> Vec<Words> {
     let a = spaced_words(old);
     let b = spaced_words(new);
@@ -297,13 +298,8 @@ pub fn words(old: &str, new: &str) -> Vec<Words> {
             }),
         }
         let w = out.last_mut().expect("pushed above");
-        // A removed word stays on its line: its own line breaks are gone.
-        w.text
-            .push_str(if op == Op::Delete && space.contains('\n') {
-                " "
-            } else {
-                space
-            });
+        let joined = op == Op::Delete && !b.is_empty() && space.contains('\n');
+        w.text.push_str(if joined { " " } else { space });
     };
     for op in capture_diff_slices(Algorithm::Myers, &ka, &kb) {
         let (tag, or, nr) = op.as_tag_tuple();
@@ -629,7 +625,8 @@ mod tests {
 
     /// <tyr-item id="191a1b4d-5035-4e4a-8fef-37184b201e92" type="unittest">
     /// A word diff gives runs of kept, removed and added words; a text that was only
-    /// wrapped differently is all kept, with the new text's line breaks.
+    /// wrapped differently is all kept, with the new text's line breaks. A text all gone or
+    /// all new keeps its own.
     /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -653,7 +650,12 @@ mod tests {
         assert_eq!(same.len(), 1);
         assert_eq!((same[0].op, same[0].text.as_str()), (Op::Equal, "a\nb c\n"));
         assert!(words("", "").is_empty());
-        assert_eq!(words("", "x")[0].op, Op::Insert);
+        let text = "# Brake\n\nIt stops.\n- soon\n";
+        for (old, new, op) in [(text, "", Op::Delete), ("", text, Op::Insert)] {
+            let w = words(old, new);
+            assert_eq!(w.len(), 1);
+            assert_eq!((w[0].op, w[0].text.as_str()), (op, text));
+        }
     }
 
     /// <tyr-item id="f86d646d-414b-4682-9e26-ced96eeba4eb" type="unittest">

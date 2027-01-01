@@ -130,7 +130,8 @@ fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
 /// <tyr-item id="6d57b674-a0da-4108-bed6-b156ac071aa9" type="unittest">
 /// Word diff keeps Markdown working: a changed heading, list item or quote keeps its
 /// marker before the marks, and a fenced code block with a change is shown as a `diff`
-/// block of its old and new lines, not with marks inside the code.
+/// block of its old and new lines, not with marks inside the code. A text all gone or all new
+/// keeps its lines.
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -159,6 +160,17 @@ fn word_diff_keeps_markdown_working() {
     // A text all gone reads as it was, unmarked.
     let d = diff("Gone for good.\n", "", DiffMarks::Html);
     assert_eq!(d, "> Gone for good.\n");
+    // All gone or all new, each line stays one, beside a code block too.
+    for text in [
+        "# Brake\n\nIt stops.\n- soon\n",
+        "# A\n\nB\n\n```\nx\n```\n",
+    ] {
+        let quoted: String = (text.lines())
+            .map(|l| format!("{}\n", format!("> {l}").trim_end()))
+            .collect();
+        assert_eq!(diff(text, "", DiffMarks::Html), quoted);
+        assert_eq!(diff("", text, DiffMarks::Html), quoted);
+    }
     // A heading whose level changed takes the new one.
     let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
     assert!(d.starts_with("> ### Brake"), "{d}");

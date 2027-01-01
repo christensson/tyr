@@ -36,7 +36,9 @@
 
 - link removed: `relates` → SW-BRK-1
 
-> ### Sensor filtering The pedal sensor is filtered with a 3-sample median before use.
+> ### Sensor filtering
+>
+> The pedal sensor is filtered with a 3-sample median before use.
 
 #### SW-BRK-3 Fade &amp; &lt;i&gt;wear&lt;/i&gt; (added, requirements/software/brake-sw.md:50)
 
