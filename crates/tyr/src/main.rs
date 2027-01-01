@@ -566,8 +566,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             };
             emit(f, &r, |s| {
+                let used = (r.used.as_ref())
+                    .map_or(String::new(), |u| format!("  {}\n", s.warn(&u.words())));
                 format!(
-                    "{verb} {} at {}\n  {}\n",
+                    "{verb} {} at {}\n  {}\n{used}",
                     s.id(&r.id),
                     r.path,
                     s.dim(&format!("in {}", r.file))

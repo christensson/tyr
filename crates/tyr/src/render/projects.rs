@@ -78,6 +78,9 @@ impl Text for ProjectsResult {
             );
             out.push_str(line.trim_end());
             out.push('\n');
+            if let Some(n) = p.not_used_words() {
+                out.push_str(&format!("  {}\n", s.warn(&n)));
+            }
         }
         if self.projects.len() == 1 && self.projects[0].id.is_none() {
             out.push_str(

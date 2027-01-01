@@ -301,6 +301,24 @@ pub fn locate(
     Ok(None)
 }
 
+/// Where the user's registry has the project `id`, and that file, when `used`, which comes
+/// first, is `path:` of a model and another directory: nothing else says that the record is
+/// not used. A [`PROJECTS_FILE`] that comes first was written to do so.
+pub fn passed_over(id: &str, used: &Located, locations: &Locations) -> Option<(PathBuf, PathBuf)> {
+    if used.source != Source::ModelPath {
+        return None;
+    }
+    let file = locations.user_registry.as_ref()?;
+    let path = Registry::load(file).ok()?.get(id)?;
+    (!same_dir(&path, &used.path)).then(|| (path, file.clone()))
+}
+
+/// Whether `a` and `b` are one directory, however written.
+pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
+    use crate::store::canonical;
+    a == b || matches!((canonical(a), canonical(b)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// The model of the project in `dir` (not in a directory above it), which must have the
 /// id `id`. The error says what is wrong, for showing to the user.
 pub fn model_at(dir: &Path, id: &str) -> std::result::Result<Model, String> {

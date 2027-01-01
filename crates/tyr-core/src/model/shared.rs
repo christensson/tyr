@@ -484,7 +484,7 @@ impl Resolver<'_> {
                 Ok(p) => {
                     // The same project, seen from another one: it must be the same checkout.
                     match self.sources.read(by_dir, decl) {
-                        Ok(s) if same_dir(&s.dir, &p.dir) => Ok(()),
+                        Ok(s) if crate::resolver::same_dir(&s.dir, &p.dir) => Ok(()),
                         Ok(s) => {
                             let found = self.sources.found_through(by_dir, decl);
                             let by = (by, by_dir);
@@ -801,14 +801,6 @@ impl Resolver<'_> {
         }
         Ok(out)
     }
-}
-
-fn same_dir(a: &Path, b: &Path) -> bool {
-    a == b
-        || match (crate::store::canonical(a), crate::store::canonical(b)) {
-            (Ok(x), Ok(y)) => x == y,
-            _ => false,
-        }
 }
 
 fn entry_from(e: &Entry) -> Option<String> {

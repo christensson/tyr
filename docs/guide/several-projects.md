@@ -81,6 +81,10 @@ tyr projects add ../customer-reqs     # record the project in that directory
 tyr projects add --local ../hw-reqs   # in ./tyr-projects.yml: this checkout only
 ```
 
+The `path:` of a model comes before your `tyr-projects.yml`: a project you record there while the model
+names another directory is not used. `tyr projects add` and `tyr projects` then say so, with the
+`tyr projects add --local` that has it used in this checkout.
+
 The directory must hold a model with the expected id. A project that is not found is
 listed as unavailable, and everything else still works. One with version control is listed with
 the version of the copy found: `at v1.0 (0427f7fd), uncommitted changes`, or

@@ -70,6 +70,10 @@ pub struct ProjectInfo {
     /// there, only in its own directory.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub readonly: bool,
+    /// For one found by the `path:` of a model: where the user's file has it recorded, when that
+    /// is another directory, which is not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_used: Option<Recorded>,
     /// With version control: the last commit of the copy found, and whether its files differ
     /// from it. Left out when it cannot be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,6 +86,33 @@ pub struct ProjectInfo {
     /// found is against it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wants: Option<Wants>,
+}
+
+/// Where a location file has a project recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct Recorded {
+    /// The project's directory.
+    pub path: String,
+    /// The location file.
+    pub file: String,
+}
+
+impl Recorded {
+    fn passed_over(id: &str, used: Option<&resolver::Located>, l: &Locations) -> Option<Recorded> {
+        let (path, file) = resolver::passed_over(id, used?, l)?;
+        Some(Recorded {
+            path: crate::store::shown_dir(&path),
+            file: crate::store::shown_dir(&file),
+        })
+    }
+}
+
+/// The command that records project `id` at `path` for the checkout here, which comes before
+/// the `path:` of its model; `force` where its file has another entry.
+fn record_local(id: &str, path: &str, force: bool) -> String {
+    let force = if force { " --force" } else { "" };
+    let path = dir_word(Path::new(path));
+    format!("tyr projects add --local{force} {id} {path}")
 }
 
 /// The version of a project that the opened one's model names.
@@ -125,10 +156,22 @@ impl ProjectInfo {
             url: None,
             takes: None,
             readonly: false,
+            not_used: None,
             vcs: None,
             describe: None,
             wants: None,
         }
+    }
+
+    /// That another directory is recorded for it and not used, and the command that has it used.
+    pub fn not_used_words(&self) -> Option<String> {
+        let (r, id) = (self.not_used.as_ref()?, self.id.as_deref()?);
+        let command = record_local(id, &r.path, false);
+        Some(format!(
+            "{} is recorded in {} but not used, since the `path:` in the model comes first; \
+             to use it here: `{command}`",
+            r.path, r.file
+        ))
     }
 
     /// Which version of the project the copy is: `at v1.0 (0427f7fd), uncommitted changes`.
@@ -214,6 +257,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             items: loaded.map(|l| l.project.items.len()),
             problem,
             readonly: model.readonly_external(&e.id),
+            not_used: Recorded::passed_over(&e.id, e.location.as_ref(), ws.locations()),
             url: url(&e.id),
             wants: match &e.version {
                 Some(j) => Some(Wants::Compared(j.named.clone())),
@@ -372,6 +416,7 @@ pub fn without_the_needed(
         let info = ProjectInfo {
             path: located.as_ref().map(|l| l.path.display().to_string()),
             source: located.as_ref().map(|l| l.source.describe()),
+            not_used: Recorded::passed_over(&decl.id, located.as_ref(), locations),
             ..info
         };
         projects.push(match missing {
@@ -601,6 +646,65 @@ pub struct RegistryChange {
     pub path: String,
     /// The location file that was changed.
     pub file: String,
+    /// For one recorded: the directory the project here uses in its place, since another
+    /// source of it comes first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used: Option<UsedInstead>,
+}
+
+/// The directory of a project that is used in place of the one just recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UsedInstead {
+    pub path: String,
+    /// Where that was learnt, as `tyr projects` says it.
+    pub source: String,
+    /// The command that has the recorded one used here; none where the other one was given for
+    /// this run, which comes before every file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+}
+
+impl UsedInstead {
+    /// What `tyr projects add` says of it.
+    pub fn words(&self) -> String {
+        let used = format!(
+            "not used in this project, which takes {} ({}) first",
+            self.path, self.source
+        );
+        match &self.command {
+            Some(c) => format!("{used}; to use the recorded one here: `{c}`"),
+            None => used,
+        }
+    }
+}
+
+/// What the project at or above `cwd` uses in place of project `id` at `root`, just recorded;
+/// `None` where it uses that, or does not list the project itself.
+fn used_instead(cwd: &Path, locations: &Locations, id: &str, root: &Path) -> Option<UsedInstead> {
+    let file = Model::find_plain(cwd).ok()?;
+    let text = crate::store::read_string(&file).ok()?;
+    let here = file.parent()?;
+    let model = crate::model::shared::as_written(&text)?;
+    let decl = model.externals.iter().find(|d| d.id == id)?;
+    let used = resolver::locate(here, here, decl, locations).ok()??;
+    if resolver::same_dir(&used.path, root) {
+        return None;
+    }
+    // The file `--local` writes has an entry of its own then, which it keeps without `--force`.
+    let own = target_file(cwd, locations, true).ok()?;
+    let command = match &used.source {
+        resolver::Source::Override => None,
+        s => Some(record_local(
+            id,
+            &crate::store::shown_dir(root),
+            matches!(s, resolver::Source::Local(f) if resolver::same_dir(f, &own)),
+        )),
+    };
+    Some(UsedInstead {
+        path: crate::store::shown_dir(&used.path),
+        source: used.source.describe(),
+        command,
+    })
 }
 
 /// Record where a project is. Without `dir`: the project containing `cwd`. With `id`: the
@@ -668,6 +772,7 @@ pub fn add(
     reg.set(&id, &root, local)?;
     reg.save()?;
     Ok(RegistryChange {
+        used: used_instead(cwd, locations, &id, &root),
         id,
         path: root.display().to_string(),
         file: file.display().to_string(),
@@ -691,6 +796,7 @@ pub fn remove(cwd: &Path, locations: &Locations, id: &str, local: bool) -> Resul
         id: id.to_string(),
         path: old.display().to_string(),
         file: file.display().to_string(),
+        used: None,
     })
 }
 

@@ -568,3 +568,95 @@ fn init_requires_keys() {
         assert_eq!(r.code, 0, "{}", r.stderr);
     }
 }
+
+/// <tyr-item id="c60351db-c1c7-41fe-8352-2bf0242440f0" type="integrationtest">
+/// A project recorded in the user's file while the model's `path:` names another directory is
+/// recorded, and not used: `projects add` says which directory is, and so does `projects`, each with
+/// the command that has the recorded one used, which does; the order stays as it was. Nothing
+/// is said where the two are one directory. Where the checkout's own file comes first, or a
+/// directory given for the run, that is said.
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_record_that_is_not_used_is_said() {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    let items = "items:\n  - name: req\n";
+    for b in ["b", "b2"] {
+        write_file(
+            &top,
+            &format!("{b}/tyr-model.yaml"),
+            &format!("id: org/b\n{items}"),
+        );
+    }
+    let model = format!("id: org/a\nexternals:\n  - {{id: org/b, path: ../b}}\n{items}");
+    write_file(&top, "a/tyr-model.yaml", &model);
+    let cfg = top.join("cfg").join("tyr-config.yml");
+    let cfg = cfg.to_str().unwrap();
+    let a = top.join("a");
+    let run = |args: &[&str]| {
+        let r = tyr_env(&a, args, &[("TYR_CONFIG", cfg)]);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r
+    };
+    let json = |args: &[&str]| run(&[args, &["--format", "json"]].concat()).json();
+    let at = |b: &str| top.join(b).to_str().unwrap().to_string();
+    let listed = || json(&["projects"])["projects"][1].clone();
+
+    // The same directory: nothing to say.
+    let r = run(&["projects", "add", "../b"]);
+    assert!(!r.stdout.contains("not used"), "{}", r.stdout);
+    assert!(listed()["not_used"].is_null(), "{}", listed());
+
+    let r = run(&["projects", "add", "--force", "../b2"]);
+    let command = format!("tyr projects add --local org/b {}", at("b2"));
+    for want in [
+        "recorded org/b",
+        "not used in this project",
+        "(model path) first",
+    ] {
+        assert!(r.stdout.contains(want), "{want}: {}", r.stdout);
+    }
+    let j = json(&["projects", "add", "--force", "../b2"]);
+    assert_eq!(j["used"]["path"], at("b"), "{j}");
+    assert_eq!(j["used"]["source"], "model path", "{j}");
+    // The model's path is the one read, as before.
+    assert_eq!(listed()["path"], at("b"));
+    assert_eq!(listed()["not_used"]["path"], at("b2"));
+    let text = run(&["projects"]).stdout;
+    assert!(
+        text.contains("but not used, since the `path:` in the model comes first"),
+        "{text}"
+    );
+    if !cfg!(windows) {
+        assert_eq!(j["used"]["command"], command, "{j}");
+        assert!(text.contains(&format!("`{command}`")), "{text}");
+    }
+
+    // The command as it says it.
+    let r = run(&["projects", "add", "--local", "org/b", &at("b2")]);
+    assert!(!r.stdout.contains("not used"), "{}", r.stdout);
+    assert_eq!(listed()["path"], at("b2"));
+    assert!(listed()["not_used"].is_null(), "{}", listed());
+
+    // That file comes first now, and keeps its entry without --force.
+    let j = json(&["projects", "add", "--force", "../b"]);
+    assert_eq!(j["used"]["path"], at("b2"), "{j}");
+    let command = j["used"]["command"].as_str().unwrap().to_string();
+    assert!(
+        command.starts_with("tyr projects add --local --force org/b "),
+        "{j}"
+    );
+    // Given for this run: no file comes before that.
+    let given = format!("org/b={}", at("b"));
+    let j = json(&[
+        "--project-path",
+        &given,
+        "projects",
+        "add",
+        "--force",
+        "../b2",
+    ]);
+    assert_eq!(j["used"]["source"], "given for this run", "{j}");
+    assert!(j["used"]["command"].is_null(), "{j}");
+}

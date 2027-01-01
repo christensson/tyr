@@ -102,7 +102,7 @@ impl Opener {
             let at = locate(&self.dir, &declaring, &decl, &self.locations)?.map(|l| l.path);
             if decl.id == self.id {
                 return Ok(match at {
-                    Some(at) if same_dir(&at, &self.at) => Entry::Writable,
+                    Some(at) if crate::resolver::same_dir(&at, &self.at) => Entry::Writable,
                     at => Entry::Elsewhere(at),
                 });
             }
@@ -174,11 +174,6 @@ fn gone(id: &str, dir: &Path, model: &str, command: &str) -> String {
          again, or change it in its own directory (`{}`)",
         in_own_directory(dir, command)
     )
-}
-
-fn same_dir(a: &Path, b: &Path) -> bool {
-    use crate::store::canonical;
-    a == b || matches!((canonical(a), canonical(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 #[cfg(test)]
