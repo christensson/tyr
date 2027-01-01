@@ -94,12 +94,7 @@ pub struct Narrow {
 /// What is selected, to be found again in another list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum At {
-    Link {
-        key: (String, String, String),
-        suspect: bool,
-        /// The change of its group.
-        small: Option<Vec<SmallChange>>,
-    },
+    Link(LinkKey),
     /// A group, by its change and its id.
     Group(Vec<SmallChange>, String),
 }
@@ -155,6 +150,11 @@ pub struct ReviewView {
     pub want_link: Option<(String, String, String)>,
     /// That link, when the list read does not have it: nothing was chosen in its place.
     pub missed: Option<(String, String, String)>,
+    /// The links whose review was taken back (`U`): the first there is selected once the list is
+    /// read, of several their group when it is found again.
+    pub want_back: Vec<LinkKey>,
+    /// None of them is in the list read.
+    pub unseen: bool,
     /// The hash of the selected link's target as it was before what is shown of it was read
     /// (`read_target`): what `R` confirms. An error when it has none, such as an id two items
     /// share; `None` while it is not read.
@@ -213,6 +213,8 @@ impl ReviewView {
             want: None,
             want_link: None,
             missed: None,
+            want_back: Vec::new(),
+            unseen: false,
             target_hash: None,
             item_read: String::new(),
             reworded: None,
@@ -248,15 +250,15 @@ impl ReviewView {
         }
     }
 
-    /// Read the links to review, keeping the selection on the same link, else on another
-    /// link of its group (to the same target), else on what is now at its place. Only the
+    /// Read the links to review, keeping the selection on the same link, else on the next
+    /// below that is still there, at the end on the first. Only the
     /// links of items in `paths` (the tree's scope), as `tyr review --list PATH`. Read
     /// without their reviewed versions: the selected link's is looked up alone
     /// (`look_up`). The groups stay as they were until they are found again (`look`).
     pub fn load(&mut self, ws: &mut Workspace, paths: &[String]) -> tyr_core::Result<()> {
         self.loading = false;
         self.looking = None;
-        let (at, was) = (self.sel, self.at());
+        let (was, below) = (self.at(), self.below());
         let args = ReviewArgs {
             reviewed_version: false,
             ..self.args(paths)
@@ -278,7 +280,7 @@ impl ReviewView {
             self.links.iter_mut().for_each(|l| l.group = None);
         }
         self.arrange();
-        self.back_to(was.as_ref(), at);
+        self.back_to(was.as_ref(), &below);
         self.own_groups = std::mem::take(&mut self.own);
         self.note_moved(was.as_ref(), self.own_groups);
         self.follow();
@@ -289,6 +291,12 @@ impl ReviewView {
             && !self.select_link(&l.0, &l.1, &l.2)
         {
             self.missed = Some(l);
+        }
+        let back = std::mem::take(&mut self.want_back);
+        if !back.is_empty() {
+            self.unseen = !(back.iter()).any(|l| self.select_link(&l.0, &l.1, &l.2));
+            // What no key chose goes into its group once that is found, and the group stays closed.
+            self.touched &= back.len() == 1;
         }
         Ok(())
     }
@@ -315,7 +323,7 @@ impl ReviewView {
         };
         self.looking = None;
         let own = self.own_groups;
-        let (at, was) = (self.sel, self.at());
+        let (was, below) = (self.at(), self.below());
         let done = match found {
             Ok(r) => {
                 self.looked = r.links.iter().map(key).collect();
@@ -328,14 +336,10 @@ impl ReviewView {
             }
         };
         self.arrange();
-        self.back_to(was.as_ref(), at);
+        self.back_to(was.as_ref(), &below);
         self.note_moved(was.as_ref(), own);
         let is = self.at();
-        // A link that came into a group or left one is the same link.
-        let other = match (&was, &is) {
-            (Some(At::Link { key: a, .. }), Some(At::Link { key: b, .. })) => a != b,
-            _ => is != was,
-        };
+        let other = is != was;
         if other
             || self.current().is_some_and(|l| l.reviewed_version.is_some())
                 && self.diff.is_none()
@@ -403,12 +407,12 @@ impl ReviewView {
     }
 
     fn at(&self) -> Option<At> {
-        match *self.rows.get(self.sel)? {
-            Row::Link(i) => Some(At::Link {
-                key: key(&self.links[i]),
-                suspect: self.links[i].state == "suspect",
-                small: self.group_of(i).map(|k| self.groups[k].changes.clone()),
-            }),
+        self.at_row(self.sel)
+    }
+
+    fn at_row(&self, r: usize) -> Option<At> {
+        match *self.rows.get(r)? {
+            Row::Link(i) => Some(At::Link(key(&self.links[i]))),
             Row::Small(k) => {
                 let g = &self.groups[k];
                 Some(At::Group(g.changes.clone(), g.group.clone()))
@@ -419,52 +423,52 @@ impl ReviewView {
 
     /// Select what was selected in the list before, at row `at` there. A link that is in a
     /// closed group now stays selected, its group opened, when a key chose it; else its group
-    /// is. For a link that is gone the next one to its target, else the next of its group,
-    /// else what is at its place.
-    fn back_to(&mut self, was: Option<&At>, at: usize) {
+    /// is. For one that is gone the nearest of the rows that stood `below` it and are still
+    /// there: by what they show, as headings and a group's rows can leave with it. With none, the
+    /// first row.
+    fn back_to(&mut self, was: Option<&At>, below: &[At]) {
         let found = match was {
-            Some(At::Link {
-                key: k,
-                suspect,
-                small,
-            }) => match self.links.iter().position(|l| key(l) == *k) {
+            Some(At::Link(k)) => match self.links.iter().position(|l| key(l) == *k) {
                 Some(i) if self.touched => {
                     self.reveal(i);
                     return;
                 }
                 Some(i) => self.row_with(i),
-                None => {
-                    let small_of = |i: usize| self.group_of(i).map(|g| &self.groups[g].changes);
-                    let near = |f: &dyn Fn(usize) -> bool| {
-                        // The next from where the reviewed one was, else the first.
-                        (at..self.rows.len())
-                            .chain(0..at.min(self.rows.len()))
-                            .find(|&r| matches!(self.rows[r], Row::Link(i) if f(i)))
-                    };
-                    let beside = |i: usize| {
-                        let l = &self.links[i];
-                        *suspect && l.state == "suspect" && small_of(i) == small.as_ref()
-                    };
-                    near(&|i| beside(i) && self.links[i].target.id == k.2)
-                        .or_else(|| near(&|i| small.is_some() && beside(i)))
-                }
+                None => self.first_of(below),
             },
             Some(At::Group(changes, _)) => self
                 .rows
                 .iter()
-                .position(|r| matches!(r, Row::Small(k) if self.groups[*k].changes == *changes)),
+                .position(|r| matches!(r, Row::Small(k) if self.groups[*k].changes == *changes))
+                .or_else(|| self.first_of(below)),
             None => None,
         };
-        self.sel = found
-            .or_else(|| self.stop(at, true))
-            .or_else(|| self.stop(at, false))
-            .unwrap_or(0);
+        self.sel = found.or_else(|| self.stop(0, true)).unwrap_or(0);
+    }
+
+    /// The row of the first of `those` that is still there.
+    fn first_of(&self, those: &[At]) -> Option<usize> {
+        let links: HashMap<LinkKey, usize> = (self.links.iter().enumerate())
+            .map(|(i, l)| (key(l), i))
+            .collect();
+        those.iter().find_map(|a| match a {
+            At::Link(k) => self.row_with(*links.get(k)?),
+            At::Group(changes, _) => (self.rows.iter())
+                .position(|r| matches!(r, Row::Small(k) if self.groups[*k].changes == *changes)),
+        })
+    }
+
+    /// What can be selected below the selected row, in its order.
+    fn below(&self) -> Vec<At> {
+        (self.sel + 1..self.rows.len())
+            .filter_map(|r| self.at_row(r))
+            .collect()
     }
 
     /// Whether a link is selected now that `was` not, in a list that changed by itself.
     fn note_moved(&mut self, was: Option<&At>, own: bool) {
         let another = match (was, self.current()) {
-            (Some(At::Link { key: k, .. }), Some(l)) => key(l) != *k,
+            (Some(At::Link(k)), Some(l)) => key(l) != *k,
             (Some(At::Group(..)), Some(_)) => true,
             _ => false,
         };
@@ -830,7 +834,7 @@ fn texts(ws: &Workspace, l: &ReviewLink) -> Texts {
 type LinkKey = (String, String, String);
 
 /// A link, by the item it is written in, its type and its target.
-fn key(l: &ReviewLink) -> LinkKey {
+pub fn key(l: &ReviewLink) -> LinkKey {
     (l.item.id.clone(), l.link_type.clone(), l.target.id.clone())
 }
 

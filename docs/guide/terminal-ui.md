@@ -303,10 +303,16 @@ What does not fit is counted at the pane's lower edge; `PgDn` scrolls the target
 On a terminal under 90 columns the list stands above the panes; `t` hides it.
 
 `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET --link TYPE` does, and
-moves to the next one. It marks only what you were shown: if somebody else changed the target or
+moves to the next one below. It marks only what you were shown: if somebody else changed the target or
 the item meanwhile, nothing is written, the status line says so and the new text is shown, or is
 already; look again, then `R`.
 When the change cannot be compared, the target is shown as it is now under the reason.
+
+`U` takes the last review made in this window back, as `tyr review ITEM --undo` does, and selects
+the link, which [waits again](review-and-history.md#taking-a-review-back); pressed again, it takes
+back the one before it. The links of a group marked at once come back together. Where a link has
+another mark by now, because somebody reviewed it since, nothing is written and the status gives the
+command that takes that one back.
 
 `x` is the other answer, for a link that does not hold: change the item's title or text, change
 the target (its actions open in Browse, `Esc` twice comes back), point the link at another item,
@@ -798,7 +804,7 @@ has only its key; else it first names what goes (`Owner and Status go, and 1 lin
 ### Review changed links
 
 `5` opens [Review](#review): read what changed in the target, then `R` marks the link
-reviewed and goes to the next one, and `x` offers what to do when it does not hold. Links with the same small change are [marked
+reviewed and goes to the next one below, `U` takes the last review made in this window back, and `x` offers what to do when it does not hold. Links with the same small change are [marked
 together](#groups-in-review). `space` `r` opens Review on the focused
 item's first link that waits, from any perspective.
 
@@ -897,7 +903,7 @@ window manager takes for itself.
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | open Review on the focused item's first suspect or unreviewed link; `R` there marks it (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |
-| in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, point the link at another item, remove it, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
+| in Review | `↑` `↓` the link or group, `→` `←` show and hide a group's links, `R` mark the link reviewed and go to the next, or after asking the group, `U` take the last review made in this window back (a group's whole; again: the one before), `f` show only some links, `F` all, `x` what to do when it does not hold (change an item, point the link at another item, remove it, leave it and go on), `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the project's row in the tree (the focused item's project); with `--mcp`, also the MCP address and token / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](configuration.md#pinned-items); the item pane says `(pinned)` |

@@ -110,13 +110,16 @@ impl App {
                 group: read.into_iter().next(),
                 ..args
             };
-            core::run(&mut app.ws, &args).map_err(anyhow::Error::from)
+            let d = core::run(&mut app.ws, &args)?;
+            app.marks_made.push(core::undo::made(&d.links));
+            Ok(d)
         });
         let msg = match done {
             Ok(d) => {
                 self.marked += d.links.len();
                 let left = core::still_waiting(before.saturating_sub(d.links.len()));
-                with_findings(format!("{}; {left}", g.reviewed()), &d.findings)
+                let said = format!("{}; {left}; {}", g.reviewed(), core::undo::TAKES_BACK);
+                with_findings(said, &d.findings)
             }
             Err(e) => {
                 let refused = e.downcast_ref::<tyr_core::Error>();

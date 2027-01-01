@@ -30,6 +30,7 @@ mod seen;
 mod shown;
 mod split;
 mod strict;
+mod undo;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
 /// A write of the terminal UI waits for the project's write lock, held by another
@@ -3026,7 +3027,10 @@ fn review_links() {
     assert!(screen(&app, 160, 40).contains("within 100 ms"));
     assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
     press(&mut app, KeyCode::Char('R'));
-    assert_eq!(app.status, "reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left");
+    assert_eq!(
+        app.status,
+        "reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left; U takes it back"
+    );
     press(&mut app, KeyCode::Char('1'));
     app.focus_key_for_test("SW-BRK-1");
     let s = screen(&app, 200, 30);
@@ -4137,7 +4141,7 @@ fn review_perspective() {
     assert_eq!(rev(&app).sel, 2);
     press(&mut app, KeyCode::Char('R'));
     assert_eq!(
-        app.status, "reviewed 1cb97a70 verifies → SYS-BRK-1; 1 left",
+        app.status, "reviewed 1cb97a70 verifies → SYS-BRK-1; 1 left; U takes it back",
         "{}",
         app.status
     );
@@ -4154,7 +4158,9 @@ fn review_perspective() {
     // R again: the fingerprint is written, nothing is left.
     press(&mut app, KeyCode::Char('R'));
     assert_eq!(
-        app.status, "reviewed SW-BRK-1 refines → SYS-BRK-1; nothing left to review",
+        app.status,
+        "reviewed SW-BRK-1 refines → SYS-BRK-1; nothing left to review; \
+         U takes it back",
         "{}",
         app.status
     );
@@ -4217,7 +4223,7 @@ fn review_marks_only_what_was_shown() {
     press(&mut app, KeyCode::Char('R'));
     assert!(
         app.status
-            .starts_with("reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left"),
+            .starts_with("reviewed SW-BRK-1 refines → SYS-BRK-1; 1 left; U takes it back"),
         "{}",
         app.status
     );

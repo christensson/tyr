@@ -2561,6 +2561,9 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             };
             keys.extend([("enter", enter), ("d", "log"), ("space", "actions")]);
         }
+        if app.marks_made.last().is_some() {
+            keys.push(("U", "take back"));
+        }
         let only = match r.narrow {
             Some(_) => ("F", "show all"),
             None => ("f", "show only…"),
@@ -3906,6 +3909,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                TARGET --link TYPE) and go to the next one; not when the target\n",
             "                or the item changed while you read it: the new text is shown,\n",
             "                look again\n",
+            "  U             take the last review made in this window back (as tyr review\n",
+            "                ITEM --to TARGET --link TYPE --undo), a group's whole; again:\n",
+            "                the one before it\n",
             "  x             the link does not hold: change the item or the target, point\n",
             "                the link at another item, remove it, or leave it suspect and go\n",
             "                on (writes nothing)\n",

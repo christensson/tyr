@@ -1,7 +1,7 @@
 //! The keys of the Review perspective, and links marked as reviewed.
 
 use super::*;
-use tyr_core::api::review::when;
+use tyr_core::api::review::{undo, when};
 
 /// What tells link `l` from every other.
 fn judged(l: &tyr_core::api::review::ReviewLink) -> Judged {
@@ -105,6 +105,7 @@ impl App {
             KeyCode::Char('R') => {
                 return Some(self.review_one());
             }
+            KeyCode::Char('U') => return Some(self.take_back()),
             KeyCode::Char('f') => return Some(self.open_narrow()),
             KeyCode::Char('F') => return Some(self.widen()),
             KeyCode::Left | KeyCode::Char('h') if r.pane == RevPane::List => {
@@ -236,7 +237,9 @@ impl App {
                 expected_item: read.next(),
                 ..args
             };
-            tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
+            let d = tyr_core::api::review::run(&mut app.ws, &args)?;
+            app.marks_made.push(undo::made(&d.links));
+            Ok(d)
         });
         let what = format!(
             "{} {} → {}",
@@ -253,7 +256,8 @@ impl App {
                 self.marked += d.links.len();
                 let left =
                     tyr_core::api::review::still_waiting(before.saturating_sub(d.links.len()));
-                with_findings(format!("reviewed {what}; {left}"), &d.findings)
+                let said = format!("reviewed {what}; {left}; {}", undo::TAKES_BACK);
+                with_findings(said, &d.findings)
             }
             Err(e) => {
                 let refused = e.downcast_ref::<tyr_core::Error>();
@@ -274,6 +278,43 @@ impl App {
                     None => format!("{what}: {e:#}"),
                 }
             }
+        };
+        self.status = self.after_write(msg);
+        Action::Load
+    }
+
+    /// Take the last mark made here back (`U`), a group's whole, and select its link: what the
+    /// files hold of it decides, not what was written then.
+    fn take_back(&mut self) -> Action {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            self.status = self.read_only();
+            return Action::None;
+        }
+        let Some(made) = self.marks_made.last().cloned() else {
+            self.status = undo::NONE_LEFT.into();
+            return Action::None;
+        };
+        let seen = Seen::NotAsked("the files must hold the mark made here");
+        let done = self.locked(&seen, |app, _| {
+            let d = tyr_core::api::review::run(&mut app.ws, &undo::args(made.clone()))?;
+            app.marks_made.forget(&made);
+            Ok(d)
+        });
+        let msg = match done {
+            Ok(d) => {
+                self.marked = self.marked.saturating_sub(made.len());
+                if let Some(r) = &mut self.rev {
+                    r.want_back = d.links.iter().map(super::review::key).collect();
+                }
+                // That the link waits is all the check finds, and is said.
+                undo::taken_back(&d.links)
+            }
+            Err(e) => match e.downcast_ref::<tyr_core::Error>() {
+                Some(e) if undo::for_good(e.kind.name()) => {
+                    self.marks_made.given_up(&made, &e.message)
+                }
+                _ => format!("{e:#}"),
+            },
         };
         self.status = self.after_write(msg);
         Action::Load

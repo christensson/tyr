@@ -1141,6 +1141,8 @@ pub struct App {
     when: Option<Option<String>>,
     /// How many links were marked reviewed since the TUI started.
     pub marked: usize,
+    /// The marks made here that `U` takes back, the last first.
+    pub marks_made: tyr_core::api::review::undo::MadeHere,
     /// How long one [`App::load`] waits for Review's groups, between two keys; a test waits
     /// until they are found, or with zero leaves them unread.
     pub group_wait: std::time::Duration,
@@ -1421,6 +1423,7 @@ impl App {
             rev: None,
             when: None,
             marked: 0,
+            marks_made: Default::default(),
             group_wait: match cfg!(test) {
                 true => std::time::Duration::from_secs(120),
                 false => std::time::Duration::from_millis(50),
@@ -2756,6 +2759,10 @@ impl App {
             }
             if self.status == "reading links to review…" {
                 self.status.clear();
+            }
+            if (self.rev.as_mut()).is_some_and(|r| std::mem::take(&mut r.unseen)) {
+                let hidden = tyr_core::api::review::undo::NOT_SHOWN;
+                self.status = format!("{}, {hidden}", self.status);
             }
             self.follow_review();
         }

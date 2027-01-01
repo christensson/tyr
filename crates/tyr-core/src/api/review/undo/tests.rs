@@ -237,6 +237,43 @@ fn no_link_counts_afterwards() {
     assert_eq!(p.read("a.md"), was);
 }
 
+/// <tyr-item id="373d9ac4-1fbb-4d18-a2a8-fc389929cfec" type="unittest">
+/// The last look before a review is taken back: where the files about to be written hold a mark
+/// that counts for one of the links, whatever put it there, that is an error and nothing is
+/// written; where they hold none or an older one, each link waits.
+/// <tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"></tyr-link>
+/// </tyr-item>
+#[test]
+fn files_that_would_hold_a_valid_mark_are_refused() {
+    let p = Project::new(true, &[2, 3]);
+    let now: Vec<String> = p.mark().into_iter().map(|m| m.mark).collect();
+    let ws = p.open();
+    let it = ws.item(0);
+    assert_eq!(it.links.len(), 2);
+    let back = links_of(&ws, 0);
+    let states = |changes: Vec<Change>| {
+        let id = it.id.clone();
+        let item = (it.path.clone(), ItemChanges { id, changes });
+        let plan = plan_files(&ws.project().model, vec![item]);
+        assert!(plan.refused.is_empty());
+        waiting_after(&ws, &plan, &back)
+    };
+    let none = states(vec![Change::Unreviewed(vec![0, 1])]).unwrap();
+    assert!(none == [LinkReview::Unreviewed, LinkReview::Unreviewed]);
+    // The target's mark of now on the second: as if it had been taken for an older one.
+    let wrong = states(vec![
+        Change::Unreviewed(vec![0]),
+        Change::Reviewed(vec![(1, now[1].clone())]),
+    ]);
+    let e = wrong.map(|_| ()).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Internal);
+    assert!(
+        e.message.contains("R-1 would not wait for review"),
+        "{}",
+        e.message
+    );
+}
+
 /// <tyr-item id="3f5664b5-4369-47ff-b313-65932e3f2fc9" type="unittest">
 /// What a window marked is taken back by the mark it made, as the files hold it: not once
 /// another made a mark since, took it back or removed the link, and the answer names the link and
@@ -252,7 +289,7 @@ fn a_windows_mark_by_what_the_files_hold() {
     let refused = |made: &[Made]| {
         let was = p.read("a.md");
         let e = p.run(args(made.to_vec())).unwrap_err();
-        assert_eq!(e.kind, ErrorKind::Conflict, "{}", e.message);
+        assert!(for_good(e.kind.name()), "{}: {}", e.kind.name(), e.message);
         assert_eq!(p.read("a.md"), was);
         e.message
     };
@@ -303,6 +340,7 @@ fn a_windows_mark_by_what_the_files_hold() {
         p.write(file, &text);
         let e = super::super::run(&mut ws, &args(group.clone())).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Conflict, "{}", e.message);
+        assert!(!for_good(e.kind.name()), "the next U tries it again");
         assert_eq!(p.read(file), text);
         p.write(file, &was);
     }
@@ -313,8 +351,12 @@ fn a_windows_mark_by_what_the_files_hold() {
     here.push(group[..1].to_vec());
     here.push(group.clone());
     assert_eq!(here.last(), Some(&group));
-    here.forget(&group);
+    assert_eq!(
+        here.given_up(&group, "gone"),
+        "gone; U again takes back the review before it"
+    );
     assert_eq!(here.last().map(Vec::len), Some(1));
+    assert_eq!(here.given_up(&group[..1], "gone"), "gone");
 }
 
 /// <tyr-item id="fd9a2860-d46f-4004-8fad-22782c36c1e5" type="unittest">

@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{OPT_IN, ReviewArgs, ReviewLink, ReviewResult, ReviewSkip, is_path};
 use crate::api::history::{Mark, marks_before};
-use crate::api::{ItemSummary, Workspace, command_word};
-use crate::edit::{Change, ItemChanges, plan_files};
+use crate::api::{Workspace, command_word};
+use crate::edit::{Change, FilesPlan, ItemChanges, plan_files};
+use crate::error::ErrorKind::{Internal, InvalidInput, NotAllowed, NotFound};
 use crate::graph::ItemRef;
 use crate::review::{LinkReview, is_fingerprint, link_review, not_reviewable};
 use crate::{Result, bail, err};
@@ -19,6 +20,17 @@ use crate::{Result, bail, err};
 pub const TAKES_BACK: &str = "U takes it back";
 /// What `U` says with no mark of this window left.
 pub const NONE_LEFT: &str = "no review made here is left to take back";
+/// What it adds where the list does not show the link that waits again.
+pub const NOT_SHOWN: &str = "not among the links shown";
+
+/// Whether a refusal of `U` (an error of `kind`) is for good: the mark made here is not there
+/// any more or cannot be taken back. After another one, such as a file that holds a merge
+/// conflict or a project locked by another writer, `U` may try the same mark again.
+pub fn for_good(kind: &str) -> bool {
+    [NotFound, NotAllowed, InvalidInput, Internal]
+        .iter()
+        .any(|k| k.name() == kind)
+}
 
 /// A mark that a UI made, as the answer of the review gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +77,16 @@ impl MadeHere {
 
     pub fn last(&self) -> Option<&Vec<Made>> {
         self.0.last()
+    }
+
+    /// What `U` says when `made` was refused for good with `why`, and is forgotten: that the
+    /// next `U` is about another mark, where there is one.
+    pub fn given_up(&mut self, made: &[Made], why: &str) -> String {
+        self.forget(made);
+        match self.0.is_empty() {
+            true => why.to_string(),
+            false => format!("{why}; U again takes back the review before it"),
+        }
     }
 
     /// Forget `made`, taken back or not to be taken back any more.
@@ -313,7 +335,7 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
         1 => "",
         _ => "; none of the group was taken back",
     };
-    let refused = |why: String| err!(Conflict, "{why}{several}");
+    let refused = |why: String| err!(NotFound, "{why}{several}");
     let w = ws.snapshot().world();
     let mut out: Vec<Asked> = Vec::new();
     for made in &args.marks {
@@ -379,7 +401,7 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
             [a] => named(&link(ws, &a.mark, a.state, None)) + " waits",
             _ => "the links of the group wait".to_string(),
         };
-        bail!(Conflict, "{what} already: nothing to take back");
+        bail!(NotFound, "{what} already: nothing to take back");
     }
     out.sort_by_key(|a| (a.mark.item.item, a.mark.link));
     Ok(out)
@@ -389,6 +411,30 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
 /// that holds for the target's text of now is taken out instead, as is what is no fingerprint.
 fn waits_with(model: &crate::model::Model, target: &crate::scan::Item, mark: &str) -> bool {
     is_fingerprint(mark) && !crate::review::matches(model, mark, target)
+}
+
+/// Where each link of `back` stands in the files that `plan` is about to write: an error when one
+/// would not wait for review there, whatever made it so.
+fn waiting_after(ws: &Workspace, plan: &FilesPlan, back: &[Mark]) -> Result<Vec<LinkReview>> {
+    let (w, model) = (ws.snapshot().world(), &ws.project().model);
+    (back.iter())
+        .map(|m| {
+            let it = ws.item(m.item.item);
+            let there = w.member(m.target.project).unwrap_or(w.own());
+            let state = (plan.item(&it.path, &it.id))
+                .and_then(|it| it.links.get(m.link))
+                .and_then(|l| link_review(model, l, w.item(m.target), &there.project.model));
+            match state {
+                Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) => Ok(state),
+                _ => Err(err!(
+                    Internal,
+                    "internal error: a link of {} would not wait for review after its review was \
+                     taken back; nothing was changed",
+                    ws.summary(m.item.item).name()
+                )),
+            }
+        })
+        .collect()
 }
 
 /// Give each link of `back` the mark it had before, or none: where each stands afterwards, and
@@ -430,28 +476,11 @@ fn take_back(ws: &mut Workspace, back: &[Mark]) -> Result<(Vec<LinkReview>, Vec<
             (it.path.clone(), ItemChanges { id, changes })
         })
         .collect();
-    let model = &ws.project().model;
-    let plan = plan_files(model, changes);
-    let mut states = Vec::new();
-    if plan.refused.is_empty() {
-        for m in back {
-            let it = ws.item(m.item.item);
-            let there = w.member(m.target.project).unwrap_or(w.own());
-            let state = (plan
-                .item(&it.path, &it.id)
-                .and_then(|it| it.links.get(m.link)))
-            .and_then(|l| link_review(model, l, w.item(m.target), &there.project.model));
-            let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state else {
-                bail!(
-                    Internal,
-                    "internal error: a link of {} would not wait for review after its review was \
-                     taken back; nothing was changed",
-                    ItemSummary::name(&ws.summary(m.item.item))
-                );
-            };
-            states.push(state);
-        }
-    }
+    let plan = plan_files(&ws.project().model, changes);
+    let states = match plan.refused.is_empty() {
+        true => waiting_after(ws, &plan, back)?,
+        false => Vec::new(),
+    };
     let before = ws.findings_around(&ids, &[])?;
     let after = ws.together(|ws| {
         plan.write(&ws.project().model)?;

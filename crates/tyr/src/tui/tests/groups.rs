@@ -17,11 +17,11 @@ fn model(now: bool) -> String {
     )
 }
 
-fn req_id(n: usize) -> String {
+pub(super) fn req_id(n: usize) -> String {
     format!("{n:08x}-1111-4111-8111-111111111111")
 }
 
-fn test_id(n: usize) -> String {
+pub(super) fn test_id(n: usize) -> String {
     format!("{n:08x}-2222-4222-8222-222222222222")
 }
 
@@ -71,12 +71,12 @@ fn tests() -> [(&'static str, String); 2] {
     ]
 }
 
-fn read(d: &Path, file: &str) -> String {
+pub(super) fn read(d: &Path, file: &str) -> String {
     std::fs::read_to_string(d.join(file)).unwrap()
 }
 
 /// In `file`, `to` in place of the first `from`.
-fn edit(d: &Path, file: &str, from: &str, to: &str) {
+pub(super) fn edit(d: &Path, file: &str, from: &str, to: &str) {
     let text = read(d, file);
     assert!(text.contains(from), "no '{from}' in {file}");
     std::fs::write(d.join(file), text.replacen(from, to, 1)).unwrap();
@@ -84,7 +84,7 @@ fn edit(d: &Path, file: &str, from: &str, to: &str) {
 
 /// The project with every link reviewed and committed, then changed: 11 links wait, 8 of them
 /// for the renamed value, 2 for a key and 1 for a word. `None` without git.
-fn plant() -> Option<tempfile::TempDir> {
+pub(super) fn plant() -> Option<tempfile::TempDir> {
     let d = tempfile::tempdir().unwrap();
     let write = |file: &str, text: &str| std::fs::write(d.path().join(file), text).unwrap();
     std::fs::create_dir_all(d.path().join("tests/pump")).unwrap();
@@ -111,18 +111,18 @@ fn plant() -> Option<tempfile::TempDir> {
 }
 
 /// The TUI on `d`, Review open.
-fn open_in(d: &Path, access: Access) -> App {
+pub(super) fn open_in(d: &Path, access: Access) -> App {
     let mut app = App::new(Workspace::open(d, access).unwrap(), Some(&req_id(7))).unwrap();
     press(&mut app, KeyCode::Char('5'));
     app
 }
 
-const VALUE: &str = "priority: high → essential";
-const SMALL: &str = "== Only a small change, the same in each";
-const SINGLE: &str = "== To judge one by one";
+pub(super) const VALUE: &str = "priority: high → essential";
+pub(super) const SMALL: &str = "== Only a small change, the same in each";
+pub(super) const SINGLE: &str = "== To judge one by one";
 
 /// The links of the project that wait, as the command line counts them.
-fn waiting(d: &Path) -> usize {
+pub(super) fn waiting(d: &Path) -> usize {
     let mut ws = Workspace::open(d, Access::ReadOnly).unwrap();
     let args = tyr_core::api::review::ReviewArgs::default();
     tyr_core::api::review::run(&mut ws, &args)
@@ -290,7 +290,10 @@ fn a_group_is_marked_after_a_question() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char('R'));
     assert!(matches!(app.mode, Mode::Browse));
-    assert_eq!(app.status, "reviewed 00000010 verifies → R-0; 10 left");
+    assert_eq!(
+        app.status,
+        "reviewed 00000010 verifies → R-0; 10 left; U takes it back"
+    );
     assert_eq!(waiting(d.path()), 10);
     let rows = review_rows(&app);
     assert_eq!(
@@ -304,7 +307,8 @@ fn a_group_is_marked_after_a_question() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.status,
-        "reviewed 7 links to 4 items: priority: high → essential, nothing else; 3 left"
+        "reviewed 7 links to 4 items: priority: high → essential, nothing else; 3 left; \
+         U takes it back"
     );
     assert_eq!(
         review_rows(&app),
