@@ -1167,7 +1167,7 @@ fn says_what_stays_decided() {
     }
 }
 
-/// <tyr-item id="b1f0c6de-2a53-4d0e-9a3c-7c1e5d2f4a96" type="integrationtest">
+/// <tyr-item id="b1f0c6de-2a53-4d0e-9a3c-7c1e5d2f4a96" type="integrationtest" runs_on="linux, macos">
 /// `tyr edit` says before the check's result that the item changed in the editor is decided as
 /// before; of an item of another project the command names that project, as `set --project` does.
 /// <tyr-link type="verifies" target="8f21c465-cbdd-487b-8232-110aeaf456ef"></tyr-link>
