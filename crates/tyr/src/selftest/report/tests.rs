@@ -264,17 +264,25 @@ fn markup_in_a_run_is_text() {
     assert!(!html.contains("href=\"java"));
     let text = body(&html);
     let script = "<script>alert(1)</script> & \"><img src=x onerror='a'> |";
-    // A case's name twice, its difference three times, two reasons, a case of tyr's, three of the run.
-    assert!(text.matches(script).count() >= 9, "{text}");
+    // A case's name, its difference three times, a reason, one of tyr's cases, and the binary,
+    // the system and the folder.
+    assert_eq!(text.matches(script).count(), 9, "{text}");
     assert!(text.contains(&format!("C:\\tyr{script}")), "{text}");
+    // Outside of its blocks of code, quoted tags in one of HTML.
+    let mut block = None;
     for (k, l) in md.lines().enumerate() {
-        let outside = l.split('`').step_by(2);
-        let fenced = l.starts_with(['-', '<']) || l.starts_with("</pre>");
-        assert!(
-            fenced || !outside.clone().any(|t| t.contains("<script")),
-            "{k}: {l}"
-        );
+        match block {
+            Some(end) if l.trim_start().starts_with(end) => block = None,
+            Some(_) => {}
+            None if l.starts_with("```") => block = Some("```"),
+            None if l.starts_with("<pre") => block = Some("</pre>"),
+            None => assert!(
+                !l.split('`').step_by(2).any(|t| t.contains("<script")),
+                "{k}: {l}"
+            ),
+        }
     }
+    assert!(block.is_none(), "{md}");
     for text in [&html, &md] {
         assert!(!tyr_core::written::no_tags::holds_tag(text));
     }

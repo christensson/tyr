@@ -1,5 +1,6 @@
 //! The writer of Markdown: a [`super::tree`] as text to be posted on a code host or archived.
-//! Each section is folded (`<details>`) with its counts in its summary. All text is escaped in
+//! Each section of it is folded (`<details>`) with its counts in its summary, those of a
+//! [`document`] stand open below a heading. All text is escaped in
 //! [`inline`], but for an item's own text in a quote, whose Markdown still renders; what would
 //! format in a name is found once its line is whole ([`names`]).
 
@@ -62,8 +63,10 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
         }
         Block::Section(s) if !s.folded => {
             out.push_str("## ");
-            line(out, &s.title);
-            out.push('\n');
+            let mut text = Text::to(out);
+            section_title(&mut text, s);
+            text.end(false);
+            out.push_str("\n\n");
             blocks(out, &s.body, marks);
             // The last block's blank line is the section's.
             out.pop();
@@ -71,12 +74,7 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
         Block::Section(s) => {
             // HTML up to the blank line: no Markdown is read in it.
             out.push_str("<details><summary>");
-            inlines(&mut Text::to(out), &s.title, false);
-            if !s.count.is_empty() {
-                out.push_str(" (");
-                inlines(&mut Text::to(out), &s.count, false);
-                out.push(')');
-            }
+            section_title(&mut Text::to(out), s);
             out.push_str("</summary>\n\n");
             blocks(out, &s.body, marks);
             out.push_str("</details>\n");
@@ -127,6 +125,15 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
         }
         Block::Quote(q) => out.push_str(&quote(q, marks)),
         Block::Diff(lines) => fenced(out, lines.iter().map(|(_, l)| l.as_str())),
+    }
+}
+
+fn section_title(out: &mut Text, s: &Section) {
+    inlines(out, &s.title, false);
+    if !s.count.is_empty() {
+        out.push_str(" (");
+        inlines(out, &s.count, false);
+        out.push(')');
     }
 }
 
