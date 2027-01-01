@@ -165,7 +165,12 @@ soon confirmed unread. `tyr check` says nothing of them. They are told where you
   the base, and says of a link with another type than at the base that its review was of the old one.
 
 When the link may not hold any more, take its review off: remove the `reviewed` attribute in the
-file, and it waits for a review again.
+file, and it waits for a review again. Commit that before you review it: the target is as it was, so
+`tyr review` would write the very line that was there, and the list would still name the old commit.
+A report from a base before both still names the link, since its review is the same in both versions.
+
+A type or a field that only got another name in the model is not told, nor is a reference written
+another way. A value renamed is, in every item that has it.
 
 ### When a link was reviewed
 

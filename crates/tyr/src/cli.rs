@@ -1514,7 +1514,7 @@ pub struct ReviewCli {
     #[arg(long)]
     pub list: bool,
     /// When listing: the reviewed links too, each with the commit that recorded its review (in
-    /// the project's history, so not who judged).
+    /// the project's history, so not who judged) and what of its own item changed since.
     #[arg(long, conflicts_with_all = ["group", "expected", "tui"])]
     pub all: bool,
     /// When listing: at most N links, those to judge one by one first; every group is

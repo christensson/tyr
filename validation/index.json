@@ -3264,11 +3264,11 @@
         "SW-CHECK-9"
       ],
       "found_in": "0.2.0",
-      "hash": "969aa111e3b6d0a3",
+      "hash": "fe43ad700bc75946",
       "id": "0fe45ab2-1e8f-4f46-b72e-826eca42ae70",
       "key": "KI-33",
       "kind": "limit",
-      "text": "A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it, and `tyr report --base REV` counts the reviews that stand though their item changed since REV and names a link that had another type. Neither sees a change in the same commit as the review, and without version control nothing is said. Workaround: read these lines of the change report when a change is approved, and review a link again whose item means something else (take its `reviewed` attribute off, then `tyr review ITEM --to TARGET`).",
+      "text": "A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it, and `tyr report --base REV` counts the reviews that stand though their item changed since REV and names a link that had another type. Neither sees a change in the same commit as the review, without version control nothing is said, and the commit that gave a link another type counts as the one that recorded its review. Workaround: read these lines of the change report when a change is approved, and where an item means something else, take the `reviewed` attribute off its link: it then waits for a review, which fails `tyr check --strict`. Commit that before `tyr review ITEM --to TARGET`, which else writes the line it had; a report from an older base names the link still.",
       "title": "A review stands when its own item is reworded or its link gets another type",
       "uses": [
         "U4"
@@ -3934,7 +3934,7 @@
       "cases": [
         "events-change-recorded"
       ],
-      "hash": "5592262924a88b87",
+      "hash": "6210a79db09ddb9b",
       "id": "c0092e11-3088-47d4-8f2b-bc1191d8991b",
       "key": "SW-CLI-29",
       "title": "The commit that recorded a review",
@@ -5271,7 +5271,7 @@
         "report-change-reviews-kept",
         "report-change-why"
       ],
-      "hash": "2b3dba7978479d58",
+      "hash": "6c9165119a6fb7c1",
       "id": "43b22810-b5ab-4899-83c3-269cab12358e",
       "key": "SW-REP-14",
       "title": "What a review followed",
@@ -5319,7 +5319,7 @@
       "cases": [
         "report-change-reviews-kept"
       ],
-      "hash": "ac1c702897b2c2a3",
+      "hash": "9d1303f7673cf566",
       "id": "7b8dcfbd-f80f-4d1a-81cc-71e6502dfc44",
       "key": "SW-REP-18",
       "title": "Reviews that stand though their item changed",

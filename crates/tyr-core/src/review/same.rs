@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use super::{Form, counts, digest, matches};
 use crate::Result;
-use crate::graph::Graph;
+use crate::graph::World;
 use crate::markdown::{BlockKind, blocks, heading};
 use crate::model::{FieldKind, ItemType, Model};
 use crate::refs::without_contents;
@@ -197,18 +197,72 @@ impl Counted {
         }
     }
 
-    /// Name what the references lead to as `graph` does, where they were read from one file
-    /// only ([`Item::ref_targets`]).
-    pub fn resolved(mut self, graph: &Graph, items: &[Item]) -> Counted {
+    /// Name what the references of an item of project `k` lead to by id, where they were written
+    /// by key or short id: a scan leaves that to a whole project, and never does it for one of
+    /// another project ([`Item::ref_targets`]).
+    pub fn resolved(mut self, w: &World, k: usize) -> Counted {
         for t in &mut self.refs {
-            let Some((target, show)) = t.strip_prefix(':').and_then(|t| t.rsplit_once(':')) else {
+            let Some((project, target, show)) = named(t) else {
                 continue;
             };
-            if let Some((n, _)) = crate::refs::resolve(graph, target) {
-                *t = format!(":{}:{show}", items[n].id);
+            let there = match project {
+                "" => Some(k),
+                p => w.index_of(p),
+            };
+            if let Some(m) = there.and_then(|there| w.member(there))
+                && let Some((n, _)) = crate::refs::resolve(m.graph, target)
+            {
+                *t = format!("{project}:{}:{show}", m.project.items[n].id);
             }
         }
         self
+    }
+
+    /// What to tell of `now`, the item since: the parts of [`Counted::changed`], but for what
+    /// says the same in another way. That is a type or a field that the model `by_now` has no
+    /// more, when a new one holds the same value, and a reference by a key that nothing has any
+    /// more: what it named then is not known. Both are [`Counted::resolved`].
+    pub fn told(&self, by: &Model, now: &Counted, by_now: &Model) -> Vec<String> {
+        let new_type = by_now.item_type(&now.item_type);
+        // A type that the model lost counts its fields as the one it has become.
+        let old_type = by.item_type(&self.item_type).or(new_type);
+        let mut out = Vec::new();
+        if self.item_type != now.item_type && by_now.item_type(&self.item_type).is_some() {
+            out.push("type".to_string());
+        }
+        if self.text != now.text || !self.names_the_same(now) {
+            out.push("text".to_string());
+        }
+        let known = |n: &str| new_type.is_some_and(|t| t.field(n).is_some());
+        let renamed: Vec<(&String, &String)> = (self.fields.iter())
+            .filter(|(old, _)| !known(old) && !now.fields.contains_key(*old))
+            .filter_map(|(old, v)| {
+                let new = |(n, x): &(&String, &u64)| *x == v && !self.fields.contains_key(*n);
+                Some((old, now.fields.iter().find(new)?.0))
+            })
+            .collect();
+        let names = either(self.fields.keys(), now.fields.keys(), (old_type, new_type));
+        out.extend(
+            (names.into_iter())
+                .filter(|n| self.fields.get(n) != now.fields.get(n))
+                .filter(|n| !renamed.iter().any(|(old, new)| n == *old || n == *new)),
+        );
+        out
+    }
+
+    /// Whether the references name what those of `now` do, as far as is known.
+    fn names_the_same(&self, now: &Counted) -> bool {
+        self.refs.len() == now.refs.len()
+            && (self.refs.iter().zip(&now.refs)).all(|(old, new)| {
+                old == new
+                    || match (named(old), named(new)) {
+                        (Some((p, target, show)), Some((q, _, other))) => {
+                            let by_id = uuid::Uuid::parse_str(target).is_ok();
+                            !by_id && (p, show) == (q, other)
+                        }
+                        _ => false,
+                    }
+            })
     }
 
     /// The parts that differ in `now`, of those that count by the model of either: `type`,
@@ -229,6 +283,13 @@ impl Counted {
         out.extend((names.into_iter()).filter(|n| self.fields.get(n) != now.fields.get(n)));
         out
     }
+}
+
+/// The project, the target and the form of an entry of [`Item::ref_targets`].
+fn named(t: &str) -> Option<(&str, &str, &str)> {
+    let (project, rest) = t.split_once(':')?;
+    let (target, show) = rest.rsplit_once(':')?;
+    Some((project, target, show))
 }
 
 fn hash(s: &str) -> u64 {
@@ -732,5 +793,52 @@ pub(crate) mod broken {
         pub(crate) static COUNTED: Cell<usize> = const { Cell::new(0) };
         /// Whether every change found is taken for proven.
         pub(crate) static UNPROVEN: Cell<bool> = const { Cell::new(false) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="6548ef0d-6029-4d4d-8766-3bec9207807d" type="unittest">
+    /// What is told of an item since its review leaves out what only has another name: an item
+    /// type or a field that the model renamed, its value the same, and a reference by a key that
+    /// nothing has any more. Told are another value under the new name, a type the model has
+    /// still, and a reference to another item, also to one of another project.
+    /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_name_is_not_told() {
+        let text = concat!(
+            "items:\n  - name: demand\n    fields:\n",
+            "      - {name: reason, type: string}\n",
+            "      - {name: status, type: string, suspect: false}\n  - name: note\n"
+        );
+        let at = std::path::Path::new("p");
+        let model = Model::from_str(text, at, &at.join("tyr-model.yaml")).unwrap();
+        let it = |ty: &str, fields: &[(&str, &str)], refs: &[&str]| Counted {
+            item_type: ty.to_string(),
+            text: 1,
+            refs: refs.iter().map(|r| r.to_string()).collect(),
+            fields: (fields.iter())
+                .map(|(n, v)| (n.to_string(), hash(v)))
+                .collect(),
+        };
+        let told = |a: &Counted, b: &Counted| a.told(&model, b, &model);
+        let nothing = Vec::<String>::new();
+        let old = it("need", &[("rationale", "a"), ("status", "x")], &[]);
+        let now = it("demand", &[("reason", "a"), ("status", "y")], &[]);
+        assert_eq!(told(&old, &now), nothing);
+        let now = it("demand", &[("reason", "b"), ("status", "x")], &[]);
+        assert_eq!(told(&old, &now), ["rationale", "reason"]);
+        let (note, demand) = (it("note", &[], &[]), it("demand", &[], &[]));
+        assert_eq!(told(&note, &demand), ["type"]);
+        let to = |t: &str| it("demand", &[], &[t]);
+        let a = to(":00000001-1111-4111-8111-111111111111:key");
+        let b = to(":00000002-1111-4111-8111-111111111111:key");
+        assert_eq!(told(&to(":R-2:key"), &a), nothing);
+        assert_eq!(told(&b, &a), ["text"]);
+        assert_eq!(told(&to("x/lib:R-2:key"), &a), ["text"]);
+        assert_eq!(told(&a, &demand), ["text"]);
     }
 }

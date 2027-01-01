@@ -254,14 +254,10 @@ fn changed_since(
                 return Vec::new();
             };
             let model = &m.project.model;
-            let now = now.entry(r).or_insert_with(|| Counted::of(w.item(r)));
-            // Most often nothing did; else a reference may name the same item otherwise.
-            match then.changed(model, now, model) {
-                none if none.is_empty() => none,
-                _ => Counted::clone(then)
-                    .resolved(m.graph, &m.project.items)
-                    .changed(model, now, model),
-            }
+            let now =
+                (now.entry(r)).or_insert_with(|| Counted::of(w.item(r)).resolved(&w, r.project));
+            let then = Counted::clone(then).resolved(&w, r.project);
+            then.told(model, now, model)
         })
         .collect()
 }
@@ -1705,7 +1701,8 @@ links:
 
     /// <tyr-item id="c8150446-4464-4d4d-9aa1-c10e8cbcf010" type="unittest">
     /// With the commit of a review stands what of the link's own item changed since: its text, a
-    /// field that counts in a review. A status, a derived field, another link, a review, the line
+    /// field that counts in a review. A status, a derived field, another link, another key of an
+    /// item it names, a review, the line
     /// ends, another file and another way to name the same item in a reference are not told. A
     /// front end that runs on says it of the item as it is at each look, when it changes again,
     /// and back, without a commit; a commit made since and a version read say the same.
@@ -1772,6 +1769,14 @@ links:
         // The reference names another item.
         let other = first.replace("target=\"R-2\"", "target=\"R-1\"");
         assert_eq!(look(&other), ["text"]);
+
+        // The item it names gets another key, and the reference follows.
+        let reqs = std::fs::read_to_string(d.path().join("r.md")).unwrap();
+        let moved = reqs.replace("key=\"R-2\"", "key=\"R-20\"");
+        std::fs::write(d.path().join("r.md"), moved).unwrap();
+        let follows = first.replace("target=\"R-2\"", "target=\"R-20\"");
+        assert_eq!(look(&follows), Vec::<String>::new());
+        std::fs::write(d.path().join("r.md"), reqs).unwrap();
 
         // Committed, moved to another file, and read at a version.
         std::fs::remove_file(d.path().join("t.md")).unwrap();
