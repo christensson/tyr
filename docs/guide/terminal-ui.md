@@ -324,7 +324,8 @@ again. The list's lower edge counts what you marked since the terminal UI starte
 When nothing waits, `Enter` lists the links that are reviewed, each with the day and the
 [commit that recorded it](review-and-history.md#when-a-link-was-reviewed); `Enter` on one goes to its
 item. For one item, `space` `W` lists its links and those to it, from any perspective. The history is
-read when you ask, and nobody is named: the commit doesn't say who judged.
+read when you ask, and nobody is named: the commit doesn't say who judged. A row also says when the item the
+link is written in [changed since](review-and-history.md#what-a-review-doesnt-notice), and in what.
 
 Links an external project writes to items here are reviewed there: a line below the list (or
 below "Nothing to review.") counts them, with `tyr --project ID review --list --tui`.

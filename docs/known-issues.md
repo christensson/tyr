@@ -1,6 +1,6 @@
 # Known issues
 
-The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-32 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
+The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). An issue stays listed once a released version had it, also after it is fixed. One that was found and fixed before any release had it is not listed: a missing number is such a one. Before the first release 17 were, and they stand in the git history of this file. No number is used twice, and all up to KI-33 are taken (KI-25 was never an issue). The `dev` pre-release is not a release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog (before the first release it takes the item out).
 
 ```xml tyr
 <tyr-item id="48965f9a-5a26-4967-a3b2-9bdfe43fe49c" type="known-issue"
@@ -244,5 +244,22 @@ A merge without a conflict can leave an item obsolete that the other branch had 
 <tyr-field name="key">KI-32</tyr-field>
 <tyr-link type="affects" target="5d9c607c-a278-4bb2-99f4-08429cc1f6ac"/>
 <tyr-link type="affects" target="99896054-d3ec-449c-b061-a1dc2807879f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0fe45ab2-1e8f-4f46-b72e-826eca42ae70" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U4">
+```
+
+### A review stands when its own item is reworded or its link gets another type
+
+A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it. They do not see a change in the same commit as the review, and without version control nothing is said. Workaround: read these lines when a change is approved, and review a link again whose item means something else (take its `reviewed` attribute off, then `tyr review ITEM --to TARGET`).
+
+```xml tyr
+<tyr-field name="key">KI-33</tyr-field>
+<tyr-link type="affects" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
 </tyr-item>
 ```

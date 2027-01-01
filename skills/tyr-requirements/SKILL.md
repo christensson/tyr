@@ -328,7 +328,8 @@ a `query`, or several items without `to` is refused. Give
 is not confirmed. The list puts links with only the same small change (a renamed value, a key,
 line breaks) in `groups`; confirm one with `tyr_review {group: ID}` only when the user agrees
 that the change means nothing new. Asked when a link was reviewed, use `tyr_review {list: true, all: true}`,
-narrowed by `items` or `to`: `reviewed_in` names the commit that recorded each review, not who judged. Never remove a link only to end a finding: its target may be missing because
+narrowed by `items` or `to`: `reviewed_in` names the commit that recorded each review, not who judged, and in `changed_since`
+what of the link's own item changed after it: the review stands, but say so to the user. Never remove a link only to end a finding: its target may be missing because
 an item was lost, a merge is not finished or another project's copy is old (`tyr_projects`), so
 ask the user when a target is missing. A link
 another project writes to an item here is reviewed in that project: `tyr_review {list:

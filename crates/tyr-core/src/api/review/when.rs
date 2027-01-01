@@ -26,7 +26,7 @@ pub const NOT_WHO: &str = "The commit that recorded each review: it doesn't say 
 /// The links whose review stands, of an item or of the project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Reviewed {
-    /// How many there are, in words.
+    /// How many there are, in words, and how many are written in an item changed since.
     pub heading: String,
     /// The first [`SHOWN`]: an item's own, then those to it.
     pub links: Vec<ReviewedLink>,
@@ -58,7 +58,9 @@ pub fn reviewed(ws: &Workspace, item: Option<&str>) -> Result<Reviewed> {
     };
     let n = marks.len();
     marks.truncate(SHOWN);
-    let links = (marks.iter().zip(recorded(ws, None, &marks)?))
+    let found = recorded(ws, None, &marks)?;
+    let changed = (found.iter().filter(|r| !r.changed_since.is_empty())).count();
+    let links = (marks.iter().zip(found))
         .map(|(m, r)| ReviewedLink {
             item: ws.summary_ref(m.item),
             link_type: ws.item_ref(m.item).links[m.link].link_type.clone(),
@@ -67,11 +69,7 @@ pub fn reviewed(ws: &Workspace, item: Option<&str>) -> Result<Reviewed> {
             to_it: me.is_some_and(|me| m.item != me),
         })
         .collect();
-    let heading = match n {
-        0 => "No review recorded that still stands".to_string(),
-        1 => "1 reviewed link".to_string(),
-        n => format!("{n} reviewed links"),
-    };
+    let heading = heading(n, marks.len(), changed);
     Ok(Reviewed {
         heading,
         links,
@@ -83,6 +81,24 @@ pub fn reviewed(ws: &Workspace, item: Option<&str>) -> Result<Reviewed> {
             )
         }),
     })
+}
+
+/// `186 reviewed links, 94 of items changed since`: of `n` links, `read` of which were looked
+/// for in the history, `changed` are written in an item that changed since its review.
+fn heading(n: usize, read: usize, changed: usize) -> String {
+    let links = match n {
+        0 => return "No review recorded that still stands".to_string(),
+        1 => "1 reviewed link".to_string(),
+        n => format!("{n} reviewed links"),
+    };
+    match changed {
+        0 => links,
+        _ if n == 1 => format!("{links}, of an item changed since"),
+        1 if read == n => format!("{links}, 1 of an item changed since"),
+        k if read == n => format!("{links}, {k} of items changed since"),
+        1 => format!("{links}; of the first {read}, 1 of an item changed since"),
+        k => format!("{links}; of the first {read}, {k} of items changed since"),
+    }
 }
 
 /// Whether the item `me` has a link, or one to it is, whose review stands: whether there is
@@ -270,5 +286,51 @@ mod tests {
                 assert_eq!(r.more.as_deref(), (shown > SHOWN).then_some(more));
             }
         }
+    }
+
+    /// <tyr-item id="f9a224f3-8383-4e49-98a9-bd2ee7b4661e" type="unittest">
+    /// The list's heading counts the links written in an item that changed since its review, of
+    /// those looked for, and the row says what changed.
+    /// <tyr-link type="verifies" target="cbaa4231-c517-4365-84c4-499cccd8a92a"></tyr-link>
+    /// <tyr-link type="verifies" target="f512d460-0fd0-446e-a338-31acd8d7ab81"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn heading_counts_items_changed_since() {
+        for (of, want) in [
+            ((0, 0, 0), "No review recorded that still stands"),
+            ((1, 1, 0), "1 reviewed link"),
+            ((1, 1, 1), "1 reviewed link, of an item changed since"),
+            ((9, 9, 1), "9 reviewed links, 1 of an item changed since"),
+            (
+                (186, 186, 94),
+                "186 reviewed links, 94 of items changed since",
+            ),
+            (
+                (342, 200, 94),
+                "342 reviewed links; of the first 200, 94 of items changed since",
+            ),
+        ] {
+            assert_eq!(heading(of.0, of.1, of.2), want);
+        }
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write(p, "tyr-model.yaml", MODEL);
+        let all = item(1, "req", "R-1", &[])
+            + &item(2, "test", "T-1", &[("verifies", 1)])
+            + &item(3, "test", "T-2", &[("verifies", 1)]);
+        write(p, "r.md", &all);
+        git(p, &["init", "-q"]);
+        review(p, ".");
+        commit(p, "one");
+        let text = std::fs::read_to_string(p.join("r.md")).unwrap();
+        write(p, "r.md", &text.replace("Text of T-1.", "Another."));
+        let r = reviewed(&open(p), Some("R-1")).unwrap();
+        assert_eq!(r.heading, "2 reviewed links, 1 of an item changed since");
+        let since = "; T-1 changed since (text)";
+        assert!(r.links[0].when.ends_with(since), "{}", r.links[0].when);
+        assert!(!r.links[1].when.contains("since"), "{}", r.links[1].when);
     }
 }

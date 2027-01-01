@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::same::Judged;
 use crate::Result;
-use crate::api::history::ReviewedIn;
+use crate::api::history::Recorded;
 use crate::model::Model;
 use crate::model::shared::Taken;
 use crate::vcs::Vcs;
@@ -45,7 +45,7 @@ struct Answers {
     judged: HashMap<Question, Option<Arc<Judged>>>,
     /// The commit that last wrote a fingerprint into a file, by file and fingerprint.
     written: HashMap<(String, String), Option<String>>,
-    recorded: HashMap<Review, ReviewedIn>,
+    recorded: HashMap<Review, Recorded>,
 }
 
 /// A review: its item's id, its link's type, its target's id and the fingerprint recorded.
@@ -118,7 +118,7 @@ impl Kept {
         root: &Path,
         as_of: &AsOf,
         r: &Review,
-    ) -> Option<ReviewedIn> {
+    ) -> Option<Recorded> {
         self.ask(root, as_of, |a| a.recorded.get(r).cloned())
     }
 
@@ -126,7 +126,7 @@ impl Kept {
         &self,
         root: &Path,
         as_of: &AsOf,
-        found: Vec<(Review, ReviewedIn)>,
+        found: Vec<(Review, Recorded)>,
     ) {
         self.keep(root, as_of, |a| a.recorded.extend(found));
     }

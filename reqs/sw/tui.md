@@ -1008,7 +1008,7 @@ The tree in Browse shall start with a row for this project in every layout but c
 
 ### When links were reviewed
 
-In a model with a reviewed link type, the action `space` `W` shall list the focused item's links and those to it whose review stands, those other projects write to it included, each with the day and the commit that recorded it (`recorded 2026-12-20 in 9aef1fec, one of 30 links`), or why that is not known (SW-CLI-29); where none stands, the action shall say so. In Review with no link waiting, `Enter` shall list those of the project. `Enter` on a row shall go to the item at its other end, in the list of the project to the item the link is written in.
+In a model with a reviewed link type, the action `space` `W` shall list the focused item's links and those to it whose review stands, those other projects write to it included, each with the day and the commit that recorded it (`recorded 2026-12-20 in 9aef1fec, one of 30 links`), or why that is not known, and what of the item the link is written in changed since (SW-CLI-29); the heading shall count the links of such items (`186 reviewed links, 94 of items changed since`), of the links named where not all are. Where none stands, the action shall say so. In Review with no link waiting, `Enter` shall list those of the project. `Enter` on a row shall go to the item at its other end, in the list of the project to the item the link is written in.
 
 The list shall say that the commit does not tell who judged, name nobody, and name at most 200 links, with the count of the others and the command that lists them. The history shall be read only when asked, after the status line says so.
 

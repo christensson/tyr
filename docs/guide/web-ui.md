@@ -471,7 +471,8 @@ has no version control (`history` false in `tyr review --list --format json`).
 When nothing waits, **Show reviewed links** lists the links that are reviewed, each with the day and
 the [commit that recorded it](review-and-history.md#when-a-link-was-reviewed). For one item, open
 **Reviewed links** in the item pane: its links and those to it. The history is read when you open
-the box, and nobody is named: the commit doesn't say who judged.
+the box, and nobody is named: the commit doesn't say who judged. A row also says when the item the
+link is written in [changed since](review-and-history.md#what-a-review-doesnt-notice), and in what.
 
 #### Many links after one small change
 

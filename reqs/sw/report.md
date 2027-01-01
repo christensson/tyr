@@ -239,7 +239,7 @@ The line shall be no finding: no link shall be suspect by it, and no exit status
 
 ### Every reviewed link with its commit
 
-In a model with a reviewed link type, the baseline report shall list, folded and by item, every link of the items in its scope whose review stands, of whatever reviewed type and also without `--events`, each with the commit that recorded the review and its date, or why that is not known (SW-CLI-29) (`reviewed` in JSON, the section `reviews`). A link that waits for review shall not be among them, nor one from or to an obsolete item. The list shall say that the commit does not tell who judged, or when before it, and shall not name its author.
+In a model with a reviewed link type, the baseline report shall list, folded and by item, every link of the items in its scope whose review stands, of whatever reviewed type and also without `--events`, each with the commit that recorded the review and its date, and what of the link's own item changed since, or why that is not known (SW-CLI-29) (`reviewed` in JSON, the section `reviews`). A link that waits for review shall not be among them, nor one from or to an obsolete item. The list shall say that the commit does not tell who judged, or when before it, and shall not name its author.
 
 The history of a project shall be read once for the whole list, for the rows shown only: with `--limit N` for the first N, with `--summary` not at all, the count staying that of all. With `--head REV` the list shall be what a clean checkout of REV gives.
 

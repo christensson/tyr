@@ -150,6 +150,21 @@ asking.
 Groups hold the links written in this project; the items they point to can be in others (shown
 as `PROJECT:KEY`). Links that other projects write to your items are confirmed there (next section).
 
+### What a review doesn't notice
+
+A review stands until the *target* changes. tyr asks for no new one when the item the link is
+written in is reworded, or when somebody changes the link's type in the file, say from
+`verifies_part` to `verifies`: most such edits change nothing for the link, and a review asked for each time is
+soon confirmed unread. `tyr check` says nothing of them. They are told where you ask:
+
+- `tyr review --list --all`, **Reviewed links** in both UIs and a report's list of reviews name what
+  changed in the item since [the commit that recorded the review](#when-a-link-was-reviewed), by what
+  counts in a review: its type, its text and its fields, not those with `suspect: false`, nor an
+  added link.
+
+When the link may not hold any more, take its review off: remove the `reviewed` attribute in the
+file, and it waits for a review again.
+
 ### When a link was reviewed
 
 An auditor asks when a link was reviewed. With version control, `--all` lists the reviewed links
@@ -172,6 +187,8 @@ removed and recorded again. Read it for what it is:
 - `with the item` means that the commit also added the item: its review may have been copied with
   it, or imported.
 - `committed 2026-12-22` follows when the commit was rebased or amended on a later day.
+- `SW-7 changed since (text, rationale)` says that the item the link is written in is not any more
+  as that commit left it ([what a review doesn't notice](#what-a-review-doesnt-notice)).
 
 Where tyr doesn't know, it names no commit and says why, such as `when is not known: it is not in
 the last commit yet`. It doesn't look past a rename of the project's own folder in its repository. In a shallow clone it gives the commit where the history begins as the latest
@@ -180,7 +197,7 @@ the review can be of.
 `tyr review --list --all` lists them all, reading the history once however many there are; ITEM,
 `--to`, `--link` and `--query` narrow it. `tyr review SW-7 --list --all` lists the links written in
 SW-7, `tyr review --list --all --to SW-7` those to it. In JSON they are in `current`, each with
-`reviewed_in`.
+`reviewed_in`, whose `changed_since` names what of the item changed.
 Review in both UIs shows it beside the other links to the target, and a
 [report with a run](#evidence-reports) beside each test.
 

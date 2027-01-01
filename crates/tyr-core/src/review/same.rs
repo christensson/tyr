@@ -8,13 +8,14 @@
 //! they must give the fingerprint it has now. What this file overlooks so breaks the proof,
 //! and the link is judged alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde::Serialize;
 
 use super::{Form, counts, digest, matches};
 use crate::Result;
+use crate::graph::Graph;
 use crate::markdown::{BlockKind, blocks, heading};
 use crate::model::{FieldKind, ItemType, Model};
 use crate::refs::without_contents;
@@ -172,29 +173,90 @@ pub trait Past {
     fn names_another(&self, key: &str) -> bool;
 }
 
+/// What counts of an item in a review, hashed: small enough to keep, so that a version read
+/// once can be compared with the item again whenever that changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Counted {
+    item_type: String,
+    text: u64,
+    /// What its references name ([`Item::ref_targets`]).
+    refs: Vec<String>,
+    fields: BTreeMap<String, u64>,
+}
+
+impl Counted {
+    pub fn of(it: &Item) -> Counted {
+        #[cfg(test)]
+        broken::COUNTED.with(|n| n.set(n.get() + 1));
+        let fields = (it.fields.iter()).map(|(name, v)| (name.clone(), hash(&v.to_string())));
+        Counted {
+            item_type: it.item_type.clone(),
+            text: hash(&without_contents(&it.data)),
+            refs: it.ref_targets.clone(),
+            fields: fields.collect(),
+        }
+    }
+
+    /// Name what the references lead to as `graph` does, where they were read from one file
+    /// only ([`Item::ref_targets`]).
+    pub fn resolved(mut self, graph: &Graph, items: &[Item]) -> Counted {
+        for t in &mut self.refs {
+            let Some((target, show)) = t.strip_prefix(':').and_then(|t| t.rsplit_once(':')) else {
+                continue;
+            };
+            if let Some((n, _)) = crate::refs::resolve(graph, target) {
+                *t = format!(":{}:{show}", items[n].id);
+            }
+        }
+        self
+    }
+
+    /// The parts that differ in `now`, of those that count by the model of either: `type`,
+    /// `text`, and the names of fields.
+    pub fn changed(&self, by: &Model, now: &Counted, by_now: &Model) -> Vec<String> {
+        let types = (
+            by.item_type(&self.item_type),
+            by_now.item_type(&now.item_type),
+        );
+        let mut out = Vec::new();
+        if self.item_type != now.item_type {
+            out.push("type".to_string());
+        }
+        if self.text != now.text || self.refs != now.refs {
+            out.push("text".to_string());
+        }
+        let names = either(self.fields.keys(), now.fields.keys(), types);
+        out.extend((names.into_iter()).filter(|n| self.fields.get(n) != now.fields.get(n)));
+        out
+    }
+}
+
+fn hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
 /// The parts of a target that changed since it was reviewed, of those that count: `type`,
 /// `text`, and the names of its fields.
 pub fn parts_changed(then: &Then, model: &Model, now: &Item) -> Vec<String> {
-    let old = then.item;
-    let mut out = Vec::new();
-    if old.item_type != now.item_type {
-        out.push("type".to_string());
-    }
-    if without_contents(&old.data) != without_contents(&now.data)
-        || old.ref_targets != now.ref_targets
-    {
-        out.push("text".to_string());
-    }
-    out.extend(
-        (counted(then, model, now).into_iter()).filter(|n| old.fields.get(n) != now.fields.get(n)),
-    );
-    out
+    Counted::of(then.item).changed(then.model, &Counted::of(now), model)
 }
 
 /// The fields either version has that count in a review by either model, in order.
 fn counted(then: &Then, model: &Model, now: &Item) -> Vec<String> {
-    let (old_type, new_type) = types(then, model, now);
-    let mut names: Vec<&String> = then.item.fields.keys().chain(now.fields.keys()).collect();
+    let types = types(then, model, now);
+    either(then.item.fields.keys(), now.fields.keys(), types)
+}
+
+/// The fields `old` or `new` has that count by either type, in order.
+fn either<'n>(
+    old: impl Iterator<Item = &'n String>,
+    new: impl Iterator<Item = &'n String>,
+    (old_type, new_type): (Option<&ItemType>, Option<&ItemType>),
+) -> Vec<String> {
+    let mut names: Vec<&String> = old.chain(new).collect();
     names.sort_unstable();
     names.dedup();
     let names = names.into_iter();
@@ -666,6 +728,8 @@ pub(crate) mod broken {
     thread_local! {
         /// Fields whose change is not seen.
         pub(crate) static OVERLOOKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// How often an item was read for what counts of it.
+        pub(crate) static COUNTED: Cell<usize> = const { Cell::new(0) };
         /// Whether every change found is taken for proven.
         pub(crate) static UNPROVEN: Cell<bool> = const { Cell::new(false) };
     }

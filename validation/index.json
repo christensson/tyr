@@ -3248,6 +3248,21 @@
         "U3",
         "U5"
       ]
+    },
+    {
+      "affects": [
+        "SW-CHECK-9"
+      ],
+      "found_in": "0.2.0",
+      "hash": "6cc2303c6281a7e1",
+      "id": "0fe45ab2-1e8f-4f46-b72e-826eca42ae70",
+      "key": "KI-33",
+      "kind": "limit",
+      "text": "A review is of the target's text: only a change of the target makes the link suspect. When the item the link is written in is reworded afterwards, or the type of the link is changed by hand (`verifies_part` to `verifies`), the review goes on counting: `tyr check`, `tyr review --list` and `tyr coverage` say nothing, with `--strict` neither, so a test reworded until it no longer fits its requirement keeps its reviewed link. Notice it where the reviews are asked for: `tyr review --list --all`, the list of reviewed links in both UIs and the reports that name the commit of a review say `SW-7 changed since (text)` of a link whose item is not as that commit left it. They do not see a change in the same commit as the review, and without version control nothing is said. Workaround: read these lines when a change is approved, and review a link again whose item means something else (take its `reviewed` attribute off, then `tyr review ITEM --to TARGET`).",
+      "title": "A review stands when its own item is reworded or its link gets another type",
+      "uses": [
+        "U4"
+      ]
     }
   ],
   "requirements": [
@@ -3909,7 +3924,7 @@
       "cases": [
         "events-change-recorded"
       ],
-      "hash": "56b842e4c1c3be3d",
+      "hash": "5592262924a88b87",
       "id": "c0092e11-3088-47d4-8f2b-bc1191d8991b",
       "key": "SW-CLI-29",
       "title": "The commit that recorded a review",
@@ -5269,7 +5284,7 @@
       "cases": [
         "report-change-all-reviewed"
       ],
-      "hash": "aa7c4c0faa2f756c",
+      "hash": "b39804f54bd1f6df",
       "id": "6ff295cc-f98c-4a5d-b021-414d23871023",
       "key": "SW-REP-16",
       "title": "Every reviewed link with its commit",

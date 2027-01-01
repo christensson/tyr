@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -21,7 +22,7 @@ use crate::api::review::kept::{AsOf, Review};
 use crate::api::version::AtVersion;
 use crate::graph::{ItemRef, Member, key_in};
 use crate::model::Model;
-use crate::review;
+use crate::review::{self, same::Counted};
 use crate::scan::{Item, Link, canonical_id};
 use crate::vcs::{Commit, CommitChanges, FileChange, FileStatus, Vcs};
 
@@ -52,6 +53,13 @@ pub struct ReviewedIn {
     /// Why no commit is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_known: Option<String>,
+    /// What of the item the link is written in changed since that commit, of what counts in a
+    /// review: `type`, `text`, names of fields. The review stands all the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_since: Vec<String>,
+    /// With `changed_since`, that item by key, for its words.
+    #[serde(skip)]
+    pub item: String,
 }
 
 /// The day of a date in ISO 8601.
@@ -68,7 +76,7 @@ impl ReviewedIn {
     }
 
     /// In the words every front end uses: `recorded in commit 9aef1fec of 2026-12-20,
-    /// one of 30 links`, or why that is not known.
+    /// one of 30 links; SW-7 changed since (text)`, or why that is not known.
     pub fn words(&self) -> String {
         match &self.not_known {
             Some(why) => format!("when is not known: {why}"),
@@ -141,6 +149,10 @@ impl ReviewedIn {
         if self.with_item {
             out += ", with the item";
         }
+        if !self.changed_since.is_empty() {
+            let parts = self.changed_since.join(", ");
+            out += &format!("; {} changed since ({parts})", self.item);
+        }
         out
     }
 }
@@ -151,6 +163,24 @@ pub(in crate::api) struct Mark {
     pub item: ItemRef,
     pub link: usize,
     pub target: ItemRef,
+}
+
+/// What a history says of a review.
+#[derive(Debug, Clone, Default)]
+pub(in crate::api) struct Recorded {
+    at: ReviewedIn,
+    /// What counted of the item in that commit. It is kept and not what changed since: the item
+    /// can change again without a commit.
+    then: Option<Arc<Counted>>,
+}
+
+impl Recorded {
+    fn unknown(why: impl Into<String>) -> Recorded {
+        Recorded {
+            at: ReviewedIn::unknown(why),
+            then: None,
+        }
+    }
 }
 
 /// What is said of a mark that the working tree alone has.
@@ -192,12 +222,48 @@ pub(in crate::api) fn recorded(
             })
             .flatten()
             .flatten();
-        for (n, mut r) in these.iter().zip(history.kept(ws, marks, &these)?) {
+        let found = history.kept(ws, marks, &these)?;
+        let changed = changed_since(ws, marks, &these, &found);
+        for ((n, found), changed) in these.iter().zip(found).zip(changed) {
+            let mut r = found.at;
             r.project = elsewhere.clone().filter(|_| r.commit.is_some());
+            if !changed.is_empty() {
+                r.item = ws.summary_ref(marks[*n].item).full_name();
+                r.changed_since = changed;
+            }
             out[*n] = r;
         }
     }
     Ok(out)
+}
+
+/// For each of the `these` of `marks`, all of one project, what of its item is not any more as
+/// the commit `found` left it. Each item is read once, however many links it has.
+fn changed_since(
+    ws: &Workspace,
+    marks: &[Mark],
+    these: &[usize],
+    found: &[Recorded],
+) -> Vec<Vec<String>> {
+    let w = ws.snapshot().world();
+    let mut now: HashMap<ItemRef, Counted> = HashMap::new();
+    (these.iter().zip(found))
+        .map(|(&n, f)| {
+            let r = marks[n].item;
+            let (Some(then), Some(m)) = (&f.then, w.member(r.project)) else {
+                return Vec::new();
+            };
+            let model = &m.project.model;
+            let now = now.entry(r).or_insert_with(|| Counted::of(w.item(r)));
+            // Most often nothing did; else a reference may name the same item otherwise.
+            match then.changed(model, now, model) {
+                none if none.is_empty() => none,
+                _ => Counted::clone(then)
+                    .resolved(m.graph, &m.project.items)
+                    .changed(model, now, model),
+            }
+        })
+        .collect()
 }
 
 /// The history of a project of the world.
@@ -316,7 +382,7 @@ struct Walk<'a> {
     vcs: &'a dyn Vcs,
     model: &'a Model,
     asked: Vec<Asked<'a>>,
-    answers: Vec<Option<ReviewedIn>>,
+    answers: Vec<Option<Recorded>>,
     /// Those without an answer yet, by their item's id, and these hashed.
     left: HashMap<&'a str, Vec<usize>>,
     hashed: HashSet<u64>,
@@ -333,7 +399,7 @@ struct Walk<'a> {
 
 impl History {
     /// [`History::recorded`], with what a front end that keeps running remembers.
-    fn kept(&self, ws: &Workspace, marks: &[Mark], these: &[usize]) -> Result<Vec<ReviewedIn>> {
+    fn kept(&self, ws: &Workspace, marks: &[Mark], these: &[usize]) -> Result<Vec<Recorded>> {
         let w = ws.snapshot().world();
         let m = these.first().and_then(|&n| w.member(marks[n].item.project));
         let (Some(kept), Some(m), None) = (&ws.judged, m, &self.at) else {
@@ -351,7 +417,7 @@ impl History {
             (it.id.clone(), l.link_type.clone(), target, mark)
         };
         // An item whose id another one has now is not looked up: the files decide that.
-        let mut out: Vec<Option<ReviewedIn>> = (these.iter())
+        let mut out: Vec<Option<Recorded>> = (these.iter())
             .map(|&n| {
                 has_own_id(&m, marks[n].item, w.item(marks[n].item))
                     .then(|| kept.recorded(root, &as_of, &review(n)))
@@ -362,7 +428,7 @@ impl History {
         let ask: Vec<usize> = left.iter().map(|&i| these[i]).collect();
         let mut found = Vec::new();
         for (i, r) in left.into_iter().zip(self.recorded(ws, marks, &ask)?) {
-            if r.commit.is_some() {
+            if r.at.commit.is_some() {
                 found.push((review(these[i]), r.clone()));
             }
             out[i] = Some(r);
@@ -374,7 +440,7 @@ impl History {
     }
 
     /// The answers for the `these` of `marks`, all of one project.
-    fn recorded(&self, ws: &Workspace, marks: &[Mark], these: &[usize]) -> Result<Vec<ReviewedIn>> {
+    fn recorded(&self, ws: &Workspace, marks: &[Mark], these: &[usize]) -> Result<Vec<Recorded>> {
         let w = ws.snapshot().world();
         let vcs = &*self.vcs;
         let Some(m) = these.first().and_then(|&n| w.member(marks[n].item.project)) else {
@@ -409,7 +475,7 @@ impl History {
             });
             let i = walk.asked.len() - 1;
             if !has_own_id(&m, mark.item, item) {
-                walk.answers[i] = Some(ReviewedIn::unknown("its item has no id of its own"));
+                walk.answers[i] = Some(Recorded::unknown("its item has no id of its own"));
             }
         }
         let start = match &self.at {
@@ -476,9 +542,9 @@ fn holds_unread(v: &Scanned, it: &Item, mark: &str) -> bool {
 }
 
 impl<'a> Walk<'a> {
-    fn finish(self, otherwise: &str) -> Vec<ReviewedIn> {
+    fn finish(self, otherwise: &str) -> Vec<Recorded> {
         (self.answers.into_iter())
-            .map(|a| a.unwrap_or_else(|| ReviewedIn::unknown(otherwise)))
+            .map(|a| a.unwrap_or_else(|| Recorded::unknown(otherwise)))
             .collect()
     }
 
@@ -508,7 +574,7 @@ impl<'a> Walk<'a> {
                 match items.get(self.asked[n].item.id.as_str()) {
                     Some(its) => self.stands(n, file, its, missing),
                     None if stands_for => {
-                        self.answers[n] = Some(ReviewedIn::unknown(STANDS_FOR));
+                        self.answers[n] = Some(Recorded::unknown(STANDS_FOR));
                     }
                     None => moved.push(n),
                 }
@@ -536,7 +602,7 @@ impl<'a> Walk<'a> {
             });
         }
         for n in moved {
-            self.answers[n] = Some(ReviewedIn::unknown(missing));
+            self.answers[n] = Some(Recorded::unknown(missing));
         }
         Ok(())
     }
@@ -550,7 +616,7 @@ impl<'a> Walk<'a> {
                 .iter()
                 .find_map(|it| a.renamed_from(self.model, it, &[a.item]))
             else {
-                self.answers[n] = Some(ReviewedIn::unknown(missing));
+                self.answers[n] = Some(Recorded::unknown(missing));
                 return;
             };
             a.types.push(ty);
@@ -758,6 +824,8 @@ impl<'a> Walk<'a> {
         let mut had_item: HashSet<usize> = HashSet::new();
         let mut unread: HashMap<usize, String> = HashMap::new();
         let mut broken: HashMap<usize, String> = HashMap::new();
+        // Of each review, its item as the commit left it.
+        let mut as_it_was: HashMap<usize, Arc<Counted>> = HashMap::new();
         for ((_, files), new) in sides.iter().zip(lacks.iter_mut()) {
             let mut counts = Counts::new();
             let mut now = Vec::new();
@@ -816,6 +884,19 @@ impl<'a> Walk<'a> {
                     !had
                 });
             }
+            // Once for all reviews of one item.
+            let mut read: HashMap<*const Item, Arc<Counted>> = HashMap::new();
+            for &n in new.iter() {
+                let a = &self.asked[n];
+                let its =
+                    (after.iter()).flat_map(|v| v.get(a.item.id.as_str()).into_iter().flatten());
+                if let Some(it) = its.copied().find(|it| a.is_in(it)) {
+                    let it = read
+                        .entry(std::ptr::from_ref(it))
+                        .or_insert_with(|| Arc::new(Counted::of(it)));
+                    as_it_was.insert(n, it.clone());
+                }
+            }
             written = Some(match written {
                 None => counts,
                 Some(w) => (w.into_iter())
@@ -869,17 +950,20 @@ impl<'a> Walk<'a> {
         let together = (!anew).then(|| usize::try_from(sum).unwrap_or(0).max(new.len()));
         for n in new {
             let answer = if self.begins.contains(&c.commit.id) {
-                ReviewedIn::unknown(format!(
+                Recorded::unknown(format!(
                     "it was recorded in or before commit {} of {}, where this clone's history begins (`git fetch --unshallow` gets the rest)",
                     c.commit.id.get(..8).unwrap_or(&c.commit.id),
                     day(&c.commit.date)
                 ))
             } else if let Some(why) = broken.remove(&n) {
-                ReviewedIn::unknown(why)
+                Recorded::unknown(why)
             } else if let Some(why) = unread.remove(&n).filter(|_| !had_item.contains(&n)) {
-                ReviewedIn::unknown(why)
+                Recorded::unknown(why)
             } else {
-                named(&c.commit, together, !had_item.contains(&n))
+                Recorded {
+                    at: named(&c.commit, together, !had_item.contains(&n)),
+                    then: as_it_was.remove(&n),
+                }
             };
             self.answers[n] = Some(answer);
             let id = self.asked[n].item.id.as_str();
@@ -911,8 +995,7 @@ fn named(c: &Commit, together: Option<usize>, with_item: bool) -> ReviewedIn {
         committed: (day(&c.date) != day(&c.committed)).then(|| c.committed.clone()),
         together,
         with_item,
-        project: None,
-        not_known: None,
+        ..ReviewedIn::default()
     }
 }
 
@@ -1118,7 +1201,7 @@ links:
         let want = [
             "Test 1. first, one of 2 links",
             "Test 2. second",
-            "Test 3, longer. first, one of 2 links",
+            "Test 3, longer. first, one of 2 links; 00000103 changed since (text)",
         ];
         assert_eq!(found(d.path()), want);
         let r = &list(d.path())[0].1;
@@ -1599,5 +1682,195 @@ links:
             assert_eq!(r.project.as_deref(), apart.then_some("x/lib"));
             assert_eq!(r.words().contains(" of project x/lib of "), apart, "{r:?}");
         }
+    }
+
+    /// A test that names R-1 by key in its text, with a field that counts in a review, one that
+    /// does not and a derived one; `links` more links to R-2.
+    fn worded(text: &str, rationale: &str, status: &str, more: &str) -> String {
+        format!(
+            "<tyr-item id=\"{}\" type=\"test\" key=\"T-1\" rationale=\"{rationale}\" status=\"{status}\">\n\n{text} <tyr-ref target=\"R-2\"/>\n\n<tyr-link type=\"verifies\" target=\"{}\" reviewed=\"{}\"/>\n{more}</tyr-item>\n\n",
+            id(0x101),
+            id(1),
+            print(1)
+        )
+    }
+
+    const WORDED: &str = "  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: rationale, type: string}
+      - {name: status, type: string, suspect: false}
+      - {name: label, derive: '{key}/{status}'}
+";
+
+    /// <tyr-item id="c8150446-4464-4d4d-9aa1-c10e8cbcf010" type="unittest">
+    /// With the commit of a review stands what of the link's own item changed since: its text, a
+    /// field that counts in a review. A status, a derived field, another link, a review, the line
+    /// ends, another file and another way to name the same item in a reference are not told. A
+    /// front end that runs on says it of the item as it is at each look, when it changes again,
+    /// and back, without a commit; a commit made since and a version read say the same.
+    /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_of_the_item_changed_since_its_review() {
+        if !has_git() {
+            return;
+        }
+        let model = MODEL.replace("  - name: test\n", WORDED);
+        let first = worded("Try.", "Why.", "draft", "");
+        let d = project(
+            &model,
+            &[
+                ("made", &[], 1, vec![("t.md", first.clone())]),
+                (
+                    "other",
+                    &[0],
+                    2,
+                    vec![("t.md", first.clone()), ("o.md", tests(9, 2, ""))],
+                ),
+            ],
+        );
+        let mut ws = (Workspace::open(d.path(), Access::ReadOnly).unwrap()).watched();
+        let all = ReviewArgs {
+            list: true,
+            all: true,
+            ..Default::default()
+        };
+        let mut look = |text: &str| -> Vec<String> {
+            std::fs::write(d.path().join("t.md"), text).unwrap();
+            ws.refresh().unwrap();
+            let r = run(&mut ws, &all).unwrap();
+            assert_eq!(r.current.len(), 1, "the review stands");
+            let found = r.current.into_iter().next().unwrap().reviewed_in.unwrap();
+            assert!(found.commit.is_some());
+            let said = match found.changed_since.is_empty() {
+                true => String::new(),
+                false => format!("; T-1 changed since ({})", found.changed_since.join(", ")),
+            };
+            assert!(found.words().ends_with(&format!("with the item{said}")));
+            assert!(found.when().ends_with(&format!("with the item{said}")));
+            assert!(found.cell().ends_with(&format!("with the item{said}")));
+            found.changed_since
+        };
+        assert_eq!(look(&first), Vec::<String>::new());
+        assert_eq!(look(&worded("Try it.", "Why.", "draft", "")), ["text"]);
+        let both = worded("Try it.", "Since.", "draft", "");
+        assert_eq!(look(&both), ["text", "rationale"]);
+        assert_eq!(look(&worded("Try.", "Since.", "draft", "")), ["rationale"]);
+        assert_eq!(look(&first), Vec::<String>::new());
+        // What is not told.
+        let link = format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(2));
+        for same in [
+            worded("Try.", "Why.", "agreed", ""),
+            worded("Try.", "Why.", "draft", &link),
+            first.replace('\n', "\r\n"),
+            first.replace("target=\"R-2\"", &format!("target=\"{}\"", id(2))),
+            first.replace("target=\"R-2\"", "target=\"00000002\""),
+        ] {
+            assert_eq!(look(&same), Vec::<String>::new(), "{same}");
+        }
+        // The reference names another item.
+        let other = first.replace("target=\"R-2\"", "target=\"R-1\"");
+        assert_eq!(look(&other), ["text"]);
+
+        // Committed, moved to another file, and read at a version.
+        std::fs::remove_file(d.path().join("t.md")).unwrap();
+        std::fs::write(d.path().join("moved.md"), &both).unwrap();
+        git(d.path(), &["add", "-A"]);
+        git(d.path(), &["commit", "-qm", "reworded"]);
+        let now = || list(d.path()).remove(0).1.changed_since;
+        assert_eq!(now(), ["text", "rationale"]);
+        std::fs::write(d.path().join("moved.md"), &first).unwrap();
+        assert_eq!(now(), Vec::<String>::new());
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let at = |rev: &str| {
+            let args = crate::api::report::ReportArgs {
+                head: Some(rev.to_string()),
+                ..Default::default()
+            };
+            let r = crate::api::report::report(&ws, &args).unwrap();
+            let row = r.reviewed.unwrap().rows.remove(0);
+            row.reviewed_in.changed_since
+        };
+        assert_eq!(at("HEAD"), ["text", "rationale"]);
+        assert_eq!(at("HEAD~1"), Vec::<String>::new());
+    }
+
+    /// <tyr-item id="4da6028a-7ea0-4f71-ac23-7317009e575a" type="unittest">
+    /// Where the commit that recorded the review is not known, nothing is said of what changed
+    /// since; a review recorded again after the change is of the item as it was then.
+    /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nothing_changed_since_a_later_or_unknown_review() {
+        if !has_git() {
+            return;
+        }
+        let f = &print(1);
+        let reworded = |mark: &str| tests(1, 1, mark).replace("Test 1.", "Test one.");
+        let d = project(
+            MODEL,
+            &[
+                ("judged", &[], 1, vec![("t.md", tests(1, 1, f))]),
+                ("taken off", &[0], 2, vec![("t.md", reworded(""))]),
+                ("again", &[1], 3, vec![("t.md", reworded(f))]),
+            ],
+        );
+        assert_eq!(found(d.path()), ["Test one. again"]);
+        std::fs::write(
+            d.path().join("t.md"),
+            reworded(f) + &tests(2, 1, f).replace("Test 2.", "New."),
+        )
+        .unwrap();
+        let none = "New. when is not known: it is not in the last commit yet";
+        assert_eq!(found(d.path()), ["Test one. again", none]);
+        assert_eq!(list(d.path())[1].1.changed_since, Vec::<String>::new());
+    }
+
+    /// <tyr-item id="8da619cf-9492-4714-bd1b-dad3387ec59b" type="unittest">
+    /// What changed since costs one reading of each item as its commit left it and one of it as it
+    /// is, however many links it has and however many commits changed it since.
+    /// <tyr-link type="verifies" target="c0092e11-3088-47d4-8f2b-bc1191d8991b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_changed_since_grows_with_the_items() {
+        if !has_git() {
+            return;
+        }
+        let f = &print(1);
+        let cost = |items: usize, links: usize, commits: usize| {
+            let link = format!(
+                "<tyr-link type=\"verifies\" target=\"{}\" reviewed=\"{f}\"/>\n",
+                id(1)
+            );
+            let text = |n: usize| -> String {
+                (0..items)
+                    .map(|k| {
+                        (tests(k, 1, f)
+                            .replace("</tyr-item>", &(link.repeat(links - 1) + "</tyr-item>")))
+                        .replace(&format!("Test {k}."), &format!("Test {k}, wording {n}."))
+                    })
+                    .collect()
+            };
+            let names: Vec<String> = (0..=commits).map(|n| format!("c{n}")).collect();
+            let on: Vec<[usize; 1]> = (0..=commits).map(|n| [n.wrapping_sub(1)]).collect();
+            let steps: Vec<Step> = (0..=commits)
+                .map(|n| {
+                    let on: &[usize] = if n == 0 { &[] } else { &on[n] };
+                    (names[n].as_str(), on, n + 1, vec![("t.md", text(n))])
+                })
+                .collect();
+            let d = project(MODEL, &steps);
+            let read = || review::same::broken::COUNTED.with(|n| n.get());
+            let before = read();
+            let all = list(d.path());
+            assert_eq!(all.len(), items * links);
+            assert!(all.iter().all(|(_, r)| r.changed_since == ["text"]));
+            read() - before
+        };
+        assert_eq!(cost(4, 1, 2), 8);
+        assert_eq!(cost(4, 1, 20), 8, "ten times the commits");
+        assert_eq!(cost(4, 16, 2), 8, "16 times the links");
+        assert_eq!(cost(64, 1, 2), 128, "16 times the items");
     }
 }

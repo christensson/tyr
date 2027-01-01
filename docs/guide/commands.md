@@ -628,7 +628,8 @@ says so with the command that lists them.
 - With version control a suspect link names the version it was reviewed against, which
   `--no-reviewed-version` leaves out, reading no history; so does the answer of a review with it.
 - `--all` lists the reviewed links too, after the others, each with the commit that recorded its
-  review ([when a link was reviewed](review-and-history.md#when-a-link-was-reviewed)). The counts
+  review and what of its own item changed since
+  ([when a link was reviewed](review-and-history.md#when-a-link-was-reviewed)). The counts
   of what waits and `--strict` stay as they are.
 - `-q`/`--query CEL` narrows it to the links written in the items `tyr list -q CEL` finds, also with
   ITEM|PATH; those of other projects are left out then.

@@ -7,7 +7,8 @@ requirements do not (yet). Amended 2026-12: the version reviewed is found from t
 commit that wrote the fingerprint; the UIs look up one link's. Amended 2026-12 again: the
 fingerprint counts the item type and carries the version of its calculation (`v2:`);
 `check --fix` writes an older one that still matches in the current form. Amended 2026-12
-once more: a review confirms what was read (`expected`). Extended by ADR 0057 (one
+once more: a review confirms what was read (`expected`). Amended 2027-01: what of the link's
+own item changed since its review is told. Extended by ADR 0057 (one
 confirmation for the same small change) and ADR 0064 (links pointed at another item).
 
 ## Context
@@ -75,6 +76,15 @@ links as *suspect* until someone confirms them.
   what they showed of the link's own item (`expected_item`), and a change of it since is refused
   as one of the target is. It is compared by its fingerprint, not its hash: another of its links
   marked or added, or a line moved, asks nothing.
+- **The source is still not watched, but told** (2027-01-01). Where the reviews are listed with their
+  commit, a link says when its own item changed since, and in what; a change report counts the
+  reviews that stand though their item changed since the base, and names a link that had another
+  type when it was reviewed. It is no warning, and no link waits by it: in a trial half of the
+  reviews were older than their item's last change, most for a new rationale. So it is said only
+  where somebody asks for the reviews or for a change, not at the write. Rejected: making a
+  review suspect when its link's type changes (the user's decision of 2027-01-01: the review goes
+  on counting). What is kept of the commit is the item as it was, not the answer: the item can
+  change again without a commit.
 - **A change under the reader asks once more** (2027-01-01). Both UIs draw a change by another
   writer as it comes, and the hash they send is then the new text's: `R` pressed a moment after
   would confirm a text nobody read. So the first `R` after such a change of the target or of the
@@ -137,7 +147,7 @@ links as *suspect* until someone confirms them.
   test, marks nothing: each edited sentence and each repaired test would ask for a review of
   links nobody doubts, and people would learn to confirm unread (in 200 commits of tyr, 142 of
   1,620 tests had other code below an unchanged item). The report of a change says it instead:
-  what each review followed, and which tests have other code below an item that stayed.
+  what each review followed, which reviews stand though their item changed, and which tests have other code below an item that stayed.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 
