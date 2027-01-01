@@ -209,7 +209,11 @@ impl Judged<'_> {
             out.younger = match (out.younger.take(), since.younger) {
                 (Some(mut all), Some(y)) => {
                     all.was = all.was.filter(|w| y.was.as_ref() == Some(w));
-                    all.commits.extend(y.commits);
+                    for c in y.commits {
+                        if !all.commits.contains(&c) {
+                            all.commits.push(c);
+                        }
+                    }
                     Some(all)
                 }
                 (a, b) => a.or(b),

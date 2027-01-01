@@ -356,7 +356,7 @@ mod tests {
             return;
         }
         let d = tempfile::tempdir().unwrap();
-        let dir = d.path();
+        let dir = &crate::store::canonical(d.path()).unwrap();
         repository(dir, 3);
         let link = |to: &str| format!("<tyr-link type=\"verifies\" target=\"{to}\"/>\n");
         let tests = all(3, test, "Measured.");

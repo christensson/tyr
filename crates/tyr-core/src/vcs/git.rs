@@ -1641,8 +1641,13 @@ impl Vcs for Git {
                 false => beside.push((at, id, parents)),
             }
         }
+        let apart = match from == to || after.len() > 1 {
+            true => Vec::new(),
+            false => (self.common(&from, &to)?)
+                .ok_or_else(|| err!(NotFound, "where {from} and {to} went apart is not here"))?,
+        };
         if beside.is_empty() {
-            return Ok(Vec::new());
+            return Ok(apart);
         }
         let made = self.run(&["log", "-1", "--format=%ct", &from, "--"])?;
         let made: i64 = (made.trim().parse())
@@ -1652,6 +1657,7 @@ impl Vcs for Git {
         Ok((beside.iter())
             .filter(|b| !before.contains(b.1))
             .map(|b| b.1.to_string())
+            .chain(apart)
             .collect())
     }
 

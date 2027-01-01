@@ -28,7 +28,7 @@ use crate::diagnostic::{Code, Severity};
 use crate::graph::ItemRef;
 use crate::model::Model;
 use crate::review;
-use crate::scan::Item;
+use crate::scan::{Item, Project};
 use crate::vcs::{Apart, FileStatus, Reads, Vcs};
 
 /// The items of a project as one commit holds them, by id, with copies of one id.
@@ -315,6 +315,28 @@ impl Judged<'_> {
         }
     }
 
+    /// The model that another commit of project `k`, whose model as judged is `model`, is read with.
+    pub(super) fn model_read<'m>(&'m self, k: usize, model: &'m Model) -> &'m Model {
+        self.at.and_then(|a| a.model_now(k)).unwrap_or(model)
+    }
+
+    /// The project of `model` as `commit` holds it, or why it cannot be read.
+    pub(super) fn project_then(
+        &self,
+        model: &Model,
+        vcs: &dyn Vcs,
+        commit: &str,
+    ) -> Result<Project, String> {
+        // What it could not read as it was (`notes`) are other projects' definitions
+        // and ignore files: the items' text is read either way.
+        let read = match self.at {
+            // Judged at a version, nothing is of the working tree.
+            Some(_) => AtVersion::project(model, vcs, commit),
+            None => crate::api::version::project_at(model, vcs, commit, &mut Vec::new()),
+        };
+        read.map_err(|e| e.message).and_then(|r| r)
+    }
+
     /// Read the items at each other commit that a pass was made on, or that may hold a target
     /// deleted since, those `versions` holds aside, and report each commit once.
     pub(super) fn read_others(&mut self, versions: &mut Versions) {
@@ -343,22 +365,13 @@ impl Judged<'_> {
             ) else {
                 continue;
             };
-            let model = (self.at.and_then(|a| a.model_now(o.project))).unwrap_or(&m.project.model);
+            let model = self.model_read(o.project, &m.project.model);
             let key = (model.root.clone(), commit.clone());
             if let Some(then) = versions.get(&key) {
                 self.others[n].then = Some(then.clone());
                 continue;
             }
-            // What it could not read as it was (`notes`) are other projects' definitions
-            // and ignore files: the items' text is read either way.
-            let read = match self.at {
-                // Judged at a version, nothing is of the working tree.
-                Some(_) => AtVersion::project(model, &*head.vcs, &commit),
-                None => {
-                    crate::api::version::project_at(model, &*head.vcs, &commit, &mut Vec::new())
-                }
-            };
-            match read.map_err(|e| e.message).and_then(|r| r) {
+            match self.project_then(model, &*head.vcs, &commit) {
                 Ok(project) => {
                     let then = Arc::new(Then::of(project));
                     versions.insert(key, then.clone());

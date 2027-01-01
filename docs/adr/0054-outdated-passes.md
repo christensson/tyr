@@ -38,9 +38,11 @@ commit the run names.
   test again doesn't check that. A team that links its bench tests at the end of a phase would
   otherwise repeat them for a word. Once committed, such a run is of another commit and fails
   `--strict` in any case. Links are compared by the item's id and the link's type; a type renamed in
-  the model is the same link; where a run's commit isn't known, nothing is said. A link made on a
+  the model is the same link (where several are renamed at once, tyr can't tell which became which,
+  and says nothing); where a run's commit isn't known, nothing is said. A link made on a
   branch before the run's commit and merged after it is as old as the run, so git is asked once
-  per commit what was joined since, and only where such a link was found. Beside the count stands
+  per commit what was joined since, and only where such a link was found. After a squashed merge or
+  a rebase git no longer knows that, and the link is told. Beside the count stands
   one doubt still: a link without a review before a later one.
 - **Only what is known marks a pass.** Without version control, without a commit in the source,
   with a commit that is not in the repository (a shallow clone) or cannot be read, for an item

@@ -452,7 +452,8 @@ pub trait Vcs {
         Ok(false)
     }
     /// Of the commits that `to` has and `from` does not, those that stood beside `from` and are as
-    /// old or older: the last one of each branch. None on one line of history.
+    /// old or older: the last one of each branch; and, where `to` was not made on `from`, those
+    /// where the two went apart. None on one line of history from `from` on.
     fn joined_since(&self, from: &str, to: &str) -> Result<Vec<String>> {
         let _ = (from, to);
         crate::bail!(NotAllowed, "{} cannot compare two commits", self.name())

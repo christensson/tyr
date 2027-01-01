@@ -408,7 +408,9 @@ pub fn linked_since_line(t: &TypeSection) -> Option<String> {
     let names = l.links.join(", ");
     Some(match l.count - l.links.len() {
         _ if l.count == 1 => format!(
-            "linked since the run: {names}: read whether that run tested it, or run {} again",
+            "linked since the run{}: {names}: read whether {} tested it, or run {} again",
+            if l.runs > 1 { "s" } else { "" },
+            if l.runs > 1 { "those runs" } else { "that run" },
             l.target
         ),
         more => format!(

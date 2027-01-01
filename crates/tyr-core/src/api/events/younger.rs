@@ -69,15 +69,26 @@ pub(super) fn had<'a>(
     }
 }
 
-/// The links of the items of a file, by the item's id, at the commits beside a run's.
+/// The links of items, by the item's id.
 type Links = HashMap<String, Vec<Link>>;
+
+fn links_of(project: Project) -> Links {
+    let mut of = Links::new();
+    for it in project.items {
+        of.entry(it.id).or_default().extend(it.links);
+    }
+    of
+}
 
 /// What was asked of the commits beside those of the runs, each once.
 #[derive(Default)]
 pub(super) struct Beside {
     /// By the run's commit; `None` where git does not tell.
     commits: HashMap<usize, Option<Vec<String>>>,
-    files: HashMap<(usize, String), Links>,
+    /// By the project, its commit and the file.
+    files: HashMap<(usize, String, String), Links>,
+    /// By the project and its commit, read whole: where an item stands in another file there.
+    whole: HashMap<(usize, String), Option<Links>>,
 }
 
 impl Judged<'_> {
@@ -134,8 +145,8 @@ impl Judged<'_> {
         })
     }
 
-    /// Whether a commit as old as that of run `n`, or older, which stood beside it and was
-    /// joined since, has the link already: the link is no younger than the run.
+    /// Whether a commit as old as that of run `n`, or older, which the run's does not stand on or
+    /// whose link it took out, has the link already: the link is no younger than the run.
     fn stood_beside(&self, n: usize, t: ItemRef, x: ItemRef, via: &Via) -> bool {
         let o = &self.others[n];
         let (Ok(commit), Ok(head), Some(m)) = (
@@ -147,7 +158,11 @@ impl Judged<'_> {
         };
         let (now, model) = (self.world.item(t), &m.project.model);
         let mut beside = self.readings.beside.borrow_mut();
-        let Beside { commits, files } = &mut *beside;
+        let Beside {
+            commits,
+            files,
+            whole,
+        } = &mut *beside;
         let asked = commits
             .entry(n)
             .or_insert_with(|| head.vcs.joined_since(commit, &head.commit).ok());
@@ -161,26 +176,44 @@ impl Judged<'_> {
         let places: HashSet<&str> = (there.map(|it| it.file.as_str()))
             .chain([now.file.as_str()])
             .collect();
-        places.into_iter().any(|file| {
-            let of = files.entry((n, file.to_string())).or_insert_with(|| {
-                let mut of = Links::new();
-                for c in commits.iter() {
+        let to = &self.world.item(x).id;
+        let has = |links: &[Link]| {
+            let had = had(links, None, to, &via.name, model);
+            matches!(had, Had::It | Had::NotKnown)
+        };
+        commits.iter().any(|c| {
+            let mut there = false;
+            for file in &places {
+                let key = (o.project, c.clone(), file.to_string());
+                let of = files.entry(key).or_insert_with(|| {
                     crate::stop::here();
-                    let Ok(Some(text)) = head.vcs.read_at(Some(c), file) else {
-                        continue;
-                    };
-                    for it in Project::of_texts(model.clone(), [(file, text.as_str())]).items {
-                        of.entry(it.id).or_default().extend(it.links);
+                    match head.vcs.read_at(Some(c), file) {
+                        Ok(Some(text)) => {
+                            links_of(Project::of_texts(model.clone(), [(*file, text.as_str())]))
+                        }
+                        _ => Links::new(),
                     }
+                });
+                if let Some(links) = of.get(&now.id) {
+                    if has(links) {
+                        return true;
+                    }
+                    there = true;
                 }
-                of
+            }
+            if there {
+                return false;
+            }
+            // In a file of another name there, or not there yet.
+            let of = whole.entry((o.project, c.clone())).or_insert_with(|| {
+                let model = self.model_read(o.project, model);
+                let read = self.project_then(model, &*head.vcs, c);
+                read.ok().map(links_of)
             });
-            let links = of.get(&now.id).into_iter().flatten();
-            let to = &self.world.item(x).id;
-            matches!(
-                had(links, None, to, &via.name, model),
-                Had::It | Had::NotKnown
-            )
+            match of {
+                Some(of) => of.get(&now.id).is_some_and(|links| has(links)),
+                None => true,
+            }
         })
     }
 }
@@ -193,6 +226,7 @@ pub(super) fn linked_since(through: &[Through]) -> Option<LinkedSince> {
     for i in through.iter().flat_map(|x| &x.items).filter(pass) {
         for l in i.targets.iter().filter(|l| !l.linked_since.is_empty()) {
             out.count += 1;
+            out.runs = out.runs.max(l.linked_since.len());
             if out.links.len() == SHOWN {
                 continue;
             }

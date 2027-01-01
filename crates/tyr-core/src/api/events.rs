@@ -364,6 +364,9 @@ pub struct LinkedSince {
     /// The target of the first.
     #[serde(skip)]
     pub(in crate::api) target: String,
+    /// The most commits that one of them names.
+    #[serde(skip)]
+    pub(in crate::api) runs: usize,
 }
 
 /// An item that targets link to, with its status.

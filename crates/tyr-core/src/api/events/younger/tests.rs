@@ -40,7 +40,7 @@ fn req(id: &str, key: &str) -> String {
 }
 
 /// T-1 with links, each its type and target as it is written.
-fn test(links: &[(&str, &str)]) -> String {
+fn linked_test(links: &[(&str, &str)]) -> String {
     let links: String = (links.iter())
         .map(|(ty, to)| format!("<tyr-link type=\"{ty}\" target=\"{to}\"/>\n"))
         .collect();
@@ -66,7 +66,7 @@ impl Repo {
         };
         r.write("tyr-model.yaml", MODEL);
         r.write("r.md", &format!("{}{}", req(R1, "R-1"), req(R2, "R-2")));
-        r.write("t.md", &test(links));
+        r.write("t.md", &linked_test(links));
         git(&r.dir, &["init", "-q", "-b", "main"]);
         r.write(".git/info/exclude", "*.log\nlib\n");
         let first = r.commit();
@@ -104,7 +104,7 @@ impl Repo {
 
     /// T-1 written with `links`, and committed.
     fn link(&self, links: &[(&str, &str)]) -> String {
-        self.write("t.md", &test(links));
+        self.write("t.md", &linked_test(links));
         self.commit()
     }
 
@@ -192,7 +192,7 @@ fn a_later_link_is_told() {
     let (repo, a) = Repo::new(&[("verifies", R1)]);
     let both = [("verifies", R1), ("verifies", R2)];
     let words = format!("(linked since the run, {})", short(&a));
-    repo.write("t.md", &test(&both));
+    repo.write("t.md", &linked_test(&both));
     let r = repo.judged(&[&a]);
     // On the last commit nothing is compared: the note names the test.
     assert_eq!(said(&r, "R-2"), "");
@@ -216,9 +216,20 @@ fn a_later_link_is_told() {
     repo.write("code.c", "int x;\n");
     let c = repo.commit();
     assert_eq!(said(&repo.judged_on(&[(&a, "")], Some(&b)), "R-2"), words);
-    repo.write("t.md", &test(&[("verifies", R1)]));
+    repo.write("t.md", &linked_test(&[("verifies", R1)]));
+    let out = repo.commit();
+    repo.write("code.c", "int y;\n");
     repo.commit();
-    repo.write("t.md", &test(&both));
+    repo.write("t.md", &linked_test(&both));
+    let r = repo.judged(&[&a, &out]);
+    assert_eq!(
+        said(&r, "R-2"),
+        format!("(linked since the runs, {}, {})", short(&a), short(&out))
+    );
+    assert_eq!(
+        linked_since_line(&r.types[0]).unwrap(),
+        "linked since the runs: R-2 ← T-1: read whether those runs tested it, or run T-1 again"
+    );
     let of = format!("(linked since the run, {})", short(&a));
     assert_eq!(said(&repo.judged(&[&a]), "R-2"), of);
     assert_eq!(said(&repo.judged(&[&a, &c]), "R-2"), "");
@@ -292,7 +303,7 @@ fn an_old_link_is_not_told() {
     std::fs::rename(repo.dir.join("t.md"), repo.dir.join("moved.md")).unwrap();
     repo.commit();
     quiet("the test's file renamed");
-    let moved = format!("{}{}", req(R2, "R-2"), test(&[("verifies", R1)]));
+    let moved = format!("{}{}", req(R2, "R-2"), linked_test(&[("verifies", R1)]));
     std::fs::remove_file(repo.dir.join("moved.md")).unwrap();
     repo.write("r.md", &moved);
     repo.write("one.md", &req(R1, "R-1"));
@@ -352,8 +363,9 @@ fn an_old_link_is_not_told() {
 
 /// <tyr-item id="14220c93-2777-4543-a3d9-4c048e17b6ed" type="unittest">
 /// A link made on a branch before the run's commit, and joined after it, is as old as the run:
-/// nothing is said. One made on that branch later than the run's commit, and one in the merge
-/// itself, are told.
+/// nothing is said, also where the test's file was moved on the branch and again later. One made on
+/// that branch later than the run's commit, and one in the merge itself, are told. Nor is a link
+/// younger that the run's commit took out, where an older version is judged or a branch that kept it.
 /// <tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -367,7 +379,7 @@ fn a_link_that_a_merge_brought() {
         git(&repo.dir, &["switch", "-q", "-c", "side"]);
         match later {
             true => repo.write("side.c", "int s;\n"),
-            false => repo.write("t.md", &test(&linked)),
+            false => repo.write("t.md", &linked_test(&linked)),
         }
         let side = repo.commit_at(made);
         // The branch goes on, without a word of it.
@@ -378,7 +390,7 @@ fn a_link_that_a_merge_brought() {
         let run = repo.commit_at(10);
         repo.at(30, &["merge", "-q", "--no-commit", "--no-ff", "side"]);
         if later {
-            repo.write("t.md", &test(&linked));
+            repo.write("t.md", &linked_test(&linked));
         }
         repo.commit_at(30);
         let r = repo.judged(&[&run]);
@@ -387,11 +399,41 @@ fn a_link_that_a_merge_brought() {
         let r = repo.judged(&[&side, &run]);
         assert_eq!(said(&r, "R-2").is_empty(), !later, "{made}");
     }
+
+    // The branch moved the test's file, and so did a later commit: in neither does the test stand
+    // where the branch had it.
+    let (repo, _) = Repo::new(&[("verifies", R1)]);
+    let to = |file: &str, links: &[(&str, &str)]| {
+        std::fs::remove_file(repo.dir.join("t.md")).ok();
+        std::fs::remove_file(repo.dir.join("s.md")).ok();
+        repo.write(file, &linked_test(links));
+    };
+    git(&repo.dir, &["switch", "-q", "-c", "side"]);
+    to("s.md", &linked);
+    repo.commit_at(5);
+    git(&repo.dir, &["switch", "-q", "main"]);
+    repo.write("code.c", "int x;\n");
+    let run = repo.commit_at(10);
+    repo.at(30, &["merge", "-q", "--no-ff", "-m", "m", "side"]);
+    to("u.md", &linked);
+    repo.commit_at(40);
+    assert_eq!(said(&repo.judged(&[&run]), "R-2"), "");
+
+    // Taken out: judged before that, and on a branch that has it still.
+    let (repo, first) = Repo::new(&linked);
+    git(&repo.dir, &["switch", "-q", "-c", "side"]);
+    let run = repo.link(&[("verifies", R1)]);
+    let r = repo.judged_on(&[(&run, "")], Some(&first));
+    assert_eq!(said(&r, "R-2"), "");
+    git(&repo.dir, &["switch", "-q", "main"]);
+    repo.write("code.c", "int x;\n");
+    repo.commit();
+    assert_eq!(said(&repo.judged(&[&run]), "R-2"), "");
 }
 
 /// <tyr-item id="d5e60a85-fee2-4362-a140-494ae8bb75c9" type="unittest">
 /// Where a result is expected of each rig, a rig whose run is without the link is told though the
-/// other one's had it. A test or a requirement that reads otherwise since makes an outdated pass and
+/// other one's had it, and a commit that both ran on is named once. A test or a requirement that reads otherwise since makes an outdated pass and
 /// nothing else is said, and the run that read both as they are decides, not an older one that had
 /// the link.
 /// <tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"></tyr-link>
@@ -409,6 +451,8 @@ fn runs_by_themselves_and_an_outdated_pass() {
     let r = repo.judged_on(&[(&a, "a"), (&b, "b")], None);
     let of = format!("(linked since the run, {})", short(&a));
     assert_eq!(said(&r, "R-2"), of);
+    let r = repo.judged_on(&[(&a, "a"), (&a, "b")], None);
+    assert_eq!(said(&r, "R-2"), of);
     assert_eq!(
         said(&repo.judged_on(&[(&b, "a"), (&b, "b")], None), "R-2"),
         ""
@@ -422,7 +466,7 @@ fn runs_by_themselves_and_an_outdated_pass() {
     );
 
     repo.write("tyr-model.yaml", MODEL);
-    let changed = test(&[("verifies", R1), ("verifies", R2)]).replace("Measured", "Counted");
+    let changed = linked_test(&[("verifies", R1), ("verifies", R2)]).replace("Measured", "Counted");
     repo.write("t.md", &changed);
     repo.commit();
     let r = repo.judged(&[&a]);
@@ -460,7 +504,7 @@ fn git_is_not_asked_per_link() {
         let tests = |to: &str| -> String {
             (0..n)
                 .map(|k| {
-                    test(&[("verifies", to)])
+                    linked_test(&[("verifies", to)])
                         .replace(T1, &id(k))
                         .replace("T-1", &format!("D-{k}"))
                 })

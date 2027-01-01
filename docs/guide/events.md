@@ -278,8 +278,9 @@ its own:
 
 One run that had the link is enough to end it. A moved test or requirement, a new key, and a link
 type renamed in the model are no new link, nor is one that was made on a branch before the run's
-commit and merged after it. Where some passes also have no review recorded, the count says only
-that. In JSON: `linked_since` and `linked_as` at the test, `pass_younger` beside the counts.
+commit and merged after it (git no longer knows that of a squashed merge, whose link counts as new).
+Where some passes also have no review recorded, the count says only that. In JSON: `linked_since`
+and `linked_as` at the test, `pass_younger` beside the counts.
 
 **Where tyr cannot know**, a pass counts as always, and the output says so:
 
