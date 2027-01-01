@@ -114,7 +114,8 @@ fn change(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> Vec<String
 /// <tyr-item id="b083e3b7-f9de-40f5-8c28-a04bca9703d5" type="unittest">
 /// A file counts as changed outside of items whatever it is: code, a new, empty, removed,
 /// renamed or hidden file, one of no type of the model, a comment in the model, and a file with
-/// items whose table between them, test code or indentation changed, or which lost its last
+/// items whose table between them, test code, code on the line of a tag or indentation changed,
+/// or where a test or a table was commented out, or which lost its last
 /// item and more; the same in `impact`, `diff`, the working tree and a commit.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
@@ -125,7 +126,26 @@ fn a_file_changed_in_what_no_item_holds_counts() {
     }
     let table = |limit: &str| format!("{}\n| high | {limit} |\n\n{}", req(1, "A."), req(2, "B."));
     let rows = |a: &str, b: &str| format!("| {a} |\n| {b} |\n\n{}", req(1, "A."));
-    let commented = test(1, "    stop();\n").replace("void", "/*\nvoid") + "*/\n";
+    // A test between two items, and the same commented out.
+    let two = |open: &str, close: &str| {
+        let body = "void t(void)\n{\n    stop();\n}\n";
+        let item = |n| {
+            format!(
+                "/* <tyr-item id=\"{}\" type=\"test\"> Stops. </tyr-item> */\n",
+                id(n)
+            )
+        };
+        format!("{}{open}{body}{close}{}{body}", item(1), item(2))
+    };
+    let hidden = |open: &str, close: &str| {
+        format!(
+            "{}\n{open}| high | 250 |\n{close}\n{}",
+            req(1, "A."),
+            req(2, "B.")
+        )
+    };
+    let on_the_line =
+        |limit: &str| test(1, "").replacen("*/", &format!("*/ int limit = {limit};"), 1);
     let python = "if x:\n    a()\n    b()\n";
     for (what, file, before, after) in [
         ("code", "a.c", Some("int a = 1;\n"), Some("int a = 2;\n")),
@@ -160,8 +180,26 @@ fn a_file_changed_in_what_no_item_holds_counts() {
         (
             "a test commented out",
             "t.c",
-            Some(&*test(1, "    stop();\n")),
-            Some(&*commented),
+            Some(&*two("", "")),
+            Some(&*two("/*\n", "*/\n")),
+        ),
+        (
+            "a table commented out",
+            "r.md",
+            Some(&*hidden("", "")),
+            Some(&*hidden("<!--\n", "-->\n")),
+        ),
+        (
+            "a fence around a table",
+            "r.md",
+            Some(&*hidden("", "")),
+            Some(&*hidden("```\n", "```\n")),
+        ),
+        (
+            "code on the line of a tag",
+            "t.c",
+            Some(&*on_the_line("5")),
+            Some(&*on_the_line("500")),
         ),
         (
             "the last item gone, with more",
@@ -317,7 +355,7 @@ fn what_the_items_tell_or_blank_lines_do_not_count() {
     assert_eq!(told(d.path(), "HEAD", None).files, ["tyr-model.yaml"]);
 }
 
-/// <tyr-item id="4831c6e2-8a0d-4e30-903b-307ab25bbe89" type="unittest">
+/// <tyr-item id="4831c6e2-8a0d-4e30-903b-307ab25bbe89" type="unittest" runs_on="linux, macos">
 /// A file whose mode alone changed counts, in the working tree, staged and committed, with
 /// items in it or none.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>

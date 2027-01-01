@@ -11,7 +11,7 @@ use tyr_core::api::diff::FieldDiff;
 use tyr_core::api::events::words::{Doubts, status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::history::Outside;
-use tyr_core::api::history::outside::NAMED;
+use tyr_core::api::history::outside::{NAMED, shown_name};
 use tyr_core::api::known_gaps;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DecidedChanged, DecidedNow, DiffMarks,
@@ -2006,7 +2006,7 @@ fn outside(o: Option<&Outside>) -> String {
         count(o.count, "file")
     );
     for f in &o.files {
-        t.push_str(&format!("- {}\n", code(f)));
+        t.push_str(&format!("- {}\n", code(&shown_name(f))));
     }
     let others = o.in_other_projects;
     let mut rest = Vec::new();

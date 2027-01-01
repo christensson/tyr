@@ -39,7 +39,9 @@ impl Outside {
 
     /// The same with each name as `name` writes it.
     pub fn words_as(&self, name: impl Fn(&str) -> String) -> String {
-        let names: Vec<String> = (self.files.iter().take(NAMED)).map(|f| name(f)).collect();
+        let names: Vec<String> = (self.files.iter().take(NAMED))
+            .map(|f| name(&shown_name(f)))
+            .collect();
         let s = if self.count == 1 { "" } else { "s" };
         let mut out = format!("{} file{s} changed", self.count);
         let others = self.in_other_projects;
@@ -233,36 +235,111 @@ fn told_as_prose(model: &Model, a: &Scanned, b: &Scanned, v: &Versions) -> bool 
 }
 
 /// The lines of `v` outside of its items and its `<tyr-doc>` tag, without blank ones and line
-/// ends. Right beside an item or the tag also without the lines of comment marks and fences
-/// alone: they come and go with it.
+/// ends, and without the comment or the fence that holds an item or a tag alone: it comes and
+/// goes with it. What stands beside a tag in its own line is one too.
 fn lines(v: &Scanned) -> Vec<&str> {
     let all: Vec<&str> = v.text.lines().map(str::trim_end).collect();
-    let mut out = vec![false; all.len()];
     let line_of = |at: usize| v.lines.partition_point(|&s| s <= at).max(1) - 1;
     let tag = v.doc.as_ref().and_then(|d| d.tag.as_ref());
-    let held = (v.items.iter().map(|it| it.line - 1..it.end_line))
-        .chain(tag.map(|t| line_of(t.span.start)..line_of(t.span.end.saturating_sub(1)) + 1));
-    for mut at in held {
-        while at.start > 0 && (all.get(at.start - 1)).is_some_and(|l| only_marks(l)) {
-            at.start -= 1;
+    let mut held: Vec<std::ops::Range<usize>> = (v.items.iter())
+        .map(|it| it.line - 1..it.end_line)
+        .chain(tag.map(|t| line_of(t.span.start)..line_of(t.span.end.saturating_sub(1)) + 1))
+        .map(|r| r.start.min(all.len())..r.end.min(all.len()))
+        .collect();
+    held.sort_by_key(|r| (r.start, r.end));
+    // Those with nothing between them share a comment or a fence.
+    let mut blocks: Vec<std::ops::Range<usize>> = Vec::new();
+    for r in held {
+        match blocks.last_mut() {
+            Some(b) if (b.end..r.start).all(|k| empty(all[k])) => b.end = b.end.max(r.end),
+            _ => blocks.push(r),
         }
-        while all.get(at.end).is_some_and(|l| only_marks(l)) {
-            at.end += 1;
-        }
-        let end = at.end.min(all.len());
-        out[at.start.min(end)..end].fill(true);
     }
-    (all.into_iter().zip(out))
-        .filter(|(l, out)| !out && !l.is_empty())
-        .map(|(l, _)| l)
-        .collect()
+    let mut out = Vec::new();
+    let mut from = 0;
+    for b in blocks {
+        let (mut start, mut end) = (b.start, b.end);
+        while start > from && empty(all[start - 1]) {
+            start -= 1;
+        }
+        while all.get(end).is_some_and(|l| empty(l)) {
+            end += 1;
+        }
+        if start > from && all.get(end).is_some_and(|l| a_pair(all[start - 1], l)) {
+            start -= 1;
+            end += 1;
+        }
+        out.extend(&all[from..start]);
+        out.extend((all.get(b.start)).and_then(|l| before_the_tag(l)));
+        out.extend((all[b.start..b.end].last()).and_then(|l| after_the_tag(l)));
+        from = end;
+    }
+    out.extend(&all[from..]);
+    out.retain(|l| !l.is_empty());
+    out
 }
 
-/// Whether a line is blank, or holds nothing but a comment's marks or the fence of a tag block.
-fn only_marks(line: &str) -> bool {
+/// Whether a line is blank, or holds nothing but the mark that starts each line of a comment.
+fn empty(line: &str) -> bool {
     let line = line.trim();
-    let marks = line.trim_end_matches("xml tyr").trim_end();
-    marks.chars().all(|c| "/*#-!%`~\"'<>".contains(c))
+    line == "*" || line == "--" || matches!(line, "//!" | "#!") || {
+        let same = |c: char| line.chars().all(|x| x == c);
+        same('#') || same('%') || same(';') || line != "/" && same('/')
+    }
+}
+
+/// Whether the two lines do nothing but open and close one comment, string or fence. An opening
+/// line after an item, or one that closes before it, holds something else, such as a test
+/// that was commented out.
+fn a_pair(open: &str, close: &str) -> bool {
+    let (open, close) = (open.trim(), close.trim());
+    let stars = |s: &str| s.chars().all(|c| matches!(c, '*' | '!'));
+    let fence = |c: char| {
+        let n = open.chars().take_while(|&x| x == c).count();
+        n >= 3 && matches!(open[n..].trim(), "" | "xml tyr") && close.chars().all(|x| x == c)
+    };
+    open.strip_prefix("/*").is_some_and(stars) && close.strip_suffix("*/").is_some_and(stars)
+        || open == "<!--" && close == "-->"
+        || matches!(open, "\"\"\"" | "'''") && close == open
+        || !close.is_empty() && (fence('`') || fence('~'))
+}
+
+/// What stands before the tag in the line where a block of items or a tag begins, without the
+/// marks of a comment or a list.
+fn before_the_tag(line: &str) -> Option<&str> {
+    let at = line.find("<tyr-")?;
+    let text =
+        line[..at].trim_end_matches(|c: char| c.is_whitespace() || "/*#-+!%;<\"'`".contains(c));
+    // `1.` of a numbered list.
+    let number = text.trim().trim_end_matches(['.', ')']);
+    (!number.chars().all(|c| c.is_ascii_digit())).then_some(text)
+}
+
+/// What stands after the tag in the line where such a block ends, without what closes the
+/// comment.
+fn after_the_tag(line: &str) -> Option<&str> {
+    let at = match line.rfind("</tyr-") {
+        Some(at) => at + line[at..].find('>')? + 1,
+        None => line.find("/>")? + 2,
+    };
+    let rest = line[at..].trim();
+    let closing = ["*/", "-->", "\"\"\"", "'''", "```"];
+    let text = closing
+        .iter()
+        .find_map(|c| rest.strip_prefix(c))
+        .unwrap_or(rest)
+        .trim();
+    (!text.is_empty()).then_some(text)
+}
+
+/// A file's name in a line: a control character, a line break say, as its escape.
+pub fn shown_name(file: &str) -> String {
+    (file.chars())
+        .map(|c| match c.is_control() {
+            true => c.escape_default().to_string(),
+            false => c.to_string(),
+        })
+        .collect()
 }
 
 /// The files that went and came whole, with what is beside their items as it was: the rows of
