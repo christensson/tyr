@@ -408,7 +408,7 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
         // Changed since the run too, only another run ends it.
         let then = match l.changed_since.is_empty() {
             true => "then run it again if it changed",
-            false => "then run it again",
+            false => "then run it again on a later commit",
         };
         out.push(format!(
             "outdated: judge {test} against {item} again{how}, {then}{}",
@@ -417,7 +417,7 @@ pub fn outdated_lines(t: &TypeSection) -> Vec<String> {
     }
     if let Some((_, l)) = changed.first() {
         out.push(format!(
-            "outdated: run {} again: {} changed since it passed{}",
+            "outdated: run {} again on a later commit: {} changed since it passed{}",
             l.name,
             l.changed.join(" and "),
             more(changed.len())
@@ -432,13 +432,13 @@ pub fn linked_since_line(t: &TypeSection) -> Option<String> {
     let names = l.links.join(", ");
     Some(match l.count - l.links.len() {
         _ if l.count == 1 => format!(
-            "linked since the run{}: {names}: read whether {} tested it, or run {} again",
+            "linked since the run{}: {names}: read whether {} tested it, or run {} again on a later commit",
             if l.runs > 1 { "s" } else { "" },
             if l.runs > 1 { "those runs" } else { "that run" },
             l.target
         ),
         more => format!(
-            "linked since the run: {names}{}: read whether the runs tested these items, or run the tests again",
+            "linked since the run: {names}{}: read whether the runs tested these items, or run the tests again on a later commit",
             if more > 0 {
                 format!(" and {more} more")
             } else {

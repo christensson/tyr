@@ -202,7 +202,7 @@ fn a_later_link_is_told() {
     assert_eq!(said(&r, "R-1"), "");
     assert_eq!(
         linked_since_line(&r.types[0]).unwrap(),
-        "linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again"
+        "linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again on a later commit"
     );
     let of = section_counts(&r.types[0]);
     assert!(
@@ -228,7 +228,7 @@ fn a_later_link_is_told() {
     );
     assert_eq!(
         linked_since_line(&r.types[0]).unwrap(),
-        "linked since the runs: R-2 ← T-1: read whether those runs tested it, or run T-1 again"
+        "linked since the runs: R-2 ← T-1: read whether those runs tested it, or run T-1 again on a later commit"
     );
     let of = format!("(linked since the run, {})", short(&a));
     assert_eq!(said(&repo.judged(&[&a]), "R-2"), of);
@@ -261,7 +261,7 @@ fn a_type_changed_since_is_told() {
     assert_eq!(said(&r, "R-1"), was);
     assert_eq!(
         linked_since_line(&r.types[0]).unwrap(),
-        "linked since the run: R-1 ← T-1 (verifies_part before): read whether that run tested it, or run T-1 again"
+        "linked since the run: R-1 ← T-1 (verifies_part before): read whether that run tested it, or run T-1 again on a later commit"
     );
     assert_eq!(said(&r, "R-2"), "");
     // The type is gone from the model, where the other one was before.
@@ -563,7 +563,7 @@ fn the_uis_say_it_and_no_review_comes_first() {
     };
     let (shown, by_item) = results::judged(&ws, &args, &results::Kept::default());
     let words = format!("linked since the run, {}", short(&a));
-    let line = "linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again";
+    let line = "linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again on a later commit";
     let texts = |want: &str| shown.rows.iter().filter(|r| r.text == want).count();
     assert_eq!((texts(&words), texts(line)), (1, 1), "{:?}", shown.rows);
     let of = |id: &str| {

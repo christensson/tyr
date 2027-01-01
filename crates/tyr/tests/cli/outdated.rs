@@ -152,7 +152,7 @@ fn a_change_since_the_run() {
         &format!("← T-1 pass (R-1 changed since the run, {short})\n"),
         "    outdated pass  R-1 ",
         "    pass  R-2 ",
-        "1 outdated pass, 1 pass\n  outdated: run T-1 again: R-1 changed since it passed\n",
+        "1 outdated pass, 1 pass\n  outdated: run T-1 again on a later commit: R-1 changed since it passed\n",
         "not all pass: ",
         "these events were made on another version (this source and 1 more); 1 file with items differs (r.md); to judge them at that version: `tyr events ",
     ] {
@@ -236,8 +236,7 @@ fn a_link_younger_than_the_run() {
         r.stdout
     };
     let count = "3 pass (1 of them linked since the run)\n";
-    let line =
-        "\n  linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again\n";
+    let line = "\n  linked since the run: R-2 ← T-1: read whether that run tested it, or run T-1 again on a later commit\n";
     let row = format!("← T-1 pass (linked since the run, {short})\n");
     let out = said(&["events", "*.log"]);
     for want in [count, line, row.as_str(), "\nok: "] {
@@ -504,8 +503,7 @@ fn an_item_that_cannot_be_compared() {
     commit(p);
     passed(p, "a.log", &c, "a");
     let r = tyr(p, &["events", "a.log"]);
-    let want =
-        "outdated: judge T-1 against R-1 again (`tyr review T-1 --to R-1`), then run it again\n";
+    let want = "outdated: judge T-1 against R-1 again (`tyr review T-1 --to R-1`), then run it again on a later commit\n";
     assert!(r.stdout.contains(want), "{}", r.stdout);
     // Requirements of a project beside this one.
     let q = &top.join("q");

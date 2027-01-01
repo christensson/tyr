@@ -259,13 +259,13 @@ the pass is outdated, also without `review: true`:
 ```text
     outdated pass  SW-1 53f01fb8 sw_req  Warn in time  ← T-1 pass (SW-1 changed since the run, 1f731a1)
   …
-  outdated: run T-1 again: SW-1 changed since it passed
+  outdated: run T-1 again on a later commit: SW-1 changed since it passed
 ```
 
 Compared is what a review compares ([Reviewed links](review-and-history.md#reviewed-links)):
 the type, the text and the fields, not line endings, the place of the item, its links or a field with
 `suspect: false`. One run that passed with both as they read now is enough, so running the
-test again ends it.
+test again ends it, on a later commit: the run's own holds the old wording.
 
 The test itself still reads `pass`: it did pass. But its row names the requirement, and the count of
 the tests says how many of those that pass are outdated, each once however many of its links are:
