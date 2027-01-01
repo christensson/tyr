@@ -20,6 +20,7 @@ mod linked;
 mod links;
 mod listed;
 mod many;
+mod narrow;
 mod opener;
 mod project;
 mod questions;
@@ -5097,7 +5098,8 @@ fn impact_groups_reviews() {
 
 /// <tyr-item id="322a1f19-5cf6-45cb-adca-8b4478866da1" type="unittest">
 /// Impact marks each affected item with what its link needs: (reviewed since) or (suspect),
-/// at 160 columns, ✓ or ! in a pane too narrow for the words, at 100 and 70; a changed item downstream of another is counted below
+/// at 160 columns and at 70, where the list has the whole width, ✓ or ! in a pane too narrow
+/// for the words, at 100; a changed item downstream of another is counted below
 /// them, on a line the selection passes over, and marked on its own row. An item only
 /// reviewed has a row in each group: entering selects the first, and moving stops at both.
 /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
@@ -5129,9 +5131,8 @@ fn impact_marks_what_needs_work() {
         let sw = rows(" SW-BRK-1");
         assert_eq!(sw.len(), 2, "{s}");
         let (done, waits) = match width {
-            160 => ("(reviewed since)", "(suspect)"),
             100 => ("✓", "(suspect)"),
-            _ => ("✓", "!"),
+            _ => ("(reviewed since)", "(suspect)"),
         };
         assert!(sw[1].trim_end().ends_with(done), "{width}: {s}");
         let last = rows("Measures the ");

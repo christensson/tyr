@@ -95,12 +95,26 @@ fn status_rows(app: &App, area: Rect) -> Vec<Line<'static>> {
     rows
 }
 
+/// The width under which the list of Check, Impact and Review stands above the panes, not
+/// beside them.
+const STACKED: u16 = 90;
+
 /// The panes of every perspective but Log: the left pane, and the focused item.
 fn draw_body(f: &mut Frame, app: &App, body: Rect) {
     let body = if app.tree.visible {
         // A third of the width, within reason, so titles stay readable on both sides.
         if app.results_shown() {
             return draw_beside_results(f, app, body);
+        }
+        // Check's and Impact's rows are sentences and notes: above the item they have the
+        // whole width, as Review's list has.
+        let listed = matches!(app.perspective, Perspective::Check | Perspective::Impact);
+        if listed && body.width < STACKED {
+            let part = if body.height < 30 { 50 } else { 40 };
+            let [above, below] =
+                Layout::vertical([Constraint::Percentage(part), Constraint::Min(0)]).areas(body);
+            draw_tree(f, app, above);
+            return draw_item(f, app, below);
         }
         let w = (body.width * 3 / 10).clamp(24.min(body.width), 48);
         let [tree, rest] =
@@ -859,24 +873,32 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
                 // `row` leaves the right end out unless 16 columns are left beside it: in a
                 // narrow pane a sign stands for the word.
                 let done = mark.as_deref() == Some("reviewed since");
-                let mark = (mark.as_ref()).map(|m| match width >= m.len() + 2 + 16 {
-                    true => format!("({m})"),
-                    false => (if done { "✓" } else { "!" }).to_string(),
-                });
+                let sign = if done { "✓" } else { "!" };
+                let marks = match &mark {
+                    Some(m) => vec![Some(format!("({m})")), Some(sign.to_string())],
+                    None => vec![None],
+                };
                 // The project and key keep the room, then the mark, which says what is to
-                // do: the note gives way to the item it names, to its link, then altogether
-                // (the panes beside show both).
-                let taken = mark.as_ref().map_or(0, |m| m.chars().count() + 1);
-                let room = width.saturating_sub(named.max(16) + taken);
+                // do: the note gives way to the item it names, to its link, then the word to
+                // its sign, and only then the note altogether (the panes beside show both).
+                let room = |mark: &Option<String>| {
+                    let taken = mark.as_ref().map_or(0, |m| m.chars().count() + 1);
+                    width.checked_sub(named.max(16) + taken)
+                };
                 let (via, link) = match note.rsplit_once(' ') {
                     Some((via, link)) if note.starts_with("via ") => (via, link),
                     _ => ("", ""),
                 };
                 let whole = note;
-                let note = [note.as_str(), via, link, ""]
-                    .into_iter()
-                    .find(|n| n.chars().count() <= room)
-                    .unwrap_or("");
+                let notes = [note.as_str(), via, link];
+                let notes = || notes.into_iter().filter(|n| !n.is_empty());
+                let (note, mark) = (marks.iter())
+                    .flat_map(|m| notes().map(move |n| (n, m)))
+                    .chain(marks.iter().map(|m| ("", m)))
+                    .find(|(n, m)| room(m).is_some_and(|r| n.chars().count() <= r))
+                    .or(marks.last().map(|m| ("", m)))
+                    .map_or(("", None), |(n, m)| (n, m.clone()));
+                let room = room(&mark).unwrap_or(0);
                 // A document's new values are what is looked for: cut, not left out.
                 let cut = match document && note.is_empty() && room > 8 {
                     true => format!("{}…", whole.chars().take(room - 1).collect::<String>()),
@@ -3688,6 +3710,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                trace of the types, the coverage rules with their counts, the\n",
             "                types with their fields\n",
             "\n",
+            "  Under 90 columns the lists of Check, Review and Impact stand above the panes.\n",
             "  The focused item is the same in each perspective, and so are the keys;\n",
             "  the Review, the Log and the Model have panes of their own and a few keys more.\n",
             "  Search, Check and Impact select the focused item's row when it has\n",

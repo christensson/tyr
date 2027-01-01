@@ -106,7 +106,9 @@ has no such filter.
 ### Small terminals and the mouse
 
 On a terminal under 120 columns the tree starts hidden (`t` shows it); under 80 the panes
-stack. The footer shows the keys of the current view, and `?` all of them.
+stack. Under 90 columns the lists of Check, Review and Impact stand above the panes, as wide
+as the terminal; `t` hides them. The footer shows the keys of the current view, and `?` all
+of them.
 
 The mouse works too: click a row to select it (a selected link-list row: to walk there), a
 tab to switch the perspective, a link to open it; the wheel scrolls the pane under the
@@ -300,7 +302,6 @@ you judge:
   `not part of the review`; a derived field stands apart, since it may have changed.
 
 What does not fit is counted at the pane's lower edge; `PgDn` scrolls the target from any pane.
-On a terminal under 90 columns the list stands above the panes; `t` hides it.
 
 `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET --link TYPE` does, and
 moves to the next one below. It marks only what you were shown: if somebody else changed the target or

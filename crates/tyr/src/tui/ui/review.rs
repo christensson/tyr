@@ -4,9 +4,6 @@
 use super::*;
 use tyr_core::api::review::{card, narrow as core_narrow};
 
-/// The width under which the list stands above the panes, not beside them.
-const STACKED: u16 = 90;
-
 /// The Review perspective: the links to review on the left, above on a narrow screen; beside
 /// them the item a link is written in, over its target.
 pub(super) fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
