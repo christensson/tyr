@@ -60,6 +60,9 @@ while a branch usually changes a few files.
   that drops HTML, `~~old~~ **new**`. An item changed in more words than `diff_limit`
   (300) is named with its counts and the `tyr diff` command instead: a review comment
   stays readable. No date and no timing: the same files and versions give the same bytes.
+- **A baseline without a run says so** (2027-01) where the model judges events by an `outcome`: its
+  first line has `Events: none given`, since "covered" is read as "tested". Not a change report,
+  which takes no events.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view.

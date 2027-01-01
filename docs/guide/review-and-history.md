@@ -792,8 +792,13 @@ any:
 | options | `--since v0.9 --strict --field status --events "results/*.log"` |
 ```
 
+A baseline of a project whose model judges test results says in its first line when it was given none:
+`Events: none given (--events)`, in JSON `events_not_given` of the verdict. Covered then means linked to a
+test, whether or not that test ever ran.
+
 Paths given are in the line `scope`. `--head` of a baseline is not named: the commit is, and the
-report is that of a checkout of it. A run's files are named from the project's root; of an
+report is that of a checkout of it. To make it again: `tyr report --head COMMIT`, with the commit in the
+row above. A run's files are named from the project's root; of an
 absolute path elsewhere this line gives the last name only. The lines `events` below it name each
 file as `tyr events` does, so give such files relative (`../results/*.log`). Where another project was found
 (`--project-path`) is not named either, but which commit and model of it were read.

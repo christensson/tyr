@@ -5412,6 +5412,26 @@ Malfunction it reveals: A pass of a requirement that the model excuses, which no
 ```
 
 ```xml tyr
+<tyr-item id="269dc08a-4c60-495c-844c-0ed92ab6d3d6" type="case">
+```
+
+### A baseline that was given no results
+
+Fault: The model judges test results, every requirement has a test, and the report is made without the files of a run.
+
+Near miss: `events-out-of-scope-judged`, whose model is alike and whose report is given a run, says nothing of it.
+
+Expected: The check is ok, the coverage rule met, and the verdict of the report says `events_not_given`.
+
+Malfunction it reveals: A report of a release that reads as if its requirements were tested, though nobody gave it a result.
+
+```xml tyr
+<tyr-field name="case">report-no-events</tyr-field>
+<tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bb48f24c-bdeb-45d7-bd59-7902df4c0dcb" type="case">
 ```
 

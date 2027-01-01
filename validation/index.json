@@ -2592,6 +2592,15 @@
       ]
     },
     {
+      "case": "report-no-events",
+      "hash": "9980d38f7d4bef69",
+      "id": "269dc08a-4c60-495c-844c-0ed92ab6d3d6",
+      "title": "A baseline that was given no results",
+      "verifies": [
+        "SW-REP-1"
+      ]
+    },
+    {
       "case": "review-renamed-value",
       "hash": "0f183defd0d992e9",
       "id": "b43a53b2-ddff-4420-aab1-89dd9e141e96",
@@ -5233,9 +5242,10 @@
       "cases": [
         "*",
         "events-change-at-version",
+        "report-no-events",
         "title-as-written"
       ],
-      "hash": "47ac40ffdaf237bc",
+      "hash": "65fd613e456cae8a",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
       "title": "Baseline report",

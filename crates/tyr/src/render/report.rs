@@ -819,6 +819,9 @@ impl Text for ReportResult {
                     un
                 ));
             }
+            if v.events_not_given {
+                out.push_str(" · **Events:** none given (`--events`)");
+            }
             if let Some(e) = &v.events {
                 let made = (e.made.as_ref()).map_or(String::new(), |m| format!(", {m}"));
                 out.push_str(&format!(

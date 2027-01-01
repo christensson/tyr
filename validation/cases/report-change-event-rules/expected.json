@@ -251,7 +251,8 @@
         "met": 1,
         "ok": true,
         "rules": 1
-      }
+      },
+      "events_not_given": true
     }
   }
 }

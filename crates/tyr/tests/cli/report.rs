@@ -1341,3 +1341,45 @@ fn a_field_of_the_project_a_run_judges() {
     );
     assert_eq!(run(&["--field", "asil"]).code, 2);
 }
+
+/// <tyr-item id="7be5a0c4-0d5d-4f43-8a4e-1c9d3a6f2b57" type="integrationtest">
+/// A baseline of a model that judges events says that none were given, in Markdown and JSON, with
+/// `--summary` and for a part of the project too. It does not where files were given, also without
+/// any event in them, in a change report, and where the model's events have no outcome.
+/// <tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_baseline_without_results_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path()).join("p");
+    common::copy_dir(
+        &crate::docs::repo().join("validation/cases/report-no-events"),
+        p,
+    );
+    let model = read(p, "tyr-model.yaml");
+    write_file(p, "tyr-model.yaml", &format!("vcs: git\n{model}"));
+    write_file(p, "empty.log", "");
+    let told = |args: &[&str]| {
+        let md = tyr(p, &[&["report"][..], args].concat());
+        let json = tyr(p, &[&["report", "--format", "json"][..], args].concat());
+        assert_eq!((md.code, json.code), (0, 0), "{}{}", md.stderr, json.stderr);
+        let v: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+        let said = md
+            .stdout
+            .contains(" · **Events:** none given (`--events`)\n");
+        assert_eq!(v["verdict"]["events_not_given"] == true, said, "{args:?}");
+        said
+    };
+    assert!(told(&[]) && told(&["--summary"]) && told(&["r.md"]));
+    assert!(!told(&["--events", "empty.log"]));
+    if git(p, &["init", "-q"]) {
+        assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "base"]));
+        assert!(!told(&["--base", "HEAD"]));
+    }
+    let no_outcome: String = (model.lines())
+        .filter(|l| !l.contains("outcome:"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    write_file(p, "tyr-model.yaml", &no_outcome);
+    assert!(!told(&[]));
+}

@@ -409,6 +409,10 @@ pub struct Verdict {
     /// event type's counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<EventsVerdict>,
+    /// In a baseline made without `events` though the model judges events by an `outcome`: it
+    /// says nothing of results.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events_not_given: bool,
 }
 
 /// What the events say, in counts.
@@ -1306,6 +1310,7 @@ fn verdict(s: &State) -> Verdict {
         decided: s.decided.clone(),
         change: None,
         events: None,
+        events_not_given: false,
     }
 }
 
@@ -1496,6 +1501,8 @@ fn baseline(
     if wants(Section::Verdict) {
         let mut v = verdict(&s);
         v.events = events.as_ref().map(|e| events_verdict(ws, e));
+        let judges = || (ws.project().model.events.iter()).any(|e| e.outcome.is_some());
+        v.events_not_given = args.events.is_empty() && judges();
         r.verdict = Some(v);
     }
     if wants(Section::Events) {
