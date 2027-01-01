@@ -288,8 +288,8 @@ fn spaced_words(text: &str) -> Vec<(&str, &str)> {
 /// Kept and added words carry the whitespace of the new text, always. Removed lines keep their
 /// own line breaks (as `\n`), and begin with the breaks and the indent before them that the new
 /// text has not there. What was removed within a line, and one line that others replaced, stays
-/// on the line of the words around it, with the space between them and its own where the new text
-/// has none.
+/// on the line of the words around it. What ended the old text brings the space that is missing
+/// there: before it where nothing follows, after it where other words replaced it.
 pub fn words(old: &str, new: &str) -> Vec<Words> {
     let a = spaced_words(old);
     let b = spaced_words(new);

@@ -87,6 +87,10 @@ fn pieces(l: &[(Op, &str)], whole: bool, within: bool) -> Vec<Piece> {
         true => 0,
         false => prefix_len(&basis),
     };
+    // A marker that began a line of the old text, and not all of it, is what the new one replaced.
+    let old = side(Op::Insert);
+    let old = old.trim_end();
+    let marker = |text: &str| !within && prefix_len(text) == text.len() && old.len() > text.len();
     let mut out = Vec::new();
     // The indent of a kept line can end what was removed above it.
     if let Some(&(Op::Delete, indent)) = l.first()
@@ -105,7 +109,7 @@ fn pieces(l: &[(Op, &str)], whole: bool, within: bool) -> Vec<Piece> {
         if left > 0 {
             if op == left_out {
                 // The other side's own marker, replaced by this one.
-                if text.trim().is_empty() || prefix_len(text) == text.len() {
+                if text.trim().is_empty() || marker(text) {
                     continue;
                 }
             } else {

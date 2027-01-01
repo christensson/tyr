@@ -132,7 +132,8 @@ fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
 /// marker before the marks, and a fenced code block with a change is shown as a `diff`
 /// block of its old and new lines, not with marks inside the code. A text all gone or all new
 /// keeps its lines, and so do the lines removed from one that stays, marked line by line. The
-/// space before words that ended the text is not marked.
+/// space before words that ended the text is not marked, and a removed number that looks like a
+/// list marker is shown.
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -218,6 +219,24 @@ fn word_diff_keeps_markdown_working() {
     ] {
         assert_eq!(diff("It stops. Now.", new, marks), want);
     }
+    // A removed number is no marker that the new line's replaced: from the middle of a line,
+    // or alone on its own, at the text's end and before it.
+    for (old, new, want) in [
+        ("It is 3.", "It is\n- 4.", "> It is\n> - ~~3.~~ **4.**\n"),
+        (
+            "It is 3.\n\nEnd.",
+            "It is\n- 4.\n\nEnd.",
+            "> It is\n> - ~~3.~~ **4.**\n>\n> End.\n",
+        ),
+        (
+            "It is:\n3.",
+            "It is:\n- 4.",
+            "> It is:\n> - ~~3.~~ **4.**\n",
+        ),
+    ] {
+        assert_eq!(diff(old, new, DiffMarks::Markdown), want);
+    }
+    assert_eq!(diff("1. so", "- so", DiffMarks::Markdown), "> - so\n");
     // A heading whose level changed takes the new one.
     let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
     assert!(d.starts_with("> ### Brake"), "{d}");

@@ -258,10 +258,6 @@ fn merge(runs: &[diff::Words], new: &[(Style, char)]) -> Vec<(Style, char)> {
                 }));
                 let space = &w.text[body.len()..];
                 out.extend(space.chars().map(|c| (Style::new(), c)));
-                // Removed words that ended the old paragraph: a blank before what follows.
-                if space.is_empty() {
-                    out.push((Style::new(), ' '));
-                }
             }
             Op::Equal | Op::Insert => {
                 for c in w.text.chars() {
