@@ -1,14 +1,17 @@
 //! Which items a run's passes are about read otherwise in the working tree than in the last
 //! commit, which the run names: whether it saw them so, nobody can tell. Of the files that
 //! differ, which `outdated` asked version control for, the texts of that commit are read in one
-//! go, and only where an item that a pass is about stands in one of them.
+//! go, and only where an item that a pass is about stands in one of them. A test whose link to
+//! such an item is not in that commit is named too: with it, the pass says more than the run.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use super::outdated::{Head, Run, reads_the_same};
+use super::younger::{Had, had};
 use super::{Judged, TypeSection, Verdict, view};
 use crate::graph::{Graph, ItemRef};
+use crate::model::split_qualified;
 use crate::review;
 use crate::scan::{Item, Project};
 use crate::vcs::{FileChange, FileStatus};
@@ -16,7 +19,8 @@ use crate::vcs::{FileChange, FileStatus};
 impl Judged<'_> {
     /// The names of the items of project `k` that a pass of a run at `h`, its last commit, is
     /// about (a test that passed, an item it links to) and that `changes`, the files that differ
-    /// from that commit, hold otherwise than it does, or that it does not hold.
+    /// from that commit, hold otherwise than it does, or that it does not hold; also the tests
+    /// whose link to the item it does not hold.
     pub(super) fn reworded(
         &self,
         k: usize,
@@ -28,7 +32,7 @@ impl Judged<'_> {
             return Vec::new();
         };
         let files: HashSet<&str> = changes.iter().map(|c| c.path.as_str()).collect();
-        let mut about = self.passes_at_last(k, types);
+        let (mut about, links) = self.passes_at_last(k, types);
         about.retain(|r| r.project == k && files.contains(self.world.item(*r).file.as_str()));
         if about.is_empty() {
             return Vec::new();
@@ -68,8 +72,20 @@ impl Judged<'_> {
                 None => all,
             }
         };
+        // The tests in these files with a link that the commit does not have.
+        let linked: HashSet<ItemRef> = (links.into_iter())
+            .filter(|(t, x, link)| {
+                about.contains(t)
+                    && held.get(&self.world.item(*t).id).is_some_and(|copies| {
+                        let of = copies.iter().flat_map(|it| &it.links);
+                        let had = had(of, None, &self.world.item(*x).id, link, model);
+                        matches!(had, Had::As(_) | Had::Nothing)
+                    })
+            })
+            .map(|(t, _, _)| t)
+            .collect();
         let mut names: Vec<String> = (about.iter())
-            .filter(|r| differs(r))
+            .filter(|r| linked.contains(r) || differs(r))
             .map(|r| self.name(*r))
             .collect();
         names.sort();
@@ -77,14 +93,18 @@ impl Judged<'_> {
     }
 
     /// The targets that passed in a run at the last commit of project `k`, and the items they
-    /// link to.
-    fn passes_at_last(&self, k: usize, types: &[TypeSection]) -> BTreeSet<ItemRef> {
+    /// link to; and each such link, by its type.
+    fn passes_at_last<'t>(
+        &self,
+        k: usize,
+        types: &'t [TypeSection],
+    ) -> (BTreeSet<ItemRef>, Vec<(ItemRef, ItemRef, &'t str)>) {
         let at_last: HashSet<ItemRef> = (self.events.iter())
             .filter(|e| e.outcome == Some(Verdict::Pass))
             .filter(|e| (e.source).is_some_and(|s| self.sources[s].run == Run::Last(k)))
             .map(|e| e.target)
             .collect();
-        let mut out = BTreeSet::new();
+        let (mut out, mut links) = (BTreeSet::new(), Vec::new());
         for t in types {
             let passed = t
                 .targets
@@ -95,17 +115,21 @@ impl Judged<'_> {
                     .filter_map(|r| view::place(&self.world, &r.item))
                     .filter(|r| at_last.contains(r)),
             );
-            for i in t.through.iter().flat_map(|x| &x.items) {
+            for (x, i) in (t.through.iter()).flat_map(|x| x.items.iter().map(move |i| (x, i))) {
+                let link = split_qualified(&x.link).map_or(x.link.as_str(), |l| l.1);
                 let passed =
                     |l: &&super::Linking| l.outcome == Verdict::Pass && at_last.contains(&l.at);
                 let mut tests = i.targets.iter().filter(passed).map(|l| l.at).peekable();
                 if tests.peek().is_some() {
                     out.extend(view::place(&self.world, &i.item));
-                    out.extend(tests);
+                    for t in tests {
+                        out.insert(t);
+                        links.push((t, i.at, link));
+                    }
                 }
             }
         }
-        out
+        (out, links)
     }
 }
 
@@ -240,7 +264,7 @@ mod tests {
     /// The note about uncommitted changes names the requirements and tests that a pass of the run
     /// is about and that read otherwise than in the commit, or are not in it: at most five, then
     /// how many more. It names none that only moved, within its file or into another, whose line
-    /// ends, link or review changed, that names an item of a file that did not change, that
+    /// ends or review changed, that names an item of a file that did not change, that
     /// failed, or that the run has no result of; then it stands as without names, as for a change
     /// of code alone. Without uncommitted changes, at `--head`, for a run on another commit and
     /// for the run's own file there is no such note or no name in it. It fails no `--strict`.
@@ -317,6 +341,41 @@ mod tests {
         // Without version control there is no commit to compare with.
         write(dir, "tyr-model.yaml", &MODEL.replace("vcs: git\n", ""));
         assert_eq!(note(&judged(dir, later, &passed(&[1]), None)), "");
+    }
+
+    /// <tyr-item id="15bc238c-27ad-49f2-8490-f3f03b8f397e" type="unittest">
+    /// The note names a test with a link to a requirement that the commit does not have, right after
+    /// `tyr link`, though both read as they did; not one whose link the commit has by key, that stands in
+    /// another file, or that failed. Once the link is committed a run of that commit says nothing.
+    /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
+    /// <tyr-link type="verifies" target="972214ec-cd5f-4442-a90b-cddc594ecbd6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_test_linked_since_the_commit() {
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        repository(dir, 3);
+        let link = |to: &str| format!("<tyr-link type=\"verifies\" target=\"{to}\"/>\n");
+        let tests = all(3, test, "Measured.");
+        let with =
+            |to: &str| tests.replacen(&link(&id('a', 0)), &(link(&id('a', 0)) + &link(to)), 1);
+        let key = tests.replace(&link(&id('a', 2)), &link("R-2"));
+        write(dir, "tests.md", &key);
+        let last = &commit(dir);
+        write(dir, "tests.md", &tests);
+        assert_eq!(note(&judged(dir, last, &[(2, "passed")], None)), UNNAMED);
+        write(dir, "tests.md", &with(&id('a', 1)));
+        let run = |tests: &[(usize, &str)]| note(&judged(dir, last, tests, None));
+        assert_eq!(run(&[(0, "passed"), (1, "passed")]), among("T-0"));
+        assert_eq!(run(&[(0, "failed"), (1, "passed")]), UNNAMED);
+        std::fs::rename(dir.join("tests.md"), dir.join("moved.md")).unwrap();
+        assert_eq!(run(&[(0, "passed"), (1, "passed")]), among("T-0"));
+        let now = &commit(dir);
+        write(dir, "code.c", "int limit = 6;\n");
+        assert_eq!(note(&judged(dir, now, &[(0, "passed")], None)), UNNAMED);
     }
 
     /// <tyr-item id="0c5e8d72-b1f4-4a39-96d8-e7302f5b9c14" type="unittest">

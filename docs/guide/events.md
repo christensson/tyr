@@ -285,9 +285,9 @@ that. In JSON: `linked_since` and `linked_as` at the test, `pass_younger` beside
 
 - A run on the last commit is compared with nothing. If the project has uncommitted changes, a
   `note:` says that whether the run saw them is not known, and names up to five of the
-  requirements and tests of its passes that read otherwise than in the commit: `the project has
-  uncommitted changes, SW-2, T-2 among them; …`. It names none where only other files changed, such
-  as code.
+  requirements and tests of its passes that read otherwise than in the commit, and tests linked
+  since: `the project has uncommitted changes, SW-2, T-2 among them; …`. It names none where only
+  other files changed, such as code.
 - In a sparse checkout, a `note:` says how many files of the project are left out: items in
   them are not judged. `--head HEAD` judges all of them.
 - Without `vcs: git`, or when no source names its commit, a `note:` gives the reason once.
