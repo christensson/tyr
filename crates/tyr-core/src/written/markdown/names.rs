@@ -92,6 +92,10 @@ fn to_escape(line: &str, names: &[usize], opens: bool) -> Vec<usize> {
                         }
                     }
                     i += address.len;
+                    // What ends the sentence after it: a host would take a backslash there for
+                    // a part of the address. Its partner gets one instead.
+                    let ends = |c: &&u8| b"?!.,:;*_~')]}".contains(*c);
+                    i += b[i..].iter().take_while(ends).count();
                     continue;
                 }
             }

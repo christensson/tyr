@@ -5,7 +5,7 @@
 use tyr_core::api::diff::narrow::InQuery;
 use tyr_core::api::diff::{DiffResult, ItemChange, ItemDiff, TextDiff};
 use tyr_core::api::report::DiffMarks;
-use tyr_core::written::{cell, field_line, marked, title};
+use tyr_core::written::{cell, field_line, marked, title_and_name};
 
 /// `r`, a diff by a query, as Markdown. `made_by`: the command; `between`: the versions as the
 /// user named them.
@@ -16,9 +16,8 @@ pub fn release_notes(r: &DiffResult, made_by: &str, between: (&str, &str)) -> St
         format!("Made by: {made_by}"),
     ]);
     out.push_str(&format!(
-        "# Changes from {} to {}\n\n",
-        cell(between.0),
-        cell(between.1)
+        "# {}\n\n",
+        cell(&format!("Changes from {} to {}", between.0, between.1))
     ));
     let narrowed = r.narrowed.as_ref();
     for why in narrowed.iter().flat_map(|n| &n.incomplete) {
@@ -96,7 +95,7 @@ fn name(d: &ItemDiff) -> String {
 
 /// An item: its title and key, why it is here, and its text, the changed words marked.
 fn item(d: &ItemDiff, k: Kind) -> String {
-    let mut out = format!("### {} ({})\n\n", title(&d.item.title), cell(&name(d)));
+    let mut out = format!("### {}\n\n", title_and_name(&d.item.title, &name(d)));
     let mut why = String::new();
     if let Some(b) = &d.because {
         why.push_str(&format!("- {}\n", cell(b)));

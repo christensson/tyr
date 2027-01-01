@@ -67,6 +67,7 @@ went into the Markdown as they were.
   (`src/\_\_init\_\_.py`, but `snake_case`), and a backslash one only where it would be left out.
   What formats depends on the names beside it and on tyr's own `**`, so it is decided on the written
   line (`written/markdown/names.rs`) and not in the tree. Backticks and links in a name still
-  format, and a web address stays as it stands: code hosts make it a link with every character.
+  format, a backslash before a backtick is not seen, and a web address stays as it stands:
+  code hosts make it a link with every character.
 - The tree is made for a writer, not for a program: what reads a report by machine takes the JSON.
 - The page is of no classified use, as the Markdown is of none: U5 is the JSON.

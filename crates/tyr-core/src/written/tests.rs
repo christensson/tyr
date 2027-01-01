@@ -169,6 +169,11 @@ fn word_diff_keeps_markdown_working() {
             .map(|l| format!("{}\n", format!("> {l}").trim_end()))
             .collect();
         assert_eq!(diff(text, "", DiffMarks::Html), quoted);
+        let lines = super::texts::compared(text, "", true).lines;
+        assert_eq!(
+            lines.len(),
+            super::texts::compared("", text, true).lines.len()
+        );
         assert_eq!(diff("", text, DiffMarks::Html), quoted);
     }
     // A heading whose level changed takes the new one.

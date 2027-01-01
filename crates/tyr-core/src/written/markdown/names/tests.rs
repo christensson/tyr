@@ -1,7 +1,7 @@
 //! Tests of names in a line of a report.
 
 use super::super::super::tree::*;
-use super::super::{DiffMarks, cell, line, report};
+use super::super::{DiffMarks, cell, line, report, title_and_name};
 use crate::formats::clean_title;
 
 fn written(l: &Line, opens: bool) -> String {
@@ -59,6 +59,7 @@ fn names_do_not_format() {
             "see https://x.org/_a_/ _b_",
             r"see https://x.org/_a_/ \_b\_",
         ),
+        ("*https://x.org/a*, *b*", r"\*https://x.org/a*, \*b\*"),
         // A symbol, which some readers take as a letter.
         ("°_a_", r"°\_a\_"),
         ("* a", r"\* a"),
@@ -84,6 +85,13 @@ fn names_do_not_format() {
     ] {
         assert_eq!(written(&l, true), format!("{want}\n"));
     }
+    // Several notes are one paragraph.
+    let notes = Block::Notes(vec![data("_a"), data(r"b_ c\"), data("d")]);
+    let mut md = String::new();
+    super::super::block(&mut md, &notes, DiffMarks::Html);
+    assert_eq!(md, "note: \\_a\nnote: b\\_ c\\\\\nnote: d\n");
+    // A heading of the release notes.
+    assert_eq!(title_and_name("a*b", "K*"), r"a\*b (K\*)");
     // Within a line it is no list.
     assert_eq!(written(&data("* a"), false), "* a\n");
 

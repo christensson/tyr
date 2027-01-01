@@ -26,7 +26,7 @@ mod texts;
 pub mod tree;
 mod verdict;
 
-pub use markdown::{cell, field_line, marked, title};
+pub use markdown::{cell, field_line, marked, title_and_name};
 
 /// The first line of every report in Markdown, the second of a page.
 pub const MARKER: &str = "<!-- tyr-report -->";

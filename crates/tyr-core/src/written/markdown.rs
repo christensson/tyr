@@ -100,10 +100,14 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
         Block::List(entries) => entries.iter().for_each(|e| entry(out, e, marks)),
         Block::Para(l) => line(out, l, true),
         Block::Notes(notes) => {
-            for n in notes {
-                out.push_str("note: ");
-                line(out, n, false);
+            // One paragraph to Markdown: a mark may find its partner in another note.
+            let mut text = Text::to(out);
+            for (k, n) in notes.iter().enumerate() {
+                text.push_str(if k > 0 { "\nnote: " } else { "note: " });
+                inlines(&mut text, n, false);
             }
+            text.end(false);
+            out.push_str(if notes.is_empty() { "" } else { "\n" });
         }
         Block::Quote(q) => out.push_str(&quote(q, marks)),
     }
@@ -202,7 +206,7 @@ fn escape(out: &mut Text, t: &str, bars: bool) {
     while let Some(c) = chars.next() {
         match c {
             '*' | '_' => out.push_mark(c),
-            // One before a backtick keeps that from starting code.
+            // One before a backtick keeps that from starting code, and is not seen.
             '\\' if chars.peek() != Some(&'`') => out.push_mark(c),
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -214,12 +218,22 @@ fn escape(out: &mut Text, t: &str, bars: bool) {
 }
 
 /// Text for a table cell or a line: no line breaks, `|` escaped, no HTML, and no mark that
-/// formats.
+/// formats in it. What stands on one line goes through this together.
 pub fn cell(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut text = Text::to(&mut out);
     escape(&mut text, &joined(t), true);
     text.end(true);
+    out
+}
+
+/// The title of an item with its name, for a heading: one text, as [`cell`] makes it.
+pub fn title_and_name(title: &str, name: &str) -> String {
+    let mut out = String::new();
+    let mut text = Text::to(&mut out);
+    let l = Line::default().title(title).say(" (").data(name).say(")");
+    inlines(&mut text, &l, false);
+    text.end(false);
     out
 }
 
