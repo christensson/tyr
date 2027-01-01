@@ -2,10 +2,10 @@
 //! a reader (ADR 0066). What it leaves out it counts, in a comment that readers of the
 //! finished text do not see; that it is incomplete it says where they do.
 
-use super::report::{cell, field_line, marked, title};
 use tyr_core::api::diff::narrow::InQuery;
 use tyr_core::api::diff::{DiffResult, ItemChange, ItemDiff, TextDiff};
 use tyr_core::api::report::DiffMarks;
+use tyr_core::written::{cell, field_line, marked, title};
 
 /// `r`, a diff by a query, as Markdown. `made_by`: the command; `between`: the versions as the
 /// user named them.
@@ -82,7 +82,7 @@ fn kind(d: &ItemDiff) -> Kind {
 }
 
 fn says_something(d: &ItemDiff) -> bool {
-    let words = |t: &TextDiff| !crate::difftext::same_words(&t.old, &t.new);
+    let words = |t: &TextDiff| !tyr_core::diff::same_words(&t.old, &t.new);
     kind(d) != Kind::Changed || !d.fields.is_empty() || d.text.as_ref().is_some_and(words)
 }
 

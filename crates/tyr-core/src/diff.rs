@@ -519,6 +519,14 @@ pub fn in_text_box(text: &str) -> String {
     }
 }
 
+/// What is said of a long value whose words are the same.
+pub const ONLY_SPACING: &str = "only line breaks or spacing changed";
+
+/// Whether two texts have the same words, however they are spaced.
+pub fn same_words(old: &str, new: &str) -> bool {
+    old.split_whitespace().eq(new.split_whitespace())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

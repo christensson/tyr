@@ -2,28 +2,38 @@
 //! is the marker `<!-- tyr-report -->` that a pipeline finds its comment by, each section
 //! is folded (`<details>`) with its counts in its summary, and nothing is coloured.
 
-use super::events::qualified;
-use super::*;
-use std::collections::BTreeMap;
-use tyr_core::api::became::Became;
-use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
-use tyr_core::api::diff::FieldDiff;
-use tyr_core::api::events::words::{Doubts, outcome_counts, status_counts, without_result_short};
-use tyr_core::api::events::{EventRow, Overall, Verdict};
-use tyr_core::api::history::Outside;
-use tyr_core::api::history::outside::{NAMED, shown_name};
-use tyr_core::api::known_gaps;
-use tyr_core::api::report::{
+use crate::api::became::Became;
+use crate::api::check::shown::beside_strict;
+use crate::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
+use crate::api::diff::FieldDiff;
+use crate::api::events::tables::run_of;
+use crate::api::events::words::{Doubts, outcome_counts, status_counts, without_result_short};
+use crate::api::events::words::{
+    beside_result, beside_words, count_of, linking_words, qualified, rule_counts, section_counts,
+    source_counts, target_words,
+};
+use crate::api::events::{EventRow, Overall, Verdict};
+use crate::api::history::Outside;
+use crate::api::history::outside::{NAMED, shown_name};
+use crate::api::known_gaps;
+use crate::api::report::{
     Change, ChangedItem as ReportChanged, CheckVerdict, DecidedChanged, DecidedNow, DiffMarks,
     EventsVerdict, ExternalVersion, Mode, Named, OpenLink, ReportResult, Reviewed, Rows, TraceRow,
     VersionInfo, Words,
 };
-use tyr_core::api::stamp::ExternalStamp;
-use tyr_core::diagnostic::Diagnostic;
-use tyr_core::diff::Op;
-use tyr_core::vcs::Revision;
+use crate::api::stamp::ExternalStamp;
+use crate::api::stamp::left_out;
+use crate::diagnostic::Diagnostic;
+use crate::diagnostic::Severity;
+use crate::diff::Op;
+use crate::diff::{ONLY_SPACING, same_words};
+use crate::graph::value_text;
+use crate::vcs::Revision;
+use std::collections::BTreeMap;
 
-pub(super) mod code;
+mod code;
+mod events;
+pub mod no_tags;
 
 /// What an item's status in a run's section stands for, above the tables of the items.
 const WHAT_A_PASS_SAYS: &str = "pass: every test linked to it passed. Whether they test all it \
@@ -33,7 +43,7 @@ const WHAT_A_PASS_SAYS: &str = "pass: every test linked to it passed. Whether th
 pub const MARKER: &str = "<!-- tyr-report -->";
 
 /// Text for a table cell or a line: no line breaks, `|` escaped, no HTML.
-pub(super) fn cell(t: &str) -> String {
+pub fn cell(t: &str) -> String {
     let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
     one.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -42,8 +52,8 @@ pub(super) fn cell(t: &str) -> String {
 }
 
 /// The title of an item, plain text, for the same places: read as itself there.
-pub(super) fn title(t: &str) -> String {
-    tyr_core::formats::title_as_markdown_in_html(t).replace('|', "\\|")
+pub fn title(t: &str) -> String {
+    crate::formats::title_as_markdown_in_html(t).replace('|', "\\|")
 }
 
 /// Text for a line of a list, with code spans: these as they are, the rest without HTML.
@@ -95,7 +105,7 @@ fn named_line(n: &Named) -> String {
 }
 
 fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", plural(n))
+    count_of(n, what)
 }
 
 fn short(id: &str) -> &str {
@@ -231,7 +241,7 @@ fn trace_rows(head: (&str, &str), rows: &Rows<TraceRow>) -> String {
 
 /// What stands beside the number of items changed: how many are now obsolete and in force
 /// again, and how many have only a review.
-fn became(s: &tyr_core::api::report::Since) -> String {
+fn became(s: &crate::api::report::Since) -> String {
     let of = [
         (s.now_obsolete, Became::NowObsolete),
         (s.in_force, Became::InForce),
@@ -404,7 +414,7 @@ fn prefix_len(line: &str) -> usize {
 
 /// A changed field, in the list of changes: old and new value, or for a multiple field the
 /// values gained and lost.
-pub(super) fn field_line(f: &FieldDiff, marks: DiffMarks) -> String {
+pub fn field_line(f: &FieldDiff, marks: DiffMarks) -> String {
     // A long value is compared by words, as the text is.
     if f.is_long() {
         return long_field(f, marks);
@@ -426,7 +436,6 @@ pub(super) fn field_line(f: &FieldDiff, marks: DiffMarks) -> String {
 
 /// A long value's change as a word diff below its name, in the list of changes.
 fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
-    use crate::difftext::{ONLY_SPACING, same_words};
     let shown = |v: &Option<String>| match (v.as_deref().unwrap_or(""), f.markdown) {
         (v, true) => v.to_string(),
         (v, false) => as_written(v),
@@ -455,7 +464,7 @@ fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
 /// Two texts compared by words, as [`word_diff`] writes them, and their code blocks by lines;
 /// one all new or all gone unmarked. With `spacing`, a line of code that differs only in white
 /// space differs.
-pub(super) fn marked(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> String {
+pub fn marked(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> String {
     match code::holds_block(old) || code::holds_block(new) {
         true => code::diff(old, new, spacing, marks),
         false => word_diff(&by_words(old, new), marks),
@@ -463,7 +472,7 @@ pub(super) fn marked(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> S
 }
 
 fn by_words(old: &str, new: &str) -> Vec<Words> {
-    (tyr_core::diff::words(old, new).into_iter())
+    (crate::diff::words(old, new).into_iter())
         .map(|w| Words {
             op: w.op,
             text: w.text,
@@ -505,7 +514,7 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     let it = &c.item;
     let name = qualified(it);
     // A document is named by its path: its place says no more.
-    let document = it.item_type == tyr_core::model::DOC_TYPE;
+    let document = it.item_type == crate::model::DOC_TYPE;
     let mut t = if document {
         format!(
             "#### {} {} (document, {})\n\n",
@@ -548,14 +557,14 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     }
     for l in &c.links {
         let target = (l.item.as_ref()).map_or_else(
-            || tyr_core::scan::short_id(&l.target).to_string(),
+            || crate::scan::short_id(&l.target).to_string(),
             |i| i.name(),
         );
         let sign = match l.change {
-            tyr_core::api::diff::LinkChange::Added => "link added",
-            tyr_core::api::diff::LinkChange::Removed => "link removed",
-            tyr_core::api::diff::LinkChange::Reviewed => "link reviewed",
-            tyr_core::api::diff::LinkChange::Unreviewed => "review removed",
+            crate::api::diff::LinkChange::Added => "link added",
+            crate::api::diff::LinkChange::Removed => "link removed",
+            crate::api::diff::LinkChange::Reviewed => "link reviewed",
+            crate::api::diff::LinkChange::Unreviewed => "review removed",
         };
         t.push_str(&format!(
             "- {sign}: {} → {}\n",
@@ -591,7 +600,7 @@ fn state(r: &Revision) -> String {
         true => "uncommitted changes",
         false => "clean",
     };
-    format!("{state}{}", super::stamp::left_out(r))
+    format!("{state}{}", left_out(r))
 }
 
 /// `(2 errors, 1 warning)`.
@@ -620,7 +629,7 @@ fn beside_problems(c: &CheckVerdict) -> String {
         0 => String::new(),
         n => format!(", {}", known_gaps::counted(n)),
     };
-    known + &super::check::only_strict(c.only_strict)
+    known + &beside_strict(c.only_strict)
 }
 
 /// `, 2 accepted`: what a change put on the list of known gaps, beside what it closed; nothing
@@ -721,13 +730,14 @@ fn last_line(c: &CheckVerdict, events: Option<&EventsVerdict>) -> String {
 }
 
 /// The last line of the report, where it has a verdict.
-pub(crate) fn verdict_line(r: &ReportResult) -> Option<String> {
+pub fn verdict_line(r: &ReportResult) -> Option<String> {
     let v = r.verdict.as_ref()?;
     Some(last_line(&v.check, v.events.as_ref()))
 }
 
-impl Text for ReportResult {
-    fn text(&self, _s: &Styles) -> String {
+impl ReportResult {
+    /// The report as Markdown.
+    pub fn markdown(&self) -> String {
         let mut out = format!("{MARKER}\n");
         out.push_str(match self.mode {
             Mode::Baseline => "# tyr report: baseline\n\n",
@@ -818,12 +828,12 @@ impl Text for ReportResult {
             if let Some(e) = &v.events
                 && (!e.open.is_empty() || e.without_events.is_some() || !e.untested.is_empty())
             {
-                let listed = |t: &tyr_core::api::events::TypeSection| {
+                let listed = |t: &crate::api::events::TypeSection| {
                     !t.targets.is_empty() || t.through.iter().any(|x| !x.items.is_empty())
                 };
                 let below = (self.events.iter()).any(|e| e.types.iter().any(listed));
                 out.push_str("**The run in short:**\n\n");
-                out.push_str(&super::events::open_markdown(&e.open, below, cell, title));
+                out.push_str(&events::open_markdown(&e.open, below, cell, title));
                 for line in e.without_events.iter().chain(&e.untested) {
                     out.push_str(&format!("- {}\n", cell(line)));
                 }
@@ -1128,9 +1138,9 @@ impl Text for ReportResult {
                     };
                     t.push_str(&format!(
                         "**Not needed ({}) by {}**, items {}: {}",
-                        tyr_core::api::events::letter(k),
+                        crate::api::events::letter(k),
                         count(x.excepted.count, "item"),
-                        code(&tyr_core::model::query_line(&x.items)),
+                        code(&crate::model::query_line(&x.items)),
                         cell(&x.reason),
                     ));
                     if !x.excepted.rows.is_empty() {
@@ -1559,15 +1569,15 @@ impl Text for ReportResult {
         while out.contains("\n\n\n") {
             out = out.replace("\n\n\n", "\n\n");
         }
-        super::no_tags::without_tags(out)
+        no_tags::without_tags(out)
     }
 }
 
 /// The events of a target, a line for each: but two or more that pass and say nothing beside it
 /// are counted, with their sources, whose places the table of sources has.
 fn result_lines(
-    t: &tyr_core::api::events::TypeSection,
-    r: &tyr_core::api::events::TargetRow,
+    t: &crate::api::events::TypeSection,
+    r: &crate::api::events::TargetRow,
 ) -> Vec<String> {
     let plain = |e: &EventRow| {
         e.outcome == Some(Verdict::Pass) && e.source.is_some() && e.beside.is_empty()
@@ -1586,8 +1596,7 @@ fn result_lines(
                 cell(&e.file),
                 e.line,
                 e.source.map_or(String::new(), |k| {
-                    let run = super::events::run_of(t, k)
-                        .map_or(String::new(), |r| format!(", {}", cell(r)));
+                    let run = run_of(t, k).map_or(String::new(), |r| format!(", {}", cell(r)));
                     format!(", source {}{run}", k + 1)
                 })
             )
@@ -1621,22 +1630,22 @@ fn source_numbers(of: &[usize]) -> String {
 
 /// An event's outcome with the value that gave it, and what stands beside it: "fail (failed):
 /// 2026-12-20, sheet 27".
-fn outcome_said(t: &tyr_core::api::events::TypeSection, e: &EventRow) -> String {
+fn outcome_said(t: &crate::api::events::TypeSection, e: &EventRow) -> String {
     let by = t.outcome.as_ref().and_then(|o| e.fields.get(&o.field));
     let said = match (e.outcome, by) {
         (Some(v), Some(by)) => format!("{} ({})", v.word(), cell(&value_text(by))),
         (Some(v), None) => v.word().to_string(),
         (None, _) => "event".to_string(),
     };
-    match super::events::beside_result(t, e) {
+    match beside_result(t, e) {
         beside if beside.is_empty() => said,
         beside => format!("{said}: {}", cell(&beside)),
     }
 }
 
 /// The targets of an item, `from`, and what stands beside them and is no part of its status.
-fn beside(from: String, i: &tyr_core::api::events::StatusRow) -> String {
-    let said = super::events::beside_words(i).into_iter().map(|w| cell(&w));
+fn beside(from: String, i: &crate::api::events::StatusRow) -> String {
+    let said = beside_words(i).into_iter().map(|w| cell(&w));
     let all: Vec<String> = (std::iter::once(from).filter(|f| !f.is_empty()))
         .chain(said)
         .collect();
@@ -1644,7 +1653,7 @@ fn beside(from: String, i: &tyr_core::api::events::StatusRow) -> String {
 }
 
 /// A folded section per event type, under its label, then the problems of the events.
-fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, columns: &[String]) {
+fn events_sections(out: &mut String, e: &crate::api::events::EventsResult, columns: &[String]) {
     for t in &e.types {
         let mut b = String::new();
         if let Some(o) = &t.outcome {
@@ -1673,14 +1682,14 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                 // A list, not a table: a query may hold `|`.
                 b.push_str(&format!(
                     "- ({}) items {} in {}: {} ({})\n",
-                    tyr_core::api::events::letter(k),
+                    crate::api::events::letter(k),
                     code(&r.items),
                     match &r.sources {
                         Some(x) => format!("runs where {}", code(x)),
                         None => "every run".to_string(),
                     },
                     cell(&r.reason).replace("\\|", "|"),
-                    super::events::rule_counts(r)
+                    rule_counts(r)
                 ));
             }
             b.push('\n');
@@ -1701,7 +1710,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                     ),
                     cell(&src.file),
                     src.line,
-                    super::events::source_counts(src)
+                    source_counts(src)
                         + if src.other_commit {
                             ", another commit"
                         } else {
@@ -1711,9 +1720,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
             }
             b.push('\n');
         }
-        b.push_str(&super::events::run_groups(t, cell));
+        b.push_str(&events::run_groups(t, cell));
         if !e.group_by.is_empty() && t.through.is_empty() {
-            b.push_str(&super::events::target_groups(&e.group_by, t, cell));
+            b.push_str(&events::target_groups(&e.group_by, t, cell));
         }
         if !t.targets.is_empty() {
             b.push_str("| Target | Outcome | Events |\n|---|---|---|\n");
@@ -1723,7 +1732,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&r.item)),
                     title(&r.item.title),
-                    match (r.outcome, super::events::target_words(r)) {
+                    match (r.outcome, target_words(r)) {
                         (None, _) => String::new(),
                         (Some(v), None) => v.word().to_string(),
                         (Some(v), Some(why)) => format!("{} {}", v.word(), cell(&why)),
@@ -1741,9 +1750,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
             for (k, e) in x.exceptions.iter().enumerate() {
                 b.push_str(&format!(
                     "- No link needed ({}) by {}, items {}: {}\n",
-                    tyr_core::api::events::letter(k),
+                    crate::api::events::letter(k),
                     count(e.count, "item"),
-                    code(&tyr_core::model::query_line(&e.items)),
+                    code(&crate::model::query_line(&e.items)),
                     cell(&e.reason)
                 ));
             }
@@ -1754,7 +1763,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                 b.push('\n');
             }
             if !e.group_by.is_empty() {
-                b.push_str(&super::events::through_groups(&e.group_by, x, cell));
+                b.push_str(&events::through_groups(&e.group_by, x, cell));
             }
             // Its rows are left out with `--summary`.
             if x.items.is_empty() && x.left_out > 0 {
@@ -1771,9 +1780,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                 .chain(reviews.then(|| "Review recorded in".to_string()));
             b.push_str(&table_head(&heads.collect::<Vec<_>>()));
             for i in &x.items {
-                let letter = tyr_core::api::events::letter;
+                let letter = crate::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
-                    .map(|l| super::events::linking_words(l, &cell(&l.name)))
+                    .map(|l| linking_words(l, &cell(&l.name)))
                     .collect();
                 let status = match i.excused_by() {
                     Some(r) => format!("{} ({})", i.status.word(), letter(r)),
@@ -1796,11 +1805,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
         }
         section(
             out,
-            &format!(
-                "{} ({})",
-                cell(&t.label),
-                cell(&super::events::section_counts(t))
-            ),
+            &format!("{} ({})", cell(&t.label), cell(&section_counts(t))),
             &b,
         );
     }
@@ -1918,7 +1923,7 @@ const ALL_REVIEWED: &str = "Of each link whose target is as it was reviewed, the
 
 /// The commit that recorded the review of the link from each of `targets`, or that it waits for
 /// one: a line for each, named where there are several.
-fn review_cell(targets: &[tyr_core::api::events::Linking]) -> String {
+fn review_cell(targets: &[crate::api::events::Linking]) -> String {
     let lines: Vec<String> = (targets.iter())
         .filter_map(|l| {
             let said = match &l.reviewed_in {
@@ -1990,8 +1995,8 @@ fn outside(o: Option<&Outside>) -> String {
 
 /// The items affected downstream, then the upstream ones linked to a change.
 fn affected_text(
-    list: &Rows<tyr_core::api::report::Affected>,
-    upstream: Option<&Rows<tyr_core::api::report::Affected>>,
+    list: &Rows<crate::api::report::Affected>,
+    upstream: Option<&Rows<crate::api::report::Affected>>,
 ) -> String {
     affected_table("Affected", list)
         + &upstream.map_or_else(String::new, |u| {
@@ -2003,17 +2008,17 @@ fn affected_text(
 fn also_changed(n: usize) -> String {
     match n {
         0 => String::new(),
-        n => format!(", {}", tyr_core::api::history::also_changed(n)),
+        n => format!(", {}", crate::api::history::also_changed(n)),
     }
 }
 
-fn affected_table(title: &str, list: &Rows<tyr_core::api::report::Affected>) -> String {
+fn affected_table(title: &str, list: &Rows<crate::api::report::Affected>) -> String {
     if list.rows.is_empty() {
         return String::new();
     }
     let mut t = format!("\n| {title} | Distance | Via |\n|---|---|---|\n");
     for a in &list.rows {
-        let mark = tyr_core::api::history::review_mark(a.review.as_deref(), a.reviewed);
+        let mark = crate::api::history::review_mark(a.review.as_deref(), a.reviewed);
         t.push_str(&format!(
             "| {} | {} | {} {}{} |\n",
             named_line(&a.item),
@@ -2026,7 +2031,7 @@ fn affected_table(title: &str, list: &Rows<tyr_core::api::report::Affected>) -> 
     t + &more(list)
 }
 
-fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
+fn model_text(m: &crate::api::report::ModelChanges) -> String {
     let mut t = String::new();
     if !m.weakened.is_empty() {
         t.push_str("\n**Rules weakened (for the tool owner):**\n\n");
@@ -2043,7 +2048,7 @@ fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
     if !m.lines.is_empty() {
         t.push_str(&format!(
             "\n**{}:**\n\n",
-            tyr_core::api::link::asking::capital(m.what)
+            crate::api::link::asking::capital(m.what)
         ));
         for l in &m.lines {
             t.push_str(&format!("- {}\n", code(l)));

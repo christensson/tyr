@@ -11,8 +11,8 @@ use serde::Serialize;
 use tyr_core::{err, store};
 
 use crate::cli::Format;
-use crate::render::no_tags::{TAGS, holds_tag};
-use crate::render::report::MARKER;
+use tyr_core::written::MARKER;
+use tyr_core::written::no_tags::{TAGS, holds_tag};
 
 /// A file that a report may be written to.
 pub(crate) struct OutFile {

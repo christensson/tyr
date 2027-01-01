@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    EventsResult, Linking, Made, Overall, Status, TargetRow, TypeSection, Verdict, letter,
+    EventRow, EventsResult, Linking, Made, OpenRow, Overall, ScopeRule, SourceRow, Status,
+    TargetRow, TypeSection, Verdict, letter,
 };
 use crate::api::ItemSummary;
 use crate::api::report::{EventTypeVerdict, VersionInfo};
@@ -491,6 +492,79 @@ pub fn untested_lines(t: &TypeSection) -> Vec<String> {
         }
     };
     t.untested.iter().map(line).collect()
+}
+
+/// The sources a rule holds for, and the expected runs without a file, and the items it puts
+/// out of scope, in one line.
+pub fn rule_counts(r: &ScopeRule) -> String {
+    let absent = match r.absent_runs.is_empty() {
+        true => String::new(),
+        false => format!("{} (no source)", first_names(&r.absent_runs)),
+    };
+    let sources = match (r.applies_to.is_empty(), absent.is_empty()) {
+        (true, true) => "holds for no source read".to_string(),
+        (true, false) => format!("holds for {absent}"),
+        (false, _) => {
+            let n: Vec<String> = r
+                .applies_to
+                .iter()
+                .map(|k| format!("[{}]", k + 1))
+                .collect();
+            let and = if absent.is_empty() { "" } else { " and " };
+            format!("holds for sources {}{and}{absent}", n.join(" "))
+        }
+    };
+    let judged = match r.judged {
+        0 => String::new(),
+        1 => ", 1 more has a result and is judged".to_string(),
+        n => format!(", {n} more have a result and are judged"),
+    };
+    let out = count_of(r.items_out, "item");
+    format!("{sources}; {out} out of scope{judged}")
+}
+
+/// What stands of an event's source and of itself beside its result: "2026-12-20, sheet 27".
+pub fn beside_result(t: &TypeSection, e: &EventRow) -> String {
+    let source = e.source.map_or("", |k| &*t.sources[k].said.beside);
+    let said: Vec<&str> = ([source, &e.beside].into_iter())
+        .filter(|w| !w.is_empty())
+        .collect();
+    said.join(", ")
+}
+
+/// What a source holds of the section's type: "3 events on 2 targets".
+pub fn source_counts(src: &SourceRow) -> String {
+    format!(
+        "{} on {}",
+        count_of(src.events, "event"),
+        count_of(src.targets, "target")
+    )
+}
+
+/// What stands below an item in [`crate::api::events::open`]'s rows, as parts of one line:
+/// "T-1, T-2 partly (missing in bench-2 pro)", those of one outcome and reason together. A
+/// failed one is always named.
+pub fn below_words(rows: &[&OpenRow], cell: impl Fn(&str) -> String) -> Vec<String> {
+    let mut groups: Vec<(&str, &str, Vec<String>)> = Vec::new();
+    for r in rows {
+        let at = (groups.iter_mut()).find(|g| g.0 == r.word && g.1 == r.text);
+        match at {
+            Some(g) => g.2.push(cell(&r.name)),
+            None => groups.push((&r.word, &r.text, vec![cell(&r.name)])),
+        }
+    }
+    (groups.into_iter())
+        .map(|(word, text, names)| {
+            let names = match word == Verdict::Fail.word() {
+                true => names.join(", "),
+                false => first_names(&names),
+            };
+            match cell(text).as_str() {
+                "" => format!("{names} {word}"),
+                text => format!("{names} {word} ({text})"),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

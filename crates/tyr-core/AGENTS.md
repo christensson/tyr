@@ -33,7 +33,7 @@ change needs, common pitfalls.
   (ADR 0066), `diff/stood.rs` in which item a new item's text stood before;
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
-  both UIs), `events.rs` `tyr events`, `report.rs` `tyr report`
+  both UIs), `events.rs` `tyr events` (`events/tables.rs` its tables of counts), `report.rs` `tyr report`
   (`report/columns.rs` the fields of `--field` beside gaps and results,
   `report/weakened.rs` what a change of the model makes weaker, `report/why.rs` why a link was reviewed again: which of its ends changed, and the reviews that stand though their item did, `report/decided.rs` what became of the items decided at the base), `find.rs` the items a
   web picker offers, here and in listed projects (`ops/find`, ranked by `fuzzy.rs`, as the
@@ -112,6 +112,8 @@ change needs, common pitfalls.
   `known_gaps.rs` (the list beside the model of gaps a project accepts for now: read, matched, and
   what of it is none any more, for every reader; `known_gaps/write.rs` lines added and taken out,
   written by `edit::write_known_gaps` alone; ADR 0065),
+  `written.rs` (a report as a document: its Markdown, `written/code.rs` code blocks compared by
+  lines, `written/no_tags.rs` no tag it quotes; here so that `tyr-server` can call it),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; `rests_on`: those and the ones its
   definitions come through, which reports and stamps name; `looked_into`: those a query of the

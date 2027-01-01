@@ -12,7 +12,7 @@ the skill `tyr-ux`.
   time, `selftest/report.rs` its Markdown, `selftest/known.rs` the known issues of its
   version, `selftest/events.rs` `--events`; ADR 0040), `out_file.rs` (`--out FILE` of `report` and `self-test`: what may be replaced; ADR 0041), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
-  `for_tools`, `release_notes` `diff --markdown`, `no_tags` a report holds no tag it quotes), `mcp.rs` (`mcp/guide.rs` `tyr_guide`; `mcp/answer.rs` how large an
+  `for_tools`, `release_notes` `diff --markdown`; a report's Markdown is the core's `written.rs`), `mcp.rs` (`mcp/guide.rs` `tyr_guide`; `mcp/answer.rs` how large an
   answer may be: parts, the text alone, what narrows each tool), `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key

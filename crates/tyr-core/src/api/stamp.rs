@@ -218,6 +218,14 @@ pub(super) fn external_revision(
     Ok(r)
 }
 
+/// `, 3 files left out`, by a sparse checkout; nothing where the project has all its files.
+pub fn left_out(r: &Revision) -> String {
+    match r.left_out {
+        0 => String::new(),
+        n => format!(", {} left out", super::events::words::count_of(n, "file")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

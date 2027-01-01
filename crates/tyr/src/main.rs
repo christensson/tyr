@@ -2244,7 +2244,7 @@ fn run_project(
                 None => out(&text)?,
                 Some(file) => {
                     file.write(&text)?;
-                    let verdict = crate::render::report::verdict_line(&r).unwrap_or_default();
+                    let verdict = tyr_core::written::verdict_line(&r).unwrap_or_default();
                     out(&format!("{}{verdict}", file.written()))?;
                 }
             }

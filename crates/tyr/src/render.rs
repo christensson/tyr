@@ -41,13 +41,11 @@ mod known_gaps;
 mod link;
 mod list;
 mod moving;
-pub(crate) mod no_tags;
 mod obsolete;
 mod pins;
 mod projects;
 mod reference;
 mod release_notes;
-pub(crate) mod report;
 mod review;
 mod set;
 mod show;
@@ -82,6 +80,12 @@ use trace::{arrow, broken};
 /// A result that can be shown as text.
 pub trait Text {
     fn text(&self, s: &Styles) -> String;
+}
+
+impl Text for tyr_core::api::report::ReportResult {
+    fn text(&self, _s: &Styles) -> String {
+        self.markdown()
+    }
 }
 
 /// `tyr link` and `tyr unlink` share a result; `removing` selects the wording.

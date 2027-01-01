@@ -9,7 +9,7 @@ use tyr_core::api::diff::{
     DiffResult, FieldDiff, ItemChange, ItemDiff, LinkChange, TextDiff, Version,
 };
 use tyr_core::api::history::{CommitLog, LogStart};
-use tyr_core::diff::{Hunk, Line, Op, Seg, Words, words};
+use tyr_core::diff::{Hunk, Line, ONLY_SPACING, Op, Seg, Words, same_words, words};
 use tyr_core::vcs::Commit;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -786,14 +786,6 @@ pub fn rows(lines: &[Line]) -> Vec<(Option<&Line>, Option<&Line>)> {
         i += dels.len() + adds.len();
     }
     out
-}
-
-/// What is said of a long value whose words are the same.
-pub const ONLY_SPACING: &str = "only line breaks or spacing changed";
-
-/// Whether two texts have the same words, however they are spaced.
-pub fn same_words(old: &str, new: &str) -> bool {
-    old.split_whitespace().eq(new.split_whitespace())
 }
 
 /// The columns `t` takes on a terminal: a wide character two, a combining mark none.

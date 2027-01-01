@@ -94,6 +94,14 @@ pub fn counted(n: usize) -> String {
     format!("{n} only with --strict")
 }
 
+/// `, 2 only with --strict`: what `--strict` would add, beside the counts; nothing for none.
+pub fn beside_strict(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        n => format!(", {}", counted(n)),
+    }
+}
+
 /// `n` findings of the strict check in a project without a problem.
 pub fn no_problems_but(n: usize) -> String {
     match n {

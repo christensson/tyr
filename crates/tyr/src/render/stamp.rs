@@ -1,7 +1,7 @@
 //! The last line of a report with `--stamp`: tyr's version, the model and the commit.
 
 use super::*;
-use tyr_core::api::stamp::{ModelStamp, Stamp};
+use tyr_core::api::stamp::{ModelStamp, Stamp, left_out};
 use tyr_core::vcs::Revision;
 
 /// The hashes in the stamp's line: as many hex digits as name them in practice; the JSON
@@ -26,14 +26,6 @@ fn revision_words(r: &Revision) -> String {
     match &r.commit {
         Some(c) => format!("commit {} ({state}{left_out})", short(c)),
         None => "no commit yet".to_string(),
-    }
-}
-
-/// `, 3 files left out`, by a sparse checkout; nothing where the project has all its files.
-pub(super) fn left_out(r: &Revision) -> String {
-    match r.left_out {
-        0 => String::new(),
-        n => format!(", {} left out", count_of(n, "file")),
     }
 }
 

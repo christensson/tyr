@@ -38,6 +38,7 @@ mod runs;
 pub(crate) mod scope;
 mod shared;
 pub(crate) mod stale;
+pub mod tables;
 mod through;
 mod unnamed;
 mod view;

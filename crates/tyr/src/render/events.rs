@@ -4,17 +4,19 @@ use std::collections::BTreeMap;
 
 use super::*;
 use tyr_core::api::ItemSummary;
+use tyr_core::api::events::tables::{GroupTable, run_of, run_tables, target_table, through_table};
 use tyr_core::api::events::words::first_names;
 use tyr_core::api::events::words::{
     Counts, counts_text, judged_line, verdict_words, without_result,
 };
 pub use tyr_core::api::events::words::{
-    Doubts, beside_words, linked_since_line, linking_words, outdated_lines, qualified,
-    section_counts, target_words, untested_lines,
+    Doubts, beside_words, linked_since_line, linking_words, outdated_lines, section_counts,
+    target_words, untested_lines,
 };
+use tyr_core::api::events::words::{below_words, beside_result, rule_counts, source_counts};
 use tyr_core::api::events::{
-    CountGroup, EXCUSED, EventRow, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow,
-    ScopeRule, SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
+    EXCUSED, EventsResult, OpenRow, Overall, ScopeRule, SourceRow, Status, StatusRow, TypeSection,
+    Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -77,274 +79,27 @@ fn rule_text(s: &Styles, k: usize, r: &ScopeRule, out: &mut String) {
     out.push_str(&format!("        {}\n", s.dim(&rule_counts(r))));
 }
 
-/// The sources a rule holds for, and the expected runs without a file, and the items it puts
-/// out of scope, in one line.
-pub fn rule_counts(r: &ScopeRule) -> String {
-    let absent = match r.absent_runs.is_empty() {
-        true => String::new(),
-        false => format!("{} (no source)", first_names(&r.absent_runs)),
-    };
-    let sources = match (r.applies_to.is_empty(), absent.is_empty()) {
-        (true, true) => "holds for no source read".to_string(),
-        (true, false) => format!("holds for {absent}"),
-        (false, _) => {
-            let n: Vec<String> = r
-                .applies_to
-                .iter()
-                .map(|k| format!("[{}]", k + 1))
-                .collect();
-            let and = if absent.is_empty() { "" } else { " and " };
-            format!("holds for sources {}{and}{absent}", n.join(" "))
-        }
-    };
-    let judged = match r.judged {
-        0 => String::new(),
-        1 => ", 1 more has a result and is judged".to_string(),
-        n => format!(", {n} more have a result and are judged"),
-    };
-    let out = count_of(r.items_out, "item");
-    format!("{sources}; {out} out of scope{judged}")
-}
-
-/// What stands of an event's source and of itself beside its result: "2026-12-20, sheet 27".
-pub fn beside_result(t: &TypeSection, e: &EventRow) -> String {
-    let source = e.source.map_or("", |k| &*t.sources[k].said.beside);
-    let said: Vec<&str> = ([source, &e.beside].into_iter())
-        .filter(|w| !w.is_empty())
-        .collect();
-    said.join(", ")
-}
-
-/// Counts per value of the `group_by` fields as rows of cells: the names of the columns, a
-/// row per group (`-` for none) and one for all, which counts each item once. The columns
-/// are the fields, then `words` of the outcomes or statuses there are, then how many.
-struct GroupTable {
-    /// What is counted: "the 4 matching items by safety".
-    title: String,
-    rows: Vec<Vec<String>>,
-    /// How many columns the fields take.
-    fields: usize,
-    /// Why the rows add up to more than the last.
-    note: Option<String>,
-}
-
-fn group_table<K: Ord + Copy>(
-    by: &[String],
-    noun: &str,
-    groups: &[CountGroup<K>],
-    overlap: bool,
-    (count, counts, matching): (usize, &Counts<K>, bool),
-    words: &[(K, &'static str)],
-) -> GroupTable {
-    let words: Vec<_> = words
-        .iter()
-        .filter(|(k, _)| counts.contains_key(k))
-        .collect();
-    let row = |mut cells: Vec<String>, count: usize, counts: &Counts<K>| {
-        cells.extend(words.iter().map(|(k, _)| match counts.get(k) {
-            Some(n) => n.to_string(),
-            None => "-".to_string(),
-        }));
-        cells.push(count.to_string());
-        cells
-    };
-    let mut head: Vec<String> = by.to_vec();
-    head.extend(words.iter().map(|(_, w)| w.to_string()));
-    head.push("in all".to_string());
-    let mut rows = vec![head];
-    for g in groups {
-        let values = by.iter().map(|f| match &g.values[f] {
-            serde_json::Value::Null => "no value".to_string(),
-            v => {
-                let text = value_text(v).replace(['\r', '\n'], " ");
-                // A text that reads as a row of another kind is quoted.
-                let taken = ["no value", "in all"].contains(&text.as_str())
-                    || (groups.iter().map(|g| &g.values[f]))
-                        .any(|o| !o.is_string() && !o.is_null() && value_text(o) == text);
-                match v.is_string() && taken {
-                    true => format!("\"{text}\""),
-                    false => text,
-                }
-            }
-        });
-        rows.push(row(values.collect(), g.count, &g.counts));
-    }
-    let mut all = vec![String::new(); by.len()];
-    all[0] = "in all".to_string();
-    rows.push(row(all, count, counts));
-    let which = if matching { "the matching" } else { "all" };
-    GroupTable {
-        title: format!("{which} {noun}s by {}", by.join(", ")),
-        rows,
-        fields: by.len(),
-        note: overlap.then(|| {
-            format!(
-                "{noun}s with several values count in the row of each, and once in the last row"
-            )
-        }),
-    }
-}
-
-/// The table of the items through `x`; of what a query matches when there is one.
-fn through_table(by: &[String], x: &Through) -> GroupTable {
-    let of = match &x.matching {
-        Some(m) => (m.count, &m.counts, true),
-        None => (x.item_count(), &x.counts, false),
-    };
-    let words = Status::ALL.map(|st| (st, st.word()));
-    group_table(by, "item", &x.groups, x.groups_overlap, of, &words)
-}
-
-/// The table of the targets of a type that goes through no link.
-fn target_table(by: &[String], t: &TypeSection) -> GroupTable {
-    let of = match &t.matching {
-        Some(m) => (m.count, &m.counts, true),
-        None => (t.target_count(), &t.counts, false),
-    };
-    let words = Verdict::ALL.map(|v| (v, v.word()));
-    group_table(by, "target", &t.groups, t.groups_overlap, of, &words)
-}
-
-/// The runs a result is expected in, a table for each source type that names them: the
-/// targets of each run by what their events there say, those out of its scope, and whether no
-/// file of it was given.
-fn run_tables(t: &TypeSection) -> Vec<GroupTable> {
-    (t.runs.chunk_by(|a, b| a.source_type == b.source_type))
-        .map(|runs| {
-            let several = runs.len() < t.runs.len();
-            let of = if several {
-                format!(" of {}", runs[0].source_type)
-            } else {
-                String::new()
-            };
-            let absent = runs.iter().any(|r| r.sources.is_empty());
-            let words: Vec<Verdict> = (Verdict::ALL.into_iter())
-                .filter(|v| runs.iter().any(|r| r.counts.contains_key(v)))
-                .collect();
-            let excused = runs.iter().any(|r| r.out_of_scope > 0);
-            // The words stand in the order of the statuses: out of scope before pass.
-            let at = words.iter().position(|v| *v == Verdict::Pass);
-            let at = at.unwrap_or(words.len());
-            let row = |r: &RunRow| {
-                let mut cells: Vec<String> =
-                    r.by.iter().map(|f| value_text(&r.fields[f])).collect();
-                if absent {
-                    cells.push(
-                        if r.sources.is_empty() {
-                            "no source"
-                        } else {
-                            ""
-                        }
-                        .to_string(),
-                    );
-                }
-                let number = |n: usize| match n {
-                    0 => "-".to_string(),
-                    n => n.to_string(),
-                };
-                let mut counts: Vec<String> = (words.iter())
-                    .map(|v| number(r.counts.get(v).copied().unwrap_or(0)))
-                    .collect();
-                if excused {
-                    counts.insert(at, number(r.out_of_scope));
-                }
-                cells.extend(counts);
-                cells.push((r.counts.values().sum::<usize>() + r.out_of_scope).to_string());
-                cells
-            };
-            let mut head = runs[0].by.clone();
-            head.extend(absent.then(String::new));
-            let mut counts: Vec<String> = words.iter().map(|v| v.word().to_string()).collect();
-            if excused {
-                counts.insert(at, Status::OutOfScope.word().to_string());
-            }
-            head.extend(counts);
-            head.push("in all".to_string());
-            GroupTable {
-                title: format!("runs{of} by {}", runs[0].by.join(", ")),
-                fields: runs[0].by.len() + usize::from(absent),
-                rows: std::iter::once(head).chain(runs.iter().map(row)).collect(),
-                note: None,
-            }
+/// A table of counts, its columns aligned: the fields to the left and the numbers to the right.
+fn table_text(t: &GroupTable, s: &Styles, indent: &str, out: &mut String) {
+    out.push_str(&format!("{indent}{}:\n", t.title));
+    let widths: Vec<usize> = (0..t.rows[0].len())
+        .map(|c| {
+            let cells = t.rows.iter().map(|r| r[c].chars().count());
+            cells.max().unwrap_or(0)
         })
-        .collect()
-}
-
-/// The runs a result of `t` is expected in, for a report.
-pub fn run_groups(t: &TypeSection, cell: impl Fn(&str) -> String + Copy) -> String {
-    run_tables(t).iter().map(|r| r.markdown(cell)).collect()
-}
-
-/// The expected run that source `k` of the section is of, by name.
-pub fn run_of(t: &TypeSection, k: usize) -> Option<&str> {
-    (t.runs.iter())
-        .find(|r| r.sources.contains(&k))
-        .map(|r| r.name.as_str())
-}
-
-impl GroupTable {
-    /// Aligned, the fields to the left and the numbers to the right.
-    fn text(&self, s: &Styles, indent: &str, out: &mut String) {
-        out.push_str(&format!("{indent}{}:\n", self.title));
-        let widths: Vec<usize> = (0..self.rows[0].len())
-            .map(|c| {
-                let cells = self.rows.iter().map(|r| r[c].chars().count());
-                cells.max().unwrap_or(0)
+        .collect();
+    for r in &t.rows {
+        let cells: Vec<String> = (r.iter().zip(&widths).enumerate())
+            .map(|(c, (cell, &w))| match c < t.fields {
+                true => format!("{cell:<w$}"),
+                false => format!("{cell:>w$}"),
             })
             .collect();
-        for r in &self.rows {
-            let cells: Vec<String> = (r.iter().zip(&widths).enumerate())
-                .map(|(c, (cell, &w))| match c < self.fields {
-                    true => format!("{cell:<w$}"),
-                    false => format!("{cell:>w$}"),
-                })
-                .collect();
-            out.push_str(&format!("{indent}  {}\n", cells.join("  ")));
-        }
-        if let Some(n) = &self.note {
-            out.push_str(&format!("{indent}  {}\n", s.dim(n)));
-        }
+        out.push_str(&format!("{indent}  {}\n", cells.join("  ")));
     }
-
-    /// As a Markdown table, `cell` escaping what it holds.
-    fn markdown(&self, cell: impl Fn(&str) -> String) -> String {
-        let line = |r: &[String]| {
-            let cells: Vec<String> = r.iter().map(|c| cell(c)).collect();
-            format!("| {} |\n", cells.join(" | "))
-        };
-        let rule: String = (0..self.rows[0].len())
-            .map(|c| if c < self.fields { "---|" } else { "---:|" })
-            .collect();
-        let mut title = self.title.clone();
-        title[..1].make_ascii_uppercase();
-        let mut out = format!("{}:\n\n{}|{rule}\n", cell(&title), line(&self.rows[0]));
-        self.rows[1..].iter().for_each(|r| out.push_str(&line(r)));
-        if let Some(n) = &self.note {
-            let mut n = n.clone();
-            n[..1].make_ascii_uppercase();
-            out.push_str(&format!("\n{n}.\n"));
-        }
-        out + "\n"
+    if let Some(n) = &t.note {
+        out.push_str(&format!("{indent}  {}\n", s.dim(n)));
     }
-}
-
-/// The items through `x` per value of `by`, for a report.
-pub fn through_groups(by: &[String], x: &Through, cell: impl Fn(&str) -> String) -> String {
-    through_table(by, x).markdown(cell)
-}
-
-/// The targets of `t` per value of `by`, for a report.
-pub fn target_groups(by: &[String], t: &TypeSection, cell: impl Fn(&str) -> String) -> String {
-    target_table(by, t).markdown(cell)
-}
-
-/// What a source holds of the section's type: "3 events on 2 targets".
-pub fn source_counts(src: &SourceRow) -> String {
-    format!(
-        "{} on {}",
-        count_of(src.events, "event"),
-        count_of(src.targets, "target")
-    )
 }
 
 /// With a query, what of a section it matches and what it does not, a line each; `None`
@@ -442,10 +197,10 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
         }
     }
     for r in run_tables(t) {
-        r.text(s, "  ", out);
+        table_text(&r, s, "  ", out);
     }
     if !by.is_empty() && t.through.is_empty() {
-        target_table(by, t).text(s, "  ", out);
+        table_text(&target_table(by, t), s, "  ", out);
     }
     if !t.targets.is_empty() {
         out.push_str("  targets:\n");
@@ -510,7 +265,7 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
             out.push_str(&format!("    {}\n", s.warn(&line)));
         }
         if !by.is_empty() {
-            through_table(by, x).text(s, "    ", out);
+            table_text(&through_table(by, x), s, "    ", out);
         }
         for i in &x.items {
             let from: Vec<String> = (i.targets.iter())
@@ -559,32 +314,6 @@ fn totals_text(s: &Styles, t: &TypeSection, out: &mut String) {
     for l in linked_since_line(t).into_iter().chain(untested_lines(t)) {
         out.push_str(&format!("  {l}\n"));
     }
-}
-
-/// What stands below an item in [`tyr_core::api::events::open`]'s rows, as parts of one line:
-/// "T-1, T-2 partly (missing in bench-2 pro)", those of one outcome and reason together. A
-/// failed one is always named.
-pub fn below_words(rows: &[&OpenRow], cell: impl Fn(&str) -> String) -> Vec<String> {
-    let mut groups: Vec<(&str, &str, Vec<String>)> = Vec::new();
-    for r in rows {
-        let at = (groups.iter_mut()).find(|g| g.0 == r.word && g.1 == r.text);
-        match at {
-            Some(g) => g.2.push(cell(&r.name)),
-            None => groups.push((&r.word, &r.text, vec![cell(&r.name)])),
-        }
-    }
-    (groups.into_iter())
-        .map(|(word, text, names)| {
-            let names = match word == Verdict::Fail.word() {
-                true => names.join(", "),
-                false => first_names(&names),
-            };
-            match cell(text).as_str() {
-                "" => format!("{names} {word}"),
-                text => format!("{names} {word} ({text})"),
-            }
-        })
-        .collect()
 }
 
 /// A line of the open rows: `name  title  tail`, the title cut first to fit the terminal,
@@ -702,92 +431,6 @@ fn open_text(s: &Styles, rows: &[OpenRow], out: &mut String) {
     }
 }
 
-/// The rows of [`tyr_core::api::events::open`] for a report: a line for each item, file and
-/// rule, with the targets that keep an item from passing, the first 50 and how many more, but
-/// each group with its count; `below`: whether the report lists every item further down.
-pub fn open_markdown(
-    rows: &[OpenRow],
-    below: bool,
-    cell: impl Fn(&str) -> String,
-    title: impl Fn(&str) -> String,
-) -> String {
-    const SHOWN: usize = 50;
-    let place = match below {
-        true => "below",
-        false => "in the section `events`",
-    };
-    let mut out = String::new();
-    let mut shown = 0;
-    let mut k = 0;
-    while let Some(group) = rows.get(k) {
-        let held = &rows[k + 1..];
-        let held = &held[..held.iter().take_while(|r| r.level > 0).count()];
-        k += 1 + held.len();
-        // Its items, or its targets where it has none, each with what stands below it.
-        let top = held.first().map_or(1, |r| r.level);
-        let lines: Vec<&[OpenRow]> = (held.chunk_by(|_, r| r.level > top)).collect();
-        // What the model excuses is a rule each, not an item: never left out.
-        let n = match group.word == EXCUSED {
-            true => lines.len(),
-            false => lines.len().min(SHOWN - shown),
-        };
-        if group.word != EXCUSED {
-            shown += n;
-        }
-        let of = match group.title.is_empty() {
-            true => String::new(),
-            false => format!(", {}", cell(&group.title)),
-        };
-        // A target without a result is in no table of the report: each is named here.
-        let nowhere = |l: &&[OpenRow]| l[0].level == 2 && l[0].word == Verdict::None.word();
-        let all_left = match (n, lines.len()) {
-            (0, 1..) if !lines.iter().any(nowhere) => format!(": {place}"),
-            _ => String::new(),
-        };
-        out.push_str(&format!(
-            "- {} ({}){of}{all_left}\n",
-            group.word, group.text
-        ));
-        let (first, later) = lines.split_at(n);
-        let later: Vec<&[OpenRow]> = later.iter().copied().filter(nowhere).collect();
-        let named = n + later.len();
-        for line in first.iter().chain(&later) {
-            let (r, held) = (&line[0], &line[1..]);
-            let held: Vec<&OpenRow> = held.iter().filter(|r| r.level == 2).collect();
-            // Here no result stands above: the section of the event type has them.
-            let mut words = below_words(&held, |t| {
-                let why = t.strip_suffix(RESULTS_ABOVE).unwrap_or(t);
-                cell(why.strip_suffix("; ").unwrap_or(why))
-            });
-            let from = if words.is_empty() { "" } else { "← " };
-            words.extend((!r.text.is_empty()).then(|| cell(&r.text)));
-            let words = words.join("; ");
-            let words = match (words.is_empty(), r.file.is_empty(), from) {
-                (true, ..) => words,
-                (_, false, _) => format!(": {words}"),
-                (_, true, "") => format!(" ({words})"),
-                (_, true, from) => format!(" {from}{words}"),
-            };
-            let (name, what) = match r.file.is_empty() {
-                true => (cell(&r.name), title(&r.title)),
-                false => (cell(&format!("{}:{}", r.file, r.line)), cell(&r.name)),
-            };
-            // A target says its outcome beside its name, as in the text of `events`.
-            let outcome = if r.level == 2 { &r.word } else { "" };
-            let what: String = [outcome, &what]
-                .into_iter()
-                .filter(|w| !w.is_empty())
-                .map(|w| format!(" {w}"))
-                .collect();
-            out.push_str(&format!("  - **{name}**{what}{words}\n"));
-        }
-        if named > 0 && named < lines.len() {
-            out.push_str(&format!("  - and {} more, {place}\n", lines.len() - named));
-        }
-    }
-    out
-}
-
 /// The sources of a section in one line: how many of each type, how many events each holds,
 /// which hold the fewest or none, since a run cut short has fewer than the others, and how many
 /// are of another commit.
@@ -865,7 +508,7 @@ fn section_in_short(s: &Styles, t: &TypeSection, out: &mut String) {
         out.push_str(&format!("  {}\n", s.dim(&line)));
     }
     for r in run_tables(t) {
-        r.text(s, "  ", out);
+        table_text(&r, s, "  ", out);
     }
     for x in &t.through {
         if let Some(line) = tyr_core::api::coverage::may_be_in_line(&x.may_be_in) {

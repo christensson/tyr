@@ -6,8 +6,8 @@
 //! line's end nor a changed indent. Read without the `+` lines a block is the old one,
 //! without the `-` lines the new one.
 
-use tyr_core::api::report::{DiffMarks, Words};
-use tyr_core::diff::{Op, same_lines};
+use crate::api::report::{DiffMarks, Words};
+use crate::diff::{Op, same_lines};
 
 use super::{by_words, marked_lines, quote, word_diff};
 
@@ -241,7 +241,7 @@ fn block(out: &mut String, old: &[&str], new: &[&str], spacing: bool) {
 }
 
 /// A fence opening a code block in `line`: its character and length.
-pub(in crate::render) fn fence(line: &str) -> Option<(u8, usize)> {
+pub(super) fn fence(line: &str) -> Option<(u8, usize)> {
     let t = line.trim_start_matches(' ');
     if line.len() - t.len() > 3 {
         return None;
@@ -255,7 +255,7 @@ pub(in crate::render) fn fence(line: &str) -> Option<(u8, usize)> {
 }
 
 /// The length of the list marker that `line` starts with (`- `, `1. `), its spaces included.
-pub(in crate::render) fn marker(line: &str) -> usize {
+pub(super) fn marker(line: &str) -> usize {
     let digits = line.bytes().take_while(u8::is_ascii_digit).count();
     let sign = match digits {
         0 => line.starts_with(['-', '*', '+']),
@@ -270,7 +270,7 @@ pub(in crate::render) fn marker(line: &str) -> usize {
 }
 
 /// `line` closes a code block opened by `n` of `c`.
-pub(in crate::render) fn closes(line: &str, c: u8, n: usize) -> bool {
+pub(super) fn closes(line: &str, c: u8, n: usize) -> bool {
     let t = line.trim();
     t.len() >= n && t.bytes().all(|b| b == c)
 }

@@ -1,19 +1,19 @@
 //! A report that quotes tags of tyr's without holding one: Markdown in a project is read by the
 //! scan, which takes a tag in a quote's code block for a real one (ADR 0008, ADR 0041).
 
-use super::report::code::{closes, fence, marker};
+use super::code::{closes, fence, marker};
 
 /// What every tag of tyr's starts with. A closing one alone is an error of `tyr check` too.
-pub(crate) const TAGS: [&str; 2] = ["<tyr-", "</tyr-"];
+pub const TAGS: [&str; 2] = ["<tyr-", "</tyr-"];
 
 /// Whether `text` holds a tag of tyr's, or the start of one.
-pub(crate) fn holds_tag(text: &str) -> bool {
+pub fn holds_tag(text: &str) -> bool {
     TAGS.iter().any(|t| text.contains(t))
 }
 
 /// `md` with no tag of tyr's in it, showing the same: a code block that quotes one is written as
 /// `<pre>`, a code span as `<code>`, in which a renderer reads `&lt;`.
-pub(crate) fn without_tags(md: String) -> String {
+pub fn without_tags(md: String) -> String {
     if !holds_tag(&md) {
         return md;
     }

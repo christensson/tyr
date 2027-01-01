@@ -264,7 +264,7 @@ pub(super) fn markdown(r: &Report) -> String {
         "A difference shows the expected lines with `-`, those given with `+`.\n",
     );
     out += &cases(&res.cases);
-    crate::render::no_tags::without_tags(out)
+    tyr_core::written::no_tags::without_tags(out)
 }
 
 /// The known issues of this version, as known when it was built, and where the current
