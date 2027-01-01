@@ -396,6 +396,9 @@ pub struct ChangeVerdict {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
     pub model_changed: bool,
+    /// What changed then, as [`ModelChanges::what`] says it.
+    #[serde(skip)]
+    pub model_what: &'static str,
     pub inputs_changed: bool,
     /// External projects whose version at the base is not known: each is taken as it is now
     /// at both versions, or is not available, so nothing it changed is among what was
@@ -742,6 +745,9 @@ pub struct ChangedItem {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ModelChanges {
     pub changed: bool,
+    /// What text output calls it: the list of known gaps alone is not the model.
+    #[serde(skip)]
+    pub what: &'static str,
     /// The files it says the changes of.
     #[serde(skip)]
     files: Vec<String>,
@@ -1773,6 +1779,7 @@ fn model_changes(
     if old == new && taken_lines.is_empty() && known_lines.is_empty() {
         return Ok(ModelChanges {
             changed: false,
+            what: "",
             files: Vec::new(),
             lines: Vec::new(),
             weakened: Vec::new(),
@@ -1781,6 +1788,10 @@ fn model_changes(
         });
     }
     let list = (!known_lines.is_empty()).then(|| crate::known_gaps::FILE.to_string());
+    let what = match old == new && taken_lines.is_empty() {
+        true => "known gaps changed",
+        false => "the model changed",
+    };
     let file = (old != new).then(|| model.rel_path(&model.model_path));
     let mut lines = crate::model::model_changes(old.as_deref(), new.as_deref());
     lines.extend(taken_lines);
@@ -1792,6 +1803,7 @@ fn model_changes(
     weaker.extend(accepted);
     Ok(ModelChanges {
         changed: true,
+        what,
         files: file.into_iter().chain(list).collect(),
         lines,
         notes,

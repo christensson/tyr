@@ -443,8 +443,8 @@ fn nothing_else_writes_the_list() {
 /// <tyr-item id="6ff06a1c-9e1d-4c55-8f7e-3d1f7a2b6c17" type="integrationtest">
 /// A change report tells a gap that is only accepted from one that is closed: accepted
 /// findings and links stand apart, still missing, each new entry with its reason among the
-/// weakened rules though the model file is the same, a changed reason and a shorter list
-/// among the changes; a gap taken off the list and still open is introduced. A new gap that
+/// weakened rules though the model file is the same, which is then not said to have changed,
+/// a changed reason and a shorter list among the changes; a gap taken off the list and still open is introduced. A new gap that
 /// is accepted in the same change is both. The baseline names the list with its hash and
 /// the known gaps by reason; both verdicts count them. At a version, the list is that
 /// version's.
@@ -513,14 +513,29 @@ fn a_report_never_calls_an_accepted_gap_closed() {
         "known gaps of 'incoming verifies from test': 1 more: L-2: Tests follow.",
         "known gaps of 'field owner': 1 more: L-2: New.",
         "| known gaps | `tyr-known-gaps.yaml` sha256 `",
+        // The model file is the same, and is not said to have changed.
+        "**known gaps changed**",
+        "**Known gaps changed:**",
     ] {
         assert!(text.contains(says), "{says}\n{text}");
     }
+    assert!(!text.contains("model changed"), "{text}");
+    assert_eq!(ch["model_changed"], true, "{ch}");
+    let since = run(&["report", "--since", "HEAD"]).stdout;
+    assert!(since.contains(", known gaps changed)"), "{since}");
     assert!(
         text.trim_end()
             .ends_with("ok: 0 errors, 0 warnings, 2 known gaps"),
         "{text}"
     );
+    // With the model file changed too, it is the model.
+    let model = std::fs::read_to_string(d.path().join("tyr-model.yaml")).unwrap();
+    write_file(d.path(), "tyr-model.yaml", &format!("{model}# Ours.\n"));
+    let (_, text) = change(&[]);
+    for says in ["**the model changed**", "**The model changed:**"] {
+        assert!(text.contains(says), "{says}\n{text}");
+    }
+    write_file(d.path(), "tyr-model.yaml", &model);
     commit("two");
 
     // Nothing of the list changed: nothing about it.

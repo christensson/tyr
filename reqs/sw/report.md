@@ -142,7 +142,7 @@ With `--events`, the report's table of the items whose result comes from their t
 
 With `--base`, a finding or a missing link that is gone or left only because the change put it on the list shall be told as accepted and still missing, with its reason, never as closed, also when the rule is worded anew in the same change; one put on the list in the change that introduced it shall be both introduced and accepted; and a finding of one taken off the list and still open shall be introduced, while its link, which was missing before too, is no gap introduced. The number of known gaps of a rule before and after shall be given where one of them is not 0.
 
-With `--base` and `--since`, the gaps accepted shall be named with their reasons among the weakened rules, and a changed reason and entries taken off among the changes of the model, also where the model file did not change. A report of a version (`--head`) shall read the list of that version.
+With `--base` and `--since`, the gaps accepted shall be named with their reasons among the weakened rules, and a changed reason and entries taken off among the changes of the model, also where the model file did not change: then the text shall say `known gaps changed`, not that the model did. A report of a version (`--head`) shall read the list of that version.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-10</tyr-field>

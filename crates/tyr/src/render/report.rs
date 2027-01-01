@@ -868,7 +868,7 @@ impl Text for ReportResult {
                     ));
                 }
                 if ch.model_changed {
-                    parts.push("**the model changed**".to_string());
+                    parts.push(format!("**{}**", ch.model_what));
                 }
                 if ch.inputs_changed {
                     parts.push("**inputs changed**".to_string());
@@ -1257,10 +1257,9 @@ impl Text for ReportResult {
                     became(s),
                     s.affected.count,
                     also_changed(s.also_changed),
-                    if s.model.changed {
-                        ", the model changed"
-                    } else {
-                        ""
+                    match s.model.changed {
+                        true => format!(", {}", s.model.what),
+                        false => String::new(),
                     }
                 ),
                 &t,
@@ -2045,7 +2044,10 @@ fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
         }
     }
     if !m.lines.is_empty() {
-        t.push_str("\n**The model changed:**\n\n");
+        t.push_str(&format!(
+            "\n**{}:**\n\n",
+            tyr_core::api::link::asking::capital(m.what)
+        ));
         for l in &m.lines {
             t.push_str(&format!("- {}\n", code(l)));
         }

@@ -579,6 +579,7 @@ pub(super) fn change(
             only_reviewed: reviewed,
             outside: (d.outside.as_ref()).map(|o| o.cut(NAMED)),
             model_changed: model_changes.changed,
+            model_what: model_changes.what,
             inputs_changed: !inputs.is_empty(),
             inputs_unknown: unknown.iter().map(|(id, _)| id.clone()).collect(),
         });
