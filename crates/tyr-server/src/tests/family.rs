@@ -220,7 +220,9 @@ fn same_as_fresh(hub: &Hub, of: &[Arc<crate::hub::Project>], when: &str) {
                 let git = of.len() == 1 || (n + when.len()).is_multiple_of(4);
                 let a = answers(&ws, &ids, git);
                 let row = own(&fresh);
-                let b = answers(&fresh.at_root(), &ids, git);
+                // Opened by the same project: a command in an answer names `--project` for it.
+                let fresh = fresh.opened_as(&ws.as_opened());
+                let b = answers(&fresh, &ids, git);
                 assert_eq!(a.len(), b.len(), "{when}: {}", p.id);
                 for ((asked, a), (_, b)) in a.iter().zip(&b) {
                     assert_eq!(a, b, "{when}: {}: {asked}", p.id);
