@@ -35,7 +35,8 @@ pub(super) fn is_blank(s: &str, plain: fn(&str) -> String) -> bool {
 
 /// A run of `*` or `_` that may open or close emphasis.
 struct Delimiter {
-    /// Its place in the pieces.
+    /// Its place in the text, and in the pieces.
+    at: usize,
     piece: usize,
     byte: u8,
     /// Its length as written, and what of it is not used yet.
@@ -59,6 +60,18 @@ fn clean(s: &str, names: bool) -> String {
     if !may_hold_markup(s) {
         return collapsed(s.to_string());
     }
+    collapsed(shown(s, names, &mut Vec::new()).concat())
+}
+
+/// Where the runs of `*` and `_` start of which emphasis uses some, in no order and some twice.
+pub(crate) fn paired_marks(s: &str) -> Vec<usize> {
+    let mut paired = Vec::new();
+    shown(s, false, &mut paired);
+    paired
+}
+
+/// The pieces of `s` that are shown, and in `paired` the runs of [`paired_marks`].
+fn shown<'s>(s: &'s str, names: bool, paired: &mut Vec<usize>) -> Vec<&'s str> {
     let b = s.as_bytes();
     let mut pieces: Vec<&str> = Vec::new();
     let mut delimiters: Vec<Delimiter> = Vec::new();
@@ -105,7 +118,7 @@ fn clean(s: &str, names: bool) -> String {
                     continue;
                 };
                 pieces[open.piece] = "";
-                pair(&mut pieces, &mut delimiters, open.delimiters);
+                pair(&mut pieces, &mut delimiters, open.delimiters, paired);
                 if !open.image {
                     // Those before one that is not active are not either.
                     let links = brackets.iter_mut().rev().filter(|o| !o.image);
@@ -130,6 +143,7 @@ fn clean(s: &str, names: bool) -> String {
                 let (opens, closes) = flanking(s, i, i + n);
                 if opens || closes {
                     delimiters.push(Delimiter {
+                        at: i,
                         piece: pieces.len(),
                         byte: c,
                         written: n,
@@ -153,8 +167,8 @@ fn clean(s: &str, names: bool) -> String {
             }
         }
     }
-    pair(&mut pieces, &mut delimiters, 0);
-    collapsed(pieces.concat())
+    pair(&mut pieces, &mut delimiters, 0, paired);
+    pieces
 }
 
 /// `text` with its white space collapsed: one space between words, none around them.
@@ -171,8 +185,13 @@ fn collapsed(text: String) -> String {
 }
 
 /// Pair the delimiters from `from` on, as CommonMark's "process emphasis" does: what a pair
-/// uses is cut from its pieces. None of them is looked at again.
-fn pair(pieces: &mut [&str], delimiters: &mut Vec<Delimiter>, from: usize) {
+/// uses is cut from its pieces, and its runs are added to `paired`. None is looked at again.
+fn pair(
+    pieces: &mut [&str],
+    delimiters: &mut Vec<Delimiter>,
+    from: usize,
+    paired: &mut Vec<usize>,
+) {
     // Below which no opener was found for a closer of this byte, that also opens or not, and
     // of this length modulo 3.
     let mut bottom = [[[from; 3]; 2]; 2];
@@ -217,6 +236,7 @@ fn pair(pieces: &mut [&str], delimiters: &mut Vec<Delimiter>, from: usize) {
         for k in [opener, closer] {
             let d = &mut delimiters[k];
             d.left -= used;
+            paired.push(d.at);
             pieces[d.piece] = &pieces[d.piece][used..];
         }
         // What stands between the two pairs with nothing outside them.
@@ -255,12 +275,12 @@ fn punctuation(c: char) -> bool {
 }
 
 /// How often the byte at `i` stands there in a row.
-fn run(b: &[u8], i: usize) -> usize {
+pub(crate) fn run(b: &[u8], i: usize) -> usize {
     b[i..].iter().take_while(|&&c| c == b[i]).count()
 }
 
 /// Where the code span that opens at `i` ends: after the next run of as many backticks.
-fn code_span(b: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn code_span(b: &[u8], i: usize) -> Option<usize> {
     let n = run(b, i);
     let mut k = i + n;
     while k < b.len() {

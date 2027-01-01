@@ -22,7 +22,7 @@ pub mod comment;
 #[cfg(test)]
 mod conformance;
 mod markdown;
-mod title;
+pub(crate) mod title;
 
 use std::borrow::Cow;
 use std::fmt::Debug;

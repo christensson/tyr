@@ -1,7 +1,11 @@
 //! The writer of Markdown: a [`super::tree`] as text to be posted on a code host or archived.
 //! Each section is folded (`<details>`) with its counts in its summary. All text is escaped in
-//! [`inline`], but for an item's own text in a quote, whose Markdown still renders.
+//! [`inline`], but for an item's own text in a quote, whose Markdown still renders; what would
+//! format in a name is found once its line is whole ([`names`]).
 
+mod names;
+
+use self::names::Text;
 use super::MARKER;
 use super::no_tags::without_tags;
 use super::texts;
@@ -15,7 +19,7 @@ pub fn report(r: &Report, marks: DiffMarks) -> String {
     let mut out = format!("{MARKER}\n# {}\n\n", r.title);
     blocks(&mut out, &r.blocks, marks);
     if let Some(l) = &r.last {
-        line(&mut out, l);
+        line(&mut out, l, true);
     }
     // One blank line between blocks, whatever a name in code holds.
     while out.contains("\n\n\n") {
@@ -27,7 +31,7 @@ pub fn report(r: &Report, marks: DiffMarks) -> String {
 /// A line of a report by itself, with its end.
 pub(super) fn text_line(l: &Line) -> String {
     let mut out = String::new();
-    line(&mut out, l);
+    line(&mut out, l, true);
     out
 }
 
@@ -46,14 +50,15 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
         Block::Heading(level, l) => {
             out.extend((0..*level).map(|_| '#'));
             out.push(' ');
-            line(out, l);
+            line(out, l, false);
         }
         Block::Section(s) => {
+            // HTML up to the blank line: no Markdown is read in it.
             out.push_str("<details><summary>");
-            inlines(out, &s.title, false);
+            inlines(&mut Text::to(out), &s.title, false);
             if !s.count.is_empty() {
                 out.push_str(" (");
-                inlines(out, &s.count, false);
+                inlines(&mut Text::to(out), &s.count, false);
                 out.push(')');
             }
             out.push_str("</summary>\n\n");
@@ -61,16 +66,18 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
             out.push_str("</details>\n");
         }
         Block::Verdict(parts) => {
+            let mut text = Text::to(out);
             for (k, p) in parts.iter().enumerate() {
                 if k > 0 {
-                    out.push_str(" · ");
+                    text.push_str(" · ");
                 }
-                out.push_str("**");
-                inlines(out, &p.label, false);
-                out.push_str(p.sign);
-                out.push_str("** ");
-                inlines(out, &p.words, false);
+                text.push_str("**");
+                inlines(&mut text, &p.label, false);
+                text.push_str(p.sign);
+                text.push_str("** ");
+                inlines(&mut text, &p.words, false);
             }
+            text.end(false);
             out.push('\n');
         }
         Block::Facts(facts) => {
@@ -91,11 +98,11 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
             }
         }
         Block::List(entries) => entries.iter().for_each(|e| entry(out, e, marks)),
-        Block::Para(l) => line(out, l),
+        Block::Para(l) => line(out, l, true),
         Block::Notes(notes) => {
             for n in notes {
                 out.push_str("note: ");
-                line(out, n);
+                line(out, n, false);
             }
         }
         Block::Quote(q) => out.push_str(&quote(q, marks)),
@@ -108,7 +115,9 @@ fn row<'a>(out: &mut String, cells: impl IntoIterator<Item = &'a Line>) {
     out.push('|');
     for c in cells {
         out.push(' ');
-        inlines(out, c, true);
+        let mut text = Text::to(out);
+        inlines(&mut text, c, true);
+        text.end(false);
         out.push_str(" |");
     }
     out.push('\n');
@@ -118,10 +127,10 @@ fn entry(out: &mut String, e: &Entry, marks: DiffMarks) {
     #[cfg(test)]
     crate::growth::step();
     out.push_str("- ");
-    line(out, &e.line);
+    line(out, &e.line, true);
     for l in &e.below {
         out.push_str("  - ");
-        line(out, l);
+        line(out, l, true);
     }
     if let Some(q) = &e.quote {
         out.push('\n');
@@ -137,16 +146,19 @@ fn entry(out: &mut String, e: &Entry, marks: DiffMarks) {
     }
 }
 
-fn line(out: &mut String, l: &Line) {
-    inlines(out, l, false);
+/// A line of Markdown with its end; `opens` as in [`Text::end`].
+fn line(out: &mut String, l: &Line, opens: bool) {
+    let mut text = Text::to(out);
+    inlines(&mut text, l, false);
+    text.end(opens);
     out.push('\n');
 }
 
-fn inlines(out: &mut String, l: &Line, in_cell: bool) {
+fn inlines(out: &mut Text, l: &Line, in_cell: bool) {
     l.0.iter().for_each(|i| inline(out, i, in_cell));
 }
 
-fn inline(out: &mut String, i: &Inline, in_cell: bool) {
+fn inline(out: &mut Text, i: &Inline, in_cell: bool) {
     match i {
         Inline::Text(t) | Inline::Item(t, _) => escape(out, t, true),
         Inline::Said(t) => escape(out, t, in_cell),
@@ -167,7 +179,11 @@ fn inline(out: &mut String, i: &Inline, in_cell: bool) {
             inlines(out, l, in_cell);
             out.push_str("**");
         }
-        Inline::Title(t) => out.push_str(&title(t)),
+        // By itself it is text already; beside another name a mark in a word may not be.
+        Inline::Title(t) => title(t).chars().for_each(|c| match c {
+            '*' | '_' => out.push_mark(c),
+            c => out.push(c),
+        }),
         Inline::Status(word, _) => out.push_str(word),
         Inline::Aside(l) => {
             out.push('(');
@@ -181,9 +197,13 @@ fn inline(out: &mut String, i: &Inline, in_cell: bool) {
 }
 
 /// `t` without HTML, and with `|` escaped where `bars`.
-fn escape(out: &mut String, t: &str, bars: bool) {
-    for c in t.chars() {
+fn escape(out: &mut Text, t: &str, bars: bool) {
+    let mut chars = t.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
+            '*' | '_' => out.push_mark(c),
+            // One before a backtick keeps that from starting code.
+            '\\' if chars.peek() != Some(&'`') => out.push_mark(c),
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
@@ -193,10 +213,13 @@ fn escape(out: &mut String, t: &str, bars: bool) {
     }
 }
 
-/// Text for a table cell or a line: no line breaks, `|` escaped, no HTML.
+/// Text for a table cell or a line: no line breaks, `|` escaped, no HTML, and no mark that
+/// formats.
 pub fn cell(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
-    escape(&mut out, &joined(t), true);
+    let mut text = Text::to(&mut out);
+    escape(&mut text, &joined(t), true);
+    text.end(true);
     out
 }
 

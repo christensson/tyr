@@ -62,7 +62,11 @@ went into the Markdown as they were.
 ## Consequences
 
 - A new section or sentence of the report is written in the tree, once.
-- All text is escaped, so a `<` or `&` in a name starts no HTML and a `|` ends no cell. In Markdown
-  a `*` or `_` in a name may still format, as it did.
+- All text is escaped, so a `<` or `&` in a name starts no HTML and a `|` ends no cell.
+- In Markdown a `*` or `_` of a name gets a backslash only where it would format
+  (`src/\_\_init\_\_.py`, but `snake_case`), and a backslash one only where it would be left out.
+  What formats depends on the names beside it and on tyr's own `**`, so it is decided on the written
+  line (`written/markdown/names.rs`) and not in the tree. Backticks and links in a name still
+  format, and a web address stays as it stands: code hosts make it a link with every character.
 - The tree is made for a writer, not for a program: what reads a report by machine takes the JSON.
 - The page is of no classified use, as the Markdown is of none: U5 is the JSON.

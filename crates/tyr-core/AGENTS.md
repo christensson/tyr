@@ -115,8 +115,9 @@ change needs, common pitfalls.
   `written.rs` (a report as a document, here so that `tyr-server` can call it; ADR 0074:
   `ReportResult::tree` builds it from `written/{verdict,manifest,baseline,change,events}.rs`, types
   and the `Line` builder in `tree.rs`, no Markdown or HTML there; `markdown.rs` a writer and all
-  its escaping, `html.rs` with `page.css` (at most 3,000 bytes) the other, one page; `texts.rs` texts compared by words, `code.rs` their code blocks by lines, `no_tags.rs`
-  no tag it quotes),
+  its escaping (`markdown/names.rs` the `*`, `_` and `\` of names, on a whole line), `html.rs`
+  with `page.css` (at most 3,000 bytes) the other, one page; `texts.rs` texts compared by words,
+  `code.rs` their code blocks by lines, `no_tags.rs` no tag it quotes),
   `users.rs` (links from the projects that use this one: which count; `Listed`: the
   projects the model lists, the only ones to say anything of; `rests_on`: those and the ones its
   definitions come through, which reports and stamps name; `looked_into`: those a query of the
