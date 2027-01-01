@@ -328,7 +328,9 @@ async fn a_report_is_what_is_asked() {
             let new = r.text.contains("quickly");
             assert_eq!(new, options != "--head v1", "{}", r.command);
             assert_eq!(r.uncommitted, new, "{}", r.command);
-            assert!(r.says.is_some_and(|s| r.text.contains(&s)), "{}", r.command);
+            let says = r.says.unwrap_or_default();
+            assert!(says.contains("error") && !says.ends_with('\n'), "{says:?}");
+            assert!(r.text.contains(&says), "{}", r.command);
         }
         for (args, why) in [
             (json!({"run": true}), "no result files named"),

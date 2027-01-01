@@ -591,6 +591,17 @@ text and a row's context (`Tree:`) as a label above them; its key column is only
 the keys need, at most 11em, wrapping between chips, never inside one; under 760 px the
 key stands above its text.
 
+**Report** (`report.rs`): a `.dialog` over the page, opened by **Report…** (`button.sm`, the same
+function at each of its three places) and from the palette. Under the heading with its ×: of several projects the one
+shown, then Baseline | Change as radio buttons with what each is in muted words, the version's field (mono, its
+label and placeholder by the kind), the checkboxes, and two buttons in place of a choice of format: **Save as
+HTML** (`.primary`, Enter) and **Save as Markdown**, then **Cancel** (**Close** once there is a file). What can't be had is absent, never disabled.
+Under a rule, in a `role="status"`: the loading line; or the file's name and size, **Save it again** (a real link to the same
+bytes), the report's verdict line, uncommitted changes, and the command in a wrapping code box with **Copy**; or the refusal in `.error-text`.
+These stand only beside the options they are of. Both buttons are `aria-busy` while one is made and keep
+the keyboard. The dialog has every key while it is open: Esc closes it, Tab goes round in it, no
+command of the page runs; a press beside it closes it. Its width gives way to the window.
+
 **Model perspective.** A head with **Summary | Source** (a `.seg`, `v`; the Source has its
 own address, `?view=source`, the Summary none), then **Edit** or Read-only; an edit not
 saved shows a `--warn` dot on Source while the Summary is shown, and its text, check and

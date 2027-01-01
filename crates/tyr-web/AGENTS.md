@@ -32,6 +32,7 @@ build it again: `xtask/AGENTS.md`, Pitfalls. `DESIGN.md` says how it looks and b
   `pointing.rs` (Point at another item…, in the item pane and in Review; `Looking`, what links
   would become, also for `change.rs`),
   `pictures.rs` (the images in a text: their sizes asked for before it is drawn), `find.rs` (Ctrl+F),
+  `report.rs` (the Report dialog: a report saved as a file, ADR 0041),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the

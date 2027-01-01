@@ -196,7 +196,7 @@ pub(super) fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 37] = [
+    const COMMANDS: [(&str, &str); 38] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -245,6 +245,10 @@ pub(super) fn Palette() -> impl IntoView {
         ("write-text", "Write text in this document…"),
         ("move-chapter", "Move a chapter…"),
         ("change-chosen", "Change the chosen items…"),
+        (
+            "save-report",
+            "Report: save a baseline or change report as a file",
+        ),
         ("reload", "Read the project again (r)"),
         ("pin", "Pin or unpin the focused item (p)"),
         ("pinned", "Pinned items (')"),
@@ -340,6 +344,7 @@ pub(super) fn Palette() -> impl IntoView {
                     }
                 }
                 "help" => s.help.set(true),
+                "save-report" => crate::report::open(),
                 "tree" => crate::panes::toggle(Pane::Nav),
                 "item-pane" => crate::panes::toggle(Pane::Inspector),
                 "outline" => crate::panes::toggle(Pane::Outline),

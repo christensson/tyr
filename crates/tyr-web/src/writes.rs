@@ -6,7 +6,7 @@ use tyr_core::api::ops;
 
 /// Operations that only the browser calls, not among the core's [`ops`]: these read.
 const READS: &str = "affected chapter deleting downstream files find groups how_far images judged like \
-    links may_undo_split model_lines narrow pins places results reviewed shown split_look \
+    links may_undo_split model_lines narrow pins places results reviewed save_report shown split_look \
     still_lost users";
 
 /// How a call that does not name a hash itself is covered.

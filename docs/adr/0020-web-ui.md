@@ -109,6 +109,11 @@ The plan is in `docs/plans/web-ui.md`.
 - **Nothing of the project is served as a file, but its images** ("Images"). A relative link
   between Markdown files opens the linked file in Document, through the `doc` operation.
   Reading fetches nothing from third parties: a remote image is named, never loaded.
+- **A report is a file to save, not an address** (2027-01, ADR 0041). The dialog gets its text in JSON and hands it
+  to the browser as a download (a `Blob` of a type no browser draws). Rejected: a new tab with the page, which would
+  have the text of others run at tyr's own origin, where the session's cookie works; a `GET` with
+  `Content-Disposition`, where a refusal comes as a file or a bare page and nothing says that it is being
+  made; and a file in the project, on the server's machine, which may not be the reader's.
 - **No git writes**: the web UI reads history through `tyr_core::vcs` only (ADR 0007).
 
 ## Images

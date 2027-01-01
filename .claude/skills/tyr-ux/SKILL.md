@@ -160,6 +160,8 @@ TUI shows, with the same words, rows and keys where a browser allows:
   and beside it the item over the changed target's diff. Activity (`A`) keeps one `Feed`
   of `tyr_core::api::activity` in each: the same rows, words (`By`, `ago`), new rows and
   ● marks, and the same Mark all seen (`s`) and Clear (Delete).
+  The exception: a file for others is no view. **Report…** saves one from the browser, whose user may have
+  neither a shell nor the folder; the TUI's user has `tyr report --out` there (ADR 0041).
 - **The item pane shows the focused item, the one the address names.** In a list
   perspective, choosing a row about one item focuses it (Review: the item being reviewed;
   Impact: the changed or affected item; Check: the problem's item); a row about no item (a

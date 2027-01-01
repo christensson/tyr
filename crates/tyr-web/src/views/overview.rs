@@ -136,7 +136,7 @@ pub(super) fn overview() -> AnyView {
             {part(move || failed.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> }))}
             // Changed in place: the link that has the keyboard keeps it.
             {part(move || lines.get().map(|l| lines_view(&l, &project.get())))}
-            {crate::itemize::start()}
+            <div class="starts">{crate::itemize::start()}{crate::report::button()}</div>
             <p class="muted lead">"Choose an item in the tree, go to one with Ctrl K, or find several in Search (3). Changes by agents (MCP), on disk or here show up live, and the items changed since you looked are marked."</p>
             {part(move || info.get().map(holds))}
             {using::using(ready.into())}

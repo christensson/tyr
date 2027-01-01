@@ -122,6 +122,8 @@ pub struct Store {
     /// changed.
     pub pins: RwSignal<crate::pins::Pinned>,
     pub help: RwSignal<bool>,
+    /// The Report dialog is open, with what it opened with.
+    pub report: RwSignal<Option<crate::report::Opening>>,
     pub feed: RwSignal<bool>,
     pub nav_files: RwSignal<bool>,
     pub filter: RwSignal<String>,
@@ -467,6 +469,7 @@ impl Store {
             palette_pins: RwSignal::new(false),
             pins: RwSignal::new(crate::pins::Pinned::default()),
             help: RwSignal::new(false),
+            report: RwSignal::new(None),
             feed: RwSignal::new(false),
             nav_files: RwSignal::new(saved("tyr-nav").as_deref() == Some("files")),
             filter: RwSignal::new(String::new()),

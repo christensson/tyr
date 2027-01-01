@@ -207,6 +207,8 @@ To repair   2 errors, 3 warnings
   `may be out of date` with why once a file or the project has changed. A link is no test result: only this line
   says that something passed.
 
+**Report…** below them [saves a report](#save-a-report) of the project as a file.
+
 **Projects that use this one** follow below, one row each with its links, reviews and errors in short, such as
 the variants of a [product](product-lines.md). They are projects this one's model lists which link to its
 items or take definitions from it. The numbers are each project's own; a click on its name opens it. One
@@ -408,7 +410,8 @@ their status, since a test can pass while its requirement is only partly tested.
 **Change**, beside the files at the top of Results, names others in one line, with patterns and quotes as
 in a shell: `'logs/night run/*.log' logs/hil.xml`. They are for this browser tab, also after a reload;
 other tabs and windows keep theirs. An empty line shows those `tyr webui` was started with. Files that
-are refused, such as a name that no file has, are told so beside the line, and those shown before stay.
+are refused, such as a name that no file has, are told so beside the line, and those shown before stay. **Report…** beside it
+[saves a report](#save-a-report) with these results.
 
 **At version**, in the same form, judges them at a tag or commit instead, with the requirements, tests
 and model it had, as [`tyr events --head`](events.md#judging-a-version-that-was-released) does (only for a
@@ -522,7 +525,8 @@ uses this one, then the items affected downstream, theirs included (`PROJECT:KEY
 marked **suspect**, **unreviewed** or **reviewed since** where its link is reviewed, with how
 many more changed themselves, and upstream items with a link of their own to a change in another project, and what refers to a
 modified item in its text, as `tyr impact` lists them, and below which files with items or events changed outside of items (not code without any: `git status` and `git diff` show that). **Changes since** takes a branch, tag or commit, and **Compare** applies it;
-empty, it is the last commit. The address keeps it (`?base=main`), to bookmark or share. The chosen item's change shows beside the list. Only with
+empty, it is the last commit. The address keeps it (`?base=main`), to bookmark or share. **Report…** beside it [saves the change](#save-a-report) since that
+version as a file. The chosen item's change shows beside the list. Only with
 `vcs:` in the model.
 
 A document whose [own fields](model.md#documents) changed is a row with the new values. Its name,
@@ -960,6 +964,30 @@ named goes: an item changed after it is asked about again, or left as it is with
 (`R`) and go on with the next link below, **Take back** (`U`) for the last one marked, or **No…** (`x`) for what to do when it does not hold.
 Many links after one small change are [one row](#many-links-after-one-small-change), marked
 together after a question.
+
+### Save a report
+
+**Report…** on [the first page](#the-first-page), beside the files in [Results](#results-of-a-test-run)
+and beside **Compare** in [Impact](#impact), or `Report` in Go to (`Ctrl+K`), makes the
+[report of `tyr report`](review-and-history.md#evidence-reports) as a file to hand on, without a command line:
+
+- **Baseline** is the project at one version: as its files are now, or **Of version** a branch, tag or commit.
+  **With the test results of** is there when this browser tab shows a run; the report is then of the
+  version the run is judged at.
+- **Change** is what changed **Since version**, the last commit when it is empty. From Impact it is the
+  version compared with. A change has no test results, as on the command line.
+- **Judge strictly** gives the verdict of `tyr check --strict`.
+
+**Save as HTML** makes [one page](review-and-history.md#as-a-page) for any browser, **Save as Markdown** the text to
+post on a code host. The browser puts the file with its downloads; **Save it again** is there if it held
+it back, as some do when a report took long. Below stand the report's verdict, whether changes that no commit has are
+in it, and the command that writes the same file, byte for byte, in the folder where `tyr webui` was started;
+sections, paths and the other options of `tyr report` are added there.
+
+The report is made of the files as they are on disk, so what you typed and did not save isn't in it. When
+they change while it is made, it is made once more; when they change again, no report comes and the dialog
+says so. It works with `--readonly` too: nothing in the project is written. Of several projects it is the one
+shown, which the dialog names. Without `vcs:` in the model there is only the baseline of the files as they are.
 
 ### When someone else changed it
 

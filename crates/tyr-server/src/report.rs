@@ -17,6 +17,7 @@ use tyr_core::api::wire::{SaveReportArgs, SavedReport};
 use tyr_core::api::{Workspace, events::results};
 use tyr_core::err;
 use tyr_core::vcs::{Watched, once};
+use tyr_core::written::verdict_line;
 
 use crate::hub::{Hub, Project};
 use crate::{App, answer, asked};
@@ -121,7 +122,7 @@ impl Hub {
                 let name = r.file_name(ask.form);
                 SavedReport {
                     text: r.file(ask.form),
-                    says: tyr_core::written::verdict_line(&r),
+                    says: verdict_line(&r).map(|l| l.trim_end().to_string()),
                     uncommitted: r.manifest.vcs.as_ref().is_some_and(|v| v.dirty),
                     command: self.report_command(p, &args, ws.locations().skip, &name),
                     name,

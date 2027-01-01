@@ -593,7 +593,8 @@ pub fn App() -> impl IntoView {
     crate::keyboard::start();
     let before = StoredValue::new_local(None::<crate::keyboard::Was>);
     Effect::new(move |was: Option<bool>| {
-        let open = s.palette.get() || s.help.get() || s.feed.get();
+        let report = s.report.with(Option::is_some);
+        let open = s.palette.get() || s.help.get() || s.feed.get() || report;
         if open && was != Some(true) {
             before.set_value(Some(crate::keyboard::was()));
         } else if !open && was == Some(true) {
@@ -635,6 +636,7 @@ pub fn App() -> impl IntoView {
                     </div>
                     <Palette/>
                     <Help/>
+                    {crate::report::dialog()}
                     // What comes over the page's right edge, one below the other, so that none
                     // covers another: the agents' requests and the activity, then the notices,
                     // which come and go without moving a button above them.
@@ -677,7 +679,10 @@ fn before_keys() {
         else {
             return;
         };
-        let over = s.palette.get_untracked() || s.help.get_untracked() || s.feed.get_untracked();
+        let over = s.palette.get_untracked()
+            || s.help.get_untracked()
+            || s.feed.get_untracked()
+            || s.report.with_untracked(Option::is_some);
         // What lies over the page closes first.
         let closes = e.key() == "Escape"
             && (s.find.open.get_untracked()
@@ -779,6 +784,16 @@ fn keys() {
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|el| el.closest(FORMS).ok().flatten().is_some());
         let k = e.key();
+        // The Report dialog has every key while it is open: what one opened would lie under it.
+        if s.report.with_untracked(Option::is_some) {
+            if k == "Escape" && !e.is_composing() {
+                s.report.set(None);
+            }
+            if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("k") {
+                e.prevent_default();
+            }
+            return;
+        }
         // Ctrl+F: tyr's find in Browse and Document; again in its bar, the browser's own.
         if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("f") {
             let in_bar = e

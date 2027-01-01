@@ -1338,3 +1338,24 @@ In the web UI's Review `U` and a **Take back** button shall take back the last r
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="975a186b-f584-4a74-9884-aacaa81e8fa0" type="sw-req" status="implemented">
+```
+
+### Save a report from the web UI
+
+The web UI shall open a dialog **Report** by a button **Report…** on the first page, beside the files in Check's Results and beside Impact's **Compare**, and by a command of Go to, and save the report made for it (SW-SRV-12) as a file by a download of the browser.
+
+- It shall offer a baseline or a change, the version the baseline is of or the change is since, the results of the run that this tab shows, and the strict judgement, and have a button for a page (HTML) and one for Markdown. Opened in Impact it shall start with a change since the version the list compares with, not one typed and not compared yet; elsewhere with a baseline, of the version the results are judged at where there are any.
+- What can't be had shall be absent: a change and the version without version control, the results without files of a run or in another project than theirs, and with a change. With several projects it shall name the one it reports on, and close when another is shown.
+- It shall say while a report is made, and then the file's name and size, the report's verdict line, whether uncommitted changes are in it, and the command that writes the same file, or why there is none, with the form as it was. It shall not claim that the browser saved the file, and offer the same file again by a link.
+- What it says shall be of the options above it: a change of one shall end the report on its way and take away what was said of the one before; a closed dialog shall end it too.
+- Nothing of the report shall be drawn in the app, and the file shall be given to the browser as a type it doesn't draw.
+- Tab shall stay in the dialog, no other command of the web UI run while it is open, and closing it give the keyboard back to where it was.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-101</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```

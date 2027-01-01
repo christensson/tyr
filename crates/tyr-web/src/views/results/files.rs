@@ -136,6 +136,32 @@ pub fn named() -> bool {
     at_home() && (store().run_files.line.with(|l| l.1.is_some()) || !of_the_start().0.is_empty())
 }
 
+/// The run that this tab shows, for a report with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunShown {
+    /// Its files, in one line as a shell reads them.
+    pub line: String,
+    /// The version they are judged at, empty for the project as it is now.
+    pub at: String,
+    /// Other files than those of the start, named in this tab.
+    pub own: bool,
+}
+
+fn run_of(named: Option<Named>, start: Named) -> Option<RunShown> {
+    let of_start = start.0.clone();
+    let (line, at) = shown_of(named, start);
+    let own = line != of_start;
+    (!line.trim().is_empty()).then_some(RunShown { line, at, own })
+}
+
+/// The run shown in the project it is of; `None` where there is none, or its model has no events.
+pub fn run_shown() -> Option<RunShown> {
+    let s = store();
+    let here = s.served().is_some_and(|p| p.home && p.events);
+    let named = s.run_files.line.with(|l| l.1.clone());
+    here.then(|| run_of(named, of_the_start())).flatten()
+}
+
 /// What a line asks: whether the server reads its files and has the version, which it then keeps
 /// for this window beside those shown.
 fn tried((line, at): &Named) -> Value {
@@ -171,7 +197,8 @@ pub(super) fn form() -> AnyView {
             view! {
                 <p class="run-named"><span class="muted">"Files"</span><code>{line}</code>{at}
                     <button class="sm" data-opens=FORM on:click=move |_| opens()
-                        title="Name other result files for this tab, or the version to judge them at">{icon(Icon::Pencil)}"Change"</button></p>
+                        title="Name other result files for this tab, or the version to judge them at">{icon(Icon::Pencil)}"Change"</button>
+                    {crate::report::button()}</p>
             }
             .into_any()
         })
@@ -330,6 +357,31 @@ mod tests {
             2
         );
         assert!(!code.contains(&["local", "_storage"].concat()));
+    }
+
+    /// <tyr-item id="1f10873e-c324-46ef-85d0-d1acdd2a0181" type="unittest">
+    /// A report is offered with the run this tab shows, in the line and at the version shown: that of
+    /// the start, or the tab's own, also where only the version is; and with none where no files are named.
+    /// <tyr-link type="verifies" target="975a186b-f584-4a74-9884-aacaa81e8fa0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_report_takes_the_run_shown() {
+        let of = |line: &str, at: &str| (line.to_string(), at.to_string());
+        let run = |line: &str, at: &str, own| {
+            Some(RunShown {
+                line: line.into(),
+                at: at.into(),
+                own,
+            })
+        };
+        let start = of("s.log", "v1");
+        assert_eq!(run_of(None, start.clone()), run("s.log", "v1", false));
+        let named = Some(of("", "v2"));
+        assert_eq!(run_of(named, start.clone()), run("s.log", "v2", false));
+        let named = Some(of("a.log", ""));
+        assert_eq!(run_of(named, start), run("a.log", "", true));
+        assert_eq!(run_of(None, of("", "")), None);
+        assert_eq!(run_of(Some(of(" ", "v2")), of("", "")), None);
     }
 
     /// <tyr-item id="f29abc45-e9d7-42b0-805e-5260b66a2750" type="unittest">

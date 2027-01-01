@@ -723,6 +723,9 @@ ok: 0 errors, 0 warnings
 - A relative FILE goes under the directory of `-C`, else under the current one, also with
   `--project`. Its folder is made when it is missing.
 
+In the web UI [**Report…**](web-ui.md#save-a-report) gives the same file as a download, with the command
+that writes it.
+
 A report written into the project adds nothing to it: a tag that it quotes, such as one in a changed
 code block, is written so that `tyr check` and `tyr events` don't read it (in a `<pre>` block instead of a
 code fence). With `>` instead of `--out`, the shell makes the file before tyr starts, and empties an earlier

@@ -460,6 +460,7 @@ pub(super) fn impact() -> AnyView {
                 <form class="base" on:submit=move |ev| { ev.prevent_default(); by_user(); compare(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
+                    {crate::report::button()}
                 </form>
                 {part(move || match here() {
                     None => crate::shell::loading_block("Loading…"),

@@ -932,8 +932,8 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .commits .whose + .ltitle { min-width: 45%; }
 .commits .whose { flex: 0 1 auto; min-width: 4em; max-width: 35%; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); font-weight: 600; }
 .commit-id { font: var(--t-sm) var(--mono); color: var(--muted); flex: none; }
-.base { display: flex; gap: 6px; align-items: center; margin-bottom: var(--s3); }
-.base label { display: flex; gap: 6px; align-items: center; white-space: nowrap; flex: 1; min-width: 0; font-size: var(--t-ui); }
+.base { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: var(--s3); }
+.base label { display: flex; gap: 6px; align-items: center; white-space: nowrap; flex: 1 1 340px; min-width: 0; font-size: var(--t-ui); }
 .base input { flex: 1; min-width: 0; }
 .diff-item { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); margin-bottom: var(--s3); overflow: hidden; }
 .diff-head { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--panel-2); }
@@ -1025,6 +1025,24 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .dialog { padding: var(--s5) var(--s6); max-height: 80vh; overflow: auto; }
 .dialog:focus { outline: none; }
 .dialog h3 { margin-top: var(--s4); }
+/* The Report dialog (report.rs): the form without a frame of its own, and below it what came of it. */
+.dialog.report h2 { justify-content: space-between; margin-bottom: 0; }
+.dialog.report .of-project { margin: 0; overflow-wrap: anywhere; }
+.dialog.report .edit-form { margin: var(--s3) 0 0; padding: 0; gap: var(--s3); background: none; border: 0; }
+.dialog.report .edit-form > p { margin: 0; }
+.dialog.report input[type=text] { width: 100%; min-width: 0; font-family: var(--mono); }
+.dialog.report label.check { font-size: var(--t-ui); white-space: normal; align-items: baseline; }
+.dialog.report label.check input { flex: none; position: relative; top: 2px; }
+.dialog.report label.check span { min-width: 0; }
+.dialog.report code { overflow-wrap: anywhere; }
+.kinds { display: grid; gap: var(--s1); }
+.report-said { font-size: var(--t-ui); overflow-wrap: anywhere; }
+.report-said > * { margin: var(--s2) 0 0; }
+.report-said > :first-child { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.report-said .same { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); align-items: start; }
+.report-said .same > p { grid-column: 1 / -1; margin: 0; }
+.report-said .same > code { padding: var(--s1) var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); }
+.starts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); margin: var(--s2) 0; }
 dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); font-size: var(--t-ui); }
 dl.keys dd { margin: 0; }
 /* The help: a key of its own for each alternative, the words between them muted, the

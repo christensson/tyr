@@ -30,6 +30,7 @@ mod pins;
 mod pointing;
 mod prelude;
 mod rdiff;
+mod report;
 mod rich;
 mod search;
 mod shell;
