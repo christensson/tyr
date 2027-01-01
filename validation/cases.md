@@ -6425,3 +6425,25 @@ Malfunction it reveals: Items without a value shown as having one.
 <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="cc6f1faa-98a5-41e0-a4cf-cb98f72d62d9" type="case">
+```
+
+### A yes or no used as a list
+
+Fault: Exception (a) and the first list ask for `linked_from("reviews").size() > 0`, and rule (a) of the run for `linked_from("verifies") == 1`: the function answers yes or no, not with a list or a number.
+
+Near miss: Exception (b) asks for `linked_from("reviews")`, rule (b) for `!linked_from("verifies")` and the second list for `linked_from("reviews") == true`.
+
+Expected: `invalid-query` at the first list and for exception (a) and rule (a), with what to write; the model opens. Nothing is excused by either: `R-1` is missing its test, and is `no link` in the run, not out of scope. `R-2` is excepted by (b), and the second list has no finding.
+
+Malfunction it reveals: A list or an exception that finds nothing without a word, or a rule that puts everything out of a run.
+
+```xml tyr
+<tyr-field name="case">invalid-query-list</tyr-field>
+<tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="eafed500-f084-47b6-a198-5bc6b2a00b2b"/>
+</tyr-item>
+```

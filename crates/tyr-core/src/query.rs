@@ -541,6 +541,9 @@ impl Query {
             .flat_map(|i| i.fields.iter().map(|f| f.name.as_str()))
             .collect();
         self.check_multiple(project.model.items.iter())?;
+        if let Some(m) = self.yes_or_no_misused() {
+            return Err(err!(InvalidInput, "{m}"));
+        }
         // Only what the program reads is given to it (an unread variable or function cannot
         // change its answer); `text` as read, for one, costs a pass over every item's text.
         let refs = self.program.references();

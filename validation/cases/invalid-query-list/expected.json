@@ -1,0 +1,745 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "r.md",
+        "line": 3,
+        "message": "<tyr-query q='type == \"req\" && linked_from(\"reviews\").size() > 0'>: linked_from(\"reviews\") is true or false, not a list or an item: write it alone, or !linked_from(\"reviews\"); the column linked_from names the items that link here",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 18,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "links 'verifies': require_incoming: except (a): items: linked_from(\"reviews\") is true or false, not a list or an item: write it alone, or !linked_from(\"reviews\"); the column linked_from names the items that link here",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 3,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "invalid-query",
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 0,
+            "items": "key == \"R-1\" && linked_from(\"reviews\").size() > 0",
+            "reason": "Reviewed at least once."
+          },
+          {
+            "count": 1,
+            "items": "key == \"R-2\" && linked_from(\"reviews\")",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 2 exceptions",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 20,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 18,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "Reviewed, and without a test.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(key == \"R-2\" && linked_from(\"reviews\")))"
+      }
+    ]
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "d718648118c0a08eff9a0f0e0a35fd9453daadc97ba414ffca1b18cd0a65a872",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && !(linked_from(\"verifies\") == 1)",
+            "items_out": 0,
+            "reason": "Not verified by one test."
+          },
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "key == \"R-2\" && !linked_from(\"verifies\")",
+            "items_out": 0,
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 39,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000021",
+              "key": "T-3",
+              "line": 36,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000002",
+              "title": "The test of R-3.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "no_link": 1,
+              "no_link_needed": 1,
+              "pass": 1
+            },
+            "exceptions": [
+              {
+                "count": 0,
+                "items": "key == \"R-1\" && linked_from(\"reviews\").size() > 0",
+                "reason": "Reviewed at least once."
+              },
+              {
+                "count": 1,
+                "items": "key == \"R-2\" && linked_from(\"reviews\")",
+                "reason": "Verified by a review, not by a test."
+              }
+            ],
+            "items": [
+              {
+                "item": {
+                  "end_line": 20,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 18,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Reviewed, and without a test.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "exception": 1,
+                "item": {
+                  "end_line": 24,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 22,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Reviewed, which is all it needs.",
+                  "type": "req"
+                },
+                "status": "no_link_needed",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 28,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 26,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Verified by a test.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000021",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 3,
+      "review": 1,
+      "test": 1
+    },
+    "links": 3,
+    "links_by_type": {
+      "reviews": 2,
+      "verifies": 1
+    },
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 1,
+      "items_referred_to": 0,
+      "lists": 2,
+      "outside_items": 0,
+      "queries": 2,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 0
+    },
+    "tested": {
+      "all_pass": false,
+      "errors": 1,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "d718648118c0a08eff9a0f0e0a35fd9453daadc97ba414ffca1b18cd0a65a872"
+        }
+      ],
+      "ok": false,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "no_link": 1,
+              "no_link_needed": 1,
+              "pass": 1
+            }
+          },
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [
+        {
+          "code": "invalid-query",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+          "severity": "error"
+        }
+      ],
+      "errors": 1,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "d718648118c0a08eff9a0f0e0a35fd9453daadc97ba414ffca1b18cd0a65a872",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && !(linked_from(\"verifies\") == 1)",
+              "items_out": 0,
+              "reason": "Not verified by one test."
+            },
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "key == \"R-2\" && !linked_from(\"verifies\")",
+              "items_out": 0,
+              "reason": "Verified by a review, not by a test."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 39,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000021",
+                "key": "T-3",
+                "line": 36,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000002",
+                "title": "The test of R-3.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "no_link": 1,
+                "no_link_needed": 1,
+                "pass": 1
+              },
+              "exceptions": [
+                {
+                  "count": 0,
+                  "items": "key == \"R-1\" && linked_from(\"reviews\").size() > 0",
+                  "reason": "Reviewed at least once."
+                },
+                {
+                  "count": 1,
+                  "items": "key == \"R-2\" && linked_from(\"reviews\")",
+                  "reason": "Verified by a review, not by a test."
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 20,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 18,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Reviewed, and without a test.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "exception": 1,
+                  "item": {
+                    "end_line": 24,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 22,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Reviewed, which is all it needs.",
+                    "type": "req"
+                  },
+                  "status": "no_link_needed",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 28,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 26,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Verified by a test.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000021",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "9fb2e0a192ac87c7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 18,
+          "title": "Reviewed, and without a test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5d27e386d9e5210a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 22,
+          "title": "Reviewed, which is all it needs.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f0f86848a605a79f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 26,
+          "title": "Verified by a test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "257866e65e7d1454",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "V-1",
+          "line": 30,
+          "title": "The review of both.",
+          "type": "review"
+        },
+        {
+          "file": "r.md",
+          "hash": "aa59797a383a0894",
+          "id": "aaaaaaaa-0000-4000-8000-000000000021",
+          "key": "T-3",
+          "line": 36,
+          "title": "The test of R-3.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "d718648118c0a08eff9a0f0e0a35fd9453daadc97ba414ffca1b18cd0a65a872"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "c8c5127f2d8b4ff9987fdfb401029ba0a9fbc7640d5ca006db94d7d7a9f7c8a7"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 4,
+        "rows": [
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "r.md",
+            "line": 3,
+            "message": "<tyr-query q='type == \"req\" && linked_from(\"reviews\").size() > 0'>: linked_from(\"reviews\") is true or false, not a list or an item: write it alone, or !linked_from(\"reviews\"); the column linked_from names the items that link here",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 18,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "links 'verifies': require_incoming: except (a): items: linked_from(\"reviews\") is true or false, not a list or an item: write it alone, or !linked_from(\"reviews\"); the column linked_from names the items that link here",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--events run.log"
+    ],
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "Reviewed, and without a test."
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 0
+            },
+            "items": "key == \"R-1\" && linked_from(\"reviews\").size() > 0",
+            "reason": "Reviewed at least once."
+          },
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Reviewed, which is all it needs."
+                }
+              ]
+            },
+            "items": "key == \"R-2\" && linked_from(\"reviews\")",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000021",
+                "name": "T-3",
+                "title": "The test of R-3."
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 2 exceptions",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Verified by a test."
+              },
+              "linked": [
+                "T-3"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "excepted": 1,
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 1,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "no_link": 1,
+                "no_link_needed": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

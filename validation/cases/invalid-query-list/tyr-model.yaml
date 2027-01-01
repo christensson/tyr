@@ -1,0 +1,35 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields: [{name: key, type: string, unique: true}]
+  - name: test
+    fields: [{name: key, type: string, unique: true}]
+  - name: review
+    fields: [{name: key, type: string, unique: true}]
+links:
+  - {name: reviews, from: review, to: req}
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'key == "R-1" && linked_from("reviews").size() > 0'
+          reason: Reviewed at least once.
+        - items: 'key == "R-2" && linked_from("reviews")'
+          reason: Verified by a review, not by a test.
+event_sources:
+  - {name: rig, default_event: result}
+events:
+  - name: result
+    label: Test results
+    sources: [rig]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "req" && !(linked_from("verifies") == 1)'
+        reason: Not verified by one test.
+      - items: 'key == "R-2" && !linked_from("verifies")'
+        reason: Verified by a review, not by a test.

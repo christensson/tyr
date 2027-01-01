@@ -1781,6 +1781,17 @@
       ]
     },
     {
+      "case": "invalid-query-list",
+      "hash": "68ba87d9cdba0c8d",
+      "id": "cc6f1faa-98a5-41e0-a4cf-cb98f72d62d9",
+      "title": "A yes or no used as a list",
+      "verifies": [
+        "SW-LIST-16",
+        "SW-CHECK-28",
+        "SW-EVT-25"
+      ]
+    },
+    {
       "case": "invalid-query-never",
       "hash": "768d0eca8b2a9b46",
       "id": "4c755978-c888-411a-9c8d-6be125a9e490",
@@ -3724,7 +3735,8 @@
         "coverage-except-unlisted",
         "events-except-failing",
         "events-except-off",
-        "exception-wrong-value"
+        "exception-wrong-value",
+        "invalid-query-list"
       ],
       "hash": "e50dd7cb16508732",
       "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
@@ -4149,12 +4161,13 @@
         "invalid-out-of-scope",
         "invalid-out-of-scope-external",
         "invalid-out-of-scope-type",
+        "invalid-query-list",
         "out-of-scope-key-gone",
         "out-of-scope-link-type",
         "out-of-scope-source-value",
         "out-of-scope-value-type"
       ],
-      "hash": "c18558f6f8529bd2",
+      "hash": "66fb9f95e52abdf8",
       "id": "eafed500-f084-47b6-a198-5bc6b2a00b2b",
       "key": "SW-EVT-25",
       "title": "Mistakes in a rule of a run",
@@ -4628,7 +4641,7 @@
         "invalid-exception",
         "invalid-exception-external"
       ],
-      "hash": "08554d582a9c14f6",
+      "hash": "3109c1787af2171c",
       "id": "0c8b0838-a380-405e-8246-924c98c1b538",
       "key": "SW-MODEL-25",
       "title": "Exceptions from a required link",

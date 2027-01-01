@@ -9,7 +9,7 @@ use cel::IdedExpr;
 use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
 use super::{
-    DOC_KEYS, DOC_VARIABLES, Query, VARIABLES, ValueExpr, check_lists, multiple_fields,
+    DOC_KEYS, DOC_VARIABLES, FUNCTIONS, Query, VARIABLES, ValueExpr, check_lists, multiple_fields,
     unknown_variable,
 };
 use crate::diagnostic::suggestion;
@@ -270,7 +270,7 @@ fn variable_never(name: &str, value: &Written) -> Option<(String, Option<String>
 /// What is wrong with a query beside its names and the values of its enums: what the model
 /// cannot be refused for, since versions of it that had the slip have to be read.
 pub enum Never {
-    /// A value of a kind that a field does not have.
+    /// A value of a kind that a field does not have, or a yes or no taken for a list.
     Value(String),
     /// A link type that no project here has.
     Link(String),
@@ -710,6 +710,11 @@ impl Query {
         })
     }
 
+    /// That it takes the yes or no of one of tyr's functions for a list, a number or an item.
+    pub(super) fn yes_or_no_misused(&self) -> Option<String> {
+        yes_or_no(self.program.expression())
+    }
+
     /// What it compares or follows that can never be, over the items of `types` in the projects
     /// `ks`, with the documents `docs`: a value of a kind the field does not have, and a link
     /// type that neither these projects and `home` nor one that they list define or use.
@@ -722,6 +727,9 @@ impl Query {
         docs: &[&ItemType],
         held: Held,
     ) -> Option<Never> {
+        if let Some(m) = self.yes_or_no_misused() {
+            return Some(Never::Value(m));
+        }
         let reads = self.reads_of();
         let of_fields = reads.compared.iter().find_map(|(places, value)| {
             let wrong: Option<Vec<_>> = (places.iter())
@@ -908,6 +916,69 @@ impl ValueExpr {
             known.join(", "),
             suggestion(t, &known)
         ))
+    }
+}
+
+/// The first of tyr's functions whose yes or no `e` takes for something else: the list of the
+/// items it is about, their number, or one of them. CEL fails on that item by item, or finds
+/// the two unequal, and the query finds nothing without a word. What can be meant of a yes or no
+/// (`== true`, `==` another function, `? :`, `in` a list of them) is none.
+fn yes_or_no(e: &IdedExpr) -> Option<String> {
+    let taken = |x: &IdedExpr| match &x.expr {
+        Expr::Call(c) if c.target.is_none() && FUNCTIONS.contains(&c.func_name.as_str()) => {
+            let args: Vec<String> = (c.args.iter())
+                .map(|a| text(a).map_or("…".into(), |t| format!("\"{t}\"")))
+                .collect();
+            let call = format!("{}({})", c.func_name, args.join(", "));
+            let list = match c.func_name.as_str() {
+                "linked_from" => "; the column linked_from names the items that link here",
+                "links_to" => "; the list is links: links.exists(l, l.type == \"TYPE\")",
+                _ => "",
+            };
+            Some(format!(
+                "{call} is true or false, not a list or an item: write it alone, or !{call}{list}"
+            ))
+        }
+        _ => None,
+    };
+    // Written out, and no yes or no.
+    let other = |x: &IdedExpr| match &x.expr {
+        Expr::Literal(l) => !matches!(l, LiteralValue::Boolean(_)),
+        Expr::List(_) | Expr::Map(_) => true,
+        _ => false,
+    };
+    match &e.expr {
+        Expr::Call(c) => {
+            use operators::*;
+            let wrong = match (c.func_name.as_str(), c.args.as_slice()) {
+                (EQUALS | NOT_EQUALS | LESS | LESS_EQUALS | GREATER | GREATER_EQUALS, [a, b]) => {
+                    (Some(a).filter(|_| other(b)).and_then(taken))
+                        .or_else(|| Some(b).filter(|_| other(a)).and_then(taken))
+                }
+                (ADD | SUBSTRACT | MULTIPLY | DIVIDE | MODULO, [a, b]) => {
+                    taken(a).or_else(|| taken(b))
+                }
+                (INDEX | NEGATE | "size", [a, ..]) => taken(a),
+                (IN, [_, list]) => taken(list),
+                _ => None,
+            };
+            let target = c.target.as_deref();
+            (target.and_then(taken))
+                .or(wrong)
+                .or_else(|| target.into_iter().chain(&c.args).find_map(yes_or_no))
+        }
+        Expr::Select(s) => taken(&s.operand).or_else(|| yes_or_no(&s.operand)),
+        Expr::Comprehension(c) => (taken(&c.iter_range)).or_else(|| {
+            [&c.iter_range, &c.loop_cond, &c.loop_step, &c.result]
+                .into_iter()
+                .find_map(yes_or_no)
+        }),
+        Expr::List(l) => l.elements.iter().find_map(yes_or_no),
+        Expr::Map(m) => m.entries.iter().find_map(|en| match &en.expr {
+            EntryExpr::MapEntry(me) => yes_or_no(&me.key).or_else(|| yes_or_no(&me.value)),
+            EntryExpr::StructField(_) => None,
+        }),
+        _ => None,
     }
 }
 
@@ -1452,6 +1523,69 @@ mod tests {
         let r = crate::api::list::list(ws, &args).map_err(|e| e.message)?;
         let keys = r.items.into_iter().filter_map(|i| i.summary.key);
         Ok(keys.collect::<Vec<_>>().join(" "))
+    }
+
+    /// <tyr-item id="f27f124b-df6f-4a51-8e8b-5f4c9a1ea101" type="unittest">
+    /// `tyr list` refuses a query that takes the yes or no of one of tyr's functions for a list,
+    /// a number or an item, wherever it stands in the query and whatever would hide it, saying
+    /// what to write; it answers one that uses it as a yes or no, also compared, chosen by,
+    /// listed or looked for, and one of a list that has the function in its test.
+    /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_yes_or_no_is_no_list() {
+        let (_d, ws) = kinds(true);
+        let alone = |call: &str| {
+            format!("{call} is true or false, not a list or an item: write it alone, or !{call}")
+        };
+        let from = "linked_from(\"needs\")";
+        for (q, call) in [
+            ("linked_from(\"needs\").size() > 0", from),
+            ("size(linked_from(\"needs\")) > 0", from),
+            ("linked_from(\"needs\").exists(l, l == \"A\")", from),
+            ("linked_from(\"needs\").all(l, l == \"A\")", from),
+            ("linked_from(\"needs\").filter(l, true) == []", from),
+            ("linked_from(\"needs\").map(l, l) == []", from),
+            ("\"A\" in linked_from(\"needs\")", from),
+            ("linked_from(\"needs\")[0] == \"A\"", from),
+            ("linked_from(\"needs\") == 0", from),
+            ("0 < linked_from(\"needs\")", from),
+            ("linked_from(\"needs\") != []", from),
+            ("linked_from(\"needs\") + 1 > 0", from),
+            ("linked_from(\"needs\").key == \"A\"", from),
+            ("key == \"A\" || linked_from(\"needs\") > 0", from),
+            ("key == \"A\" ? true : !(linked_from(\"needs\") == 1)", from),
+            ("rigs.exists(r, linked_from(\"needs\").size() > 1)", from),
+            ("[linked_from(\"needs\").size()] == [0]", from),
+            ("links_to(\"refines\").size() > 0", "links_to(\"refines\")"),
+            ("related(\"A\") == \"B\"", "related(\"A\")"),
+            (
+                "size(reaches(\"A\", \"needs\")) == 1",
+                "reaches(\"A\", \"needs\")",
+            ),
+            ("\"A\" in reached_by(\"B\")", "reached_by(\"B\")"),
+            ("selected(\"scope\").size() > 0", "selected(\"scope\")"),
+        ] {
+            let e = listed(&ws, q, "").expect_err(q);
+            assert!(e.contains(&alone(call)), "{q}: {e}");
+        }
+        for (q, want) in [
+            ("linked_from(\"needs\") == true", ""),
+            ("linked_from(\"needs\") != true", "A B"),
+            ("linked_from(\"needs\") == links_to(\"refines\")", "A B"),
+            ("(linked_from(\"needs\") ? 1 : 0) == 0", "A B"),
+            ("linked_from(\"needs\") in [false]", "A B"),
+            (
+                "[linked_from(\"needs\"), links_to(\"refines\")].all(b, !b)",
+                "A B",
+            ),
+            ("links.filter(l, linked_from(\"needs\")).size() == 0", "A B"),
+            ("size([1].filter(x, !linked_from(\"needs\"))) == 1", "A B"),
+            ("string(linked_from(\"needs\")) == \"false\"", "A B"),
+            ("key + \"linked_from().size()\" != \"\"", "A B"),
+        ] {
+            assert_eq!(listed(&ws, q, "").as_deref(), Ok(want), "{q}");
+        }
     }
 
     /// <tyr-item id="7a372410-dca0-4e0c-bd9f-f7b514cbb249" type="unittest">

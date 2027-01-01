@@ -62,6 +62,9 @@ not verified, not to leave it out.
   rule excuses nothing. They are not refused when the model is read: it would not open at all,
   and an old version with the slip could be neither judged (`--head`) nor compared. A key that
   no item has is a warning: `key != "R-5"` excuses R-5 once it has another key.
+- **A function that answers yes or no, used as a list or a number**
+  (`linked_from("x").size() > 0`), is such a mistake (amended 2027-01): lists refuse it, a rule
+  with it excuses nothing, and the model still opens.
 - **`has(fields.X)` asks everywhere whether a value is given** (amended 2027-01), in a rule as in
   a list. In lists it was true of a field of several values that is not set, since such a field
   reads as an empty list there; it still does, where its value is read.

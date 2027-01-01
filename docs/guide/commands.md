@@ -860,8 +860,9 @@ use (`"uk" in market`).
 
 A query that can never match is refused too, since its empty answer (or, with a negation,
 every item) would look like a result: a misspelt field, a value its enum does not have, an
-item type the model does not define, a value of a kind the field never holds, and a link type
-that neither this project nor one its model lists has. A value is written as the model defines it, not as a
+item type the model does not define, a value of a kind the field never holds, a link type
+that neither this project nor one its model lists has, and a function that answers yes or no
+used as a list, a number or an item. A value is written as the model defines it, not as a
 label shows it, and a field of another project is queried there:
 
 ```text
@@ -873,6 +874,8 @@ $ tyr list -q 'latency_ms != "10"'
 error: latency_ms is a number, never "10"; write 10.0
 $ tyr list -q '!linked_from("verifes")'
 error: unknown link type 'verifes' (there are: refines, verifies); did you mean 'verifies'?
+$ tyr list -q 'linked_from("verifies").size() > 1'
+error: linked_from("verifies") is true or false, not a list or an item: write it alone, or !linked_from("verifies"); the column linked_from names the items that link here
 ```
 
 The same holds for `--field`, over MCP and in Search of both UIs; `tyr check` reports such a

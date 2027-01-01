@@ -353,3 +353,62 @@ fn a_split_requirement_names_the_old_one() {
     let log = run(&["log", "-p", "-n", "1"]);
     assert!(log.contains(words), "{log}");
 }
+
+/// <tyr-item id="cf86a2e4-ce1e-4ed7-9769-4d5a7da660d1" type="integrationtest">
+/// A list asked with a yes or no used as a list is refused with exit status 2 and what to
+/// write, also its count and a change by query, which writes nothing. An old version whose
+/// model has such an exception still opens and is compared with, and `check` reports it once.
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_yes_or_no_used_as_a_list_is_refused_and_an_old_slip_read() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = common::real_path(d.path());
+    if !git(&dir, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases")
+        .join("invalid-query-list");
+    let model = std::fs::read_to_string(case.join("tyr-model.yaml")).unwrap();
+    std::fs::write(dir.join("tyr-model.yaml"), format!("vcs: git\n{model}")).unwrap();
+    std::fs::copy(case.join("r.md"), dir.join("r.md")).unwrap();
+    for args in [&["add", "-A"][..], &["commit", "-qm", "The slip"]] {
+        assert!(git(&dir, args));
+    }
+    let slip = "type == \"req\" && linked_from(\"reviews\").size() > 0";
+    for args in [
+        &["list", "-q", slip][..],
+        &["list", "-q", slip, "--count"],
+        &["set", "-q", slip, "key=R-9"],
+    ] {
+        let r = tyr(&dir, args);
+        assert_eq!((r.code, r.stdout.as_str()), (2, ""), "{args:?}");
+        let want = "error: linked_from(\"reviews\") is true or false, not a list or an item: write it alone";
+        assert!(r.stderr.contains(want), "{}", r.stderr);
+    }
+    let fixed = model
+        .replace(
+            "linked_from(\"reviews\").size() > 0",
+            "linked_from(\"reviews\")",
+        )
+        .replace(
+            "linked_from(\"verifies\") == 1",
+            "linked_from(\"verifies\")",
+        );
+    std::fs::write(dir.join("tyr-model.yaml"), format!("vcs: git\n{fixed}")).unwrap();
+    let text = std::fs::read_to_string(dir.join("r.md")).unwrap();
+    let text = text.replace("The test of R-3.", "The one test of R-3.");
+    std::fs::write(dir.join("r.md"), text).unwrap();
+    let r = tyr(&dir, &["check"]);
+    assert_eq!(
+        r.stdout.matches("[invalid-query]").count(),
+        1,
+        "{}",
+        r.stdout
+    );
+    let r = tyr(&dir, &["diff", "--base", "HEAD"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("T-3"), "{}", r.stdout);
+}

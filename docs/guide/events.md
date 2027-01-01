@@ -638,7 +638,8 @@ events:
     it instead, once that project is loaded (`invalid-query`, an error; a warning while a
     project is not available), and the rule excuses nothing.
   - A link type that no project here has (`!linked_from("verifes")`), and a value of a kind the
-    field never holds (`key != 3`), are the same error, also for this project's own items. The
+    field never holds (`key != 3`), and a yes or no used as a list
+    (`linked_from("verifies").size() > 0`), are the same error, also for this project's own items. The
     model still opens, so that an old version with the slip can be judged. A link type is a
     warning while a project the model lists is not available.
   - A key that no item has (`key != "SW-5"`, once SW-5 is SW-12) is a warning (`unknown-key`),
