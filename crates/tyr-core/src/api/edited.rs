@@ -124,13 +124,23 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
     Ok(Edited {
         changed,
         findings: [errors, suspect, rest, stale].concat(),
-        still: still(before, now, &changed_ids),
+        still: still_of(before, now, &changed_ids),
     })
 }
 
-/// What of the items `changed` is decided as before, with another content. An id that two items
+/// What of the items changed from `before` to `now` is decided as before, with another content. An id that two items
 /// have says not which was which: `check` names it, and nothing is said here.
-fn still(before: &Workspace, now: &Workspace, changed: &HashSet<&str>) -> Option<StillDecided> {
+pub fn still(before: &Workspace, now: &Workspace) -> Option<StillDecided> {
+    let delta = Delta::between(before.snapshot(), now.snapshot());
+    still_of(
+        before,
+        now,
+        &delta.changed.iter().map(String::as_str).collect(),
+    )
+}
+
+/// [`still`] of the items `changed`.
+fn still_of(before: &Workspace, now: &Workspace, changed: &HashSet<&str>) -> Option<StillDecided> {
     let by_id = |ws: &'_ Workspace| -> HashMap<String, Option<usize>> {
         let mut all = HashMap::new();
         for (i, it) in ws.project().items.iter().enumerate() {

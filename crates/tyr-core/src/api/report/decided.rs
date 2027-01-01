@@ -12,6 +12,7 @@ use crate::api::scope::Scope;
 use crate::api::still_decided::{self, links_gone, target};
 use crate::decided::{self, Decided};
 use crate::graph::ItemRef;
+use crate::model::{FieldDef, FieldKind, Model};
 use crate::review::same::Counted;
 use crate::scan::Item;
 
@@ -160,6 +161,44 @@ fn parts((base, old): (&Workspace, &Item), (head, new): (&Workspace, &Item)) -> 
     out
 }
 
+/// The field of items of type `new` in the model `to` that is `field` of type `old` in `from`:
+/// by its name, else the one field that `to` alone has there with a `done:`, where `from` alone
+/// has the old one and no other: the model gave it another name.
+fn field_in<'a>(
+    (from, old, field): (&Model, &str, &str),
+    (to, new): (&'a Model, &str),
+) -> Option<&'a FieldDef> {
+    let has = |m: &Model, t: &str, f: &str| m.item_type(t).is_some_and(|t| t.field(f).is_some());
+    if has(to, new, field) {
+        return decided::fields(to, new).find(|f| f.name == field);
+    }
+    let mut lost = decided::fields(from, old).filter(|f| !has(to, new, &f.name));
+    if lost.next().is_none_or(|f| f.name != field) || lost.next().is_some() {
+        return None;
+    }
+    let mut new_ones = decided::fields(to, new).filter(|f| !has(from, old, &f.name));
+    let one = new_ones.next()?;
+    new_ones.next().is_none().then_some(one)
+}
+
+/// Whether the value `was` of field `old` is called `is` in `new`: of their values each model
+/// has one alone, these two, so that no other can be meant.
+fn same_value((old, was): (&FieldDef, &str), (new, is): (&FieldDef, &str)) -> bool {
+    let (FieldKind::Enum(a), FieldKind::Enum(b)) = (&old.kind, &new.kind) else {
+        return was == is;
+    };
+    let alone = |of: &[String], other: &[String], v: &str| {
+        let mut left = of.iter().filter(|x| !other.contains(x));
+        left.next().is_some_and(|x| x == v) && left.next().is_none()
+    };
+    was == is || (alone(a, b, was) && alone(b, a, is))
+}
+
+/// Whether the change left the item's type as it was, but for a name that only the model changed.
+fn same_type(old: &Item, new: &Item, now: &Model) -> bool {
+    new.item_type == old.item_type || now.item_type(&old.item_type).is_none()
+}
+
 /// What became of the items of `base` in `scope` that were decided there. `rev`: its name.
 pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope: &Scope) -> Found {
     let (then, now) = (&base.project().model, &head.project().model);
@@ -195,17 +234,17 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
                 c.values.push(v.to_string());
             }
             let mut parts = Vec::new();
+            let mut name = &field.name;
             let became = match new {
                 _ if twice => DecidedNow::NotCompared,
                 None => DecidedNow::Gone,
                 Some(new) if new.obsolete => DecidedNow::Obsolete,
                 Some(new) => {
-                    let decides =
-                        decided::fields(now, &new.item_type).any(|f| f.name == field.name);
-                    // Its type, as it is there, has another rule; no one changed the item's.
-                    let same_type =
-                        new.item_type == old.item_type || now.item_type(&old.item_type).is_none();
-                    if !decides && same_type {
+                    let same_type = same_type(old, new, now);
+                    let def = field_in((then, &old.item_type, &field.name), (now, &new.item_type));
+                    name = def.map_or(&field.name, |f| &f.name);
+                    // No one changed the item: the model has another rule.
+                    if def.is_none() && same_type {
                         c.not_compared += 1;
                         by_model.entry(key).or_default().insert(&old.id);
                         continue;
@@ -214,15 +253,17 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
                         changed.get_or_insert_with(|| self::parts((base, old), (head, new))),
                     );
                     let stands = decided::values(now, new);
-                    match stands.iter().find(|d| d.field.name == field.name) {
-                        Some(d) if d.value != v => DecidedNow::Otherwise,
+                    match stands.iter().find(|d| d.field.name == *name) {
+                        Some(d) if !same_value((field, v), (d.field, d.value)) => {
+                            DecidedNow::Otherwise
+                        }
                         Some(_) if parts.is_empty() => {
                             c.same += 1;
                             continue;
                         }
                         Some(_) => DecidedNow::Changed,
                         None => {
-                            if value(new, &field.name) == Some(v) {
+                            if same_type && value(new, name) == Some(v) {
                                 by_model.entry(key).or_default().insert(&old.id);
                             }
                             DecidedNow::NoLonger
@@ -248,7 +289,7 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
                 was: v.to_string(),
                 now: new
                     .filter(|_| !matches!(became, DecidedNow::NotCompared))
-                    .and_then(|n| value(n, &field.name))
+                    .and_then(|n| value(n, name))
                     .map(str::to_string),
                 parts,
             });
@@ -268,17 +309,20 @@ pub(super) fn decided_then(head: &Workspace, base: &Workspace, rev: &str, scope:
             continue;
         }
         for d in decided::values(now, it) {
-            let before = old.and_then(|o| value(o, &d.field.name));
+            // What it was called at the base.
+            let name = old
+                .and_then(|o| field_in((now, &it.item_type, &d.field.name), (then, &o.item_type)))
+                .map_or(&d.field.name, |f| &f.name);
+            let before = old.and_then(|o| value(o, name));
             let decided_then = old.is_some_and(|o| {
-                decided::values(then, o)
-                    .iter()
-                    .any(|x| x.field.name == d.field.name)
+                let was = decided::values(then, o);
+                was.iter().any(|x| x.field.name == *name)
             });
             if decided_then {
                 continue;
             }
             let key = (it.item_type.clone(), d.field.name.clone());
-            if before == Some(d.value) {
+            if before == Some(d.value) && old.is_some_and(|o| same_type(o, it, now)) {
                 // Put in force again, or decided by what the model says now: nobody did it.
                 if !old.is_some_and(|o| o.obsolete) {
                     by_model.entry(key).or_default().insert(&it.id);
@@ -541,6 +585,44 @@ mod tests {
                 note("2 items")
             )
         );
+        // Another type given to an item, one that no value decides: the item's change.
+        let note = "  - name: note\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: {type: enum, values: [draft, agreed, built]}}\nlinks:";
+        let two = MODEL.replace("links:", note);
+        let as_note = |t: &str| t.replacen("type=\"req\"", "type=\"note\"", 1);
+        for there in [true, false] {
+            let (from, to) = match there {
+                true => (base.clone(), as_note(&base)),
+                false => (as_note(&base), base.clone()),
+            };
+            let Some(q) = Project::new(&from) else { return };
+            q.write("tyr-model.yaml", &two);
+            git(q.0.path(), &["commit", "-qam", "two types"]);
+            q.write("r.md", &to);
+            let (counts, rows, notes) = q.said();
+            assert!(notes.is_empty(), "{notes:?}");
+            match there {
+                true => assert_eq!(rows, ["R-1 NoLonger agreed>agreed type"]),
+                false => assert_eq!(counts, ["1 built; of these 1 the same · 1 newly agreed"]),
+            }
+        }
+        // The names of the field and of a value, with the items.
+        let renamed = |t: &str| t.replace("status", "state").replace("agreed", "accepted");
+        p.write("tyr-model.yaml", &renamed(MODEL));
+        p.write("r.md", &renamed(&base));
+        assert_eq!(
+            p.said(),
+            (
+                vec!["2 agreed or built; of these 2 the same".into()],
+                vec![],
+                vec![]
+            )
+        );
+        // Two values renamed: which is which is not known, and none is told as the same.
+        let two = |t: &str| t.replace("agreed", "accepted").replace("built", "shipped");
+        p.write("tyr-model.yaml", &two(MODEL));
+        p.write("r.md", &two(&base));
+        let (counts, rows, _) = p.said();
+        assert_eq!(rows.len(), 2, "{counts:?} {rows:?}");
         // Names that the model changed, and the items with it.
         p.write(
             "tyr-model.yaml",

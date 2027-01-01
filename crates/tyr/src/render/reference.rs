@@ -44,6 +44,7 @@ impl Text for RefResult {
                 s.dim(&format!("at {}:{}", self.file, self.line))
             ));
             out.push_str(&findings_text(s, &self.findings));
+            out.push_str(&still_text(s, self.still.as_ref(), false));
             return out;
         }
         let mut out = format!("referred: {host}\n");

@@ -58,7 +58,7 @@ the command's summary from the help.
 | `tyr delete ITEM… [--force] [--keep-text]` | Delete items that nothing else links to: samples or drafts that were never released, or the item of a test that goes (in a source file only its comment); one of two with the same id by `FILE:LINE`. Refused for one in a Markdown file that a tag holds (`vcs: git`; `--force` deletes it): retire that with `tyr obsolete` ([more](#tyr-delete)). |
 | `tyr move ITEM…\|-q QUERY (--before ITEM\|--after ITEM\|--under HEADING [--first] [--line N]\|--line N [--expected-line CODE]\|--to FILE)` | Move items next to an item, under a heading or into a file. In a source file also above the code on a line. Ids, fields, links and text stay ([more](#tyr-move)). |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM [--expected HASH]] [--list [--all]] [-q\|--query CEL] [--limit N] [--group ID] [--no-reviewed-version] [--stamp] [--strict] [--tui] [--readonly] [--no-mouse]` | Mark links reviewed after their targets changed: see [Reviewed links](review-and-history.md#reviewed-links). Without ITEM\|PATH, or with `--list`, it lists the links to review and changes nothing ([more](#tyr-review)). |
-| `tyr edit ITEM` | Open an item in your editor, then check its file. |
+| `tyr edit ITEM` | Open an item in your editor, then check its file. Says first when the changed item is [still decided as before](review-and-history.md#when-a-decided-item-changes). |
 
 Every write ends with what it changed in the report of `check --strict` about the items it
 touched, a line each: a missing required link, a placeholder, a wording rule not met, links

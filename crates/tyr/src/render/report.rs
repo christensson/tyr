@@ -1865,7 +1865,7 @@ fn decided_changed(r: &Rows<DecidedChanged>) -> String {
         let now = match d.became {
             DecidedNow::Changed | DecidedNow::Otherwise => value(),
             DecidedNow::NoLonger if d.now.as_ref() == Some(&d.was) => {
-                format!("{}, which the model does not count as decided now", d.was)
+                format!("{}, which does not mean decided there now", d.was)
             }
             DecidedNow::NoLonger => value(),
             DecidedNow::Obsolete => "obsolete".to_string(),

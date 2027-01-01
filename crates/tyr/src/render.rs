@@ -123,7 +123,7 @@ fn findings_text(s: &Styles, findings: &[String]) -> String {
 }
 
 /// That an item is decided as before though its content changed: no warning, and the last line.
-fn still_text(s: &Styles, still: Option<&StillDecided>, checked: bool) -> String {
+pub(crate) fn still_text(s: &Styles, still: Option<&StillDecided>, checked: bool) -> String {
     still.map_or(String::new(), |d| {
         format!("  {}\n", s.cmd(&d.said(checked)))
     })

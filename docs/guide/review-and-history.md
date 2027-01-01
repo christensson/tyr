@@ -189,7 +189,7 @@ changed: R-4 1c2d3e4f req  The pump stops within 4 s.
 It is no warning, and nothing is set back: a typo needs no new agreement. It is said of the type, the
 text and the fields that count in a review, and of a link that is gone (`now without its link refines
 R-3`), by `tyr set`, `unlink`, `link --instead-of`, `ref` and a split, and by both UIs, also after
-your own editor in the terminal UI. Not of a link added, a move, an obsolete item, or a status set in
+your own editor (`tyr edit`, `e` in the terminal UI). Not of a document, a link added, a move, an obsolete item, or a status set in
 the same call. The command names the value that the model lists before the first decided one; where
 that one is a refusal such as `rejected`, there is none.
 

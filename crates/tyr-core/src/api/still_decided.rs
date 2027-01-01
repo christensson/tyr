@@ -40,6 +40,8 @@ pub(crate) struct Looked {
     parts: Vec<String>,
     /// The targets of the links gone, by type: at most one more than are named.
     links: BTreeMap<String, BTreeSet<String>>,
+    /// The project the items are in, where the one opened is another: a command names it.
+    project: Option<String>,
     /// What sets each item back; `None` once two items differ, or one has nothing.
     back: Option<Option<(String, String)>>,
 }
@@ -71,6 +73,7 @@ impl Looked {
             return;
         }
         self.count += 1;
+        self.project = now.home_id().map(str::to_string);
         if self.items.len() < NAMED {
             (self.items).push(crate::graph::key_or_short(now.project(), after));
         }
@@ -99,8 +102,12 @@ impl Looked {
                 all.join(" ")
             }
         };
-        let back = (self.back.flatten())
-            .map(|(field, value)| format!("tyr set {named} {field}={}", command_word(&value)));
+        let project = (self.project).map_or(String::new(), |p| {
+            format!(" --project {}", command_word(&p))
+        });
+        let back = (self.back.flatten()).map(|(field, value)| {
+            format!("tyr set {named} {field}={}{project}", command_word(&value))
+        });
         let mut parts = self.parts;
         for (link_type, to) in self.links {
             match to.len() > NAMED {

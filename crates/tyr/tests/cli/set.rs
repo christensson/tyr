@@ -1106,6 +1106,10 @@ fn says_what_stays_decided() {
         &["ref", "R-4", "R-1", "--list"],
         &format!("R-4 stays agreed, now with another text {}", back("R-4")),
     );
+    last(
+        &["ref", "R-4", "R-1", "--remove"],
+        &format!("R-4 stays agreed, now with another text {}", back("R-4")),
+    );
     let more = ["set", "R-6", "--text", "The tank holds 5 l. It is red."];
     last(
         &more,
@@ -1161,4 +1165,56 @@ fn says_what_stays_decided() {
         assert_eq!(r.code, 0, "{}", r.stderr);
         assert!(!r.stdout.contains(" stay"), "{}", r.stdout);
     }
+}
+
+/// <tyr-item id="b1f0c6de-2a53-4d0e-9a3c-7c1e5d2f4a96" type="integrationtest">
+/// `tyr edit` says before the check's result that the item changed in the editor is decided as
+/// before; of an item of another project the command names that project, as `set --project` does.
+/// <tyr-link type="verifies" target="8f21c465-cbdd-487b-8232-110aeaf456ef"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn says_what_stays_decided_after_the_editor() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (app, lib) = (d.path().join("app"), d.path().join("lib"));
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/report-change-decided/base");
+    let model = read(&case, "tyr-model.yaml").replace("vcs: git\n", "");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&lib).unwrap();
+    write_file(&lib, "tyr-model.yaml", &format!("id: demo/lib\n{model}"));
+    write_file(&lib, "r.md", &read(&case, "r.md"));
+    let externals = "id: demo/app\nexternals:\n  - {id: demo/lib, path: ../lib}\n";
+    write_file(&app, "tyr-model.yaml", &format!("{externals}{model}"));
+    let script = d.path().join("ed");
+    write_file(
+        d.path(),
+        "ed",
+        "#!/bin/sh\nfor f; do :; done\nf=${f%%:*}\nsed 's/within 2 s/within 4 s/' \"$f\" > \"$f.new\" && mv \"$f.new\" \"$f\"\n",
+    );
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ed = script.to_str().unwrap();
+    let edit = |p: &std::path::Path, args: &[&str]| {
+        let r = tyr_env(p, args, &[("EDITOR", ed), ("VISUAL", ed)]);
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{}", r.stdout);
+        r
+    };
+    let text = edit(&app, &["edit", "R-2"]).stdout;
+    let line = "  R-2 stays agreed, now with another text (`tyr set R-2 status=in_review --project demo/lib` sets it back)\n";
+    assert!(text.starts_with(line), "{text}");
+    // Nothing changed in the editor.
+    assert!(!edit(&app, &["edit", "R-2"]).stdout.contains(" stays "));
+    let j = edit(&lib, &["edit", "R-3", "--format", "json"]).json();
+    assert!(j.get("still").is_none(), "{j}");
+    write_file(&lib, "r.md", &read(&case, "r.md"));
+    let j = edit(&lib, &["edit", "R-2", "--format", "json"]).json();
+    assert_eq!(j["still"]["back"], "tyr set R-2 status=in_review");
+    let r = tyr(&app, &["set", "R-3", "limit=7", "--project", "demo/lib"]);
+    assert!(
+        r.stdout
+            .contains("(`tyr set R-3 status=in_review --project demo/lib` sets it back)"),
+        "{}",
+        r.stdout
+    );
 }

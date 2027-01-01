@@ -2348,11 +2348,31 @@ fn run_project(
                 let it = ws.snapshot().world().item(r);
                 (it.path.clone(), it.line, it.col)
             };
+            // The project the item is in, as it is before.
+            let there = |ws: &Workspace| match ws.snapshot().world().member(r.project) {
+                Some(m) if !r.is_local() => {
+                    let home = m.project.model.id.clone().map(|id| api::Home {
+                        dir: ws.project().model.root.clone(),
+                        vcs: ws.project().model.vcs,
+                        id,
+                        read_only: None,
+                    });
+                    Workspace::open(&m.project.model.root, Access::ReadOnly)
+                        .ok()
+                        .map(|w| w.with_home(home))
+                }
+                _ => Some(ws.clone()),
+            };
+            let before = there(ws);
             editor::open(&path, line, col)?;
             // Report what the edit left behind in that file.
             ws.refresh()?;
+            let mut now = there(ws);
+            let still = (before.as_ref().zip(now.as_ref()))
+                .and_then(|(before, now)| tyr_core::api::edited::still(before, now));
+            // Checked in its own project, in which the path is.
             let r = check::run(
-                ws,
+                now.as_mut().unwrap_or(ws),
                 &check::CheckArgs {
                     paths: vec![path.to_string_lossy().into_owned()],
                     fix: false,
@@ -2364,7 +2384,18 @@ fn run_project(
                     stamp: false,
                 },
             )?;
-            emit(f, &r, |s| r.text(s))?;
+            #[derive(Serialize)]
+            struct Left<'a> {
+                #[serde(flatten)]
+                check: &'a check::CheckResult,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                still: Option<api::still_decided::StillDecided>,
+            }
+            let left = Left { check: &r, still };
+            emit(f, &left, |s| {
+                let said = crate::render::still_text(s, left.still.as_ref(), false);
+                format!("{said}{}", r.text(s))
+            })?;
             return Ok(if r.ok {
                 ExitCode::SUCCESS
             } else {
