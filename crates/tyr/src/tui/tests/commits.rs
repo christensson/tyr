@@ -170,3 +170,40 @@ fn a_diff_says_where_the_text_stood() {
         assert!(s.contains("its text stood in 0b0e51a1"), "{w}: {s}");
     }
 }
+
+/// <tyr-item id="2375e8cd-3da0-455f-aaf8-f4dff2b78c1b" type="unittest">
+/// Impact says at 160 and 100 columns which files changed outside of items, also where no
+/// item did, and the Log at its end how many commits it does not list.
+/// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_no_item_holds_is_told() {
+    let Some((d, _)) = two_projects() else {
+        return;
+    };
+    let p = d.path();
+    std::fs::write(p.join("speedwatch.c"), "int limit = 250;\n").unwrap();
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-qm", "Code"]));
+    std::fs::write(p.join("speedwatch.c"), "int limit = 900;\n").unwrap();
+    let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    let line = "Outside of items, 1 file changed: speedwatch.c";
+    press(&mut app, KeyCode::Char('6'));
+    for w in [160, 100] {
+        let s = screen(&app, w, 30);
+        assert!(s.contains("No item changed since"), "{s}");
+        assert!(
+            s.contains("Outside of items, 1") && s.contains("speedwatch.c"),
+            "{w}: {s}"
+        );
+    }
+    assert_eq!(app.impact.as_ref().unwrap().notes[0], line);
+    press(&mut app, KeyCode::Char('7'));
+    press(&mut app, KeyCode::Char('z'));
+    press(&mut app, KeyCode::Char('a'));
+    let s = screen(&app, 160, 30);
+    assert!(s.contains("1 of the commits looked at changed"), "{s}");
+    assert!(s.contains("Our text") && !s.contains("  Code"), "{s}");
+}

@@ -18,6 +18,12 @@ pub struct LogPages {
     pub next: Option<String>,
     /// When the oldest commit looked at was made.
     pub read_to: Option<String>,
+    /// How many commits looked at are not listed: of the first page, and of the others.
+    pub unlisted: (usize, usize),
+}
+
+fn unlisted(page: &Value) -> usize {
+    page["unlisted"].as_u64().unwrap_or(0) as usize
 }
 
 impl LogPages {
@@ -30,7 +36,10 @@ impl LogPages {
     pub fn first(&self, page: &Value) -> LogPages {
         let commits = page["commits"].as_array().cloned().unwrap_or_default();
         if self.read && Self::ids(&self.commits).starts_with(&Self::ids(&commits)) {
-            return self.clone();
+            return LogPages {
+                unlisted: (unlisted(page), self.unlisted.1),
+                ..self.clone()
+            };
         }
         LogPages {
             read: true,
@@ -38,6 +47,7 @@ impl LogPages {
             commits,
             next: page["next"].as_str().map(str::to_string),
             read_to: page["read_to"].as_str().map(str::to_string),
+            unlisted: (unlisted(page), 0),
         }
     }
 
@@ -54,7 +64,13 @@ impl LogPages {
         if let Some(d) = page["read_to"].as_str() {
             p.read_to = Some(d.to_string());
         }
+        p.unlisted.1 += unlisted(page);
         Some(p)
+    }
+
+    /// How many commits the list leaves out, in the words of every front end.
+    pub fn left_out(&self) -> Option<String> {
+        tyr_core::api::history::unlisted_words(self.unlisted.0 + self.unlisted.1, false)
     }
 
     /// What the note under the list says: how far back the history was read and how many
@@ -318,6 +334,7 @@ pub(super) fn log() -> AnyView {
                                     </button>
                                 }))}
                                 <span class="muted" aria-live="polite">{part(move || pages.with(LogPages::note))}</span>
+                                {part(move || pages.with(LogPages::left_out).map(|w| view! { <p class="muted">{w}</p> }))}
                                 {part(move || failed.get().map(|m| view! { <p class="error-text">{crate::shell::said(&m)}</p> }))}
                             </div>
                         }.into_any()

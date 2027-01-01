@@ -524,7 +524,7 @@ here and in the Log, opens it in Document; choosing the row leaves the item pane
 
 The Log reads the history a page at a time, as the terminal UI does: **Show older history**
 under the list adds the next page, and the note beside it says how far back the history was
-read, or that it reached the beginning. A commit that changed the model, or a definition it
+read, or that it reached the beginning, and how many commits changed no item and are not listed. A commit that changed the model, or a definition it
 takes from another project, says `model`, and its diff starts with what changed there. A
 commit of another project's own repository is compared in that project. A commit that changed
 only other projects has their names before its subject. Only with `vcs:` in

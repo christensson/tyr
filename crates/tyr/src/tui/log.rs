@@ -61,6 +61,10 @@ pub struct LogView {
     pub next: Option<String>,
     /// The date of the oldest commit looked at.
     pub read_to: Option<String>,
+    /// How many commits looked at are not listed: of the first page, and of the others.
+    pub unlisted: (usize, usize),
+    /// Only those of some paths are asked for.
+    pub asked: bool,
     /// The history is still to be read (see `App::load`).
     pub loading: bool,
     /// What is to be read: the next page (`true`), else the first again.
@@ -85,6 +89,8 @@ impl LogView {
             page: (PAGE, DEPTH),
             next: None,
             read_to: None,
+            unlisted: (0, 0),
+            asked: false,
             loading: true,
             older: false,
             added: None,
@@ -136,6 +142,7 @@ impl LogView {
             self.rows.extend(rows);
             self.added = Some(self.rows.len() - before);
             self.next = r.next;
+            self.unlisted.1 += r.unlisted;
             if r.read_to.is_some() {
                 self.read_to = r.read_to;
             }
@@ -143,6 +150,8 @@ impl LogView {
             self.selected = self.selected.min(last);
             return Ok(());
         }
+        self.unlisted.0 = r.unlisted;
+        self.asked = r.asked;
         self.heading = match &r.item {
             Some(it) => it.key.clone().unwrap_or_else(|| it.title.clone()),
             None if r.scope.is_empty() => "all items".to_string(),
@@ -187,6 +196,7 @@ impl LogView {
             self.rows.extend(rows);
             self.next = r.next;
             self.read_to = r.read_to;
+            self.unlisted.1 = 0;
             self.added = Some(self.rows.len());
         }
         let row = |v: &Option<Option<String>>| v.as_ref().and_then(|v| self.row_of(v.as_deref()));

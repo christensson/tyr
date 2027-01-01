@@ -403,7 +403,8 @@ projects); `not kept` marks a merge that did not keep a change of the item, `joi
 has it agreed or reviewed with a text that had neither on any branch,
 which the diff then names. It reads the history a page at a time: moving past the last row,
 "↓ older history (read back to DATE)", reads the next page, also when the page before found
-no commit. Top right, the selected commit; below it, what that commit changed.
+no commit. Below it stands how many commits changed no item and are not listed. Top right, the
+selected commit; below it, what that commit changed.
 
 `m` marks a version (`●`): the diff then compares the marked and the selected versions, the
 older as the old one, as you move either (`↑` `↓` the selection, `J` `K` or `Shift+↑`

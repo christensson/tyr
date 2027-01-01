@@ -2101,3 +2101,173 @@ fn log_since_a_date() {
     let notes = j["notes"].to_string();
     assert!(notes.contains("project 'demo/lib': all its commits"), "{j}");
 }
+
+/// <tyr-item id="adbfcc82-ebba-430c-a06e-0daf8767640b" type="integrationtest">
+/// `tyr log` says how many commits it looked at and did not list, in words and as `unlisted`:
+/// those that changed no item, not a merge, nor a commit that changed an external project's
+/// item and is listed for that. The counts of the answers read one after another add up to
+/// that of one long read. With paths or parts they changed nothing that was asked for.
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_counts_the_commits_it_leaves_out() {
+    let d = example();
+    let (top, p) = (d.top(), d.path());
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(top, &["init", "-q", "-b", "main"]));
+    let commit = |what: &str| {
+        assert!(git(top, &["add", "-A"]));
+        assert!(git(top, &["commit", "-q", "-m", what]));
+    };
+    commit("First");
+    let customer = top.join("brake-customer-reqs");
+    let (own, theirs) = ("requirements/system/brake.md", "requirements/customer.md");
+    for n in 0..9 {
+        std::fs::write(p.join("code.c"), format!("int n = {n};\n")).unwrap();
+        let (dir, file) = match n % 3 {
+            0 => (p, own),
+            1 => (customer.as_path(), theirs),
+            // Nothing but the code.
+            _ => {
+                commit(&format!("Change {n}"));
+                continue;
+            }
+        };
+        let text = read(dir, file).replacen("the brake pedal", "the brake pedal now", 1);
+        std::fs::write(dir.join(file), text).unwrap();
+        commit(&format!("Change {n}"));
+    }
+    // A merge that changed nothing itself.
+    assert!(git(top, &["switch", "-q", "-c", "side", "HEAD~1"]));
+    std::fs::write(p.join("side.c"), "int side;\n").unwrap();
+    commit("Side");
+    assert!(git(top, &["switch", "-q", "main"]));
+    assert!(git(top, &["merge", "-q", "--no-ff", "--no-edit", "side"]));
+
+    let log = |args: &[&str]| tyr(p, &[&["log"], args, &["--format", "json"]].concat()).json();
+    let all = log(&["--depth", "all", "-n", "100"]);
+    assert_eq!(all["commits"].as_array().unwrap().len(), 7, "{all}");
+    assert_eq!(all["unlisted"], 4, "{all}");
+    for first in [
+        ["--depth", "1", "-n", "100"],
+        ["--depth", "3", "-n", "2"],
+        ["--depth", "100", "-n", "1"],
+    ] {
+        let (mut listed, mut unlisted) = (0, 0);
+        let mut j = log(&first);
+        loop {
+            listed += j["commits"].as_array().unwrap().len();
+            unlisted += j["unlisted"].as_u64().unwrap_or(0);
+            let Some(next) = j["next"].as_str().map(str::to_string) else {
+                break;
+            };
+            j = log(&[&first[..], &["--next", &next]].concat());
+        }
+        assert_eq!((listed, unlisted), (7, 4), "{first:?}");
+    }
+    let end = |args: &[&str]| {
+        let r = tyr(p, &[&["log"], args].concat());
+        r.stdout.lines().last().unwrap().to_string()
+    };
+    assert_eq!(
+        end(&[]),
+        "4 of the commits looked at changed no item and are not listed."
+    );
+    assert_eq!(
+        end(&["--only", "text", "--since", "HEAD~1"]),
+        "1 of the commits looked at changed nothing that was asked for and is not listed."
+    );
+    // An item's log lists the commits of the item alone, and says so.
+    assert!(log(&["SYS-BRK-1"]).get("unlisted").is_none());
+}
+
+/// <tyr-item id="ef9c8015-7954-4f72-acd0-14f951630e21" type="integrationtest">
+/// `impact` and `diff` say which files changed outside of items, also where no item changed,
+/// before the notes, in text and JSON; `impact` names the test whose code did. The exit
+/// status of `diff --exit-code` stays, and so does `impact`'s advice.
+/// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_changed_outside_of_items_is_told() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    let model = model.replacen(
+        "  - name: test\n",
+        "  - name: test\n    test_function: true\n",
+        1,
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    std::fs::write(p.join("speedwatch.c"), "int limit = 250;\n").unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    for op in ["impact", "diff"] {
+        let r = tyr(p, &[op]);
+        assert!(!r.stdout.contains("Outside"), "{}", r.stdout);
+        assert!(
+            tyr(p, &[op, "--format", "json"])
+                .json()
+                .get("outside")
+                .is_none()
+        );
+    }
+    std::fs::write(p.join("speedwatch.c"), "int limit = 900;\n").unwrap();
+    let line = "Outside of items, 1 file changed: speedwatch.c";
+    let out = tyr(p, &["impact"]).stdout;
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "No item changed from the last commit to the working tree.",
+            line
+        ],
+        "{out}"
+    );
+    assert!(
+        lines[2].starts_with("impact follows changes already made"),
+        "{out}"
+    );
+    let r = tyr(p, &["diff", "--exit-code"]);
+    assert_eq!((r.code, r.stdout.lines().nth(1)), (0, Some(line)));
+    assert!(git(p, &["commit", "-qam", "Second"]));
+    let r = tyr(p, &["diff", "-c", "HEAD"]);
+    assert_eq!(r.stdout.lines().nth(1), Some(line));
+    let j = tyr(
+        p,
+        &[
+            "impact", "--base", "HEAD~1", "--head", "HEAD", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(
+        j["outside"],
+        serde_json::json!({"count": 1, "files": ["speedwatch.c"]})
+    );
+
+    // Beside items that changed, and a test whose code did.
+    let (sys, test) = ("requirements/system/brake.md", "tests/test_light.py");
+    let text = read(p, sys).replacen("the brake pedal", "the pedal", 1);
+    std::fs::write(p.join(sys), text).unwrap();
+    let text = read(p, test);
+    assert!(text.contains("assert True"), "{text}");
+    std::fs::write(p.join(test), text.replacen("assert True", "pass", 1)).unwrap();
+    let line = format!("Outside of items, 1 file changed: {test}");
+    let out = tyr(p, &["impact"]).stdout;
+    // The note on the project that is not compared comes last.
+    let end: Vec<&str> = out.lines().rev().skip(1).take(2).collect();
+    let code = "The code below 1 test changed, its item did not: 4a31d54d";
+    assert_eq!(end, [code, &line], "{out}");
+    assert!(out.contains("SYS-BRK-1"), "{out}");
+    let out = tyr(p, &["diff"]).stdout;
+    assert!(out.ends_with(&format!("\n\n{line}\n")), "{out}");
+}

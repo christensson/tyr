@@ -206,6 +206,8 @@ impl Text for LogResult {
         let end = LogEnd {
             looked_at: self.looked_at,
             read_to: self.read_to.clone(),
+            unlisted: self.unlisted,
+            asked: self.asked,
             next: self.next.clone(),
         };
         if nothing {
@@ -237,6 +239,11 @@ pub fn log_empty_text(for_item: bool, since: bool, end: &LogEnd, s: &Styles) -> 
 /// The end of a log: how many commits it leaves out, and, where it stopped before the beginning
 /// of the history, how far it read and how to go on.
 pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
+    let unlisted = (end.unlisted_words()).map_or(String::new(), |w| format!("{}\n", s.dim(&w)));
+    unlisted + &older_text(end, s)
+}
+
+fn older_text(end: &LogEnd, s: &Styles) -> String {
     let Some(next) = &end.next else {
         return String::new();
     };

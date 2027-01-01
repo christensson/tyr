@@ -2170,6 +2170,15 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
         };
         rows.push(ListItem::new(Line::styled(text, dim)));
     }
+    let left_out = tyr_core::api::history::unlisted_words(v.unlisted.0 + v.unlisted.1, v.asked);
+    rows.extend(left_out.map(|w| {
+        let text = wrap_line(Line::styled(w, dim), width.saturating_sub(2));
+        let indented = text.into_iter().map(|mut l| {
+            l.spans.insert(0, Span::raw("  "));
+            l
+        });
+        ListItem::new(indented.collect::<Vec<_>>())
+    }));
     let l = List::new(rows)
         .highlight_style(highlight())
         .highlight_symbol("▶ ")

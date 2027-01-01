@@ -2651,3 +2651,40 @@ fn a_long_field_as_rich_text() {
         "{h}"
     );
 }
+
+/// <tyr-item id="b7d0ce92-4082-418f-9317-de6c90436021" type="unittest">
+/// The web app says in the core's words what changed outside of items, in Impact and before a
+/// diff's notes, and under the Log how many commits all pages read leave out.
+/// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_no_item_holds_is_said_beside_the_items() {
+    let files = json!({"outside": {"count": 5, "files": ["a.c", "b.c"], "in_other_projects": 1}});
+    let line = "Outside of items, 5 files changed: a.c, b.c and 2 more, and 1 in the folder of another project";
+    assert_eq!(beside_items(&files), [line]);
+    assert_eq!(
+        diff_words(&json!({"items": [], "outside": files["outside"], "notes": ["n"]})).2,
+        [line, "n"]
+    );
+    assert!(beside_items(&json!({"changed": []})).is_empty());
+    let tests =
+        json!({"test_code_changed": [{"key": "T-1", "short_id": "0a"}, {"short_id": "0b"}]});
+    assert_eq!(
+        beside_items(&tests),
+        ["The code below 2 tests changed, their items did not: T-1, 0b"]
+    );
+
+    let page = |unlisted: u64, next: Value| json!({"commits": [{"id": "a"}], "unlisted": unlisted, "next": next});
+    let p = LogPages::default().first(&page(2, json!("n")));
+    let words = |p: &LogPages| p.left_out().unwrap_or_default();
+    assert!(words(&p).starts_with("2 of the commits looked at"));
+    let p = p.older("n", &page(3, Value::Null)).unwrap();
+    assert_eq!(
+        words(&p),
+        "5 of the commits looked at changed no item and are not listed."
+    );
+    // Read again with one commit more that changed no item: the older pages stay.
+    assert!(words(&p.first(&page(3, json!("n")))).starts_with("6 "));
+    assert_eq!(LogPages::default().left_out(), None);
+}

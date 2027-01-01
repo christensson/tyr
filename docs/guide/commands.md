@@ -679,6 +679,9 @@ differ in it from every branch it joined, if any ([more](review-and-history.md#a
   begins is refused, naming its first day.
 - When the history goes on, the last line says how far back it read and gives the command
   that continues: the same arguments with `--next`.
+- Commits that changed no item are not listed, but counted at the end: `3 of the commits looked
+  at changed no item and are not listed.` Merges and the other projects' commits are left out of
+  that number, and so are commits with no file in the project's folder, which are not looked at.
 - `--tui` opens the log in the terminal UI's Log perspective.
 
 ### `tyr diff`

@@ -2025,7 +2025,8 @@ Examples:
 
 const LOG_HELP: &str = "\
 With -p each commit is a rule across the screen, and what it changed stands below it
-behind a gutter (│), so every line shows which commit and item it belongs to.
+behind a gutter (│), so every line shows which commit and item it belongs to. Commits that
+changed no item are not listed; the end says how many of them were looked at.
 
 Examples:
   tyr log REQ-BRK-10                    the commits that changed it

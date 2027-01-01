@@ -1556,6 +1556,14 @@ pub struct LogResult {
     /// read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_to: Option<String>,
+    /// For the project's log: how many of the commits looked at are not listed, since they
+    /// changed no item, or nothing of what was asked for. Without merges and the commits of
+    /// other repositories.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unlisted: usize,
+    /// Whether only some paths or parts of the items were asked for.
+    #[serde(skip)]
+    pub asked: bool,
     /// There is older history: pass this as `next` (with the same other arguments) to
     /// go on. Absent once the beginning of the history is reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1606,7 +1614,31 @@ pub struct LogStart {
 pub struct LogEnd {
     pub looked_at: usize,
     pub read_to: Option<String>,
+    /// [`LogResult::unlisted`].
+    pub unlisted: usize,
+    /// [`LogResult::asked`].
+    pub asked: bool,
     pub next: Option<String>,
+}
+
+impl LogEnd {
+    /// What the log says of the commits it leaves out; `None` without one.
+    pub fn unlisted_words(&self) -> Option<String> {
+        unlisted_words(self.unlisted, self.asked)
+    }
+}
+
+/// What a log says of the commits it leaves out (`unlisted`), for every front end; `None`
+/// without one. `asked`: only some paths or parts were asked for.
+pub fn unlisted_words(unlisted: usize, asked: bool) -> Option<String> {
+    let are = if unlisted == 1 { "is" } else { "are" };
+    let what = match asked {
+        true => "nothing that was asked for",
+        false => "no item",
+    };
+    (unlisted > 0).then(|| {
+        format!("{unlisted} of the commits looked at changed {what} and {are} not listed.")
+    })
 }
 
 /// What [`log_each`] hands over, in order: the start, then each commit, then the end
@@ -1640,6 +1672,8 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
                     commits: Vec::new(),
                     looked_at: 0,
                     read_to: None,
+                    unlisted: 0,
+                    asked: false,
                     next: None,
                 })
             }
@@ -1647,6 +1681,8 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
                 if let Some(r) = &mut result {
                     r.looked_at = end.looked_at;
                     r.read_to = end.read_to;
+                    r.unlisted = end.unlisted;
+                    r.asked = end.asked;
                     r.next = end.next;
                 }
             }
@@ -2068,6 +2104,15 @@ pub fn project_log_each(
     args: &LogArgs,
     mut on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
+    // The commits of this project that changed nothing to list, until an external project
+    // lists one of them.
+    let unlisted = std::cell::RefCell::new(HashSet::new());
+    let mut on = |e: LogEvent| {
+        if let LogEvent::Commit(c) = &e {
+            unlisted.borrow_mut().remove(&c.commit.id);
+        }
+        on(e)
+    };
     let model = &ws.project().model;
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = ws.vcs()?;
@@ -2321,6 +2366,7 @@ pub fn project_log_each(
     // When the last commit read was made, to list the external commits newer than it
     // when the depth stops the log there.
     let mut own_key = None;
+    let mut last_read = None;
     'own: loop {
         if found == limit {
             break;
@@ -2349,6 +2395,7 @@ pub fn project_log_each(
         own_read += 1;
         read_to = Some(cc.commit.date.clone());
         own_key = Some(date_key(&cc.commit.committed));
+        last_read = own_key.map(|k| (cc.commit.id.clone(), k));
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Made(&cc.commit.id));
         let of_model = if with_model && model_file_in(model, &cc.files).is_some() {
@@ -2371,6 +2418,12 @@ pub fn project_log_each(
             }
         }
         let model_lines = of_model.lines;
+        // What a merge joined is in the commits of its branches.
+        let not_listed = || {
+            if cc.parents.len() < 2 {
+                unlisted.borrow_mut().insert(cc.commit.id.clone());
+            }
+        };
         let mut sides = vec![cc.files];
         sides.extend(cc.other_sides);
         for files in &mut sides {
@@ -2378,11 +2431,13 @@ pub fn project_log_each(
         }
         let in_scope = |c: &FileChange| scope.contains(&c.path);
         if model_lines.is_empty() && !sides.iter().flatten().any(in_scope) {
+            not_listed();
             continue;
         }
         cache.next_generation();
         let (changed, diffs) = of_the_commit(&sides, |f| changed_in(&mut cache, at, f))?;
         if changed.is_empty() && model_lines.is_empty() {
+            not_listed();
             continue;
         }
         // External commits newer than this one come first; this one itself is merged.
@@ -2470,9 +2525,22 @@ pub fn project_log_each(
         }
         .encode()
     });
+    // One that an external project lists in the answer that goes on from here is listed.
+    let mut unlisted = unlisted.take();
+    for e in externals.iter_mut().filter(|e| e.shared) {
+        if let Some((id, key)) = &last_read {
+            e.position(ws, args, id, *key);
+        }
+        for c in &e.ahead {
+            unlisted.remove(&c.commit.id);
+        }
+    }
+    let unlisted = unlisted.len();
     on(LogEvent::End(LogEnd {
         looked_at: looked(&externals),
         read_to,
+        unlisted,
+        asked: !(scope.is_all() && args.selection().everything()),
         next,
     }))
     .map(|_| ())

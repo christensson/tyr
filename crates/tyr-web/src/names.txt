@@ -482,6 +482,7 @@ LogResult.item
 LogResult.next
 LogResult.notes
 LogResult.read_to
+LogResult.unlisted
 LogResult.vcs
 LogResult.working_tree
 LogResult.working_tree_model
@@ -550,10 +551,10 @@ OpAnswer.revision
 OtherVersion.project
 OtherVersion.version
 OutcomeRule.field
-Pin.doc
 Outside.count
 Outside.files
 Outside.in_other_projects
+Pin.doc
 Pin.end_line
 Pin.file
 Pin.id
