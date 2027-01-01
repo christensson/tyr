@@ -214,7 +214,10 @@ pub(crate) mod tests {
             let lines: Vec<&str> = text.lines().map(str::trim).collect();
             for w in lines.windows(2) {
                 let Some(name) = (w[0] == "#[cfg(test)]")
-                    .then(|| w[1].strip_prefix("mod ").or(w[1].strip_prefix("pub mod ")))
+                    .then(|| {
+                        let form = ["mod ", "pub mod ", "pub(crate) mod "];
+                        form.iter().find_map(|f| w[1].strip_prefix(f))
+                    })
                     .flatten()
                     .and_then(|n| n.strip_suffix(';'))
                 else {
