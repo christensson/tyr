@@ -599,7 +599,7 @@ fn impact_says_that_the_model_changed() {
             &[&["impact", "--format", "json"], args, versions].concat(),
         )
         .json();
-        assert_eq!(json["model_changed"], true, "{json}");
+        assert_eq!(json["model_changed"], line.trim_end(), "{json}");
         let diff = tyr(&dir, &[&["diff", "--format", "json"], versions].concat()).json();
         assert!(!diff["model"].as_array().unwrap().is_empty(), "{diff}");
     };
@@ -632,4 +632,10 @@ fn impact_says_that_the_model_changed() {
     silent();
     write_file(top, "lib/tyr-model.yaml", &lib("low, mid, high", ""));
     said(&[], &[]);
+    // Of that project, from here: the command names it.
+    let r = tyr(&dir, &["impact", "--project", "x/lib"]);
+    let line = "The model changed: `tyr --project x/lib diff` shows how";
+    assert!(r.stdout.contains(line), "{}{}", r.stdout, r.stderr);
+    let r = tyr(&dir, &["--project", "x/lib", "diff"]);
+    assert!(r.stdout.contains("mid"), "{}{}", r.stdout, r.stderr);
 }

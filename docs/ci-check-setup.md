@@ -273,7 +273,7 @@ it executable (`chmod +x .git/hooks/pre-commit`):
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-git checkout-index --all --prefix="$tmp/" || exit 1
+git checkout-index --all --ignore-skip-worktree-bits --prefix="$tmp/" || exit 1
 # Git names this repository to its hooks, which the copy is not.
 unset $(git rev-parse --local-env-vars)
 cd "$tmp" || exit 1
@@ -287,8 +287,10 @@ tyr check
   temporary folder, nor is one in a submodule, which the copy leaves out: links into it are then not
   checked, which is a warning, and a model that takes definitions from it can't be read, which refuses
   every commit. Say where it is: put `top=$PWD` before the `cd`, and
-  `tyr check --project-path demo/lib="$top/../lib"` at the end. One that your own `tyr-projects.yml`
-  has is found.
+  `tyr check --project-path demo/lib="$top/../lib"` at the end. One without a `path:` in the
+  model, which your own `tyr-projects.yml` has, is found.
+- `--ignore-skip-worktree-bits` also writes the files a sparse checkout leaves out of your folder; an
+  older Git that doesn't know it says so: leave it away there.
 - Git for Windows runs hooks with a shell of its own; this one has not been tried there.
 
 ## After setting it up

@@ -1959,7 +1959,7 @@ fn a_project_written_in_a_target_is_told_its_attribute() {
     );
     assert!(out.contains(&own), "{out}");
     assert!(
-        out.contains("write target=\"N-9\" project=\"x/lib\""),
+        out.contains("write target=\"N-9\" project=\"x/lib\"; no item N-9 is found there"),
         "{out}"
     );
     // As told, it is right; a project the model does not list stays an item that is not here.

@@ -136,8 +136,10 @@ impl Asked {
         tools_in_json(&mut value);
         // A result's own `note` is tyr's; one further in may be the user's (a pin's, a
         // place's).
-        if let Some(Value::String(note)) = value.get_mut("note") {
-            *note = for_tools(note);
+        for name in ["note", "model_changed"] {
+            if let Some(Value::String(note)) = value.get_mut(name) {
+                *note = for_tools(note);
+            }
         }
         match self.files {
             true => {

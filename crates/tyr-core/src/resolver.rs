@@ -310,7 +310,9 @@ pub fn passed_over(id: &str, used: &Located, locations: &Locations) -> Option<(P
     }
     let file = locations.user_registry.as_ref()?;
     let path = Registry::load(file).ok()?.get(id)?;
-    (!same_dir(&path, &used.path)).then(|| (path, file.clone()))
+    // One that is gone is no way out.
+    let there = || model_file_at(&path).is_ok();
+    (!same_dir(&path, &used.path) && there()).then(|| (path, file.clone()))
 }
 
 /// Whether `a` and `b` are one directory, however written.

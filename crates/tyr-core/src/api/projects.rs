@@ -107,12 +107,13 @@ impl Recorded {
     }
 }
 
-/// The command that records project `id` at `path` for the checkout here, which comes before
-/// the `path:` of its model; `force` where its file has another entry.
-fn record_local(id: &str, path: &str, force: bool) -> String {
+/// The command that records project `id` at `path` for the checkout in `here`, which comes
+/// before the `path:` of its model; `force` where its file has another entry. It names `here`:
+/// run elsewhere it would write its file there.
+fn record_local(here: &Path, id: &str, path: &str, force: bool) -> String {
     let force = if force { " --force" } else { "" };
     let path = dir_word(Path::new(path));
-    format!("tyr projects add --local{force} {id} {path}")
+    in_own_directory(here, &format!("projects add --local{force} {id} {path}"))
 }
 
 /// The version of a project that the opened one's model names.
@@ -164,9 +165,10 @@ impl ProjectInfo {
     }
 
     /// That another directory is recorded for it and not used, and the command that has it used.
-    pub fn not_used_words(&self) -> Option<String> {
+    /// `here` is the directory of the project that uses it.
+    pub fn not_used_words(&self, here: &str) -> Option<String> {
         let (r, id) = (self.not_used.as_ref()?, self.id.as_deref()?);
-        let command = record_local(id, &r.path, false);
+        let command = record_local(Path::new(here), id, &r.path, false);
         Some(format!(
             "{} is recorded in {} but not used, since the `path:` in the model comes first; \
              to use it here: `{command}`",
@@ -695,6 +697,7 @@ fn used_instead(cwd: &Path, locations: &Locations, id: &str, root: &Path) -> Opt
     let command = match &used.source {
         resolver::Source::Override => None,
         s => Some(record_local(
+            here,
             id,
             &crate::store::shown_dir(root),
             matches!(s, resolver::Source::Local(f) if resolver::same_dir(f, &own)),

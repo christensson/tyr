@@ -609,7 +609,7 @@ fn a_record_that_is_not_used_is_said() {
     assert!(listed()["not_used"].is_null(), "{}", listed());
 
     let r = run(&["projects", "add", "--force", "../b2"]);
-    let command = format!("tyr projects add --local org/b {}", at("b2"));
+    let command = format!("tyr -C {} projects add --local org/b {}", at("a"), at("b2"));
     for want in [
         "recorded org/b",
         "not used in this project",
@@ -633,6 +633,11 @@ fn a_record_that_is_not_used_is_said() {
         assert!(text.contains(&format!("`{command}`")), "{text}");
     }
 
+    // One whose directory is gone is no way out.
+    std::fs::rename(top.join("b2"), top.join("b3")).unwrap();
+    assert!(listed()["not_used"].is_null(), "{}", listed());
+    std::fs::rename(top.join("b3"), top.join("b2")).unwrap();
+
     // The command as it says it.
     let r = run(&["projects", "add", "--local", "org/b", &at("b2")]);
     assert!(!r.stdout.contains("not used"), "{}", r.stdout);
@@ -644,7 +649,7 @@ fn a_record_that_is_not_used_is_said() {
     assert_eq!(j["used"]["path"], at("b2"), "{j}");
     let command = j["used"]["command"].as_str().unwrap().to_string();
     assert!(
-        command.starts_with("tyr projects add --local --force org/b "),
+        command.contains(" projects add --local --force org/b "),
         "{j}"
     );
     // Given for this run: no file comes before that.

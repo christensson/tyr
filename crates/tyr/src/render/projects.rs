@@ -45,6 +45,8 @@ impl Text for ProjectsResult {
         let width = |c: usize| rows.iter().map(|r| r[c].chars().count()).max().unwrap_or(0);
         let (w0, w1, w2) = (width(0), width(1), width(2));
         let mut out = String::new();
+        let here = (self.projects.first()).and_then(|p| p.path.as_deref());
+        let here = here.unwrap_or(".");
         for (p, r) in self.projects.iter().zip(&rows) {
             let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(t.chars().count()));
             let place = if p.available {
@@ -78,7 +80,7 @@ impl Text for ProjectsResult {
             );
             out.push_str(line.trim_end());
             out.push('\n');
-            if let Some(n) = p.not_used_words() {
+            if let Some(n) = p.not_used_words(here) {
                 out.push_str(&format!("  {}\n", s.warn(&n)));
             }
         }

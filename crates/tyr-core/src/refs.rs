@@ -2642,18 +2642,22 @@ pub(crate) fn project_in_target(w: &World, target: &str, project: Option<&str>) 
         return None;
     }
     let of = (own != Some(id)).then_some(id);
-    let item = match target_of(w, item, of) {
-        Target::Found { item, .. } => w.item(item).id.clone(),
-        _ => item.to_string(),
+    let (item, but) = match target_of(w, item, of) {
+        Target::Found { item, .. } => (w.item(item).id.clone(), String::new()),
+        Target::Dangling => (
+            item.to_string(),
+            format!("; no item {item} is found there, so look for the one meant first"),
+        ),
+        _ => (item.to_string(), String::new()),
     };
     Some(match of {
         Some(p) => format!(
             "a tag names the project in an attribute of its own: write target=\"{item}\" \
-             project=\"{p}\""
+             project=\"{p}\"{but}"
         ),
         None => format!(
             "a tag names an item of its own project without the project: write \
-             target=\"{item}\""
+             target=\"{item}\"{but}"
         ),
     })
 }
