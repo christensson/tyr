@@ -377,7 +377,8 @@ mod tests {
 
     /// <tyr-item id="cbb43184-e411-4341-bb01-a5aeceaa49bc" type="unittest">
     /// Compared by words inline, the lines removed from a paragraph stay lines of their own,
-    /// at its end too; a word removed at the end of a line makes none.
+    /// at its end too; a word removed at the end of a line makes none, and one removed at the
+    /// end of the text does not stick to the word before it.
     /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -393,6 +394,11 @@ mod tests {
         assert_eq!(gone, ["Two is.", "Three is."]);
         assert_eq!(merged("One.\nTwo is.", "One.").0, ["One.", "Two is."]);
         assert_eq!(merged("One so\ntwo.", "One\ntwo.").0, ["One", "so two."]);
+        let (lines, gone) = merged("It stops. Now.", "It stops.");
+        assert_eq!(
+            (lines, gone),
+            (vec!["It stops. Now.".into()], vec!["Now.".into()])
+        );
     }
 
     /// <tyr-item id="c47e2a90-3d5b-4f1e-8a6c-2b9d0e7f5a33" type="unittest">

@@ -1045,14 +1045,14 @@ fn diff_long_field() {
     }
     let r = tyr(p, &["diff", "--style", "words"]);
     assert!(
-        r.stdout.contains("while [-first-]{+last+}\n"),
+        r.stdout.contains("while [-first-] {+last+}\n"),
         "{}",
         r.stdout
     );
     let r = tyr(p, &["report", "--base", "HEAD"]);
     assert!(
         r.stdout.contains("- `why`:\n\n  > it goes")
-            && r.stdout.contains("<del>first</del><ins>last</ins>"),
+            && r.stdout.contains("<del>first</del> <ins>last</ins>"),
         "{}",
         r.stdout
     );

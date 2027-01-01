@@ -109,7 +109,7 @@
               },
               {
                 "op": "delete",
-                "text": "hold."
+                "text": "hold. "
               },
               {
                 "op": "insert",

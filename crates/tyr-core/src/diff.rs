@@ -288,7 +288,8 @@ fn spaced_words(text: &str) -> Vec<(&str, &str)> {
 /// Kept and added words carry the whitespace of the new text, always. Removed lines keep their
 /// own line breaks (as `\n`), and begin with the breaks and the indent before them that the new
 /// text has not there. What was removed within a line, and one line that others replaced, stays
-/// on the line of the words around it.
+/// on the line of the words around it, with the space between them and its own where the new text
+/// has none.
 pub fn words(old: &str, new: &str) -> Vec<Words> {
     let a = spaced_words(old);
     let b = spaced_words(new);
@@ -442,6 +443,10 @@ fn removed(
         };
         put(out, Op::Delete, &[&lead], !starts);
     }
+    // The new text ended with the word before them, and has no space there.
+    if !starts && (out.last()).is_some_and(|w| !w.text.ends_with(char::is_whitespace)) {
+        put(out, Op::Delete, &[before], !starts);
+    }
     for w in &a[gone.start..last] {
         put(out, Op::Delete, &[w.0, &w.1.replace("\r\n", "\n")], !starts);
     }
@@ -459,7 +464,7 @@ fn removed(
         }
         true => " ".into(),
         // The old text ended here.
-        false if space.is_empty() && lines && replaced => match apart {
+        false if space.is_empty() && replaced => match apart {
             true => "\n".repeat(breaks(before).max(1)),
             false => " ".into(),
         },
@@ -811,7 +816,8 @@ mod tests {
     /// Lines removed from a text that stays keep their own line breaks and blank lines in a word
     /// diff, at its start, in its middle and at its end, entries that start alike whole; a
     /// word removed within a line or at its end, and a line that others replaced, make no new
-    /// line. CR LF makes no change and is not in what was removed.
+    /// line. Words that ended the text stand apart from the word before them and from those that
+    /// replaced them. CR LF makes no change and is not in what was removed.
     /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -881,7 +887,12 @@ mod tests {
                 "[-# B\n\nIt b.\n\n-]{+D.\n\n+}C.",
             ),
             ("A.\n\nb\nc", "A.\n\nd", "A.\n\n[-b\nc\n\n-]{+d+}"),
-            ("a b", "a c", "a [-b-]{+c+}"),
+            ("a b", "a c", "a [-b -]{+c+}"),
+            // The words that end the text: the space before them is theirs.
+            ("It stops. Now.", "It stops.", "It stops.[- Now.-]"),
+            ("a\n- b  c d", "a\n- b", "a\n- b[-  c d-]"),
+            ("a b\nc", "a", "a[- b\nc-]"),
+            ("a b c", "a d", "a [-b c -]{+d+}"),
         ];
         for (old, new, want) in cases {
             for ends in ["\n", "\r\n"] {

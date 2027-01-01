@@ -68,7 +68,7 @@
               },
               {
                 "op": "delete",
-                "text": "holds."
+                "text": "holds. "
               },
               {
                 "op": "insert",
@@ -146,7 +146,7 @@
               },
               {
                 "op": "delete",
-                "text": "holds."
+                "text": "holds. "
               },
               {
                 "op": "insert",

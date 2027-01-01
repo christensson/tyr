@@ -54,7 +54,7 @@
               },
               {
                 "op": "delete",
-                "text": "lights."
+                "text": "lights. "
               },
               {
                 "op": "insert",
@@ -85,7 +85,7 @@
               },
               {
                 "op": "delete",
-                "text": "once."
+                "text": "once. "
               },
               {
                 "op": "insert",
@@ -166,7 +166,7 @@
               },
               {
                 "op": "delete",
-                "text": "wet."
+                "text": "wet. "
               },
               {
                 "op": "insert",
@@ -197,7 +197,7 @@
               },
               {
                 "op": "delete",
-                "text": "it."
+                "text": "it. "
               },
               {
                 "op": "insert",

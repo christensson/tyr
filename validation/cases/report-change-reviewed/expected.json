@@ -34,7 +34,7 @@
               },
               {
                 "op": "delete",
-                "text": "hold."
+                "text": "hold. "
               },
               {
                 "op": "insert",
@@ -65,7 +65,7 @@
               },
               {
                 "op": "delete",
-                "text": "release on a slope."
+                "text": "release on a slope. "
               },
               {
                 "op": "insert",
@@ -96,7 +96,7 @@
               },
               {
                 "op": "delete",
-                "text": "an hour."
+                "text": "an hour. "
               },
               {
                 "op": "insert",

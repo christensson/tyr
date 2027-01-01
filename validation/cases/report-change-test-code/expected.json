@@ -30,7 +30,7 @@
             "words": [
               {
                 "op": "delete",
-                "text": "Beeps."
+                "text": "Beeps. "
               },
               {
                 "op": "insert",

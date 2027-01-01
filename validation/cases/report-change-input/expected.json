@@ -71,7 +71,7 @@
               },
               {
                 "op": "delete",
-                "text": "stop."
+                "text": "stop. "
               },
               {
                 "op": "insert",

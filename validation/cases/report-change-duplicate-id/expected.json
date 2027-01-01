@@ -92,7 +92,7 @@
               },
               {
                 "op": "delete",
-                "text": "sound."
+                "text": "sound. "
               },
               {
                 "op": "insert",
@@ -134,7 +134,7 @@
               },
               {
                 "op": "delete",
-                "text": "wipe."
+                "text": "wipe. "
               },
               {
                 "op": "insert",
