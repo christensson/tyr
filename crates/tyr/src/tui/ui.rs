@@ -99,6 +99,10 @@ fn status_rows(app: &App, area: Rect) -> Vec<Line<'static>> {
 /// beside them.
 const STACKED: u16 = 90;
 
+/// The height under which the lists of Check and Impact stay beside the panes all the same:
+/// above them they would leave the links no row.
+const STACK_LEAST: u16 = 18;
+
 /// The panes of every perspective but Log: the left pane, and the focused item.
 fn draw_body(f: &mut Frame, app: &App, body: Rect) {
     let body = if app.tree.visible {
@@ -109,7 +113,7 @@ fn draw_body(f: &mut Frame, app: &App, body: Rect) {
         // Check's and Impact's rows are sentences and notes: above the item they have the
         // whole width, as Review's list has.
         let listed = matches!(app.perspective, Perspective::Check | Perspective::Impact);
-        if listed && body.width < STACKED {
+        if listed && body.width < STACKED && body.height >= STACK_LEAST {
             let part = if body.height < 30 { 50 } else { 40 };
             let [above, below] =
                 Layout::vertical([Constraint::Percentage(part), Constraint::Min(0)]).areas(body);

@@ -164,7 +164,8 @@ window too narrow for the panes closes the item pane, then the tree, then the ou
 its own until it is wider again; opened from its rail, such a pane slides over the view
 (**Esc** or a click outside closes it). Review and Impact need more room for what they
 compare: there the item pane closes below about 1090 pixels. Below 760 pixels the panes are
-shown one above the other, the tree closed to its bar until you open it.
+shown one above the other, the tree closed to its bar until you open it. `f` shows a closed
+tree for its filter, and **Esc** closes it again.
 
 In the Log, Impact and Review, drag the border between the list and what is beside it (or
 focus it and press ← →) to share the width between them; each keeps its own. The list and

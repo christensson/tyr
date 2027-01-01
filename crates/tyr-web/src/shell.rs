@@ -971,7 +971,7 @@ fn keys() {
             // `e` and `R` wait first (`held`).
             "f" => {
                 e.prevent_default();
-                crate::panes::show(Pane::Nav);
+                crate::panes::show_tree_to_filter();
                 crate::keyboard::to(&["#filter"]);
             }
             _ => {}

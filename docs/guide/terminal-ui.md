@@ -107,8 +107,8 @@ has no such filter.
 
 On a terminal under 120 columns the tree starts hidden (`t` shows it); under 80 the panes
 stack. Under 90 columns the lists of Check, Review and Impact stand above the panes, as wide
-as the terminal; `t` hides them. The footer shows the keys of the current view, and `?` all
-of them.
+as the terminal; `t` hides them. Under 20 rows those of Check and Impact stay beside the panes.
+The footer shows the keys of the current view, and `?` all of them.
 
 The mouse works too: click a row to select it (a selected link-list row: to walk there), a
 tab to switch the perspective, a link to open it; the wheel scrolls the pane under the

@@ -72,13 +72,14 @@ const MAIN_MIN: i32 = 360;
 
 /// What Review and Impact keep beside the item pane: a list, and the diff or the cards that
 /// are judged, which a narrower part wraps to a few words a line. The tree is open there only
-/// where the user opened it in that perspective, and leaves [`MAIN_MIN`] as everywhere.
+/// where the user opened it in that perspective: with the item pane closed it leaves
+/// [`MAIN_MIN`] as everywhere.
 const PAIR_MIN: i32 = 720;
 
-/// The width `p` leaves the perspective.
-fn main_min(p: Pane, own: OwnTree) -> i32 {
-    match (p, own) {
-        (Pane::Inspector, OwnTree::Review | OwnTree::Impact) => PAIR_MIN,
+/// The width the panes leave the perspective, `inspector` whether the item pane is open.
+fn main_min(inspector: bool, own: OwnTree) -> i32 {
+    match (inspector, own) {
+        (true, OwnTree::Review | OwnTree::Impact) => PAIR_MIN,
         _ => MAIN_MIN,
     }
 }
@@ -195,7 +196,8 @@ fn room_in(p: Pane, open: [bool; 3], ws: [i32; 3], win: i32, (own, doc): Shown) 
         .filter(|&o| p == Pane::Outline || o != Pane::Outline)
         .map(|o| taken(o, open, ws, doc))
         .sum();
-    win - others - main_min(p, own)
+    let inspector = p == Pane::Inspector || open[Pane::Inspector.index()];
+    win - others - main_min(inspector, own)
 }
 
 /// The panes of the perspective `shown` in a window `win` wide: those `want`ed open, less
@@ -212,7 +214,7 @@ pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, shown: Shown) -> Layout 
                 .into_iter()
                 .map(|q| taken(q, open, modest, doc))
                 .sum::<i32>()
-                + main_min(p, own);
+                + main_min(p == Pane::Inspector, own);
             if need <= win {
                 break;
             }
@@ -558,7 +560,14 @@ pub fn keep_the_keyboard() {
         };
         for p in Pane::ALL {
             let i = p.index();
-            if !open[i] || now.1[i] {
+            if now.1[i] {
+                // Open again as the window widens: its rail goes.
+                if !open[i] {
+                    off_the_rail(p);
+                }
+                continue;
+            }
+            if !open[i] {
                 continue;
             }
             let at = choice_at(p, OwnTree::of(now.0));
@@ -593,9 +602,8 @@ pub fn toggle(p: Pane) {
         .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, own, win)));
     let now = untrack(layout);
     let open = !now.open[p.index()];
-    // The rail goes as its pane opens, by the key too.
-    if open && crate::keyboard::is_in(&format!("#{} > .rail", p.id())) {
-        crate::keyboard::to(&[&format!("#{} .pane-close", p.id())]);
+    if open {
+        off_the_rail(p);
     }
     want[p.index()] = open;
     if open && !lay_out(want, ps.widths.get_untracked(), win, shown).open[p.index()] {
@@ -608,6 +616,14 @@ pub fn toggle(p: Pane) {
     save(CHOICE_KEYS[at], if open { "1" } else { "0" });
     if !open {
         left(p);
+    }
+}
+
+/// `p` opens, by its key or on its own, and its rail goes: the keyboard, if the rail had it,
+/// to the button that closes the pane.
+fn off_the_rail(p: Pane) {
+    if crate::keyboard::is_in(&format!("#{} > .rail", p.id())) {
+        crate::keyboard::to(&[&format!("#{} .pane-close", p.id())]);
     }
 }
 
@@ -827,6 +843,14 @@ fn content_extent(e: &web_sys::Element, across: bool) -> f64 {
 /// The item pane where it is not seen: in its place, or over the page as a drawer.
 pub fn show_inspector() {
     show(Pane::Inspector);
+}
+
+/// The tree for its filter, where it is not seen: as a drawer, so that the choice to have it
+/// closed stands.
+pub fn show_tree_to_filter() {
+    if !untrack(|| is_open(Pane::Nav)) {
+        store().panes.drawer.set(Some(Pane::Nav));
+    }
 }
 
 /// `p` where it is not seen, likewise.
@@ -1136,18 +1160,14 @@ mod tests {
         // The app follows its panes from the start, and the filter's key opens the tree.
         let shell = crate::shell::SOURCE;
         assert!(shell.contains("crate::panes::keep_the_keyboard();"));
-        let f = shell.find("crate::panes::show(Pane::Nav);").unwrap();
-        assert!(
-            shell[f..]
-                .trim_start_matches("crate::panes::show(Pane::Nav);")
-                .trim_start()
-                .starts_with(r##"crate::keyboard::to(&["#filter"]);"##)
-        );
+        let f = "crate::panes::show_tree_to_filter();";
+        let then = shell.split(f).nth(1).unwrap().trim_start();
+        assert!(then.starts_with(r##"crate::keyboard::to(&["#filter"]);"##));
     }
 
     /// <tyr-item id="25fe3783-f925-4900-8407-b648b6c677dc" type="unittest">
-    /// Review and Impact keep 720 px beside the item pane, which closes to its rail under
-    /// 1088 px there and no wider than that elsewhere; the tree the user opened there stays as long
+    /// Review and Impact keep 720 px beside the item pane, which closes to its rail there
+    /// under 1088 px; the tree the user opened there, with the item pane closed, stays as long
     /// as in the other perspectives. Under 760 px, where the panes are stacked, the tree is
     /// folded unless the user chose to have it open, and the item pane is open. A row of
     /// Impact's list goes on in a second line where its title would have no room.
@@ -1179,6 +1199,15 @@ mod tests {
             assert_eq!(wide(1440).widths[1], 1440 - RAIL - PAIR_MIN);
             assert_eq!(wide(1088).widths[1], 340);
         }
+        // The tree, widened, gives way to the diff while the item pane is open, and does not
+        // close it.
+        let both = |nav, win| lay_out([true; 3], [nav, 340, 200], win, (OwnTree::Impact, false));
+        let l = both(600, 1340);
+        assert_eq!(l.open, [true; 3]);
+        assert_eq!(1340 - l.widths[0] - l.widths[1], PAIR_MIN);
+        let shown = (OwnTree::Impact, false);
+        let most = room_in(Pane::Nav, [true; 3], [200, 340, 200], 1300, shown);
+        assert_eq!(both(most, 1300).open, [true; 3]);
         assert_eq!(open(&none, OwnTree::Log, 900), (false, true));
         assert_eq!(open(&none, OwnTree::No, 980), (true, true));
         // Stacked.

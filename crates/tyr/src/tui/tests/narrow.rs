@@ -6,9 +6,10 @@ use crate::tui::app::Perspective;
 
 /// <tyr-item id="8fe21663-3796-4b99-9255-b948c8dc9f2d" type="unittest">
 /// Under 90 columns the lists of Check, its coverage and Impact stand above the item, as wide as
-/// the terminal, at 89 and 70 columns and in a low one; the links, the item and its text stay below
+/// the terminal, at 89 and 70 columns; the links, the item and its text stay below
 /// them. A click on a row selects it, `t` hides the list and shows it again, and the keys end in
-/// `? help`. At 90 columns the list stands beside the item.
+/// `? help`. At 90 columns, and in a terminal too low for both, the list stands beside the item,
+/// whose links keep their rows.
 /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -28,7 +29,7 @@ fn lists_stand_above_the_item() {
         }
         assert_eq!(app.perspective, perspective);
         app.status.clear();
-        for (w, h) in [(89, 30), (70, 24), (70, 14)] {
+        for (w, h) in [(89, 30), (70, 24), (70, 20)] {
             let s = screen(&app, w, h);
             let top = s.lines().nth(1).unwrap();
             assert!(top.contains(heading), "{w}: {s}");
@@ -36,14 +37,15 @@ fn lists_stand_above_the_item() {
             for pane in ["← Upstream", "╭ Item ", "Downstream", "brake.md"] {
                 assert!(s.contains(pane), "{pane} at {w}x{h}: {s}");
             }
+            assert!(s.contains("› "), "a link's row at {w}x{h}: {s}");
             assert!(s.trim_end().ends_with("? help"), "{w}: {s}");
         }
-        let beside = screen(&app, 90, 30);
-        let top = beside.lines().nth(1).unwrap();
-        assert!(
-            top.contains("← Upstream") && top.contains(heading),
-            "{beside}"
-        );
+        for (w, h) in [(90, 30), (70, 19), (70, 14)] {
+            let s = screen(&app, w, h);
+            let top = s.lines().nth(1).unwrap();
+            assert!(top.matches('╭').count() > 1, "{w}x{h}: {s}");
+            assert!(s.contains("› "), "a link's row at {w}x{h}: {s}");
+        }
         press(&mut app, KeyCode::Char('t'));
         assert!(!screen(&app, 70, 30).contains(heading));
         press(&mut app, KeyCode::Char('t'));
