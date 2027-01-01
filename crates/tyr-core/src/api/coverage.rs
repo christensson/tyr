@@ -806,7 +806,9 @@ mod tests {
         assert_eq!(told(&r)[2].split(' ').count(), 2, "{:?}", told(&r));
         assert_eq!((r.doubts.copies, r.rules[2].total), (3, 1));
         let lines = r.doubts.lines().concat();
-        assert!(lines.contains("3 items are not counted: their ids are other items'"));
+        let there =
+            "3 items are not counted: their ids are other items' (`tyr check`, also in lib)";
+        assert_eq!(lines, there);
         assert!(r.rules[2].doubt_lines()[0].contains("their ids are those of other items"));
         let read = Doubts::read(&serde_json::to_value(&r.doubts).unwrap());
         assert_eq!(read, r.doubts);

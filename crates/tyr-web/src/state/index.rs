@@ -588,6 +588,13 @@ impl Index {
     /// its key, else its id. None when `name` still is its name.
     pub fn renamed_from(&self, old: &Index, name: &str) -> Option<String> {
         let was = old.find(name);
+        // The key of one whose id is that of an earlier item: it is still there.
+        if self
+            .find(name)
+            .is_some_and(|r| self.found_by(r) == name && r.id != name)
+        {
+            return None;
+        }
         let r = &self.rows[*self.by_id.get(was.map_or(name, |r| r.id.as_str()))?];
         match &r.key {
             Some(k) => (k != name).then(|| k.clone()),

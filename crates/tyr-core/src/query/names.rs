@@ -727,7 +727,9 @@ impl Query {
         docs: &[&ItemType],
         held: Held,
     ) -> Option<Never> {
-        if let Some(m) = self.yes_or_no_misused() {
+        // Documents have none of the functions, which is said of them elsewhere.
+        let docs_alone = types.iter().all(|t| t.name == DOC_TYPE) && !types.is_empty();
+        if let Some(m) = self.yes_or_no_misused().filter(|_| !docs_alone) {
             return Some(Never::Value(m));
         }
         let reads = self.reads_of();
@@ -924,33 +926,88 @@ impl ValueExpr {
 /// the two unequal, and the query finds nothing without a word. What can be meant of a yes or no
 /// (`== true`, `==` another function, `? :`, `in` a list of them) is none.
 fn yes_or_no(e: &IdedExpr) -> Option<String> {
-    let taken = |x: &IdedExpr| match &x.expr {
-        Expr::Call(c) if c.target.is_none() && FUNCTIONS.contains(&c.func_name.as_str()) => {
-            let args: Vec<String> = (c.args.iter())
-                .map(|a| text(a).map_or("…".into(), |t| format!("\"{t}\"")))
-                .collect();
-            let call = format!("{}({})", c.func_name, args.join(", "));
-            let list = match c.func_name.as_str() {
-                "linked_from" => "; the column linked_from names the items that link here",
-                "links_to" => "; the list is links: links.exists(l, l.type == \"TYPE\")",
-                _ => "",
-            };
-            Some(format!(
-                "{call} is true or false, not a list or an item: write it alone, or !{call}{list}"
-            ))
+    let mut bound = Vec::new();
+    variables_of_macros(e, &mut bound);
+    misused(e, &bound)
+}
+
+/// The variables that the macros in `e` name, wherever they hold.
+fn variables_of_macros<'a>(e: &'a IdedExpr, out: &mut Vec<&'a str>) {
+    if let Expr::Comprehension(c) = &e.expr {
+        out.push(&c.iter_var);
+        out.extend(c.iter_var2.as_deref());
+    }
+    parts(e)
+        .into_iter()
+        .for_each(|x| variables_of_macros(x, out));
+}
+
+/// The expressions that `e` is made of.
+fn parts(e: &IdedExpr) -> Vec<&IdedExpr> {
+    match &e.expr {
+        Expr::Call(c) => c.target.iter().map(|t| &**t).chain(&c.args).collect(),
+        Expr::Select(s) => vec![&s.operand],
+        Expr::Comprehension(c) => vec![&c.iter_range, &c.loop_cond, &c.loop_step, &c.result],
+        Expr::List(l) => l.elements.iter().collect(),
+        Expr::Map(m) => (m.entries.iter())
+            .flat_map(|en| match &en.expr {
+                EntryExpr::MapEntry(me) => vec![&me.key, &me.value],
+                EntryExpr::StructField(_) => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// [`yes_or_no`], with the variables of macros, which may hold anything.
+fn misused(e: &IdedExpr, bound: &[&str]) -> Option<String> {
+    use operators::*;
+    /// What to say where `x` is the yes or no of a function, also by `!`, `&&`, `||` or `? :`.
+    fn taken(x: &IdedExpr) -> Option<String> {
+        let Expr::Call(c) = &x.expr else { return None };
+        match (c.func_name.as_str(), c.args.as_slice()) {
+            (LOGICAL_NOT, [a]) => return taken(a),
+            (LOGICAL_AND | LOGICAL_OR | CONDITIONAL, [.., a, b]) => {
+                return taken(a).or_else(|| taken(b));
+            }
+            _ => {}
         }
-        _ => None,
-    };
-    // Written out, and no yes or no.
+        if c.target.is_some() || !FUNCTIONS.contains(&c.func_name.as_str()) {
+            return None;
+        }
+        let args: Vec<String> = (c.args.iter())
+            .map(|a| text(a).map_or("…".into(), |t| format!("\"{t}\"")))
+            .collect();
+        let call = format!("{}({})", c.func_name, args.join(", "));
+        let list = match c.func_name.as_str() {
+            "linked_from" => "; the column linked_from names the items that link here",
+            "links_to" => "; the list is links: links.exists(l, l.type == \"TYPE\")",
+            _ => "",
+        };
+        Some(format!(
+            "{call} is true or false, not a list or an item: write it alone, or !{call}{list}"
+        ))
+    }
+    // What is no yes or no, whatever the item: written out, computed, or a variable whose name
+    // no field can have.
     let other = |x: &IdedExpr| match &x.expr {
         Expr::Literal(l) => !matches!(l, LiteralValue::Boolean(_)),
         Expr::List(_) | Expr::Map(_) => true,
+        Expr::Ident(n) => {
+            let all = [
+                "id", "type", "file", "line", "title", "data", "fields", "links", "doc",
+            ];
+            all.contains(&n.as_str()) && !bound.contains(&n.as_str())
+        }
+        Expr::Call(c) => matches!(
+            c.func_name.as_str(),
+            ADD | SUBSTRACT | MULTIPLY | DIVIDE | MODULO | NEGATE | "size"
+        ),
         _ => false,
     };
-    match &e.expr {
+    let wrong = match &e.expr {
         Expr::Call(c) => {
-            use operators::*;
-            let wrong = match (c.func_name.as_str(), c.args.as_slice()) {
+            let of_args = match (c.func_name.as_str(), c.args.as_slice()) {
                 (EQUALS | NOT_EQUALS | LESS | LESS_EQUALS | GREATER | GREATER_EQUALS, [a, b]) => {
                     (Some(a).filter(|_| other(b)).and_then(taken))
                         .or_else(|| Some(b).filter(|_| other(a)).and_then(taken))
@@ -962,24 +1019,13 @@ fn yes_or_no(e: &IdedExpr) -> Option<String> {
                 (IN, [_, list]) => taken(list),
                 _ => None,
             };
-            let target = c.target.as_deref();
-            (target.and_then(taken))
-                .or(wrong)
-                .or_else(|| target.into_iter().chain(&c.args).find_map(yes_or_no))
+            c.target.as_deref().and_then(taken).or(of_args)
         }
-        Expr::Select(s) => taken(&s.operand).or_else(|| yes_or_no(&s.operand)),
-        Expr::Comprehension(c) => (taken(&c.iter_range)).or_else(|| {
-            [&c.iter_range, &c.loop_cond, &c.loop_step, &c.result]
-                .into_iter()
-                .find_map(yes_or_no)
-        }),
-        Expr::List(l) => l.elements.iter().find_map(yes_or_no),
-        Expr::Map(m) => m.entries.iter().find_map(|en| match &en.expr {
-            EntryExpr::MapEntry(me) => yes_or_no(&me.key).or_else(|| yes_or_no(&me.value)),
-            EntryExpr::StructField(_) => None,
-        }),
+        Expr::Select(s) => taken(&s.operand),
+        Expr::Comprehension(c) => taken(&c.iter_range),
         _ => None,
-    }
+    };
+    wrong.or_else(|| parts(e).into_iter().find_map(|x| misused(x, bound)))
 }
 
 /// The first item type `reads` compares `type` with that is none of `known`, and that it is
@@ -1557,6 +1603,12 @@ mod tests {
             ("key == \"A\" ? true : !(linked_from(\"needs\") == 1)", from),
             ("rigs.exists(r, linked_from(\"needs\").size() > 1)", from),
             ("[linked_from(\"needs\").size()] == [0]", from),
+            ("linked_from(\"needs\") != size(links)", from),
+            ("linked_from(\"needs\") != line", from),
+            ("links == linked_from(\"needs\")", from),
+            ("!linked_from(\"needs\") != 1", from),
+            ("(linked_from(\"needs\") || ok).size() > 0", from),
+            ("(ok ? linked_from(\"needs\") : false) == 1", from),
             ("links_to(\"refines\").size() > 0", "links_to(\"refines\")"),
             ("related(\"A\") == \"B\"", "related(\"A\")"),
             (
@@ -1582,6 +1634,15 @@ mod tests {
             ("links.filter(l, linked_from(\"needs\")).size() == 0", "A B"),
             ("size([1].filter(x, !linked_from(\"needs\"))) == 1", "A B"),
             ("string(linked_from(\"needs\")) == \"false\"", "A B"),
+            (
+                "[false].exists(line, line == linked_from(\"needs\"))",
+                "A B",
+            ),
+            (
+                "(linked_from(\"needs\") || true) == !links_to(\"refines\")",
+                "A B",
+            ),
+            ("linked_from(\"needs\") != (size(links) == 0)", "A B"),
             ("key + \"linked_from().size()\" != \"\"", "A B"),
         ] {
             assert_eq!(listed(&ws, q, "").as_deref(), Ok(want), "{q}");

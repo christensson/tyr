@@ -31,5 +31,7 @@ events:
     out_of_scope:
       - items: 'type == "req" && !(linked_from("verifies") == 1)'
         reason: Not verified by one test.
+      - items: 'type == "req" && !linked_from("verifies") != size(links)'
+        reason: Nothing to do with the number of its links.
       - items: 'key == "R-2" && !linked_from("verifies")'
         reason: Verified by a review, not by a test.

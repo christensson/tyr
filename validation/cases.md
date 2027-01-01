@@ -6432,11 +6432,11 @@ Malfunction it reveals: Items without a value shown as having one.
 
 ### A yes or no used as a list
 
-Fault: Exception (a) and the first list ask for `linked_from("reviews").size() > 0`, and rule (a) of the run for `linked_from("verifies") == 1`: the function answers yes or no, not with a list or a number.
+Fault: Exception (a) and the first list ask for `linked_from("reviews").size() > 0`, and rules (a) and (b) of the run for `linked_from("verifies") == 1` and `!linked_from("verifies") != size(links)`: the function answers yes or no, not with a list or a number.
 
-Near miss: Exception (b) asks for `linked_from("reviews")`, rule (b) for `!linked_from("verifies")` and the second list for `linked_from("reviews") == true`.
+Near miss: Exception (b) asks for `linked_from("reviews")`, rule (c) for `!linked_from("verifies")` and the second list for `linked_from("reviews") == true`.
 
-Expected: `invalid-query` at the first list and for exception (a) and rule (a), with what to write; the model opens. Nothing is excused by either: `R-1` is missing its test, and is `no link` in the run, not out of scope. `R-2` is excepted by (b), and the second list has no finding.
+Expected: `invalid-query` at the first list and for exception (a) and rules (a) and (b), with what to write; the model opens. Nothing is excused by any of them: `R-1` is missing its test, and is `no link` in the run, not out of scope. `R-2` is excepted by (b), and the second list has no finding.
 
 Malfunction it reveals: A list or an exception that finds nothing without a word, or a rule that puts everything out of a run.
 

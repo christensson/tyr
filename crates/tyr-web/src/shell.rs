@@ -877,10 +877,10 @@ fn keys() {
                 }
                 // From the tree's row of the focus kept (the one clicked or stepped to).
                 let rows = views::ORDER.with(|o| o.borrow().clone());
-                let cur = s
-                    .route
-                    .with_untracked(|r| r.item.clone())
-                    .and_then(|c| s.index.with_untracked(|i| i.find(&c).map(|r| r.id.clone())));
+                let cur = s.route.with_untracked(|r| r.item.clone()).and_then(|c| {
+                    s.index
+                        .with_untracked(|i| i.find(&c).map(|r| i.found_by(r).to_string()))
+                });
                 let at = cur.and_then(|id| kept_row(&rows, &id));
                 let Some(next) = crate::tree::step_rows(&rows, at, down) else {
                     return;

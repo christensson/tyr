@@ -37,9 +37,17 @@
         "line": 1,
         "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
         "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (b): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+        "severity": "error"
       }
     ],
-    "errors": 4,
+    "errors": 5,
     "files_scanned": 2,
     "items": 5,
     "links": 3,
@@ -104,9 +112,17 @@
         "line": 1,
         "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
         "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (b): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+        "severity": "error"
       }
     ],
-    "errors": 1,
+    "errors": 2,
     "files": [
       {
         "events": 1,
@@ -134,6 +150,14 @@
             "items": "type == \"req\" && !(linked_from(\"verifies\") == 1)",
             "items_out": 0,
             "reason": "Not verified by one test."
+          },
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && !linked_from(\"verifies\") != size(links)",
+            "items_out": 0,
+            "reason": "Nothing to do with the number of its links."
           },
           {
             "applies_to": [
@@ -272,7 +296,7 @@
   },
   "info": {
     "check": {
-      "errors": 4,
+      "errors": 5,
       "warnings": 0
     },
     "documents": {
@@ -310,7 +334,7 @@
     },
     "tested": {
       "all_pass": false,
-      "errors": 1,
+      "errors": 2,
       "files": [
         {
           "file": "run.log",
@@ -357,9 +381,17 @@
           "line": 1,
           "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
           "severity": "error"
+        },
+        {
+          "code": "invalid-query",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "events 'result': out_of_scope (b): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+          "severity": "error"
         }
       ],
-      "errors": 1,
+      "errors": 2,
       "files": [
         {
           "events": 1,
@@ -387,6 +419,14 @@
               "items": "type == \"req\" && !(linked_from(\"verifies\") == 1)",
               "items_out": 0,
               "reason": "Not verified by one test."
+            },
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && !linked_from(\"verifies\") != size(links)",
+              "items_out": 0,
+              "reason": "Nothing to do with the number of its links."
             },
             {
               "applies_to": [
@@ -582,13 +622,13 @@
       ],
       "model": {
         "file": "tyr-model.yaml",
-        "sha256": "c8c5127f2d8b4ff9987fdfb401029ba0a9fbc7640d5ca006db94d7d7a9f7c8a7"
+        "sha256": "78a4457d8fcb248a9cb393a456f2e86b585ca96b8d101c67ad46d54ab42ca26f"
       }
     },
     "mode": "baseline",
     "open": {
       "findings": {
-        "count": 4,
+        "count": 5,
         "rows": [
           {
             "code": "invalid-query",
@@ -621,6 +661,14 @@
             "file": "tyr-model.yaml",
             "line": 1,
             "message": "events 'result': out_of_scope (a): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "events 'result': out_of_scope (b): items: linked_from(\"verifies\") is true or false, not a list or an item: write it alone, or !linked_from(\"verifies\"); the column linked_from names the items that link here",
             "severity": "error"
           }
         ]
@@ -705,7 +753,7 @@
     ],
     "verdict": {
       "check": {
-        "errors": 4,
+        "errors": 5,
         "ok": false,
         "warnings": 0
       },
@@ -718,7 +766,7 @@
       },
       "events": {
         "all_pass": false,
-        "errors": 1,
+        "errors": 2,
         "ok": false,
         "types": [
           {

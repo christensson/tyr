@@ -1379,10 +1379,11 @@ pub fn check_queries(
             "<tyr-query> holds text, which the model keeps out of files (`write_results: false`); \
              `tyr check --fix` removes it"
                 .to_string()
+        } else if let Some(changed) = selection_changed(w, q.item, told) {
+            // Also of a list without rows: one that found nothing was written so.
+            changed
         } else if have.is_empty() {
             format!("<tyr-query> has no text; `tyr check --fix` writes the {found} it finds")
-        } else if let Some(changed) = selection_changed(w, q.item, told) {
-            changed
         } else {
             format!(
                 "<tyr-query>'s text is out of date: {}; `tyr check --fix` rewrites it",

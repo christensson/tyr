@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::RuleCoverage;
 use crate::api::Workspace;
 use crate::api::version::named::CopyIs;
-use crate::graph::World;
+use crate::graph::{ItemRef, World};
 use crate::not_read::{self, NotRead};
 
 /// Another project whose copy here is not the version the model names, or not known to be: what
@@ -127,6 +127,9 @@ pub struct Doubts {
     /// once: neither covered nor missing a link.
     #[serde(skip_serializing_if = "is_zero")]
     pub copies: usize,
+    /// The other projects that some of these items are in, whose own check names them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub copies_in: Vec<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -143,6 +146,7 @@ impl Doubts {
         let defines = |o: &OtherVersion| {
             !rules.is_empty() && taken.iter().any(|t| t.through().contains(&&*o.project))
         };
+        let copies: HashSet<ItemRef> = (rules.iter().flat_map(|r| &r.copies_at).copied()).collect();
         Doubts {
             not_read: not_read::of(&w),
             other_version: (1..w.ids.len())
@@ -150,9 +154,11 @@ impl Doubts {
                 .filter(|o| counted(o) || defines(o))
                 .collect(),
             test_gone: rules.iter().map(|r| r.test_gone).sum(),
-            copies: (rules.iter().flat_map(|r| &r.copies_at))
-                .collect::<HashSet<_>>()
-                .len(),
+            copies_in: (1..w.ids.len())
+                .filter(|&k| copies.iter().any(|r| r.project == k))
+                .filter_map(|k| Some(w.ids[k]?.to_string()))
+                .collect(),
+            copies: copies.len(),
         }
     }
 
@@ -169,6 +175,9 @@ impl Doubts {
             other_version: read_other_version(&v["other_version"]),
             test_gone: v["test_gone"].as_u64().unwrap_or(0) as usize,
             copies: v["copies"].as_u64().unwrap_or(0) as usize,
+            copies_in: (list("copies_in"))
+                .filter_map(|p| Some(p.as_str()?.to_string()))
+                .collect(),
         }
     }
 
@@ -189,9 +198,17 @@ impl Doubts {
                     "{n} items are covered only through tests that aren't there"
                 )),
             })
-            .chain(copies_line(self.copies, &[]))
             .chain(other_version_line(&self.other_version))
             .map(|line| format!("{line} (`tyr check`)"))
+            .chain(
+                copies_line(self.copies, &[]).map(|line| match self.copies_in.is_empty() {
+                    true => format!("{line} (`tyr check`)"),
+                    false => {
+                        let there = crate::users::some_of(&self.copies_in, "and");
+                        format!("{line} (`tyr check`, also in {there})")
+                    }
+                }),
+            )
             .collect()
     }
 }

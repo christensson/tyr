@@ -396,6 +396,10 @@ fn a_yes_or_no_used_as_a_list_is_refused_and_an_old_slip_read() {
         .replace(
             "linked_from(\"verifies\") == 1",
             "linked_from(\"verifies\")",
+        )
+        .replace(
+            "!linked_from(\"verifies\") != size(links)",
+            "!linked_from(\"verifies\")",
         );
     std::fs::write(dir.join("tyr-model.yaml"), format!("vcs: git\n{fixed}")).unwrap();
     let text = std::fs::read_to_string(dir.join("r.md")).unwrap();

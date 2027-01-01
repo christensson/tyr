@@ -1782,7 +1782,7 @@
     },
     {
       "case": "invalid-query-list",
-      "hash": "68ba87d9cdba0c8d",
+      "hash": "42ebe3911d20dd1a",
       "id": "cc6f1faa-98a5-41e0-a4cf-cb98f72d62d9",
       "title": "A yes or no used as a list",
       "verifies": [

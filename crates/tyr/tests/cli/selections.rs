@@ -1192,6 +1192,18 @@ fn a_write_names_what_a_selection_gains_or_loses() {
     let r = tyr(&boat, &["obsolete", "--undo", "ORD-1"]);
     assert!(!r.stdout.contains("its selection"), "{}", r.stdout);
     assert_eq!(tyr(&boat, &["check", "--fix"]).code, 0);
+    // A list that found nothing, and has no rows to show it.
+    let list = "<tyr-item id=\"ID\" type=\"scope\" key=\"SCOPE-2\">\nAs a list.\n\n<tyr-list>\nQUERY\n</tyr-list>\n</tyr-item>\n";
+    let list = list.replace("ID", &id('e', 1)).replace("QUERY", asked);
+    write_file(&boat, "list.md", &list);
+    tyr(&boat, &["obsolete", "ORD-1"]);
+    let r = tyr(&boat, &["check", "--fix"]);
+    assert!(r.code == 0 && !r.stdout.contains("[stale-"), "{}", r.stdout);
+    let r = tyr(&boat, &["obsolete", "--undo", "ORD-1"]);
+    let want = "warning[stale-query]: SCOPE-2: its selection changed since it was written (+N-8); review it, then `tyr check --fix`";
+    assert_eq!(r.stdout.matches(want).count(), 1, "{}", r.stdout);
+    assert_eq!(r.stdout.matches(&named("+N-8")).count(), 1, "{}", r.stdout);
+    assert_eq!(tyr(&boat, &["check", "--fix"]).code, 0);
     // The selection item itself.
     let r = tyr(
         &boat,

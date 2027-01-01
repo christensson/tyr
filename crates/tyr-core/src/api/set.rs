@@ -629,15 +629,17 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     let scope = super::scope::Scope::resolve(ws, &[])?;
     let diags = super::check::diagnostics(ws, &scope, true, false);
     let mut out: Vec<String> = Vec::new();
-    for d in diags.iter().filter(|d| d.file == key) {
+    // A selection that changed is named below, in this document too.
+    let selection =
+        |d: &crate::diagnostic::Diagnostic| crate::refs::says_selection_changed(&d.message);
+    for d in (diags.iter()).filter(|d| d.file == key && !selection(d)) {
         let line = crate::diagnostic::line_after_write(d);
         if !out.contains(&line) {
             out.push(line);
         }
     }
     let elsewhere = (diags.iter())
-        .filter(|d| diags.iter().any(|o| o.code == d.code && o.file != key))
-        .filter(|d| d.file != key || !crate::refs::says_selection_changed(&d.message));
+        .filter(|d| selection(d) || diags.iter().any(|o| o.code == d.code && o.file != key));
     out.extend(super::stale_lines(elsewhere));
     Ok(out)
 }

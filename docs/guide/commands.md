@@ -371,7 +371,7 @@ both UIs:
 - **Two items have one id**: `1 item is not counted: its id is another item's`. Nobody knows which
   of them the links to the id mean: they count for the first, and the later one is neither
   covered nor missing a link. It is named below the rule, and `tyr check` reports it
-  (`duplicate-id`), for an item of another project there. With an id of its own it is counted.
+  (`duplicate-id`), for an item of another project in that one, which the line names. With an id of its own it is counted.
 
 [Known gaps](model.md#a-rule-that-starts-softly) are among the total and never covered. They stand
 under their rule by reason, `missing:` lists the others, and the last line says how many of the

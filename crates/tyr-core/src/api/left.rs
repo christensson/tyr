@@ -30,13 +30,17 @@ impl<'a> From<&'a Diagnostic> for Reported<'a> {
 /// the write; one of a selection that changed stays while it is reported in any file. What a
 /// fix does not mend stays.
 pub fn left(said: &[String], file: &str, was: &[Reported], now: &[Reported]) -> Vec<String> {
-    let count = |all: &[Reported], code: &str| all.iter().filter(|d| d.code == code).count();
+    // A selection that changed has a line of its own.
+    let counts = |d: &&Reported, code: &str| {
+        d.code == code && !crate::refs::says_selection_changed(d.message)
+    };
+    let count = |all: &[Reported], code: &str| all.iter().filter(|d| counts(d, code)).count();
     (said.iter())
         .filter_map(|line| {
             if let Some((code, _)) = stale_count(line) {
                 let n = count(now, code);
                 // What the fix mended in the file is no part of what was there elsewhere.
-                let before = was.iter().filter(|d| d.code == code && d.file != file);
+                let before = was.iter().filter(|d| counts(d, code) && d.file != file);
                 return (n > before.count()).then(|| stale_line(code, n))?;
             }
             if !line.contains("`tyr check --fix`") {
@@ -147,6 +151,11 @@ mod tests {
         assert_eq!(one, std::slice::from_ref(list));
         let old = [stale("list.md")];
         assert!(super::left(&two, "a.md", &old, &old).is_empty());
+        let stale_table = |file| Reported {
+            file,
+            code: "stale-table",
+            message: "",
+        };
         // A selection that changed stays until its own rows are written, wherever they are.
         let changed =
             "its selection changed since it was written (−R-1); review it, then `tyr check --fix`";
@@ -161,6 +170,14 @@ mod tests {
             line
         );
         assert!(super::left(&line, "a.md", &[], &[scope("stale-query")]).is_empty());
+        // Beside a table out of date, which is counted without it, and mended alone.
+        let both = [
+            line[0].clone(),
+            "warning[stale-table]: 1 table is out of date (`tyr check --fix`)".to_string(),
+        ];
+        let now = [scope("stale-table"), stale_table("b.md")];
+        assert_eq!(super::left(&both, "a.md", &[], &now), both);
+        assert_eq!(super::left(&both, "a.md", &[], &now[..1]), line);
         // Nothing fixed: all of it holds. The list was out of date before.
         let text = format!("Again, see <tyr-ref target=\"{b}\"/>.");
         let args = json!({"item": "R-1", "title": "One again", "text": text});

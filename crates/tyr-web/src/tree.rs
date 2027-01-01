@@ -847,6 +847,9 @@ mod tests {
             (title("R-2"), title("R-1")),
             ("The copy".into(), "The first".into())
         );
+        // Neither is taken for the other when the files are read again.
+        assert_eq!(idx.renamed_from(&idx, "R-2"), None);
+        assert_eq!(idx.renamed_from(&idx, "R-1"), None);
         let mut folds = Folds::default();
         folds.unfold_all();
         for files in [false, true] {
@@ -867,6 +870,8 @@ mod tests {
             let at = place_of(&rows, Some(&path), "R-2").unwrap();
             assert_eq!(title(&rows[at].id), "The copy");
             assert_ne!(place_of(&rows, None, "x"), Some(at));
+            let next = step_rows(&rows, Some(at), true).unwrap();
+            assert_eq!(rows[next].id, "y");
         }
     }
 
