@@ -589,8 +589,8 @@ mod tests {
     /// <tyr-item id="2f956380-7acb-4748-a6d3-7f00ba344dad" type="unittest">
     /// Each rule's coverage carries the rule as a sentence and the types at the other end,
     /// in the order of the model's coverage rules, and the query of a rule lists the same
-    /// items as its uncovered ones (an obsolete item is no subject), except an item linked
-    /// only from an obsolete one, which the query takes as linked.
+    /// items as its uncovered ones (an obsolete item is no subject), an item linked only from
+    /// an obsolete one among them.
     /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -665,10 +665,7 @@ mod tests {
             )
             .unwrap();
             let mut found: Vec<&str> = listed.items.iter().map(|i| i.summary.id.as_str()).collect();
-            let mut want: Vec<&str> = (c.uncovered.iter())
-                .map(|i| i.id.as_str())
-                .filter(|id| !id.starts_with("22222222"))
-                .collect();
+            let mut want: Vec<&str> = c.uncovered.iter().map(|i| i.id.as_str()).collect();
             assert_eq!(
                 c.uncovered.iter().any(|i| i.id.starts_with("22222222")),
                 c.link == "verifies"

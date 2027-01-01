@@ -240,6 +240,16 @@
       ]
     },
     {
+      "case": "coverage-except-retired",
+      "hash": "9917b0b9df8296a3",
+      "id": "e64fc3ec-bba5-4a5d-8095-10332f1279d5",
+      "title": "An exception by a review that was withdrawn",
+      "verifies": [
+        "SW-CHECK-28",
+        "SW-LIST-2"
+      ]
+    },
+    {
       "case": "coverage-except-two-rules",
       "hash": "0ce081b849952efb",
       "id": "dbe72164-3d4c-42b0-acfe-1d778d9ff08f",
@@ -1306,6 +1316,16 @@
         "SW-EVT-6",
         "SW-CHECK-36",
         "SW-REP-13"
+      ]
+    },
+    {
+      "case": "events-scope-retired-order",
+      "hash": "2bba9253a01cb90b",
+      "id": "53de60e9-51f8-406a-b127-51fe925928b6",
+      "title": "A run's scope asks what the orders allocate, and one is withdrawn",
+      "verifies": [
+        "SW-EVT-9",
+        "SW-LIST-2"
       ]
     },
     {
@@ -2634,6 +2654,17 @@
       ]
     },
     {
+      "case": "selection-retired-order",
+      "hash": "79840db7a4f25c7a",
+      "id": "bc28d800-b826-4dd1-b782-bd2c897f17ba",
+      "title": "A selection that leaned on an order which is withdrawn",
+      "verifies": [
+        "SW-CHECK-43",
+        "SW-EVT-11",
+        "SW-LIST-2"
+      ]
+    },
+    {
       "case": "selection-rows-kept-out",
       "hash": "d801724c12fa850f",
       "id": "fd584a13-bd25-4f7a-bdef-4c99d2240967",
@@ -3679,6 +3710,7 @@
         "coverage-except-mixed",
         "coverage-except-multiple",
         "coverage-except-outgoing",
+        "coverage-except-retired",
         "coverage-except-two-rules",
         "coverage-except-unlisted",
         "events-except-failing",
@@ -3806,6 +3838,7 @@
     {
       "cases": [
         "events-selection-stale",
+        "selection-retired-order",
         "selection-rows-kept-out",
         "selection-unset-value"
       ],
@@ -4090,6 +4123,7 @@
         "events-out-of-scope-unset",
         "events-runs-scope",
         "events-runs-strict",
+        "events-scope-retired-order",
         "events-selection",
         "events-selection-code-span"
       ],
@@ -4135,7 +4169,8 @@
       "cases": [
         "events-selection-document-gone",
         "events-selection-item-gone",
-        "events-selection-stale"
+        "events-selection-stale",
+        "selection-retired-order"
       ],
       "hash": "dbb180d5c42ebcc3",
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",

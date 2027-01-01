@@ -621,7 +621,9 @@ events:
   every project the event type judges (its targets' and those its `through` links
   reach). A link counts when it is written here or in a project your model lists, so
   `!linked_from("allocates")` doesn't depend on
-  [other customers](several-projects.md#other-customers-of-a-product) of a product. An item
+  [other customers](several-projects.md#other-customers-of-a-product) of a product. A link from an
+  obsolete item doesn't count: once an order is obsolete, `!linked_from("allocates")` also puts
+  out of scope what only that order allocated, and the run judges less. An item
   without a value for a field that decides the query does not match and
   stays in scope. Here a field of several values that is not set has no value, where
   `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of

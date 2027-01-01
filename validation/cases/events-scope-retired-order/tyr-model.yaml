@@ -1,0 +1,25 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields: [{name: key, type: string, unique: true}]
+  - name: test
+    fields: [{name: key, type: string, unique: true}]
+  - name: order
+    fields: [{name: key, type: string, unique: true}]
+links:
+  - {name: verifies, from: test, to: req}
+  - {name: allocates, from: order, to: req}
+event_sources:
+  - {name: rig, default_event: result}
+events:
+  - name: result
+    label: Test results
+    sources: [rig]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "req" && !linked_from("allocates")'
+        reason: No order asks for it.

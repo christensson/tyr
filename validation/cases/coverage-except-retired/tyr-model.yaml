@@ -1,0 +1,18 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields: [{name: key, type: string, unique: true}]
+  - name: test
+    fields: [{name: key, type: string, unique: true}]
+  - name: review
+    fields: [{name: key, type: string, unique: true}]
+links:
+  - {name: reviews, from: review, to: req}
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'linked_from("reviews")'
+          reason: Verified by a review, not by a test.

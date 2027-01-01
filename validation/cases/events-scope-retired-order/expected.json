@@ -1,0 +1,551 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 8,
+    "links": 5,
+    "obsolete": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "0c7522e41e66261d690012ba25af990d7248095fc3cfb7b43bf8cd0834c753ba",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && !linked_from(\"allocates\")",
+            "items_out": 1,
+            "reason": "No order asks for it."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 26,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 23,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "The test of R-3.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Allocated by an order in force.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "name": "T-2",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Allocated by an order that was withdrawn since.",
+                  "type": "req"
+                },
+                "out_of_scope": 0,
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Allocated by no order, with a test that passes.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                    "name": "T-3",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 2
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 7,
+    "items_by_type": {
+      "order": 1,
+      "req": 3,
+      "test": 3
+    },
+    "links": 4,
+    "links_by_type": {
+      "allocates": 1,
+      "verifies": 3
+    },
+    "obsolete": 1,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "0c7522e41e66261d690012ba25af990d7248095fc3cfb7b43bf8cd0834c753ba"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result",
+          "without_result": 2
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "0c7522e41e66261d690012ba25af990d7248095fc3cfb7b43bf8cd0834c753ba",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && !linked_from(\"allocates\")",
+              "items_out": 1,
+              "reason": "No order asks for it."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 26,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 23,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "The test of R-3.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Allocated by an order in force.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "T-2",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Allocated by an order that was withdrawn since.",
+                    "type": "req"
+                  },
+                  "out_of_scope": 0,
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Allocated by no order, with a test that passes.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                      "name": "T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 2
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "0fd972d7992fc358",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Allocated by an order that was withdrawn since.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "41b961a20e36e3b2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Allocated by an order in force.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c6063eed7792b286",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Allocated by no order, with a test that passes.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "4942f9597a157ce9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 13,
+          "title": "The test of R-1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "bde6b7d0f0b0a7dd",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 18,
+          "title": "The test of R-2.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "aa59797a383a0894",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 23,
+          "title": "The test of R-3.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "d4c4aca2f41548d7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000021",
+          "key": "ORD-1",
+          "line": 28,
+          "obsolete": true,
+          "title": "An order that is withdrawn.",
+          "type": "order"
+        },
+        {
+          "file": "r.md",
+          "hash": "d2ef1940ec97811c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000022",
+          "key": "ORD-2",
+          "line": 33,
+          "title": "An order in force.",
+          "type": "order"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "0c7522e41e66261d690012ba25af990d7248095fc3cfb7b43bf8cd0834c753ba"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "58a5599ae25cd5c772836edb25bcc07ccb26d88e9b94b646b2cb72db8546d830"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 1
+              }
+            },
+            "type": "result",
+            "without_result": 2
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

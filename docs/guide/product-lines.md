@@ -116,6 +116,15 @@ tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("pla
 
 A type that is no selection type is refused, so a typo never selects everything.
 
+An order or a scope item that is withdrawn is marked obsolete (`tyr obsolete ORD-1`). Its links
+count no more for `linked_from`, here as in coverage, so a selection whose query asks for
+`linked_from("allocates")` loses what only that order allocated, and one that asks for
+`!linked_from("allocates")` gains it. `tyr obsolete` and `tyr check` name what came and went
+(`stale-table`), `tyr events` warns until the rows are written again, and `tyr check --fix`
+writes them once you have looked. An `out_of_scope` rule that asks `!linked_from("allocates")` by
+itself has no rows that could be stale: it leaves out more from then on, and only the number of
+items `tyr events` shows for the rule tells.
+
 An item without a value doesn't match a query that reads it, also by `!=`: with `status !=
 "rejected"` a requirement that has no status yet is left out, and so out of the gates. `tyr
 check` says so in a note, which fails no gate, and so does `tyr ref` when it writes the query:

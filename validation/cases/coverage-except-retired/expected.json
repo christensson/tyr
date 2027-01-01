@@ -1,0 +1,225 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 4,
+    "obsolete": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 0,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 2,
+            "items": "linked_from(\"reviews\")",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 0.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "total": 1,
+        "uncovered": [
+          {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "Reviewed, by a review that was withdrawn since.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(linked_from(\"reviews\")))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 3,
+      "review": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "reviews": 2
+    },
+    "obsolete": 1
+  },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "cb7ef9c8e7f97ad0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Reviewed, by a review that was withdrawn since.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "a30113bb359df0e1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Reviewed, by a review in force.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "852dd73cc51df390",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Reviewed twice, by one withdrawn and one in force.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c5fb14f138707f31",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "V-1",
+          "line": 13,
+          "obsolete": true,
+          "title": "A review that is withdrawn.",
+          "type": "review"
+        },
+        {
+          "file": "r.md",
+          "hash": "babdb5ca01fdc9c8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "V-2",
+          "line": 19,
+          "title": "A review in force.",
+          "type": "review"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fe1dc9fc40f4d0f78b52f3a312f0e76b1e673fefafef093235eedde5771ba16e"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "Reviewed, by a review that was withdrawn since."
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 2,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Reviewed, by a review in force."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Reviewed twice, by one withdrawn and one in force."
+                }
+              ]
+            },
+            "items": "linked_from(\"reviews\")",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "others": {
+          "count": 0
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 0
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "excepted": 2,
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

@@ -1914,7 +1914,10 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
                 "the number of its links of type T",
             ),
             pair("links_to(\"T\")", "has an outgoing link of type T"),
-            pair("linked_from(\"T\")", "has an incoming link of type T"),
+            pair(
+                "linked_from(\"T\")",
+                "has an incoming link of type T, from an item not obsolete",
+            ),
             pair(
                 "reaches(\"KEY\"[, \"T\"])",
                 "leads to KEY along outgoing links (of type T)",

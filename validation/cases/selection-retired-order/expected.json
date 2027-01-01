@@ -1,0 +1,575 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "stale-table",
+        "col": 1,
+        "file": "scope.md",
+        "item": "SCOPE-1",
+        "line": 4,
+        "message": "its selection changed since it was written (−R-1); review it, then `tyr check --fix`",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 3,
+    "items": 8,
+    "links": 4,
+    "notes": [
+      "no wording rules for 'req', 'test', 'order', 'scope': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "obsolete": 1,
+    "ok": false,
+    "warnings": 1
+  },
+  "codes": [
+    "stale-selection",
+    "stale-table"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": true,
+    "diagnostics": [
+      {
+        "code": "stale-selection",
+        "col": 1,
+        "file": "scope.md",
+        "item": "SCOPE-1",
+        "line": 1,
+        "message": "its selection changed since it was written (−R-1): the rules judge the run by what it selects now; review it, then `tyr check --fix`",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "b7e205055a8b8334cd1f7bbc1f06c4152b3d1d60193695cd875ace0ed22d5935",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"req\" && !selected(\"scope\")",
+            "items_out": 1,
+            "reason": "The project does not take it on."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 14,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "The test of R-2.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "out_of_scope": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Allocated by an order that was withdrawn since.",
+                  "type": "req"
+                },
+                "out_of_scope": 0,
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Allocated by an order in force.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1
+        }
+      }
+    ],
+    "warnings": 1
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 2
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 7,
+    "items_by_type": {
+      "order": 1,
+      "req": 2,
+      "scope": 2,
+      "test": 2
+    },
+    "links": 3,
+    "links_by_type": {
+      "allocates": 1,
+      "verifies": 2
+    },
+    "obsolete": 1,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 2,
+      "stale": 0,
+      "stale_queries": 0,
+      "stale_tables": 1,
+      "tables": 2,
+      "total": 0
+    },
+    "tested": {
+      "all_pass": true,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "b7e205055a8b8334cd1f7bbc1f06c4152b3d1d60193695cd875ace0ed22d5935"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "rig"
+        }
+      ],
+      "types": [
+        {
+          "events": 1,
+          "label": "Test results",
+          "outcomes": {
+            "pass": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "out_of_scope": 1,
+              "pass": 1
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 1
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": true,
+      "diagnostics": [
+        {
+          "code": "stale-selection",
+          "col": 1,
+          "file": "scope.md",
+          "item": "SCOPE-1",
+          "line": 1,
+          "message": "its selection changed since it was written (−R-1): the rules judge the run by what it selects now; review it, then `tyr check --fix`",
+          "severity": "warning"
+        }
+      ],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "b7e205055a8b8334cd1f7bbc1f06c4152b3d1d60193695cd875ace0ed22d5935",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"req\" && !selected(\"scope\")",
+              "items_out": 1,
+              "reason": "The project does not take it on."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 14,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "The test of R-2.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "out_of_scope": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Allocated by an order that was withdrawn since.",
+                    "type": "req"
+                  },
+                  "out_of_scope": 0,
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Allocated by an order in force.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1
+          }
+        }
+      ],
+      "warnings": 1
+    },
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "0fd972d7992fc358",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Allocated by an order that was withdrawn since.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "41b961a20e36e3b2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Allocated by an order in force.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "4942f9597a157ce9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 9,
+          "title": "The test of R-1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "bde6b7d0f0b0a7dd",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 14,
+          "title": "The test of R-2.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "d4c4aca2f41548d7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000021",
+          "key": "ORD-1",
+          "line": 19,
+          "obsolete": true,
+          "title": "An order that is withdrawn.",
+          "type": "order"
+        },
+        {
+          "file": "r.md",
+          "hash": "d2ef1940ec97811c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000022",
+          "key": "ORD-2",
+          "line": 24,
+          "title": "An order in force.",
+          "type": "order"
+        },
+        {
+          "file": "scope.md",
+          "hash": "c1d90723c2c273ff",
+          "id": "aaaaaaaa-0000-4000-8000-000000000031",
+          "key": "SCOPE-1",
+          "line": 1,
+          "title": "What the orders ask for; its rows were written while ORD-1 was in force.",
+          "type": "scope"
+        },
+        {
+          "file": "scope.md",
+          "hash": "e5f0de0dcf3b3298",
+          "id": "aaaaaaaa-0000-4000-8000-000000000032",
+          "key": "SCOPE-2",
+          "line": 15,
+          "title": "What ORD-2 asks for, whatever became of ORD-1.",
+          "type": "scope"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "b7e205055a8b8334cd1f7bbc1f06c4152b3d1d60193695cd875ace0ed22d5935"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f8c8ff5b03f944b4f536424028e5daebe4315707f3b3e9a3a0e695d7fdd5e7a4"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "stale-table",
+            "col": 1,
+            "file": "scope.md",
+            "item": "SCOPE-1",
+            "line": 4,
+            "message": "its selection changed since it was written (−R-1); review it, then `tyr check --fix`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--strict",
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": true,
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "out_of_scope": 1,
+                "pass": 1
+              }
+            },
+            "type": "result",
+            "without_result": 1
+          }
+        ],
+        "warnings": 1
+      }
+    }
+  }
+}

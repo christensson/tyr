@@ -725,6 +725,37 @@ mod tests {
         from_app();
     }
 
+    /// <tyr-item id="0e32c4a5-a85c-4473-9163-c28fd87332c7" type="unittest">
+    /// An obsolete item of another project counts for `linked_from` as little as one of the
+    /// project asked, whether it stands in the opened project or in one that it lists;
+    /// `reached_by` and `related` still follow its link.
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn linked_from_leaves_out_obsolete_items_of_other_projects() {
+        let (_d, top) = family();
+        let retire = |name: &str| {
+            let file = top.join(name).join("i.md");
+            let text = std::fs::read_to_string(&file).unwrap();
+            let text = text.replace("type=\"need\"", "type=\"need\" obsolete=\"true\"");
+            std::fs::write(&file, text).unwrap();
+        };
+        let from = |from: &str, q: &str| asked(&top, from, q).unwrap();
+        let (to, not) = ("linked_from(\"uses\")", "!linked_from(\"uses\")");
+        assert_eq!(from("app", to), ["R1", "R3"]);
+        retire("part");
+        assert_eq!(
+            (from("app", to), from("app", not)),
+            (vec!["R1".into()], vec!["R2".into(), "R3".into()])
+        );
+        retire("app");
+        assert!(from("app", to).is_empty());
+        assert_eq!(from("lib", to), ["R2"]);
+        assert_eq!(from("lib", not), ["R1", "R3"]);
+        assert_eq!(from("app", "reached_by(\"N1\")"), ["R1"]);
+        assert_eq!(from("app", "related(\"P1\")"), ["R3"]);
+    }
+
     /// <tyr-item id="b954ca2d-5cbf-4a6b-a3af-a8f8b748b7e7" type="unittest">
     /// The projects a report names are those the model lists and those a definition it takes
     /// comes through, each step of the way: the type `app` takes from `lib`, which has it by

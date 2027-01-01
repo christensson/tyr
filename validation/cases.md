@@ -6341,3 +6341,67 @@ Malfunction it reveals: A gap shown with the safety class of another item, or on
 <tyr-link type="verifies" target="5bd670ae-401e-4c56-a4f0-e562c56bd61c"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="e64fc3ec-bba5-4a5d-8095-10332f1279d5" type="case">
+```
+
+### An exception by a review that was withdrawn
+
+Fault: `R-1` has no test, and the exception asks for `linked_from("reviews")`: the only review linked to it is obsolete.
+
+Near miss: `R-2` has a review in force, `R-3` one in force beside the withdrawn one: both are excepted.
+
+Expected: `coverage` names `R-1` as missing its test and counts `R-2` and `R-3` as excepted; `uncovered_query` finds `R-1` alone.
+
+Malfunction it reveals: A requirement excused by a review that was withdrawn.
+
+```xml tyr
+<tyr-field name="case">coverage-except-retired</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="53de60e9-51f8-406a-b127-51fe925928b6" type="case">
+```
+
+### A run's scope asks what the orders allocate, and one is withdrawn
+
+Fault: The rule leaves out what no order allocates (`!linked_from("allocates")`), and the only order that allocated `R-1` is obsolete; its test has no result.
+
+Near miss: `R-2` is allocated by an order in force, and its test has no result either; `R-3` is allocated by none and its test passes.
+
+Expected: `R-1` is `out of scope` with the rule's reason, `R-2` is `none`, `R-3` is `pass`.
+
+Malfunction it reveals: A requirement judged, or left out, by an order that is withdrawn.
+
+```xml tyr
+<tyr-field name="case">events-scope-retired-order</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bc28d800-b826-4dd1-b782-bd2c897f17ba" type="case">
+```
+
+### A selection that leaned on an order which is withdrawn
+
+Fault: `SCOPE-1` selects what an order allocates, and its rows were written while `ORD-1`, obsolete now, was in force.
+
+Near miss: `SCOPE-2` asks for what `ORD-2` reaches: its rows are as they were.
+
+Expected: `stale-table` in `check` and `stale-selection` in `events`, naming `SCOPE-1` and `−R-1`; the run is judged by the selection as it is now, so `R-1` is `out of scope`; nothing is said of `SCOPE-2`.
+
+Malfunction it reveals: A project's selection that shrank without a word when an order was withdrawn.
+
+```xml tyr
+<tyr-field name="case">selection-retired-order</tyr-field>
+<tyr-link type="verifies" target="c8e4df6c-c4d1-46e9-9835-c02f00b10ec8"/>
+<tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
+<tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+</tyr-item>
+```

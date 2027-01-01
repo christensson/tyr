@@ -834,7 +834,7 @@ and removed (`changed: tyr-model.yaml, 1 line added, 4 removed (…)`). `--tui` 
 | `reaches(item[, link])` | a path of outgoing links leads to item |
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |
-| `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
+| `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type; an incoming one counts only from an item that is not obsolete |
 | `selected("TYPE")` | in the selection of an item of TYPE, an item type marked `selection: true`: the items the lists and tables written in it name, here or in a project the model lists ([selections](items.md#selections)) |
 | `s.contains(x)`, `startsWith`, `endsWith`, `s.matches(re)` | string tests; `matches` takes a regular expression, `(?i)` ignores case |
 
@@ -880,6 +880,12 @@ The same holds for `--field`, over MCP and in Search of both UIs; `tyr check` re
 misspelt value of a free text (`lane != "wbe"`), a part of a value (`!rig.startsWith("hill")`),
 and the type of a link in `links` (`links.exists(l, l.type == "verifes")`). While a project the
 model lists is not available, a link type may be its own and is not refused.
+
+`linked_from` leaves out the links that obsolete items write, as `tyr coverage` does: a
+requirement whose only test is obsolete is among those found by `!linked_from("verifies")`. The
+column `linked_from` of `--select` and of tables names every link, so it may show one from an
+obsolete item there. `links_to`, `reaches`, `reached_by` and `related` follow every link that is
+written, also to or from an obsolete item, so that they find what still hangs on one.
 
 With `--project`, `linked_from` also counts the links that this project and the others its model
 lists write into the other one, never those of a project it doesn't list

@@ -478,8 +478,8 @@ impl Obligation {
     /// The query (as `tyr list --query` takes it) for this project's items that have no link
     /// of the rule's names: `type == "sw_req" && !linked_from("verifies")`. It is close to
     /// coverage, not the same: a link of those names counts whatever the type at its other
-    /// end, also from or to an obsolete or missing item, so it may list fewer items than
-    /// coverage counts. Another project's types among the subjects are left out; `None`
+    /// end, one that an item writes also to an obsolete or missing item, so it may list fewer
+    /// items than coverage counts. Another project's types among the subjects are left out; `None`
     /// when no subject is left. The rule's exceptions are not in it: with them ask
     /// [`crate::exceptions::uncovered_query`].
     pub fn uncovered_query(&self) -> Option<String> {

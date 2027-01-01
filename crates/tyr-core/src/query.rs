@@ -6,7 +6,7 @@
 //! variable. Functions: `reaches(ref[, link])`, `reached_by(ref[, link])`, `related(ref)`,
 //! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links written
 //! into the project asked in the opened project and in those its model lists, never in one that only
-//! another project lists. A reference may name an item of another project (a library's
+//! another project lists; a link from an obsolete item it never counts. A reference may name an item of another project (a library's
 //! key); `reaches`, `reached_by` and `related` then follow the links between the two projects,
 //! the paths staying inside the one asked.
 //!
@@ -1114,6 +1114,9 @@ struct Links {
     cross_out: HashMap<usize, Vec<(String, ItemRef)>>,
     /// For each item, the links other projects write into it: (type, source).
     cross_in: HashMap<usize, Vec<(String, ItemRef)>>,
+    /// The sources of `cross_in` that are obsolete: `linked_from` does not count them, the
+    /// functions that follow the trace do.
+    retired: HashSet<ItemRef>,
     others: Vec<OtherProject>,
     /// Resolved references, so each reference is resolved once.
     cache: std::sync::Mutex<HashMap<String, Result<Target, String>>>,
@@ -1153,12 +1156,17 @@ impl Links {
     fn new(project: &Project, world: &World, k: usize) -> Links {
         let listed = Listed::new(world);
         let mut cross_in: HashMap<usize, Vec<(String, ItemRef)>> = HashMap::new();
+        let mut retired = HashSet::new();
         for (dst, sources) in &world.cross.incoming {
             if dst.project != k {
                 continue;
             }
             for &(src, li) in sources.iter().filter(|(src, _)| listed.sees(src.project)) {
-                let link = &world.item(src).links[li];
+                let from = world.item(src);
+                if from.obsolete {
+                    retired.insert(src);
+                }
+                let link = &from.links[li];
                 cross_in
                     .entry(dst.item)
                     .or_default()
@@ -1195,6 +1203,7 @@ impl Links {
         Links {
             cross_out,
             cross_in,
+            retired,
             others,
             cache: Default::default(),
         }
@@ -1390,11 +1399,14 @@ fn add_functions(ctx: &mut Context, s: Arc<Asked>, me: usize) -> Result<()> {
             move |Arguments(a): Arguments| -> Result<bool, ExecutionError> {
                 arity(&a, "linked_from", 1, 1)?;
                 let link = str_arg(&a, 0, "linked_from")?.unwrap_or_default();
-                Ok(s.graph.incoming[me]
-                    .iter()
-                    .any(|e| s.graph.link_type(s.items(), me, e) == link)
-                    || (s.links.cross_in.get(&me))
-                        .is_some_and(|ins| ins.iter().any(|(lt, _)| *lt == link)))
+                // One from an obsolete item counts for nothing, as in coverage (ADR 0047).
+                let here = s.graph.incoming[me].iter().any(|e| {
+                    !s.items()[e.other].obsolete && s.graph.link_type(s.items(), me, e) == link
+                });
+                Ok(here
+                    || (s.links.cross_in.get(&me)).is_some_and(|ins| {
+                        (ins.iter()).any(|(lt, src)| *lt == link && !s.links.retired.contains(src))
+                    }))
             },
         )
         .map_err(decl)?;
@@ -1818,6 +1830,77 @@ mod tests {
             .into_iter()
             .map(|i| p.items[i].title.clone())
             .collect())
+    }
+
+    /// The keys of the items that `q` finds among `items`, each `(key, attributes, links to)`.
+    fn keys(items: &[(&str, &str, &[&str])], q: &str) -> String {
+        let d = tempfile::tempdir().unwrap();
+        let id = |k: &str| {
+            let n = items.iter().position(|i| i.0 == k).unwrap();
+            format!("{n:08x}-1111-4111-8111-111111111111")
+        };
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            concat!(
+                "files:\n  - {name: markdown, tags: hidden}\n",
+                "items:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n",
+                "links:\n  - {name: verifies, from: req, to: req}\n",
+                "  - {name: reviews, from: req, to: req}\n",
+            ),
+        )
+        .unwrap();
+        let text: String = (items.iter())
+            .map(|(key, more, to)| {
+                let to: String = (to.iter())
+                    .map(|t| format!("<tyr-link type=\"verifies\" target=\"{}\"/>\n", id(t)))
+                    .collect();
+                let id = id(key);
+                format!("<tyr-item id=\"{id}\" type=\"req\" key=\"{key}\"{more}>\nT.\n{to}</tyr-item>\n\n")
+            })
+            .collect();
+        std::fs::write(d.path().join("a.md"), text).unwrap();
+        let ws = crate::api::Workspace::open(d.path(), crate::api::Access::ReadOnly).unwrap();
+        let args = crate::api::list::ListArgs {
+            query: Some(q.into()),
+            ..Default::default()
+        };
+        let found = crate::api::list::list(&ws, &args).unwrap_or_else(|e| panic!("{q}: {e}"));
+        let keys = found.items.into_iter().filter_map(|i| i.summary.key);
+        keys.collect::<Vec<_>>().join(" ")
+    }
+
+    /// <tyr-item id="fe87088c-4644-437a-9381-6d31f5ff4f1f" type="unittest">
+    /// `linked_from` does not count a link from an obsolete item, also with `!`, and counts one
+    /// from another item beside it. An obsolete item that is asked itself answers as any other,
+    /// and `links_to`, `reaches`, `reached_by` and `related` follow every link that is written.
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn linked_from_leaves_out_obsolete_items() {
+        let gone = " obsolete=\"true\"";
+        let items: &[(&str, &str, &[&str])] = &[
+            ("R-1", "", &[]),
+            ("R-2", "", &[]),
+            ("R-3", "", &[]),
+            ("R-4", gone, &[]),
+            ("T-1", "", &["R-1", "R-4"]),
+            ("T-2", gone, &["R-1", "R-2"]),
+        ];
+        for (q, want) in [
+            ("linked_from(\"verifies\")", "R-1"),
+            ("!linked_from(\"verifies\") && key != \"T-1\"", "R-2 R-3"),
+            ("obsolete && linked_from(\"verifies\")", "R-4"),
+            ("!linked_from(\"reviews\") && key == \"R-1\"", "R-1"),
+            (
+                "links_to(\"verifies\") && (obsolete || !obsolete)",
+                "T-1 T-2",
+            ),
+            ("reached_by(\"T-2\")", "R-1 R-2"),
+            ("related(\"T-2\")", "R-1 R-2"),
+            ("obsolete && reaches(\"R-2\", \"verifies\")", "T-2"),
+        ] {
+            assert_eq!(keys(items, q), want, "{q}");
+        }
     }
 
     /// <tyr-item id="16d0c375-b002-4bac-ba5c-16429b3b0c69" type="unittest">

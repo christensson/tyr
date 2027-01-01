@@ -71,6 +71,12 @@ excused what it had ordered.
 - **An item in force must say so.** A rule that reads a selection type of which no item is in force
   (`no-selection`: there is none, or the only one was made obsolete) is a warning in both, since
   such a rule leaves everything out. An obsolete selection still selects nothing.
+- **A link from an obsolete item doesn't count for `linked_from`** (2027-01), as it doesn't for
+  coverage: an order that is withdrawn selects nothing and allocates nothing. A selection that
+  leaned on one is stale until it is reviewed. With `!` this puts more out of scope. That is meant:
+  the allocation is withdrawn, and coverage says so too. `links_to`, `reaches`, `reached_by` and
+  `related` follow every link that is written, since they also serve to find what still hangs on
+  an obsolete item.
 - **A link is measured by what the selections are about**, not by what they find now: the types
   they select, those their queries ask for, and those a rule names beside `selected`. Else the last
   requirement to leave a selection took the warning about links to requirements with it. Every
