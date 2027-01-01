@@ -803,8 +803,8 @@ mod tests {
 
     /// <tyr-item id="54e9fabb-0bf7-4f31-bd13-c6d29943cd61" type="unittest">
     /// Folded, Results says the item's own outcome, the worst where event types give several, not
-    /// one of its tests' nor a heading's; at which version, where it is not of now; that it may be
-    /// out of date, a failure staying one; and nothing of an item the run says nothing of.
+    /// one of its tests' nor a heading's; at which version, where it is not of now, and that the
+    /// item read otherwise there; that it may be out of date, a failure staying one; and nothing of an item the run says nothing of.
     /// <tyr-link type="verifies" target="ca6c8fd3-2164-4dfd-8c69-266f73219473"></tyr-link>
     /// <tyr-link type="verifies" target="fe7b85cf-854c-403f-8fa7-11850be7b5eb"></tyr-link>
     /// </tyr-item>
@@ -856,6 +856,19 @@ mod tests {
             let want = format!("pass at {at}, may be out of date");
             assert_eq!(old, of(Tone::Warn, &want));
         }
+        // For another text than the one the pane shows: no pass of that, and the way to it.
+        assert_eq!(item::other_version(&then.results), None);
+        then.results.version = Some("v0.9".into());
+        then.results.other_text = Some("another".into());
+        assert_eq!(item::other_version(&then.results).as_deref(), Some("v0.9"));
+        let now = item::outcome(&then, false);
+        assert_eq!(now, of(Tone::Warn, "pass at v0.9, another text"));
+        let old = item::outcome(&then, true);
+        let want = "pass at v0.9, another text, may be out of date";
+        assert_eq!(old, of(Tone::Warn, want));
+        then.results.rows = vec![row(1, "", "fail")];
+        let now = item::outcome(&then, false);
+        assert_eq!(now, of(Tone::Failed, "fail at v0.9, another text"));
         assert_eq!(item::outcome(&Shown::default(), true), None);
         let mut refused = Shown {
             at: 1,

@@ -122,6 +122,25 @@ pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> Stri
     fingerprint(&m.project.model, w.item(r))
 }
 
+/// Whether the item `a` reads otherwise than `b`, another version of it, each with its world: in
+/// its text, its type or a field that a review is about. Not for its status, also where the
+/// model has that reviewed: it says how far the same text is.
+pub fn reads_otherwise(
+    a: (&crate::graph::World, crate::graph::ItemRef),
+    b: (&crate::graph::World, crate::graph::ItemRef),
+) -> bool {
+    if a.0.item(a.1).hash() == b.0.item(b.1).hash() {
+        return false;
+    }
+    let said = |(w, r): (&crate::graph::World, crate::graph::ItemRef)| {
+        let m = w.member(r.project).expect("a ref to a loaded project");
+        let mut it = w.item(r).clone();
+        it.fields.retain(|f, _| !f.eq_ignore_ascii_case("status"));
+        fingerprint(&m.project.model, &it)
+    };
+    said(a) != said(b)
+}
+
 /// What whoever links an item read of it ([`Workspace::read_of`](crate::api::Workspace)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Read<'a> {

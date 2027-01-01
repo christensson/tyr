@@ -11,7 +11,8 @@ use super::super::{
     EventsResult, Linking, OpenRow, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
 };
 use super::{Results, Workspace, alert};
-use crate::graph::ItemRef;
+use crate::api::command_word;
+use crate::graph::{ItemRef, World};
 
 /// Of an item that no part of the run names.
 pub const NOTHING_OF_IT: &str = "this run says nothing of this item";
@@ -26,11 +27,15 @@ struct Run {
     /// The project and title of each target that has no event.
     others: HashMap<ItemRef, (Option<String>, String)>,
     alert: Option<String>,
+    /// Of each item that reads otherwise now than at the version judged, by its project and
+    /// id: the line that says so.
+    other_texts: HashMap<(Option<String>, String), String>,
 }
 
 impl ByItem {
-    /// Of `judged`, by the project as `ws` has it. Nothing of `ws` is kept.
-    pub(super) fn new(ws: &Workspace, judged: EventsResult) -> ByItem {
+    /// Of `judged`, by the project as `ws` has it; `now`: the project of now, which the items
+    /// are shown from, when that is another version. Nothing of either is kept.
+    pub(super) fn new(ws: &Workspace, now: Option<&Workspace>, judged: EventsResult) -> ByItem {
         let sections: Vec<Section> = (judged.types.iter()).map(|t| Section::new(ws, t)).collect();
         let mut others = HashMap::new();
         for (t, s) in judged.types.iter().zip(&sections) {
@@ -48,12 +53,14 @@ impl ByItem {
                 }
             }
         }
+        let other_texts = now.map_or_else(HashMap::new, |now| other_texts(ws, now, &judged));
         let alert = alert(&judged, super::notes(&judged).len(), "in Check's Results");
         ByItem(Some(Arc::new(Run {
             alert,
             judged,
             sections,
             others,
+            other_texts,
         })))
     }
 
@@ -72,6 +79,8 @@ impl ByItem {
             return out;
         };
         out.alert.clone_from(&run.alert);
+        let of = (project.map(str::to_string), id.to_string());
+        out.other_text = run.other_texts.get(&of).cloned();
         for (t, s) in run.judged.types.iter().zip(&run.sections) {
             run.of_type(t, s, project, id, &mut out.rows);
         }
@@ -87,6 +96,65 @@ impl ByItem {
         out.files = files.cloned().collect();
         out
     }
+}
+
+/// Of each item that `judged`, a run judged by `then`, names: that it reads otherwise `now`,
+/// where it does.
+fn other_texts(
+    then: &Workspace,
+    now: &Workspace,
+    judged: &EventsResult,
+) -> HashMap<(Option<String>, String), String> {
+    let rev = judged.head.as_ref().map_or("", |h| h.rev.as_str());
+    let (was, is) = (then.snapshot().world(), now.snapshot().world());
+    let mut out = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut look = |project: Option<String>, id: &str| {
+        let of = (project, id.to_string());
+        if seen.contains(&of) {
+            return;
+        }
+        let at = |w: &World| {
+            let k = of.0.as_deref().map_or(Some(0), |p| w.index_of(p))?;
+            let m = w.member(k)?;
+            let item = m.graph.resolve(&m.project.items, id).ok()?;
+            Some(ItemRef { project: k, item })
+        };
+        if let (Some(a), Some(b)) = (at(&was), at(&is))
+            && crate::review::reads_otherwise((&was, a), (&is, b))
+        {
+            let of_now = now.summary_ref(b);
+            let more = of.0.is_none().then(|| {
+                let (name, rev) = (command_word(&of_now.name()), command_word(rev));
+                let at = (now.home_id()).map_or(String::new(), |id| format!("--project {id} "));
+                format!(": `tyr {at}diff {name} --base {rev}` shows what changed")
+            });
+            let line = format!(
+                "this verdict is for another text of {} than the one shown here{}",
+                qualified(&of_now),
+                more.unwrap_or_default()
+            );
+            out.insert(of.clone(), line);
+        }
+        seen.insert(of);
+    };
+    for t in &judged.types {
+        let unlinked = t.without_result.iter().flat_map(|w| &w.unlinked);
+        let items = t.through.iter().flat_map(|x| &x.items);
+        let all = (t.targets.iter().map(|r| &r.item))
+            .chain(unlinked)
+            .chain(items.clone().map(|i| &i.item));
+        all.for_each(|i| look(i.project.clone(), &i.id));
+        for l in items.flat_map(|i| &i.targets) {
+            look(
+                was.ids[l.at.project]
+                    .filter(|_| l.at.project > 0)
+                    .map(str::to_string),
+                &l.id,
+            );
+        }
+    }
+    out
 }
 
 impl Run {

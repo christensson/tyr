@@ -412,7 +412,10 @@ project with version control). Empty, they are judged by the project as it is no
 beside the verdicts wherever they show: at the top of Results, in the item pane, also at its folded
 heading (`pass at v0.9`), and in Tested on the first page. Where all of the run was made on one other commit of
 the project, **Judge at 3f9a1c2e0b7d** does it with a click; **Change** and an empty version lead back. A
-version there is not is refused beside the line. The items you read are those of now.
+version there is not is refused beside the line. The items you read are those of now. Where one
+read otherwise at that version, in its text or a field a review is about, the item pane says so
+under the verdict's version and leads to the change (**Show the change**), and its folded heading
+says `pass at v0.9, another text`.
 
 - It is **not the evidence**: the command whose output is stands above the rows, with a button that
   copies it. Besides this view, the item pane and [the first page](#the-first-page)'s Tested nothing shows them:

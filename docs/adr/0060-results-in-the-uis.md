@@ -21,7 +21,10 @@ looks like one of now.
 - **The item pane judges nothing by itself** (`results/by_item.rs`): it looks the item up in the run judged
   last. It has no pass without its doubts: how old the judgement is, that it is not the evidence, that it may be
   out of date, that the run has problems. A test shows the requirements it counts for, with their
-  status: its own pass is not theirs. An item the run does not name is said to be so.
+  status: its own pass is not theirs. An item the run does not name is said to be so. Judged at a
+  version, it stands beside the item of now: where that read otherwise then, the pane says that the
+  verdict is for another text and how to see the change, and never shows the old text, which could be
+  taken for the one that is edited there (2027-01-01).
 - **The files are named by a person**, for one start (`tyr events PATH… --tui`, `tyr tui --events PATH`) or
   in Check's Results, in one line read as a shell reads it (`results/naming.rs`), never found or
   configured. The scan and `tyr check` never read them. A line that is refused changes nothing.

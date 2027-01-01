@@ -821,3 +821,140 @@ fn a_server_opens_as_its_command_does() {
         }
     }
 }
+
+/// <tyr-item id="4271d10a-bff6-4846-8855-5ce20134b244" type="unittest">
+/// Of an item that read otherwise at the version judged, its text or a field a review is about,
+/// what is said stands right after the version: that the verdict is for another text, with the
+/// command that shows the change; of another project's item without the command. Nothing of an
+/// item of which only the status or a link changed, of one the run does not name, and of one
+/// judged by the project as it is now, with version control or without.
+/// <tyr-link type="verifies" target="efd732e5-ed21-4543-94f5-3d03e3e86611"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_says_when_its_verdict_is_for_another_text() {
+    use crate::vcs::testing::{git, has_git};
+    let d = tempfile::tempdir().unwrap();
+    let top = crate::store::canonical(d.path()).unwrap();
+    let dir = top.join("main");
+    for p in ["main", "lib"] {
+        std::fs::create_dir(top.join(p)).unwrap();
+    }
+    let fields = "fields: [{name: key, type: string, unique: true}, {name: status, type: string}, {name: load, type: string}]";
+    let files = "files:\n  - {name: markdown, tags: hidden}\n";
+    std::fs::write(
+        top.join("lib/tyr-model.yaml"),
+        format!("id: demo/lib\n{files}items:\n  - {{name: req, {fields}}}\n"),
+    )
+    .unwrap();
+    let model = format!(
+        "id: demo/main\nexternals:\n  - {{id: demo/lib, path: ../lib}}\n{files}items:\n  - {{name: req, {fields}}}\n  - {{name: test, {fields}}}\nlinks:\n  - {{name: verifies, from: test, to: [req, 'demo/lib:req'], direction: up}}\n{}",
+        concat!(
+            "field_types:\n  - {name: verdict, type: enum, values: [passed, failed]}\n",
+            "event_sources:\n  - {name: run, default_event: result}\n",
+            "events:\n  - name: result\n    label: Results\n    targets: test\n",
+            "    fields: [{name: status, type: verdict}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+        )
+    );
+    let item = |n: u8, ty: &str, attrs: &str, text: &str, links: &[(&str, u8)]| {
+        let links: String = (links.iter())
+            .map(|(p, to)| format!("<tyr-link type=\"verifies\"{p} target=\"{}\"/>\n", id(*to)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"{ty}\" {attrs}>\n{text}\n<tyr-field name=\"key\">K-{n}</tyr-field>\n{links}</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    let lib = " project=\"demo/lib\"";
+    // (the number, its attributes and its text, at the version and now)
+    let reqs = |now: bool| {
+        let of = |a: &'static str, b: &'static str| if now { b } else { a };
+        let mut text = item(1, "req", "", of("100 lux", "900 lux"), &[]);
+        text += &item(
+            2,
+            "req",
+            of("status=\"draft\"", "status=\"done\""),
+            "Same",
+            &[],
+        );
+        text += &item(3, "req", of("load=\"1\"", "load=\"2\""), "Same too", &[]);
+        text += &item(4, "req", "", of("Not tested", "Still not tested"), &[]);
+        let more: &[(&str, u8)] = if now { &[("", 1), ("", 2)] } else { &[("", 1)] };
+        text += &item(0x11, "test", "", "T", more);
+        text += &item(0x12, "test", "", "U", &[("", 2), ("", 3), (lib, 0x21)]);
+        text
+    };
+    let of_lib = |text: &str| item(0x21, "req", "", text, &[]);
+    let log = [event(0x11, "passed"), event(0x12, "passed")].concat();
+    std::fs::write(dir.join("run.log"), format!("{RUN}{log}")).unwrap();
+    std::fs::write(dir.join("tyr-model.yaml"), &model).unwrap();
+    std::fs::write(dir.join("r.md"), reqs(true)).unwrap();
+    std::fs::write(top.join("lib/r.md"), of_lib("New")).unwrap();
+    let says = |head: Option<&str>, project: Option<&str>, n: u8| {
+        let args = ResultsArgs {
+            head: head.map(str::to_string),
+            ..named(&["run.log"])
+        };
+        let (all, by_item) = super::judged(&opened(&dir), &args, &Kept::default());
+        assert_eq!(all.refused, None);
+        let pane = by_item.item(&all, project, &id(n));
+        let lines = pane.brief(100, 100, None, false);
+        let at = lines.iter().position(|(_, l)| l.starts_with("judged at"));
+        let next = at.and_then(|k| lines.get(k + 1).cloned());
+        assert_eq!(next.clone().map(|(_, l)| l), pane.other_text);
+        assert!(next.is_none_or(|(tone, _)| tone == Tone::Warn));
+        let shown = Shown {
+            at: 100,
+            results: Results {
+                other_text: pane.other_text.clone(),
+                ..Results::default()
+            },
+            ..Shown::default()
+        };
+        assert_eq!(Shown::read(&shown.to_json()), Some(shown));
+        pane.other_text
+    };
+    let all = [
+        (None, 1),
+        (None, 2),
+        (None, 3),
+        (None, 4),
+        (None, 0x11),
+        (None, 0x12),
+    ];
+    for (project, n) in all.into_iter().chain([(Some("demo/lib"), 0x21)]) {
+        assert_eq!(says(None, project, n), None, "{n}");
+    }
+    if !has_git() {
+        return;
+    }
+
+    std::fs::write(dir.join("tyr-model.yaml"), format!("vcs: git\n{model}")).unwrap();
+    std::fs::write(dir.join("r.md"), reqs(false)).unwrap();
+    std::fs::write(top.join("lib/r.md"), of_lib("Old")).unwrap();
+    git(&top, &["init", "-q"]);
+    git(&top, &["add", "-A"]);
+    git(&top, &["commit", "-qm", "base"]);
+    git(&top, &["tag", "v0.9"]);
+    std::fs::write(dir.join("r.md"), reqs(true)).unwrap();
+    std::fs::write(top.join("lib/r.md"), of_lib("New")).unwrap();
+    for (n, other) in [
+        (1, true),
+        (2, false),
+        (3, true),
+        (4, true),
+        (0x11, false),
+        (0x12, false),
+    ] {
+        let line = format!(
+            "this verdict is for another text of K-{n} than the one shown here: `tyr diff K-{n} --base v0.9` shows what changed"
+        );
+        assert_eq!(says(Some("v0.9"), None, n), other.then_some(line), "{n}");
+        assert_eq!(says(None, None, n), None, "{n}");
+    }
+    let of_lib = says(Some("v0.9"), Some("demo/lib"), 0x21).unwrap();
+    assert_eq!(
+        of_lib,
+        "this verdict is for another text of demo/lib:K-33 than the one shown here"
+    );
+}

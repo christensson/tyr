@@ -497,6 +497,60 @@ fn the_item_pane_gives_what_the_run_says_of_it() {
     assert!(!has(&app, "1 target"), "{}", screen(&app, 200, 45));
 }
 
+/// <tyr-item id="8337faa6-d0ff-4619-a4cf-84d8102545bd" type="unittest">
+/// Beside an item that read otherwise at the version the run is judged at, the item pane says
+/// that the verdict is for another text, with the command that shows the change, whole at 80
+/// columns too; in a low pane no status stands without it. Of an item that reads the same it
+/// says nothing of that.
+/// <tyr-link type="verifies" target="8ba06711-5682-421e-b541-311f591d36a8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_verdict_for_another_text_says_so() {
+    let (d, _) = example();
+    let root = d.path();
+    settle(&root.join("test-results"));
+    let model = root.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("vcs: git\n{text}")).unwrap();
+    for a in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-qm", "v1"],
+        &["tag", "v1"],
+    ] {
+        assert!(git(root, a));
+    }
+    let file = "requirements/software/brake-sw.md";
+    edit_later(&d, file, "output high, as", "output low, as");
+    let mut app = opened(root);
+    app.name_results(ResultsArgs {
+        head: Some("v1".into()),
+        ..args("test-results/*")
+    });
+    app.focus_key_for_test("SW-BRK-2");
+    until(&mut app, "judged", |a| a.results.at > 0);
+    quiet(&mut app);
+    let line = "this verdict is for another text of SW-BRK-2 than the one shown here: `tyr diff SW-BRK-2 --base v1` shows what changed";
+    let shows = |app: &App, w: u16, h: u16, status: &str| {
+        let s = screen(app, w, h);
+        let all = line.split(' ').all(|word| s.contains(word));
+        (s.contains(status), all, s)
+    };
+    // Whole beside the status, and no status without it, however low the pane.
+    let mut both = 0;
+    for h in 12..100 {
+        for w in [80, 100, 160] {
+            let (status, all, s) = shows(&app, w, h, "fail  1 target");
+            assert!(all || !status, "{w}x{h}\n{s}");
+            both += usize::from(status && w == 80);
+        }
+    }
+    assert!(both > 0);
+    app.focus_key_for_test("SW-BRK-1");
+    let (status, all, s) = shows(&app, 160, 45, "1 target");
+    assert!(status && !all && !s.contains("another text"), "{s}");
+}
+
 /// <tyr-item id="88ece101-a035-4577-97ab-c318e37e263a" type="unittest">
 /// In an item pane too small for the results, the last row says how many more there are and where;
 /// a doubt is never what is left out: where there is no room for it, no status is shown either.

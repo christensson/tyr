@@ -68,6 +68,9 @@ pub struct Results {
     pub tested: Option<Tested>,
     /// The version it is judged at, as it was named; `None`: by the project as it is now.
     pub version: Option<String>,
+    /// Of one item ([`ByItem::item`]), judged at a version where it reads otherwise than now: the
+    /// line that says so.
+    pub other_text: Option<String>,
     /// The one other commit the whole run was made on, where it can be judged there (`--head`).
     pub made_on: Option<String>,
     /// Where each file named in the rows is.
@@ -275,6 +278,7 @@ impl Results {
             out.extend(self.alert.clone().map(|a| (Tone::Warn, a)));
             let other = Some(&self.against).filter(|a| *a != AGAINST_NOW);
             out.extend(other.map(|a| (Tone::Warn, format!("judged {a}"))));
+            out.extend(self.other_text.clone().map(|t| (Tone::Warn, t)));
         }
         out
     }
@@ -385,6 +389,7 @@ impl Shown {
         put("against", json!(r.against));
         put("command", json!(r.command));
         put("version", json!(r.version));
+        put("other_text", json!(r.other_text));
         put("made_on", json!(r.made_on));
         put("open", json!(r.open));
         put("rows", r.rows.iter().map(row_to_json).collect());
@@ -417,6 +422,7 @@ impl Shown {
                 against: text(&v["against"])?,
                 command: text(&v["command"])?,
                 version: may_be("version")?,
+                other_text: may_be("other_text")?,
                 made_on: may_be("made_on")?,
                 open: v["open"].as_u64()? as usize,
                 rows: list("rows")?
@@ -609,12 +615,14 @@ fn judge(ws: &Workspace, args: &ResultsArgs, kept: &Kept) -> crate::Result<(Resu
         command: String::new(),
         tested: Some(tested),
         version: r.head.as_ref().map(|h| h.rev.clone()),
+        other_text: None,
         made_on: r.made_on.clone(),
         rows,
         open,
         files,
     };
-    Ok((shown, ByItem::new(judged, r)))
+    let now = at.is_some().then_some(ws);
+    Ok((shown, ByItem::new(judged, now, r)))
 }
 
 /// `tyr events PATH… --strict`, from the directory the UI was started in.

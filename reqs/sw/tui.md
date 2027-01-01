@@ -780,7 +780,7 @@ While files are named, they shall be looked at every 2 s, and what is shown of t
 
 ### Results beside the item in the terminal UI
 
-With result files named, the item pane shall show below the item's problems what the run says of it (SW-EVT-21), in every perspective with that pane but Review; without them nothing of it. They shall be looked at, judged and marked as out of date there as in Results (SW-TUI-62), without a key waiting. Where the pane has no room for all of it, what makes the results less sure and the item's status shall stay, and the last row say how many more there are and where.
+With result files named, the item pane shall show below the item's problems what the run says of it (SW-EVT-21), in every perspective with that pane but Review; without them nothing of it. They shall be looked at, judged and marked as out of date there as in Results (SW-TUI-62), without a key waiting. Where the pane has no room for all of it, what makes the results less sure, also that they are for another text of the item (SW-EVT-21), and the item's status shall stay, and the last row say how many more there are and where.
 
 `z f` in Check shall ask for the files of a run in one line, begun with those shown. Every letter shall be typed there and none be a command. The files shall be judged beside the UI, at the version given with `--head` if one was, and then be shown in place of the ones before, of which nothing stays; when `tyr events` refuses them, the line shall stay with why, and the files shown before stay as they are. An empty line shall give the files tyr was started with, or none.
 

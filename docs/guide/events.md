@@ -973,7 +973,9 @@ requirement and test judged is there with its verdict.
   those of the start again. No count and no mark on an item changes with them, and neither does the
   check. The whole run is judged, also with `tyr tui PATH…`.
 - `--head REV` with `tyr events … --tui` judges [at a version](#judging-a-version-that-was-released); the
-  items beside the rows are those of now, and one that is gone since is said to be so.
+  items beside the rows are those of now, and one that is gone since is said to be so. Where the text
+  of the item read was another at that version, its pane says that the verdict is for that one, with the
+  `tyr diff` that shows what changed.
 
 ## In the web UI
 

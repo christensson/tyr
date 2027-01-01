@@ -20,6 +20,7 @@ pub fn of_item(id: String, of: Option<String>) -> AnyView {
 }
 
 fn section(item: Item) -> AnyView {
+    let own = item.1.is_none().then(|| item.0.clone());
     let a = answers(Some(item));
     let head = a.lines(|r, at, now, why, again| r.brief(at, now, why, again));
     let results = memo(move || a.shown.with(|s| s.as_ref().map(|s| s.results.clone())));
@@ -28,6 +29,10 @@ fn section(item: Item) -> AnyView {
         <div class="run-of" class:stale=move || a.doubts.with(|d| d.0.is_some())>
             {a.instead()}
             {part(move || head.get().map(said_lines))}
+            {part(move || {
+                let base = results.with(|r| r.as_ref().and_then(other_version))?;
+                Some(change_link(own.clone()?, base))
+            })}
             {part(move || {
                 let r = results.get()?;
                 if crate::keyboard::is_in(".run-of") {
@@ -62,8 +67,31 @@ fn section(item: Item) -> AnyView {
     crate::shell::folds::section(head, body.into_any())
 }
 
+/// The version the verdicts are for, where the item read otherwise there.
+pub(super) fn other_version(r: &Results) -> Option<String> {
+    r.version.clone().filter(|_| r.other_text.is_some())
+}
+
+/// To what changed in the item `id` since `base`, in Impact.
+fn change_link(id: String, base: String) -> AnyView {
+    let s = store();
+    let mut to = crate::views::review::review_at(&s.project(), id.clone());
+    (to.persp, to.base) = (Persp::Impact, Some(base.clone()));
+    let href = to.url();
+    view! {
+        <p><a href=href on:click=move |ev| {
+            if crate::shell::opens_elsewhere(&ev) { return; }
+            ev.prevent_default();
+            s.pick.set(Some(Pick::Change { item: id.clone(), base: Some(base.clone()) }));
+            s.go(to.clone());
+        }>"Show the change"</a></p>
+    }
+    .into_any()
+}
+
 /// What the heading says while the rest is folded: the item's own outcome, the worst where there
-/// are several, why there is none, and that it may be out of date (`doubt`).
+/// are several, why there is none, that it is for another text of the item than the one shown, and
+/// that it may be out of date (`doubt`).
 pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
     let r = &shown.results;
     if shown.none.is_some() || shown.at == 0 {
@@ -73,7 +101,11 @@ pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
         return Some((Tone::Warn, "not judged".to_string()));
     }
     // Never a verdict of another version as if it were of now.
-    let at = (r.version.as_deref()).map_or(String::new(), |v| format!(" {}", at(v)));
+    let mut at = (r.version.as_deref()).map_or(String::new(), |v| format!(" {}", at(v)));
+    let other = r.other_text.is_some();
+    if other {
+        at.push_str(", another text");
+    }
     let own = |k: &usize| {
         let row = &r.rows[*k];
         matches!(row.level, 1 | 2) && row.name.is_empty() && !row.word.is_empty()
@@ -85,18 +117,16 @@ pub(super) fn outcome(shown: &Shown, doubt: bool) -> Option<(Tone, String)> {
             Tone::Warn => 1,
             _ => 0,
         });
-    match (worst, doubt) {
-        (None, false) => None,
-        (None, true) => Some((Tone::Warn, "may be out of date".to_string())),
-        (Some(k), false) => Some((r.tone(k), format!("{}{at}", r.rows[k].word))),
-        (Some(k), true) => {
-            let tone = match r.tone(k) {
-                Tone::Failed => Tone::Failed,
-                _ => Tone::Warn,
-            };
-            Some((tone, format!("{}{at}, may be out of date", r.rows[k].word)))
-        }
-    }
+    let Some(k) = worst else {
+        return doubt.then(|| (Tone::Warn, "may be out of date".to_string()));
+    };
+    let tone = match r.tone(k) {
+        Tone::Failed => Tone::Failed,
+        _ if doubt || other => Tone::Warn,
+        t => t,
+    };
+    let doubt = if doubt { ", may be out of date" } else { "" };
+    Some((tone, format!("{}{at}{doubt}", r.rows[k].word)))
 }
 
 fn row(r: &Results, k: usize) -> AnyView {
