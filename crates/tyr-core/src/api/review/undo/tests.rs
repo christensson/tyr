@@ -359,6 +359,72 @@ fn a_windows_mark_by_what_the_files_hold() {
     assert_eq!(here.given_up(&group[..1], "gone"), "gone");
 }
 
+/// <tyr-item id="5df3866d-79b5-48a2-88f3-ed13ac2d6748" type="unittest">
+/// A mark made in a window is refused for good only where it cannot come back: while the project
+/// of its target is away the answer says so and `U` may try again, and an id that two items have
+/// is named before either is judged. A link whose target changed since still has the mark made
+/// here: it is taken out, so that the link does not count once the target is changed back.
+/// <tyr-link type="verifies" target="29f840b4-26f2-46de-b68d-206c2f400e29"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_refusal_that_passes_is_not_for_good() {
+    let p = Project::new(false, &[2]);
+    let bare = p.read("a.md");
+    let made = p.mark();
+    let marked = p.read("a.md");
+    p.target(2, "Two, otherwise.");
+    let links = p.run(args(made.clone())).unwrap().links;
+    assert_eq!((links.len(), p.read("a.md")), (1, bare.clone()));
+    p.target(2, "Two.");
+    assert!(for_good(p.run(args(made.clone())).unwrap_err().kind.name()));
+
+    // An unmarked copy, read first.
+    p.write("a.md", &marked);
+    p.write("0.md", &bare);
+    let e = p.run(args(made)).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Ambiguous, "{}", e.message);
+    assert!(!for_good(e.kind.name()));
+
+    let top = tempfile::tempdir().unwrap();
+    let (own, parts) = (top.path().join("own"), top.path().join("parts"));
+    for (dir, head) in [
+        (&parts, "id: parts\n"),
+        (
+            &own,
+            "id: own\nexternals:\n  - {id: parts, path: ../parts}\n",
+        ),
+    ] {
+        std::fs::create_dir(dir).unwrap();
+        let model = format!("{head}{}", MODEL.replace("vcs: git\n", ""));
+        let to = if dir == &own {
+            "to: parts:req"
+        } else {
+            "to: req"
+        };
+        let model = model.replace("to: req", to);
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+    }
+    std::fs::write(parts.join("t2.md"), item(2, "Two.", &[])).unwrap();
+    let text = item(1, "One.", &[2]).replace(" target=", " project=\"parts\" target=");
+    std::fs::write(own.join("a.md"), text).unwrap();
+    let run = |a: &ReviewArgs| {
+        super::super::run(&mut Workspace::open(&own, Access::ReadWrite).unwrap(), a)
+    };
+    let mark = ReviewArgs {
+        items: vec!["R-1".into()],
+        ..Default::default()
+    };
+    let made = super::made(&run(&mark).unwrap().links);
+    assert_eq!(made.len(), 1);
+    let away = top.path().join("away");
+    std::fs::rename(&parts, &away).unwrap();
+    let e = run(&args(made.clone())).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Unavailable, "{}", e.message);
+    assert!(!for_good(e.kind.name()));
+    std::fs::rename(&away, &parts).unwrap();
+    assert_eq!(run(&args(made)).unwrap().links.len(), 1);
+}
+
 /// <tyr-item id="fd9a2860-d46f-4004-8fad-22782c36c1e5" type="unittest">
 /// What would not wait afterwards is not taken back: the link of an obsolete item and the one to
 /// an obsolete target are left as they are, with why, and while the target's file holds a merge

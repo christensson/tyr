@@ -458,10 +458,19 @@ impl ReviewView {
         })
     }
 
-    /// What can be selected below the selected row, in its order.
+    /// What can be selected below the selected row, in its order; after a closed group its links,
+    /// which may stand alone where the group is none any more.
     fn below(&self) -> Vec<At> {
-        (self.sel + 1..self.rows.len())
-            .filter_map(|r| self.at_row(r))
+        let hidden = |r: usize| match self.rows[r] {
+            Row::Small(k) if !self.is_open(k) => &self.members[k][..],
+            _ => &[],
+        };
+        (self.sel..self.rows.len())
+            .flat_map(|r| {
+                let row = self.at_row(r).filter(|_| r > self.sel);
+                let links = hidden(r).iter().map(|&i| At::Link(key(&self.links[i])));
+                row.into_iter().chain(links)
+            })
             .collect()
     }
 

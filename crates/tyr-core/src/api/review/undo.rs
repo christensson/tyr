@@ -11,7 +11,7 @@ use super::{OPT_IN, ReviewArgs, ReviewLink, ReviewResult, ReviewSkip, is_path};
 use crate::api::history::{Mark, marks_before};
 use crate::api::{Workspace, command_word};
 use crate::edit::{Change, FilesPlan, ItemChanges, plan_files};
-use crate::error::ErrorKind::{Internal, InvalidInput, NotAllowed, NotFound};
+use crate::error::ErrorKind::{Internal, NotAllowed};
 use crate::graph::ItemRef;
 use crate::review::{LinkReview, is_fingerprint, link_review, not_reviewable};
 use crate::{Result, bail, err};
@@ -25,11 +25,10 @@ pub const NOT_SHOWN: &str = "not among the links shown";
 
 /// Whether a refusal of `U` (an error of `kind`) is for good: the mark made here is not there
 /// any more or cannot be taken back. After another one, such as a file that holds a merge
-/// conflict or a project locked by another writer, `U` may try the same mark again.
+/// conflict, a project locked by another writer or one not there for now (the server's
+/// `not-found`), `U` may try the same mark again.
 pub fn for_good(kind: &str) -> bool {
-    [NotFound, NotAllowed, InvalidInput, Internal]
-        .iter()
-        .any(|k| k.name() == kind)
+    [NotAllowed, Internal].iter().any(|k| k.name() == kind)
 }
 
 /// A mark that a UI made, as the answer of the review gave it.
@@ -107,8 +106,16 @@ pub fn args(made: Vec<Made>) -> ReviewArgs {
 /// What a UI says once it took reviews back: of one link its name, of a group how many.
 pub fn taken_back(links: &[ReviewLink]) -> String {
     match links {
-        [l] => format!("took back {}: it waits again ({})", named(l), l.state),
-        all => format!("took back {} reviews: the links wait again", all.len()),
+        [l] => took_back(&named(l), &l.state, 1),
+        all => took_back("", "", all.len()),
+    }
+}
+
+/// The same of `n` links, of one by what it is called (`link`) and its `state` now.
+pub fn took_back(link: &str, state: &str, n: usize) -> String {
+    match n {
+        1 => format!("took back {link}: it waits again ({state})"),
+        n => format!("took back {n} reviews: the links wait again"),
     }
 }
 
@@ -335,7 +342,7 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
         1 => "",
         _ => "; none of the group was taken back",
     };
-    let refused = |why: String| err!(NotFound, "{why}{several}");
+    let refused = |why: String| err!(NotAllowed, "{why}{several}");
     let w = ws.snapshot().world();
     let mut out: Vec<Asked> = Vec::new();
     for made in &args.marks {
@@ -343,6 +350,10 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
         let Some(i) = here else {
             return Err(refused("the item of the link is not there any more".into()));
         };
+        // Else the other item of that id would be the one judged.
+        if let Some(e) = ws.graph().shared_id(&ws.project().items, i) {
+            return Err(e);
+        }
         let name = ws.summary(i).name();
         let there: Vec<Mark> = (links_of(ws, i).into_iter())
             .filter(|m| {
@@ -353,6 +364,22 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
             })
             .collect();
         let Some(first) = there.first() else {
+            let written = ws.item(i).links.iter().any(|l| {
+                l.link_type == made.link_type
+                    && l.target == made.target
+                    && l.project == made.project
+            });
+            let here = |p: &&str| {
+                let mut all = w.ids.iter().zip(&w.members);
+                all.any(|(id, m)| id.as_ref() == Some(p) && m.is_some())
+            };
+            let away = made.project.as_deref().filter(|p| !here(p));
+            if let Some(p) = away.filter(|_| written) {
+                bail!(
+                    Unavailable,
+                    "project '{p}', which {name} links to, is not available now: try again when it is"
+                );
+            }
             return Err(refused(format!(
                 "{name} has no such link any more: nothing to take back"
             )));
@@ -395,13 +422,6 @@ fn of_marks(ws: &Workspace, args: &ReviewArgs) -> Result<Vec<Asked>> {
         if !out.iter().any(|a| a.mark == mark) {
             out.push(Asked { mark, state });
         }
-    }
-    if out.iter().all(|a| a.state != LinkReview::Current) {
-        let what = match &out[..] {
-            [a] => named(&link(ws, &a.mark, a.state, None)) + " waits",
-            _ => "the links of the group wait".to_string(),
-        };
-        bail!(NotFound, "{what} already: nothing to take back");
     }
     out.sort_by_key(|a| (a.mark.item.item, a.mark.link));
     Ok(out)
