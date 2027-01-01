@@ -8,6 +8,7 @@ use super::scope::Scope;
 use crate::diagnostic::{Diagnostic, Severity};
 
 mod fix;
+pub(in crate::api) use fix::Reviews;
 pub(super) mod in_code;
 pub mod shown;
 

@@ -39,6 +39,12 @@ wrong with the check clean (finding 12). Turning a mention into a reference by h
   was already suspect stays so. This is the one place tyr writes a fingerprint without a
   `tyr review`, and only for a change that is its own. Links from other projects are not
   this project's to write: they turn suspect.
+- **On request, without the setting** (2027-01): `tyr ref FROM --all` does the same for one item, or a
+  file and its items, and keeps reviewed links the same way, since a person who converts twenty keys
+  would else review twenty links again for a text that means the same. It writes all or nothing, and
+  refuses when a mark that was current cannot be written again. It leaves and names a key that an item of
+  a listed project has too: the person is there to say which is meant. A `tyr ref` of a single mention
+  still makes those links suspect: its `--mention` and `--show` can change what is read.
 - **Fields are left out for now:** a field value is data the model types; a key there is
   a link in disguise and a later change.
 

@@ -2204,8 +2204,8 @@ fn plain_keys(project: &Project, graph: &crate::graph::Graph) -> Vec<Diagnostic>
                 "`tyr check --fix` writes it as a reference".to_string()
             } else if p.mentions > 1 {
                 format!(
-                    "it stands {} times in {from}'s text: write `<tyr-ref target=\"{}\"/>` in its place and run `tyr check --fix`, or set `plain_keys: fix` to write all",
-                    p.mentions, p.key
+                    "it stands {} times in {from}'s text: `tyr ref {from} --all` writes it and every other key there as references",
+                    p.mentions
                 )
             } else {
                 format!("`tyr ref {from} {}` writes it as a reference", p.key)

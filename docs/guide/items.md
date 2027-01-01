@@ -579,13 +579,30 @@ type for GitLab's (runs of `-` made one).
 Keys typed as plain text are not kept current. With `plain_keys: warn` in the model, `tyr
 check` warns (`plain-key`) about each key of this project's items written as a word of its
 own in an item's text or a document's prose, and names the `tyr ref` that makes it a
-reference. It leaves out keys in code, links, headings, tags, paths, addresses, HTML and
+reference (with `--all` where the key stands there several times). It leaves out keys in code, links, headings, tags, paths, addresses, HTML and
 front matter, an item's own key, an obsolete item's key and the keys in an obsolete item, and
 the key of an item whose id another item has or is no UUID.
 
 With `plain_keys: fix`, `tyr check --fix` writes them all as references. A reviewed link to
 an item whose text it changed stays reviewed if it was current before, also in files outside
 the PATHs given ([ADR 0018](../adr/0018-plain-keys.md)).
+
+Without the setting too, `tyr ref FROM --all` does it for one item, or for a file with its items,
+all or nothing:
+
+```text
+$ tyr ref plan.md --all
+referred: plan.md
+  7 keys became references in 3 items and the text of plan.md: R-1, R-2, R-4
+  2 reviewed links stay reviewed: the text means the same
+  left R-9: project acme/platform has an item with this key too; `tyr ref plan.md R-9` refers to this project's, `tyr ref plan.md acme/platform:R-9` to the other
+  at plan.md:3
+```
+
+`--check` shows this and writes nothing. It leaves what the check leaves, and names a key that an
+item of an external project has too, since the text may mean either (`check --fix` takes such a key
+for this project's). Links that were suspect stay suspect. A link from another project to a changed
+item turns suspect, as tyr writes only in this project: review it there.
 
 ### Ordinary links that lead nowhere
 

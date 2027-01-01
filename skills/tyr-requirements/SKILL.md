@@ -269,7 +269,9 @@ The tool descriptions are short; what they leave out is here.
 - **New documents**: `tyr_create {file, doc_title, intro, heading, items}` writes a whole
   document in one call; `tyr_edit_doc {add}` adds prose to it later.
 - **References** (`tyr_ref`): without `list` or `table`, the target's key (or `mention`),
-  standing once in the text as a word of its own, becomes the reference. A new list or
+  standing once in the text as a word of its own, becomes the reference; `all` without `to`
+  does it for every key typed in an item, or in a file and its items, and reviewed links stay
+  reviewed (`check`: only look). A new list or
   table in a document goes at its end, or `before`/`after` an item or heading.
   `remove` with `to` takes those references out (a mention keeps its text, a list entry
   goes, an emptied list goes whole; a `to` no item has, by the id the reference writes,

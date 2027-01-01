@@ -130,6 +130,19 @@ fn written_fields(it: &crate::scan::Item) -> Vec<(String, String)> {
     out
 }
 
+/// The item that link `k` of item `i` reaches, when it is one of this project and the link is
+/// reviewed and current.
+fn current_to(ws: &Workspace, i: usize, k: usize) -> Option<usize> {
+    let project = ws.project();
+    let l = project.items.get(i)?.links.get(k)?;
+    // The item the link reaches: the first with the id.
+    let to = ws.graph().by_id.get(&l.target);
+    let to = *to.filter(|_| l.project.is_none())?;
+    let target = &project.items[to];
+    let review = crate::review::link_review(&project.model, l, target, &project.model);
+    (review == Some(crate::review::LinkReview::Current)).then_some(to)
+}
+
 fn current_links(ws: &Workspace) -> Current {
     let (project, left) = (ws.project(), left_alone(ws));
     let mut out = Current::default();
@@ -138,22 +151,78 @@ fn current_links(ws: &Workspace) -> Current {
             continue;
         }
         for (k, l) in it.links.iter().enumerate() {
-            // The item the link reaches: the first with the id.
-            let to = ws.graph().by_id.get(&l.target);
-            let Some(&to) = to.filter(|_| l.project.is_none()) else {
+            let Some(to) = current_to(ws, i, k) else {
                 continue;
             };
             let target = &project.items[to];
-            let review = crate::review::link_review(&project.model, l, target, &project.model);
-            if review == Some(crate::review::LinkReview::Current) {
-                let link = (it.id.clone(), k, target.id.clone(), l.reviewed.clone());
-                out.links.push(link);
-                (out.targets.entry(target.id.clone()))
-                    .or_insert_with(|| (target.data.clone(), written_fields(target)));
-            }
+            let link = (it.id.clone(), k, target.id.clone(), l.reviewed.clone());
+            out.links.push(link);
+            (out.targets.entry(target.id.clone()))
+                .or_insert_with(|| (target.data.clone(), written_fields(target)));
         }
     }
     out
+}
+
+/// The reviewed links of this project that are current before `tyr ref` with `all` writes
+/// keys as references, for [`Reviews::keep`] after it.
+pub(in crate::api) struct Reviews {
+    current: Current,
+    /// Each of them, those `--fix` leaves alone too: its item and its index there.
+    all: Vec<(usize, usize)>,
+}
+
+impl Reviews {
+    pub(in crate::api) fn of(ws: &Workspace) -> Reviews {
+        let items = ws.project().items.iter().enumerate();
+        let all = items.flat_map(|(i, it)| (0..it.links.len()).map(move |k| (i, k)));
+        Reviews {
+            current: current_links(ws),
+            all: all
+                .filter(|&(i, k)| current_to(ws, i, k).is_some())
+                .collect(),
+        }
+    }
+
+    /// Keep them, as [`keep_reviewed`] does, after the items `hosts` got references for `keys`:
+    /// how many were written again. An error when one of them cannot be kept.
+    pub(in crate::api) fn keep(
+        &self,
+        ws: &mut Workspace,
+        hosts: &std::collections::HashSet<String>,
+        keys: &std::collections::HashMap<String, String>,
+    ) -> Result<usize> {
+        let mut left = Left {
+            conflicts: Default::default(),
+            refused: BTreeMap::new(),
+            saved: Default::default(),
+        };
+        let files = keep_reviewed(ws, &self.current, hosts, keys, &mut left)?;
+        if let Some(why) = left.refused.into_values().next() {
+            crate::bail!(
+                NotAllowed,
+                "a reviewed link cannot be kept reviewed: {why}; nothing was written"
+            );
+        }
+        let lost = (self.all.iter()).find(|&&(i, k)| current_to(ws, i, k).is_none());
+        if let Some(&(i, k)) = lost {
+            let project = ws.project();
+            let it = ws.item(i);
+            let link = it.links.get(k).map(|l| l.target.as_str());
+            let to = link.and_then(|id| ws.graph().by_id.get(id));
+            crate::bail!(
+                NotAllowed,
+                "the link of {} ({}) to {} cannot be kept reviewed: tyr writes nothing in an item that is in a quote, whose id another item has, or whose file has a merge conflict; nothing was written",
+                crate::graph::key_or_short(project, it),
+                it.location(),
+                to.map_or_else(
+                    || "its target".to_string(),
+                    |&t| crate::graph::key_or_short(project, ws.item(t))
+                )
+            );
+        }
+        Ok(files.iter().map(|(_, n)| n).sum())
+    }
 }
 
 /// Record again the fingerprint of each link of `current` (as [`current_links`] gave them
@@ -499,7 +568,7 @@ fn steps(ws: &mut Workspace, scope: &Scope, fixed: &mut Vec<Fixed>) -> Result<Ve
             let found = left.unless(
                 ws,
                 &rel,
-                crate::edit::fix_plain_keys(&ws.project().model, &path, &keys),
+                crate::edit::fix_plain_keys(&ws.project().model, &path, &keys, None),
             )?;
             let n = found.len();
             if n == 0 {

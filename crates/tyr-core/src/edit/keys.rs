@@ -175,27 +175,35 @@ fn plain_keys_in(doc: &Doc, keys: &std::collections::HashMap<&str, &str>) -> Vec
 
 /// Write each key of `keys` that stands as plain text in the file at `path` (as
 /// [`plain_keys`] finds them) as a reference by key, `<tyr-ref target="KEY"/>`, for the
-/// reference fix to complete. The file is parsed again before it is written, and the edit
-/// is refused if any item's tags, fields or links would change. Returns the keys written.
+/// reference fix to complete; with `only`, an item's id, those in its text. The file is
+/// parsed again before it is written, and the edit is refused if any item's tags, fields or
+/// links would change. Returns the keys written, the `span` of each that of its reference.
 pub fn fix_plain_keys(
     model: &Model,
     path: &Path,
     keys: &std::collections::HashMap<&str, &str>,
+    only: Option<&str>,
 ) -> Result<Vec<PlainKey>> {
     if !mentions_a_key(path, keys)? {
         return Ok(Vec::new());
     }
     let doc = Doc::load(model, path)?;
-    let found = plain_keys_in(&doc, keys);
+    let mut found = plain_keys_in(&doc, keys);
+    if let Some(id) = only {
+        found.retain(|p| p.host.as_deref() == Some(id));
+    }
     if found.is_empty() {
         return Ok(found);
     }
-    let edits: Vec<(Range<usize>, String)> = (found.iter())
-        .map(|p| {
-            let tag = format!("<tyr-ref target=\"{}\"/>", escape_attr(&p.key));
-            (p.span.clone(), tag)
-        })
-        .collect();
+    let mut edits: Vec<(Range<usize>, String)> = Vec::with_capacity(found.len());
+    let mut longer = 0; // by how much the references before it made the text longer
+    for p in &mut found {
+        let tag = format!("<tyr-ref target=\"{}\"/>", escape_attr(&p.key));
+        let (was, at) = (p.span.clone(), p.span.start + longer);
+        longer += tag.len() - was.len();
+        p.span = at..at + tag.len();
+        edits.push((was, tag));
+    }
     let out = apply_edits(&doc.text, edits);
     let check = Doc::from_text(model, path, out.clone())?;
     let shape = |s: &FileScan| -> Vec<(Option<String>, usize, usize)> {

@@ -1277,7 +1277,7 @@ pub struct RefCli {
     /// The items referred to (several with --list or --table); PROJECT:ITEM for another
     /// project's. With --remove, those whose references to remove (a target no item has
     /// by the id the reference writes).
-    #[arg(value_name = "TO", required_unless_present_any = ["query", "line"], add = ArgValueCompleter::new(complete::items))]
+    #[arg(value_name = "TO", required_unless_present_any = ["query", "line", "all"], add = ArgValueCompleter::new(complete::items))]
     pub to: Vec<String>,
     /// How the reference shows its target: key (its key, else its short id) or key-title.
     #[arg(long, value_parser = ["key", "key-title"])]
@@ -1342,6 +1342,15 @@ pub struct RefCli {
     /// --after: the first such heading on or after line N, when several read the same.
     #[arg(long, value_name = "N")]
     pub line: Option<usize>,
+    /// Write every key of this project's items typed as plain text in FROM as a reference: in
+    /// an item's text, or in a file's text and the texts of its items. Code, headings, links,
+    /// an item's own key and obsolete items are left alone, and so is a key that a listed
+    /// project has too, which is named. Links to these items that were reviewed stay so.
+    #[arg(long, conflicts_with_all = ["to", "show", "mention", "list", "query", "table", "columns", "before", "after", "remove", "line"])]
+    pub all: bool,
+    /// With --all: write nothing, say what would become references.
+    #[arg(long, requires = "all")]
+    pub check: bool,
 }
 
 #[derive(Args, Debug)]

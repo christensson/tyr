@@ -76,7 +76,7 @@ A reference's text shall not count in the review fingerprint of the item it is w
 
 ### Keys written as plain text
 
-With `plain_keys: warn` or `fix` in the model, `tyr check` shall warn (`plain-key`) about each key of an item of this project that is not obsolete, written as plain text, as a word of its own, in the text of an item that is not obsolete or in a document's prose between items, where `tyr ref` could write a reference and nothing else reads the word: not in tags, code (indented too), links (shortcut links and their definitions too), addresses, paths, HTML (comments too), front matter, headings (setext too) or references, and not an item's own key in its text. The warning shall name the `tyr ref` command, or, for a key that stands several times in the same text, how to write one reference by hand; with `fix`, `tyr check --fix`. A key two items share, that of an item whose id another item has or is no UUID, and keys of other projects, shall not be looked for. With `fix`, `tyr check --fix` shall write each such key as a reference (then completed as any reference by key), and shall record again, and report, the fingerprint of each reviewed link of this project to an item whose text it changed that was current before, in whichever file the link is. Without the setting, keys in text shall not be looked for; any other value shall be a model error. `tyr model` shall show the setting (ADR 0018).
+With `plain_keys: warn` or `fix` in the model, `tyr check` shall warn (`plain-key`) about each key of an item of this project that is not obsolete, written as plain text, as a word of its own, in the text of an item that is not obsolete or in a document's prose between items, where `tyr ref` could write a reference and nothing else reads the word: not in tags, code (indented too, in a source comment counted from its marker), links (shortcut links and their definitions too), addresses, paths, HTML (comments too), front matter, headings (setext, in a quote and after a byte order mark too) or references, and not an item's own key in its text. The warning shall name the `tyr ref` command, or, for a key that stands several times in the same text, `tyr ref FROM --all`; with `fix`, `tyr check --fix`. A key two items share, that of an item whose id another item has or is no UUID, and keys of other projects, shall not be looked for. With `fix`, `tyr check --fix` shall write each such key as a reference (then completed as any reference by key), and shall record again, and report, the fingerprint of each reviewed link of this project to an item whose text it changed that was current before, in whichever file the link is. Without the setting, keys in text shall not be looked for; any other value shall be a model error. `tyr model` shall show the setting (ADR 0018).
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-22</tyr-field>
@@ -146,7 +146,7 @@ The terminal UI shall show a document with references but no items in the Docume
 
 ### Writing references
 
-The `ref` operation (`tyr ref FROM TO…`, MCP `tyr_ref`) shall write a reference to TO into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as tyr check --fix writes it and every other byte kept: by default in place of TO's key (or a given mention) where it stands once in the text, outside tags and code, as a word of its own; with `list`, into the last list in FROM or a new one at the end of its text (its lines starting as the text's first line does, never inside a footnote or a list item the text ends with), leaving out items it lists already. It shall refuse a mention that is missing or ambiguous with a hint naming `--mention` and `--list`, and say what it wrote and where.
+The `ref` operation (`tyr ref FROM TO…`, MCP `tyr_ref`) shall write a reference to TO into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as tyr check --fix writes it and every other byte kept: by default in place of TO's key (or a given mention) where it stands once in the text, outside tags and code, as a word of its own; with `list`, into the last list in FROM or a new one at the end of its text (its lines starting as the text's first line does, never inside a footnote or a list item the text ends with), leaving out items it lists already. It shall refuse a mention that is missing or ambiguous with a hint naming `--mention` and `--list`, and say what it wrote and where. Several keys at once: SW-TREF-29.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-10</tyr-field>
@@ -394,5 +394,19 @@ A table asks the projects of its references and queries: its own where a child n
 <tyr-field name="key">SW-TREF-28</tyr-field>
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="71f9e7a5-4e76-487a-b2cf-f8ca86ab2cef" type="sw-req" status="implemented">
+```
+
+### Every plain key at once
+
+`ref` with `all` (`tyr ref FROM --all`) shall write every key of an item of this project that stands as plain text in the text of FROM, an item, or a file and then the texts of its items too, as a reference with the text tyr writes, all of them or none, also without `plain_keys` in the model and in a Markdown file without items. What is a plain key shall be what the check warns about with `plain_keys` (not code, headings, links, an item's own key, obsolete items or a longer word), and every other byte shall stay, references that were out of date included. It shall leave, and name with the reason, a key that an item of a listed project has too, one that two items have and one of an item without an id. A reviewed link of this project to an item it changed shall stay reviewed when it was current before, and no other: a suspect or unreviewed link shall keep what it records; where a mark cannot be written again, nothing shall be written. With `check` it shall write nothing and answer what it would do. It shall refuse TO, an obsolete item and every argument that shapes another reference, list or table, and `check` shall be refused without `all`. The answer shall say how many keys became references, in how many items and whether in the file's text, which, and how many links stayed reviewed.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-29</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```

@@ -3,6 +3,11 @@ AffectedItem.link
 AffectedItem.review
 AffectedItem.reviewed
 AffectedItem.via
+AllWritten.document
+AllWritten.items
+AllWritten.left
+AllWritten.refs
+AllWritten.reviewed
 Beside.id
 Beside.link
 Beside.name
@@ -614,7 +619,9 @@ QueryWritten.note
 QueryWritten.q
 Reached.items
 Reached.project
+RefResult.all
 RefResult.changed
+RefResult.checked
 RefResult.file
 RefResult.findings
 RefResult.from

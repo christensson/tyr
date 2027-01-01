@@ -1839,3 +1839,69 @@ fn impossible_queries_in_documents() {
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(r.stderr.contains(why), "{}", r.stderr);
 }
+
+/// <tyr-item id="ec12b499-65e5-49c3-aa80-77217e146d44" type="integrationtest">
+/// `tyr ref FILE --all` writes the keys typed in a file and its items as references and says how
+/// many, where, which, and how many links stay reviewed; `--check` says so and writes nothing;
+/// a second run finds no plain key. `--check` alone, and `--all` beside TO or `--list`, are
+/// refused.
+/// <tyr-link type="verifies" target="71f9e7a5-4e76-487a-b2cf-f8ca86ab2cef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn every_plain_key_of_a_file() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let text = read(p, sys).replacen(
+        "presses the brake pedal.",
+        "presses the brake pedal (see SYS-BRK-2, again SYS-BRK-2).",
+        1,
+    );
+    std::fs::write(
+        p.join(sys),
+        format!("{text}\nAfter SW-BRK-1, `SW-BRK-2`.\n"),
+    )
+    .unwrap();
+    for args in [
+        vec!["review", "SW-BRK-1"],
+        vec!["review", "1cb97a70", "--to", "SYS-BRK-1"],
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let before = files_under(p);
+    let r = tyr(p, &["ref", sys, "--all", "--check"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let said = |checked: bool, out: &str| {
+        let (head, became) = match checked {
+            true => ("would refer", "would become"),
+            false => ("referred", "became"),
+        };
+        let start = format!(
+            "{head}: {sys}\n  3 keys {became} references in 1 item and the text of {sys}: SYS-BRK-2, SW-BRK-1\n"
+        );
+        assert!(out.starts_with(&start), "{out}");
+        assert!(
+            out.contains(" stay reviewed: the text means the same\n"),
+            "{out}"
+        );
+        assert!(!out.contains("suspect"), "{out}");
+        assert_eq!(out.ends_with("  nothing written\n"), checked, "{out}");
+    };
+    said(true, &r.stdout);
+    assert_eq!(files_under(p), before);
+    let r = tyr(p, &["ref", sys, "--all"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    said(false, &r.stdout);
+    assert!(read(p, sys).contains("`SW-BRK-2`.\n"));
+    let r = tyr(p, &["ref", sys, "--all"]);
+    assert_eq!(r.stdout, format!("no plain keys: {sys}\n"));
+
+    for args in [
+        vec!["ref", sys, "--all", "SW-BRK-1"],
+        vec!["ref", sys, "--all", "--list"],
+        vec!["ref", sys, "SW-BRK-1", "--check"],
+    ] {
+        assert_eq!(tyr(p, &args).code, 2, "{args:?}");
+    }
+}

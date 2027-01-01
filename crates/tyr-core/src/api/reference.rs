@@ -9,6 +9,9 @@ use crate::graph::ItemRef;
 use crate::refs::Show;
 use crate::{Result, bail};
 
+mod all;
+pub use all::AllWritten;
+
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RefArgs {
@@ -27,23 +30,23 @@ pub struct RefArgs {
     /// Add the items to the last `<tyr-list>` in `from` (new at its end if none).
     #[serde(default)]
     pub list: bool,
-    /// A CEL query whose items the list (with `table`: the table) shows.
+    /// A CEL query whose items the list or `table` shows.
     #[serde(default)]
     pub query: Option<String>,
     /// With `query`: `key` or `file` (default) order.
     #[serde(default)]
     pub sort: Option<String>,
-    /// With `query`: keep its first N items.
+    /// With `query`: its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// With `query`: the external to query, by id (default: this project).
+    /// With `query`: the external to query (default: this project).
     #[serde(default)]
     pub query_project: Option<String>,
     /// `from`'s `hash`: refused if it changed since.
     // Of a document, with `remove` and `line`: the `list_hash` of what is on that line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
-    /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).
+    /// Like `list`, with a `<tyr-table>` (new one: `key, title`).
     #[serde(default)]
     pub table: bool,
     /// A new table's columns (implies `table`), as `list` `select` names them, or fields of its
@@ -54,18 +57,23 @@ pub struct RefArgs {
     /// A new list or table in a document: before this item or heading (default: at the end).
     #[serde(default)]
     pub before: Option<String>,
-    /// A new list or table in a document: after this item, or at the end of this heading's
-    /// section.
+    /// Like `before`: after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Remove instead: references to `to` in `from` (with `line`: only in that list or
-    /// table); with `line` alone, that whole list or table.
+    /// Remove references to `to` (with `line`: only in that list or table); `line` alone:
+    /// that whole list or table.
     #[serde(default)]
     pub remove: bool,
     /// With `remove`: a line of the list or table (`doc` gives it). Else: the first such
     /// heading from this line on.
     #[serde(default)]
     pub line: Option<usize>,
+    /// Every item key typed in `from` (a file: in its items too) becomes a reference.
+    #[serde(default)]
+    pub all: bool,
+    /// With `all`: write nothing, only say what it would do.
+    #[serde(default)]
+    pub check: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -88,8 +96,14 @@ pub struct RefResult {
     /// The query written, and how many items it finds now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<QueryWritten>,
-    /// False when every item was in the list already.
+    /// False when every item was in the list already, or with `all` no key stood there.
     pub changed: bool,
+    /// Only looked at, as `check` asked: nothing was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checked: bool,
+    /// With `all`: what became references, and what was left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<AllWritten>,
     /// With `remove`: how many references were removed, and how many lists and tables
     /// went whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +197,12 @@ fn finds(
 }
 
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
+    if args.all {
+        return all::run(ws, args);
+    }
+    if args.check {
+        bail!(InvalidInput, "`check` goes with `all`");
+    }
     ws.require_write("write references")?;
     // The references, then what a list, query or table of them shows: all of it or none.
     ws.together(|ws| run_all(ws, args))
@@ -421,6 +441,8 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         table: false,
         query: None,
         changed: true,
+        checked: false,
+        all: None,
         removed: Some(RefsRemoved {
             refs: removed.refs,
             lists: removed.blocks,
@@ -428,6 +450,32 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         }),
         still: None,
         findings: Vec::new(),
+    })
+}
+
+/// The place `from` names, asked for its `expected`: the file, its project-relative path and,
+/// unless it is a document, the item.
+fn place_of(ws: &Workspace, args: &RefArgs) -> Result<(std::path::PathBuf, String, Option<usize>)> {
+    // Where: an existing file is a document, else an item of this project.
+    let as_file = ws.locate(&args.from);
+    Ok(if crate::store::is_file(&as_file) {
+        let (path, rel) = super::document::rel_file(ws, &args.from)?;
+        ws.expected_of_document(&rel, args.expected.as_deref())?;
+        (path, rel, None)
+    } else {
+        let looks_like_a_file = args.from.contains('/') || args.from.ends_with(".md");
+        let i = match ws.resolve_own(&args.from, "write references in") {
+            Err(e) if e.kind == crate::ErrorKind::NotFound && looks_like_a_file => bail!(
+                NotFound,
+                "no item and no file '{}'; start a document with `tyr doc {} --add TITLE`",
+                args.from,
+                args.from
+            ),
+            r => r?,
+        };
+        ws.check_expected(i, args.expected.as_deref())?;
+        let it = ws.item(i);
+        (it.path.clone(), it.file.clone(), Some(i))
     })
 }
 
@@ -492,27 +540,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     if !args.columns.is_empty() && columns.is_empty() {
         bail!(InvalidInput, "{}", crate::refs::NO_COLUMNS);
     }
-    // Where: an existing file is a document, else an item of this project.
-    let as_file = ws.locate(&args.from);
-    let (path, rel, host_item) = if crate::store::is_file(&as_file) {
-        let (path, rel) = super::document::rel_file(ws, &args.from)?;
-        ws.expected_of_document(&rel, args.expected.as_deref())?;
-        (path, rel, None)
-    } else {
-        let looks_like_a_file = args.from.contains('/') || args.from.ends_with(".md");
-        let i = match ws.resolve_own(&args.from, "write references in") {
-            Err(e) if e.kind == crate::ErrorKind::NotFound && looks_like_a_file => bail!(
-                NotFound,
-                "no item and no file '{}'; start a document with `tyr doc {} --add TITLE`",
-                args.from,
-                args.from
-            ),
-            r => r?,
-        };
-        ws.check_expected(i, args.expected.as_deref())?;
-        let it = ws.item(i);
-        (it.path.clone(), it.file.clone(), Some(i))
-    };
+    let (path, rel, host_item) = place_of(ws, args)?;
     // Where a new list or table goes in a document.
     let placement = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
@@ -671,6 +699,8 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             table,
             query: None,
             changed: false,
+            checked: false,
+            all: None,
             removed: None,
             still: None,
             findings: Vec::new(),
@@ -816,6 +846,8 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         table,
         query: query.map(|(_, q)| q),
         changed: true,
+        checked: false,
+        all: None,
         removed: None,
         still: None,
         findings: Vec::new(),

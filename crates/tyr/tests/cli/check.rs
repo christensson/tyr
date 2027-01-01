@@ -553,7 +553,7 @@ fn wording_rules_are_shown() {
 
 /// <tyr-item id="20815c54-1266-4ad1-8030-0a9e7075e8fa" type="integrationtest">
 /// Keys written as plain text: not looked for by default; with `plain_keys: warn` each in
-/// a document's prose or an item's text is a warning naming `tyr ref`, or how to write one
+/// a document's prose or an item's text is a warning naming `tyr ref`, with `--all` for one
 /// of several mentions (not in headings, code, links, paths, HTML, link definitions or
 /// longer words, nor an item's own key); with `fix`, `check --fix` writes them as
 /// references, reviewed links to a changed item stay current and are reported, and a second
@@ -609,15 +609,13 @@ fn plain_keys_warn_and_fix() {
             ),
             concat!(
                 "requirements/system/brake.md:16:90: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
-                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
-                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
-                "`plain_keys: fix` to write all"
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: ",
+                "`tyr ref SYS-BRK-1 --all` writes it and every other key there as references"
             ),
             concat!(
                 "requirements/system/brake.md:16:118: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
-                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
-                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
-                "`plain_keys: fix` to write all"
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: ",
+                "`tyr ref SYS-BRK-1 --all` writes it and every other key there as references"
             ),
         ]
     );

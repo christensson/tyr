@@ -1211,7 +1211,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Diff(_) => ("diff", none),
         Command::Create(c) => ("create", serde_json::json!({"check": c.check})),
         Command::Link(_) => ("link", none),
-        Command::Ref(_) => ("ref", none),
+        Command::Ref(r) => ("ref", serde_json::json!({"check": r.check})),
         Command::Unlink(_) => ("unlink", none),
         Command::Set(s) => ("set", serde_json::json!({"check": s.check})),
         Command::Delete(_) => ("delete", none),
@@ -2920,6 +2920,8 @@ fn run_project(
             after,
             remove,
             line,
+            all,
+            check,
         }) => {
             let r = tyr_core::api::reference::run(
                 ws,
@@ -2940,6 +2942,8 @@ fn run_project(
                     after,
                     remove,
                     line,
+                    all,
+                    check,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -3596,6 +3600,8 @@ mod tests {
             ("link SW-1 SYS-1", "link", true),
             ("link -q true refines SYS-1", "link", true),
             ("ref SW-1 SW-2", "ref", true),
+            ("ref SW-1 --all", "ref", true),
+            ("ref SW-1 --all --check", "ref", false),
             ("unlink SW-1 SYS-1", "unlink", true),
             ("set SW-1 --title T", "set", true),
             ("set SW-1 SW-2 status=draft", "set", true),

@@ -507,11 +507,13 @@ pub(super) fn not_text_common(doc: &Doc) -> Vec<Range<usize>> {
     // Links (their label and address), autolinks and bare addresses: a reference there
     // would nest links or break the address.
     not_text.extend((crate::markdown::LINKS.find_iter(&doc.scan_view)).map(|m| m.range()));
-    // Headings: a reference there would change the heading's anchor.
+    // Headings, in a quote and after a byte order mark too: a reference there would change the
+    // heading's anchor.
     let mut ls = 0;
     while ls < doc.text.len() {
         let le = doc.line_end(ls);
-        let line = doc.scan_view[ls..le].trim_start();
+        let line = doc.scan_view[ls..le]
+            .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '>' | '\u{feff}'));
         if line.starts_with('#') && line.trim_start_matches('#').starts_with([' ', '\t']) {
             not_text.push(ls..le);
         }
@@ -531,11 +533,12 @@ pub(super) fn not_prose(doc: &Doc) -> Vec<Range<usize>> {
     let text = &doc.scan_view;
     let mut out: Vec<Range<usize>> = HTML.find_iter(text).map(|m| m.range()).collect();
     // Front matter: `---` on the first line, to the next `---` line.
-    if let Some(rest) = text.strip_prefix("---")
+    let bom = text.len() - text.trim_start_matches('\u{feff}').len();
+    if let Some(rest) = text[bom..].strip_prefix("---")
         && rest.starts_with(['\n', '\r'])
         && let Some(end) = rest.find("\n---")
     {
-        out.push(0..3 + end + 4);
+        out.push(0..bom + 3 + end + 4);
     }
     let lines: Vec<(usize, usize)> = {
         let mut v = Vec::new();
@@ -552,7 +555,12 @@ pub(super) fn not_prose(doc: &Doc) -> Vec<Range<usize>> {
     for (n, &(s, e)) in lines.iter().enumerate() {
         let line = text[s..e].trim_end_matches('\r');
         let t = line.trim_start();
-        let indent = line.len() - t.len();
+        let mut indent = line.len() - t.len();
+        // In a comment the text starts after the marker and a space, wherever the code stands.
+        let marker = doc.text[s..s + indent].trim_end().len();
+        if marker > 0 {
+            indent = (indent - marker).saturating_sub(1);
+        }
         // Link reference definition: `[label]: address "title"`.
         if indent <= 3 && t.starts_with('[') && t.contains("]:") {
             out.push(s..e);
@@ -562,7 +570,7 @@ pub(super) fn not_prose(doc: &Doc) -> Vec<Range<usize>> {
             || t.chars().take_while(char::is_ascii_digit).count() > 0;
         let prev_blank = n == 0 || blank(lines[n - 1]);
         code = !t.is_empty()
-            && (line.starts_with('\t') || indent >= 4)
+            && (indent >= 4 || (marker == 0 && line.starts_with('\t')))
             && !list
             && (prev_blank || code);
         if code {
