@@ -748,12 +748,23 @@ impl ReviewView {
     }
 
     /// Note when `ws`, read again after another's change, has other texts of the link than
-    /// those `shown`: of its target, else of the item it is written in.
-    pub fn note_reworded(&mut self, (l, was): (ReviewLink, Texts), ws: &Workspace) {
+    /// those `shown`: of its target, else of the item it is written in. A change in the file
+    /// `own` is the user's.
+    pub fn note_reworded(
+        &mut self,
+        (l, was): (ReviewLink, Texts),
+        ws: &Workspace,
+        own: Option<&std::path::Path>,
+    ) {
         let now = texts(ws, &l);
         let k = key(&l);
         let noted = self.reworded.as_ref().is_some_and(|(of, _)| *of == k);
-        let of = match (now.0 != was.0, now.1 != was.1) {
+        let others = |name: &str| {
+            let at = ws.resolve_any(name).ok().map(|r| &ws.item_ref(r).path);
+            own.is_none() || at.map(|p| p.as_path()) != own
+        };
+        let target_changed = now.0 != was.0 && others(&target(&l));
+        let of = match (target_changed, now.1 != was.1 && others(&l.item.id)) {
             (true, _) => &l.target,
             (_, true) if !noted => &l.item,
             _ => return,

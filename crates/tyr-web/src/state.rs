@@ -294,6 +294,23 @@ pub fn consecutive(base: u64, changes: &[Change]) -> bool {
         .all(|(k, c)| c.revision == base + 1 + k as u64)
 }
 
+/// The items that the write `op` with `args` names with what was seen of them.
+fn named<'a>(op: &str, args: &'a Value) -> Vec<&'a str> {
+    if args["expected"].is_null() {
+        return Vec::new();
+    }
+    // Elsewhere `from` is a file.
+    let from = match op {
+        "link" | "unlink" => &args["from"],
+        _ => &Value::Null,
+    };
+    let many = [&args["items"], from].into_iter();
+    (many.filter_map(Value::as_array).flatten())
+        .chain([&args["item"], from])
+        .filter_map(Value::as_str)
+        .collect()
+}
+
 /// Whether the items of `project` read at revision `rev` are to be shown: `shown` is the
 /// project shown now, `ours` the revision of its items held, if any. Revisions count per
 /// project; one overtaken by a newer reading changes nothing.
@@ -977,16 +994,12 @@ impl Store {
         self.unheard();
     }
 
-    /// The ids of the items that a write with `args` is about: those it names with what was
+    /// The ids of the items that the write `op` with `args` is about: those it names with what was
     /// seen of them (`expected`), which the server compares, so that the write changes them
     /// from the text shown and no other.
-    pub fn writes_to(&self, args: &Value) -> Vec<String> {
-        if args["expected"].is_null() {
-            return Vec::new();
-        }
-        let many = args["items"].as_array().into_iter().flatten();
+    pub fn writes_to(&self, op: &str, args: &Value) -> Vec<String> {
         self.index.with_untracked(|x| {
-            (many.chain([&args["item"]]).filter_map(Value::as_str))
+            (named(op, args).into_iter())
                 .map(|n| x.find(n).map_or_else(|| n.to_string(), |r| r.id.clone()))
                 .collect()
         })

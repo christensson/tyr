@@ -396,12 +396,10 @@ pub fn write_boxed(
         true => s.diags.get_untracked(),
         false => Vec::new(),
     };
-    let ids = s.writes_to(&args);
+    let ids = s.writes_to(name, &args);
     spawn_local(async move {
-        let mut first = 0;
         let r = api::op(&p, name, args).await.map(|(v, at)| {
             s.wrote_at(at, &ids);
-            first = at;
             v
         });
         s.waited();
@@ -422,13 +420,9 @@ pub fn write_boxed(
         let mut refused = None;
         if let Some(file) = file {
             let filled = api::op(&p, "assign_ids", json!({"paths": [file]})).await;
-            let filled = filled.map(|(v, at)| {
-                // The words of the item just written, when it wrote any and nobody between.
-                if at == first + 1 {
-                    s.wrote_at(at, &ids);
-                }
-                v
-            });
+            // Not told as this window's (`wrote_at`): it names no hash, so that another's change
+            // of the item just before may be read with it. Review then asks once too often.
+            let filled = filled.map(|(v, _)| v);
             s.waited();
             match filled {
                 Ok(f) => {

@@ -31,8 +31,13 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// The chosen link was read as `now`.
-    pub fn read(&mut self, now: Read) {
+    /// The chosen link was read as `now`, while the items on the screen are those of revision
+    /// `shown`. Whether it counts: one of a later revision may be of a text not shown yet, and
+    /// is asked for again once the items are of that one too.
+    pub fn read(&mut self, now: Read, shown: u64) -> bool {
+        if now.revision > shown {
+            return false;
+        }
         match &self.last {
             Some(was) if was.link == now.link => {
                 let (from, to) = (was.revision, now.revision);
@@ -46,6 +51,7 @@ impl Watch {
             _ => self.changes.clear(),
         }
         self.last = Some(now);
+        true
     }
 
     /// The text that changed by another's hand since `link` was chosen or this last answered,
@@ -91,6 +97,39 @@ mod tests {
         }
     }
 
+    /// A watch of a link whose items are on the screen as they were read.
+    #[derive(Default)]
+    struct Shown(Watch);
+
+    impl Shown {
+        fn read(&mut self, now: Read) {
+            let at = now.revision;
+            assert!(self.0.read(now, at));
+        }
+
+        fn reworded(&mut self, link: &str, own: &[(u64, String)]) -> Option<Which> {
+            self.0.reworded(link, own)
+        }
+    }
+
+    /// <tyr-item id="32f3b994-31fb-4562-bfc0-7d8f9c9b9b0d" type="unittest">
+    /// What was read of the chosen link at a later revision than the items on the screen does not
+    /// count, for a link just chosen or another text of the one shown, until they are there.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_text_not_shown_yet_does_not_count() {
+        let mut w = Watch::default();
+        assert!(!w.read(read("a", "h1", "t2", 8), 7));
+        assert_eq!(w.last, None);
+        assert!(w.read(read("a", "h1", "t2", 8), 8));
+        assert_eq!(w.reworded("a", &[]), None);
+        assert!(!w.read(read("a", "h1", "t3", 9), 8));
+        assert_eq!(w.reworded("a", &[]), None);
+        assert!(w.read(read("a", "h1", "t3", 9), 9));
+        assert_eq!(w.reworded("a", &[]), Some(Which::Item));
+    }
+
     /// <tyr-item id="60b6094b-5fac-4b97-839e-523455344811" type="unittest">
     /// Of the link shown, a change of its target or its own item by another is told to the
     /// first `R` after it and not to the next, each change anew, the target's first. Not told:
@@ -106,7 +145,7 @@ mod tests {
             w.iter().map(|(r, i)| (*r, i.to_string())).collect()
         };
         let none = own(&[]);
-        let mut w = Watch::default();
+        let mut w = Shown::default();
         assert_eq!(w.reworded("a", &none), None);
         w.read(read("a", "h1", "t1", 5));
         assert_eq!(w.reworded("a", &none), None);
@@ -158,7 +197,7 @@ mod tests {
             if before {
                 w.read(read("a", "h13", "t5", 25));
             }
-            w.refused();
+            w.0.refused();
             w.read(read("a", "h13", "t5", 25));
             assert_eq!(w.reworded("a", &none), None, "{before}");
         }

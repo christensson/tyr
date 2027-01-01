@@ -798,7 +798,8 @@ fn keys_in_an_empty_review_do_nothing() {
 /// new text, the next `R` writes nothing and says so, and the one after it marks the link;
 /// so it is after each such change, also of another project's target. Nothing is asked after
 /// a write made here, after a change of what was not shown, and of another link gone to; a
-/// change that a write made here finds on its way is asked about.
+/// change that a write made here finds on its way is asked about, and one made while the user's
+/// editor was open, but for the file it had open.
 /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -900,6 +901,40 @@ fn a_text_that_changed_while_shown_is_looked_at_again() {
     press(&mut app, KeyCode::Char('R'));
     let said = "reviewed SW-BRK-1 refines → SYS-BRK-1";
     assert!(app.status.starts_with(said), "{}", app.status);
+
+    // While your editor has the item's file open: another's change of the target is, yours
+    // is not.
+    let (d, mut app) = example();
+    edit_later(&d, sys, "driver presses", "driver has pressed");
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('5'));
+    app.load();
+    let at = app.ws.item_ref(app.focus.unwrap()).path.clone();
+    assert!(at.ends_with("brake-sw.md"));
+    let before = app.before_edit(&at);
+    edit_later(&d, sw, "within 10 ms[^", "within 70 ms[^");
+    edit_later(
+        &d,
+        sys,
+        "when the driver has pressed",
+        "once the driver has pressed",
+    );
+    app.edited(&before).unwrap();
+    app.load();
+    press(&mut app, KeyCode::Char('R'));
+    let said = tyr_core::api::review::changed_shown("SYS-BRK-1");
+    assert_eq!(app.status, said);
+    let before = app.before_edit(&at);
+    edit_later(&d, sw, "within 70 ms[^", "within 60 ms[^");
+    app.edited(&before).unwrap();
+    app.load();
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status.starts_with("reviewed SW-BRK-1"),
+        "{}",
+        app.status
+    );
 
     // Another project's target.
     let (d, mut app) = example();

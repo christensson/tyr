@@ -433,7 +433,11 @@ pub(super) fn review() -> AnyView {
             let r = r.and_then(|(v, at)| Ok((card::judged_of(&v).ok_or_else(not)?, at)));
             if let (Ok((j, at)), Some(l)) = (&r, chosen.get_untracked()) {
                 let now = read_as(&l, &j.hash, &j.item_read, *at);
-                watch.update_value(|w| w.read(now));
+                let shown = s.rev.get_untracked();
+                if watch.try_update_value(|w| w.read(now, shown)) != Some(true) {
+                    // What is on the screen stays what `R` marks, which the server refuses.
+                    return s.unheard();
+                }
             }
             judged.set(Some((a, r.map(|(j, _)| j))));
         });

@@ -1687,7 +1687,12 @@ impl App {
     /// what the check says now that it did not, as after every other write. Nothing is
     /// written here: the editor did that.
     pub fn edited(&mut self, before: &BeforeEdit) -> Result<String> {
+        // What another wrote while your editor was open is no change of yours.
+        let shown = self.review().and_then(|r| r.shown_texts(&self.ws));
         self.reload()?;
+        if let (Some(r), Some(shown)) = (&mut self.rev, shown) {
+            r.note_reworded(shown, &self.ws, Some(&before.path));
+        }
         let e = tyr_core::api::edited::edited(&before.ws, &self.ws)?;
         let done =
             e.changed
@@ -1810,7 +1815,7 @@ impl App {
             }
         };
         if let (Some(r), Some(shown)) = (&mut self.rev, shown) {
-            r.note_reworded(shown, &self.ws);
+            r.note_reworded(shown, &self.ws, None);
         }
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;

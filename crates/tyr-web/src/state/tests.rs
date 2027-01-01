@@ -811,3 +811,26 @@ fn an_items_document_waits_for_the_items() {
     assert_eq!(to.item.as_deref(), Some("SW-2"));
     assert!(!waits_for_file(&to, false));
 }
+
+/// <tyr-item id="367610aa-bb8a-40d8-9c00-399ddf62323d" type="unittest">
+/// A write is known as this window's by the items it names with what was seen of them: one, many,
+/// or those a link is written in; not by the file of a reference, nor without what was seen.
+/// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_names_its_items() {
+    let of = |op: &str, args: Value| -> Vec<String> {
+        named(op, &args).iter().map(|n| n.to_string()).collect()
+    };
+    assert_eq!(of("edit", json!({"item": "a", "expected": "h"})), ["a"]);
+    let many = json!({"items": ["a", "b"], "expected": ["h", "k"]});
+    assert_eq!(of("set", many), ["a", "b"]);
+    for op in ["link", "unlink"] {
+        let one = json!({"from": "a", "to": "t", "expected": "h"});
+        assert_eq!(of(op, one), ["a"]);
+        let many = json!({"from": ["a", "b"], "to": ["t"], "expected": ["h", "k"]});
+        assert_eq!(of(op, many), ["a", "b"]);
+    }
+    assert!(of("ref", json!({"from": "a.md", "to": "t", "expected": "h"})).is_empty());
+    assert!(of("link", json!({"from": "a", "to": "t"})).is_empty());
+}
