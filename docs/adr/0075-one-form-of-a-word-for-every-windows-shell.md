@@ -34,12 +34,13 @@ and tyr can't know in which. The two share little:
   they can't tell from a word.
 - **No command on Windows holds a shortened text.** The web UI's forms show a text of several lines in
   their command by its first one and `…`, and three of many items; on Windows there is none then, and
-  every item is named. On Linux and macOS they still
-  do: the command can be selected and run, and saves the shortened text.
+  every item is named. On Linux and macOS they still do:
+  the command can be selected and run, and saves the shortened text.
 - **The computer with the project decides.** The server says in its greeting whether it runs on
   Windows; the browser app doesn't ask its own system.
 - **One function in the core** (`tyr_core::shell`). Linux and macOS keep the quotes each place had. A
-  hint that quoted nothing there still doesn't; on Windows it does.
+  name or path that a hint once wrote as it is (`name_word`) still is where the shell takes it so, and
+  has quotes where it doesn't, such as for a space or a `&`.
 
 ## Alternatives turned down
 

@@ -1209,7 +1209,7 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
             "{}",
             crate::hint!(
                 "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {}`",
-                crate::shell::joined(name, want.unwrap_or_default(), str::to_string)
+                crate::api::name_flag(name, want.unwrap_or_default())
             )
         );
     }

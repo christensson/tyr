@@ -258,7 +258,7 @@ fn posix_words_stay_as_they_were() {
     }
     assert_eq!(operands(&[Word::plain("--% \"$\"")]), "--% \"$\"");
     if !cfg!(windows) {
-        assert_eq!(crate::api::name_word("a b"), "a b");
+        assert_eq!(crate::api::name_word("a b"), "\"a b\"");
         assert_eq!(crate::api::flag_word("--to", "-a b"), "--to=\"-a b\"");
     }
 }
@@ -336,5 +336,86 @@ fn no_command_stands_for_a_word_that_no_form_holds() {
     if !cfg!(windows) {
         assert_eq!(command_word(text), "\"one\ntwo\"");
         assert_eq!(point(), "tyr link A-1 NEW --instead-of \"“a|b”\"");
+    }
+}
+
+/// <tyr-item id="3b3fd8df-616c-4af1-9002-9b966abe4ecd" type="unittest">
+/// A name or a path in a hint stands as it is where a POSIX shell takes it so, also with a `~`,
+/// `^`, `#` or `=` within it, else in quotes: `sh` hands over the name itself, and runs nothing.
+/// <tyr-link type="verifies" target="37d8910d-9ae9-4fc1-b9e0-75d774e01d4f"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_posix_shell_reads_the_name_written() {
+    use crate::api::{name_flag, name_word};
+    if on_windows() {
+        return;
+    }
+    let plain = [
+        "SW-1",
+        "reqs/a.md:12",
+        "tyr/p:SW-1",
+        "HEAD~1",
+        "v1^",
+        "HEAD@{1}",
+        "status=done",
+        "SW-#",
+        "a,b",
+        "100%",
+        "krav/höjd–2.md",
+        "“a”",
+    ];
+    for name in plain {
+        assert_eq!(name_word(name), name);
+    }
+    let quoted = [
+        "",
+        "my reqs/a.md",
+        "R&D.md",
+        "a;b",
+        "a|b",
+        "a>b",
+        "(x)",
+        "a*",
+        "a?",
+        "[ab]",
+        "$HOME",
+        "`id`",
+        "$(id)",
+        "it's",
+        "a \"b\" $c",
+        "a\\b",
+        "wow!",
+        "~",
+        "#1",
+        "=ls",
+        "a=~/b",
+        "a:~/b",
+        "{a,b}",
+        "{1..3}",
+        "a\nb",
+        "a\tb",
+    ];
+    for name in quoted {
+        assert_ne!(name_word(name), name);
+    }
+    for name in plain.into_iter().chain(quoted) {
+        let (word, flag) = (name_word(name), name_flag("key", name));
+        let line = format!(
+            "printf '%s|' {} {}",
+            word.text().unwrap(),
+            flag.text().unwrap()
+        );
+        // `bash` expands more than another `sh`.
+        for shell in ["sh", "bash"] {
+            let Ok(out) = std::process::Command::new(shell)
+                .args(["-c", &line])
+                .output()
+            else {
+                continue;
+            };
+            let out = String::from_utf8(out.stdout).unwrap();
+            assert_eq!(out, format!("{name}|key={name}|"), "{shell}: {line}");
+        }
     }
 }

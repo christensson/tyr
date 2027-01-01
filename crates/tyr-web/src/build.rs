@@ -1385,6 +1385,11 @@ mod tests {
         );
         let on_windows =
             |file| tyr_core::shell::as_on_windows(|| written_when_saved(Kind::List, file));
+        // For either system in quotes: a `&` would start another command.
+        assert_eq!(
+            written_when_saved(Kind::List, "R&D.md"),
+            on_windows("R&D.md")
+        );
         assert_eq!(
             on_windows("R&D.md"),
             "items filled when you save (tyr check --fix \"R&D.md\"; none with write_results: false)"

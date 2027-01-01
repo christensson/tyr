@@ -2614,10 +2614,35 @@ pub fn posix_word(text: &str) -> String {
 /// What a POSIX shell takes as it stands, besides letters and digits.
 const PLAIN: &str = "/._-+:@%,";
 
-/// `text` as one word of a command whose hint never quoted it: as it is, and on Windows as
-/// [`command_word`] writes it.
+/// `text`, a name or a path most of which need no quotes, as one word of a command: as it is
+/// where the shell takes it so, else as [`command_word`] writes it.
 pub fn name_word(text: &str) -> Word {
-    crate::shell::word(text, str::to_string)
+    crate::shell::word(text, posix_name)
+}
+
+/// `flag=value` of a command, the value as [`name_word`] writes it.
+pub fn name_flag(flag: &str, value: &str) -> Word {
+    crate::shell::joined(flag, value, posix_name)
+}
+
+fn posix_name(text: &str) -> String {
+    match needs_quotes(text) {
+        true => posix_word(text),
+        false => text.to_string(),
+    }
+}
+
+/// Whether a POSIX shell would read `text` as anything but itself. What it takes in the middle
+/// of a word is left: `HEAD~1`, `HEAD^`, `HEAD@{1}`, `status=done`, `SW-#`.
+fn needs_quotes(text: &str) -> bool {
+    text.is_empty()
+        || text.starts_with(['~', '#', '='])
+        || text.contains(|c: char| c.is_whitespace() || c.is_control())
+        || text.contains(|c| "\"'`$\\!&|;<>()*?[]".contains(c))
+        // A `~` for the home folder, and `{a,b}` or `{1..3}` for several words.
+        || text.contains("=~")
+        || text.contains(":~")
+        || (text.contains('{') && (text.contains(',') || text.contains("..")))
 }
 
 /// `flag=value` of a command, the value as [`command_word`] writes it.

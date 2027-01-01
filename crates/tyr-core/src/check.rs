@@ -358,7 +358,7 @@ fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &st
     match numbered.filter(|_| prefix.len() < value.len()) {
         Some(p) => {
             let next = crate::api::create::next_free(p, field, prefix);
-            let value = crate::shell::joined(field, &next, str::to_string);
+            let value = crate::api::name_flag(field, &next);
             crate::hint!(
                 "the next free is {next} (`tyr set {} --field {}`)",
                 name,

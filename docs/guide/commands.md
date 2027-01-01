@@ -101,8 +101,9 @@ so links to items elsewhere resolve and count. Without PATH, a command covers th
 project. `events` takes the run's files (or globs) instead, which the scan does not read.
 
 **Commands that tyr shows.** You can paste a command from a hint, the web UI or a report into your
-shell. On Windows it is written so that PowerShell and `cmd.exe` both read it: words in double
-quotes, and `--%` before one that PowerShell would change, such as a title with `$` or `"`
+shell: a name, path or text that the shell would read otherwise is in quotes. On Windows it is
+written so that PowerShell and `cmd.exe` both read it: words in double quotes, and `--%` before one
+that PowerShell would change, such as a title with `$` or `"`
 (`tyr set SW-1 --title --% "the ""on"" lamp"`). tyr leaves out the `--%` that `cmd.exe` passes on.
 A text of several lines, or one with `|` or `&&` within curly quotes, can't be written for both: a
 sentence then stands in the place of the command (in JSON `null`). Use the terminal UI or the web UI

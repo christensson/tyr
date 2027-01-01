@@ -202,11 +202,7 @@ pub(crate) fn how_to_key(ws: &Workspace, i: usize) -> Option<String> {
     Some(crate::hint!(
         "no key: `tyr set {} {}` gives it the next free one",
         it.short_id(),
-        crate::shell::joined(
-            &f.name,
-            &format!("{}#", prefix.unwrap_or("PREFIX-")),
-            str::to_string
-        )
+        crate::api::name_flag(&f.name, &format!("{}#", prefix.unwrap_or("PREFIX-")))
     ))
 }
 

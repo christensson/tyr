@@ -171,7 +171,7 @@ pub fn still_in(was: &Path, patient: bool) -> Result<PathBuf> {
 }
 
 /// `path` as a command typed where the program runs takes it: relative to the working
-/// directory when below it, else whole; quoted when it holds a space.
+/// directory when below it, else whole.
 fn typed(path: &Path) -> Word {
     let cwd = std::env::current_dir().ok();
     let p = match cwd.as_deref().and_then(|c| path.strip_prefix(c).ok()) {
@@ -182,14 +182,10 @@ fn typed(path: &Path) -> Word {
             .join("/"),
         _ => path.display().to_string(),
     };
-    quoted(&p)
+    crate::api::name_word(&p)
 }
 
-fn quoted(p: &str) -> Word {
-    crate::shell::word(p, spaced)
-}
-
-/// `p` in quotes when it holds a space.
+/// `p` in a sentence: in quotes when it holds a space.
 fn spaced(p: &str) -> String {
     match p.contains(char::is_whitespace) {
         true => format!("\"{p}\""),
@@ -361,7 +357,7 @@ fn below_hint(start: &Path, projects: &[String]) -> String {
     };
     let list: Vec<String> = projects.iter().map(|p| spaced(p)).collect();
     let c = typed(&start.join(first));
-    let p = quoted(first);
+    let p = crate::api::name_word(first);
     if projects.len() == 1 {
         crate::hint!(
             ". A project lies below, in {}: open it with `tyr -C {} check`, or write \

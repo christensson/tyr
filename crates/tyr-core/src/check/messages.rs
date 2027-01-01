@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::diag;
-use crate::api::{command_word, name_word};
+use crate::api::name_word;
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::edit::places::NoTest;
 use crate::graph::{Graph, World, unique_name};
@@ -443,10 +443,7 @@ pub(super) fn duplicate_id(
     }
     let which: &[&Item] = if more { &[it] } else { &[it, first] };
     let deletes: Vec<String> = (which.iter())
-        .map(|x| match x.location() {
-            at if at.contains(' ') => crate::hint!("`tyr delete {}`", command_word(&at)),
-            at => crate::hint!("`tyr delete {}`", name_word(&at)),
-        })
+        .map(|x| crate::hint!("`tyr delete {}`", name_word(&x.location())))
         .collect();
     let which = format!(" ({})", deletes.join(" or "));
     let delete = match (differ.is_empty(), more) {
