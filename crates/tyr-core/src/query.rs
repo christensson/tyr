@@ -349,8 +349,27 @@ pub fn check_syntax(source: &str) -> Result<()> {
         .map_err(|e| not_a_query(source, e))
 }
 
-/// That `source` is no query by the grammar: what `e` says of it, but for a single `=`,
-/// the usual slip, how equality is written.
+/// The name that `source` gives `has` alone, as in `has(status)`, which is no query: what is
+/// quoted left out, and a variable of a macro (`links.exists(l, has(l))`), which is no field.
+fn has_a_bare_name(source: &str) -> Option<&str> {
+    static HAS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\bhas\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)"#,
+        )
+        .expect("valid pattern")
+    });
+    let name = (HAS.captures_iter(source)).find_map(|c| c.get(1))?.as_str();
+    let macros = ["all", "exists", "exists_one", "filter", "map"];
+    let variable = macros.iter().any(|m| {
+        source.split(&format!(".{m}(")).skip(1).any(|rest| {
+            (rest.trim_start().strip_prefix(name)).is_some_and(|r| r.trim_start().starts_with(','))
+        })
+    });
+    (!variable && !VARIABLES.contains(&name)).then_some(name)
+}
+
+/// That `source` is no query by the grammar: what `e` says of it, but for the usual slips, a
+/// single `=` and `has` of a bare name, how equality and that are written.
 fn not_a_query(source: &str, e: impl std::fmt::Display) -> crate::Error {
     let bytes = source.as_bytes();
     let mut quote = None;
@@ -377,7 +396,25 @@ fn not_a_query(source: &str, e: impl std::fmt::Display) -> crate::Error {
             InvalidInput,
             "invalid query: equality is written `==`, not `=`"
         ),
-        false => err!(InvalidInput, "invalid query: {e}"),
+        false => {
+            let e = e.to_string();
+            // `has` takes `a.b` only: a field is asked for by `fields`.
+            if !e.contains("argument to has()") {
+                return err!(InvalidInput, "invalid query: {e}");
+            }
+            match has_a_bare_name(source) {
+                Some(name) => err!(
+                    InvalidInput,
+                    "invalid query: whether a field has a value is asked by \
+                     `has(fields.{name})`, not `has({name})`"
+                ),
+                None => err!(
+                    InvalidInput,
+                    "invalid query: `has()` takes a field of something, such as \
+                     `has(fields.status)` or `has(doc.status)`"
+                ),
+            }
+        }
     }
 }
 

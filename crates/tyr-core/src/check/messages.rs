@@ -294,7 +294,16 @@ pub(super) fn review_diags(
 /// `dangling-link`: the link `l` of `it` (`from` in commands) to an item that is not
 /// `there`. An item lost, or a copy of the project that is behind, is likelier than a wrong
 /// link, so removing the link comes last and is named as the loss it is.
-pub(super) fn dangling_link(l: &crate::scan::Link, it: &Item, from: &str, there: &There) -> String {
+pub(super) fn dangling_link(
+    w: &World,
+    l: &crate::scan::Link,
+    it: &Item,
+    from: &str,
+    there: &There,
+) -> String {
+    if let Some(write) = crate::refs::project_in_target(w, &l.target, l.project.as_deref()) {
+        return format!("link '{}' points to {}: {write}", l.link_type, l.target);
+    }
     if let Some(hidden) = there.conflicts.hiding(there.k, there.pid) {
         return format!("link '{}' points to {}, {hidden}", l.link_type, l.target);
     }

@@ -955,6 +955,7 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                         e,
                         Code::DanglingLink,
                         dangling_link(
+                            w,
                             l,
                             it,
                             &crate::graph::unique_name(project, graph, it),
@@ -1047,7 +1048,8 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                             l.link_type, l.target
                         )
                     } else {
-                        dangling_link(l, it, &crate::graph::unique_name(project, graph, it), &here)
+                        let from = crate::graph::unique_name(project, graph, it);
+                        dangling_link(w, l, it, &from, &here)
                     },
                 ));
                 continue;

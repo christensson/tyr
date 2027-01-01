@@ -3045,7 +3045,10 @@ fn review_links() {
         .cloned()
         .unwrap();
     assert_eq!(item.label, "review links");
-    assert_eq!(item.blocked.as_deref(), Some("its links are reviewed"));
+    assert_eq!(
+        item.blocked.as_deref(),
+        Some("none of its links asks for a review")
+    );
     app.handle_key(key(KeyCode::Esc));
     // The item that changed: its own links are current, one to it still waits.
     app.focus_key_for_test("SYS-BRK-1");
@@ -3053,7 +3056,7 @@ fn review_links() {
     let item = (menu(&app).items.iter()).find(|i| i.key == 'r').unwrap();
     assert_eq!(
         item.blocked.as_deref(),
-        Some("its own links are reviewed; 1 link to it is suspect: 5 Review")
+        Some("none of its own links asks for a review; 1 link to it is suspect: 5 Review")
     );
     app.handle_key(key(KeyCode::Esc));
 

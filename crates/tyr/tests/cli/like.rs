@@ -154,7 +154,7 @@ fn an_item_like_another_names_what_it_took() {
     let out = ok(p, &["create", "--like", "R-1", "--title", "Stop early"]);
     let says = concat!(
         "  as R-1: parts=a, b, prio=high, refines → G-1 (to review)\n",
-        "  not taken: serial (unique), status (outside a review), stage (says it is decided), ",
+        "  not taken: serial (unique), status (outside a review), stage (a status is never taken), ",
         "colour (not known), why (long text), refines → G-3 (obsolete), ",
         "refines → 0000004d (not found), shown_by → T-1 (downstream), relates → R-1 (to itself)\n",
         "  3 items link to R-1, none to R-3: T-1, T-2, T-3\n",

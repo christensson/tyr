@@ -1905,3 +1905,83 @@ fn every_plain_key_of_a_file() {
         assert_eq!(tyr(p, &args).code, 2, "{args:?}");
     }
 }
+
+/// <tyr-item id="8e5ceba9-ef3f-4456-a4b3-82e1a2d6b14b" type="integrationtest">
+/// A target written as commands name an item of another project, `PROJECT:KEY`, is told how a tag
+/// says it: the project in its own attribute and the item's id, for a reference and a link, which
+/// then are right; so is one of this project, and one whose item is not there, without an id. No
+/// message sends the reader to look for a lost item. A table in an `xml tyr` block is called a table.
+/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"></tyr-link>
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_project_written_in_a_target_is_told_its_attribute() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path();
+    let id = |n: u32| format!("aaaaaaaa-0000-4000-8000-00000000000{n}");
+    let fields = "    fields:\n      - {name: key, type: string, unique: true, show: true}\n";
+    let lib = format!("id: x/lib\nitems:\n  - name: need\n{fields}");
+    write_file(top, "lib/tyr-model.yaml", &lib);
+    let need = format!(
+        "<tyr-item id=\"{}\" type=\"need\" key=\"N-1\">\nStop.\n</tyr-item>\n",
+        id(1)
+    );
+    write_file(top, "lib/n.md", &need);
+    let model = format!(
+        "id: x/app\nexternals:\n  - {{id: x/lib, path: ../lib}}\nitems:\n  - name: req\n{fields}links:\n  - {{name: meets, from: req, to: \"x/lib:need\"}}\n"
+    );
+    write_file(top, "app/tyr-model.yaml", &model);
+    let p = top.join("app");
+    let write = |link: &str, tags: &str| {
+        let item = format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-1\">\nGo.\n<tyr-link type=\"meets\" {link}/>\n</tyr-item>\n\n",
+            id(2)
+        );
+        write_file(&p, "r.md", &format!("{item}{tags}\n"));
+        tyr(&p, &["check"]).stdout
+    };
+    let right = format!("target=\"{}\" project=\"x/lib\"", id(1));
+    for written in ["x/lib:N-1", "lib:N-1"] {
+        let target = format!("target=\"{written}\"");
+        let out = write(&target, &format!("See <tyr-ref {target}/>."));
+        for what in ["link 'meets' points to", "reference to"] {
+            let want = format!(
+                "{what} {written}: a tag names the project in an attribute of its own: write {right}"
+            );
+            assert!(out.contains(&want), "{want}\n{out}");
+        }
+        assert!(!out.contains("bring"), "{out}");
+    }
+    let own = format!("write target=\"{}\"\n", id(2));
+    let out = write(
+        &right,
+        "See <tyr-ref target=\"x/app:R-1\"/>, <tyr-ref target=\"x/lib:N-9\"/>.",
+    );
+    assert!(out.contains(&own), "{out}");
+    assert!(
+        out.contains("write target=\"N-9\" project=\"x/lib\""),
+        "{out}"
+    );
+    // As told, it is right; a project the model does not list stays an item that is not here.
+    let out = write(
+        &right,
+        &format!("See <tyr-ref {right}/>, <tyr-ref target=\"y/z:N-1\"/>."),
+    );
+    assert!(!out.contains("attribute of its own"), "{out}");
+    assert_eq!(out.matches("error[").count(), 1, "{out}");
+    assert!(
+        out.contains("reference to y/z:N-1, which no item here has"),
+        "{out}"
+    );
+
+    let out = write(
+        &right,
+        "```xml tyr\n<tyr-table columns=\"key\">\n</tyr-table>\n<tyr-list>\n</tyr-list>\n```",
+    );
+    for want in [
+        "<tyr-table> in an ```xml tyr block, where rendered Markdown shows its rows as code",
+        "<tyr-list> in an ```xml tyr block, where rendered Markdown shows its items as code",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+}

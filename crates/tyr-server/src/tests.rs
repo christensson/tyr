@@ -953,7 +953,7 @@ async fn a_new_item_like_another_is_looked_at_and_made() {
     assert_eq!(look["links"][0]["review"], true, "{look}");
     assert!(look["linked"].as_u64() > Some(0), "{look}");
     let left = look["left_out"].to_string();
-    assert!(left.contains("Status (says it is decided)"), "{left}");
+    assert!(left.contains("Status (a status is never taken)"), "{left}");
     assert_eq!(read(), before);
     let new = |hash: &serde_json::Value| serde_json::json!({"like": look["item"]["id"], "expected_like": hash, "title": "Another"});
     let r = post("create", new(&serde_json::json!("0123456789abcdef"))).await;

@@ -549,7 +549,7 @@ shows what it takes and what not:
 │ SW-BRK-3  Release latency                                                   │
 │   after SW-BRK-1, requirements/software/brake-sw.md                         │
 │   as SW-BRK-1: Asil D, Latency ms 10.0, refines → SYS-BRK-1 (to review)     │
-│   not taken: Status (says it is decided), Key (unique)                      │
+│   not taken: Status (a status is never taken), Key (unique)                 │
 │   text: the template's. e: write it now, starting from that of SW-BRK-1     │
 │ 2 items link to SW-BRK-1, none will link to SW-BRK-3.                       │
 ╰─────────────────────── enter: create  e: text  backspace: back  esc: cancel ╯

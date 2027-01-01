@@ -388,9 +388,17 @@ pub(crate) fn scan_refs(
                 l.open.start,
                 Severity::Warning,
                 Code::MisplacedRef,
-                "<tyr-list> in an ```xml tyr block, where rendered Markdown shows its items as \
-                 code; move it into the text"
-                    .into(),
+                match l.columns {
+                    Some(_) => {
+                        "<tyr-table> in an ```xml tyr block, where rendered Markdown shows its \
+                         rows as code; move it into the text"
+                    }
+                    None => {
+                        "<tyr-list> in an ```xml tyr block, where rendered Markdown shows its \
+                         items as code; move it into the text"
+                    }
+                }
+                .into(),
             );
         }
         lists.push(RefList {
@@ -2600,6 +2608,56 @@ pub fn state(w: &World, r: &Ref) -> State {
     }
 }
 
+/// What to write in the tag of a `target` (beside `project`, when it has one) that names its
+/// project as a command does, `PROJECT:ITEM`: a tag has an attribute of its own for the project.
+/// `None` for any other target. Whether the item is there is said only where it was found, by
+/// its id then.
+pub(crate) fn project_in_target(w: &World, target: &str, project: Option<&str>) -> Option<String> {
+    let (named, item) = target.rsplit_once(':')?;
+    let (named, item) = (named.trim(), item.trim());
+    if item.is_empty() {
+        return None;
+    }
+    let own = w.own().project.model.id.as_deref();
+    let listed = w
+        .own()
+        .project
+        .model
+        .externals
+        .iter()
+        .map(|x| x.id.as_str());
+    let all: Vec<&str> = own.into_iter().chain(listed).collect();
+    let id = match all.iter().find(|id| **id == named) {
+        Some(id) => *id,
+        // By its last part, as a command takes it, where one project ends so.
+        None => {
+            let mut ends = (all.iter()).filter(|id| id.rsplit('/').next() == Some(named));
+            match (ends.next(), ends.next()) {
+                (Some(id), None) => *id,
+                _ => return None,
+            }
+        }
+    };
+    if project.is_some_and(|p| p != id) {
+        return None;
+    }
+    let of = (own != Some(id)).then_some(id);
+    let item = match target_of(w, item, of) {
+        Target::Found { item, .. } => w.item(item).id.clone(),
+        _ => item.to_string(),
+    };
+    Some(match of {
+        Some(p) => format!(
+            "a tag names the project in an attribute of its own: write target=\"{item}\" \
+             project=\"{p}\""
+        ),
+        None => format!(
+            "a tag names an item of its own project without the project: write \
+             target=\"{item}\""
+        ),
+    })
+}
+
 /// `dangling-ref`: the target as written, the text it reads (the key it meant, often),
 /// and the command that removes it from where it is written.
 fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> String {
@@ -2612,6 +2670,9 @@ fn dangling_message(w: &World, conflicts: &crate::check::Conflicts, r: &Ref) -> 
         Some(i) => crate::graph::unique_name(own.project, own.graph, &own.project.items[i]),
         None => r.file.clone(),
     };
+    if let Some(write) = project_in_target(w, &r.target, r.project.as_deref()) {
+        return format!("reference to {}{reads}: {write}", r.target);
+    }
     match &r.project {
         Some(p) => {
             let hidden = w.index_of(p).and_then(|k| conflicts.hiding(k, Some(p)));

@@ -52,7 +52,7 @@ impl Why {
             Why::Unique => "unique",
             Why::LongText => "long text",
             Why::Excuses => "excuses it from a link",
-            Why::Decided => "says it is decided",
+            Why::Decided => "a status is never taken",
             Why::NotReviewed => "outside a review",
             Why::Downstream => "downstream",
             Why::Obsolete => "obsolete",

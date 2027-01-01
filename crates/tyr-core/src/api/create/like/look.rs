@@ -43,7 +43,7 @@ pub struct LikeLook {
     pub text: String,
     pub fields: Vec<LookField>,
     pub links: Vec<LookLink>,
-    /// What is not taken, with the reason: `Status (says it is decided)`.
+    /// What is not taken, with the reason: `Status (a status is never taken)`.
     pub left_out: Vec<String>,
     /// How many active items link to it: none will link to the new one.
     pub linked: usize,
@@ -255,7 +255,10 @@ mod tests {
         );
         assert_eq!(l.links[0].target, l.links[0].to.id);
         assert_eq!(l.text.trim(), "Text of R-2.");
-        assert_eq!(l.left_out, ["Key (unique)", "Status (says it is decided)"]);
+        assert_eq!(
+            l.left_out,
+            ["Key (unique)", "Status (a status is never taken)"]
+        );
         assert_eq!(
             l.not_linked("R-4").unwrap(),
             "1 item links to R-2, none will link to R-4."

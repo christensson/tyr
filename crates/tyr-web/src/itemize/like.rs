@@ -405,7 +405,7 @@ mod tests {
                 {"link_type": "refines", "to": to("sys-2", None), "target": "sys-2", "review": true},
                 {"link_type": "about", "to": to("n-1", Some("p/q")), "target": "p/q:n-1", "review": false},
             ],
-            "left_out": ["Status (says it is decided)"],
+            "left_out": ["Status (a status is never taken)"],
             "linked": 4,
         }))
         .unwrap()
@@ -523,7 +523,7 @@ mod tests {
         );
         assert_eq!(
             lines(&l, |_| true),
-            "<p>Filled in as SW-1: Level, Modes, refines → SYS-1, refines → SYS-2, about → p/q:N-1. Not taken: Status (says it is decided).</p><p>4 items link to SW-1, none will link to this one.</p>"
+            "<p>Filled in as SW-1: Level, Modes, refines → SYS-1, refines → SYS-2, about → p/q:N-1. Not taken: Status (a status is never taken).</p><p>4 items link to SW-1, none will link to this one.</p>"
         );
         let some = lines(&l, |k| k == "modes" || k == "→about");
         assert!(some.starts_with("<p>Filled in as SW-1: Modes, about → p/q:N-1. Not"));

@@ -69,6 +69,14 @@ fn a_refusal_names_the_command_that_answers() {
             "equality is written `==`, not `=`",
         ),
         (
+            vec!["list", "-q", "type == 'sw_req' && has(status)"],
+            "whether a field has a value is asked by `has(fields.status)`, not `has(status)`",
+        ),
+        (
+            vec!["list", "-q", "links.exists(l, has(l))"],
+            "`has()` takes a field of something, such as `has(fields.status)`",
+        ),
+        (
             vec![
                 "doc",
                 "requirements/overview.md",

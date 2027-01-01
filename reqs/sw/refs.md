@@ -34,7 +34,7 @@ tyr shall write as a reference's text the target's key, else its short id, follo
 
 ### Reference checks
 
-tyr check shall report a reference to an item that does not exist as an error (`dangling-ref`; when a loaded project listed under externals has the item, it shall name that project and the attribute to add), one naming a project not listed under externals as `unknown-project`, and as warnings a reference whose text is empty or differs from what tyr writes, or that names its target by key or short id (`stale-ref`), and a reference to an obsolete item from outside an obsolete item (`ref-to-obsolete`). References into an external project that is not available shall be counted in its `external-unavailable` warning.
+tyr check shall report a reference to an item that does not exist as an error (`dangling-ref`; when a loaded project listed under externals has the item, it shall name that project and the attribute to add; for a target written as `PROJECT:ITEM` with a project the model knows, which a command takes and a tag does not, it shall give the `target` and the `project` attribute to write, the target by its id where the item is found, and so shall `dangling-link`), one naming a project not listed under externals as `unknown-project`, and as warnings a reference whose text is empty or differs from what tyr writes, or that names its target by key or short id (`stale-ref`), and a reference to an obsolete item from outside an obsolete item (`ref-to-obsolete`). A reference, list, table or query in an `xml tyr` block shall be reported by its own tag's name (`misplaced-ref`). References into an external project that is not available shall be counted in its `external-unavailable` warning.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-3</tyr-field>

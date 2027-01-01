@@ -51,7 +51,7 @@ fn an_item_like_this_one() {
         format!("{key}  Release latency"),
         format!("after SW-BRK-1, {SW}"),
         "as SW-BRK-1: Asil D, Latency ms 10.0, refines → SYS-BRK-1 (to review)".into(),
-        "not taken: Status (says it is decided), Key (unique)".into(),
+        "not taken: Status (a status is never taken), Key (unique)".into(),
         "text: the template's. e: write it now, starting from that of SW-BRK-1".into(),
         format!("2 items link to SW-BRK-1, none will link to {key}."),
     ];

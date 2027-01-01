@@ -242,9 +242,12 @@ impl App {
                     true => counts.is_empty().then(|| {
                         match tyr_core::api::review::to_these(&self.ws, &[f.item], None) {
                             Some(t) => {
-                                format!("its own links are reviewed; {}: 5 Review", t.waiting())
+                                format!(
+                                    "none of its own links asks for a review; {}: 5 Review",
+                                    t.waiting()
+                                )
                             }
-                            None => "its links are reviewed".to_string(),
+                            None => "none of its links asks for a review".to_string(),
                         }
                     }),
                     false => w(Some(

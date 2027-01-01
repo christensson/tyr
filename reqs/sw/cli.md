@@ -435,7 +435,7 @@ Accepting a gap is a person's decision: no MCP tool shall offer it, the web UI's
 
 ### A refusal names the command that answers
 
-When an argument shows what was meant, the refusal shall name the command that answers it: an item given where paths are taken (`tyr list`, `tyr check` and the others name `tyr show ITEM`; `tyr impact`, which follows changes already made, `tyr trace ITEM --down`), and words given to `tyr list` as a path or as its query (`tyr list --search WORDS`). A query with a single `=` shall be refused saying that equality is written `==`. On the command line, an error of an operation shall name its arguments as the flags of the command that was run (`--before`, not `before`), but for the entries of a `--from` list, which are JSON.
+When an argument shows what was meant, the refusal shall name the command that answers it: an item given where paths are taken (`tyr list`, `tyr check` and the others name `tyr show ITEM`; `tyr impact`, which follows changes already made, `tyr trace ITEM --down`), and words given to `tyr list` as a path or as its query (`tyr list --search WORDS`). A query with a single `=` shall be refused saying that equality is written `==`, and one with `has` of a bare name (`has(status)`) how a field is asked for (`has(fields.status)`). On the command line, an error of an operation shall name its arguments as the flags of the command that was run (`--before`, not `before`), but for the entries of a `--from` list, which are JSON.
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-24</tyr-field>
