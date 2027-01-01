@@ -187,6 +187,11 @@ fn word_diff_keeps_markdown_working() {
             )
         );
     }
+    // The entry below one removed keeps its level.
+    assert_eq!(
+        diff("- a\n  - b\n  - c\n- d", "- a\n  - c\n- d", DiffMarks::Html),
+        "> - a\n>   - <del>b</del>\n>   - c\n> - d\n"
+    );
     // A sign from the middle of a line starts no list.
     assert_eq!(
         diff("A - b\nc.\n\nD.\n", "A\n\nD.\n", DiffMarks::Html),

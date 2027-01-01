@@ -88,6 +88,14 @@ fn pieces(l: &[(Op, &str)], whole: bool, within: bool) -> Vec<Piece> {
         false => prefix_len(&basis),
     };
     let mut out = Vec::new();
+    // The indent of a kept line can end what was removed above it.
+    if let Some(&(Op::Delete, indent)) = l.first()
+        && p > 0
+        && left_out == Op::Delete
+        && indent.trim().is_empty()
+    {
+        out.push(equal(indent));
+    }
     if p > 0 {
         out.push(equal(&basis[..p]));
     }

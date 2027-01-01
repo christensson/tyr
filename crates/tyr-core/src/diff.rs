@@ -287,8 +287,8 @@ fn spaced_words(text: &str) -> Vec<(&str, &str)> {
 /// Only words are compared, so a paragraph that was merely wrapped differently is equal.
 /// Kept and added words carry the whitespace of the new text, always. Removed lines keep their
 /// own line breaks (as `\n`), and begin with the breaks and the indent before them that the new
-/// text has not there; what was removed within a line, and one line that others replaced, stays on the line of the words
-/// around it.
+/// text has not there. What was removed within a line, and one line that others replaced, stays
+/// on the line of the words around it.
 pub fn words(old: &str, new: &str) -> Vec<Words> {
     let a = spaced_words(old);
     let b = spaced_words(new);
@@ -385,20 +385,27 @@ fn whole_lines(
     from: Option<(usize, usize)>,
     (to_i, to_j): (usize, usize),
 ) {
-    let Some((from_i, mut j)) = from else { return };
-    if to_i - from_i == to_j - j {
+    let Some((from_i, from_j)) = from else { return };
+    if to_i - from_i == to_j - from_j {
         return;
     }
-    let mut stays = Vec::with_capacity(to_i - from_i);
-    for line in a[from_i..to_i].split_inclusive(|w| w.1.contains('\n')) {
-        #[cfg(test)]
-        crate::growth::step_by(line.len());
-        let same = line.len() <= to_j - j && line.iter().zip(&b[j..]).all(|(a, b)| a.0 == b.0);
-        stays.extend(line.iter().map(|_| same));
-        j += if same { line.len() } else { 0 };
-    }
-    if j == to_j {
-        kept[from_i..to_i].copy_from_slice(&stays);
+    // First with each kept line a line of the new text, then also where it was wrapped anew.
+    for wrapped in [false, true] {
+        let mut j = from_j;
+        let mut stays = Vec::with_capacity(to_i - from_i);
+        for line in a[from_i..to_i].split_inclusive(|w| w.1.contains('\n')) {
+            #[cfg(test)]
+            crate::growth::step_by(line.len());
+            let same = line.len() <= to_j - j
+                && (wrapped || starts_line(b, j + line.len()))
+                && line.iter().zip(&b[j..]).all(|(a, b)| a.0 == b.0);
+            stays.extend(line.iter().map(|_| same));
+            j += if same { line.len() } else { 0 };
+        }
+        if j == to_j {
+            kept[from_i..to_i].copy_from_slice(&stays);
+            return;
+        }
     }
 }
 
@@ -440,7 +447,16 @@ fn removed(
     }
     let (word, space) = a[last];
     let space = match space.contains('\n') {
-        true if apart && (starts || lines) => space.replace("\r\n", "\n"),
+        // What follows has the indent that the new text gives it.
+        true if apart && (starts || lines) => {
+            let own = space.len() - indent(space).len();
+            let next = match j {
+                0 => "",
+                _ if j == b.len() => indent(space),
+                _ => indent(b[j - 1].1),
+            };
+            space[..own].replace("\r\n", "\n") + next
+        }
         true => " ".into(),
         // The old text ended here.
         false if space.is_empty() && lines && replaced => match apart {
@@ -825,6 +841,22 @@ mod tests {
             ),
             ("- a\n  - b\n- c\n", "- a\n- c\n", "- a\n[-  - b\n-]- c\n"),
             ("- a\n  - b\n  - c", "- a\n  - c", "- a\n  [-- b\n  -]- c"),
+            (
+                "- a\n  - b\n  - c\n- d",
+                "- a\n- c\n- d",
+                "- a\n[-  - b\n-]- c\n- d",
+            ),
+            (
+                "- when a\n- when a and b\n- c",
+                "- when a and b\n- c",
+                "[-- when a\n-]- when a and b\n- c",
+            ),
+            // Wrapped anew below it too.
+            (
+                "- a b\n- a c\n  d e\n",
+                "- a c d\n  e\n",
+                "[-- a b\n-]- a c d\n  e\n",
+            ),
             // Within a line, at its end, at the text's, and a word that is a line.
             ("a b c\nd", "a c\nd", "a [-b -]c\nd"),
             ("a b\nc", "a\nc", "a\n[-b -]c"),

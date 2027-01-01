@@ -72,7 +72,7 @@ pub(super) fn diff(old: &str, new: &str, spacing: bool) -> Vec<Quoted> {
                 continue;
             }
             let mut piece = piece;
-            if std::mem::take(&mut after_block) {
+            if !piece.is_empty() && std::mem::take(&mut after_block) {
                 let end = piece.strip_prefix("\r\n");
                 let end = end.or_else(|| piece.strip_prefix(['\n', ' ']));
                 piece = end.unwrap_or(piece);

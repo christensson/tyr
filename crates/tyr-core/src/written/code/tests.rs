@@ -154,7 +154,9 @@ fn whole_code_blocks_and_their_fences() {
         "> <del>A.</del>\n>\n> <del>B.</del>\n>\n> ```\n> x\n> ```\n"
     );
     let d = of("A.\n\n```\nx\n```\n\nB.\n", "A.\n\n```\nx\n```\n");
-    assert_eq!(d, "> A.\n>\n> ```\n> x\n> ```\n>\n> <del>B.</del>\n");
+    let gone = "> A.\n>\n> ```\n> x\n> ```\n>\n> <del>B.</del>\n";
+    assert_eq!(d, gone);
+    assert_eq!(of("A.\n\n```\nx\n```\n\nB.", "A.\n\n```\nx\n```"), gone);
     // A text all gone keeps its lines, unmarked.
     assert_eq!(
         of("A.\n\n```\nx\ny\n```\n", ""),
