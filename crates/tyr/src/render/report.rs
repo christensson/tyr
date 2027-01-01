@@ -23,7 +23,7 @@ use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
 use tyr_core::vcs::Revision;
 
-mod code;
+pub(super) mod code;
 
 /// What an item's status in a run's section stands for, above the tables of the items.
 const WHAT_A_PASS_SAYS: &str = "pass: every test linked to it passed. Whether they test all it \
@@ -1556,8 +1556,14 @@ impl Text for ReportResult {
         while out.contains("\n\n\n") {
             out = out.replace("\n\n\n", "\n\n");
         }
-        out
+        super::no_tags::without_tags(out)
     }
+}
+
+/// The last line of the report, where it has a verdict.
+pub(crate) fn verdict_line(r: &ReportResult) -> Option<String> {
+    let v = r.verdict.as_ref()?;
+    Some(last_line(&v.check, v.events.as_ref()))
 }
 
 /// The events of a target, a line for each: but two or more that pass and say nothing beside it

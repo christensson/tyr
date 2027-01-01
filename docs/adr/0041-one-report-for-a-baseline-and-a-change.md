@@ -72,6 +72,15 @@ while a branch usually changes a few files.
   Rejected: a warning (nearly every change has such files); rows for such commits in the log;
   matching a field such as `code` against paths (a string of the team's own); the rest of the
   repository, which is others' work.
+- **Written to a file by tyr itself** (`--out FILE`, 2027-01; also `tyr self-test`). The ending says the
+  format. What it must never do is replace somebody's file: so only an empty file or an earlier report
+  is replaced, known by its start, its manifest and its end, never one that holds a tag, and without a
+  `--force`: deleting a file is clear and seldom needed. Written beside the file and renamed, without the
+  write lock, since it is no file of the project's. Not over MCP: a server may run on another machine.
+- **It quotes tags and holds none** (2027-01). The scan reads no fences in a quote (ADR 0008), so a tag in a
+  changed code block of a written report was an item, or an error of `tyr check`. A quoting block is
+  written as `<pre>` with `&lt;`, a code span as `<code>`, and JSON has `\u003c`. Rejected: an exception of the
+  scan for files with the marker, which could hide requirements.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view.

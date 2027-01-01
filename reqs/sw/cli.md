@@ -487,3 +487,21 @@ Nothing that a command started with `--readonly` serves or opens shall change a 
 <tyr-link type="refines" target="40883d24-fb3c-4280-aba0-78cd400d3a38"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="498ed0cd-a415-4db2-85bc-fe159730a57a" type="sw-req" status="implemented">
+```
+
+### A report written to a file
+
+`tyr report --out FILE`, in every mode, shall write to the file what it prints without `--out`, byte for byte on every system, and `tyr self-test --out FILE` its whole report: as Markdown for a name that ends in `.md` or `.markdown` and as JSON for one in `.json`, whatever the case of the letters. An ending that `--format` contradicts, `.html` or `.htm`, and for a report a name with another ending without `--format`, shall be refused (`invalid-input`). For `tyr self-test` any other path shall be a directory, as before. A relative path of `report` shall be taken from the directory of `-C`, else from the one tyr was started in, also with `--project`; a missing folder shall be made.
+
+A file that exists shall be replaced only when it is empty or an earlier report of tyr's, Markdown or JSON: known by its start, its manifest and its end, and never when it is Markdown that holds a tag of tyr's. Any other shall be refused (`conflict`) and stay as it is, and so shall a folder, a file that is read-only and what is no ordinary file, a symbolic link being judged by the file it leads to; each before the report is made. The file shall be written whole or not at all: a write that fails shall end with exit status 2, without the verdict, and with the older file as it was. After a write `report` shall print `written: FILE` and the verdict, `self-test` the head of its report and that line, or with `--format json` the whole report, and the exit status shall be the same as without `--out`.
+
+A report shall hold no tag of tyr's that it quotes, neither in Markdown, where a quoting code block is written as `<pre>` and a code span as `<code>`, nor in JSON (`\u003c`): one written into a project shall add no item and no event, and no finding to `tyr check`.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-35</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

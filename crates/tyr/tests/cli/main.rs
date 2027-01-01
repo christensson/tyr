@@ -42,6 +42,7 @@ mod pins;
 mod project;
 mod refs;
 mod report;
+mod report_out;
 mod review;
 mod selections;
 mod selftest;

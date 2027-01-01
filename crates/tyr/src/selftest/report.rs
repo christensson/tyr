@@ -264,7 +264,7 @@ pub(super) fn markdown(r: &Report) -> String {
         "A difference shows the expected lines with `-`, those given with `+`.\n",
     );
     out += &cases(&res.cases);
-    out
+    crate::render::no_tags::without_tags(out)
 }
 
 /// The known issues of this version, as known when it was built, and where the current

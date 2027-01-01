@@ -670,13 +670,13 @@ in, and below that what the merge did not keep.
 ## Evidence reports
 
 `tyr report` writes what a reviewer or an auditor needs to read about the project, as one
-Markdown text to archive or to post on a merge request:
+Markdown text to archive, to post on a merge request or to hand to somebody without tyr:
 
 ```sh
-tyr report > baseline.md                       # a baseline: everything as it is now
-tyr report --since v1.0 > release.md           # the same, and what changed since v1.0
-tyr report --base main > change.md             # a change: what a branch does to the project
-tyr report --events 'results/*.log' > run.md   # a baseline with a run's test results
+tyr report --out baseline.md                       # a baseline: everything as it is now
+tyr report --since v1.0 --out release.md           # the same, and what changed since v1.0
+tyr report --base main --out change.md             # a change: what a branch does to the project
+tyr report --events 'results/*.log' --out run.md   # a baseline with a run's test results
 ```
 
 It always exits 0, also when it lists errors: it reports, and `tyr check --strict` is the
@@ -691,6 +691,30 @@ version and build, the model's SHA-256, the commit: the
 [stamp](#reports-that-name-their-source), always there, and the options the report was made with) and each section folded
 (`<details>`) with its counts. `--format json` gives the same as JSON. Without `vcs: git`
 there is only the baseline, without `--since`.
+
+### To a file
+
+`--out FILE` writes the report to a file, the same bytes as on the output without it, and prints where it is
+and the verdict:
+
+```text
+written: baseline.md
+ok: 0 errors, 0 warnings
+```
+
+- **The ending says the format**: `.md` (or `.markdown`) Markdown, `.json` JSON. For a file with another
+  ending `--format` says it; one that contradicts the ending is refused. tyr writes no HTML.
+- **An earlier report is replaced**, and so is an empty file. Any other file is refused and stays as
+  it is: requirements, the model, a note that quotes a report or has comments written below one.
+- **Whole or not at all**: where the file can't be written the exit status is 2, and the earlier
+  report is still there.
+- A relative FILE goes under the directory of `-C`, else under the current one, also with
+  `--project`. Its folder is made when it is missing.
+
+A report written into the project adds nothing to it: a tag that it quotes, such as one in a changed
+code block, is written so that `tyr check` and `tyr events` don't read it (in a `<pre>` block instead of a
+code fence). With `>` instead of `--out`, the shell makes the file before tyr starts, and empties an earlier
+one, also when no report comes.
 
 ### A baseline
 
@@ -742,7 +766,7 @@ version that stood for it then; where that is not known, the manifest and a note
 taken as it is now. Paths are of that version, and `--since` compares up to it:
 
 ```sh
-tyr report --head v0.9 --since v0.8 --events 'releases/v0.9/*' > v0.9.md
+tyr report --head v0.9 --since v0.8 --events 'releases/v0.9/*' --out v0.9.md
 ```
 
 A version that cannot be read whole is refused ([when](events.md#judging-a-version-that-was-released)).

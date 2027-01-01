@@ -120,10 +120,10 @@ tyr-report:                                # the merge request's comment
     # A merged results pipeline checks out the merge with the target: compare with the
     # target's head. Otherwise with the merge base.
     - BASE="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
-    - tyr report --strict --base "$BASE" > .evidence/tyr-report.md
-    - tyr report --strict --base "$BASE" --format json > .evidence/tyr-report.json
-    - tyr report --strict --base "$BASE" --limit 25 > .evidence/comment.md
-    - '[ "$(wc -c < .evidence/comment.md)" -lt 900000 ] || tyr report --strict --base "$BASE" --summary > .evidence/comment.md'
+    - tyr report --strict --base "$BASE" --out .evidence/tyr-report.md
+    - tyr report --strict --base "$BASE" --out .evidence/tyr-report.json
+    - tyr report --strict --base "$BASE" --limit 25 --out .evidence/comment.md
+    - '[ "$(wc -c < .evidence/comment.md)" -lt 900000 ] || tyr report --strict --base "$BASE" --summary --out .evidence/comment.md'
     - |
       api="$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
       auth="PRIVATE-TOKEN: $TYR_REPORT_TOKEN"
@@ -146,8 +146,8 @@ tyr-baseline:                              # the evidence of a baseline tag
     - if: $CI_COMMIT_TAG =~ /^v/
   script:
     - PREVIOUS=$(git describe --tags --match 'v*' --abbrev=0 "$CI_COMMIT_TAG^" 2>/dev/null || true)   # the last baseline
-    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} > .evidence/baseline-report.md
-    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
+    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --out .evidence/baseline-report.md
+    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --out .evidence/baseline-report.json
     # A baseline's own record says: made from the commit as it is, and every gate met.
     - jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
     - tyr known-gaps --strict          # leave out if a release may have known gaps
@@ -212,10 +212,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           BASE=$(git merge-base "origin/$GITHUB_BASE_REF" HEAD)
-          tyr report --strict --base "$BASE" > .evidence/tyr-report.md
-          tyr report --strict --base "$BASE" --format json > .evidence/tyr-report.json
-          tyr report --strict --base "$BASE" --limit 25 > .evidence/comment.md
-          [ "$(wc -c < .evidence/comment.md)" -lt 60000 ] || tyr report --strict --base "$BASE" --summary > .evidence/comment.md
+          tyr report --strict --base "$BASE" --out .evidence/tyr-report.md
+          tyr report --strict --base "$BASE" --out .evidence/tyr-report.json
+          tyr report --strict --base "$BASE" --limit 25 --out .evidence/comment.md
+          [ "$(wc -c < .evidence/comment.md)" -lt 60000 ] || tyr report --strict --base "$BASE" --summary --out .evidence/comment.md
           cat .evidence/comment.md >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ github.event.pull_request.head.repo.full_name }}" = "$GITHUB_REPOSITORY" ]; then
             id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
@@ -230,8 +230,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           PREVIOUS=$(git describe --tags --match 'v*' --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)   # the last baseline
-          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} > .evidence/baseline-report.md
-          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
+          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --out .evidence/baseline-report.md
+          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --out .evidence/baseline-report.json
           # A baseline's own record says: made from the commit as it is, and every gate met.
           jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
           tyr known-gaps --strict          # leave out if a release may have known gaps

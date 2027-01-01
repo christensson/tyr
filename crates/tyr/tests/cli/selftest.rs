@@ -338,12 +338,23 @@ fn team_run() -> &'static TeamRun {
                 None => std::fs::remove_file(file(name)).unwrap(),
             }
         }
-        let args = ["self-test", "--cases", "acc", "--bless", "--format", "json"];
+        let args = [
+            "self-test",
+            "--cases",
+            "acc",
+            "--bless",
+            "--format",
+            "json",
+            "--out",
+            "team.json",
+        ];
         // A `PATH` with nothing on it.
         std::fs::create_dir(dir.join("bin")).unwrap();
         let path = dir.join("bin").to_string_lossy().into_owned();
         let without_git = [("PATH", path.as_str())];
         let r = tyr_env(&dir, &args, if cfg!(unix) { &without_git } else { &[] });
+        // The file holds what is printed, though the run fails (SW-CLI-35).
+        assert_eq!(read(&dir, "team.json"), r.stdout);
         let text = |name: &str| std::fs::read_to_string(file(name)).unwrap();
         TeamRun {
             code: r.code,

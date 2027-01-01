@@ -885,7 +885,7 @@ manifest, so the archived baseline names the files it judged; the event type's
 `out_of_scope` rules head its section, with their reasons:
 
 ```sh
-tyr report --events 'build/test-results/*.log' > baseline.md
+tyr report --events 'build/test-results/*.log' --out baseline.md
 ```
 
 The report's first line counts per event type also the tests without a result, and those of them

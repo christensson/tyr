@@ -19,6 +19,9 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::cli::Format;
+use crate::out_file::{self, OutFile};
+
 mod built;
 mod change;
 mod events;
@@ -1434,40 +1437,58 @@ fn utc(secs: u64) -> String {
 }
 
 /// `tyr self-test`: run, print the report and with `--out` write it, with `--events` its
-/// events; exit 1 unless it passed.
-pub(crate) fn run(options: Options, format: crate::cli::Format) -> Result<std::process::ExitCode> {
-    let (report, passed) = self_test(&options)?;
-    let markdown = report::markdown(&report);
-    let json = serde_json::to_string_pretty(&report)? + "\n";
-    let mut printed = match format {
-        crate::cli::Format::Json => json.clone(),
-        crate::cli::Format::Text => markdown.clone(),
+/// events; exit 1 unless it passed. `given` is what `--format` says.
+pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::process::ExitCode> {
+    let format = given.unwrap_or(Format::Text);
+    // A path that can't be written is refused before the run.
+    let file = match options.out.as_deref() {
+        Some(out) if out_file::names_a_file(out) => {
+            Some(OutFile::new(out, &std::env::current_dir()?, given)?)
+        }
+        _ => None,
     };
-    if let Some(dir) = &options.out {
+    let (report, passed) = self_test(&options)?;
+    if let Some(file) = &options.events {
+        // Whatever the verdict: a failed run's events are the evidence of its failure. Before
+        // the report, which then doesn't replace them where both name one file.
+        let index: Index =
+            serde_json::from_str(embedded::INDEX).context("validation/index.json")?;
+        std::fs::write(file, events::text(&report, &index))
+            .with_context(|| format!("cannot write {}", file.display()))?;
+    }
+    let markdown = out_file::clean(&report::markdown(&report));
+    let json = out_file::json(&report)?;
+    let mut printed = match format {
+        Format::Json => json.clone(),
+        Format::Text => markdown.clone(),
+    };
+    // The whole report is in the files: here its head, and where they are.
+    let text = format == Format::Text;
+    if let Some(file) = file {
+        file.write(match file.format {
+            Format::Json => &json,
+            Format::Text => &markdown,
+        })?;
+        if text {
+            printed = format!("{}\n{}", report::head(&report), file.written());
+        }
+    } else if let Some(dir) = &options.out {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         let base = format!("tyr-self-test-{}-{TARGET}", report.results.tyr);
         let md = dir.join(format!("{base}.md"));
         let js = dir.join(format!("{base}.json"));
         std::fs::write(&md, &markdown).with_context(|| format!("cannot write {}", md.display()))?;
         std::fs::write(&js, &json).with_context(|| format!("cannot write {}", js.display()))?;
-        if format == crate::cli::Format::Text {
-            // The whole report is in the files: here its head, and where they are.
+        if text {
             printed = report::head(&report);
             printed += &format!("\nwritten: {}\n         {}\n", md.display(), js.display());
         }
     }
-    if format == crate::cli::Format::Text {
+    if text {
         // Last too, where whoever only looks at the end of the output reads it.
         if let Some(note) = report::not_tested(&report.results) {
             printed += &format!("\n{note}\n");
         }
-    }
-    if let Some(file) = &options.events {
-        // Whatever the verdict: a failed run's events are the evidence of its failure.
-        let index: Index =
-            serde_json::from_str(embedded::INDEX).context("validation/index.json")?;
-        std::fs::write(file, events::text(&report, &index))
-            .with_context(|| format!("cannot write {}", file.display()))?;
     }
     crate::out(&printed)?;
     Ok(match passed {

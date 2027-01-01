@@ -238,7 +238,7 @@ fn block(out: &mut String, old: &[&str], new: &[&str], spacing: bool) {
 }
 
 /// A fence opening a code block in `line`: its character and length.
-fn fence(line: &str) -> Option<(u8, usize)> {
+pub(in crate::render) fn fence(line: &str) -> Option<(u8, usize)> {
     let t = line.trim_start_matches(' ');
     if line.len() - t.len() > 3 {
         return None;
@@ -251,7 +251,7 @@ fn fence(line: &str) -> Option<(u8, usize)> {
 }
 
 /// `line` closes a code block opened by `n` of `c`.
-fn closes(line: &str, c: u8, n: usize) -> bool {
+pub(in crate::render) fn closes(line: &str, c: u8, n: usize) -> bool {
     let t = line.trim();
     t.len() >= n && t.bytes().all(|b| b == c)
 }

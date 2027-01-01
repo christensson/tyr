@@ -20,6 +20,7 @@ mod logo;
 mod mcp;
 #[cfg(any(feature = "tui", feature = "webui"))]
 mod opener;
+mod out_file;
 mod render;
 mod selftest;
 #[cfg(feature = "tui")]
@@ -33,6 +34,7 @@ use crate::cli::{
     ObsoleteCli, PinCli, PinsCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SelfTestCli, SetCli,
     ShowCli, TuiCli, UnlinkCli, UnpinCli,
 };
+use crate::out_file::OutFile;
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
@@ -418,6 +420,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(d) => cwd.join(d),
         None => cwd.clone(),
     };
+    // Where `report --out` writes: never in the folder of `--project`.
+    let started = dir.clone();
     config::set_locations(config::build_locations(
         &cli.global.project_path,
         cli.global.no_externals,
@@ -502,7 +506,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         None => false,
     };
-    let f = cli.global.format;
+    let given = cli.global.format;
+    let f = given.unwrap_or(Format::Text);
     // Whether the command writes, as the registry decides (SW-ARCH-4).
     let write = writes(&cli.command);
     if write && for_the_ui(&cli.command) {
@@ -580,7 +585,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 bless,
                 events,
             };
-            selftest::run(options, f)
+            selftest::run(options, given)
         }
         Command::Config(ConfigCli { init }) => config_command(init, f),
         #[cfg(feature = "mcp")]
@@ -667,7 +672,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "status": a.status, "withdraw": a.withdraw,
             });
             let (value, text) = crate::webui::point(&dir, args, from)?;
-            emit(cli.global.format, &value, |_| format!("{text}\n"))?;
+            emit(f, &value, |_| format!("{text}\n"))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "webui"))]
@@ -1128,6 +1133,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         cmd => {
+            // Refused before the project is read.
+            let report_to = match &cmd {
+                Command::Report(a) => a.out.as_deref(),
+                _ => None,
+            };
+            let report_to = report_to
+                .map(|out| OutFile::new(out, &started, given))
+                .transpose()?;
             // A command that writes holds the project's write lock from before it reads the
             // project until it is done writing (ADR 0022), so no other writer comes in
             // between; what it reads from standard input is read before.
@@ -1164,7 +1177,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             drop(opening);
             let _op = lock.as_ref().map(|_| tyr_core::lock::span("op"));
             let offered = lock.as_ref().map(|_| ws.offer_parses());
-            let result = run_project(&mut ws, cmd, f, &mut lock);
+            let result = run_project(&mut ws, cmd, f, report_to, &mut lock);
             drop(offered);
             // The output is written and the write lock goes as before; the workspace's memory
             // the system takes back as the process ends, at once, where freeing it piece by
@@ -1888,11 +1901,13 @@ fn beside_a_check(ws: &Workspace, f: Format) -> Vec<String> {
 }
 
 /// Run `cmd` in `ws`; `lock` is the write lock it holds, when it writes, which a command
-/// that goes on to wait for the user (`create --edit`) releases first.
+/// that goes on to wait for the user (`create --edit`) releases first. `report_to` is where a
+/// report goes instead of the output.
 fn run_project(
     ws: &mut Workspace,
     cmd: Command,
     f: Format,
+    report_to: Option<OutFile>,
     lock: &mut Option<tyr_core::lock::WriteLock>,
 ) -> Result<ExitCode> {
     use api::*;
@@ -2217,7 +2232,22 @@ fn run_project(
                     group_by: a.group_by,
                 },
             )?;
-            emit(f, &r, |s| r.text(s))?;
+            let format = report_to.as_ref().map_or(f, |file| file.format);
+            let text = match format {
+                Format::Json => out_file::json(&r)?,
+                Format::Text => out_file::clean(&r.text(&Styles {
+                    color: false,
+                    tools: false,
+                })),
+            };
+            match report_to {
+                None => out(&text)?,
+                Some(file) => {
+                    file.write(&text)?;
+                    let verdict = crate::render::report::verdict_line(&r).unwrap_or_default();
+                    out(&format!("{}{verdict}", file.written()))?;
+                }
+            }
         }
         Command::List(a) => {
             query_hint(ws, &a.paths, Asks::Query)?;

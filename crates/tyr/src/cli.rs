@@ -171,11 +171,11 @@ pub struct GlobalArgs {
     #[arg(short = 'C', value_name = "DIR", global = true, value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
 
-    /// Output format.
+    /// Output format [default: text].
     ///
     /// Every read command and every change can print JSON.
-    #[arg(long, value_enum, global = true, default_value_t = Format::Text)]
-    pub format: Format,
+    #[arg(long, value_enum, global = true)]
+    pub format: Option<Format>,
 
     /// Where an external project is, for this run (repeatable).
     ///
@@ -1027,6 +1027,11 @@ pub struct ReportCli {
         requires = "events"
     )]
     pub group_by: Vec<String>,
+    /// Write the report to FILE instead (relative to -C's DIR): Markdown in one that ends in
+    /// .md, JSON in .json; with another ending --format says which. An earlier report of
+    /// tyr's there is replaced, any other file refused.
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath)]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -1819,9 +1824,10 @@ pub struct ConfigCli {
 
 #[derive(Args, Debug)]
 pub struct SelfTestCli {
-    /// Also write the report to DIR, as tyr-self-test-VERSION-TARGET.md and .json; the
-    /// output is then the report's head.
-    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
+    /// Also write the report to PATH: one file when it ends in .md or .json, else a
+    /// directory, as tyr-self-test-VERSION-TARGET.md and .json there; the output is then the
+    /// report's head.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub out: Option<PathBuf>,
     /// Lay the cases out under DIR instead of the system's temporary directory (not
     /// inside a git work tree or a project).
@@ -1846,6 +1852,7 @@ const SELF_TEST_HELP: &str = concat!(
     "Examples:\n",
     "  tyr self-test                     run, print the report as Markdown\n",
     "  tyr self-test --out reports       write reports/tyr-self-test-*.md and .json\n",
+    "  tyr self-test --out test.md       write this one file\n",
     "  tyr self-test --format json       the report as JSON\n",
     "  tyr self-test --events ev.log     also write the results as events\n",
     "  tyr self-test --cases acceptance  also run your cases in acceptance/\n",
@@ -1982,8 +1989,8 @@ command that shows it. CI passes the branch's merge base as --base (such as
 `git merge-base origin/main HEAD`) and posts the Markdown itself: tyr calls no host.
 
 Examples:
-  tyr report > baseline.md                   the baseline as it is
-  tyr report --since v1.0 --format json      with what changed since v1.0
+  tyr report --out baseline.md               the baseline as it is, in a file
+  tyr report --since v1.0 --out v1.1.json    as JSON, with what changed since v1.0
   tyr report --base main --limit 25          what this branch changes, opens and closes
   tyr report --base main --summary           the counts only
   tyr report --events 'logs/*.log'           with the test results of a run

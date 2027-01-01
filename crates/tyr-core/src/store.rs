@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
+use crate::bail;
 use crate::disk::Stamp;
 use crate::err;
 use crate::error::{Context, Result};
@@ -344,6 +345,63 @@ pub(crate) fn replace_atomic_as(path: &Path, text: &[u8], mode: Option<Mode>) ->
             }
         }
     }
+}
+
+/// The file that `tyr report --out` may write at `path`, which the user typed as `shown`: a link
+/// is followed, and what stands there may only be replaced when it is empty or `older` says that
+/// its text is an earlier report. Where anything is unsure the file stays.
+pub fn report_place(path: &Path, shown: &str, older: fn(&str) -> bool) -> Result<PathBuf> {
+    let real = led_to(path);
+    let cannot = |e: io::Error| err!(Io, "cannot read '{shown}': {e}");
+    let meta = match real.symlink_metadata() {
+        Ok(m) => m,
+        // No such file, or no folder that could hold it: making that one says why.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(real);
+        }
+        Err(e) => return Err(cannot(e)),
+    };
+    if meta.is_dir() {
+        let file = Path::new(shown).join("report.md");
+        bail!(
+            InvalidInput,
+            "'{shown}' is a folder: name the file, such as '{}'",
+            file.display()
+        );
+    }
+    if !meta.is_file() {
+        bail!(NotAllowed, "'{shown}' is not an ordinary file");
+    }
+    if meta.len() > 0 {
+        let bytes = std::fs::read(&real).map_err(cannot)?;
+        if !std::str::from_utf8(&bytes).is_ok_and(older) {
+            bail!(
+                Conflict,
+                "'{shown}' exists and is no report of tyr: nothing was written. Name another \
+                 file, or delete that one first"
+            );
+        }
+    }
+    // A new file renamed over it asks only for the right to write its folder.
+    if meta.permissions().readonly() {
+        bail!(
+            NotAllowed,
+            "'{shown}' is read-only (its file permissions); make it writable to replace it"
+        );
+    }
+    Ok(real)
+}
+
+/// Write a report where [`report_place`] allows it, whole or not at all, its folder made.
+pub fn write_report(path: &Path, shown: &str, older: fn(&str) -> bool, text: &str) -> Result<()> {
+    let real = report_place(path, shown, older)?;
+    create_parent(&real)?;
+    replace_atomic(&real, text.as_bytes())
 }
 
 /// The temporary file the process `pid` writes before it replaces `path` ([`replace_atomic`]).
