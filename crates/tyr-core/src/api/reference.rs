@@ -94,6 +94,9 @@ pub struct RefResult {
     /// went whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<RefsRemoved>,
+    /// `from` is decided as before (`done:`), with another text now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<super::still_decided::StillDecided>,
     /// What the write changed in the check: problems of `from` (the item, or the
     /// document) that are new, and text out of date.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -188,6 +191,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
 fn run_all(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let (host, host_file) = host_of(ws, args)?;
     let before = findings_of(ws, host.as_deref(), &host_file)?;
+    let was = (host.as_ref()).and_then(|id| Some(ws.item(ws.resolve(id).ok()?).clone()));
     let mut out = if args.remove {
         remove(ws, args)?
     } else {
@@ -202,6 +206,7 @@ fn run_all(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     crate::edit::written();
     if out.changed {
         out.findings = super::new_findings(&before, findings_of(ws, host.as_deref(), &host_file)?);
+        out.still = super::still_decided::of(ws, &was, &[]);
     }
     Ok(out)
 }
@@ -421,6 +426,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             lists: removed.blocks,
             block,
         }),
+        still: None,
         findings: Vec::new(),
     })
 }
@@ -666,6 +672,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             query: None,
             changed: false,
             removed: None,
+            still: None,
             findings: Vec::new(),
         });
     }
@@ -810,6 +817,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         query: query.map(|(_, q)| q),
         changed: true,
         removed: None,
+        still: None,
         findings: Vec::new(),
     })
 }

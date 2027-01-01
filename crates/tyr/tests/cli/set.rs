@@ -1048,3 +1048,117 @@ fn set_the_next_free_key() {
     let c = complete(p, &["tyr", "set", "SW-PED-010", "key="]);
     assert!(c.contains(&"key=SW-PED-#".to_string()), "{c:?}");
 }
+
+/// <tyr-item id="6c9a7fcc-5f74-4a0c-8f63-e5c6e7b1a8f7" type="integrationtest">
+/// `tyr set`, `unlink`, `link --instead-of`, `ref` and a split say last, in one line, that an
+/// item is decided as before with another content, `--check` that it would be; nothing else of
+/// the answer, the exit status or the check differs by it, and JSON has it as `still`.
+/// <tyr-link type="verifies" target="8f21c465-cbdd-487b-8232-110aeaf456ef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn says_what_stays_decided() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/report-change-decided/base");
+    for f in ["tyr-model.yaml", "r.md"] {
+        write_file(p, f, &read(&case, f).replace("vcs: git\n", ""));
+    }
+    let back = |item: &str| format!("(`tyr set {item} status=in_review` sets it back)");
+    let last = |args: &[&str], line: &str| {
+        let r = tyr(p, args);
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{args:?}");
+        assert_eq!(r.stdout.matches(" agreed").count(), 1, "{}", r.stdout);
+        assert!(
+            r.stdout.ends_with(&format!("  {line}\n")),
+            "{args:?}\n{}",
+            r.stdout
+        );
+    };
+    last(
+        &["set", "R-2", "--replace", "2 s", "--with", "4 s", "--check"],
+        "R-2 would stay agreed, with another text\n  nothing written",
+    );
+    last(
+        &["set", "R-2", "--replace", "2 s", "--with", "4 s"],
+        &format!("R-2 stays agreed, now with another text {}", back("R-2")),
+    );
+    last(
+        &["set", "R-2", "R-3", "R-8", "limit=4"],
+        "R-2 and R-3 stay agreed, now with another limit \
+         (`tyr set R-2 R-3 status=in_review` sets them back)",
+    );
+    last(
+        &["link", "R-3", "R-2", "--instead-of", "R-1"],
+        &format!(
+            "R-3 stays agreed, now without its link refines R-1 {}",
+            back("R-3")
+        ),
+    );
+    last(
+        &["unlink", "R-4", "R-1"],
+        &format!(
+            "R-4 stays agreed, now without its link refines R-1 {}",
+            back("R-4")
+        ),
+    );
+    last(
+        &["ref", "R-4", "R-1", "--list"],
+        &format!("R-4 stays agreed, now with another text {}", back("R-4")),
+    );
+    let more = ["set", "R-6", "--text", "The tank holds 5 l. It is red."];
+    last(
+        &more,
+        &format!("R-6 stays agreed, now with another text {}", back("R-6")),
+    );
+    let split = [
+        "create",
+        "--like",
+        "R-6",
+        "--prose",
+        "It is red.",
+        "--title",
+        "Red",
+        "-f",
+        "key=R-20",
+    ];
+    let r = tyr(p, &split);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let line = format!(
+        "  R-6 stays agreed, now with another text {}\n",
+        back("R-6")
+    );
+    assert!(r.stdout.contains(&line), "{}", r.stdout);
+
+    let j = tyr(
+        p,
+        &[
+            "set",
+            "-q",
+            "status == 'agreed'",
+            "limit=9",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["still"]["count"], 8);
+    assert_eq!(
+        j["still"]["items"],
+        serde_json::json!(["R-1", "R-2", "R-3"])
+    );
+    assert_eq!(j["still"]["parts"], serde_json::json!(["limit"]));
+    assert_eq!(j["still"]["back"], "tyr set R-1 status=in_review");
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    // The command given sets it back, and nothing agreed changed by that or after it.
+    for args in [
+        &["set", "R-2", "status=in_review"][..],
+        &["set", "R-2", "limit=8"],
+        &["set", "R-5", "owner=Bo"],
+        &["link", "R-5", "R-2"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(!r.stdout.contains(" stay"), "{}", r.stdout);
+    }
+}

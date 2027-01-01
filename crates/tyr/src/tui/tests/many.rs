@@ -241,6 +241,11 @@ fn set_a_field_of_the_chosen_items() {
         app.status
     );
     assert!(app.status.contains("turned suspect"), "{}", app.status);
+    let stays = app.status.rsplit(" · ").next().unwrap();
+    assert!(
+        stays.ends_with("approved, now with another asil"),
+        "{stays}"
+    );
     assert!(app.search.matches.is_empty());
     let mut still = chosen(&app);
     still.sort();

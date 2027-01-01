@@ -77,6 +77,7 @@ impl Text for RefResult {
             ))
         ));
         out.push_str(&findings_text(s, &self.findings));
+        out.push_str(&still_text(s, self.still.as_ref(), false));
         out
     }
 }

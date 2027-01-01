@@ -1492,6 +1492,12 @@ mod tests {
         );
         assert_eq!(
             crate::render::for_tools(
+                "R-4 stays agreed (`tyr set R-4 status=in_review` sets it back)"
+            ),
+            "R-4 stays agreed (`tyr_set (R-4, status=in_review)` sets it back)"
+        );
+        assert_eq!(
+            crate::render::for_tools(
                 "`tyr model --content TEXT` or `tyr set ITEM --replace OLD --with NEW`"
             ),
             "`tyr_edit_model (content: TEXT)` or `tyr_set (ITEM, replace: OLD, with: NEW)`"

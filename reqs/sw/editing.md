@@ -985,3 +985,23 @@ An item that somebody wrote in such a text is still read, and shall be changed a
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8f21c465-cbdd-487b-8232-110aeaf456ef" type="sw-req" status="implemented">
+```
+
+### Say that a changed item is still decided
+
+A write that leaves an item decided by the same value as before (`done:`, SW-MODEL-31) and changes what it was decided for shall say so in one line of its answer: ``R-4 stays agreed, now with another text (`tyr set R-4 status=in_review` sets it back)``, `… now with another rationale` for a field, `… now without its link refines R-3` for a link it has no more. It shall be information only: nothing shall be set back, and no finding, count, exit status or kind of notice shall differ by it.
+
+What an item was decided for is its type, its text, its fields that count in a review (SW-MODEL-8) but for the status and those with `done:`, and its links. Nothing shall be said of an obsolete item, of a field whose value the same call gives, also when it is the same one, and where only a field marked `suspect: false`, white space, the place or the level of the heading changed, or a link was added.
+
+It shall be said by `set` of one item and of several, `unlink`, `link --instead-of`, `ref`, a split (`create --like --prose`, and the split of both UIs, which names the items whose links it pointed elsewhere too), with `--check` as `would stay`, in the terminal UI last in its status line, also after the user's own editor, and in the web UI in its notice; in both without the command. An item whose id another one has is left out after the editor. Of several items the answer shall give how many and the first three, and the command for those three or, of more, for the first (`still` in JSON, over MCP too).
+
+The command shall set the value that the model lists just before the first decided one. It shall be left out where there is none, where the items differ in it, and where that value is by its name a refusal or a standstill (`rejected`, `on_hold`).
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-35</tyr-field>
+<tyr-link type="refines" target="2a564361-2767-49ec-ad96-3b76362ddd1b"/>
+</tyr-item>
+```

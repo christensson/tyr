@@ -15,6 +15,7 @@ use crate::icons::{Icon, icon};
 use crate::leave::Leave;
 use crate::state::{Checked, Diag, OwnId, Persp, Route, Row, TypeOf, Wait, save, saved, store};
 use tyr_core::api::left::{Reported, left};
+use tyr_core::api::still_decided::StillDecided;
 
 /// Whether the current project can be written.
 pub fn writable() -> bool {
@@ -130,8 +131,18 @@ pub fn say_read_only(note: Option<&str>) -> bool {
 
 /// What a write's answer says, for its notice: the item it wrote, the project it wrote in
 /// when that is not the opened one (`project`, its name), and the first line of what the
-/// check now finds about it (`findings`), with how many more, as the TUI's status line.
+/// check now finds about it (`findings`), with how many more, as the TUI's status line. Last,
+/// and no warning, that an item is decided as before with another content.
 pub fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
+    let (mut t, warn) = written(v, done, project);
+    if let Ok(still) = serde_json::from_value::<StillDecided>(v["still"].clone()) {
+        t = format!("{t} · {}", still.words(false));
+    }
+    (t, warn)
+}
+
+/// [`told`] but for what stays decided.
+fn written(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     if let Some(t) = links_told(v, project) {
         return t;
     }
@@ -3142,6 +3153,20 @@ mod tests {
         assert_eq!(
             told(&set, "Saved", None),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
+        );
+        // Decided as before with another text: said last, and no warning by itself.
+        let mut still = json!({"item": {"key": "SW-1"}, "still": {"count": 1, "items": ["SW-1"],
+            "values": ["agreed"], "parts": ["text"], "back": "tyr set SW-1 status=draft"}});
+        let stays = "SW-1 stays agreed, now with another text";
+        assert_eq!(
+            told(&still, "Saved", None),
+            (format!("Saved: SW-1 · {stays}"), false)
+        );
+        still["findings"] = json!(["A"]);
+        let (said, warn) = told(&still, "Saved", None);
+        assert!(
+            warn && said.ends_with(&format!("check: A · {stays}")),
+            "{said}"
         );
         let cut = json!({"items": 2, "changed": [], "note": "warning: cut off: a.md",
             "findings": [{"code": "stale-ref", "message": "…", "count": 1}]});

@@ -113,6 +113,7 @@ fn write_one(ws: &Workspace, made: Pointed) -> Result<LinkResult> {
         dropped: made.done.dropped,
         not_reviewed: made.done.not_reviewed,
         hint: None,
+        still: made.done.still,
         findings,
     })
 }

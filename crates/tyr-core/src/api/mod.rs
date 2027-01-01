@@ -52,6 +52,7 @@ pub mod shared;
 pub mod split;
 pub mod stamp;
 mod still;
+pub mod still_decided;
 mod used;
 pub mod version;
 pub mod wire;

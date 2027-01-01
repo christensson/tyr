@@ -329,8 +329,10 @@ fn the_focus_stays_on_an_item_the_tree_shows() {
 /// changed and the links to it that are suspect now, by the command that reviews them; an
 /// error it caused elsewhere, naming where; text between items by its file; and "no
 /// change" when nothing was saved. What the check said before, on another line or under
-/// the item's old key too, is not said again; a link whose two ends changed is told once.
+/// the item's old key too, is not said again; a link whose two ends changed is told once. Last
+/// stands that an item is decided as before with another content.
 /// <tyr-link type="verifies" target="14604f34-d425-4d96-bcc7-a04fc99494fa"></tyr-link>
+/// <tyr-link type="verifies" target="8f21c465-cbdd-487b-8232-110aeaf456ef"></tyr-link>
 /// </tyr-item>
 #[test]
 fn an_edit_in_the_editor_says_what_it_changed() {
@@ -348,10 +350,14 @@ fn an_edit_in_the_editor_says_what_it_changed() {
     assert_eq!(
         edit(&mut app, "10 ms", "12 ms"),
         "changed SW-BRK-1 · warning[suspect-link]: the link from 1cb97a70 to SW-BRK-1 is \
-         suspect now (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
+         suspect now (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked) · \
+         SW-BRK-1 stays approved, now with another text"
     );
     // The link is suspect as before.
-    assert_eq!(edit(&mut app, "12 ms", "13 ms"), "changed SW-BRK-1");
+    assert_eq!(
+        edit(&mut app, "12 ms", "13 ms"),
+        "changed SW-BRK-1 · SW-BRK-1 stays approved, now with another text"
+    );
     let said = edit(&mut app, "# ", "Read this first.\n\n# ");
     assert_eq!(said, "changed requirements/software/brake-sw.md");
     // SW-BRK-2 is gone: what names it is left with nothing.

@@ -77,6 +77,9 @@ pub struct LinkManyResult {
     /// whether they hold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_reviewed: Vec<String>,
+    /// Items decided as before, though without a link they had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<crate::api::still_decided::StillDecided>,
     /// What `check --strict` now reports of the project that it did not before, counted by
     /// code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -164,6 +167,10 @@ impl Plan {
             kept: 0,
             dropped: Vec::new(),
             not_reviewed: Vec::new(),
+            still: crate::api::still_decided::by_changes(
+                ws,
+                self.out.iter().map(|(i, c)| (*i, c.as_slice())),
+            ),
             findings: Vec::new(),
         };
         Ok((done, plan_all(ws, self.out, total)?))

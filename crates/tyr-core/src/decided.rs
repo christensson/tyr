@@ -33,6 +33,18 @@ pub fn values<'a>(model: &'a Model, it: &Item) -> Vec<Decided<'a>> {
         .collect()
 }
 
+/// The fields by which an item is decided as it was before, with the same value: a yes that still
+/// stands, whatever became of the content. None for an obsolete item.
+pub fn still<'a>(before: (&Model, &Item), after: (&'a Model, &Item)) -> Vec<Decided<'a>> {
+    if before.1.obsolete || after.1.obsolete {
+        return Vec::new();
+    }
+    let was = values(before.0, before.1);
+    let mut now = values(after.0, after.1);
+    now.retain(|d| (was.iter()).any(|w| w.field.name == d.field.name && w.value == d.value));
+    now
+}
+
 /// Whether the field `name` of an item of this type is part of what a decision or a review is
 /// about: one that counts in a review, but not one that says how far the item is (its status, or
 /// a field with `done:`).
@@ -98,6 +110,21 @@ pub fn back(field: &FieldDef) -> Option<&str> {
     };
     let first = all.iter().position(|v| field.done.contains(v))?;
     all[..first].last().map(String::as_str)
+}
+
+/// [`back`], but only where it reads as a step back: a model may list a refusal just before the
+/// first decided value (`in_review, rejected, agreed`), and nobody who changed a text means that.
+/// The order alone does not tell, so the usual words for one are left out.
+pub fn step_back(field: &FieldDef) -> Option<&str> {
+    const NO_STEP: [&str; 21] = [
+        "reject", "declin", "refus", "denied", "cancel", "abandon", "withdr", "drop", "discard",
+        "defer", "postpon", "obsolet", "deprecat", "supersed", "retir", "won", "hold", "on_hold",
+        "on hold", "block", "fail",
+    ];
+    back(field).filter(|v| {
+        let word = v.trim_start().to_lowercase();
+        !NO_STEP.iter().any(|no| word.starts_with(no))
+    })
 }
 
 /// The text of an item as two versions are compared: the words, and what its references point

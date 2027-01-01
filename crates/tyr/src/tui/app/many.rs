@@ -1043,7 +1043,7 @@ fn set_many_said(field: &str, r: &SetManyResult) -> String {
     if let Some(n) = &r.names {
         said.push_str(&super::wizard::key_named(n));
     }
-    with_findings(said, &counts(&r.findings))
+    with_still(with_findings(said, &counts(&r.findings)), r.still.as_ref())
 }
 
 fn link_many_said(r: &LinkManyResult) -> String {

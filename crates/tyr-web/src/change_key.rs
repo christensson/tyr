@@ -353,7 +353,11 @@ fn saved(v: &Value, field: &str, project: Option<&str>) -> (String, bool) {
     if let Some(shown) = v["names"]["shown"].as_u64().filter(|n| *n > 0) {
         t.push_str(&format!(", also in {}", count(shown, "reference")));
     }
-    crate::edit::told(&json!({"findings": v["findings"]}), &t, project)
+    crate::edit::told(
+        &json!({"findings": v["findings"], "still": v["still"]}),
+        &t,
+        project,
+    )
 }
 
 /// Run `set` with `args`, which give the item another key. Tells how it went, except a

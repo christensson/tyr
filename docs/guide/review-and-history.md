@@ -172,6 +172,29 @@ A report from a base before both still names the link, since its review is the s
 A type or a field that only got another name in the model is not told, nor is a reference written
 another way. A value renamed is, in every item that has it.
 
+### When a decided item changes
+
+Somebody agreed to a requirement, and later its text is another one. Where the model says [which
+values mean done](model.md#which-values-mean-done), each write that leaves it so says it, in one line:
+
+```
+$ tyr set R-4 --replace "2 s" --with "4 s"
+changed: R-4 1c2d3e4f req  The pump stops within 4 s.
+  text changed
+    - The pump stops within 2 s.
+    + The pump stops within 4 s.
+  R-4 stays agreed, now with another text (`tyr set R-4 status=in_review` sets it back)
+```
+
+It is no warning, and nothing is set back: a typo needs no new agreement. It is said of the type, the
+text and the fields that count in a review, and of a link that is gone (`now without its link refines
+R-3`), by `tyr set`, `unlink`, `link --instead-of`, `ref` and a split, and by both UIs, also after
+your own editor in the terminal UI. Not of a link added, a move, an obsolete item, or a status set in
+the same call. The command names the value that the model lists before the first decided one; where
+that one is a refusal such as `rejected`, there is none.
+
+Lists and the first pages say nothing of it: the files don't tell for which text a value was given.
+
 ### When a link was reviewed
 
 An auditor asks when a link was reviewed. With version control, `--all` lists the reviewed links

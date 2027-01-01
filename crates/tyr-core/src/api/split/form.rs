@@ -1178,6 +1178,9 @@ impl SplitResult {
             let words: Vec<String> = s.gone.iter().map(|g| format!("“{g}”")).collect();
             out.push(format!("in neither text: {}", words.join(", ")));
         }
+        if let Some(still) = split.and_then(|s| s.still.as_ref()) {
+            out.push(still.words(false));
+        }
         if !self.dropped.is_empty() {
             out.push(format!(
                 "not on the links that went: {}",

@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::delta::Delta;
+use super::still_decided::{Looked, StillDecided};
 use super::{Workspace, new_findings};
 use crate::Result;
 use crate::diagnostic::{Code, Diagnostic, Severity, line_after_write};
@@ -19,6 +20,8 @@ pub struct Edited {
     /// What `check --strict` says now and did not before, a line each: errors first, then
     /// the links that became suspect; the text out of date last.
     pub findings: Vec<String>,
+    /// The items decided as before, with another content now.
+    pub still: Option<StillDecided>,
 }
 
 /// What changed from `before` to `now`, two reads of one project.
@@ -121,7 +124,35 @@ pub fn edited(before: &Workspace, now: &Workspace) -> Result<Edited> {
     Ok(Edited {
         changed,
         findings: [errors, suspect, rest, stale].concat(),
+        still: still(before, now, &changed_ids),
     })
+}
+
+/// What of the items `changed` is decided as before, with another content. An id that two items
+/// have says not which was which: `check` names it, and nothing is said here.
+fn still(before: &Workspace, now: &Workspace, changed: &HashSet<&str>) -> Option<StillDecided> {
+    let by_id = |ws: &'_ Workspace| -> HashMap<String, Option<usize>> {
+        let mut all = HashMap::new();
+        for (i, it) in ws.project().items.iter().enumerate() {
+            if changed.contains(it.id.as_str()) {
+                all.entry(it.id.clone())
+                    .and_modify(|at| *at = None)
+                    .or_insert(Some(i));
+            }
+        }
+        all
+    };
+    let was = by_id(before);
+    let twice = by_id(now);
+    let mut all = Looked::default();
+    for (i, it) in now.project().items.iter().enumerate() {
+        if twice.get(&it.id) == Some(&Some(i))
+            && let Some(Some(was)) = was.get(&it.id)
+        {
+            all.look((before, before.item(*was)), (now, it), &[]);
+        }
+    }
+    all.told()
 }
 
 /// The items of `ws` that have an id, each with its name, in the project's order.

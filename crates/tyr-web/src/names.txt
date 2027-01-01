@@ -415,6 +415,7 @@ LinkManyResult.more
 LinkManyResult.note
 LinkManyResult.obsolete
 LinkManyResult.reviewed
+LinkManyResult.still
 LinkManyResult.to_review
 LinkManyResult.unchanged
 LinkManyResult.unreviewed
@@ -430,6 +431,7 @@ LinkResult.instead_of
 LinkResult.kept
 LinkResult.link_types
 LinkResult.reviewed
+LinkResult.still
 LinkResult.to
 LinkResult.to_review
 LinkResult.unreviewed
@@ -608,6 +610,7 @@ RefResult.line
 RefResult.list
 RefResult.query
 RefResult.removed
+RefResult.still
 RefResult.table
 RefResult.to
 RefStats.stale
@@ -718,6 +721,7 @@ SetManyResult.more
 SetManyResult.names
 SetManyResult.note
 SetManyResult.obsolete
+SetManyResult.still
 SetManyResult.suspect
 SetManyResult.unchanged
 SetResult.changed
@@ -726,6 +730,7 @@ SetResult.findings
 SetResult.item
 SetResult.lines
 SetResult.names
+SetResult.still
 SetResult.suspect
 ShowResult.data
 ShowResult.derived
@@ -766,6 +771,7 @@ SourceRow.line
 SourceRow.targets
 SourceRow.type
 Split.lacks
+Split.still
 Split.text
 Split.title
 Split.to_review
@@ -783,6 +789,11 @@ Stays.items
 Stays@delete.deleted
 Stays@delete.file
 Stays@delete.line
+StillDecided.back
+StillDecided.count
+StillDecided.items
+StillDecided.parts
+StillDecided.values
 StoodIn.items
 TargetRow.events
 TargetRow.item

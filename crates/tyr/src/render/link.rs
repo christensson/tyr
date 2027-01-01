@@ -75,11 +75,12 @@ impl LinkText for LinkResult {
         });
         let hint = (self.hint.as_deref()).map_or(String::new(), |h| format!("  {}\n", s.cmd(h)));
         format!(
-            "{what}: {}\n  {} → {}{reviewed}\n{was}{hint}{}",
+            "{what}: {}\n  {} → {}{reviewed}\n{was}{hint}{}{}",
             self.from.one_line(s),
             s.link(&self.link_types.join(",")),
             self.to.one_line(s),
-            findings_text(s, &self.findings)
+            findings_text(s, &self.findings),
+            still_text(s, self.still.as_ref(), false)
         )
     }
 }
@@ -173,6 +174,7 @@ impl LinkText for LinkManyResult {
             out.push_str(&format!("{note}\n"));
         }
         out.push_str(&counts_text(s, &self.findings));
+        out.push_str(&still_text(s, self.still.as_ref(), false));
         out
     }
 }

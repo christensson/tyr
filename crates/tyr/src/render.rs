@@ -22,6 +22,7 @@ use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::reference::RefResult;
 use tyr_core::api::review::ReviewResult;
 use tyr_core::api::set::{KeyNames, SetManyResult, SetOutput, SetResult};
+use tyr_core::api::still_decided::StillDecided;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
 use tyr_core::vcs::Commit;
@@ -119,6 +120,13 @@ fn findings_text(s: &Styles, findings: &[String]) -> String {
         .iter()
         .map(|m| format!("  {}\n", s.warn(&s.cmd(m))))
         .collect()
+}
+
+/// That an item is decided as before though its content changed: no warning, and the last line.
+fn still_text(s: &Styles, still: Option<&StillDecided>, checked: bool) -> String {
+    still.map_or(String::new(), |d| {
+        format!("  {}\n", s.cmd(&d.said(checked)))
+    })
 }
 
 /// What a change of many items made the check report, a line per code.

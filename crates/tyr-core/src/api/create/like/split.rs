@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use super::*;
 use crate::api::split::own::{self, Own};
+use crate::api::still_decided::{self, StillDecided};
 use crate::markdown::{self, BlockKind};
 
 /// What became of the original of a split.
@@ -39,6 +40,9 @@ pub struct Split {
     /// The words of the original that led a list, which now stand there without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leads_nothing: Option<String>,
+    /// It is decided as before (`done:`), with the shorter text now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<StillDecided>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -141,6 +145,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
         )
     };
     let own = Own::before(ws, i);
+    let was_item = it.clone();
     // Refused before anything is written, where it can be.
     cut_out(ws, true)?;
     let (mut made, _) = ws.all_or_nothing_back(|ws| {
@@ -187,6 +192,7 @@ pub(in crate::api::create) fn run(ws: &mut Workspace, args: &CreateArgs) -> Resu
             split.lacks = own::lacks(ws, old, i);
             split.gone = pieces::gone(&data, &split.text, &ws.item(i).data);
             split.leads_nothing = pieces::leads_nothing(&data, &split.text);
+            split.still = still_decided::of(ws, [&was_item], &[]);
             like.split = Some(split);
         }
         Ok(r)
@@ -226,6 +232,7 @@ impl Split {
             title: (it.title != title).then(|| it.title.clone()),
             gone: Vec::new(),
             leads_nothing: None,
+            still: None,
         }
     }
 }

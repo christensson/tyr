@@ -601,9 +601,10 @@ impl App {
             d.shown = self.focus;
             d.kept = true;
         }
-        Ok(with_findings(
-            format!("removed {what} from {}", shown.file),
-            &r.findings,
+        let said = format!("removed {what} from {}", shown.file);
+        Ok(with_still(
+            with_findings(said, &r.findings),
+            r.still.as_ref(),
         ))
     }
 }

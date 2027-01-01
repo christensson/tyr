@@ -722,6 +722,13 @@ fn breaks_freely(line: &str) -> bool {
     starts && !mark && !t.contains("$$")
 }
 
+/// Whether the text of two versions of an item differs at most in where its lines break and in
+/// the level of its headings, all moved by as many.
+pub(crate) fn only_laid_out(old: &Item, new: &Item) -> bool {
+    old.ref_targets == new.ref_targets
+        && rewritten(&without_contents(&old.data), &without_contents(&new.data)).is_ok()
+}
+
 /// The two versions of a text rewritten into each other, or why they differ in more.
 fn rewritten(old: &str, new: &str) -> std::result::Result<Rewritten, Alone> {
     let mut out = Rewritten {

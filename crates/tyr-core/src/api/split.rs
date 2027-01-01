@@ -321,6 +321,11 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
     let changes = changes(ws, i, &name, args)?;
     let mut said = own::said(ws, i, &name, args)?;
     let own = own::Own::before(ws, i);
+    // Those whose text or links it changes.
+    let was: Vec<Item> = std::iter::once(it)
+        .chain((changes.0.keys()).filter_map(|id| Some(ws.item(ws.resolve(id).ok()?))))
+        .cloned()
+        .collect();
 
     let heading = |data: &str| (crate::markdown::headings(data).first()).map(|h| h.2.clone());
     let had = heading(&data);
@@ -408,6 +413,7 @@ pub fn run(ws: &mut Workspace, args: &SplitArgs) -> Result<SplitResult> {
             split.gone = pieces::gone(&data, &split.text, &texts.join("\n\n"));
         }
         split.leads_nothing = pieces::leads_nothing(&data, &split.text);
+        split.still = super::still_decided::of(ws, &was, &[]);
         let title = ws.item(ns[0]).title.clone();
         let mut made = made.into_iter();
         let Some(mut first) = made.next() else {

@@ -481,6 +481,10 @@ is before the command, and a key the list may not hold is refused.
 - `--check` writes nothing and says what would change, in how many files, and how many
   reviewed links would turn suspect; of a new title or text also what `tyr check` would then
   report. There is no undo, so look before a change of many.
+- An item that is decided (`done:` in the model) and stays so with another text or field is named in a line
+  of its own (`still` in JSON; [When a decided item
+  changes](review-and-history.md#when-a-decided-item-changes)); so do `unlink`, `link --instead-of`,
+  `ref` and a split.
 - When a key changes, the references that show it change with it, and the answer says where
   the old one stays ([Changing a key](items.md#changing-a-key)).
 

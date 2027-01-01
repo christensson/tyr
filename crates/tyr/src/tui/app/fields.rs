@@ -118,8 +118,8 @@ impl App {
         let msg = match done {
             Ok(r) => match r.changed.first() {
                 None => format!("{} {} unchanged", e.name, e.field),
-                Some(c) => with_findings(
-                    format!(
+                Some(c) => {
+                    let said = format!(
                         "{} {}: {} → {}{}",
                         e.name,
                         c.name,
@@ -130,9 +130,9 @@ impl App {
                             .as_deref()
                             .map_or("(removed)".into(), crate::render::first_line_of),
                         (r.names.as_ref()).map_or(String::new(), super::wizard::key_named),
-                    ),
-                    &r.findings,
-                ),
+                    );
+                    with_still(with_findings(said, &r.findings), r.still.as_ref())
+                }
             },
             Err(err) => match kept {
                 Some(path) => format!("error: {err:#}; your text is kept in {}", path.display()),

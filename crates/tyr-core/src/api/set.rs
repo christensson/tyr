@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::still_decided::{self, StillDecided};
 use super::{ItemSummary, Workspace, split_field_op};
 
 pub(crate) mod many;
@@ -137,6 +138,9 @@ pub struct SetResult {
     /// When its key changes: where the old one is named. Links stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<KeyNames>,
+    /// It is decided as before (`done:`), with another content now (`checked`: then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<StillDecided>,
     /// The lines of the text that changed: `- ` before a removed line, `+ ` before an added
     /// one, so that the change can be seen without reading the item again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -277,7 +281,7 @@ pub fn run_one(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
 fn write_one(ws: &mut Workspace, args: &SetOne, i: usize) -> Result<SetResult> {
     let id = ws.item(i).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
-    let before = args.words().then(|| ws.clone());
+    let (before, was) = (args.words().then(|| ws.clone()), ws.item(i).clone());
     let mut r = match (&args.title, &args.text) {
         (Some(title), Some(text)) => title_then_text(ws, args, &id, Some(title), text)?,
         (None, Some(text)) if keeps_title(ws, &id, text)? => {
@@ -291,6 +295,18 @@ fn write_one(ws: &mut Workspace, args: &SetOne, i: usize) -> Result<SetResult> {
             let now = ws.item(ws.resolve(&id)?);
             r.suspect = many::suspect_when(&before, i, || now.clone());
         }
+        let given: Vec<String> = (args.fields.iter())
+            .filter_map(|pair| {
+                Some(
+                    pair.split_once('=')?
+                        .0
+                        .trim_end_matches(['+', '-'])
+                        .trim()
+                        .into(),
+                )
+            })
+            .collect();
+        r.still = still_decided::of(ws, [&was], &given);
     }
     Ok(r)
 }
@@ -421,6 +437,7 @@ fn title_and_text(
         checked: false,
         suspect: second.suspect,
         names: second.names,
+        still: None,
         lines,
         findings: Vec::new(),
     })
@@ -567,6 +584,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
             checked: true,
             suspect: 0,
             names: None,
+            still: None,
             lines: Vec::new(),
             findings: Vec::new(),
         });
@@ -617,6 +635,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
         checked: false,
         suspect: 0,
         names: None,
+        still: None,
         lines: Vec::new(),
         findings,
     })
@@ -733,6 +752,8 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             true => None,
             false => Some(names::of(ws, &rekeyed).after(&ws.tried(write_key)?, true)),
         };
+        let given: Vec<_> = plan.iter().map(Planned::edit).collect();
+        let still = still_decided::by_changes(ws, [(i, given.as_slice())]);
         return Ok(SetResult {
             item: ws.summary(i),
             changed: (plan.into_iter())
@@ -743,6 +764,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             checked: true,
             suspect,
             names: named,
+            still,
             lines: Vec::new(),
             findings: Vec::new(),
         });
@@ -897,6 +919,7 @@ fn apply_each(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         checked: false,
         suspect,
         names: named,
+        still: None,
         lines,
         findings: Vec::new(),
     })

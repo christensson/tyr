@@ -123,7 +123,7 @@ impl Target<'_> {
 
 /// The item that link `l` of this project leads to: by its id, or by a key that `check --fix`
 /// would turn into the id.
-pub(super) fn leads_to(w: &World, l: &Link) -> Option<ItemRef> {
+pub(in crate::api) fn leads_to(w: &World, l: &Link) -> Option<ItemRef> {
     by_id(w, 0, l).or_else(|| by_key(w, 0, l))
 }
 

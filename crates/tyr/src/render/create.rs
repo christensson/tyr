@@ -101,6 +101,7 @@ fn like_text(s: &Styles, like: &Like, new: &str) -> String {
             let line = format!("  {old} still says \"{lead}\", and the list after it is gone\n");
             out.push_str(&s.warn(&line));
         }
+        out.push_str(&still_text(s, split.still.as_ref(), false));
     }
     if !like.unavailable.is_empty() {
         let projects = tyr_core::users::in_unavailable(&like.unavailable);

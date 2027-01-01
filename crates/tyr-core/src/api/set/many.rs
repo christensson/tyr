@@ -11,6 +11,7 @@ use super::names::KeyNames;
 use super::{Batch, Planned, SetArgs, plan_fields};
 use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount, Findings};
+use crate::api::still_decided::{self, StillDecided};
 use crate::edit::FilesPlan;
 use crate::graph::ItemRef;
 use crate::{Result, bail, err};
@@ -61,6 +62,9 @@ pub struct SetManyResult {
     /// When keys change: where the old ones are named. Links stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<KeyNames>,
+    /// Items decided as before (`done:`), with another content now (`checked`: then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<StillDecided>,
     /// What `check --strict` now reports of the project that it did not before, counted by
     /// code; not known before the write (with `checked`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -241,7 +245,17 @@ fn planned(ws: &Workspace, args: &SetArgs) -> Result<(SetManyResult, Change)> {
         more,
         suspect: plans.iter().map(|(i, p)| turning_suspect(ws, *i, p)).sum(),
         names: None,
+        still: None,
         findings: Vec::new(),
+    };
+    // Every field given, also one that has its value already: it is decided by this call.
+    let given: Vec<(usize, Vec<_>)> = (plans.iter())
+        .map(|(i, plan)| (*i, plan.iter().map(Planned::edit).collect()))
+        .collect();
+    let given = given.iter().map(|(i, changes)| (*i, changes.as_slice()));
+    let out = SetManyResult {
+        still: still_decided::by_changes(ws, given),
+        ..out
     };
     // Tried in memory, for `check` too: it refuses what the write would.
     let changes = (plans.iter())

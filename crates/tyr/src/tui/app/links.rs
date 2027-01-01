@@ -174,11 +174,12 @@ impl App {
                 let said = r
                     .pointed()
                     .unwrap_or_else(|| format!("removed a link to {old}"));
-                with_findings(said, &r.other_findings())
+                with_still(with_findings(said, &r.other_findings()), r.still.as_ref())
             }
             LinkOutput::Many(r) => {
                 let said = r.said(&old, to.as_deref());
-                with_findings(said, &super::many::counts(&r.other_findings()))
+                let said = with_findings(said, &super::many::counts(&r.other_findings()));
+                with_still(said, r.still.as_ref())
             }
         })
     }

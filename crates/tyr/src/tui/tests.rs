@@ -8462,7 +8462,8 @@ fn references_from_the_actions_menu() {
         app.status,
         "referred to CUS-BRK-2 at requirements/software/brake-sw.md:25 · \
          warning[suspect-link]: the link from 1cb97a70 to SW-BRK-1 is suspect now \
-         (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
+         (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked) · \
+         SW-BRK-1 stays approved, now with another text"
     );
     let sw = std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
     assert!(

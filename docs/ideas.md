@@ -6,7 +6,8 @@ stakeholder requirement for it first (AGENTS.md "Every change").
 - ReqIF and CSV; importing test results (JUnit) that hold no tyr tags (ADR 0044).
 - **A status that a text change resets** (agent trial finding 20): opt-in on the status
   field. tyr records the item's fingerprint when the status is set, and `tyr check` warns
-  `changed-since-status` when the text changed after.
+  `changed-since-status` when the text changed after. Since 2027-01 such a change is told at the
+  write, after a merge and in the report of a change.
 - **Coverage per value of a field** (`tyr coverage --group-by asil`), as `tyr events
   --group-by` counts the results of a run (ADR 0050).
 - One rule for emphasis in the three renderers (`tyr-web/src/md.rs`,

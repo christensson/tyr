@@ -3,6 +3,7 @@
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use super::still_decided::{self, StillDecided};
 use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::Model;
@@ -12,6 +13,7 @@ pub(super) mod many;
 mod pointing;
 mod removing;
 pub use many::{LinkChange, LinkManyResult};
+pub(in crate::api) use removing::leads_to;
 
 /// What `link` takes: every item of `from` is linked to every item of `to`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -245,6 +247,9 @@ pub struct LinkResult {
     /// goes the other way between these two: the command that writes that one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The item is decided as before, though without a link it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<StillDecided>,
     /// What `check --strict` now reports about the item the link is written in
     /// (`code: message`), such as a link to an obsolete item or a missing required link.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -578,6 +583,7 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         dropped: Vec::new(),
         not_reviewed: Vec::new(),
         hint,
+        still: None,
         findings,
     })
 }
@@ -618,6 +624,7 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         id: from.id.clone(),
         changes: removing::changes(&links),
     };
+    let still = still_decided::by_changes(ws, [(f, change.changes.as_slice())]);
     let model = &ws.project().model;
     let files = crate::edit::plan_files(model, vec![(from.path.clone(), change)]);
     if files.refused.is_empty() {
@@ -652,6 +659,7 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         dropped: Vec::new(),
         not_reviewed: Vec::new(),
         hint: None,
+        still,
         findings,
     })
 }

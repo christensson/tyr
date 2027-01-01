@@ -343,6 +343,8 @@ running `tyr review .` in a terminal; you can't. Taking it away settles no revie
 many links were waiting; never do it to end findings. When
 importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
+An answer with `still` says that an item is decided as before with another text: tell the user, who
+decides whether the yes holds, and set no status back unasked.
 `tyr_impact` shows what a change reaches, also in the projects that use this one, when this
 model lists them under `externals` (`reaches` counts their items by project); a library that
 does not list its users cannot see them: run impact and check in the project that links to

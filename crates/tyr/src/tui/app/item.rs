@@ -54,15 +54,15 @@ impl App {
         self.reload_written()?;
         Ok(match r.changed.first() {
             None => "title unchanged".into(),
-            Some(c) => with_findings(
-                format!(
+            Some(c) => {
+                let said = format!(
                     "{} title: {} → {}",
                     r.item.key.as_deref().unwrap_or(&r.item.short_id),
                     c.old.as_deref().unwrap_or_default(),
                     c.new.as_deref().unwrap_or_default()
-                ),
-                &r.findings,
-            ),
+                );
+                with_still(with_findings(said, &r.findings), r.still.as_ref())
+            }
         })
     }
 

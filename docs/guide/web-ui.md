@@ -617,7 +617,8 @@ can be repaired there; the Summary shows the error with its lines and a link to 
 you [typed something](#what-you-typed-and-did-not-save).
 
 The web UI edits as the command line does, unless it was started with `--readonly`. A notice
-names what each write did, as a warning when the check now finds something about the item.
+names what each write did, as a warning when the check now finds something about the item; one that
+[stays decided with another text](review-and-history.md#when-a-decided-item-changes) is named last.
 Notices stand at the top right, in a narrow window at its top, three at most; the oldest gives
 way, but a warning or an error waits until you had time to read it. One you point at stays, and
 **Close** takes it away. A text saved with new references or lists gets their words written after

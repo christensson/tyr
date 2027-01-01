@@ -1,6 +1,7 @@
 # ADR 0063: How far a project is
 
 Status: accepted (2026-12). Amends ADR 0060: a run's counts may stand in a second place.
+Amended 2027-01: what is decided is decided for a text.
 
 ## Context
 
@@ -29,6 +30,10 @@ are all drafts, looked finished.
   `tyr events`, with the run's commit. In a UI the line also says when the run was judged, that it may
   be out of date, and that the view is not the evidence. ADR 0060 allowed a run's numbers in Check
   alone; that there is no mark on an item and no count in the header stays.
+- **What is decided is decided for a text** (2027-01): a write that changes the text, a merge that
+  joins the two (ADR 0068) and a change report say so, by one rule (`decided.rs`). tyr sets no status
+  back and warns of nothing: in a trial most such changes were corrections, and a yes undone over a
+  typo is worse than a line too many. Lists say nothing, since only the history knows the text.
 
 ## Alternatives turned down
 

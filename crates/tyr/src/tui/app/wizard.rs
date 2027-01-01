@@ -1156,17 +1156,17 @@ impl App {
                 self.reload_written()?;
                 return Ok(match r.changed.first() {
                     None => format!("{} unchanged", a[0]),
-                    Some(c) => with_findings(
-                        format!(
+                    Some(c) => {
+                        let said = format!(
                             "{} {}: {} → {}{}",
                             r.item.key.as_deref().unwrap_or(&r.item.short_id),
                             c.name,
                             c.old.as_deref().unwrap_or("(not set)"),
                             c.new.as_deref().unwrap_or("(removed)"),
                             r.names.as_ref().map(key_named).unwrap_or_default()
-                        ),
-                        &r.findings,
-                    ),
+                        );
+                        with_still(with_findings(said, &r.findings), r.still.as_ref())
+                    }
                 });
             }
             WizardKind::Unlink => {
@@ -1184,14 +1184,13 @@ impl App {
                     },
                 )?;
                 self.reload_written()?;
-                return Ok(with_findings(
-                    format!(
-                        "removed {} {}",
-                        r.link_types.join(","),
-                        r.to.key.unwrap_or(r.to.short_id)
-                    ),
-                    &r.findings,
-                ));
+                let said = format!(
+                    "removed {} {}",
+                    r.link_types.join(","),
+                    r.to.key.unwrap_or(r.to.short_id)
+                );
+                let said = with_findings(said, &r.findings);
+                return Ok(with_still(said, r.still.as_ref()));
             }
             WizardKind::Move => return self.make_move(w),
             WizardKind::SetMany
@@ -1280,7 +1279,7 @@ impl App {
                     ""
                 };
                 // A table is always new; a list may be one the item already has.
-                return Ok(with_findings(
+                let said = with_findings(
                     format!(
                         "{} the {first}{found} item{} the query finds at {}:{}",
                         if table { "wrote a table of" } else { "listed" },
@@ -1289,7 +1288,8 @@ impl App {
                         r.line
                     ),
                     &r.findings,
-                ));
+                );
+                return Ok(with_still(said, r.still.as_ref()));
             }
             WizardKind::RefMention | WizardKind::RefList => {
                 let list = w.kind == WizardKind::RefList;
@@ -1319,7 +1319,10 @@ impl App {
                         format!("referred to {} at {}:{}", names.join(", "), r.file, r.line)
                     }
                 };
-                return Ok(with_findings(done, &r.findings));
+                return Ok(with_still(
+                    with_findings(done, &r.findings),
+                    r.still.as_ref(),
+                ));
             }
             _ => {}
         }

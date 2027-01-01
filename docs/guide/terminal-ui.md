@@ -697,6 +697,9 @@ Text that is there already is changed in your editor: `e` on the heading opens i
 
 ### Change fields, text and links
 
+After each change, also one in your editor, the status line says what it did, and last when an item
+[stays decided with another text](review-and-history.md#when-a-decided-item-changes).
+
 The actions under `space`:
 
 - set a field: from its allowed values, ticked in a checklist for a multiple field. A field

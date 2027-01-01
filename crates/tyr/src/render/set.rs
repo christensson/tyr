@@ -60,10 +60,12 @@ impl Text for SetResult {
                 out.push_str("  written, `tyr check` would then also say:\n");
                 out.push_str(&findings_text(s, &self.findings));
             }
+            out.push_str(&still_text(s, self.still.as_ref(), true));
             out.push_str("  nothing written\n");
             return out;
         }
         out.push_str(&findings_text(s, &self.findings));
+        out.push_str(&still_text(s, self.still.as_ref(), false));
         out
     }
 }
@@ -121,6 +123,7 @@ impl Text for SetManyResult {
             out.push_str(&format!("{note}\n"));
         }
         out.push_str(&counts_text(s, &self.findings));
+        out.push_str(&still_text(s, self.still.as_ref(), self.checked));
         out
     }
 }

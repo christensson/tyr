@@ -25,6 +25,7 @@ use tyr_core::api::create::{CreateArgs, KeyAt};
 use tyr_core::api::link::LinkOne;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
+use tyr_core::api::still_decided::StillDecided;
 use tyr_core::api::{Workspace, create, downstream, link, obsolete, set};
 use tyr_core::disk::DiskState;
 use tyr_core::graph::{ItemRef, item_key};
@@ -116,6 +117,14 @@ pub fn with_findings(done: String, findings: &[String]) -> String {
         [one, more @ ..] => format!("{done} · {one} (+{} more: 4 Check)", more.len()),
     }
 }
+/// [`with_findings`], and last that an item is decided as before with another content.
+pub fn with_still(said: String, still: Option<&StillDecided>) -> String {
+    match still {
+        Some(still) => format!("{said} · {}", still.words(false)),
+        None => said,
+    }
+}
+
 /// Marks a search option that is a document (its path follows), not an item's id.
 pub(super) const DOC_OPT: &str = "\u{1}doc:";
 /// The value of a picker line going to the pin at this place in the list.
@@ -1708,7 +1717,10 @@ impl App {
                         format!("changed {file}")
                     }
                 });
-        Ok(with_findings(done, &e.findings))
+        Ok(with_still(
+            with_findings(done, &e.findings),
+            e.still.as_ref(),
+        ))
     }
 
     /// After a write made here under [`App::write_lock`]: the files it wrote are read again
