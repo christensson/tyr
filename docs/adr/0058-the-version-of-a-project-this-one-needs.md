@@ -53,7 +53,7 @@ merge conflicts. One line in the model, written by a person, is neither.
   another version, or this is not known, its own items are judged, so its own commit counts, and
   `tyr events` gives the warning of `check`. With `--head`, where a submodule or this repository
   records a later commit with those items, it is the version's commit all the same. A manifest
-  calls a copy the version only at that commit without changes anywhere in its repository; else
+  calls a copy the version only at that commit without changes to files of its repository, wherever; else
   it says that it has the version's items and model.
 
 - **A coverage counted by another version is not complete.** `coverage` names the version below each

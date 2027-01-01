@@ -56,8 +56,10 @@ and in WSL.
 - Suspect links (ADR 0006) need no VCS: they compare fingerprints in the files. `impact` is
   the VCS-based complement.
 - `Vcs::revision` gives the last commit and whether the files under the project's root
-  differ from it, files not added yet included (`git rev-parse` and `git status
-  --porcelain --untracked-files=normal -- .`),
+  differ from it (`git rev-parse` and `git status --porcelain --untracked-files=normal -- .`),
+  a file not added yet only when the project reads something in it: a tag, its model, or what is
+  scanned (`FileChange::beside` is any other). A `notes.txt` does not make a baseline unclean;
+  requirements that are in no commit do (amended 2027-01),
   for a report's stamp (`--stamp`, SW-CLI-23). It is asked only with `--stamp`,
   by `tyr projects`, and by `tyr events` for results that name a commit: `git status` reads
   the whole tree's index, which costs time on a large one; without `vcs:` the stamp names no

@@ -1006,3 +1006,85 @@ fn a_search_leaves_no_git_running() {
     let mut search = g.wrote("nowhere", Duration::from_secs(600)).unwrap();
     assert!(search.commits.next().is_none() && !search.stopped());
 }
+
+/// <tyr-item id="9c3e7b52-1f0a-4d86-8b7e-2a64d1c05f11" type="unittest">
+/// A file that isn't added yet makes the project differ from its last commit when the project
+/// reads something in it, and only then: one with a tag, in a folder git doesn't know, renamed,
+/// added but not committed, that could not be read, or in a submodule; the project's model, an
+/// ignore file, the model of a folder. One without is given as beside the project, and counts
+/// once it is added. Of a whole repository only tracked files count.
+/// <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_file_not_added_counts_when_the_project_reads_it() {
+    let Some((d, p, model, g)) = project(&[("a.md", "one\n"), ("s/b.c", "int b;\n")]) else {
+        return;
+    };
+    let dirty = |found: &[&str]| {
+        let found: Vec<String> = found.iter().map(|f| f.to_string()).collect();
+        g.revision(&Reads::new(&model, &found)).unwrap().dirty
+    };
+    let gone = |f: &str| std::fs::remove_file(p.join(f)).unwrap();
+    for f in ["notes.txt", "new.md", "new dir/c.md"] {
+        put(&p, f, "text\n");
+        assert!(!dirty(&["a.md"]), "{f}");
+        assert!(dirty(&["a.md", f]), "{f}");
+    }
+    let changes = g.changed("HEAD", None, &Reads::new(&model, &["new.md".to_string()]));
+    let beside: Vec<(String, bool)> =
+        (changes.unwrap().into_iter().map(|c| (c.path, c.beside))).collect();
+    let all = [
+        ("new dir/c.md", true),
+        ("new.md", false),
+        ("notes.txt", true),
+    ];
+    assert_eq!(beside, all.map(|(f, b)| (f.to_string(), b)));
+    assert!(!g.changed_outside(&d.path().join("none")).unwrap());
+    git(&p, &["add", "notes.txt"]);
+    assert!(dirty(&["a.md"]), "added, in no commit");
+    assert!(g.changed_outside(&d.path().join("none")).unwrap());
+    git(&p, &["rm", "-q", "--cached", "notes.txt"]);
+    assert!(!dirty(&[]));
+    // Renamed: the old one is gone.
+    std::fs::rename(p.join("a.md"), p.join("z.md")).unwrap();
+    assert!(dirty(&[]) && dirty(&["z.md"]));
+    std::fs::rename(p.join("z.md"), p.join("a.md")).unwrap();
+    assert!(!dirty(&["a.md"]));
+    for f in ["s/.gitignore", "s/tyr-model.yaml", ".tyrignore"] {
+        put(&p, f, "items: []\n");
+        assert!(dirty(&["a.md"]), "{f}");
+        gone(f);
+    }
+    // The model itself, taken out of the repository.
+    git(&p, &["rm", "-q", "--cached", "tyr-model.yaml"]);
+    git(&p, &["commit", "-qm", "no model"]);
+    assert!(dirty(&[]), "the model");
+    git(&p, &["add", "tyr-model.yaml"]);
+    git(&p, &["commit", "-qm", "model"]);
+    assert!(!dirty(&["a.md"]));
+
+    // A submodule's files are read as the project's: one in no commit of it counts.
+    let sub = d.path().join("sub");
+    put(&sub, "x.md", "one\n");
+    git(&sub, &["init", "-q"]);
+    git(&sub, &["add", "-A"]);
+    git(&sub, &["commit", "-qm", "sub"]);
+    let from = crate::vcs::testing::file_url(&sub);
+    git(
+        &p,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &from,
+            "sub",
+        ],
+    );
+    git(&p, &["commit", "-qm", "with it"]);
+    assert!(!dirty(&["a.md"]));
+    put(&p, "sub/y.md", "text\n");
+    assert!(!dirty(&["a.md"]));
+    assert!(dirty(&["a.md", "sub/y.md"]));
+}

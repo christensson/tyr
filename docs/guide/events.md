@@ -288,7 +288,7 @@ and `linked_as` at the test, `pass_younger` beside the counts.
   `note:` says that whether the run saw them is not known, and names up to five of the
   requirements and tests of its passes that read otherwise than in the commit, and tests linked
   since: `the project has uncommitted changes, SW-2, T-2 among them; …`. It names none where only
-  other files changed, such as code.
+  other files changed, such as code. A file not added to git counts only when tyr reads items in it.
 - In a sparse checkout, a `note:` says how many files of the project are left out: items in
   them are not judged. `--head HEAD` judges all of them.
 - Without `vcs: git`, or when no source names its commit, a `note:` gives the reason once.

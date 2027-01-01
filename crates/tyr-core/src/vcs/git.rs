@@ -389,8 +389,11 @@ struct Look {
     gone: Vec<(String, String)>,
     /// Files it leaves out of the work tree, likewise.
     left_out: Vec<(String, String)>,
-    /// Files it does not track.
-    untracked: Vec<String>,
+    /// Files it does not track, and whether the project reads something in them: a tag,
+    /// its model, a rule of what is scanned.
+    untracked: Vec<(String, bool)>,
+    /// Whether the project reads a file in a repository nested in it, such as a submodule.
+    in_nested: bool,
     /// Files it does not track and does not name, since a setting ignores them, that the
     /// project reads.
     ignored: Vec<String>,
@@ -637,6 +640,7 @@ impl Git {
                 old,
                 new: Some(id.clone()),
                 mode: Mode::Same,
+                beside: false,
             });
         }
         let gone = look.gone.iter().map(|(path, id)| FileChange {
@@ -646,6 +650,7 @@ impl Git {
             old: Some(id.clone()),
             new: None,
             mode: Mode::Same,
+            beside: false,
         });
         for mut c in self.unwatched(&look, lines, reads)?.into_iter().chain(gone) {
             // First from the base to the index, then from there to the file.
@@ -698,11 +703,12 @@ impl Git {
                 continue;
             };
             if flag == "?" {
-                unseen.remove(rest);
-                if reads.rule(rest) {
+                let rule = reads.rule(rest);
+                if rule {
                     rules.insert(rest);
                 }
-                look.untracked.push(rest.to_string());
+                let holds = unseen.remove(rest) || rule || reads.is_model(rest);
+                look.untracked.push((rest.to_string(), holds));
                 continue;
             }
             let Some((meta, path)) = rest.split_once('\t') else {
@@ -752,6 +758,7 @@ impl Git {
         }
         // A file in a submodule is that repository's.
         let within = |f: &str, d: &str| f.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
+        look.in_nested = unseen.iter().any(|f| nested.iter().any(|d| within(f, d)));
         look.ignored = (unseen.into_iter())
             .filter(|f| !nested.iter().any(|d| within(f, d)))
             .filter(|f| crate::store::present(&self.root.join(f)))
@@ -1340,7 +1347,7 @@ impl Vcs for Git {
     fn revision(&self, reads: &Reads) -> Result<Revision> {
         let commit = self.start(None)?;
         // `.` is the project's root (`-C`): another project's changes in the repository
-        // do not count. A file not added yet counts: the scan reads it.
+        // do not count. Of the files not added yet, `look` tells those that the project reads.
         // With `--branch` it says which commit it compared with: a commit that landed since
         // `commit` was read (kept for a whole command) would make its changes look like none.
         let status = self.run(&[
@@ -1351,15 +1358,22 @@ impl Vcs for Git {
             "--",
             ".",
         ])?;
+        let look = self.look(reads)?;
         let with = (status.lines()).find_map(|l| l.strip_prefix("# branch.oid "));
         let changed = match &commit {
-            Some(id) if with != Some(id.as_str()) => !self.changed(id, None, reads)?.is_empty(),
-            _ => status.lines().any(|l| !l.starts_with('#')),
+            Some(id) if with != Some(id.as_str()) => {
+                (self.changed(id, None, reads)?.iter()).any(|c| !c.beside)
+            }
+            // `1 .M S..U`: a submodule at its commit, with files in it that aren't added.
+            _ => (status.lines()).any(|l| match l.starts_with("1 .M S..U ") {
+                true => look.in_nested,
+                false => !l.starts_with(['#', '?']),
+            }),
         };
-        let look = self.look(reads)?;
         Ok(Revision {
             commit,
             dirty: changed
+                || look.untracked.iter().any(|(_, holds)| *holds)
                 || !look.gone.is_empty()
                 || !look.ignored.is_empty()
                 || !self.unwatched(&look, false, reads)?.is_empty(),
@@ -1389,7 +1403,8 @@ impl Vcs for Git {
         let to = head.map(|h| self.commit(h)).transpose()?;
         let (mut changes, look) = self.compared(&base, to.as_deref(), reads, head.is_none())?;
         // Files git does not track yet are new in the working tree.
-        for path in look.untracked.into_iter().chain(look.ignored) {
+        let ignored = look.ignored.into_iter().map(|p| (p, true));
+        for (path, holds) in look.untracked.into_iter().chain(ignored) {
             // Taken out of the index but there still: a change of the file, not a new one.
             if head.is_none()
                 && let Some(c) =
@@ -1406,6 +1421,7 @@ impl Vcs for Git {
                 old: None,
                 new: None,
                 mode: Mode::Same,
+                beside: !holds,
             });
         }
         Ok(changes)
@@ -1698,6 +1714,8 @@ impl Vcs for Git {
         let within = top != but && top.starts_with(&but);
         let left_out = |file: &Path| !within && file.starts_with(&but);
         Ok((status.split('\0'))
+            // Not added: what the project reads of these, `revision` counts.
+            .filter(|l| !l.starts_with("??"))
             .filter_map(|l| l.get(3..))
             .any(|file| !left_out(&top.join(file))))
     }
@@ -2025,6 +2043,7 @@ fn parse_raw_line(line: &str) -> Option<FileChange> {
             FileStatus::Modified => Mode::Differs,
             _ => Mode::Same,
         },
+        beside: false,
         old,
         new,
     })
@@ -2122,6 +2141,7 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
                 old: None,
                 new: None,
                 mode: Mode::Same,
+                beside: false,
             });
         } else if let Some(h) = line.strip_prefix("@@ ")
             && let Some(f) = out.last_mut()

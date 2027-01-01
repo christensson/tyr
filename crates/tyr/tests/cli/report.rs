@@ -1452,3 +1452,57 @@ fn a_baseline_without_results_says_so() {
     write_file(p, "tyr-model.yaml", &no_outcome);
     assert!(!told(&[]));
 }
+
+/// <tyr-item id="3f6d2b90-8c1e-4a57-9e02-71b5c0d4a611" type="integrationtest">
+/// A report calls its project clean beside files that aren't added and hold no item, such as
+/// notes or an older report; not with a requirement in such a file, also once it is added, in an
+/// ignored folder that the model reads or in the file's new name.
+/// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_report_is_clean_beside_files_not_added() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    if !git(p, &["init", "-q"]) {
+        return;
+    }
+    let item = |n: u32| {
+        format!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-00000000000{n}\" type=\"req\">\nStop.\n</tyr-item>\n"
+        )
+    };
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "vcs: git\nfiles:\n  - {name: markdown, tags: hidden}\nitems: [{name: req}]\n",
+    );
+    write_file(p, "r.md", &item(1));
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-qm", "base"]));
+    let of = || {
+        let r = tyr(p, &["report"]);
+        assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+        r.stdout
+    };
+    let clean = |out: &str| {
+        (
+            out.contains("(clean)"),
+            out.contains("(uncommitted changes)"),
+        )
+    };
+    let first = of();
+    assert_eq!(clean(&first), (true, false), "{first}");
+    write_file(p, "notes.txt", "Ask.\n");
+    write_file(p, "report.md", &first);
+    assert_eq!(of(), first);
+    write_file(p, "new.md", &item(2));
+    assert_eq!(clean(&of()), (false, true));
+    assert!(git(p, &["add", "new.md"]));
+    assert_eq!(clean(&of()), (false, true));
+    assert!(git(p, &["rm", "-qf", "--cached", "new.md"]));
+    write_file(p, ".git/info/exclude", "new.md\n");
+    assert_eq!(clean(&of()), (false, true));
+    std::fs::remove_file(p.join("new.md")).unwrap();
+    assert_eq!(of(), first);
+    std::fs::rename(p.join("r.md"), p.join("s.md")).unwrap();
+    assert_eq!(clean(&of()), (false, true));
+}

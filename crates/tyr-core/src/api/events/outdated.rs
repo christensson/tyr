@@ -803,6 +803,7 @@ impl Judged<'_> {
                     // The files of the run itself are no change of the project.
                     c.retain(|c| {
                         c.status != FileStatus::LeftOut
+                            && !c.beside
                             && (k != 0 || !self.inside.contains(&c.path))
                     });
                     if c.is_empty() {

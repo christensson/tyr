@@ -879,8 +879,8 @@ stamp: tyr 0.2.0 (4f2c9a1e07b3), model tyr-model.yaml sha256 3c1f0a2b4c5d, commi
 In JSON it is `stamp`, with the hashes whole: `tyr` (the version), `build` (the commit tyr
 was built from, for the binaries of this repository's workflows; a local build has none),
 `model` (`file` and the `sha256` of its bytes), with `vcs: git` `vcs` (`commit`, and
-`dirty`: true when the files under the project's root differ from it, files not added yet
-and nested projects included, ignored files only when tyr reads items in them;
+`dirty`: true when the files under the project's root differ from it, nested projects included; a
+file not added yet or ignored counts only when tyr reads items in it or it is one of the model's;
 `(uncommitted changes)` in text; and `left_out`: how many of the project's files a sparse
 checkout leaves out, `(clean, 3 files left out)` in text, absent when there are none) or the
 `problem` that kept git from being read (the report is made all the same), and `externals`

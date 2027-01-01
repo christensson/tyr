@@ -462,6 +462,7 @@ pub(super) fn changes(
                 old: None,
                 new: None,
                 mode: Mode::Same,
+                beside: false,
             });
         }
     } else if let Some(h) = head {
