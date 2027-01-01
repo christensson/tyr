@@ -377,7 +377,7 @@ left](configuration.md#editing-behaviour) above both views, until the files are 
 After a git merge it says there which items lack [what a branch
 changed](review-and-history.md#after-a-merge), until they have it back or the next commit.
 
-**Coverage** shows each rule as a sentence with how many items have the link, and the items
+**Coverage** shows for each rule how many items have the link, the rule as a sentence, and the items
 without it, as `tyr coverage` does; known gaps are counted beside the number and listed under their
 reason. The address says which view is open, so a reload stays on it.
 

@@ -1614,3 +1614,27 @@ fn notices_stand_out_of_the_way() {
     let form = include_str!("../itemize/form.rs");
     assert_eq!(form.matches("st().landed.set(true);").count(), 1);
 }
+
+/// <tyr-item id="b9e63eba-1de5-4b68-aab0-6a587e3ba667" type="unittest">
+/// Check's Coverage gives the number first, with its bar below it, then the rule's sentence, which
+/// has its least width and may break within a type name, then the items without the link.
+/// <tyr-link type="verifies" target="de72cdd2-f9bf-44d0-9e1e-d1d9c0711cbb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_gives_its_numbers_first() {
+    let code = include_str!("../views/check.rs");
+    let view = &code[code.find("fn coverage_view(").unwrap()..];
+    let places = [
+        r#"<th>"Linked"</th><th>"Rule"</th><th>"Not linked"</th>"#,
+        r#"format!("{}/{}", r["covered"], r["total"])"#,
+        "crate::model::bar(&r, pct)",
+        r#"<td class="rule">{breakable(r["sentence"]"#,
+        "missing.iter()",
+    ]
+    .map(|p| view.find(p).unwrap_or_else(|| panic!("{p}")));
+    assert!(places.is_sorted(), "{places:?}");
+    assert!(code.contains("split_inclusive('_')") && code.contains("<wbr/>"));
+    let css = include_str!("../../static/tyr.css");
+    assert!(css.contains("\n.coverage .bar { width: 80px;"));
+    assert!(css.contains("\n.coverage td.rule { min-width: 12em; }"));
+}

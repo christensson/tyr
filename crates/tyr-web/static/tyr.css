@@ -834,6 +834,9 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; background: var(--warn); }
 .fill.full { background: var(--ok); }
+.coverage .bar { width: 80px; margin: 2px 0 2px auto; }
+.coverage td { vertical-align: top; }
+.coverage td.rule { min-width: 12em; }
 .coverage .chip { margin-right: 4px; }
 .coverage td.num .muted { font: var(--t-xs) var(--sans); white-space: nowrap; }
 .known-chips { display: flex; flex-wrap: wrap; row-gap: 4px; }

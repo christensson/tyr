@@ -1309,3 +1309,17 @@ Where an item's key, short id or id is typed whole in the web UI's Go to, upper 
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="de72cdd2-f9bf-44d0-9e1e-d1d9c0711cbb" type="sw-req" status="implemented">
+```
+
+### Read the coverage at every width
+
+Check's Coverage in the web UI shall give for each rule first how many items have the link, then the rule as the sentence of `tyr coverage`, then the items without it. The sentence shall wrap, also within a long type name, so that in a window from 700 px on no number is cut off or out of view.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-99</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

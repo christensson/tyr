@@ -676,6 +676,7 @@ RuleCoverage.other_types
 RuleCoverage.other_version
 RuleCoverage.percent
 RuleCoverage.rule
+RuleCoverage.sentence
 RuleCoverage.severity
 RuleCoverage.test_gone
 RuleCoverage.test_gone_items
@@ -861,6 +862,7 @@ model.coverage_rules[].except
 model.coverage_rules[].item_types
 model.coverage_rules[].link
 model.coverage_rules[].other_types
+model.coverage_rules[].sentence
 model.coverage_rules[].severity
 model.display
 model.display.names

@@ -653,7 +653,8 @@ type names as links in the accent and link names in `code`, then the pill, `cove
 in mono and Check's `.bar`, "none written yet" for none, and "N not linked" linking to
 Search with the rule's query; under 760 px the counts go below the sentence. What a rule's
 exceptions excuse follows over the full width (`.mt-except`, muted, `--t-sm`), in `tyr
-coverage`'s lines, also in Check's coverage table; `no item needs it` stands for the numbers
+coverage`'s lines, also in Check's coverage table (the number first with its bar below, then the
+sentence, which breaks after each `_`, then what is not linked); `no item needs it` stands for the numbers
 when that is all. A rule that
 could check nothing says "not checked" once, with the project not available. Then a card
 per item type in the model's order (`.mt-card`, `id="type-NAME"`, the anchor the type names

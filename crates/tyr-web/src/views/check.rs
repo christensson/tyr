@@ -353,11 +353,21 @@ pub(super) fn first(list: &mut Vec<KnownGaps>, mut n: usize) {
     list.retain(|g| !g.items.is_empty());
 }
 
+/// A rule's sentence, whose type names may break after each `_`.
+fn breakable(sentence: &str) -> AnyView {
+    let parts = sentence.split_inclusive('_');
+    parts
+        .map(|t| view! { {t.to_string()}<wbr/> })
+        .collect_view()
+        .into_any()
+}
+
+/// The numbers first: what follows them wraps, and never pushes them out of view.
 fn coverage_view(v: Value) -> AnyView {
     let rules = v["rules"].as_array().cloned().unwrap_or_default();
     view! {
         <table class="coverage">
-            <thead><tr><th>"Rule"</th><th>"Linked"</th><th></th><th>"Not linked"</th></tr></thead>
+            <thead><tr><th>"Linked"</th><th>"Rule"</th><th>"Not linked"</th></tr></thead>
             <tbody>{rules.into_iter().map(|r| {
                 // No percent: no items, or nothing of the rule could be checked.
                 let pct = r["percent"].as_f64();
@@ -368,20 +378,20 @@ fn coverage_view(v: Value) -> AnyView {
                 let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
                 view! {
                     <tr>
-                        <td>{r["rule"].as_str().unwrap_or("").to_string()}</td>
                         {match pct {
                             Some(pct) => view! {
                                 <td class="num">
                                     {format!("{}/{}", r["covered"], r["total"])}
+                                    {crate::model::bar(&r, pct)}
                                     {(known > 0).then(|| view! { <div class="muted">{known_gaps::counted(known)}</div> })}
                                 </td>
-                                <td>{crate::model::bar(&r, pct)}</td>
                             }.into_any(),
-                            None if unchecked.is_none() => view! { <td class="num muted">{none}</td><td></td> }.into_any(),
-                            None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
+                            None if unchecked.is_none() => view! { <td class="num muted">{none}</td> }.into_any(),
+                            None => view! { <td class="num warn">"not checked"</td> }.into_any(),
                         }}
+                        <td class="rule">{breakable(r["sentence"].as_str().unwrap_or(""))}</td>
                         <td>
-                            {missing.iter().map(|m| item_chip(whole_name(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
+                            <div class="known-chips">{missing.iter().map(|m| item_chip(whole_name(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}</div>
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                             {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
                             {crate::model::doubts(&r).into_iter().map(|t| view! { <div class="warn">{t}</div> }).collect_view()}
