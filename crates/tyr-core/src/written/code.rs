@@ -2,7 +2,7 @@
 //! where marks would show as text; the words around them as [`super::texts`] has them.
 //!
 //! The dangerous error is a line that the report leaves out, shows twice or joins to another:
-//! so the lines come from the two texts, never from the words, which don't keep a removed
+//! so the lines come from the two texts, never from the words, which don't keep every removed
 //! line's end nor a changed indent. Read without the `+` lines a block is the old one,
 //! without the `-` lines the new one.
 
@@ -81,6 +81,7 @@ pub(super) fn diff(old: &str, new: &str, spacing: bool) -> Vec<Quoted> {
                 run.push(Words {
                     op: w.op,
                     text: piece.to_string(),
+                    within: w.within && k == 0,
                 });
             }
         }

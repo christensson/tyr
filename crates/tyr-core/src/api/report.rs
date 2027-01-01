@@ -710,6 +710,9 @@ pub struct TextChange {
 pub struct Words {
     pub op: crate::diff::Op,
     pub text: String,
+    /// As [`crate::diff::Words::within`].
+    #[serde(skip)]
+    pub within: bool,
 }
 
 /// An item that changed, or a document whose own fields did (type `tyr-doc`), with what

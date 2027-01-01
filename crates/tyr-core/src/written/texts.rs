@@ -33,6 +33,7 @@ pub(super) fn by_words(old: &str, new: &str) -> Vec<Words> {
         .map(|w| Words {
             op: w.op,
             text: w.text,
+            within: w.within,
         })
         .collect()
 }
@@ -41,24 +42,31 @@ pub(super) fn by_words(old: &str, new: &str) -> Vec<Words> {
 /// line's Markdown prefix (heading, list or quote marker); no piece crosses a line.
 pub(super) fn lines(words: &[Words], whole: bool) -> Vec<Quoted> {
     let mut lines: Vec<Vec<(Op, &str)>> = vec![Vec::new()];
+    // The lines that start with what was removed from the middle of one.
+    let mut within = vec![false];
     for w in words {
         #[cfg(test)]
         crate::growth::step_by(w.text.len());
         for (k, piece) in w.text.split('\n').enumerate() {
             if k > 0 {
                 lines.push(Vec::new());
+                within.push(false);
             }
             if !piece.is_empty() {
-                lines.last_mut().expect("a line").push((w.op, piece));
+                let line = lines.last_mut().expect("a line");
+                if line.is_empty() && k == 0 && w.within {
+                    *within.last_mut().expect("a line") = true;
+                }
+                line.push((w.op, piece));
             }
         }
     }
-    (lines.iter())
-        .map(|l| Quoted::Words(pieces(l, whole)))
+    (lines.iter().zip(within))
+        .map(|(l, within)| Quoted::Words(pieces(l, whole, within)))
         .collect()
 }
 
-fn pieces(l: &[(Op, &str)], whole: bool) -> Vec<Piece> {
+fn pieces(l: &[(Op, &str)], whole: bool, within: bool) -> Vec<Piece> {
     let equal = |text: &str| piece(Op::Equal, text);
     if whole || l.iter().all(|(o, _)| *o == Op::Equal) {
         return l.iter().map(|(_, t)| equal(t)).collect();
@@ -75,7 +83,10 @@ fn pieces(l: &[(Op, &str)], whole: bool) -> Vec<Piece> {
         true => (side(Op::Insert), Op::Insert),
         false => (new, Op::Delete),
     };
-    let p = prefix_len(&basis);
+    let p = match within && left_out == Op::Insert {
+        true => 0,
+        false => prefix_len(&basis),
+    };
     let mut out = Vec::new();
     if p > 0 {
         out.push(equal(&basis[..p]));

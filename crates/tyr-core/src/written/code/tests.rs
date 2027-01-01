@@ -90,7 +90,7 @@ fn every_line_of_a_code_block_is_told_once() {
 /// <tyr-item id="5b1f0d5e-7a51-4c39-9f0f-1d6a2f3e8c02" type="unittest">
 /// A code block added or taken out whole keeps its lines, beside one that stays as it is and
 /// one that changed; a fence that changed is among the lines; text made code and code made text
-/// lose no line; a block in a list's entry is one and ends; spacing alone is no change where it is not to count.
+/// lose no line, paragraphs beside a block neither; a block in a list's entry is one and ends; spacing alone is no change where it is not to count.
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -135,7 +135,26 @@ fn whole_code_blocks_and_their_fences() {
         d.contains("> ```diff\n> +int x;\n> +int y;\n> ```\n"),
         "{d}"
     );
-    assert!(d.contains("<del>int x; int y;</del>"), "{d}");
+    assert!(
+        d.contains("> <del>int x;</del>\n> <del>int y;</del>\n> ```diff\n"),
+        "{d}"
+    );
+    // Paragraphs and a block taken out together, and before a block that stays.
+    let d = of("A.\n\nB.\n\n```\nx\n```\n\nC.\n\nD.\n", "A.\n\nD.\n");
+    assert_eq!(
+        d,
+        concat!(
+            "> A.\n>\n> <del>B.</del>\n>\n> ```diff\n> -x\n> ```\n>\n",
+            "> <del>C.</del>\n>\n> D.\n"
+        )
+    );
+    let d = of("A.\n\nB.\n\n```\nx\n```\n", "```\nx\n```\n");
+    assert_eq!(
+        d,
+        "> <del>A.</del>\n>\n> <del>B.</del>\n>\n> ```\n> x\n> ```\n"
+    );
+    let d = of("A.\n\n```\nx\n```\n\nB.\n", "A.\n\n```\nx\n```\n");
+    assert_eq!(d, "> A.\n>\n> ```\n> x\n> ```\n>\n> <del>B.</del>\n");
     // A text all gone keeps its lines, unmarked.
     assert_eq!(
         of("A.\n\n```\nx\ny\n```\n", ""),

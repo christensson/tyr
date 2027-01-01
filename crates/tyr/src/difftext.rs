@@ -635,6 +635,7 @@ impl DiffText<'_> {
             true => vec![Words {
                 op: Op::Delete,
                 text: t.old.clone(),
+                within: false,
             }],
             false => words(&t.old, &t.new),
         };
@@ -647,11 +648,24 @@ impl DiffText<'_> {
                 Op::Delete => (del().strikethrough(), "[-", "-]"),
                 Op::Insert => (add(), "{+", "+}"),
             };
-            // The whitespace after the words stays outside the marks.
-            let body = w.text.trim_end();
-            let space = &w.text[body.len()..];
+            // The whitespace after the words stays outside the marks, as what stands before them.
+            let text = w.text.trim_start();
+            out.push_str(&w.text[..w.text.len() - text.len()]);
+            let body = text.trim_end();
+            let space = &text[body.len()..];
             if self.marks {
                 out.push_str(&format!("{open}{body}{close}{space}"));
+            } else if w.op == Op::Delete {
+                // Each line in its own colour: a field's lines are indented later.
+                for (k, line) in body.split('\n').enumerate() {
+                    let words = line.trim_start();
+                    out.push_str(if k > 0 { "\n" } else { "" });
+                    out.push_str(&line[..line.len() - words.len()]);
+                    if !words.is_empty() {
+                        out.push_str(&paint(self.styles, style, words));
+                    }
+                }
+                out.push_str(space);
             } else {
                 out.push_str(&format!("{}{space}", paint(self.styles, style, body)));
             }
@@ -1087,7 +1101,8 @@ mod tests {
 
     /// <tyr-item id="347c380f-b240-4ff3-b50f-f82ddbc43b78" type="unittest">
     /// A long field in `tyr diff` stands among the fields, its change below its name,
-    /// indented, in the layout asked for; a short one stays on one line.
+    /// indented, in the layout asked for; a short one stays on one line. Compared by words,
+    /// removed lines stay lines, on a terminal each with its own colour.
     /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
     /// </tyr-item>
@@ -1179,7 +1194,31 @@ mod tests {
             out
         };
         assert_eq!(body("- a\n- b", ""), "~ x:\n  [-- a\n  - b-]\n");
+        assert_eq!(
+            body("- a\n- b\n- c", "- c"),
+            "~ x:\n  [-- a\n  - b-]\n  - c\n"
+        );
+        assert_eq!(body("a.\n\nb c.", "a."), "~ x:\n  a.\n\n  [-b c.-]\n");
         assert_eq!(body("a\nb", "a b"), format!("~ x:\n  {ONLY_SPACING}\n"));
+        let mut out = String::new();
+        let colored = Styles {
+            color: true,
+            tools: false,
+        };
+        let t = TextDiff {
+            old: "a\n  - b c\n\nd\n".into(),
+            new: "a\n".into(),
+            hunks: Vec::new(),
+        };
+        DiffText {
+            layout: Layout::Words,
+            width: 80,
+            marks: false,
+            styles: &colored,
+        }
+        .text(&mut out, &t);
+        let gone = |t: &str| paint(&colored, del().strikethrough(), t);
+        assert_eq!(out, format!("a\n  {}\n\n{}\n", gone("- b c"), gone("d")));
         assert_eq!(words[1], format!("  {long}[-2-] {{+3+}} s"));
         let side = show(Layout::SideBySide, 120);
         assert!(side.iter().all(|l| columns(l) <= 120), "{side:?}");

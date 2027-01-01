@@ -540,6 +540,10 @@ fn the_page_is_small_and_plain() {
             "\n<code>| a | b |</code>\n\n- one <ins>two</ins>\n"
         )
     );
+    assert_eq!(
+        quote("A.\r\n\r\n- b\r\n- c\r\n\r\nD.\r\n", "A.\r\n\r\nD.\r\n"),
+        "A.\n\n- <del>b</del>\n- <del>c</del>\n\nD.\n"
+    );
 }
 
 /// <tyr-item id="4697459c-db51-478a-89f4-8119a0014784" type="unittest">

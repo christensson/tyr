@@ -5,6 +5,8 @@
 //! renders the same result, so a diff never depends on what a version control system
 //! prints.
 
+use std::ops::Range;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 use similar::{Algorithm, DiffOp, DiffTag, capture_diff_slices, diff_ratio, group_diff_ops};
@@ -260,6 +262,8 @@ fn inline(old: &[&str], new: &[&str]) -> Option<(LineSegs, LineSegs)> {
 pub struct Words {
     pub op: Op,
     pub text: String,
+    /// Removed from the middle of a line on: a `- ` it starts with began no entry of a list.
+    pub within: bool,
 }
 
 /// Each word with the whitespace that follows it.
@@ -281,42 +285,171 @@ fn spaced_words(text: &str) -> Vec<(&str, &str)> {
 
 /// The word diff of two texts: one running text with removed and added words marked.
 /// Only words are compared, so a paragraph that was merely wrapped differently is equal.
-/// Kept words carry the whitespace of the new text. A removed word stays on its line, its own
-/// line breaks gone, but in a text that is all gone: that has no other lines.
+/// Kept and added words carry the whitespace of the new text, always. Removed lines keep their
+/// own line breaks (as `\n`), and begin with the breaks and the indent before them that the new
+/// text has not there; what was removed within a line, and one line that others replaced, stays on the line of the words
+/// around it.
 pub fn words(old: &str, new: &str) -> Vec<Words> {
     let a = spaced_words(old);
     let b = spaced_words(new);
     let ka: Vec<&str> = a.iter().map(|w| w.0).collect();
     let kb: Vec<&str> = b.iter().map(|w| w.0).collect();
+    let ops: Vec<(DiffTag, Range<usize>, Range<usize>)> =
+        (capture_diff_slices(Algorithm::Myers, &ka, &kb).iter())
+            .map(|op| op.as_tag_tuple())
+            .collect();
+    let kept = kept_by_lines(&a, &b, &ops);
     let mut out: Vec<Words> = Vec::new();
-    let mut put = |op: Op, (word, space): (&str, &str)| {
-        match out.last_mut() {
-            Some(w) if w.op == op => w.text.push_str(word),
-            _ => out.push(Words {
-                op,
-                text: word.to_string(),
-            }),
+    // The removed words not yet given, and the next word of the new text.
+    let mut gone = 0..0;
+    let mut j = 0;
+    for (tag, or, nr) in ops {
+        for i in or.clone() {
+            if kept[i] {
+                removed(&mut out, &a, &b, std::mem::take(&mut gone), j, false);
+                put(&mut out, Op::Equal, &[b[j].0, b[j].1], false);
+                j += 1;
+            } else {
+                gone = if gone.is_empty() {
+                    i..i + 1
+                } else {
+                    gone.start..i + 1
+                };
+            }
         }
-        let w = out.last_mut().expect("pushed above");
-        let joined = op == Op::Delete && !b.is_empty() && space.contains('\n');
-        w.text.push_str(if joined { " " } else { space });
-    };
-    for op in capture_diff_slices(Algorithm::Myers, &ka, &kb) {
-        let (tag, or, nr) = op.as_tag_tuple();
-        if tag == DiffTag::Equal {
-            for i in nr {
-                put(Op::Equal, b[i]);
+        if matches!(tag, DiffTag::Insert | DiffTag::Replace) {
+            removed(&mut out, &a, &b, std::mem::take(&mut gone), j, true);
+            for w in &b[j..nr.end] {
+                put(&mut out, Op::Insert, &[w.0, w.1], false);
             }
-        } else {
-            for i in or {
-                put(Op::Delete, a[i]);
-            }
-            for i in nr {
-                put(Op::Insert, b[i]);
-            }
+            j = nr.end;
         }
     }
+    removed(&mut out, &a, &b, gone, j, false);
     out
+}
+
+fn put(out: &mut Vec<Words>, op: Op, texts: &[&str], within: bool) {
+    #[cfg(test)]
+    crate::growth::step();
+    if out.last().is_none_or(|w| w.op != op) {
+        let text = String::new();
+        out.push(Words { op, text, within });
+    }
+    let w = out.last_mut().expect("pushed above");
+    texts.iter().for_each(|t| w.text.push_str(t));
+}
+
+/// Whether word `i`, or the end of the text, stands at the start of a line.
+fn starts_line(words: &[(&str, &str)], i: usize) -> bool {
+    i == 0 || i == words.len() || words[i - 1].1.contains('\n')
+}
+
+/// Which words of the old text are kept. Of entries that start alike the comparison can take the
+/// start of one and the end of the next: where whole lines were removed and nothing else, those
+/// lines are the removed words.
+fn kept_by_lines(
+    a: &[(&str, &str)],
+    b: &[(&str, &str)],
+    ops: &[(DiffTag, Range<usize>, Range<usize>)],
+) -> Vec<bool> {
+    let mut kept = vec![false; a.len()];
+    // Where a line of both texts starts, with nothing added since.
+    let mut from: Option<(usize, usize)> = None;
+    for (tag, or, nr) in ops {
+        if *tag == DiffTag::Equal {
+            for (i, j) in or.clone().zip(nr.clone()) {
+                if starts_line(a, i) && starts_line(b, j) {
+                    whole_lines(&mut kept, a, b, from, (i, j));
+                    from = Some((i, j));
+                }
+                kept[i] = true;
+            }
+        } else if nr.is_empty() {
+            from = from.or((starts_line(a, or.start) && starts_line(b, nr.start))
+                .then_some((or.start, nr.start)));
+        } else {
+            from = None;
+        }
+    }
+    whole_lines(&mut kept, a, b, from, (a.len(), b.len()));
+    kept
+}
+
+/// Between two such places: if the lines of the old text, some of them left out, are the words
+/// of the new one, those left out are what was removed.
+fn whole_lines(
+    kept: &mut [bool],
+    a: &[(&str, &str)],
+    b: &[(&str, &str)],
+    from: Option<(usize, usize)>,
+    (to_i, to_j): (usize, usize),
+) {
+    let Some((from_i, mut j)) = from else { return };
+    if to_i - from_i == to_j - j {
+        return;
+    }
+    let mut stays = Vec::with_capacity(to_i - from_i);
+    for line in a[from_i..to_i].split_inclusive(|w| w.1.contains('\n')) {
+        #[cfg(test)]
+        crate::growth::step_by(line.len());
+        let same = line.len() <= to_j - j && line.iter().zip(&b[j..]).all(|(a, b)| a.0 == b.0);
+        stays.extend(line.iter().map(|_| same));
+        j += if same { line.len() } else { 0 };
+    }
+    if j == to_j {
+        kept[from_i..to_i].copy_from_slice(&stays);
+    }
+}
+
+/// The words `gone` of the old text, before word `j` of the new one, which `replaced` them.
+fn removed(
+    out: &mut Vec<Words>,
+    a: &[(&str, &str)],
+    b: &[(&str, &str)],
+    gone: Range<usize>,
+    j: usize,
+    replaced: bool,
+) {
+    let Some(last) = gone.clone().last() else {
+        return;
+    };
+    // A text's last white space: its line breaks, and the indent after them.
+    let breaks = |space: &str| space.matches('\n').count();
+    fn indent(space: &str) -> &str {
+        space.rsplit('\n').next().unwrap_or_default()
+    }
+    let lines = a[gone.start..last].iter().any(|w| w.1.contains('\n'));
+    // A new line begins after them anyhow, and they are more than words of one line.
+    let apart = starts_line(b, j) && (lines || !replaced);
+    let starts = starts_line(a, gone.start);
+    let before = match gone.start {
+        0 => "",
+        i => a[i - 1].1,
+    };
+    if let Some(w) = out.last().filter(|_| apart && starts) {
+        let has = &w.text[w.text.trim_end().len()..];
+        let lead = match breaks(before).saturating_sub(breaks(has)) {
+            0 => (indent(before).strip_prefix(indent(has)).unwrap_or_default()).to_string(),
+            n => "\n".repeat(n) + indent(before),
+        };
+        put(out, Op::Delete, &[&lead], !starts);
+    }
+    for w in &a[gone.start..last] {
+        put(out, Op::Delete, &[w.0, &w.1.replace("\r\n", "\n")], !starts);
+    }
+    let (word, space) = a[last];
+    let space = match space.contains('\n') {
+        true if apart && (starts || lines) => space.replace("\r\n", "\n"),
+        true => " ".into(),
+        // The old text ended here.
+        false if space.is_empty() && lines && replaced => match apart {
+            true => "\n".repeat(breaks(before).max(1)),
+            false => " ".into(),
+        },
+        false => space.into(),
+    };
+    put(out, Op::Delete, &[word, &space], !starts);
 }
 
 /// A three-way merge of two edits of one text: what [`merge`] gives.
@@ -656,6 +789,109 @@ mod tests {
             assert_eq!(w.len(), 1);
             assert_eq!((w[0].op, w[0].text.as_str()), (op, text));
         }
+    }
+
+    /// <tyr-item id="11bbd63a-cd62-461e-860a-0fa17e07a767" type="unittest">
+    /// Lines removed from a text that stays keep their own line breaks and blank lines in a word
+    /// diff, at its start, in its middle and at its end, entries that start alike whole; a
+    /// word removed within a line or at its end, and a line that others replaced, make no new
+    /// line. CR LF makes no change and is not in what was removed.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn removed_lines_keep_their_breaks() {
+        // As a text: `[-removed-]`, `{+added+}`.
+        let cases = [
+            // A paragraph: at the start, in the middle, at the end; two; the last two lines.
+            ("A b.\n\nC.\n", "C.\n", "[-A b.\n\n-]C.\n"),
+            ("A.\n\nB c.\n\nD.\n", "A.\n\nD.\n", "A.\n\n[-B c.\n\n-]D.\n"),
+            ("A.\n\nB c.\n", "A.\n", "A.\n[-\nB c.\n-]"),
+            ("A.\n\nB\nc.", "A.", "A.[-\n\nB\nc.-]"),
+            (
+                "A.\n\nB.\n\nC.\n\nD.",
+                "A.\n\nD.",
+                "A.\n\n[-B.\n\nC.\n\n-]D.",
+            ),
+            // Entries that start alike, one nested.
+            (
+                "- when a;\n- when b;\n  - when c\n- when d\n",
+                "- when a;\n- when d\n",
+                "- when a;\n[-- when b;\n  - when c\n-]- when d\n",
+            ),
+            (
+                "- the pump stops the valve\n- the valve opens\n",
+                "- the valve opens\n",
+                "[-- the pump stops the valve\n-]- the valve opens\n",
+            ),
+            ("- a\n  - b\n- c\n", "- a\n- c\n", "- a\n[-  - b\n-]- c\n"),
+            ("- a\n  - b\n  - c", "- a\n  - c", "- a\n  [-- b\n  -]- c"),
+            // Within a line, at its end, at the text's, and a word that is a line.
+            ("a b c\nd", "a c\nd", "a [-b -]c\nd"),
+            ("a b\nc", "a\nc", "a\n[-b -]c"),
+            ("a b\n", "a\n", "a\n[-b -]"),
+            ("a\nb\nc\n", "a\nc\n", "a\n[-b\n-]c\n"),
+            // Joined, and wrapped anew.
+            ("A.\n\nB.\n", "A. B.\n", "A. B.\n"),
+            ("A.\n\nB.\n\nC.\n", "A. C.\n", "A. [-B. -]C.\n"),
+            ("a b\nc d\n", "a\nb c\nd\n", "a\nb c\nd\n"),
+            // From the middle of a line on.
+            ("a b.\n\nC.\n\nD.", "a\n\nD.", "a\n\n[-b.\n\nC.\n\n-]D."),
+            ("a b\nc d e\n", "a e\n", "a [-b\nc d -]e\n"),
+            // Replaced.
+            (
+                "A.\n\nB.\n\nC.",
+                "A.\n\nX.\n\nC.",
+                "A.\n\n[-B. -]{+X.\n\n+}C.",
+            ),
+            (
+                "# B\n\nIt b.\n\nC.",
+                "D.\n\nC.",
+                "[-# B\n\nIt b.\n\n-]{+D.\n\n+}C.",
+            ),
+            ("A.\n\nb\nc", "A.\n\nd", "A.\n\n[-b\nc\n\n-]{+d+}"),
+            ("a b", "a c", "a [-b-]{+c+}"),
+        ];
+        for (old, new, want) in cases {
+            for ends in ["\n", "\r\n"] {
+                let (old, new) = (old.replace('\n', ends), new.replace('\n', ends));
+                let w = words(&old, &new);
+                let of = |ops: [Op; 2]| -> Vec<&str> {
+                    (w.iter().filter(|w| ops.contains(&w.op)))
+                        .flat_map(|w| w.text.split_whitespace())
+                        .collect()
+                };
+                // No word is lost, the new text keeps every byte.
+                assert!(
+                    of([Op::Equal, Op::Delete])
+                        .into_iter()
+                        .eq(old.split_whitespace())
+                );
+                let now = w.iter().filter(|w| w.op != Op::Delete);
+                assert_eq!(now.map(|w| w.text.as_str()).collect::<String>(), new);
+                let shown: String = (w.iter())
+                    .map(|w| match w.op {
+                        Op::Equal => w.text.clone(),
+                        Op::Delete => format!("[-{}-]", w.text),
+                        Op::Insert => format!("{{+{}+}}", w.text),
+                    })
+                    .collect();
+                assert!(ends == "\n" || !shown.replace("\r\n", "").contains('\r'));
+                assert!(
+                    w.iter()
+                        .all(|w| w.op != Op::Delete || !w.text.contains('\r'))
+                );
+                assert_eq!(shown.replace("\r\n", "\n"), want, "{old:?} {new:?}");
+            }
+        }
+        // Linear in the text, however many entries were removed.
+        let text = |n: usize, one: &str| -> String {
+            (0..n).map(|k| format!("- entry {k}\n{one}")).collect()
+        };
+        let of = |n| (text(n, "- entry of old\n"), text(n, ""));
+        let (small, large) = (of(50), of(800));
+        let run = |(a, b): &(String, String)| drop(words(a, b));
+        let g = crate::growth::growth(50, || run(&small), || run(&large));
+        assert!(g.ratio() < crate::growth::LIMIT, "{g}");
     }
 
     /// <tyr-item id="f86d646d-414b-4682-9e26-ced96eeba4eb" type="unittest">

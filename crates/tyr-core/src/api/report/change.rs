@@ -204,6 +204,7 @@ fn text_change(
                 .map(|w| Words {
                     op: w.op,
                     text: w.text,
+                    within: w.within,
                 })
                 .collect(),
             false => Vec::new(),

@@ -1063,6 +1063,66 @@ fn diff_long_field() {
     assert_eq!(f.as_object().unwrap().len(), 3, "name, old, new: {f}");
 }
 
+/// <tyr-item id="8fdd1d8e-848d-4749-bcdb-8628d843f9a2" type="integrationtest">
+/// A paragraph and an entry of a list removed from a text that stays have their own lines in
+/// each output that shows it: `diff` by words, the release notes, and the change report as
+/// Markdown, as a page and in `words` of its JSON; with CR LF the same.
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn removed_lines_stay_lines() {
+    let text = "\n\nLit when:\n\n- pressed;\n- held;\n- braking.\n\nIt dims.\n\nIt fades.\n\n";
+    let now = "\n\nLit when:\n\n- pressed;\n- braking.\n\nIt fades.\n\n";
+    for ends in ["\n", "\r\n"] {
+        let d = market_project();
+        let p = d.path();
+        if !git(p, &["--version"]) {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+        std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+        let file = |text: &str| {
+            format!(
+                "# Lamp\n\n<tyr-item id=\"{LAMP}\" type=\"req\">\n\n### Lamp{text}</tyr-item>\n"
+            )
+            .replace('\n', ends)
+        };
+        std::fs::write(p.join("lamp.md"), file(text)).unwrap();
+        assert!(git(p, &["init", "-q"]));
+        assert!(git(p, &["config", "core.autocrlf", "false"]));
+        assert!(git(p, &["add", "-A"]));
+        assert!(git(p, &["commit", "-q", "-m", "First"]));
+        std::fs::write(p.join("lamp.md"), file(now)).unwrap();
+        let shown = |args: &[&str], want: &str| {
+            let r = tyr(p, args);
+            let out = r.stdout.replace("\r\n", "\n");
+            assert!(out.contains(want), "{args:?} {ends:?}: {out}{}", r.stderr);
+        };
+        shown(
+            &["diff", "--style", "words"],
+            "- pressed;\n[-- held;-]\n- braking.\n\n[-It dims.-]\n\nIt fades.\n",
+        );
+        let marked = "> - pressed;\n> - <del>held;</del>\n> - braking.\n>\n> <del>It dims.</del>\n>\n> It fades.\n";
+        shown(&["report", "--base", "HEAD"], marked);
+        shown(&["diff", "--base", "HEAD", "--markdown"], marked);
+        shown(
+            &["report", "--base", "HEAD", "--format", "html"],
+            "- pressed;\n- <del>held;</del>\n- braking.\n\n<del>It dims.</del>\n\nIt fades.\n",
+        );
+        let r = tyr(p, &["report", "--base", "HEAD", "--format", "json"]);
+        let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        let words = v["changed"]["rows"][0]["text"]["words"].as_array();
+        let gone: Vec<&str> = (words.expect(&r.stdout).iter())
+            .filter(|w| w["op"] == "delete")
+            .map(|w| w["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(gone, ["- held;\n", "It dims.\n\n"]);
+    }
+}
+const LAMP: &str = "f47d0c52-a03c-4a2a-978b-f94f4fdc67d0";
+
 /// <tyr-item id="3e8d1c47-9b2a-4f65-8c0e-7a4d2b9f6e15" type="integrationtest">
 /// `log` and `diff` of the whole project show what commits did to the model, a line each,
 /// and the external project's changes, marked with its project; a commit of the repository

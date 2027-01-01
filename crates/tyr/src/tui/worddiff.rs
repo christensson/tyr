@@ -249,9 +249,13 @@ fn merge(runs: &[diff::Words], new: &[(Style, char)]) -> Vec<(Style, char)> {
     for w in runs {
         match w.op {
             Op::Delete => {
-                // The blanks after removed words are not struck through.
+                // The blanks after removed words and a line's indent are not struck through.
                 let body = w.text.trim_end();
-                out.extend(body.chars().map(|c| (gone, c)));
+                let mut indent = body.starts_with(char::is_whitespace);
+                out.extend(body.chars().map(|c| {
+                    indent = c == '\n' || indent && c.is_whitespace();
+                    (if indent { Style::new() } else { gone }, c)
+                }));
                 let space = &w.text[body.len()..];
                 out.extend(space.chars().map(|c| (Style::new(), c)));
                 // Removed words that ended the old paragraph: a blank before what follows.
@@ -369,6 +373,26 @@ mod tests {
             .find(|s| s.content.contains("Apply"))
             .unwrap();
         assert_eq!(apply.style, Style::new());
+    }
+
+    /// <tyr-item id="cbb43184-e411-4341-bb01-a5aeceaa49bc" type="unittest">
+    /// Compared by words inline, the lines removed from a paragraph stay lines of their own,
+    /// at its end too; a word removed at the end of a line makes none.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn inline_keeps_removed_lines() {
+        let merged = |old: &str, new: &str| {
+            let r = compare(old, new, false, usize::MAX);
+            let m = changed(&r)[0].merged.clone().unwrap();
+            let lines = m.iter().map(|l| text(l).trim_end().to_string());
+            (lines.collect::<Vec<_>>(), styled(&m, Modifier::CROSSED_OUT))
+        };
+        let (lines, gone) = merged("One.\nTwo is.\nThree is.\nFour.", "One.\nFour.");
+        assert_eq!(lines, ["One.", "Two is.", "Three is.", "Four."]);
+        assert_eq!(gone, ["Two is.", "Three is."]);
+        assert_eq!(merged("One.\nTwo is.", "One.").0, ["One.", "Two is."]);
+        assert_eq!(merged("One so\ntwo.", "One\ntwo.").0, ["One", "so two."]);
     }
 
     /// <tyr-item id="c47e2a90-3d5b-4f1e-8a6c-2b9d0e7f5a33" type="unittest">

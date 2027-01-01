@@ -131,7 +131,7 @@ fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
 /// Word diff keeps Markdown working: a changed heading, list item or quote keeps its
 /// marker before the marks, and a fenced code block with a change is shown as a `diff`
 /// block of its old and new lines, not with marks inside the code. A text all gone or all new
-/// keeps its lines.
+/// keeps its lines, and so do the lines removed from one that stays, marked line by line.
 /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -176,6 +176,26 @@ fn word_diff_keeps_markdown_working() {
         );
         assert_eq!(diff("", text, DiffMarks::Html), quoted);
     }
+    // Lines gone from a text that stays: each marked on its own, a blank one not.
+    let was = "When:\n\n- in a\n  - or b\n- in c\n\n## Old\n\nGone\ntoo.\n\nEnd.\n";
+    for was in [was.to_string(), was.replace('\n', "\r\n")] {
+        assert_eq!(
+            diff(&was, "When:\n\n- in c\n\nEnd.\n", DiffMarks::Markdown),
+            concat!(
+                "> When:\n>\n> - ~~in a~~\n>   - ~~or b~~\n> - in c\n>\n> ## ~~Old~~\n>\n",
+                "> ~~Gone~~\n> ~~too.~~\n>\n> End.\n"
+            )
+        );
+    }
+    // A sign from the middle of a line starts no list.
+    assert_eq!(
+        diff("A - b\nc.\n\nD.\n", "A\n\nD.\n", DiffMarks::Html),
+        "> A\n>\n> <del>- b</del>\n> <del>c.</del>\n>\n> D.\n"
+    );
+    assert_eq!(
+        diff("A.\n\nB.\n", "A.\n", DiffMarks::Html),
+        "> A.\n>\n> <del>B.</del>\n"
+    );
     // A heading whose level changed takes the new one.
     let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
     assert!(d.starts_with("> ### Brake"), "{d}");
@@ -406,4 +426,12 @@ fn a_report_is_written_in_linear_time() {
     let compare = |(a, b): &(String, String)| drop(marked(a, b, true, DiffMarks::Markdown));
     let texts = growth(50, || compare(&small), || compare(&large));
     assert!(texts.ratio() < LIMIT, "texts: {texts}");
+    // Entries removed between others.
+    let text = |n: usize| {
+        let all = "- a long *line* of it\n- a *line* taken out\n".repeat(n);
+        (all, "- a long *line* of it\n".repeat(n))
+    };
+    let (small, large) = (text(50), text(800));
+    let texts = growth(50, || compare(&small), || compare(&large));
+    assert!(texts.ratio() < LIMIT, "removed: {texts}");
 }
