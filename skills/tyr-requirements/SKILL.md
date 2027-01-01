@@ -353,7 +353,7 @@ An answer with `still` says that an item is decided as before with another text:
 decides whether the yes holds, and set no status back unasked. What was agreed at a version and
 changed since: `tyr_report {base: "m2", sections: ["verdict", "changed"]}`.
 `tyr_impact` also says which files with items or events changed outside of items (`outside`): read
-those too. It doesn't mention changes in files without any, such as code: `git diff` shows them. It shows what a change reaches, also in the projects that use this one, when this
+those too. It doesn't mention changes in files without any, such as code: `git status` and `git diff` show them. It shows what a change reaches, also in the projects that use this one, when this
 model lists them under `externals` (`reaches` counts their items by project); a library that
 does not list its users cannot see them: run impact and check in the project that links to
 it. Impact there counts the library's changes too (for a `base` or `head`, only when both

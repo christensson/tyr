@@ -15,6 +15,9 @@ use crate::model::Model;
 use crate::store::{self, Stands};
 use crate::vcs::{FileChange, FileStatus, Vcs};
 
+/// `tyr-` in UTF-16, either way round.
+const WIDE: &str = "t\0y\0r\0-";
+
 /// Whether the file of `c` holds one in the older version or in the newer one.
 pub(super) fn either(model: &Model, vcs: &dyn Vcs, asked: &Asked, c: &FileChange) -> bool {
     let read = asked.versions.files.get(&c.path);
@@ -41,8 +44,8 @@ pub(super) fn now(model: &Model, vcs: &dyn Vcs, at: At, path: &str) -> bool {
     text(model, vcs, None, at, path).is_none_or(|t| in_text(model, path, &t))
 }
 
-/// The text of a version of `path`, bytes that are no text replaced; `None` where it cannot be
-/// read.
+/// The text of a version of `path`, bytes that are no text replaced, or an empty one where no
+/// tag stands in it; `None` where it cannot be read.
 fn text(model: &Model, vcs: &dyn Vcs, handle: Option<&str>, at: At, path: &str) -> Option<String> {
     crate::stop::here();
     match (handle, at) {
@@ -52,6 +55,10 @@ fn text(model: &Model, vcs: &dyn Vcs, handle: Option<&str>, at: At, path: &str) 
             let file = model.root.join(path);
             // Git keeps a link as the path it leads to, and the scan follows none.
             if matches!(store::stands(&file), Some(Stands::Link)) {
+                return Some(String::new());
+            }
+            // A build's output can be of any size: most files have no tag to look at.
+            if !store::holds_any(&file, &[b"tyr-", WIDE.as_bytes()]).ok()? {
                 return Some(String::new());
             }
             let bytes = store::read(&file).ok()?;
@@ -64,8 +71,8 @@ fn text(model: &Model, vcs: &dyn Vcs, handle: Option<&str>, at: At, path: &str) 
 /// Whether `text`, the file at `path`, holds an item or an event.
 fn in_text(model: &Model, path: &str, text: &str) -> bool {
     let has = |text: &str, tag: &str| find(text.as_bytes(), tag.as_bytes()).is_some();
-    // UTF-16, either way round: the scan reads none of it, and says so (`not-utf8`).
-    if has(text, "t\0y\0r\0-") {
+    // UTF-16: the scan reads none of it, and says so (`not-utf8`).
+    if has(text, WIDE) {
         let plain = text.replace('\0', "");
         return has_item(&plain) || has(&plain, "tyr-event");
     }
@@ -84,6 +91,7 @@ fn has_item(text: &str) -> bool {
 /// Whether `text`, which has the tag of an item, holds one as the scan reads it, or one that it
 /// reports as not read.
 fn item(model: &Model, path: &str, text: &str) -> bool {
+    // Not UTF-8, or a file with this character: then one too many may be named.
     if text.contains(char::REPLACEMENT_CHARACTER) {
         return true;
     }
@@ -97,5 +105,5 @@ fn item(model: &Model, path: &str, text: &str) -> bool {
 fn event(path: &str, text: &str) -> bool {
     let xml = crate::events::is_xml(std::path::Path::new(path), text);
     let read = crate::events::read(text, xml);
-    read.malformed || !read.events.is_empty() || !read.sources.is_empty()
+    !read.events.is_empty() || !read.sources.is_empty() || !read.issues.is_empty()
 }

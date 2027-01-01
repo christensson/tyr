@@ -583,11 +583,8 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
 
     let outside = match args.item.is_none() && sel.everything() {
         true => {
-            let (names, mut told) =
+            let (names, told) =
                 (args.outside.clone()).unwrap_or((super::history::outside::NAMED, Vec::new()));
-            if !model_lines.is_empty() {
-                told.push(model.rel_path(&model.model_path));
-            }
             let asked = super::history::outside::Asked {
                 changes: &changes,
                 versions: &v,

@@ -270,6 +270,18 @@ fn a_file_that_holds_an_item_or_an_event_in_one_version_counts() {
             Some(&*escaped("passed")),
             Some(&*escaped("failed")),
         ),
+        (
+            "an event written as a pair",
+            "run.log",
+            None,
+            Some("<tyr-event target=\"T-1\" status=\"failed\"></tyr-event>\n"),
+        ),
+        (
+            "an event never closed",
+            "run.log",
+            None,
+            Some("<tyr-event target=\"T-1\" status=\"failed\"\n"),
+        ),
         ("an event in code", "t.c", Some(&*passed), Some(&*failed)),
         ("a new file of items", "n.md", None, Some(&*item("x"))),
         ("a removed one", "n.md", Some(&*item("x")), None),
@@ -329,18 +341,25 @@ fn a_file_that_holds_an_item_or_an_event_in_one_version_counts() {
         "latin.txt",
         [item("caf").as_bytes(), b"\xe9\n"].concat(),
     );
+    // A tag past the first part of a large file, and a large one without.
+    let large = vec![b'x'; 600 << 10];
+    put(d.path(), "large.log", [&large, passed.as_bytes()].concat());
+    put(d.path(), "large.out", &large);
     put(d.path(), "picture.png", b"\x89PNG\xff\0\xe9");
     let own = d.path().join("nested");
     put(&own, "a.c", "1\n");
     git(&own, &["init", "-q"]);
     commit(&own, "one");
-    assert_eq!(told(d.path(), "HEAD", None).files, ["latin.txt", "nested/"]);
+    assert_eq!(
+        told(d.path(), "HEAD", None).files,
+        ["large.log", "latin.txt", "nested/"]
+    );
 }
 
 /// <tyr-item id="d774a3a3-061a-4b8e-ab0f-2bf983e9102d" type="unittest">
 /// A file without items and events in both versions is not counted, in `impact`, `diff`, the
 /// working tree and a commit: code, a new, empty, removed, renamed or hidden file, one of no type
-/// of the model, a comment in the model, a written report, and one that only shows or names a
+/// of the model, a comment in the model that shows a tag, a written report, and one that only shows or names a
 /// tag: in backticks, a fence, a string or a comment of XML, or a tag of another name.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
@@ -350,7 +369,7 @@ fn a_file_without_items_and_events_does_not_count() {
         return;
     }
     let tag = format!("<tyr-item id=\"{}\" type=\"req\">A.</tyr-item>", id(1));
-    let model = format!("# Ours.\n{MODEL}");
+    let model = format!("# Ours: {tag}\n{MODEL}");
     let in_xml = format!("<r>\n<!-- {} -->\n</r>\n", event(1, "passed"));
     let files = [
         // Code, no type of the model, a script, an empty one, a hidden one and a report.
@@ -482,7 +501,7 @@ fn what_the_items_tell_or_blank_lines_do_not_count() {
     put(
         d.path(),
         "tyr-model.yaml",
-        &MODEL.replace("name: state", "name: stage"),
+        MODEL.replace("name: state", "name: stage"),
     );
     let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
     let all = diff(&ws, &DiffArgs::default()).unwrap();
@@ -635,8 +654,9 @@ fn with_paths_only_what_is_under_them() {
 }
 
 /// <tyr-item id="20ab5e7f-b306-456e-8924-cf0178b8609a" type="unittest">
-/// With a hundred times as many files changed git is asked as often, none that the project
-/// does not read is scanned, and the steps grow with the files.
+/// With a hundred times as many files changed, half of them results, git is asked as often, none
+/// that the project does not read is read as a version of its items, and the steps grow with the
+/// files.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[test]

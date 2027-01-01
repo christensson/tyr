@@ -414,12 +414,14 @@ Outside of items, 2 files with items or events changed: reqs/limits.md, tests/te
 ```
 
 - **tyr doesn't mention changes in files without items and events, such as code.** No line doesn't
-  mean that nothing else changed: `git diff` shows those files (`git diff --stat v1 v2` lists them).
+  mean that nothing else changed: `git diff` shows those files (`git diff --stat v1 v2` lists them),
+  and `git status` the new ones.
 - A file counts when it holds an item (`<tyr-item>`) or an [event](events.md) (`<tyr-event>`,
   `<tyr-event-source>`, also escaped as in JUnit XML) in at least one of the two versions. So a new
   one that git does not know yet counts, one removed, one that lost its last item (a renamed one by
   both names), and one that only became executable; also where tyr doesn't scan it, such as a log. A
-  tag shown in backticks, a code fence or a string is no item.
+  tag shown in backticks, a code fence or a string is no item; the tag of an event counts wherever it
+  stands, as `tyr events` reads it. A file that git ignores counts only when tyr reads items in it.
 - What the items' rows say already doesn't count, nor do blank lines and line ends in a file tyr
   reads. The model holds no items: `tyr diff` and `tyr report` list its changes, `tyr impact` doesn't.
 - A file that can't be read, such as a folder that is a git repository of its own (a submodule),
@@ -831,7 +833,7 @@ the working tree, or with `--head REV`:
 - how many files with items or events changed in what no item holds, such as a table between two
   requirements ([what counts](#what-no-item-holds)): a line of the verdict names the first three,
   `**Outside of items:** 2 files with items or events changed: …`, or says `no file with items or
-  events changed in the project's folder`, which is no word on code: `git diff` shows that. The list
+  events changed in the project's folder`, which is no word on code: `git status` and `git diff` show that. The list
   has 50 of them, or `--limit N`;
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer

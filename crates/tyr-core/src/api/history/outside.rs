@@ -97,7 +97,7 @@ pub(in crate::api) struct Asked<'a> {
     pub(in crate::api) base: At<'a>,
     pub(in crate::api) head: At<'a>,
     pub(in crate::api) scope: &'a Scope,
-    /// The files of which it says what changed: the model, say.
+    /// The files of which it says what changed: the list of known gaps, say.
     pub(in crate::api) told: Vec<String>,
     /// The documents it says moved, from and to.
     pub(in crate::api) moved: Vec<(&'a str, &'a str)>,
@@ -117,10 +117,12 @@ pub(in crate::api) fn of(
         ..
     } = asked;
     let moved = moved_whole(asked);
+    // It holds no item, whatever its comments show.
+    let own = model.rel_path(&model.model_path);
     // Whether it is new, and its path.
     let mut files: Vec<(bool, &str)> = (changes.all.iter())
         .filter(|c| c.status != FileStatus::LeftOut && scope.contains(&c.path))
-        .filter(|c| !asked.told.contains(&c.path))
+        .filter(|c| c.path != own && !asked.told.contains(&c.path))
         .filter(|c| !moved.contains(c.path.as_str()))
         .filter(|c| {
             crate::stop::here();
@@ -132,7 +134,7 @@ pub(in crate::api) fn of(
         .collect();
     let modes = changes.modes.iter().map(String::as_str);
     files.extend(
-        (modes.filter(|p| scope.contains(p)))
+        (modes.filter(|p| *p != own && scope.contains(p)))
             .filter(|p| holds::now(model, vcs, asked.head, p))
             .map(|p| (false, p)),
     );

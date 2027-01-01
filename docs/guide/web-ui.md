@@ -519,7 +519,7 @@ The items changed since a version, those **Now obsolete** and **In force again**
 uses this one, then the items affected downstream, theirs included (`PROJECT:KEY`), each
 marked **suspect**, **unreviewed** or **reviewed since** where its link is reviewed, with how
 many more changed themselves, and upstream items with a link of their own to a change in another project, and what refers to a
-modified item in its text, as `tyr impact` lists them, and below which files with items or events changed outside of items (not code without any: `git diff` shows that). **Changes since** takes a branch, tag or commit, and **Compare** applies it;
+modified item in its text, as `tyr impact` lists them, and below which files with items or events changed outside of items (not code without any: `git status` and `git diff` show that). **Changes since** takes a branch, tag or commit, and **Compare** applies it;
 empty, it is the last commit. The address keeps it (`?base=main`), to bookmark or share. The chosen item's change shows beside the list. Only with
 `vcs:` in the model.
 

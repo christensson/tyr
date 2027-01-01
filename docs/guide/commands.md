@@ -778,7 +778,7 @@ project, `--project ID` compares there); an item here with a link down to such a
 under "Upstream, linked to a change", and what names a modified item in its text under "Refer
 to a change". Below, `Outside of items, …` says which files with items or events changed in what
 no item holds ([more](review-and-history.md#what-no-item-holds)); changes in files without any, such as
-code, tyr doesn't mention: `git diff` shows them. `--tui` opens the terminal UI's Impact perspective
+code, tyr doesn't mention: `git status` and `git diff` show them. `--tui` opens the terminal UI's Impact perspective
 compared with `--base`, the tree limited to the paths (not with `--head`).
 
 ### `tyr info`

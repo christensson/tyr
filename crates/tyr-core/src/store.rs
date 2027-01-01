@@ -35,6 +35,30 @@ pub(crate) fn open(path: &Path) -> io::Result<(File, SystemTime, u64)> {
     Ok((f, m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
 }
 
+/// Whether one of `texts` stands in the bytes of `path`, read a part at a time: a file of any
+/// size costs little memory.
+pub(crate) fn holds_any(path: &Path, texts: &[&[u8]]) -> io::Result<bool> {
+    use std::io::Read;
+    let keep = texts.iter().map(|t| t.len()).max().unwrap_or(1) - 1;
+    let mut f = File::open(path)?;
+    let mut buf = Vec::new();
+    loop {
+        let read = (&mut f).take(256 << 10).read_to_end(&mut buf)?;
+        if texts
+            .iter()
+            .any(|t| memchr::memmem::find(&buf, t).is_some())
+        {
+            return Ok(true);
+        }
+        if read == 0 {
+            return Ok(false);
+        }
+        // What a text may have begun in stays.
+        let done = buf.len().saturating_sub(keep);
+        buf.drain(..done);
+    }
+}
+
 /// The text of `path`; fails with `InvalidData` when it is not UTF-8.
 #[inline]
 pub fn read_string(path: &Path) -> io::Result<String> {

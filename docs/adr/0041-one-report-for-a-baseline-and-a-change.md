@@ -80,9 +80,9 @@ while a branch usually changes a few files.
   word on the C file, and `impact` says nothing of a changed model (`diff` and the report list its
   changes). So the words say what was looked at (`2 files with items or events changed`, or `no file
   with items or events changed in the project's folder`, never "none"), and the guide says that `git diff`
-  shows the rest. What holds an item is the scan's word, an event the events reader's, so that there is no
+  shows the rest, `git status` the new files. What holds an item is the scan's word, an event the events reader's, so that there is no
   second parser; a file of no type of the model counts by its bare tag, as for `--unscanned`. What
-  can't be read counts (a submodule, a file without read permission), since a name too many costs a look and a
+  can't be read counts (a submodule, say), since a name too many costs a look and a
   silence hides a change. Each changed file is read for it, by the one `git cat-file` that runs, and
   scanned only where a tag stands in it.
 - **Written to a file by tyr itself** (`--out FILE`, 2027-01; also `tyr self-test`). The ending says the
