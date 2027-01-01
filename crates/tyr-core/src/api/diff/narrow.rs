@@ -579,6 +579,7 @@ pub(super) fn diff(
         items: summarised(out.items, args.summary),
         last_change: None,
         model: Vec::new(),
+        outside: None,
         not_kept,
         narrowed: Some(Narrowed {
             query: source.to_string(),

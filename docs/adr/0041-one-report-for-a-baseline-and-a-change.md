@@ -63,6 +63,15 @@ while a branch usually changes a few files.
 - **A baseline without a run says so** (2027-01) where the model judges events by an `outcome`: its
   first line has `Events: none given`, since "covered" is read as "tested". Not a change report,
   which takes no events.
+- **What changed outside of items is counted** (2027-01). A release that switched a safety function
+  off by one line of C read "0 introduced, 0 affected". `impact` and `diff` say how many files
+  changed in what no item holds, and name the first; `log` says how many commits it leaves out.
+  Any file counts: which ones are code, or matter, tyr can't know, and a setting would hide what
+  was forgotten in it. Only files inside the project's folder count, and the guide says that code
+  beside it isn't seen. It is no finding, and nothing is said of what it means for the items.
+  Rejected: a warning (nearly every change has such files); rows for such commits in the log;
+  matching a field such as `code` against paths (a string of the team's own); the rest of the
+  repository, which is others' work.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view.

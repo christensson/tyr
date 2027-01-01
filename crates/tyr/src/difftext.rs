@@ -187,6 +187,11 @@ impl Text for DiffResult {
     }
 }
 
+/// The line on the files that changed outside of items.
+fn outside(r: &DiffResult) -> Option<String> {
+    r.outside.as_ref().and_then(|o| o.line())
+}
+
 impl DiffText<'_> {
     pub fn render(&self, r: &DiffResult) -> String {
         let s = self.styles;
@@ -218,6 +223,7 @@ impl DiffText<'_> {
                         "No item changed from {} to {}.\n",
                         r.base.label, r.head.label
                     );
+                    out.extend(outside(r).map(|l| format!("{l}\n")));
                     for n in &r.notes {
                         out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
                     }
@@ -234,6 +240,7 @@ impl DiffText<'_> {
             out.push('\n');
             self.item(&mut out, d, r.head.commit.is_none());
         }
+        out.extend(outside(r).map(|l| format!("\n{l}\n")));
         if !r.notes.is_empty() {
             out.push('\n');
         }

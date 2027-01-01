@@ -42,7 +42,8 @@ pub struct Impact {
     pub rows: Vec<Row>,
     /// Ids of the items added or modified, for the mark beside them.
     pub changed: HashSet<String>,
-    /// What the comparison leaves out, and why: an external project not available, or in
+    /// The other projects it reaches and what changed beside the items; then what the
+    /// comparison leaves out, and why: an external project not available, or in
     /// another repository.
     pub notes: Vec<String>,
     /// When nothing changed: what shows the reach of a change not yet made.
@@ -98,12 +99,9 @@ impl Impact {
                 return r;
             }
         };
-        r.notes = (res
-            .reached_words()
-            .map(|w| format!("Reaches {w}"))
-            .into_iter())
-        .chain(res.notes)
-        .collect();
+        let reaches = res.reached_words().map(|w| format!("Reaches {w}"));
+        let beside = res.beside();
+        r.notes = (reaches.into_iter().chain(beside).chain(res.notes)).collect();
         r.note = res.note;
         let w = ws.snapshot().world();
         let at = |i: &ItemSummary| {

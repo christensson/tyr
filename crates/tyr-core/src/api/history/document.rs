@@ -391,7 +391,7 @@ pub fn document_name(item: &ItemSummary) -> String {
 }
 
 /// Whether `item` is a document, not an item of a version.
-pub(super) fn is_document(item: &ItemSummary) -> bool {
+pub(in crate::api) fn is_document(item: &ItemSummary) -> bool {
     item.item_type == DOC_TYPE
 }
 

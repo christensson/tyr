@@ -347,6 +347,31 @@ uncommitted changes
 - A document without fields is never listed, nor one whose tag got only another `id` or
   `tyr-layout`.
 
+**What no item holds**, such as code, a table between two requirements or a script, changes
+without any item changing. `tyr impact` and `tyr diff` (also with `-c`) say how many such files
+there are and name the first three, also where no item changed:
+
+```
+No item changed from v1 to v2.
+Outside of items, 2 files changed: src/speedwatch.c, tools/run.sh
+```
+
+- Every file inside the project's folder counts, whatever it is, also a new one that git does not
+  know yet, one removed (a renamed one by both names) and one that only became executable. tyr
+  can't know which are code, or matter: look at them with `git diff`. Without the line there is none.
+- A file with items counts when something beside them changed, such as the code of a test. What
+  the items' rows say already doesn't count, nor do blank lines and line ends in a file tyr reads;
+  the model file counts in `impact`, and in `diff` where no change of the model is listed.
+- Files in a folder with a tyr model of its own are counted as another project's, not named.
+- **Code in a folder beside the project isn't seen here**, though it is in the same git repository:
+  where the code stands next to the folder of the requirements, no line says nothing about it.
+- An open terminal or web UI may not notice a change of a file tyr doesn't read: press `r` there, or
+  load the page again.
+- With paths only the files under them count. A diff of one item, with a query, or with `--only` or
+  `--field`, doesn't say it.
+- `impact` also names the tests whose code changed though their item did not, where the model says
+  [`test_function`](model.md): `The code below 1 test changed, its item did not: T-1`.
+
 Before a change, `tyr trace ITEM --down` shows what one of that item would reach; `tyr impact`
 says so when nothing changed.
 

@@ -15,7 +15,7 @@ use crate::graph::{Cross, Graph};
 use crate::model::Model;
 use crate::scan::{Keep, Project};
 use crate::vcs::across::{Across, Unknown};
-use crate::vcs::{FileChange, FileStatus, Reads, Vcs};
+use crate::vcs::{FileChange, FileStatus, Mode, Reads, Vcs};
 
 pub mod named;
 mod whole;
@@ -385,6 +385,8 @@ fn nested_for_links(model: &Model, vcs: &dyn Vcs, rev: &str) -> Result<Vec<Strin
 pub(super) struct Changes {
     /// All that version control and the project know of.
     pub all: Vec<FileChange>,
+    /// Files whose mode alone differs, which hold the same in both.
+    pub modes: Vec<String>,
     /// Those the project reads in one of the two.
     pub files: Vec<FileChange>,
     /// The files left out of the work tree that differ from the base, in words.
@@ -414,7 +416,10 @@ pub(super) fn changes(
     head: Option<&str>,
 ) -> Result<Changes> {
     let model = &project.model;
-    let all = vcs.changed(base, head, &Reads::new(model, &project.known_files))?;
+    let asked = Reads::new(model, &project.known_files).with_modes();
+    let (modes, all): (Vec<FileChange>, Vec<FileChange>) =
+        (vcs.changed(base, head, &asked)?.into_iter()).partition(|c| c.mode == Mode::Alone);
+    let modes = modes.into_iter().map(|c| c.path).collect();
     let mut files: Vec<FileChange> = (all.iter())
         .filter(|c| c.status != FileStatus::LeftOut)
         .filter(|c| super::history::in_project(model, &c.path))
@@ -456,6 +461,7 @@ pub(super) fn changes(
                 hunks: Vec::new(),
                 old: None,
                 new: None,
+                mode: Mode::Same,
             });
         }
     } else if let Some(h) = head {
@@ -467,6 +473,7 @@ pub(super) fn changes(
     }
     Ok(Changes {
         all,
+        modes,
         files,
         left_out,
     })
@@ -516,6 +523,8 @@ pub(super) fn commit_changes(project: &Project, files: Vec<FileChange>) -> Chang
             .filter(|c| super::history::in_project(&project.model, &c.path))
             .cloned()
             .collect(),
+        // Those of a commit whose mode alone differs are among the files: `FileChange::mode`.
+        modes: Vec::new(),
         all: files,
         left_out: None,
     }

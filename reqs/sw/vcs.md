@@ -496,3 +496,25 @@ In the log of the project, both UIs shall name before its subject whose a commit
 <tyr-link type="refines" target="f18049b0-19ee-4c5d-a367-7ef132c1f64d"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="32c00fbc-42f3-4428-bfe2-64d07663626a" type="sw-req" status="implemented">
+```
+
+### What changed outside of items
+
+`tyr impact` and `tyr diff` (also with `-c`), of the whole project or of paths, shall say in every front end and in the same words how many files inside the project's folder changed in what no item holds, and name the first three: `Outside of items, 2 files changed: src/a.c, tools/run.sh`; also where no item changed (`outside` in JSON: `count`, `files`, `in_other_projects`; absent where nothing did).
+
+- A file shall count that holds no item in either version, whatever it is, also one that version control does not know yet, one removed, and one whose mode alone changed (one that can be run); and a file with items whose lines beside them differ, in text or in order: a table between two items, the code of a test. Nothing shall say which of them matter.
+- A file shall not count for what the answer says already: an item's own lines, an item that moved, was removed or was made of the text, the fields of a document, a file that moved with its items, and in `diff` the model file where its changes are listed. In a file the project reads, blank lines and line ends alone are no change.
+- Those changed or removed shall be named before the new ones. A file in a folder with a model of its own is another project's: it shall be counted, as that, and not named. Files outside the project's folder shall not be looked at, nor counted.
+- A diff of one item, by a query or of some parts only shall say nothing of it.
+- No file shall be opened for it that the project does not read, and version control shall be asked no more often however many files changed.
+- `impact` shall also name the items at a test function whose code below changed though they did not (`test_code_changed`).
+- It shall change no exit status, and mark no link.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-32</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```

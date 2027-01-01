@@ -323,6 +323,9 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
             Span::raw(m.clone()),
         ]));
     }
+    if let Some(line) = r.outside.as_ref().and_then(|o| o.line()) {
+        out.extend(super::ui::wrap_line(Line::raw(line), width as usize));
+    }
     for n in &r.notes {
         out.push(Line::styled(n.clone(), Style::new().fg(Color::Yellow)));
     }
@@ -867,6 +870,7 @@ mod tests {
             }],
             last_change: None,
             model: Vec::new(),
+            outside: None,
             notes: Vec::new(),
         });
         v

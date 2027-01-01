@@ -366,7 +366,7 @@ The items now obsolete, in force again, modified (each with what changed: `(text
 version (by default the last commit), then those only reviewed, then the items affected downstream of them, also in the projects that use this one, as `tyr impact` lists
 them: `(suspect)` waits for a review, `(reviewed since)` had one (`!` and `✓` in a narrow pane), and a line counts those that
 changed themselves. An item only reviewed can stand in both groups. Then come upstream items with a link of their own to a change in another project, what refers to a modified item in its text ("Refer to a change"), and below
-them any external project the comparison leaves out, and why. An item of another project is
+them which files changed outside of items, such as code, and any external project the comparison leaves out, and why. An item of another project is
 named with it, and can be read beside the list. Only with `vcs:` in the model.
 
 `b` picks the version to compare with: the last commit, a commit that changed items of this

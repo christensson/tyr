@@ -1647,7 +1647,7 @@ fn baseline(
 }
 
 /// The item types whose items stand at a test function, by the model of `ws`.
-fn test_types(ws: &Workspace) -> BTreeSet<String> {
+pub(super) fn test_types(ws: &Workspace) -> BTreeSet<String> {
     (ws.project().model.items.iter())
         .filter(|t| t.test_function)
         .map(|t| t.name.clone())

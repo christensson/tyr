@@ -756,14 +756,15 @@ waits for a review, and `(reviewed since)` once it had one ([Version
 control](review-and-history.md#version-control)). A document whose own fields changed is listed
 with the new values and affects nothing. An item made obsolete is `now obsolete`, one that no longer
 is `in force again`; these come first. In a project that others use, the items affected in those it lists under
-`externals` are named too, and the last line says how many in each ([Several
+`externals` are named too, and a line says how many in each ([Several
 projects](several-projects.md#what-a-change-reaches-in-the-projects-that-use-this-one)).
 Changes in external projects count, with the items here that link to them (for versions
 given, those of a repository the project shares, or of the
 [versions named](several-projects.md#which-version-of-it) in the model then; else a note names the
 project, `--project ID` compares there); an item here with a link down to such a change is listed
 under "Upstream, linked to a change", and what names a modified item in its text under "Refer
-to a change". `--tui` opens the terminal UI's Impact perspective
+to a change". Below, `Outside of items, …` says which files of the project's folder changed in what
+no item holds, such as code ([more](review-and-history.md#version-control)). `--tui` opens the terminal UI's Impact perspective
 compared with `--base`, the tree limited to the paths (not with `--head`).
 
 ### `tyr info`

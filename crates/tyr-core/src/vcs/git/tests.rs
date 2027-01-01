@@ -243,7 +243,7 @@ fn raw_diff_with_lines() {
         b = b,
         none = none
     );
-    let c = parse_raw_diff(&text);
+    let c = parse_raw_diff(&text, false);
     let paths: Vec<&str> = c.iter().map(|c| c.path.as_str()).collect();
     assert_eq!(paths, ["x.md", "y.md"]);
     let starts: Vec<usize> = c[0].hunks.iter().map(|h| h.old_start).collect();

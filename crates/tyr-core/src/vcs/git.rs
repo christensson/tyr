@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use super::{
-    Apart, Commit, CommitChanges, CommitStream, FileChange, FileStatus, Held, HeldAs, Hunk, Named,
-    Position, Reads, Ref, RefKind, Revision, Search, Vcs, WatchPaths, When, once,
+    Apart, Commit, CommitChanges, CommitStream, FileChange, FileStatus, Held, HeldAs, Hunk, Mode,
+    Named, Position, Reads, Ref, RefKind, Revision, Search, Vcs, WatchPaths, When, once,
 };
 use crate::{Result, bail, err};
 
@@ -607,7 +607,7 @@ impl Git {
         args.push(base);
         args.extend(head);
         args.push("--");
-        let mut changes = parse_raw_diff(&self.run(&args)?);
+        let mut changes = parse_raw_diff(&self.run(&args)?, reads.modes);
         if head.is_some() {
             return Ok((changes, Look::default()));
         }
@@ -636,6 +636,7 @@ impl Git {
                 hunks: Vec::new(),
                 old,
                 new: Some(id.clone()),
+                mode: Mode::Same,
             });
         }
         let gone = look.gone.iter().map(|(path, id)| FileChange {
@@ -644,8 +645,9 @@ impl Git {
             hunks: Vec::new(),
             old: Some(id.clone()),
             new: None,
+            mode: Mode::Same,
         });
-        for mut c in self.unwatched(&look, lines)?.into_iter().chain(gone) {
+        for mut c in self.unwatched(&look, lines, reads)?.into_iter().chain(gone) {
             // First from the base to the index, then from there to the file.
             if let Some(before) = told.remove(&c.path) {
                 match (before.status, c.status) {
@@ -777,7 +779,7 @@ impl Git {
     /// from the index, as git tells it of any other file, line ends and filters included: it
     /// is asked with an index of its own, which holds them without the mark. The user's index
     /// stays as it is.
-    fn unwatched(&self, look: &Look, lines: bool) -> Result<Vec<FileChange>> {
+    fn unwatched(&self, look: &Look, lines: bool, reads: &Reads) -> Result<Vec<FileChange>> {
         if look.unwatched.is_empty() {
             return Ok(Vec::new());
         }
@@ -801,7 +803,7 @@ impl Git {
         args.extend(DIFF);
         args.extend(lines.then_some(LINES).into_iter().flatten());
         args.push("--");
-        let mut changes = parse_raw_diff(&self.with_index(&index, &args, None)?);
+        let mut changes = parse_raw_diff(&self.with_index(&index, &args, None)?, reads.modes);
         changes.retain(|c| look.unwatched.contains(&c.path));
         Ok(changes)
     }
@@ -1360,7 +1362,7 @@ impl Vcs for Git {
             dirty: changed
                 || !look.gone.is_empty()
                 || !look.ignored.is_empty()
-                || !self.unwatched(&look, false)?.is_empty(),
+                || !self.unwatched(&look, false, reads)?.is_empty(),
             left_out: {
                 let nested = reads.nested(look.left_out.iter().map(|(p, _)| p.as_str()));
                 (look.left_out.iter())
@@ -1403,6 +1405,7 @@ impl Vcs for Git {
                 hunks: Vec::new(),
                 old: None,
                 new: None,
+                mode: Mode::Same,
             });
         }
         Ok(changes)
@@ -1997,7 +2000,7 @@ fn parse_raw_record(rec: &str) -> Option<CommitChanges> {
 fn parse_raw_line(line: &str) -> Option<FileChange> {
     let (meta, path) = line.strip_prefix(':')?.split_once('\t')?;
     let f: Vec<&str> = meta.split(' ').collect();
-    let [_, _, old, new, status] = f[..] else {
+    let [was, is, old, new, status] = f[..] else {
         return None;
     };
     let id = |s: &str| (!s.bytes().all(|b| b == b'0')).then(|| s.to_string());
@@ -2011,12 +2014,19 @@ fn parse_raw_line(line: &str) -> Option<FileChange> {
     } else {
         path.to_string()
     };
+    let (old, new) = (id(old), id(new));
     Some(FileChange {
         path,
         status,
         hunks: Vec::new(),
-        old: id(old),
-        new: id(new),
+        mode: match status {
+            FileStatus::Modified if was == is => Mode::Same,
+            FileStatus::Modified if old == new => Mode::Alone,
+            FileStatus::Modified => Mode::Differs,
+            _ => Mode::Same,
+        },
+        old,
+        new,
     })
 }
 
@@ -2059,12 +2069,13 @@ fn parse_apart(line: &str, top: &Path) -> Option<Apart> {
 }
 
 /// `git diff --raw`, with `--patch -U0` too the lines after the files: the files that differ,
-/// each with its lines where the patch has them. One whose mode alone differs is left out.
-fn parse_raw_diff(text: &str) -> Vec<FileChange> {
+/// each with its lines where the patch has them. One whose mode alone differs is left out but
+/// with `modes`.
+fn parse_raw_diff(text: &str, modes: bool) -> Vec<FileChange> {
     let mut files: Vec<FileChange> = (text.lines())
         .take_while(|l| l.starts_with(':'))
         .filter_map(parse_raw_line)
-        .filter(|c| c.old != c.new || c.old.is_none())
+        .filter(|c| c.old != c.new || c.old.is_none() || modes && c.mode == Mode::Alone)
         .collect();
     let mut hunks: HashMap<String, Vec<Hunk>> = (parse_diff(text).into_iter())
         .map(|c| (c.path, c.hunks))
@@ -2110,6 +2121,7 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
                 hunks: Vec::new(),
                 old: None,
                 new: None,
+                mode: Mode::Same,
             });
         } else if let Some(h) = line.strip_prefix("@@ ")
             && let Some(f) = out.last_mut()

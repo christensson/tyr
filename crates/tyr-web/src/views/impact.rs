@@ -254,6 +254,15 @@ pub fn reaches(v: &Value) -> Option<String> {
     (!parts.is_empty()).then(|| format!("Reaches {}", parts.join(", ")))
 }
 
+/// What changed beside the items, a line each, as the TUI says it.
+pub fn beside_items(v: &Value) -> Vec<String> {
+    let tests: Vec<&str> = (v["test_code_changed"].as_array().into_iter().flatten())
+        .filter_map(|i| i["key"].as_str().or(i["short_id"].as_str()))
+        .collect();
+    let files = super::diff::outside(v);
+    (files.into_iter().chain(history::test_code_words(&tests))).collect()
+}
+
 pub(super) fn impact() -> AnyView {
     let s = store();
     // The version compared with, as the address has it (back, forward, a bookmark); not once
@@ -485,6 +494,7 @@ pub(super) fn impact() -> AnyView {
                             {reached("Affected downstream", affected, themselves(&v))}
                             {reached("Upstream, linked to a change", upstream, None)}
                             {refers(v["refers"].as_array().cloned().unwrap_or_default())}
+                            {beside_items(&v).into_iter().map(|l| view! { <p>{l}</p> }).collect_view()}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
                         }.into_any()
                     }

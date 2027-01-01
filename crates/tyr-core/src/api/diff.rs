@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::became::Became;
 use super::from_text::Prose;
 use super::history::{
-    self, At, Between, Derived, ItemsById, ScanCache, Versions, item_lines, pair::Untouched,
-    versions,
+    self, At, Between, Derived, ItemsById, Outside, ScanCache, Versions, item_lines,
+    pair::Untouched, versions,
 };
 use super::scope::Scope;
 use super::version::{Changes, changes, commit_changes};
@@ -308,6 +308,10 @@ pub struct DiffResult {
     /// each (`links[satisfies].review: (none) → true`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
+    /// For the whole project or paths, every part compared: what changed in no item, such as
+    /// code; absent when nothing did. The model file counts where `model` says nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     /// With `query`: what it found and what is not listed.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub narrowed: Option<narrow::Narrowed>,
@@ -573,6 +577,31 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         }
     }
 
+    let outside = match args.item.is_none() && sel.everything() {
+        true => {
+            let asked = super::history::outside::Asked {
+                changes: &changes,
+                versions: &v,
+                head: at.1,
+                scope: &scope,
+                model_told: !model_lines.is_empty(),
+                moved: (items.iter())
+                    .filter(|d| d.item.project.is_none())
+                    .filter(|d| super::history::document::is_document(&d.item))
+                    .filter_map(|d| d.moved.as_ref())
+                    .map(|m| (m.from.as_str(), m.to.as_str()))
+                    .collect(),
+            };
+            let of = super::history::outside::of;
+            Some(of(
+                model,
+                vcs.as_ref(),
+                &asked,
+                super::history::outside::NAMED,
+            )?)
+        }
+        false => None,
+    };
     let test_code = test_code_changed(ws, &v, &args.test_code, &scope, working_tree);
     let mut last_change = None;
     // Only when everything was compared: otherwise there may be changes not looked at.
@@ -594,6 +623,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         items,
         last_change,
         model: model_lines,
+        outside: outside.filter(|o| o.count > 0),
         narrowed: None,
         not_kept: lost,
         notes,
@@ -604,7 +634,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
 /// The items in `scope` of the types `types` in the changed files that are the same in both
 /// versions but for the reviews of their links, wherever they stand, and at a test whose code
 /// is not. Each file is read once for all of its items.
-fn test_code_changed(
+pub(super) fn test_code_changed(
     ws: &Workspace,
     v: &Versions,
     types: &BTreeSet<String>,
@@ -803,6 +833,7 @@ fn external_item(
         items: summarised(vec![d], args.summary),
         last_change,
         model: Vec::new(),
+        outside: None,
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),
@@ -909,6 +940,7 @@ fn external_doc(
         items: summarised(vec![d], args.summary),
         last_change: None,
         model: Vec::new(),
+        outside: None,
         narrowed: None,
         not_kept: None,
         notes: changes.left_out.into_iter().collect(),

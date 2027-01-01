@@ -405,13 +405,26 @@ fn texts(v: &Value) -> Vec<String> {
         .collect()
 }
 
+/// What `impact` or `diff` says of the files that changed outside of items.
+pub(super) fn outside(v: &Value) -> Option<String> {
+    let o = &v["outside"];
+    let n = |name: &str| o[name].as_u64().unwrap_or(0) as usize;
+    let of = history::Outside {
+        count: n("count"),
+        files: texts(&o["files"]),
+        in_other_projects: n("in_other_projects"),
+    };
+    of.line()
+}
+
 /// What a diff says beside its items: the lines about the model, whether nothing changed
 /// ("No changes to items.": the items were compared, and neither they nor the model
-/// did), and its notes.
+/// did), and its notes, what changed outside of items first.
 pub fn diff_words(v: &Value) -> (Vec<String>, bool, Vec<String>) {
     let model = texts(&v["model"]);
     let none = model.is_empty() && v["items"].as_array().is_some_and(Vec::is_empty);
-    let mut notes = texts(&v["notes"]);
+    let mut notes: Vec<String> = outside(v).into_iter().collect();
+    notes.extend(texts(&v["notes"]));
     notes.extend(texts(&v["not_kept"]["lines"]));
     (model, none, notes)
 }

@@ -36,6 +36,8 @@ pub struct Reads<'a> {
     files: &'a [String],
     /// The directory asked about, with a `/` after it: a repository nested in the project.
     under: &'a str,
+    /// Whether files whose mode alone differs are asked for.
+    pub(crate) modes: bool,
 }
 
 impl<'a> Reads<'a> {
@@ -46,6 +48,15 @@ impl<'a> Reads<'a> {
             model,
             files,
             under: "",
+            modes: false,
+        }
+    }
+
+    /// With the files whose mode alone differs ([`FileChange::mode`]), which hold what they held.
+    pub(crate) fn with_modes(self) -> Reads<'a> {
+        Reads {
+            modes: true,
+            ..self
         }
     }
 
@@ -205,6 +216,16 @@ pub struct FileChange {
     /// same content, so callers may cache by it.
     pub old: Option<String>,
     pub new: Option<String>,
+    pub mode: Mode,
+}
+
+/// Whether what kind of file it is differs (git's mode: one that can be run, a link).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Same,
+    Differs,
+    /// And nothing else does.
+    Alone,
 }
 
 impl FileChange {

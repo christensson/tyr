@@ -141,6 +141,7 @@ DiffResult.left_out
 DiffResult.model
 DiffResult.not_kept
 DiffResult.notes
+DiffResult.outside
 DiffResult.query
 DiffResult.vcs
 DocCount.fields
@@ -290,8 +291,10 @@ ImpactResult.changed
 ImpactResult.head
 ImpactResult.note
 ImpactResult.notes
+ImpactResult.outside
 ImpactResult.reaches
 ImpactResult.refers
+ImpactResult.test_code_changed
 ImpactResult.upstream
 ImpactResult.vcs
 InfoResult.check
@@ -548,6 +551,9 @@ OtherVersion.project
 OtherVersion.version
 OutcomeRule.field
 Pin.doc
+Outside.count
+Outside.files
+Outside.in_other_projects
 Pin.end_line
 Pin.file
 Pin.id

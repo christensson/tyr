@@ -24,6 +24,9 @@ impl Text for ImpactResult {
         }
         if self.changed.is_empty() {
             out.push_str(&format!("No item changed from {base} to {head}.\n"));
+            for l in self.beside() {
+                out.push_str(&format!("{l}\n"));
+            }
             if let Some(n) = &self.note {
                 out.push_str(&format!("{}\n", s.cmd(n)));
             }
@@ -80,6 +83,9 @@ impl Text for ImpactResult {
         }
         if let Some(reached) = self.reached_words() {
             out.push_str(&format!("{} {reached}\n", s.bold("Reaches")));
+        }
+        for l in self.beside() {
+            out.push_str(&format!("{l}\n"));
         }
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
@@ -228,8 +234,8 @@ pub fn log_empty_text(for_item: bool, since: bool, end: &LogEnd, s: &Styles) -> 
     }
 }
 
-/// The end of a log that stopped before the beginning of the history: how far it read
-/// and how to go on.
+/// The end of a log: how many commits it leaves out, and, where it stopped before the beginning
+/// of the history, how far it read and how to go on.
 pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
     let Some(next) = &end.next else {
         return String::new();

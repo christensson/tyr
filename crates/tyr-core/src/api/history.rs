@@ -31,6 +31,7 @@ mod gone;
 mod item;
 mod model;
 mod next;
+pub mod outside;
 pub(super) mod pair;
 mod reach;
 mod recorded;
@@ -43,6 +44,7 @@ pub(super) use model::take_models;
 pub(super) use model::{Between, ModelDiff, model_diff};
 use model::{PastModels, TakenFrom, commit_name, model_file_in, of_every_side};
 use next::{ExternalNext, Next};
+pub use outside::Outside;
 use pair::Untouched;
 use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
@@ -217,6 +219,14 @@ pub struct ImpactResult {
     /// this project's, then those of the projects its model lists (each compared in its own
     /// repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
+    /// What changed in no item, such as code; absent when nothing did. What it means for the
+    /// items is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
+    /// Items at a test function (`test_function: true` of their type) whose code below changed
+    /// and who did not: nothing of it is suspect, and nobody is asked to review it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub test_code_changed: Vec<ItemSummary>,
     /// When nothing changed: the command that answers what a change not yet made would reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -246,7 +256,36 @@ pub struct ImpactResult {
     pub notes: Vec<String>,
 }
 
+/// The line of every front end on `tests` whose code changed and whose item did not; `None`
+/// without one.
+pub fn test_code_words(tests: &[&str]) -> Option<String> {
+    const NAMED: usize = 5;
+    let named = &tests[..tests.len().min(NAMED)];
+    let more = match tests.len() - named.len() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let (n, items) = match tests.len() {
+        0 => return None,
+        1 => ("1 test".to_string(), "its item"),
+        n => (format!("{n} tests"), "their items"),
+    };
+    let named = named.join(", ");
+    Some(format!(
+        "The code below {n} changed, {items} did not: {named}{more}"
+    ))
+}
+
 impl ImpactResult {
+    /// What changed beside the items, a line each: the files, and the tests whose code did.
+    pub fn beside(&self) -> Vec<String> {
+        let files = self.outside.as_ref().and_then(Outside::line);
+        let tests: Vec<&str> = (self.test_code_changed.iter())
+            .map(|i| i.key.as_deref().unwrap_or(&i.short_id))
+            .collect();
+        files.into_iter().chain(test_code_words(&tests)).collect()
+    }
+
     /// The other projects reached, in words: `demo/cust-a (2 items), demo/cust-b (1 item)`.
     pub fn reached_words(&self) -> Option<String> {
         let words: Vec<String> = (self.reaches.iter())
@@ -501,6 +540,24 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let untouched = Untouched::between(model, vcs.as_ref(), at);
     let mut changed = classify(ws, &v, (head.is_none(), &untouched), &scope, None);
     with_parts(ws, project, None, &v, &mut changed);
+    let outside = outside::of(
+        model,
+        vcs.as_ref(),
+        &outside::Asked {
+            changes: &changes,
+            versions: &v,
+            head: head_at,
+            scope: &scope,
+            model_told: false,
+            moved: (changed.iter())
+                .filter_map(|c| c.document.moved.as_ref())
+                .map(|m| (m.from.as_str(), m.to.as_str()))
+                .collect(),
+        },
+        outside::NAMED,
+    )?;
+    let types = super::report::test_types(ws);
+    let test_code_changed = super::diff::test_code_changed(ws, &v, &types, &scope, head.is_none());
     let mut reviews = Reviews::new();
     reviewed_since(project, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
     let mut notes: Vec<String> = changes.note().into_iter().collect();
@@ -563,6 +620,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         base: base.to_string(),
         head: head.unwrap_or("working tree").to_string(),
         scope: scope.labels().to_vec(),
+        outside: Some(outside).filter(|o| o.count > 0),
+        test_code_changed,
         note: changed.is_empty().then(|| BEFORE_A_CHANGE.to_string()),
         changed,
         affected,
