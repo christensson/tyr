@@ -79,6 +79,8 @@ pub(super) struct Other {
     sources: usize,
     /// Its whole id, or why it is not known here.
     pub(super) commit: Result<String, String>,
+    /// Whether it is a commit of this copy, also one whose items cannot be read.
+    found: bool,
     /// The files that it (their old side) and the commit compared with hold differently, where
     /// that is known.
     pub(super) apart: Option<Vec<Apart>>,
@@ -273,6 +275,7 @@ impl Judged<'_> {
             field: field.to_string(),
             at: (at.0.to_string(), at.1, at.2),
             sources: 1,
+            found: commit.is_ok(),
             commit,
             then: None,
             apart: None,
@@ -286,7 +289,7 @@ impl Judged<'_> {
     /// is found here.
     pub(super) fn made(&self) -> super::Made {
         let elsewhere = |run: &Run| match run {
-            Run::Other(n) => self.others[*n].project == 0 && self.others[*n].commit.is_ok(),
+            Run::Other(n) => self.others[*n].project == 0 && self.others[*n].found,
             _ => false,
         };
         let sources = self.sources.len();
@@ -297,6 +300,9 @@ impl Judged<'_> {
         };
         super::Made {
             elsewhere: found,
+            unknown: (self.sources.iter())
+                .filter(|s| matches!(s.run, Run::Other(_)) && !elsewhere(&s.run))
+                .count(),
             sources,
             none_here: sources > 0 && found == sources && of_a_source(),
         }

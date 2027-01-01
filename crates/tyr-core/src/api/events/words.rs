@@ -263,15 +263,17 @@ pub fn judged_line(h: &VersionInfo) -> String {
     format!("judged at {}{commit}: {what}{others}", h.rev)
 }
 
-/// "3 of 7 sources made on another commit", of those of which it is known.
+/// "3 of 7 sources made on another commit"; "known to be" where others name a commit of which
+/// it is not known, which are not counted.
 fn sources_elsewhere(made: &Made) -> Option<String> {
+    let known = if made.unknown > 0 { "known to be " } else { "" };
     (made.elsewhere > 0).then(|| match made.elsewhere == made.sources {
         true => format!(
             "{} made on another commit",
             count_of(made.sources, "source")
         ),
         false => format!(
-            "{} of {} sources made on another commit",
+            "{} of {} sources {known}made on another commit",
             made.elsewhere, made.sources
         ),
     })
@@ -377,7 +379,7 @@ pub fn untested_lines(t: &TypeSection) -> Vec<String> {
                     .map(|&r| format!("({})", letter(r)))
                     .collect();
                 format!(
-                    "no test in {runs}: {} ({} {} out of scope there by rule{} {}); if it holds for {}, it is not verified there",
+                    "no test in {runs}: {} ({} {} out of scope there by rule{} {}); if it holds for {}, it is not verified there by these results",
                     u.items[0],
                     first_names(targets),
                     if targets.len() == 1 { "is" } else { "are" },

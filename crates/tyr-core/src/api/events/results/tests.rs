@@ -977,7 +977,7 @@ fn a_run_without_a_test_stands_in_the_uis() {
     };
     let (shown, by_item) = super::judged(&ws, &at, &Kept::default());
     assert!(!shown.failed && shown.open == 0);
-    let line = "no test in a: R-1 (T-1 is out of scope there by rule (a)); if it holds for a, it is not verified there";
+    let line = "no test in a: R-1 (T-1 is out of scope there by rule (a)); if it holds for a, it is not verified there by these results";
     assert_eq!(shown.rows.iter().filter(|r| r.text == line).count(), 1);
     for (n, text) in [
         (1, "1 target; no test in a"),

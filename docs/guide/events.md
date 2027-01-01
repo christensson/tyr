@@ -560,7 +560,7 @@ the runs it has no result of:
 - **Within a run** everything is as above: one pass is enough, so a rerun after a skip passes.
 - **A failure counts wherever it happened**, beside a pass in the same run or another.
 - **A test skipped on one machine** is `not concluded`, though it passed on the others.
-- **A test without any result** fails `--strict`, also when it links to nothing.
+- **A test without any result** fails `--strict`, also when it has no link of `through`.
 - The fields must be of an `enum` type or `bool`: tyr cannot miss a machine that it has never
   heard of. A new machine is a new value. At most 100 runs.
 - A source without a value for such a field is of no run: its failures count, its passes do not,
@@ -719,11 +719,11 @@ Where the model names the [runs a result is expected in](#a-result-in-each-run),
 both cases, and a line below the counts says in which run nobody tested it:
 
 ```text
-  no test in mini: SW-PWR-5 (T-26 is out of scope there by rule (a)); if it holds for mini, it is not verified there
+  no test in mini: SW-PWR-5 (T-26 is out of scope there by rule (a)); if it holds for mini, it is not verified there by these results
   no test in rig-2: 28 items, SW-1, SW-2, SW-3 and 25 more, as their tests are out of scope there
 ```
 
-It is no finding: the status, the counts and `--strict` stay as they are. In JSON it is `untested` of the
+Each event type speaks of its own tests: another type's may cover that run. It is no finding: the status, the counts and `--strict` stay as they are. In JSON it is `untested` of the
 event type and `untested_in` of each item, for a gate of your own. What a rule about the
 requirement itself excuses is not named: say so where a requirement doesn't hold for a variant, or where a
 run doesn't exist (a rule that matches the requirements as well as the tests). In a product line let

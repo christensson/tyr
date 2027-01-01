@@ -33,7 +33,7 @@ repository, since a commit cannot name itself.
   beside the named runs. For an item, the runs that it and the target both need count, so a requirement of one
   edition passes by its test in that edition; a run that only the target doesn't need is named (ADR 0046).
 - **A gate with the key has no gaps**: an event type that expects results is judged though no file
-  has any, and a test without a result fails `--strict` though it links to nothing.
+  has any, and a test without a result fails `--strict` though no status shows it.
 - **Each project says what it needs.** An event source taken from another project may have its
   own `expect_each`, in place of that project's. Twenty projects that judge one product's
   results need different variants of it, and the product's model is not theirs to change. The key

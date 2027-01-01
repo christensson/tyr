@@ -793,7 +793,7 @@ any:
 ```
 
 A baseline of a project whose model judges test results says in its first line when it was given none:
-`Events: none given (--events)`, in JSON `events_not_given` of the verdict. Covered then means linked to a
+`Events: none given`, in JSON `events_not_given` of the verdict. Covered then means linked to a
 test, whether or not that test ever ran.
 
 Paths given are in the line `scope`. `--head` of a baseline is not named: the commit is, and the

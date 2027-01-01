@@ -4386,7 +4386,7 @@
         "events-change-external-unnamed",
         "events-change-unlisted"
       ],
-      "hash": "f88dde07da19dd9c",
+      "hash": "e1ad5da1c76e3e67",
       "id": "ad2b3f7a-ad86-4006-8217-d183e52a3335",
       "key": "SW-EVT-19",
       "title": "A run judged at a version",
@@ -4411,7 +4411,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "739f6eb7e0d08465",
+      "hash": "f05255e2600119f6",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -4437,7 +4437,7 @@
       "cases": [
         "events-runs-untested"
       ],
-      "hash": "2138bfffa1470482",
+      "hash": "eda6fb02418fde9e",
       "id": "30416584-546b-4777-94a3-f03c79d294b1",
       "key": "SW-EVT-27",
       "title": "An item no test is expected for in a run",

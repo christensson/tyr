@@ -820,7 +820,7 @@ impl Text for ReportResult {
                 ));
             }
             if v.events_not_given {
-                out.push_str(" · **Events:** none given (`--events`)");
+                out.push_str(" · **Events:** none given");
             }
             if let Some(e) = &v.events {
                 let made = (e.made.as_ref()).map_or(String::new(), |m| format!(", {m}"));

@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::external::Via;
-use super::runs::Runs;
+use super::runs::{Runs, verdict_of};
 use super::scope::Scope;
 use super::words::qualified;
-use super::{Beside, Ev, Judged, RunRow, Status, Through, Untested, Verdict};
+use super::{Beside, Ev, Judged, RunRow, Status, StatusRow, Through, Untested, Verdict};
 use crate::graph::{ItemRef, WorldEdge};
 
 impl Runs {
@@ -24,18 +24,19 @@ impl Runs {
         if self.rows.is_empty() || scope.rules.is_empty() {
             return;
         }
-        // The runs each target has a result in.
+        // The runs each target passed or failed in: one skipped says nothing of the item.
         let has: HashMap<ItemRef, HashSet<usize>> = (events.iter())
             .map(|(&t, ev)| {
                 let by_run = self.by_run(ev);
-                let some = (0..by_run.len()).filter(|&r| !by_run[r].is_empty());
+                let some = (0..by_run.len())
+                    .filter(|&r| matches!(verdict_of(&by_run[r]), Verdict::Pass | Verdict::Fail));
                 (t, some.collect())
             })
             .collect();
-        let mut targets: BTreeMap<ItemRef, BTreeMap<ItemRef, String>> = BTreeMap::new();
+        let mut targets: BTreeMap<ItemRef, BTreeSet<ItemRef>> = BTreeMap::new();
         for i in through.iter().flat_map(|x| &x.items) {
             let of = targets.entry(i.at).or_default();
-            of.extend(i.targets.iter().map(|l| (l.at, l.name.clone())));
+            of.extend(i.targets.iter().map(|l| l.at));
         }
         for i in through.iter_mut().flat_map(|x| &mut x.items) {
             if !matches!(i.status, Status::Pass | Status::OutdatedPass) {
@@ -44,7 +45,7 @@ impl Runs {
             crate::stop::here();
             let all = &targets[&i.at];
             for (r, run) in self.rows.iter().enumerate() {
-                let excused: Option<BTreeSet<usize>> = (all.keys())
+                let excused: Option<BTreeSet<usize>> = (all.iter())
                     .map(|t| match has.get(t).is_some_and(|runs| runs.contains(&r)) {
                         true => None,
                         false => scope.rule_of_target(*t, i.at, r),
@@ -52,7 +53,7 @@ impl Runs {
                     .collect();
                 if let Some(rules) = excused {
                     i.untested_in.push(run.name.clone());
-                    i.untested_by.push((all.values().cloned().collect(), rules));
+                    i.untested_by.push(rules);
                 }
             }
         }
@@ -104,41 +105,52 @@ impl Judged<'_> {
 /// the same items together, in the order of the runs.
 pub(super) fn untested(rows: &[RunRow], through: &[Through]) -> Vec<Untested> {
     const SHOWN: usize = 3;
-    type By<'a> = &'a (Vec<String>, BTreeSet<usize>);
-    let mut runs: Vec<(&str, BTreeMap<(String, ItemRef), By>)> = (rows.iter())
-        .map(|r| (r.name.as_str(), BTreeMap::new()))
-        .collect();
+    // Each item once, by name, with its rows: one for each link it is reached by.
+    let mut items: BTreeMap<(String, ItemRef), Vec<&StatusRow>> = BTreeMap::new();
     for i in through.iter().flat_map(|x| &x.items) {
-        for (run, by) in i.untested_in.iter().zip(&i.untested_by) {
-            if let Some((_, items)) = runs.iter_mut().find(|(r, _)| r == run) {
-                items.insert((qualified(&i.item), i.at), by);
+        if !i.untested_in.is_empty() {
+            (items.entry((qualified(&i.item), i.at)).or_default()).push(i);
+        }
+    }
+    let of: HashMap<&str, usize> = (rows.iter().enumerate())
+        .map(|(r, run)| (run.name.as_str(), r))
+        .collect();
+    // Of each run the items by their place in `items`, and the rules that excuse their targets.
+    let mut runs: Vec<BTreeMap<usize, &BTreeSet<usize>>> = vec![BTreeMap::new(); rows.len()];
+    for (n, i) in (items.values().enumerate()).flat_map(|(n, of)| of.iter().map(move |i| (n, i))) {
+        for (run, rules) in i.untested_in.iter().zip(&i.untested_by) {
+            if let Some(&r) = of.get(run.as_str()) {
+                runs[r].insert(n, rules);
             }
         }
     }
-    runs.retain(|(_, items)| !items.is_empty());
-    let mut out: Vec<(Vec<String>, BTreeMap<(String, ItemRef), Vec<By>>)> = Vec::new();
-    for (run, items) in runs {
-        match (out.iter_mut()).find(|(_, of)| of.keys().eq(items.keys())) {
-            Some((names, of)) => {
-                names.push(run.to_string());
-                (of.values_mut().zip(items.into_values())).for_each(|(all, by)| all.push(by));
-            }
-            None => out.push((
-                vec![run.to_string()],
-                items.into_iter().map(|(k, by)| (k, vec![by])).collect(),
-            )),
+    let mut together: Vec<Vec<usize>> = Vec::new();
+    for r in (0..runs.len()).filter(|&r| !runs[r].is_empty()) {
+        match (together.iter_mut()).find(|t| runs[t[0]].keys().eq(runs[r].keys())) {
+            Some(t) => t.push(r),
+            None => together.push(vec![r]),
         }
     }
-    (out.into_iter())
-        .map(|(runs, items)| Untested {
-            runs,
-            count: items.len(),
-            items: items.keys().take(SHOWN).map(|k| k.0.clone()).collect(),
-            by: (items.len() == 1).then(|| {
-                let by = || items.values().flatten();
-                let rules = by().flat_map(|b| b.1.iter().copied()).collect();
-                (by().next().map_or(Vec::new(), |b| b.0.clone()), rules)
-            }),
+    let names: Vec<&String> = items.keys().map(|k| &k.0).collect();
+    let by = |t: &[usize]| {
+        let (n, _) = runs[t[0]].first_key_value()?;
+        let (&(_, at), _) = items.iter().nth(*n)?;
+        let targets: BTreeSet<&String> = (through.iter().flat_map(|x| &x.items))
+            .filter(|i| i.at == at)
+            .flat_map(|i| i.targets.iter().map(|l| &l.name))
+            .collect();
+        let rules =
+            (t.iter().filter_map(|&r| runs[r].get(n))).flat_map(|rules| rules.iter().copied());
+        Some((targets.into_iter().cloned().collect(), rules.collect()))
+    };
+    (together.iter())
+        .map(|t| Untested {
+            runs: t.iter().map(|&r| rows[r].name.clone()).collect(),
+            count: runs[t[0]].len(),
+            items: (runs[t[0]].keys().take(SHOWN))
+                .map(|&n| names[n].clone())
+                .collect(),
+            by: by(t).filter(|_| runs[t[0]].len() == 1),
         })
         .collect()
 }
@@ -173,7 +185,7 @@ mod tests {
     /// An item whose only test a rule excuses on one machine passes, and that machine is named
     /// with the test and the rule, also when no file came from it, and beside a source of a type
     /// without `expect_each`. Nothing is said where a rule excuses the item itself, where another test is
-    /// expected there, where the test has a result all the same, for an item that does not pass,
+    /// expected there, where the test passed all the same (skipped, it is named), for an item that does not pass,
     /// and without `expect_each`.
     /// <tyr-link type="verifies" target="30416584-546b-4777-94a3-f03c79d294b1"></tyr-link>
     /// </tyr-item>
@@ -182,7 +194,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path();
         let t1 = rules(&[("\"T1\"", "b2")]);
-        let line = "no test in b2: a0000001 (b0000001 is out of scope there by rule (a)); if it holds for b2, it is not verified there";
+        let line = "no test in b2: a0000001 (b0000001 is out of scope there by rule (a)); if it holds for b2, it is not verified there by these results";
         items(dir, 1, &[&[1]]);
         model(dir, RUN, &t1);
         for log in [&[(B1, "p"), (B2, "")][..], &[(B1, "p")]] {
@@ -201,6 +213,8 @@ mod tests {
 
         // A result that the rule did not expect, which only the gate's warning is about.
         model(dir, RUN, &t1);
+        // One skipped there is none.
+        assert_eq!(lines(&judged(dir, &[(B1, "p"), (B2, "s")])), [line]);
         let r = judged(dir, &[(B1, "p"), (B2, "p")]);
         assert!(r.warnings == 1 && r.types[0].untested.is_empty());
         let r = judged(dir, &[(B1, "f")]);
@@ -269,7 +283,7 @@ mod tests {
             "{one:?}"
         );
         assert!(one[0].ends_with(
-            "by rules (a), (b)); if it holds for one of them, it is not verified there"
+            "by rules (a), (b)); if it holds for one of them, it is not verified there by these results"
         ));
     }
 

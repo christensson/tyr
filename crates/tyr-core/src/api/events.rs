@@ -375,9 +375,9 @@ pub struct StatusRow {
     /// links to it, and none the item itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untested_in: Vec<String>,
-    /// For each of them, the targets that are excused there, and by which rules.
+    /// For each of them, the rules that excuse the targets there.
     #[serde(skip)]
-    pub(in crate::api) untested_by: Vec<(Vec<String>, BTreeSet<usize>)>,
+    pub(in crate::api) untested_by: Vec<BTreeSet<usize>>,
     pub targets: Vec<Linking>,
     /// In a `report` with `fields`: those it has, as written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -612,7 +612,7 @@ impl TypeSection {
     /// Whether every outcome and status of the run is pass (or excused by a model rule),
     /// shown or not, with at least one target (a type without an outcome has none: its
     /// events are only listed). Where the model names the runs a result is expected in, a
-    /// target without any is missing in all of them, also one that links to nothing.
+    /// target without any is missing in all of them, also one without a link of `through`.
     pub fn all_pass(&self) -> bool {
         self.target_count() > 0
             && passes(&self.counts)
@@ -734,6 +734,8 @@ pub struct EventsResult {
 pub(crate) struct Made {
     pub(crate) elsewhere: usize,
     pub(crate) sources: usize,
+    /// Those that name one that is not known here, or is another project's.
+    pub(crate) unknown: usize,
     /// Every result is of such a source, so that none was made on the commit judged.
     pub(crate) none_here: bool,
 }

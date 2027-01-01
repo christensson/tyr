@@ -186,6 +186,8 @@ fn a_version_that_no_run_was_made_on_is_said() {
         ends(&[("a.log", &v2), ("b.log", &v2.to_uppercase()[..9])], &at),
         "v2"
     );
+    let known = "v2, 1 of 2 sources known to be made on another commit";
+    assert_eq!(ends(&[("a.log", &v1), ("b.log", "0123456789")], &at), known);
     for unknown in ["", "v1", "v2", "0123456789", &format!("{v1}-dirty")] {
         assert_eq!(ends(&[("a.log", unknown)], &at), "v2", "{unknown}");
     }
@@ -201,6 +203,19 @@ fn a_version_that_no_run_was_made_on_is_said() {
     assert!(report(&at).contains(said), "{}", report(&at));
     let v: serde_json::Value = serde_json::from_str(&report(&["--format", "json"])).unwrap();
     assert_eq!(v["verdict"]["events"]["other_commit"], 2);
+
+    // A commit whose model cannot be read is another one all the same.
+    let good = read(&p, "tyr-model.yaml");
+    write_file(&p, "tyr-model.yaml", "vcs: git\nitems: 5\n");
+    let broken = release(&p, "broken");
+    write_file(&p, "tyr-model.yaml", &good);
+    release(&p, "mended");
+    assert_eq!(
+        ends(&[("a.log", &broken)], &["--head", "mended"]),
+        "mended, on which no run was made"
+    );
+    run(&p, "a.log", &v1, &[11]);
+    run(&p, "b.log", &v1, &[11]);
 
     // Beside that run, a file that holds nothing, and a result outside of any source.
     let counted = "v2, 2 sources made on another commit";

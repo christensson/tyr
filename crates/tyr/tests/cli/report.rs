@@ -1364,9 +1364,7 @@ fn a_baseline_without_results_says_so() {
         let json = tyr(p, &[&["report", "--format", "json"][..], args].concat());
         assert_eq!((md.code, json.code), (0, 0), "{}{}", md.stderr, json.stderr);
         let v: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
-        let said = md
-            .stdout
-            .contains(" · **Events:** none given (`--events`)\n");
+        let said = md.stdout.contains(" · **Events:** none given\n");
         assert_eq!(v["verdict"]["events_not_given"] == true, said, "{args:?}");
         said
     };
