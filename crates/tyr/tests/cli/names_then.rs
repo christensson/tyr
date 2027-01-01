@@ -56,7 +56,7 @@ fn two_versions(dir: &Path) {
     release(dir, "B");
 }
 
-/// What tyr says of A and B, without what the manifest says of the work tree it ran in.
+/// What tyr says of A and B.
 fn told(dir: &Path) -> Vec<(String, String)> {
     let calls = [
         "report --base A --head B",
@@ -76,18 +76,7 @@ fn told(dir: &Path) -> Vec<(String, String)> {
         .map(|call| {
             let r = tyr(dir, &call.split(' ').collect::<Vec<_>>());
             assert!(r.code < 2, "{call}: {}", r.stderr);
-            let text = match call.contains("json") {
-                true => {
-                    let mut v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
-                    v.as_object_mut().unwrap().remove("manifest");
-                    v.to_string()
-                }
-                false => (r.stdout.lines())
-                    .filter(|l| !l.contains("sha256") && !l.contains("commit"))
-                    .map(|l| format!("{l}\n"))
-                    .collect(),
-            };
-            (call.to_string(), text)
+            (call.to_string(), r.stdout)
         })
         .collect();
     let r = tyr(dir, &["--format", "json", "log", "-p"]);

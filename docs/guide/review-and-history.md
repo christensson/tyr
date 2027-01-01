@@ -825,7 +825,9 @@ the change that holds the commit says who agreed to it. `--section reviews` give
 ### A change
 
 With `--base REV` (as in `impact`; CI passes the merge base), the report compares REV with
-the working tree, or with `--head REV`:
+the working tree, or with `--head REV`, a later version. Everything is then of that version, as in a
+clean checkout of it: its links, model and reviews, the commit in the manifest, the paths given. The same
+report can be made again years later:
 
 - the changed items, among them the documents whose own fields changed, with their field and link
   changes and their text as a word diff

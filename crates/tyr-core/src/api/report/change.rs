@@ -161,6 +161,49 @@ fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionI
     }
 }
 
+/// The version a change report is of, where it is not the working tree, read as the base is.
+pub(super) struct Head {
+    /// The workspace, its snapshot that version.
+    pub(super) ws: Workspace,
+    info: VersionInfo,
+    externals: Vec<version::ExternalAt>,
+    notes: Vec<String>,
+}
+
+impl Head {
+    pub(super) fn read(ws: &Workspace, rev: &str) -> Result<Head> {
+        let vcs = ws.vcs()?;
+        let commit = vcs.show(rev)?.commit.id;
+        let mut at = version::at(ws, &*vcs, rev, false)?;
+        let mut notes = std::mem::take(&mut at.notes);
+        let info = version_info(rev, Some(commit.clone()), &at);
+        let externals = std::mem::take(&mut at.externals);
+        let ws = at.workspace(ws, &*vcs, rev)?;
+        notes.extend(version::templates_since(
+            &ws.project().model,
+            &*vcs,
+            &commit,
+            rev,
+        ));
+        Ok(Head {
+            ws,
+            info,
+            externals,
+            notes,
+        })
+    }
+
+    /// The stamp of a checkout of it: nothing of the working tree is in the report.
+    pub(super) fn stamp(&self) -> Result<crate::api::stamp::Stamp> {
+        let of = |id: &str| {
+            let e = self.externals.iter().find(|e| e.id == id)?;
+            Some((e.commit.as_deref(), e.unknown.as_deref()))
+        };
+        let commit = self.info.commit.as_deref().unwrap_or_default();
+        version::stamp_there(&self.ws, &BTreeSet::new(), (&self.info.rev, commit), &of)
+    }
+}
+
 /// An item's text change as the report gives it: the word diff, or above `limit` changed
 /// words only their counts and the `tyr diff` command that shows it.
 fn text_change(
@@ -218,8 +261,10 @@ fn text_change(
     }
 }
 
+/// `head`: the version that `args` names, `ws` the project as it is now.
 pub(super) fn change(
     ws: &Workspace,
+    head: Option<Head>,
     args: &ReportArgs,
     scope: &Scope,
     size: Size,
@@ -231,34 +276,37 @@ pub(super) fn change(
     let base_commit = vcs.show(base_rev)?.commit.id;
     let base_at = version::at(ws, &*vcs, base_rev, args.head.is_none())?;
     r.notes.extend(base_at.notes.iter().cloned());
+    if let (Some(_), Some(snap)) = (&head, &base_at.snapshot) {
+        let model = &snap.project.model;
+        let templates = version::templates_since(model, &*vcs, &base_commit, base_rev);
+        r.notes.extend(templates);
+    }
     r.base = Some(version_info(base_rev, Some(base_commit), &base_at));
     // The projects read as they are now in place of what they were in one of the versions.
-    let taken_as_now = |at: &version::At| -> Vec<String> {
-        (at.externals.iter().filter(|e| e.unknown.is_some()))
+    let taken_as_now = |externals: &[version::ExternalAt]| -> Vec<String> {
+        (externals.iter().filter(|e| e.unknown.is_some()))
             .map(|e| e.id.clone())
             .collect()
     };
-    let mut unknown: BTreeSet<String> = taken_as_now(&base_at).into_iter().collect();
+    let mut unknown: BTreeSet<String> = taken_as_now(&base_at.externals).into_iter().collect();
     // The changed version: the working tree, or a revision read as the base is.
     let mut head_ws = ws.clone();
-    match &args.head {
-        Some(h) => {
-            let commit = vcs.show(h)?.commit.id;
-            let at = version::at(ws, &*vcs, h, false)?;
+    match head {
+        Some(at) => {
+            let h = &at.info.rev;
             for n in &at.notes {
                 // What the base's notes say too is said once, of both.
                 let of = n.strip_suffix(h.as_str());
                 let same =
                     (r.notes.iter_mut()).find(|m| of.is_some() && m.strip_suffix(base_rev) == of);
                 match same {
-                    Some(m) if h != base_rev => m.push_str(&format!(" and {h}")),
+                    Some(m) if h.as_str() != base_rev => m.push_str(&format!(" and {h}")),
                     Some(_) => {}
                     None => r.notes.push(n.clone()),
                 }
             }
-            r.head = Some(version_info(h, Some(commit), &at));
-            unknown.extend(taken_as_now(&at));
-            head_ws = at.workspace(ws, h)?;
+            unknown.extend(taken_as_now(&at.externals));
+            (r.head, head_ws) = (Some(at.info), at.ws);
         }
         None => {
             r.head = Some(VersionInfo {
@@ -277,7 +325,8 @@ pub(super) fn change(
     }
     r.project = project_name(&head_ws);
     let base_ws = base_at.snapshot.map(|snap| {
-        let mut w = ws.clone();
+        // With the head's files, which the paths are of.
+        let mut w = head_ws.clone();
         w.snapshot = std::sync::Arc::new(snap);
         w
     });

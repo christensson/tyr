@@ -598,10 +598,7 @@ fn report_change_later(env: &Env, dir: &Path) -> Result<PathBuf, String> {
     };
     let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
     let report = |args: &[&str]| -> Result<Value, String> {
-        let mut value = run(&[&["report", "--base", "A"], args].concat())?.value;
-        // It names the commit of the working tree.
-        value["manifest"] = Value::Null;
-        Ok(value)
+        Ok(run(&[&["report", "--base", "A"], args].concat())?.value)
     };
     // Each item affected, and how it is marked.
     let affected = |report: &Value| -> Value {

@@ -308,7 +308,7 @@ async fn a_commit_meanwhile_is_seen() {
 
 /// <tyr-item id="05cdaf77-acdd-4417-a73e-0980ff75febf" type="unittest">
 /// What is asked is what is made: a baseline as the files are or of a version, a change since the
-/// version given, or since the last commit for a blank one, strict or not, in either form, each named in the
+/// version given (up to a version with no word of the files' uncommitted changes), or since the last commit for a blank one, strict or not, in either form, each named in the
 /// command too. Test results that no one named, or for a project they are not of, and a version that
 /// does not exist are refused, never left out.
 /// <tyr-link type="verifies" target="7c626dbb-2ce6-493c-b6c4-c0a9561ad6da"></tyr-link>
@@ -352,6 +352,11 @@ async fn a_report_is_what_is_asked() {
                 "--base v1",
             ),
             (
+                json!({"form": "markdown", "base": "v1", "head": "v1"}),
+                "change",
+                "--base v1 --head v1",
+            ),
+            (
                 json!({"form": "markdown", "base": ""}),
                 "change",
                 "--base HEAD",
@@ -374,7 +379,7 @@ async fn a_report_is_what_is_asked() {
                 format!("tyr report{space}{options} --out {}", r.name)
             );
             let new = r.text.contains("quickly");
-            assert_eq!(new, options != "--head v1", "{}", r.command);
+            assert_eq!(new, !options.contains("--head v1"), "{}", r.command);
             assert_eq!(r.uncommitted, new, "{}", r.command);
             let says = r.says.unwrap_or_default();
             assert!(says.contains("error") && !says.ends_with('\n'), "{says:?}");

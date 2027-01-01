@@ -539,9 +539,10 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let Some(head) = &args.head else {
         return impact_given(ws, args, ws);
     };
-    let at = super::version::at(ws, ws.vcs()?.as_ref(), head, false)?;
+    let vcs = ws.vcs()?;
+    let at = super::version::at(ws, vcs.as_ref(), head, false)?;
     let mut notes = at.notes.clone();
-    let mut r = impact_given(ws, args, &at.workspace(ws, head)?)?;
+    let mut r = impact_given(ws, args, &at.workspace(ws, vcs.as_ref(), head)?)?;
     notes.append(&mut r.notes);
     crate::model::shared::said_once(&mut notes);
     r.notes = notes;
@@ -558,7 +559,7 @@ pub(super) fn impact_given(
 ) -> Result<ImpactResult> {
     let project = there.project();
     let model = &project.model;
-    let scope = Scope::resolve_or(ws, &args.paths, |name| {
+    let scope = Scope::resolve_or(there, &args.paths, |name| {
         Some(format!(
             "{name} is an item, and impact follows changes already made: \
              `tyr trace {} --down` shows what a change of it would reach",

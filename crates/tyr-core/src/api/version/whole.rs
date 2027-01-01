@@ -268,33 +268,48 @@ impl AtVersion {
     /// The stamp a checkout of the version gives: its commit without changes, and each
     /// external project at its commit there, or as it is now with why.
     pub fn stamp(&self, judged: &BTreeSet<String>) -> Result<Stamp> {
-        let clean = |commit: &Option<String>| {
-            Some(Revision {
-                commit: commit.clone(),
-                dirty: false,
-                left_out: 0,
-            })
+        let of = |id: &str| {
+            let e = self.externals.iter().find(|x| x.id == id)?;
+            Some((e.commit.as_deref(), e.unknown.as_deref()))
         };
-        let mut s = stamp::stamp_with(&self.ws, judged)?;
-        s.vcs = clean(&self.info.commit);
-        s.problem = None;
-        for e in &mut s.externals {
-            // One that is not available says so itself.
-            let Some(at) = (self.externals.iter()).find(|x| x.id == e.id && x.now.is_some()) else {
-                continue;
-            };
-            if let Some(why) = &at.unknown {
-                e.problem = Some(format!(
-                    "taken as it is now, its version at {} is not known: {why}",
-                    self.info.rev
-                ));
-            } else {
-                e.vcs = clean(&at.commit);
-                e.problem = None;
-            }
-        }
-        Ok(s)
+        stamp_there(&self.ws, judged, (&self.info.rev, self.commit()), &of)
     }
+}
+
+/// The stamp a checkout of the version `rev`, the commit `commit`, gives, whose project `there`
+/// has, with the projects `also` ([`stamp::stamp_with`]); `of` an external project its commit at
+/// that version, or why it is not known.
+pub(crate) fn stamp_there<'a>(
+    there: &Workspace,
+    also: &BTreeSet<String>,
+    (rev, commit): (&str, &str),
+    of: &dyn Fn(&str) -> Option<(Option<&'a str>, Option<&'a str>)>,
+) -> Result<Stamp> {
+    let clean = |commit: Option<&str>| {
+        Some(Revision {
+            commit: commit.map(str::to_string),
+            dirty: false,
+            left_out: 0,
+        })
+    };
+    let mut s = stamp::stamp_with(there, also)?;
+    s.vcs = clean(Some(commit));
+    s.problem = None;
+    for e in &mut s.externals {
+        // One that is not available says so itself.
+        let Some((commit, unknown)) = of(&e.id).filter(|_| e.model.is_some()) else {
+            continue;
+        };
+        if let Some(why) = unknown {
+            e.problem = Some(format!(
+                "taken as it is now, its version at {rev} is not known: {why}"
+            ));
+        } else {
+            e.vcs = clean(commit);
+            e.problem = None;
+        }
+    }
+    Ok(s)
 }
 
 /// Why a project cannot be read whole at a commit.
@@ -422,7 +437,12 @@ fn kept_elsewhere(model: &Model, files: &HashSet<String>, root: &Path) -> Option
 
 /// What is judged by a template of `model` that was another at `commit`: an unfilled one is
 /// looked for as it is now.
-fn templates_since(model: &Model, vcs: &dyn Vcs, commit: &str, rev: &str) -> Vec<String> {
+pub(crate) fn templates_since(
+    model: &Model,
+    vcs: &dyn Vcs,
+    commit: &str,
+    rev: &str,
+) -> Vec<String> {
     let templates: BTreeSet<String> = (model.items.iter())
         .filter_map(|i| i.template.as_deref())
         .map(|t| model.rel_path(t))

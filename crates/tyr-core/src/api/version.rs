@@ -20,7 +20,7 @@ use crate::vcs::{FileChange, FileStatus, Mode, Reads, Vcs};
 pub mod named;
 mod whole;
 
-pub(crate) use whole::AtVersion;
+pub(crate) use whole::{AtVersion, stamp_there, templates_since};
 
 /// A version of the project: its snapshot (`None` when its model does not load there),
 /// what names it, and what could not be read as it was.
@@ -34,13 +34,17 @@ pub(crate) struct At {
 
 impl At {
     /// `ws` with the project as this version, called `rev`, has it; refused where its model does
-    /// not load there.
-    pub fn workspace(self, ws: &Workspace, rev: &str) -> Result<Workspace> {
+    /// not load there. A path given to it is of that version.
+    pub fn workspace(self, ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<Workspace> {
         let Some(snap) = self.snapshot else {
             let why = self.model.err().unwrap_or_default();
             crate::bail!(InvalidInput, "the model at {rev} does not load: {why}");
         };
+        let mut files = vcs.files_at(rev)?.unwrap_or_default();
+        // Those of a submodule too.
+        files.extend(snap.project.known_files.iter().cloned());
         let mut there = ws.clone();
+        there.held = Some(Arc::new(files));
         there.snapshot = Arc::new(snap);
         Ok(there)
     }

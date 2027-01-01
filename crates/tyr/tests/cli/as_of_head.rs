@@ -137,22 +137,13 @@ const CALLS: [&str; 6] = [
     "report --base A --head B --section impact sys.md",
 ];
 
-/// What tyr says between A and B, without what the manifest says of the work tree it ran in.
+/// What tyr says between A and B.
 fn told(own: &Path) -> Vec<String> {
     (CALLS.iter())
         .map(|call| {
             let r = tyr(own, &call.split(' ').collect::<Vec<_>>());
             assert!(r.code < 2, "{call}: {}", r.stderr);
-            match serde_json::from_str::<Value>(&r.stdout) {
-                Ok(mut v) => {
-                    v.as_object_mut().unwrap().remove("manifest");
-                    serde_json::to_string_pretty(&v).unwrap()
-                }
-                Err(_) => (r.stdout.lines())
-                    .filter(|l| !l.contains("sha256") && !l.contains("commit"))
-                    .map(|l| format!("{l}\n"))
-                    .collect(),
-            }
+            r.stdout
         })
         .collect()
 }
@@ -215,7 +206,7 @@ const AFFECTED: [&str; 7] = [
 
 /// <tyr-item id="12f30e64-d6b2-4fbd-b2a8-2f61381f62c4" type="integrationtest">
 /// `tyr impact` and the reports between two versions, and one of a version since another, keep every
-/// byte, but for the manifest, when after the newer one items are deleted, added, reviewed or
+/// byte, the manifest too, when after the newer one items are deleted, added, reviewed or
 /// reworded, the model changes (review off, a type or a direction renamed or turned, a field that
 /// needs no review), files are ignored, another project changes or is no longer listed or one more
 /// is, committed or not; without a head each of these changes what is affected.
@@ -374,9 +365,9 @@ fn a_head_answers_as_its_checkout_does() {
         let (mut ours, mut theirs) = (report(&own, &TO_B), report(&of_b, &["--base", "A"]));
         for v in [&mut ours, &mut theirs] {
             // What names the version, in words.
-            for part in ["manifest", "options", "head"] {
-                v.as_object_mut().unwrap().remove(part);
-            }
+            v.as_object_mut().unwrap().remove("head");
+            v["manifest"].as_object_mut().unwrap().remove("options");
+            v.as_object_mut().unwrap().remove("options");
         }
         assert_eq!(ours, theirs, "{apart:?}");
     }
@@ -422,4 +413,76 @@ fn what_is_not_known_of_a_head_is_said() {
         let why = "the model at D does not load";
         assert!(r.stderr.contains(why), "{command}: {}", r.stderr);
     }
+}
+
+/// <tyr-item id="c36cb768-2c3d-42a7-b760-b1bcbb87699d" type="integrationtest">
+/// Paths given beside a head version are of that version: a file and a directory that are gone
+/// since limit `impact` and a change report to what changed in them, and one that only came later
+/// is refused, as is one that never was. A template that changed is named in a note, and without a
+/// head the manifest names the commit of now and its uncommitted changes.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn paths_and_templates_by_the_version_told_of() {
+    let d = tempfile::tempdir().unwrap();
+    let (top, own) = (d.path(), d.path().join("own"));
+    versions(top, None);
+    write_file(&own, "old/sw.md", &item(51, "sw", "Old.", &[]));
+    let model = read(&own, "tyr-model.yaml");
+    let with_template = model.replace("- name: sw\n", "- name: sw\n    template: sw.txt\n");
+    write_file(&own, "tyr-model.yaml", &with_template);
+    write_file(&own, "sw.txt", "To be written.\n");
+    commit(top, "C");
+    swap(&own, "old/sw.md", "Old.", "New.");
+    commit(top, "D");
+    std::fs::remove_dir_all(own.join("old")).unwrap();
+    write_file(&own, "sw.txt", "To do.\n");
+    write_file(&own, "later.md", &item(52, "sw", "Later.", &[]));
+
+    for command in ["impact", "report"] {
+        let call = |path: &str| {
+            let args = [
+                "--format", "json", command, "--base", "C", "--head", "D", path,
+            ];
+            tyr(&own, &args)
+        };
+        for path in ["old/sw.md", "old"] {
+            let r = call(path);
+            assert_eq!(r.code, 0, "{command} {path}: {}", r.stderr);
+            let v: Value = serde_json::from_str(&r.stdout).unwrap();
+            let changed = match command {
+                "impact" => &v["changed"],
+                _ => &v["changed"]["rows"],
+            };
+            assert_eq!(changed[0]["item"]["key"], "SW-51", "{command} {path}");
+        }
+        for path in ["later.md", "never.md"] {
+            let r = call(path);
+            assert_eq!(r.code, 2, "{command} {path}: {}", r.stdout);
+            let gone = r.stderr.contains("in that version");
+            assert!(gone, "{command} {path}: {}", r.stderr);
+        }
+    }
+
+    let report = |more: &[&str]| -> Value {
+        let args = [&["--format", "json", "report", "--base", "C"], more].concat();
+        serde_json::from_str(&tyr(&own, &args).stdout).unwrap()
+    };
+    let then = report(&["--head", "D"]);
+    for rev in ["C", "D"] {
+        let note = format!("the template sw.txt was another at {rev}");
+        assert!(
+            then["notes"].to_string().contains(&note),
+            "{}",
+            then["notes"]
+        );
+    }
+    assert_eq!(then["manifest"]["vcs"]["commit"], then["head"]["commit"]);
+    assert_ne!(then["manifest"]["vcs"]["dirty"], true);
+    commit(top, "E");
+    write_file(&own, "later.md", "");
+    let now = report(&[]);
+    assert_ne!(now["manifest"]["vcs"]["commit"], then["head"]["commit"]);
+    assert_eq!(now["manifest"]["vcs"]["dirty"], true);
 }

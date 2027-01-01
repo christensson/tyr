@@ -1100,7 +1100,14 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         (Some(rev), Mode::Baseline) => Some(AtVersion::read(ws, rev)?),
         _ => None,
     };
-    let ws = at.as_ref().map_or(ws, |a| &a.ws);
+    let head = match (&args.head, mode) {
+        (Some(rev), Mode::Change) => Some(change::Head::read(ws, rev)?),
+        _ => None,
+    };
+    let now = ws;
+    let ws = (at.as_ref().map(|a| &a.ws))
+        .or(head.as_ref().map(|h| &h.ws))
+        .unwrap_or(ws);
     let unknown_fields = columns::check(ws, args)?;
     refuse_left_out(ws, &args.paths, &args.events, "report")?;
     let scope = Scope::resolve(ws, &args.paths)?;
@@ -1111,9 +1118,10 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     let mut r = ReportResult {
         mode,
         project: project_name(ws),
-        manifest: match &at {
-            Some(a) => a.stamp(&BTreeSet::new())?,
-            None => super::stamp::stamp(ws)?,
+        manifest: match (&at, &head) {
+            (Some(a), _) => a.stamp(&BTreeSet::new())?,
+            (_, Some(h)) => h.stamp()?,
+            _ => super::stamp::stamp(ws)?,
         },
         options: options::given(ws, args),
         base: None,
@@ -1154,7 +1162,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     };
     match mode {
         Mode::Baseline => baseline((ws, at.as_ref()), args, &scope, size, &wants, &mut r)?,
-        Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,
+        Mode::Change => change(now, head, args, &scope, size, &wants, &mut r)?,
     }
     Ok(r)
 }
