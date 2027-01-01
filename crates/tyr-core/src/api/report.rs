@@ -691,6 +691,10 @@ pub struct TextChange {
     /// The command that shows the whole diff, when `words` is left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The two texts, of one shown that may hold a code block: its lines are compared, which
+    /// `words` does not keep.
+    #[serde(skip)]
+    pub texts: Option<(String, String)>,
 }
 
 /// A run of words: kept (`equal`), taken out (`delete`) or put in (`insert`), with the

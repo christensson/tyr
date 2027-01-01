@@ -23,6 +23,8 @@ use tyr_core::diagnostic::Diagnostic;
 use tyr_core::diff::Op;
 use tyr_core::vcs::Revision;
 
+mod code;
+
 /// What an item's status in a run's section stands for, above the tables of the items.
 const WHAT_A_PASS_SAYS: &str = "pass: every test linked to it passed. Whether they test all it \
                                 says, tyr doesn't know.\n\n";
@@ -257,17 +259,30 @@ fn change_word(c: Change, became: Option<Became>) -> &'static str {
     }
 }
 
-/// A word diff, marked as `marks` says, as a block quote that keeps the text's lines: its
-/// Markdown (headings, lists) still renders. A mark never spans a line break.
-/// A text change as a quote: changed words marked (`<del>`/`<ins>` or `~~`/`**`) after a
-/// line's Markdown prefix (heading, list or quote marker), and a fenced code block with
-/// changes as a `diff` block of its old and new lines, where marks would show as text.
+/// A word diff as a quote, which keeps the text's lines: its Markdown (headings, lists) still
+/// renders. Changed words are marked (`<del>`/`<ins>` or `~~`/`**`) after a line's Markdown
+/// prefix (heading, list or quote marker); a mark never spans a line break.
 fn word_diff(words: &[Words], marks: DiffMarks) -> String {
+    // A text all new (or all gone) reads better unmarked: the item's line says so.
+    let whole = words.iter().all(|w| w.op == words[0].op);
+    quote(&marked_lines(words, whole, marks))
+}
+
+/// `text` as a quote.
+fn quote(text: &str) -> String {
+    (text.trim_end().lines())
+        .map(|l| match l.trim_end() {
+            "" => ">\n".to_string(),
+            l => format!("> {l}\n"),
+        })
+        .collect()
+}
+
+/// The lines of a word diff, marked unless the text is all new or all gone (`whole`).
+fn marked_lines(words: &[Words], whole: bool, marks: DiffMarks) -> String {
     // Only `<` escaped: the text's Markdown (a nested `>` quote, `&` entities) stays.
     let html = |t: &str| t.replace('<', "&lt;");
     let md = |b: &str| b.replace('~', "\\~").replace('*', "\\*");
-    // A text all new (or all gone) reads better unmarked: the item's line says so.
-    let whole = words.iter().all(|w| w.op == words[0].op);
     // The text in lines of pieces; no piece crosses a line.
     let mut lines: Vec<Vec<(Op, &str)>> = vec![Vec::new()];
     for w in words {
@@ -306,52 +321,11 @@ fn word_diff(words: &[Words], marks: DiffMarks) -> String {
         format!("{lead}{marked}{tail}")
     };
     let mut out = String::new();
-    let mut k = 0;
-    while k < lines.len() {
-        let l = &lines[k];
+    for l in &lines {
         let (old, new) = (side(l, Op::Insert), side(l, Op::Delete));
-        // A fenced code block: to its closing fence (or the text's end).
-        if let Some((c, n)) = fence(&new).or_else(|| fence(&old)) {
-            let mut end = k + 1;
-            while end < lines.len() {
-                let (o, n2) = (side(&lines[end], Op::Insert), side(&lines[end], Op::Delete));
-                end += 1;
-                if closes(&n2, c, n) || closes(&o, c, n) {
-                    break;
-                }
-            }
-            let block = &lines[k..end];
-            if block.iter().any(|l| changed(l)) {
-                let f = (c as char).to_string().repeat(n);
-                out.push_str(&format!("{f}diff\n"));
-                let inner = &block[1..block.len() - usize::from(block.len() > 1)];
-                for l in inner {
-                    let (o, n2) = (side(l, Op::Insert), side(l, Op::Delete));
-                    if !changed(l) {
-                        out.push_str(&format!(" {n2}\n"));
-                        continue;
-                    }
-                    if l.iter().any(|(op, _)| *op == Op::Delete) {
-                        out.push_str(&format!("-{o}\n"));
-                    }
-                    if l.iter().any(|(op, _)| *op == Op::Insert) {
-                        out.push_str(&format!("+{n2}\n"));
-                    }
-                }
-                out.push_str(&format!("{f}\n"));
-            } else {
-                for l in block {
-                    out.push_str(&plain(l));
-                    out.push('\n');
-                }
-            }
-            k = end;
-            continue;
-        }
         if !changed(l) {
             out.push_str(&html(&plain(l)));
             out.push('\n');
-            k += 1;
             continue;
         }
         // The line's Markdown prefix, as the new line has it (the old one, when the line
@@ -382,33 +356,8 @@ fn word_diff(words: &[Words], marks: DiffMarks) -> String {
             }
         }
         out.push('\n');
-        k += 1;
     }
-    (out.trim_end().lines())
-        .map(|l| match l.trim_end() {
-            "" => ">\n".to_string(),
-            l => format!("> {l}\n"),
-        })
-        .collect()
-}
-
-/// A fence opening a code block in `line`: its character and length.
-fn fence(line: &str) -> Option<(u8, usize)> {
-    let t = line.trim_start_matches(' ');
-    if line.len() - t.len() > 3 {
-        return None;
-    }
-    let c = *t.as_bytes().first()?;
-    let n = t.bytes().take_while(|&b| b == c).count();
-    // Code in a line of text (```` ```a``` ````) is no fence.
-    let code = c == b'`' && t[n..].contains('`');
-    (matches!(c, b'`' | b'~') && n >= 3 && !code).then_some((c, n))
-}
-
-/// `line` closes a code block opened by `n` of `c`.
-fn closes(line: &str, c: u8, n: usize) -> bool {
-    let t = line.trim();
-    t.len() >= n && t.bytes().all(|b| b == c)
+    out
 }
 
 /// The length of `line`'s Markdown prefix: indent, quote markers, then a heading's `#`s,
@@ -483,17 +432,17 @@ fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
         (v, false) => as_written(v),
     };
     let (old, new) = (shown(&f.old), shown(&f.new));
-    let (words, said) = match (&f.old, &f.new) {
-        (None, _) => (tyr_core::diff::words("", &new), " added"),
+    let (was, is, said) = match (&f.old, &f.new) {
+        (None, _) => ("", &new, " added"),
         // All gone: as it was, with its line breaks.
-        (_, None) => (tyr_core::diff::words("", &old), " removed"),
+        (_, None) => ("", &old, " removed"),
         (Some(o), Some(n)) if same_words(o, n) => {
             return format!("- {}: {ONLY_SPACING}\n", code(&f.name));
         }
-        _ => (tyr_core::diff::words(&old, &new), ""),
+        _ => (&*old, &new, ""),
     };
     let mut out = format!("- {}{said}:\n\n", code(&f.name));
-    let quote = quoted(words, marks);
+    let quote = marked(was, is, true, marks);
     // As written: each line on its own.
     let end = if f.markdown { "\n" } else { "  \n" };
     out.extend(quote.lines().map(|l| format!("  {l}{end}")));
@@ -503,19 +452,23 @@ fn long_field(f: &FieldDiff, marks: DiffMarks) -> String {
     out
 }
 
-/// Two texts compared by words, as [`word_diff`] writes them; one all new or all gone unmarked.
-pub(super) fn marked(old: &str, new: &str, marks: DiffMarks) -> String {
-    quoted(tyr_core::diff::words(old, new), marks)
+/// Two texts compared by words, as [`word_diff`] writes them, and their code blocks by lines;
+/// one all new or all gone unmarked. With `spacing`, a line of code that differs only in white
+/// space differs.
+pub(super) fn marked(old: &str, new: &str, spacing: bool, marks: DiffMarks) -> String {
+    match code::holds_block(old) || code::holds_block(new) {
+        true => code::diff(old, new, spacing, marks),
+        false => word_diff(&by_words(old, new), marks),
+    }
 }
 
-fn quoted(words: Vec<tyr_core::diff::Words>, marks: DiffMarks) -> String {
-    let words: Vec<Words> = (words.into_iter())
+fn by_words(old: &str, new: &str) -> Vec<Words> {
+    (tyr_core::diff::words(old, new).into_iter())
         .map(|w| Words {
             op: w.op,
             text: w.text,
         })
-        .collect();
-    word_diff(&words, marks)
+        .collect()
 }
 
 /// A value that is not Markdown, so that Markdown shows it as written: what would format it
@@ -619,11 +572,13 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
                 code(cmd)
             )),
             None => {
-                if t.ends_with(")\n\n") {
-                    t.push_str(&word_diff(&tc.words, marks));
-                } else {
-                    t.push_str(&format!("\n{}", word_diff(&tc.words, marks)));
+                if !t.ends_with(")\n\n") {
+                    t.push('\n');
                 }
+                t.push_str(&match &tc.texts {
+                    Some((old, new)) => marked(old, new, true, marks),
+                    None => word_diff(&tc.words, marks),
+                });
             }
         }
     }
@@ -2094,7 +2049,7 @@ mod tests {
     use super::*;
 
     fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
-        marked(old, new, marks)
+        marked(old, new, true, marks)
     }
 
     /// <tyr-item id="6d57b674-a0da-4108-bed6-b156ac071aa9" type="unittest">

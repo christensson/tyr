@@ -204,6 +204,11 @@ fn text_change(
             false => Vec::new(),
         },
         command: (!whole).then_some(command),
+        texts: (whole
+            && [old, new]
+                .iter()
+                .any(|t| t.contains("```") || t.contains("~~~")))
+        .then(|| (old.to_string(), new.to_string())),
     }
 }
 

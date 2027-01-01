@@ -139,7 +139,12 @@ fn item(d: &ItemDiff, k: Kind) -> String {
         _ => (old, t.new.as_str()),
     };
     if !(old.trim().is_empty() && new.trim().is_empty()) {
-        out.push_str(&marked(old, new, DiffMarks::Html));
+        out.push_str(&marked(
+            old,
+            new,
+            !d.options.ignore_whitespace,
+            DiffMarks::Html,
+        ));
         out.push('\n');
     }
     out
