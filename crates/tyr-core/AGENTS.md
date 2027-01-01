@@ -116,7 +116,8 @@ change needs, common pitfalls.
   definitions come through, which reports and stamps name; `looked_into`: those a query of the
   opened project can reach; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
-  fields and enum values; `query/steps.rs` the limit on a query's steps;
+  fields and enum values; `query/given.rs` what `has()` and `"x" in fields` ask;
+  `query/steps.rs` the limit on a query's steps;
   `query/unset.rs` the items a query leaves out for want of a value, noted for selections;
   `query/selection.rs` `selected()`, ADR 0047; `query/selection/changes.rs` what came into one
   since its rows were written, for `events`, `check` and `--fix`), `query_builder.rs` (Search's builder; ADR 0025),
@@ -185,4 +186,5 @@ change needs, common pitfalls.
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
   parser is gone or differs, use the fallback named at `check_syntax`. `query/steps.rs`
   uses its `Interrupt` and `ExecutionError::Interrupted`, which are public: polled at each
-  element a macro looks at, and never swallowed by `||` (its tests hold both).
+  element a macro looks at, and never swallowed by `||` (its tests hold both). `query/given.rs`
+  runs a changed copy of the parsed expression by `Context::resolve` (its tests too).

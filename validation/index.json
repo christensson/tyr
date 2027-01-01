@@ -1619,6 +1619,15 @@
       ]
     },
     {
+      "case": "has-empty-list",
+      "hash": "e3b10947e48fbd0c",
+      "id": "74ca6688-7aae-4b40-bdeb-6b16a17a72e7",
+      "title": "A list of the items that have a value",
+      "verifies": [
+        "SW-LIST-6"
+      ]
+    },
+    {
       "case": "heading-in-field",
       "hash": "244a2903a596d8e4",
       "id": "182b7fe1-ce28-4ac7-bbc8-198793e51f2d",
@@ -5062,7 +5071,7 @@
         "events-selection",
         "events-selection-code-span"
       ],
-      "hash": "ef18539af174fecf",
+      "hash": "2337aea7bfe1ac4e",
       "id": "a1b83ea4-db0f-47f9-afb2-e1032b3038c9",
       "key": "SW-LIST-15",
       "title": "Selections",

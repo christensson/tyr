@@ -62,6 +62,9 @@ not verified, not to leave it out.
   rule excuses nothing. They are not refused when the model is read: it would not open at all,
   and an old version with the slip could be neither judged (`--head`) nor compared. A key that
   no item has is a warning: `key != "R-5"` excuses R-5 once it has another key.
+- **`has(fields.X)` asks everywhere whether a value is given** (amended 2027-01), in a rule as in
+  a list. In lists it was true of a field of several values that is not set, since such a field
+  reads as an empty list there; it still does, where its value is read.
 
 What to look at is another question: `tyr events --query` changes no judgement (ADR 0050).
 

@@ -240,7 +240,7 @@ The tool descriptions are short; what they leave out is here.
   (else the short id), `title`, `text` (as read; `data`: as written, with tags), `file`, `line`, `obsolete`, `fields` (a map),
   `links` (`{type, target}`), `doc` (its document: `key`, `name`, `dir`, `title`, its
   fields as `doc.owner`) and each field by name. A multiple field is a list (`"uk" in
-  market`, `size(market) > 1`; unset: `[]`); the links of a type are counted by
+  market`, `size(market) > 1`; unset: `[]`, and `has(fields.market)` is false); the links of a type are counted by
   `size(links.filter(l, l.type == "verifies"))`. Functions: `reaches(item[, link])`,
   `reached_by(item[, link])`, `related(item)` (a direct link either way), `links_to(link)`,
   `linked_from(link)` (from an item not obsolete), `selected("TYPE")` (in the selection of an

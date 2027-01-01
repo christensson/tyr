@@ -25,6 +25,7 @@ use crate::model::{FieldDef, ItemType};
 use crate::scan::Project;
 use crate::users::Listed;
 
+mod given;
 mod steps;
 mod unset;
 use steps::Steps;
@@ -99,6 +100,8 @@ impl Prepared {
 pub struct Query {
     env: Arc<Env>,
     program: Program,
+    /// How it is run where it asks whether a value is given ([`given`]).
+    asks: Option<given::Asks>,
     source: String,
 }
 
@@ -393,11 +396,21 @@ impl Query {
     pub fn compile(source: &str) -> Result<Query> {
         let env = Arc::new(Env::stdlib());
         let program = env.compile(source).map_err(|e| not_a_query(source, e))?;
+        let asks = given::asks(program.expression());
         Ok(Query {
             env,
             program,
+            asks,
             source: source.to_string(),
         })
+    }
+
+    /// What it evaluates to in `ctx`, which has its variables, and the maps it asks.
+    fn execute(&self, ctx: &Context) -> std::result::Result<Value, ExecutionError> {
+        match &self.asks {
+            Some(a) => ctx.resolve(&a.program),
+            None => self.program.execute(ctx),
+        }
     }
 
     /// Whether the query reads the variable `name` (such as `text`).
@@ -593,6 +606,8 @@ impl Query {
         let mut problem: Option<String> = None;
         // With `Given::Values`: the maps of the documents met.
         let mut values: HashMap<usize, Value> = HashMap::new();
+        // And what the query may ask of each.
+        let mut given_docs: HashMap<usize, Value> = HashMap::new();
         // A list without values (`kinds=","`) is no value where unset ones are missing.
         let has_value = |v: &serde_json::Value| {
             given != Given::Values || v.as_array().is_none_or(|l| !l.is_empty())
@@ -640,6 +655,10 @@ impl Query {
             }
             if key {
                 ctx.add_variable_from_value("key", key_or_short(project, it));
+            }
+            if let Some(asks) = &self.asks {
+                let doc = project.docs.get(it.doc).map(|d| (it.doc, d));
+                asks.add(&mut ctx, &it.fields, doc, &mut given_docs);
             }
             // For `missing`: `fields` and `doc` as given.
             let mut maps: (HashMap<Key, Value>, HashMap<Key, Value>) = Default::default();
@@ -730,7 +749,7 @@ impl Query {
                 )?;
             }
 
-            let mut answer = self.program.execute(&ctx);
+            let mut answer = self.execute(&ctx);
             if let Some(missing) = &mut missing {
                 let mut nulls: BTreeSet<Place> = BTreeSet::new();
                 // A value at a time, as the query comes to need it.
@@ -766,7 +785,7 @@ impl Query {
                         _ => break,
                     };
                     nulls.insert(place);
-                    answer = self.program.execute(&ctx);
+                    answer = self.execute(&ctx);
                 }
                 match answer {
                     Ok(Value::Bool(true)) if !nulls.is_empty() => {
@@ -889,7 +908,10 @@ impl Query {
                 }
             }
             ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
-            match self.program.execute(&ctx) {
+            if let Some(asks) = &self.asks {
+                asks.add(&mut ctx, &doc.fields, None, &mut HashMap::new());
+            }
+            match self.execute(&ctx) {
                 Ok(Value::Bool(true)) => out.push(i),
                 Ok(Value::Bool(false)) => {}
                 Ok(other) => {
@@ -2026,6 +2048,7 @@ mod tests {
             "!obsolete && size(links) > 0",
             r#"doc.title.contains("brake") || doc.key.endsWith(".md")"#,
             r#"has(doc.owner) && doc.owner == "Brake team""#,
+            "has(fields.market) || has(doc.market) && !has(fields.status)",
             r#"links.exists(l, l.type == "refines")"#,
             r#"links.exists(id, id.type == "verifies")"#,
             r#"[1].map(x, x + 1).size() == 1 && type != "x""#,

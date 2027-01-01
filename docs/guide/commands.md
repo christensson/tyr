@@ -903,7 +903,9 @@ customer requirement.
 
 An item that lacks a field used in the query does not match, also with `!=` (`!has(fields.status) ||
 status != "rejected"` takes those without a status in); a multiple field it lacks is an
-empty list, so `"uk" in market` is false for it. A name that is neither a built-in variable
+empty list, so `"uk" in market` is false for it. `has(fields.market)` and `"market" in fields` ask
+whether there is a value, for a field of one value or several: they are false for it, and for a list
+written empty. A name that is neither a built-in variable
 nor a field of the model is an error, so typos are caught. `selected("TYPE")` is refused while
 a query of that selection can't be answered ([selections](items.md#selections)).
 

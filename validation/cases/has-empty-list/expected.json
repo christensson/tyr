@@ -1,0 +1,134 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "stale-query",
+        "col": 1,
+        "file": "r.md",
+        "line": 3,
+        "message": "<tyr-query>'s text is out of date: its line 2 \"- [R-2: It needs nothing.](r.md)\" is left over (and 1 more line); `tyr check --fix` rewrites it",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": true,
+    "warnings": 1
+  },
+  "codes": [
+    "stale-query"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 2,
+      "outside_items": 0,
+      "queries": 2,
+      "stale": 0,
+      "stale_queries": 1,
+      "total": 0
+    }
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "6dfbfa798e012c3e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 23,
+          "title": "It needs rain.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f300162182e4ba28",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 27,
+          "title": "It needs nothing.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c69fa12e959f0123",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 31,
+          "title": "Its list is written empty.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f292117d73e16ef6fdab9f74c2969957a4225a220d67299aa4527a3d0a5eca13"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "stale-query",
+            "col": 1,
+            "file": "r.md",
+            "line": 3,
+            "message": "<tyr-query>'s text is out of date: its line 2 \"- [R-2: It needs nothing.](r.md)\" is left over (and 1 more line); `tyr check --fix` rewrites it",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

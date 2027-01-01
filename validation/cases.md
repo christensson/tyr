@@ -6405,3 +6405,23 @@ Malfunction it reveals: A project's selection that shrank without a word when an
 <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="74ca6688-7aae-4b40-bdeb-6b16a17a72e7" type="case">
+```
+
+### A list of the items that have a value
+
+Fault: The list asks for `has(fields.needs)`, a field of several values, and was written with `R-2`, which has no value, and `R-3`, whose list is written empty.
+
+Near miss: The second list asks the same by the size of the list, and holds `R-1` alone, which has a value.
+
+Expected: `stale-query` at the first list, which finds 1 item, `R-1`; nothing at the second.
+
+Malfunction it reveals: Items without a value shown as having one.
+
+```xml tyr
+<tyr-field name="case">has-empty-list</tyr-field>
+<tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
+</tyr-item>
+```

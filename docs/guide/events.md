@@ -627,7 +627,7 @@ events:
   without a value for a field that decides the query does not match and
   stays in scope. Here a field of several values that is not set has no value, where
   `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of
-  scope that does not say where it runs. To name those too, ask for them:
+  scope that does not say where it runs. `has` means the same in both. To name those too, ask for them:
   `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
   (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
   them has none.
