@@ -62,4 +62,6 @@ Why version 4:
   and tyr writes ids, so no one types them.
 - The version can be changed later without migrating anything, since every valid UUID is
   accepted. Ids already written keep their version.
+- An item whose id is another's is not counted by coverage, which says so and is not met with
+  `--strict` (2027-01).
 - Ids say nothing about when or by whom an item was made. That comes from version control.

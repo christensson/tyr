@@ -309,3 +309,52 @@ fn a_functions_name_is_not_counted_up() {
         r.stderr
     );
 }
+
+/// <tyr-item id="ee140f50-2245-4f50-a3b7-6178ea4e6612" type="integrationtest">
+/// While two items have one id, `coverage --strict` fails, saying that one is not counted and
+/// not that a link is missing, and names it below the rule; `coverage` passes with the same
+/// words, and `info` and `report` say it with the rule, which is not met. Once the item has an
+/// id of its own it is counted, and nothing is said.
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_with_the_id_of_another_is_not_counted() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        &MODEL.replace(", test_function: true", ""),
+    );
+    write_file(p, "r.md", &reqs(1));
+    write_file(p, "t.c", &test(11, 1));
+    let covered = "covered: 1 rule, every item has its links";
+    let strict = ["coverage", "--strict"];
+    assert_eq!(last(p, &strict), (0, covered.to_string()));
+
+    let copy = reqs(1).replace("R-1", "R-2");
+    write_file(p, "s.md", &copy);
+    let says = "1 item is not counted: its id is another item's (`tyr check`)";
+    assert_eq!(last(p, &strict), (1, format!("failed: {says}")));
+    assert_eq!(last(p, &["coverage"]), (0, format!("{covered}; {says}")));
+    let text = tyr(p, &["coverage"]).stdout;
+    let below = "1/1 (100%)\n    not counted: R-2, its id is that of another item\n";
+    assert!(text.contains(below) && !text.contains("missing:"), "{text}");
+    let info = tyr(p, &["info"]).stdout;
+    let row = "1 of 1 req has a test, 1 item is not counted: its id is another item's";
+    assert!(info.contains(row), "{info}");
+    let report = tyr(p, &["report"]).stdout;
+    for want in [
+        "0 of 1 rule met".to_string(),
+        format!("**{says}**"),
+        "**Not counted, with the id of another item (1):** R-2".to_string(),
+    ] {
+        assert!(report.contains(&want), "{want}\n{report}");
+    }
+
+    write_file(p, "s.md", &copy.replace(&id(1), &id(2)));
+    let (code, line) = last(p, &strict);
+    assert_eq!((code, line.contains("not counted")), (1, false), "{line}");
+    write_file(p, "u.c", &test(12, 2));
+    assert_eq!(last(p, &strict), (0, covered.to_string()));
+}

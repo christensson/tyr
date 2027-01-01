@@ -8,7 +8,7 @@ use crate::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::coverage::{
-    Excused, covered_from_line, exception_lines, may_be_in_line, other_version_line,
+    Excused, copies_line, covered_from_line, exception_lines, may_be_in_line, other_version_line,
     read_other_version, test_gone_line,
 };
 use tyr_core::api::wire::ModelEntry;
@@ -85,6 +85,12 @@ pub fn doubts(row: &Value) -> Vec<String> {
         .chain(test_gone_line(
             row["test_gone"].as_u64().unwrap_or(0) as usize,
             &(row["test_gone_items"].as_array().into_iter().flatten())
+                .map(crate::views::whole_name)
+                .collect::<Vec<_>>(),
+        ))
+        .chain(copies_line(
+            row["copies"].as_u64().unwrap_or(0) as usize,
+            &(row["copies_items"].as_array().into_iter().flatten())
                 .map(crate::views::whole_name)
                 .collect::<Vec<_>>(),
         ))
@@ -661,6 +667,10 @@ mod tests {
             doubts(&lacks),
             ["the copy of a/lib here is without version v1, which the model names"]
         );
+        let copies =
+            json!({"copies": 1, "copies_items": [{"id": "x", "key": "R-2", "title": "T"}]});
+        let said = "not counted: R-2, its id is that of another item";
+        assert_eq!(doubts(&copies), [said]);
         assert_eq!(
             covered_from(&row).as_deref(),
             Some("covered by links in a (1 item), b (2 items)")

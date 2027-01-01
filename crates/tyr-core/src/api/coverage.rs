@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 mod doubts;
 mod to_review;
 
-pub use doubts::{Doubts, OtherVersion, other_version_line, read_other_version, test_gone_line};
+pub use doubts::{
+    Doubts, OtherVersion, copies_line, other_version_line, read_other_version, test_gone_line,
+};
 pub use to_review::to_review_line;
 
 use super::known_gaps::{self, RuleKnownGaps};
@@ -87,6 +89,16 @@ pub struct RuleCoverage {
     /// Those; left out with `summary`, and when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub test_gone_items: Vec<ItemSummary>,
+    /// How many items of the rule's types are not counted, since an earlier item has their id
+    /// (`duplicate-id` in `check`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub copies: usize,
+    /// Those; left out with `summary`, and when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies_items: Vec<ItemSummary>,
+    /// Those, for [`Doubts`], which counts one that two rules are about once.
+    #[serde(skip)]
+    pub(crate) copies_at: Vec<crate::graph::ItemRef>,
     /// The projects using this one whose links cover items here (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_from: Vec<CoveredFrom>,
@@ -236,7 +248,9 @@ impl RuleCoverage {
     /// Why the rule's numbers may promise too much ([`Doubts`]): it is not met, however full.
     pub fn doubt_lines(&self) -> Vec<String> {
         let names: Vec<String> = self.test_gone_items.iter().map(|i| i.name()).collect();
+        let copies: Vec<String> = self.copies_items.iter().map(|i| i.name()).collect();
         (doubts::test_gone_line(self.test_gone, &names).into_iter())
+            .chain(doubts::copies_line(self.copies, &copies))
             .chain(doubts::other_version_line(&self.other_version))
             .collect()
     }
@@ -540,6 +554,12 @@ fn told(ws: &Workspace, found: Vec<crate::check::Coverage>, uncovered: bool) -> 
                     true => c.test_gone.iter().map(|&r| ws.summary_ref(r)).collect(),
                     false => Vec::new(),
                 },
+                copies: c.copies.len(),
+                copies_items: match uncovered {
+                    true => c.copies.iter().map(|&r| ws.summary_ref(r)).collect(),
+                    false => Vec::new(),
+                },
+                copies_at: c.copies.clone(),
                 covered_from: (c.covered_from.iter())
                     .map(|(project, items)| CoveredFrom {
                         project: project.clone(),
@@ -675,5 +695,120 @@ mod tests {
             assert_eq!(found, want, "{q}");
             assert!(!want.is_empty(), "{q}");
         }
+    }
+    /// <tyr-item id="ef40e201-3bf2-475b-a982-0585c4f4d1e0" type="unittest">
+    /// An item whose id is that of an earlier one is told by each rule that is about it, here and
+    /// in a project that the model lists, and is no missing link; the verdict counts it once
+    /// however many rules are about it, also without the items of a rule. One of another type,
+    /// an obsolete one and one in a file not asked for are not told, and without two items of
+    /// one id there is no doubt.
+    /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_not_counted_for_their_id_are_told() {
+        let d = tempfile::tempdir().unwrap();
+        let (app, lib) = (d.path().join("app"), d.path().join("lib"));
+        std::fs::create_dir(&app).unwrap();
+        std::fs::create_dir(&lib).unwrap();
+        let items = "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n    fields: [{name: key, type: string, unique: true}]\n";
+        let model = format!(
+            "id: app\nexternals: [{{id: lib, path: ../lib}}]\n{items}  - name: test\n  - name: note\n    fields: [{{name: key, type: string, unique: true}}]\nlinks:\n  \
+             - {{name: verifies, from: test, to: req, require_incoming: true}}\n  \
+             - {{name: checks, from: test, to: req, require_incoming: warn}}\n  \
+             - {{name: meets, from: test, to: 'lib:req', require_incoming: true}}\n"
+        );
+        std::fs::write(app.join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(lib.join("tyr-model.yaml"), format!("id: lib\n{items}")).unwrap();
+        let id = |n: u32| format!("{n:08}-0000-4000-8000-000000000000");
+        let item = |n: u32, ty: &str, key: &str, more: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"{ty}\" key=\"{key}\"{more}>\nT.\n</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let link = |name: &str, project: &str, n: u32| {
+            format!(
+                "<tyr-link type=\"{name}\"{project} target=\"{}\"/>\n",
+                id(n)
+            )
+        };
+        let test = format!(
+            "<tyr-item id=\"{}\" type=\"test\">\nT.\n{}{}{}</tyr-item>\n",
+            id(9),
+            link("verifies", "", 1),
+            link("checks", "", 1),
+            link("meets", " project=\"lib\"", 5),
+        );
+        let write =
+            |dir: &std::path::Path, f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();
+        write(&app, "a.md", &(item(1, "req", "R-1", "") + &test));
+        write(&lib, "l.md", &item(5, "req", "L-1", ""));
+        let run = |args: &CoverageArgs| {
+            let ws = Workspace::open(&app, Access::ReadOnly).unwrap();
+            run(&ws, args).unwrap()
+        };
+        let told = |r: &CoverageResult| -> Vec<String> {
+            let names = |c: &RuleCoverage| -> Vec<String> {
+                assert_eq!(c.copies, c.copies_items.len());
+                c.copies_items.iter().map(|i| i.name()).collect()
+            };
+            r.rules.iter().map(|c| names(c).join(" ")).collect()
+        };
+        let r = run(&CoverageArgs::default());
+        assert_eq!(told(&r), ["", "", ""]);
+        assert!(r.doubts.is_empty() && r.rules.iter().all(|c| c.covered == 1 && c.total == 1));
+
+        // Of another type, obsolete.
+        let none = item(1, "note", "N-1", "") + &item(1, "req", "R-8", " obsolete=\"true\"");
+        write(&app, "b.md", &none);
+        let r = run(&CoverageArgs::default());
+        assert_eq!(
+            (told(&r), r.doubts.is_empty()),
+            (vec![String::new(); 3], true)
+        );
+
+        write(&app, "b.md", &(none + &item(1, "req", "R-2", "")));
+        let r = run(&CoverageArgs::default());
+        assert_eq!(told(&r), ["R-2", "R-2", ""]);
+        assert_eq!(r.doubts.copies, 1);
+        assert_eq!(
+            r.doubts.lines(),
+            ["1 item is not counted: its id is another item's (`tyr check`)"]
+        );
+        assert_eq!(
+            r.rules[0].doubt_lines(),
+            ["not counted: R-2, its id is that of another item"]
+        );
+        assert!(
+            r.rules
+                .iter()
+                .all(|c| c.uncovered.is_empty() && c.total == 1)
+        );
+        let short = run(&CoverageArgs {
+            summary: true,
+            ..Default::default()
+        });
+        assert_eq!((short.doubts.copies, short.rules[0].copies), (1, 1));
+        assert!(short.rules[0].copies_items.is_empty());
+        let a = run(&CoverageArgs {
+            paths: vec!["a.md".into()],
+            ..Default::default()
+        });
+        assert!(a.doubts.is_empty());
+
+        // And in the project that the model lists.
+        write(
+            &lib,
+            "m.md",
+            &(item(5, "req", "L-2", "") + &item(5, "req", "L-3", "")),
+        );
+        let r = run(&CoverageArgs::default());
+        assert_eq!(told(&r)[2].split(' ').count(), 2, "{:?}", told(&r));
+        assert_eq!((r.doubts.copies, r.rules[2].total), (3, 1));
+        let lines = r.doubts.lines().concat();
+        assert!(lines.contains("3 items are not counted: their ids are other items'"));
+        assert!(r.rules[2].doubt_lines()[0].contains("their ids are those of other items"));
+        let read = Doubts::read(&serde_json::to_value(&r.doubts).unwrap());
+        assert_eq!(read, r.doubts);
     }
 }

@@ -507,6 +507,9 @@ pub struct RuleTrace {
     /// The covered items that only tests cover which are gone or switched off.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub test_gone: Rows<Named>,
+    /// The items the rule is about and does not count, since an earlier item has their id.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub copies: Rows<Named>,
     /// The projects by which the rule counts whose copy is not the version the model names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other_version: Vec<OtherVersion>,
@@ -1875,6 +1878,10 @@ fn trace(columns: Columns, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                 may_be_in: c.may_be_in.clone(),
                 test_gone: Rows::new(
                     sorted(raw.test_gone.iter().map(|&r| named(ws, r)).collect()),
+                    size,
+                ),
+                copies: Rows::new(
+                    sorted(raw.copies.iter().map(|&r| named(ws, r)).collect()),
                     size,
                 ),
                 other_version: c.other_version.clone(),

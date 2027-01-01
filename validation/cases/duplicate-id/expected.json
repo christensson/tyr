@@ -30,8 +30,24 @@
     "warnings": 0
   },
   "coverage": {
+    "doubts": {
+      "copies": 1
+    },
     "rules": [
       {
+        "copies": 1,
+        "copies_items": [
+          {
+            "end_line": 4,
+            "file": "b.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-2",
+            "line": 2,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "The copy: links to its id reach R-1, so it is reported as the duplicate only.",
+            "type": "req"
+          }
+        ],
         "covered": 1,
         "direction": "incoming",
         "item_types": [
@@ -73,6 +89,9 @@
       "total": 3,
       "with_items": 3,
       "without_items": 0
+    },
+    "doubts": {
+      "copies": 1
     },
     "files_scanned": 4,
     "items": 4,
@@ -164,6 +183,16 @@
     },
     "trace": [
       {
+        "copies": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-2",
+              "title": "The copy: links to its id reach R-1, so it is reported as the duplicate only."
+            }
+          ]
+        },
         "covered": 1,
         "gaps": {
           "count": 1,
@@ -218,6 +247,9 @@
         "warnings": 0
       },
       "coverage": {
+        "doubts": {
+          "copies": 1
+        },
         "gaps": 1,
         "met": 0,
         "ok": false,

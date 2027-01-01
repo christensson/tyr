@@ -1119,6 +1119,14 @@ impl Text for ReportResult {
                     };
                     t.push_str(&format!("**{}**{names}\n\n", cell(&line)));
                 }
+                if r.copies.count > 0 {
+                    t.push_str(&format!(
+                        "**Not counted, with the id of another item ({}):** {}{}\n\n",
+                        r.copies.count,
+                        names(&r.copies.rows),
+                        more_inline(&r.copies)
+                    ));
+                }
                 let other_version = other_version_line(&r.other_version);
                 for line in may_be_in_line(&r.may_be_in)
                     .into_iter()

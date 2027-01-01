@@ -2,6 +2,8 @@
 //! reasons, for `tyr coverage` and its `--strict`, `tyr info`, `tyr report` and both UIs. A
 //! reason more goes here, and each of them says it.
 
+use std::collections::HashSet;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -82,6 +84,22 @@ pub fn test_gone_line(count: usize, names: &[String]) -> Option<String> {
     })
 }
 
+/// That `count` items are not counted, since each has the id of an earlier one, in words, the same
+/// in every front end: `not counted: R-2, its id is that of another item`, the first of `names`,
+/// where they are told; `None` for none.
+pub fn copies_line(count: usize, names: &[String]) -> Option<String> {
+    Some(match (names, count) {
+        (_, 0) => return None,
+        ([], 1) => "1 item is not counted: its id is another item's".to_string(),
+        ([], n) => format!("{n} items are not counted: their ids are other items'"),
+        ([name], _) => format!("not counted: {name}, its id is that of another item"),
+        _ => format!(
+            "not counted: {}, their ids are those of other items",
+            crate::users::some_of(names, "and")
+        ),
+    })
+}
+
 /// The `other_version` of a result, by hand as [`Doubts::read`].
 pub fn read_other_version(v: &Value) -> Vec<OtherVersion> {
     (v.as_array().into_iter().flatten())
@@ -105,6 +123,10 @@ pub struct Doubts {
     /// two rules count so counts twice, as a missing link does.
     #[serde(skip_serializing_if = "is_zero")]
     pub test_gone: usize,
+    /// How many items a rule is about and none counts, since an earlier item has their id, each
+    /// once: neither covered nor missing a link.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub copies: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -128,6 +150,9 @@ impl Doubts {
                 .filter(|o| counted(o) || defines(o))
                 .collect(),
             test_gone: rules.iter().map(|r| r.test_gone).sum(),
+            copies: (rules.iter().flat_map(|r| &r.copies_at))
+                .collect::<HashSet<_>>()
+                .len(),
         }
     }
 
@@ -143,11 +168,14 @@ impl Doubts {
                 .collect(),
             other_version: read_other_version(&v["other_version"]),
             test_gone: v["test_gone"].as_u64().unwrap_or(0) as usize,
+            copies: v["copies"].as_u64().unwrap_or(0) as usize,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.not_read.is_empty() && self.other_version.is_empty() && self.test_gone == 0
+        self.not_read.is_empty()
+            && self.other_version.is_empty()
+            && self.test_gone + self.copies == 0
     }
 
     /// Each in words, the same in every front end.
@@ -161,6 +189,7 @@ impl Doubts {
                     "{n} items are covered only through tests that aren't there"
                 )),
             })
+            .chain(copies_line(self.copies, &[]))
             .chain(other_version_line(&self.other_version))
             .map(|line| format!("{line} (`tyr check`)"))
             .collect()

@@ -2263,6 +2263,9 @@ pub struct Coverage {
     /// (`no-test-function`): the link is there, the test is not. Those a test of another project
     /// covers are none: that project's check says it.
     pub test_gone: Vec<ItemRef>,
+    /// The items of the rule's types that it does not count, since an earlier item has their id
+    /// ([`crate::graph::Graph::is_copy`]): neither covered nor missing a link.
+    pub copies: Vec<ItemRef>,
     /// The items the rule's exceptions excuse, by exception (none without `except`): not in
     /// `total`, `missing` nor `unchecked`.
     pub not_needed: Vec<NotNeeded>,
@@ -2427,6 +2430,7 @@ pub(crate) fn coverage_by(
                 .collect();
             let except = rule.exceptions(incoming);
             let mut test_gone = Vec::new();
+            let mut copies = Vec::new();
             let mut other_version = BTreeSet::new();
             if !doubted.is_empty() {
                 let mut named = rule.external_projects();
@@ -2469,9 +2473,13 @@ pub(crate) fn coverage_by(
                 .collect();
             for (i, it) in items.iter().enumerate() {
                 crate::stop::here();
-                // A duplicate's copy is reported as `duplicate-id` only: links to its id
-                // reach the first item, so it would lack them all.
-                if !applies(&it.item_type) || !keep(i) || it.obsolete || graph.is_copy(i) {
+                if !applies(&it.item_type) || !keep(i) || it.obsolete {
+                    continue;
+                }
+                // A duplicate's copy is reported as `duplicate-id`: links to its id reach the
+                // first item, so it would lack them all. It is told as not counted.
+                if graph.is_copy(i) {
+                    copies.push(ItemRef::local(i));
                     continue;
                 }
                 if let Some(&n) = excepted.by.get(&ItemRef::local(i)) {
@@ -2625,8 +2633,11 @@ pub(crate) fn coverage_by(
                             project: k,
                             item: i,
                         };
-                        if it.obsolete || m.graph.is_copy(i) || !rule.allows_to(&w.type_name(r, 0))
-                        {
+                        if it.obsolete || !rule.allows_to(&w.type_name(r, 0)) {
+                            continue;
+                        }
+                        if m.graph.is_copy(i) {
+                            copies.push(r);
                             continue;
                         }
                         let to = w.type_name(r, 0);
@@ -2708,6 +2719,7 @@ pub(crate) fn coverage_by(
                 may_be_in,
                 other_version,
                 test_gone,
+                copies,
                 refused,
                 covered_from: (from.into_iter())
                     .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))

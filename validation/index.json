@@ -573,7 +573,7 @@
     },
     {
       "case": "duplicate-id",
-      "hash": "999c2fe81eaf9c1f",
+      "hash": "58e0fa9fa1fad722",
       "id": "fe633c63-13bc-49d4-853e-85fc0ae827c9",
       "title": "The later of two items with one id is reported",
       "verifies": [
@@ -3419,7 +3419,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "33b8bb4322389b93",
+      "hash": "6a21acbb7c9c8349",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
