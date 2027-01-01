@@ -19,6 +19,20 @@ pub(in crate::api) struct Given<'a> {
 /// The items of one version of a file, by id.
 type Ids = HashMap<String, ItemSummary>;
 
+/// The first 8 hexadecimal digits of every word of a text that starts with as many; `None`: the
+/// text has no item.
+type Starts = Option<HashSet<u32>>;
+
+fn starts(text: &str) -> Starts {
+    let words = || text.split(|c: char| !c.is_ascii_alphanumeric());
+    (text.contains("tyr-item")).then(|| words().filter_map(start).collect())
+}
+
+/// An id may be written with or without its hyphens, in capitals too: what all start with.
+fn start(id: &str) -> Option<u32> {
+    (id.get(..8)).and_then(|s| u32::from_str_radix(s, 16).ok())
+}
+
 /// What is kept between the versions a command looks at: a log looks at many.
 pub(in crate::api) struct Names<'a> {
     pub(in crate::api) ws: &'a Workspace,
@@ -28,6 +42,10 @@ pub(in crate::api) struct Names<'a> {
     opened: RefCell<HashMap<usize, Option<Rc<dyn Vcs>>>>,
     /// By project, content handle and path: a version of a file is parsed once.
     parsed: RefCell<HashMap<(usize, String, String), Rc<Ids>>>,
+    /// By content handle, for the files looked through for an item that stands elsewhere now.
+    starts: RefCell<HashMap<String, Rc<Starts>>>,
+    /// Why a version could not be read.
+    failed: RefCell<Option<crate::Error>>,
     /// By project: its items now, by file.
     by_file: RefCell<HashMap<usize, HashMap<String, Vec<usize>>>>,
     /// By project: the files where items were found that stand elsewhere now.
@@ -39,8 +57,9 @@ enum Side<'a> {
     /// The working tree, as the project has it.
     Tree,
     Whole(&'a Snapshot),
-    /// Read file by file, only where an item asked for may be.
-    Rev(String, RefCell<HashMap<usize, Option<Rc<There>>>>),
+    /// Read file by file, only where an item asked for may be; the revision of the one before a
+    /// commit is looked for once it is needed ([`Ends::before`]).
+    Rev(OnceCell<String>, RefCell<HashMap<usize, Option<Rc<There>>>>),
 }
 
 /// A project at a revision of its own history.
@@ -48,9 +67,13 @@ struct There {
     vcs: Rc<dyn Vcs>,
     rev: String,
     files: RefCell<HashMap<String, Option<Rc<Ids>>>>,
-    /// The files with items that differ from the working tree, as they were, in lower case.
-    others: OnceCell<Vec<(String, String)>>,
+    /// The files with items that differ from the working tree, with what ids in them may start
+    /// with.
+    others: OnceCell<Vec<(String, Rc<Starts>)>>,
 }
+
+/// How many of the versions a merge joined are looked at, to find one of them.
+const MERGED: usize = 32;
 
 /// What a version says of an id.
 enum Said {
@@ -82,8 +105,15 @@ impl<'a> Names<'a> {
             opened: RefCell::default(),
             parsed: RefCell::default(),
             by_file: RefCell::default(),
+            starts: RefCell::default(),
+            failed: RefCell::default(),
             places: RefCell::default(),
         }
+    }
+
+    /// Fails where a version could not be read, so that no name of today stands in for it.
+    pub(in crate::api) fn checked(&self) -> Result<()> {
+        self.failed.take().map_or(Ok(()), Err)
     }
 
     fn vcs(&self, k: usize) -> Option<Rc<dyn Vcs>> {
@@ -196,12 +226,19 @@ impl<'a> Names<'a> {
         it: &Item,
         doc: Option<&Document>,
     ) -> ItemSummary {
-        let pid = (k > 0).then(|| self.ws.snapshot().world().ids[k].map(str::to_string));
+        let w = self.ws.snapshot().world();
+        let pid = (k > 0).then(|| w.ids[k].map(str::to_string));
         let derived = crate::derive::of_version(&project.model, it, doc);
-        ItemSummary {
+        let mut s = ItemSummary {
             project: pid.flatten(),
             ..ItemSummary::new(project, derived.as_ref().unwrap_or(it))
+        };
+        // A file alone does not tell how much of an id names one item.
+        let now = w.member(k).and_then(|m| m.graph.by_id.get(&it.id));
+        if let Some(&item) = now {
+            s.short_id = (w.item(ItemRef { project: k, item }).short_id()).to_string();
         }
+        s
     }
 
     /// The item `id` of project `k` `there`: in the file it is in now, in one where others were
@@ -228,20 +265,30 @@ impl<'a> Names<'a> {
                     continue;
                 }
                 crate::stop::here();
-                let text = match &c.old {
-                    Some(h) => there.vcs.read_content(h)?,
-                    None => there.vcs.read_at(Some(&there.rev), &c.path)?,
+                let known = (c.old.as_ref()).and_then(|h| self.starts.borrow().get(h).cloned());
+                let starts = match (known, &c.old) {
+                    (Some(known), _) => known,
+                    (None, Some(h)) => {
+                        let text = there.vcs.read_content(h)?;
+                        let found = Rc::new(text.as_deref().and_then(starts));
+                        (self.starts.borrow_mut()).insert(h.clone(), found.clone());
+                        found
+                    }
+                    (None, None) => {
+                        let text = there.vcs.read_at(Some(&there.rev), &c.path)?;
+                        Rc::new(text.as_deref().and_then(starts))
+                    }
                 };
-                if let Some(text) = text.filter(|t| t.contains("tyr-item")) {
-                    all.push((c.path, text.to_ascii_lowercase()));
+                if starts.is_some() {
+                    all.push((c.path, starts));
                 }
             }
             let _ = there.others.set(all);
         }
-        // An id may be written with or without its hyphens: what both start with.
-        let start = id.get(..8).unwrap_or(id).to_ascii_lowercase();
-        for (path, text) in there.others.get().into_iter().flatten() {
-            if text.contains(&start)
+        let start = start(id);
+        for (path, starts) in there.others.get().into_iter().flatten() {
+            let may = |all: &HashSet<u32>| start.is_none_or(|s| all.contains(&s));
+            if starts.as_ref().as_ref().is_some_and(may)
                 && let Some(s) = (self.file(k, there, path)?).and_then(|ids| ids.get(id).cloned())
             {
                 let mut places = self.places.borrow_mut();
@@ -265,18 +312,23 @@ impl<'a> Ends<'a> {
         at: (At<'a>, At<'a>),
         given: Given<'a>,
     ) -> Ends<'a> {
-        let rev = |rev: String| Side::Rev(rev, RefCell::default());
+        let rev = |rev: Option<String>| {
+            Side::Rev(
+                rev.map_or_else(OnceCell::new, OnceCell::from),
+                RefCell::default(),
+            )
+        };
         let sides = match at.1 {
             // Up to the working tree the project as it is names all.
             At::WorkingTree | At::Nowhere => [Side::Tree, Side::Tree],
             At::Rev(head) | At::Made(head) => {
                 let base = match at.0 {
-                    At::Rev(base) | At::Made(base) => base.to_string(),
-                    _ => vcs.before(head),
+                    At::Rev(base) | At::Made(base) => Some(base.to_string()),
+                    _ => None,
                 };
                 [
                     given.before.map_or_else(|| rev(base), Side::Whole),
-                    (given.now).map_or_else(|| rev(head.to_string()), Side::Whole),
+                    (given.now).map_or_else(|| rev(Some(head.to_string())), Side::Whole),
                 ]
             }
         };
@@ -296,9 +348,9 @@ impl<'a> Ends<'a> {
     pub(in crate::api) fn at_home(mut self, base: String, head: Option<&str>) -> Ends<'a> {
         if let (Some(head), Side::Rev(..)) = (head, &self.sides[1]) {
             self.of = 0;
-            self.sides[1] = Side::Rev(head.to_string(), RefCell::default());
+            self.sides[1] = Side::Rev(head.to_string().into(), RefCell::default());
             if let Side::Rev(..) = &self.sides[0] {
-                self.sides[0] = Side::Rev(base, RefCell::default());
+                self.sides[0] = Side::Rev(base.into(), RefCell::default());
             }
         }
         self
@@ -345,12 +397,22 @@ impl<'a> Ends<'a> {
                     }
                 }
                 let there = (read.borrow_mut().entry(k))
-                    .or_insert_with(|| self.names.there(k, self.of, rev).map(Rc::new))
+                    .or_insert_with(|| {
+                        let rev = rev.get_or_init(|| self.before());
+                        self.names.there(k, self.of, rev).map(Rc::new)
+                    })
                     .clone();
-                let Some(Ok(found)) = there.map(|t| self.names.find(k, &t, id)) else {
-                    return Said::Unknown;
-                };
-                found
+                match there.map(|t| self.names.find(k, &t, id)) {
+                    Some(Ok(found)) => found,
+                    Some(Err(e)) => {
+                        // Nothing there, such as before the first commit, is no failure.
+                        if e.kind != crate::ErrorKind::NotFound {
+                            self.names.failed.borrow_mut().get_or_insert(e);
+                        }
+                        return Said::Unknown;
+                    }
+                    None => return Said::Unknown,
+                }
             }
         };
         found.map_or(Said::NotThere, is)
@@ -403,9 +465,36 @@ impl<'a> Ends<'a> {
     fn either(&self, k: usize, id: &str, gone: bool) -> Said {
         let first = usize::from(!gone);
         match self.on(first, k, id) {
-            Said::NotThere => self.on(1 - first, k, id),
+            Said::NotThere => {
+                // Its file is the same in both, or `v` has it: what the one has not, the other
+                // has not either.
+                let of = [&self.v.before, &self.v.now][1 - first];
+                let read = matches!(self.sides[1 - first], Side::Rev(..));
+                if k == self.k && read && !of.contains_key(id) {
+                    return Said::NotThere;
+                }
+                self.on(1 - first, k, id)
+            }
             said => said,
         }
+    }
+
+    /// The version before the commit that made the newer one: of a merge, the one of those it
+    /// was made on that `v` compares it with.
+    fn before(&self) -> String {
+        let (At::Made(head) | At::Rev(head)) = self.head else {
+            return self.vcs.head().to_string();
+        };
+        let is = |rev: &String| {
+            (self.v.files.iter()).all(|(path, f)| {
+                let there = self.vcs.read_at(Some(rev), path).ok().flatten();
+                there.as_ref() == f.old.as_ref().map(|o| &o.text)
+            })
+        };
+        (0..MERGED)
+            .map(|side| self.vcs.joined(head, side))
+            .find(is)
+            .unwrap_or_else(|| self.vcs.before(head))
     }
 }
 

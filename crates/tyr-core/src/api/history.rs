@@ -652,6 +652,7 @@ pub(super) fn impact_given(
         reaches,
     } = affected(&ends, &w, &listed, &reviews, &mut changed, head.is_none());
     let refers = refers((ws, &ends), &w, &changed, &affected, head.is_none());
+    names.checked()?;
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -1843,6 +1844,7 @@ fn changed_in(
         found.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     }
     with_a_diff(&v, &mut changed, &found);
+    names.checked()?;
     Ok((changed, found))
 }
 
@@ -3068,6 +3070,7 @@ fn external_changed_in(
         &Ends::new(names, (k, vcs), &v, at, Given::default()),
     );
     with_a_diff(&v, &mut changed, &found);
+    names.checked()?;
     Ok((changed, found))
 }
 

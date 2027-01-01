@@ -184,7 +184,7 @@ fn text_change(
     );
     // By its id up to a version: its key there may be another item's now.
     let own = match &args.head {
-        Some(_) => item.short_id.clone(),
+        Some(_) => item.id.clone(),
         None => item.name(),
     };
     let name = match &item.project {

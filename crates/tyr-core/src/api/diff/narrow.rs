@@ -351,6 +351,7 @@ impl Asking<'_> {
             true => whole.clone(),
             false => diffs(self.sel, self.opts),
         };
+        self.names.checked()?;
         Ok(Compared {
             whole,
             limited,

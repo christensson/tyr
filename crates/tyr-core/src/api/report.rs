@@ -1161,8 +1161,8 @@ fn project_name(ws: &Workspace) -> Option<String> {
 }
 
 /// The names that two items have: of the `projects`, one in its versions, and of what `diff`
-/// says that an item was named before, or is named at the end of a link: that name is the one
-/// of the working tree, which another item can have in the versions.
+/// says that an item was named before, or is named at the end of a link: up to
+/// the working tree that name is today's, which another item can have at the base.
 fn shared_names(projects: &[&Project], diff: &[ItemDiff]) -> BTreeSet<String> {
     let mut ids: HashMap<String, &str> = HashMap::new();
     let mut shared = BTreeSet::new();

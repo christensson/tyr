@@ -126,7 +126,7 @@ fn versions_keep_their_names() {
     assert!(html.contains("→ <code>SYS-2</code>"), "{html}");
     assert!(html.contains("→ <a href=\"#SYS-1\">SYS-1</a>"), "{html}");
     let long = of("report --base A --head B --diff-limit 1");
-    let command = format!("`tyr diff {} --base A --head B`", &uuid(1)[..8]);
+    let command = format!("`tyr diff {} --base A --head B`", uuid(1));
     assert!(long.contains(&command), "{long}");
 
     // Renamed, moved, and the old key given to an item of both versions, a third one new.
@@ -262,4 +262,49 @@ fn items_of_other_projects_by_the_version_told_of() {
             );
         }
     }
+}
+
+/// <tyr-item id="71ce0b5a-28f4-4d96-b3a7-0c5e9d1f8b42" type="integrationtest">
+/// A target that came after the first commit is given by its id as written in what that commit
+/// did, and a link that a merge took out is named as in the version the merge is compared with.
+/// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn ends_of_links_at_the_first_commit_and_a_merge() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let sys = |key: &str| item(1, "sys", key, "One", "Same.", &[]);
+    let sw = |links: &[&str]| item(11, "sw", "SW-1", "First", "Same.", links);
+    write_file(p, "tyr-model.yaml", MODEL);
+    write_file(p, "sys.md", &sys("SYS-1"));
+    write_file(
+        p,
+        "late.md",
+        &item(12, "sw", "SW-2", "Late", "Same.", &[&to(7)]),
+    );
+    assert!(git(p, &["init", "-q", "-b", "main"]));
+    release(p, "A");
+    assert!(git(p, &["switch", "-q", "-c", "side"]));
+    write_file(p, "sys.md", &sys("SYS-side"));
+    write_file(p, "sw.md", &sw(&[&to(1)]));
+    release(p, "S");
+    assert!(git(p, &["switch", "-q", "main"]));
+    write_file(
+        p,
+        "seven.md",
+        &item(7, "sys", "SYS-7", "Seven", "Late.", &[]),
+    );
+    release(p, "B");
+    assert!(git(p, &["merge", "-q", "--no-commit", "--no-ff", "side"]));
+    write_file(p, "sw.md", &sw(&[]));
+    write_file(p, "sys.md", &sys("SYS-1"));
+    release(p, "M");
+    let log = tyr(p, &["log", "-p"]).stdout;
+    assert!(log.contains("- refines → SYS-side "), "{log}");
+    let first = tyr(p, &["diff", "-c", "A"]).stdout;
+    assert!(
+        first.contains(&format!("+ refines → {}", uuid(7))),
+        "{first}"
+    );
+    assert!(!log.contains("→ SYS-7"), "{log}");
 }

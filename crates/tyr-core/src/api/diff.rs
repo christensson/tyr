@@ -635,6 +635,7 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
         let it = ws.item(i);
         last_change = super::history::last_change(&ws.project().model, vcs.as_ref(), it);
     }
+    names.checked()?;
     let items = summarised(items, args.summary);
     Ok(DiffResult {
         vcs: vcs.name().to_string(),
@@ -841,6 +842,7 @@ fn external_item(
         _ if untouched => unchanged(ends.item(t)),
         (old, new) => compare(Some(&ends), m.project, Some(pid), &v, (old, new), sel, opts),
     };
+    names.checked()?;
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let last_change = (default_versions
