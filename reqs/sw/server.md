@@ -172,3 +172,21 @@ A write that waits while the server looks at its projects' files shall be made a
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7c626dbb-2ce6-493c-b6c4-c0a9561ad6da" type="sw-req" status="implemented">
+```
+
+### A report for the browser to save
+
+The server shall make the baseline or change report of a project it serves as the text of a file (SW-REP-26), of the version, strictness and files of a run the browser asks for. An option that cannot be met (no files of a run named, files named for another project, a version that does not exist) shall be refused, never left out. Beside the text it shall give a name for the file, the last line of the report, whether it holds uncommitted changes, and the command that writes the same file where the server was started.
+
+The report shall be of the files as they are when it is asked for, and of one state: when files of the project or of one it uses, or a history, change while it is made, it shall be made once more, and refused as busy when they change again. A project whose model cannot be read shall be refused, never reported as it was before.
+
+No address of the server shall serve a report as a page: it is JSON, neither stored nor taken for another type, under the same checks as every other request. It shall be given for a project that may only be read too, hold up no other request, and stop when who asked is gone.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-12</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```

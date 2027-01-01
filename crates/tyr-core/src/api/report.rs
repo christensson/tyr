@@ -1144,7 +1144,11 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         summary: args.summary,
     };
     r.notes.extend(unknown_fields);
-    let wants = |s: Section| args.sections.is_empty() || args.sections.contains(&s);
+    // Asked before each section: a long report ends there when nobody waits for it.
+    let wants = |s: Section| {
+        crate::stop::here();
+        args.sections.is_empty() || args.sections.contains(&s)
+    };
     match mode {
         Mode::Baseline => baseline((ws, at.as_ref()), args, &scope, size, &wants, &mut r)?,
         Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,

@@ -134,6 +134,12 @@ impl Project {
         }
     }
 
+    /// The workspace as last published, and the times of the files it was read from.
+    pub(crate) fn as_read(&self) -> Option<(Workspace, Arc<DiskState>)> {
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        Some((s.ws.clone()?, s.disk.clone()))
+    }
+
     /// The workspace as last published, and which numbers it has: the same as long as nothing
     /// changed that they come from.
     pub(crate) fn to_count(&self) -> tyr_core::Result<(Workspace, u64)> {
@@ -296,6 +302,16 @@ fn unknown(named: &BTreeSet<PathBuf>, disk: &DiskState) -> bool {
     })
 }
 
+/// Whether the files a project was read from, with the times of `disk`, are others by now, one of
+/// those `named` by the watcher among them, or a project it uses can be read now or is at
+/// another version.
+fn differs(ws: &Workspace, disk: &DiskState, named: &BTreeSet<PathBuf>) -> bool {
+    unknown(named, disk)
+        || disk.look(&|f| named.contains(f)).is_some()
+        || ws.missing_moved(None)
+        || ws.versions_moved()
+}
+
 #[cfg(test)]
 type Looked = Box<dyn Fn(usize) + Send + Sync>;
 
@@ -323,6 +339,8 @@ pub struct Hub {
     merges: Mutex<tyr_core::api::merge::Watching>,
     /// The result files named for the opened project, and what they were judged as.
     pub(crate) runs: crate::results::Runs,
+    /// The options the server was started with that say where the project is.
+    pub(crate) started: crate::report::Started,
     /// The windows open on the events (and a terminal UI's link): who a request reaches.
     windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
@@ -455,6 +473,7 @@ impl Hub {
             opened_by: None,
             merges: Default::default(),
             runs: Default::default(),
+            started: Default::default(),
             windows: Default::default(),
             gate: Default::default(),
             released: Default::default(),
@@ -804,7 +823,7 @@ impl Hub {
     /// files hold them before and after it (`home_findings`; its snapshot may be older), its history is read through the served
     /// project's version control when its own model names none, and its pins are the
     /// served project's list, described with its published workspace (ADR 0032).
-    fn seen_from_home(&self, p: &Project, ws: Workspace) -> Workspace {
+    pub(crate) fn seen_from_home(&self, p: &Project, ws: Workspace) -> Workspace {
         if p.home {
             return ws;
         }
@@ -840,7 +859,7 @@ impl Hub {
     /// looked at, and a change found while a write or rescan holds the gate (the files a
     /// write wrote and has not yet published) makes it wait only for that one to let the
     /// gate go, then look again; only a change still there then waits for the gate.
-    async fn look_before_read(self: &Arc<Self>, p: &Arc<Project>) {
+    pub(crate) async fn look_before_read(self: &Arc<Self>, p: &Arc<Project>) {
         for first in [true, false] {
             // Before the look: a release while it looks is not missed.
             let released = self.released.notified();
@@ -849,15 +868,8 @@ impl Hub {
             let (hub, project) = (self.clone(), p.clone());
             let named = self.named();
             let changed = tokio::task::spawn_blocking(move || {
-                let (ws, disk) = {
-                    let s = project.state.lock().unwrap_or_else(|e| e.into_inner());
-                    (s.ws.clone()?, s.disk.clone())
-                };
-                (unknown(&named, &disk)
-                    || disk.look(&|f| named.contains(f)).is_some()
-                    || ws.missing_moved(None)
-                    || ws.versions_moved())
-                .then_some(named)
+                let (ws, disk) = project.as_read()?;
+                differs(&ws, &disk, &named).then_some(named)
             })
             .await;
             let Ok(Some(named)) = changed else { return };
@@ -880,8 +892,23 @@ impl Hub {
         }
     }
 
+    /// Whether the files of a project are others by now than those `ws` was read from, which had
+    /// the times of `disk`: the look of [`Hub::look_before_read`], and nothing is read. `before`:
+    /// what the watcher had named then. Such a file that the project lacks can be another
+    /// project's, and stays named until the next rescan.
+    pub(crate) fn differs(
+        &self,
+        ws: &Workspace,
+        disk: &DiskState,
+        before: &BTreeSet<PathBuf>,
+    ) -> bool {
+        let named = self.named();
+        let known = |f: &&PathBuf| !before.contains(*f) || disk.get(f).is_some();
+        differs(ws, disk, &named.iter().filter(known).cloned().collect())
+    }
+
     /// The paths the watcher's events named that its rescans have not looked at yet.
-    fn named(&self) -> BTreeSet<PathBuf> {
+    pub(crate) fn named(&self) -> BTreeSet<PathBuf> {
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())

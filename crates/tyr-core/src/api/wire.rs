@@ -37,6 +37,43 @@ pub struct PlacesArgs {
     pub new: Option<ForNew>,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/save_report` takes: a report of the project as the
+/// text of a file, for the web UI's Report dialog alone ([`SavedReport`]). The options are those
+/// of `tyr report` with the same names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SaveReportArgs {
+    pub form: crate::written::Form,
+    /// A change since this version; without, a baseline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// The version a baseline is of; without, the files as they are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    pub strict: bool,
+    /// With the results of a run: of `files`.
+    pub run: bool,
+    /// The files of the run in one line, as Results takes them; without, those of the start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<String>,
+}
+
+/// A report to be saved as a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedReport {
+    /// A name for the file, good on every system.
+    pub name: String,
+    /// Every byte of it, as `tyr report --out` writes it.
+    pub text: String,
+    /// The report's last line: its verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub says: Option<String>,
+    /// Made with changes that no commit has.
+    pub uncommitted: bool,
+    /// The command that writes the same file, run where the server was started.
+    pub command: String,
+}
+
 /// A new item that a place in a file is asked for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

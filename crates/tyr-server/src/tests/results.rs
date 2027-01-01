@@ -44,7 +44,7 @@ fn write_on(path: &Path, text: &str) {
 }
 
 /// What git prints for `args` in `dir`, with no settings of the machine's.
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])

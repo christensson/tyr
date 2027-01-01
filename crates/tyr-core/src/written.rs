@@ -11,6 +11,7 @@ use crate::api::report::{
     Affected, Change, Mode, ModelChanges, Named, OpenLink, ReportResult, Rows, VersionInfo,
 };
 use crate::diagnostic::Diagnostic;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tree::{Block, Line, Report, Section, Table, code, data, item, link_state, say, strong};
 
@@ -32,6 +33,25 @@ pub use markdown::{cell, field_line, marked, title_and_name};
 
 /// The first line of every report in Markdown, the second of a page.
 pub const MARKER: &str = "<!-- tyr-report -->";
+
+/// How a report for a reader is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Form {
+    Markdown,
+    #[default]
+    Html,
+}
+
+impl Form {
+    /// The ending of a file of this form, by which `--out` knows it.
+    pub fn ending(self) -> &'static str {
+        match self {
+            Form::Markdown => "md",
+            Form::Html => "html",
+        }
+    }
+}
 
 /// The last line of the report with its end, where it has a verdict.
 pub fn verdict_line(r: &ReportResult) -> Option<String> {

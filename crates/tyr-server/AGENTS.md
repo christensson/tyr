@@ -11,7 +11,8 @@ principles, what every change needs, common pitfalls.
   (routes, Host/Origin/cookie/token checks, assets), `results.rs` (a run's results for the
   web UI: judged when a browser asks; the files each window named, ADR 0060; the first page,
   `ops/how_far`, which never judges), `using.rs` (`ops/users`: the projects that use one,
-  counted again only after a change that concerns it), `auth.rs`, `watch.rs` (notify, a 2 s
+  counted again only after a change that concerns it), `report.rs` (`ops/save_report`: a report as the text of
+  a file, of the files as they are, and the command that writes the same), `auth.rs`, `watch.rs` (notify, a 2 s
   look, a walk every `watch.walk_every`), `gz.rs` (assets gzipped), `address.rs` (where the
   server is reached), `point.rs` (point requests, ADR 0023), `tests.rs` (its tests;
   `tests/family.rs` a product and the projects using it, `tests/family/turns.rs` writes during a look, `tests/entries.rs` its model changed); `build.rs` embeds the assets. Wire types in `crates/tyr-core/src/api/wire.rs`.

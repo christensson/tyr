@@ -4,6 +4,8 @@
 mod common;
 #[path = "webui/readonly.rs"]
 mod readonly;
+#[path = "webui/report.rs"]
+mod report;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;

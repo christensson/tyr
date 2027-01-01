@@ -170,6 +170,25 @@ impl Runs {
         self.start.as_ref()?.named.args.head.clone()
     }
 
+    /// The workspace the server was started in, where the files of a run are looked up.
+    pub(crate) fn opened(&self) -> Option<&AsOpened> {
+        self.opened.as_ref()
+    }
+
+    /// The files in the line `files` of a window, else those of the start, for a report: kept for
+    /// no window. Refused where none are named, never left out.
+    pub(crate) fn named_by(&self, files: Option<&str>) -> tyr_core::Result<Vec<String>> {
+        let mut named = results::names(files.unwrap_or_default())?;
+        named.retain(|f| !f.trim().is_empty());
+        if let (true, Some(start)) = (named.is_empty(), &self.start) {
+            named.clone_from(&start.named.args.paths);
+        }
+        match named.is_empty() {
+            true => Err(tyr_core::err!(InvalidInput, "{NONE_NAMED_WEB}")),
+            false => Ok(named),
+        }
+    }
+
     /// The run `ask` is about, kept for its window unless it only tries it; `None`: no files
     /// are named. A window whose stream is gone is answered, and nothing kept for it.
     fn of(&self, ask: &Ask, ws: &Workspace) -> Result<Option<Arc<Run>>, String> {

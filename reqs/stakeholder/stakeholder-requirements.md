@@ -776,7 +776,7 @@ As a tester, and as the one who reads the results of a run, I need to see beside
 
 ### A report for a reader without tyr
 
-As a project lead who hands evidence to a customer or an assessor, I need a report as one file that opens in any browser, without tyr, a network or other files, can be read, searched and printed, and says the same as the Markdown report, so that they can judge it without learning a tool.
+As a project lead who hands evidence to a customer or an assessor, I need a report as one file that opens in any browser, without tyr, a network or other files, can be read, searched and printed, and says the same as the Markdown report, so that they can judge it without learning a tool. I need to make that file in the browser too, where I have neither a command line nor the project's folder.
 
 ```xml tyr
 <tyr-field name="key">STK-60</tyr-field>

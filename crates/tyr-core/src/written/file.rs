@@ -2,26 +2,9 @@
 //! tyr knows its own report again, and the file's name (ADR 0041, ADR 0074). Not in the browser
 //! app, which gets the text from the server.
 
-use super::MARKER;
 use super::html::START;
+use super::{Form, MARKER};
 use crate::api::report::{Mode, ReportResult};
-
-/// How a report for a reader is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Form {
-    Markdown,
-    Html,
-}
-
-impl Form {
-    /// The ending of a file of this form, by which `--out` knows it.
-    pub fn ending(self) -> &'static str {
-        match self {
-            Form::Markdown => "md",
-            Form::Html => "html",
-        }
-    }
-}
 
 impl ReportResult {
     /// The report as the text of a file: every byte of it, whoever writes the file.

@@ -12,6 +12,7 @@ mod address;
 pub mod auth;
 pub mod hub;
 pub mod point;
+pub mod report;
 pub mod results;
 mod using;
 mod watch;
@@ -97,6 +98,9 @@ pub struct Options {
     /// The workspace the server was started in, where the files a window names are looked up;
     /// the opened project's root without.
     pub opened: Option<tyr_core::api::AsOpened>,
+    /// The options it was started with that say where the project is, for the command a report
+    /// is shown with.
+    pub started: report::Started,
 }
 
 /// How often the watcher walks the whole tree unless told otherwise.
@@ -127,6 +131,7 @@ impl Options {
             results: None,
             flags: serde_json::Value::Null,
             opened: None,
+            started: Default::default(),
         }
     }
 }
@@ -219,6 +224,7 @@ impl Server {
         hub.relay = opts.relay.clone();
         hub.opened_by = opts.opened_by.clone();
         hub.runs = results::Runs::new(opts.results.clone(), opts.opened.clone());
+        hub.started = opts.started.clone();
         let hub = Arc::new(hub);
         {
             let h = hub.clone();
@@ -285,6 +291,10 @@ impl Server {
                 .route("/api/v1/projects/{project}/ops/find", post(find))
                 .route("/api/v1/projects/{project}/ops/results", post(run_results))
                 .route("/api/v1/projects/{project}/ops/how_far", post(how_far))
+                .route(
+                    "/api/v1/projects/{project}/ops/save_report",
+                    post(report::save_report),
+                )
                 .route("/api/v1/projects/{project}/ops/users", post(users))
                 .route(
                     "/api/v1/projects/{project}/ops/model_lines",

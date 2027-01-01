@@ -30,14 +30,20 @@ impl ReportArgs {
     /// tyr started with `--no-externals`. The files of a run stand in it as they are given here, so
     /// it is for the directory they are relative to.
     pub fn command(&self, global: &[(&str, &str)], skip: bool, out: &str) -> String {
+        let typed = |path: &str| shown(Path::new(path));
         let mut all = vec!["tyr".to_string()];
         all.extend(
             global
                 .iter()
-                .map(|(name, value)| format!("{name} {}", word(value))),
+                .map(|(name, value)| format!("{name} {}", word(&typed(value)))),
         );
         all.push("report".into());
-        all.extend(self.options(skip));
+        // With `/` on Windows too: a `\` would need quotes that not every shell there has.
+        let args = ReportArgs {
+            events: self.events.iter().map(|e| typed(e)).collect(),
+            ..self.clone()
+        };
+        all.extend(args.options(skip));
         all.push(format!("--out {}", word(out)));
         let paths: Vec<String> = self.paths.iter().map(|p| word(p)).collect();
         if !paths.is_empty() {

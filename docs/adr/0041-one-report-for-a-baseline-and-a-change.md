@@ -104,8 +104,13 @@ while a branch usually changes a few files.
   known (ADR 0058) it is today's, as the note on that project says. Up to the working tree nothing else
   than its names is used. Which items are affected, and their marks, are still the working tree's.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
-- **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
-  the diff); a report there would be a second, stale view.
+- **Not a view of the TUI or the web UI**, which show each part live (Check, Impact, Review,
+  the diff); a report there would be a second, stale view. The web UI makes it as a file to hand on
+  (2027-01), for who has neither a shell nor the folder: the browser saves it, and nothing of it is
+  shown. It is the file of `--out`, byte for byte, and the command that writes it is given beside it.
+  Made by the server from the files as they are, looked at before and after: files that change meanwhile
+  have it made once more, then refused, since items of one state beside the commit of another
+  would be worse than none. Not in the terminal UI, whose user has the command in the same folder.
 
 Rejected: a full second scan of a checkout of the base (slower, the same result, a
 checkout to clean up); `--base` as the merge base computed by tyr (two meanings for one

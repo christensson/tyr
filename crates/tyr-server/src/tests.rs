@@ -10,6 +10,7 @@ mod entries;
 mod family;
 mod forms;
 mod gone;
+mod report;
 mod results;
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -2212,7 +2213,7 @@ fn op_request(port: u16, token: &str, name: &str, args: &str) -> String {
 
 /// <tyr-item id="0ed33630-34ca-4d37-801d-d7e4a34104e6" type="unittest">
 /// A read whose client closes its connection is stopped where it is, an operation as well
-/// as a read that is none (`find`); the same reads asked again are answered.
+/// as a read that is none (`find`) and a report to be saved; the same reads asked again are answered.
 /// <tyr-link type="verifies" target="de1bb4bc-60d4-4a50-8bc8-e608134b5634"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -2222,7 +2223,11 @@ async fn a_read_ends_with_its_client() {
     let (port, token, _, hub) = serve(&root).await;
     let (tx, started) = std::sync::mpsc::channel();
     blocking(move || {
-        let asked = [("check", "{}"), ("find", r#"{"words": "brake"}"#)];
+        let asked = [
+            ("check", "{}"),
+            ("find", r#"{"words": "brake"}"#),
+            ("save_report", "{}"),
+        ];
         *hub.reading.lock().unwrap() = Some(endless(&root, tx));
         for (n, (name, args)) in asked.into_iter().enumerate() {
             let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();

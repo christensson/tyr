@@ -40,7 +40,7 @@ use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
-use tyr_core::written::file::Form;
+use tyr_core::written::Form;
 
 /// The allocator on Linux, whichever C library tyr is built for (ADR 0072): musl's has one lock
 /// for all threads, and glibc's keeps what a server of many projects has freed.
@@ -641,6 +641,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if marked {
                 (a.readonly, a.write_externals, a.mcp_files) = (true, false, false);
             }
+            let global = &cli.global;
+            let dirs = (global.dir.iter()).map(|d| ("-C", d.display().to_string()));
+            let paths = (global.project_path.iter()).map(|p| ("--project-path", p.clone()));
+            let started = tyr_server::report::Started {
+                global: dirs.chain(paths).collect(),
+                project: global.project.clone(),
+            };
             let results = match a.events.is_empty() {
                 true => None,
                 false => {
@@ -658,7 +665,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 anyhow::bail!("tyr webui takes one ITEM, and '{more}' is another one");
             }
             say_cut_off(&dir);
-            crate::webui::run(&dir, a, results, (&cwd, home.as_ref(), opened_by))?;
+            crate::webui::run(&dir, a, results, started, (&cwd, home.as_ref(), opened_by))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "webui")]

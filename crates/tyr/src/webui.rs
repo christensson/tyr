@@ -574,6 +574,7 @@ pub fn run(
     dir: &Path,
     a: WebuiCli,
     results: Option<tyr_server::results::Named>,
+    started: tyr_server::report::Started,
     (shell, home, opened_by): (&Path, Option<&tyr_core::api::Home>, Option<Opener>),
 ) -> Result<()> {
     let model = Model::discover(dir)?;
@@ -680,6 +681,7 @@ pub fn run(
         opts.results = results;
         opts.opened = Some(tyr_core::api::AsOpened::of(&model, dir, shell, home));
         opts.opened_by = opened_by;
+        opts.started = started;
         if let Some(h) = a.host {
             opts.host = h;
         }
