@@ -4377,7 +4377,7 @@
         "events-change-external-unnamed",
         "events-change-unlisted"
       ],
-      "hash": "14227cbc8432dfdb",
+      "hash": "f88dde07da19dd9c",
       "id": "ad2b3f7a-ad86-4006-8217-d183e52a3335",
       "key": "SW-EVT-19",
       "title": "A run judged at a version",
@@ -4402,7 +4402,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "5b89a8c00f9d8ee4",
+      "hash": "5dcbc94e4c4b20c8",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",

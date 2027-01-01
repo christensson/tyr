@@ -310,6 +310,7 @@
         "all_pass": true,
         "errors": 0,
         "ok": false,
+        "other_commit": 1,
         "types": [
           {
             "events": 1,

@@ -460,6 +460,7 @@
         "all_pass": false,
         "errors": 0,
         "ok": true,
+        "other_commit": 1,
         "types": [
           {
             "events": 2,

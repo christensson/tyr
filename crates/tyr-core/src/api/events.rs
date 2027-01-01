@@ -712,6 +712,10 @@ pub struct EventsResult {
     /// fields above).
     #[serde(skip)]
     pub open: Option<Vec<OpenRow>>,
+    /// Whether the runs were made on the commit judged, for text output (each source has its
+    /// `other_commit`).
+    #[serde(skip)]
+    pub(crate) made: Made,
     /// Every target of a wrong type is of this other project, whose model judges them: what to
     /// ask instead, for text output.
     #[serde(skip)]
@@ -721,6 +725,17 @@ pub struct EventsResult {
     #[serde(skip)]
     #[schemars(skip)]
     pub made_on: Option<String>,
+}
+
+/// How many of a run's sources were made on another commit of the opened project than the one
+/// judged, by what is known: a commit that is not found here, or is another project's, is not
+/// counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Made {
+    pub(crate) elsewhere: usize,
+    pub(crate) sources: usize,
+    /// Every result is of such a source, so that none was made on the commit judged.
+    pub(crate) none_here: bool,
 }
 
 /// What a run comes to, the worst first: `tyr events` and `tyr report --events` say it with
@@ -1664,6 +1679,7 @@ impl<'a> Judged<'a> {
         notes.extend(self.unknowns(&types));
         let whose_run = self.whose_run();
         EventsResult {
+            made: self.made(),
             head: self.named().map(|a| a.info(&judged)),
             query: None,
             query_problems: Vec::new(),

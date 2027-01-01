@@ -149,6 +149,89 @@ fn a_run_is_judged_at_its_version() {
     assert_eq!(r.stdout, then.stdout);
 }
 
+/// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d21" type="integrationtest">
+/// The last line says that no run was made on the version judged where each source names another
+/// commit of this project, in short or whole, of several files too, and how many of them were where one
+/// was made on it. It says neither where that is not known: of a source without a commit, with a tag or a commit
+/// that is not here, of events without a source, of an empty file, and of a run that names another project's
+/// commit. A report says it of the commit it is of, beside the verdict and in JSON.
+/// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_version_that_no_run_was_made_on_is_said() {
+    let Some((_d, p, v1)) = one() else { return };
+    let v2 = git_out(&p, &["rev-parse", "v2"]).trim().to_string();
+    let ends = |files: &[(&str, &str)], more: &[&str]| {
+        for f in std::fs::read_dir(&p).unwrap().flatten() {
+            if f.path().extension().is_some_and(|e| e == "log") {
+                std::fs::remove_file(f.path()).unwrap();
+            }
+        }
+        for (name, commit) in files {
+            run(&p, name, commit, &[11]);
+        }
+        let r = tyr(&p, &[&["events", "*.log"][..], more].concat());
+        let last = r.stdout.lines().last().unwrap_or_default().to_string();
+        (last.split("; judged at ").nth(1).unwrap_or_default()).to_string()
+    };
+    let at = ["--head", "v2"];
+    let none = "v2, on which no run was made";
+    assert_eq!(ends(&[("a.log", &v1)], &at), none);
+    assert_eq!(ends(&[("a.log", &v1), ("b.log", &v1[..8])], &at), none);
+    let part = "v2, 1 of 2 sources made on another commit";
+    assert_eq!(ends(&[("a.log", &v1), ("b.log", &v2[..8])], &at), part);
+    assert_eq!(ends(&[("a.log", &v1), ("b.log", "")], &at), part);
+    assert_eq!(
+        ends(&[("a.log", &v2), ("b.log", &v2.to_uppercase()[..9])], &at),
+        "v2"
+    );
+    for unknown in ["", "v1", "v2", "0123456789", &format!("{v1}-dirty")] {
+        assert_eq!(ends(&[("a.log", unknown)], &at), "v2", "{unknown}");
+    }
+    assert_eq!(ends(&[("a.log", &v1)], &[]), "");
+
+    let report =
+        |more: &[&str]| tyr(&p, &[&["report", "--events", "*.log"][..], more].concat()).stdout;
+    let said = ", the run was not made on this commit · **Results:** ";
+    assert!(report(&[]).contains(said) && report(&at).contains(said));
+    assert!(!report(&["--head", "v1"]).contains("on this commit"));
+    run(&p, "b.log", &v1, &[11]);
+    let said = ", none of the runs was made on this commit · **Results:** ";
+    assert!(report(&at).contains(said), "{}", report(&at));
+    let v: serde_json::Value = serde_json::from_str(&report(&["--format", "json"])).unwrap();
+    assert_eq!(v["verdict"]["events"]["other_commit"], 2);
+
+    // Beside that run, a file that holds nothing, and a result outside of any source.
+    let counted = "v2, 2 sources made on another commit";
+    let last = || {
+        let r = tyr(&p, &["events", "*.log", "--head", "v2"]).stdout;
+        r.trim_end()
+            .rsplit("judged at ")
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    write_file(&p, "c.log", "");
+    assert_eq!(last(), counted);
+    let bare = format!(
+        "<tyr-event type=\"result\" target=\"{}\" status=\"passed\"/>\n",
+        uuid(11)
+    );
+    write_file(&p, "c.log", &bare);
+    assert_eq!(last(), counted);
+
+    // The product's run names a commit of the product.
+    let Some((_d, _, app, [one, _])) = product(", version: v1.0") else {
+        return;
+    };
+    product_run(&app, &one);
+    write_file(&app, "more.md", "More.\n");
+    release(&app, "r2");
+    let r = tyr(&app, &["events", "product.log", "--head", "r2"]);
+    assert!(r.stdout.ends_with("; judged at r2\n"), "{}", r.stdout);
+}
+
 /// <tyr-item id="59a00000-7c1e-4b52-9e0d-3f6a1b8c2d02" type="integrationtest">
 /// Results committed after the tag they are of, or tagged with it, are judged at either: the commit that only adds them is no other version, also with a change after it.
 /// <tyr-link type="verifies" target="ad2b3f7a-ad86-4006-8217-d183e52a3335"></tyr-link>

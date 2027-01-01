@@ -381,7 +381,16 @@ ok: 53 events in 4 files; 0 errors, 0 warnings; judged at v0.9
 A requirement added since is not looked at, and one reworded since does not make a pass outdated.
 A run on another commit than that version's is still of another version
 (`events-other-commit`); without `--head`, that warning ends with the command that judges the run
-at its own, if the project had a model with event types there.
+at its own, if the project had a model with event types there. Where no run at all was made on the version
+judged, the last line says so, and else how many of them were not:
+
+```text
+ok: 50 events in 7 files; 0 errors, 4 warnings; judged at lift-1.0.1, on which no run was made
+ok: 50 events in 7 files; 0 errors, 1 warning; judged at lift-1.0.1, 3 of 7 sources made on another commit
+```
+
+They are words only: such a pass counts. `tyr report --events` says the same of the commit it is of.
+Where a source names no commit, or one this repository doesn't have, nothing is said of it.
 
 **Another project** is read at the version that stood for it then: the commit of the
 same repository or of the submodule, or the [`version`](several-projects.md#which-version-of-it)

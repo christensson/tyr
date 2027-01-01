@@ -431,6 +431,13 @@ pub struct EventsVerdict {
     /// The files without an event beside others that have some, in words, for text output.
     #[serde(skip)]
     pub without_events: Option<String>,
+    /// How many sources were made on another commit than the one the report is of, by what is
+    /// known.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub other_commit: usize,
+    /// The same in words, for text output.
+    #[serde(skip)]
+    pub made: Option<String>,
     /// The items that pass without a test in some run, in words, for text output.
     #[serde(skip)]
     pub untested: Vec<String>,
@@ -1330,6 +1337,8 @@ fn events_verdict(ws: &Workspace, e: &super::events::EventsResult) -> EventsVerd
     EventsVerdict {
         open: super::events::open(ws, e),
         without_events: e.without_events(),
+        other_commit: e.made.elsewhere,
+        made: super::events::words::made_for_report(&e.made),
         untested: (e.types.iter())
             .flat_map(super::events::words::untested_lines)
             .collect(),

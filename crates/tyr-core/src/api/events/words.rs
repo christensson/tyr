@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{EventsResult, Linking, Overall, Status, TargetRow, TypeSection, Verdict, letter};
+use super::{
+    EventsResult, Linking, Made, Overall, Status, TargetRow, TypeSection, Verdict, letter,
+};
 use crate::api::ItemSummary;
 use crate::api::report::{EventTypeVerdict, VersionInfo};
 
@@ -261,6 +263,29 @@ pub fn judged_line(h: &VersionInfo) -> String {
     format!("judged at {}{commit}: {what}{others}", h.rev)
 }
 
+/// "3 of 7 sources made on another commit", of those of which it is known.
+fn sources_elsewhere(made: &Made) -> Option<String> {
+    (made.elsewhere > 0).then(|| match made.elsewhere == made.sources {
+        true => format!(
+            "{} made on another commit",
+            count_of(made.sources, "source")
+        ),
+        false => format!(
+            "{} of {} sources made on another commit",
+            made.elsewhere, made.sources
+        ),
+    })
+}
+
+/// In a report on a version: whether the run's results are of that commit.
+pub(crate) fn made_for_report(made: &Made) -> Option<String> {
+    match (made.none_here, made.sources) {
+        (true, 1) => Some("the run was not made on this commit".to_string()),
+        (true, _) => Some("none of the runs was made on this commit".to_string()),
+        (false, _) => sources_elsewhere(made),
+    }
+}
+
 /// The last line of `tyr events` after its verdict's word: "5 events in 2 files; 0 errors, 1
 /// warning; not all pass".
 pub fn verdict_words(r: &EventsResult) -> String {
@@ -284,7 +309,14 @@ pub fn verdict_words(r: &EventsResult) -> String {
         } else {
             ""
         },
-        (r.head.as_ref()).map_or(String::new(), |h| format!("; judged at {}", h.rev)),
+        (r.head.as_ref()).map_or(String::new(), |h| {
+            let beside = match r.made.none_here {
+                true => Some("on which no run was made".to_string()),
+                false => sources_elsewhere(&r.made),
+            };
+            let beside = beside.map_or(String::new(), |b| format!(", {b}"));
+            format!("; judged at {}{beside}", h.rev)
+        }),
     )
 }
 

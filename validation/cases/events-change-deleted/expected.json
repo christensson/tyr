@@ -409,6 +409,7 @@
         "all_pass": false,
         "errors": 2,
         "ok": false,
+        "other_commit": 1,
         "types": [
           {
             "events": 3,

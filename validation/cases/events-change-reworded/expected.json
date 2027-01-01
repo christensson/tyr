@@ -723,6 +723,7 @@
         "all_pass": false,
         "errors": 0,
         "ok": false,
+        "other_commit": 2,
         "types": [
           {
             "events": 5,

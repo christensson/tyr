@@ -820,8 +820,9 @@ impl Text for ReportResult {
                 ));
             }
             if let Some(e) = &v.events {
+                let made = (e.made.as_ref()).map_or(String::new(), |m| format!(", {m}"));
                 out.push_str(&format!(
-                    " · **Events{}:** {}",
+                    " · **Events{}:** {}{made}",
                     if c.strict { " --strict" } else { "" },
                     events_said(e)
                 ));

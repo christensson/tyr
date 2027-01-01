@@ -10,6 +10,9 @@ stakeholder requirement for it first (AGENTS.md "Every change").
   write, after a merge and in the report of a change.
 - **Coverage per value of a field** (`tyr coverage --group-by asil`), as `tyr events
   --group-by` counts the results of a run (ADR 0050).
+- **Results that count only for the version they were made on** (`counts_for: head` at an event source,
+  agent trial 4): tyr says that no run was made on the version judged, and the passes count all
+  the same. As a rule, each commit of code makes those before it count for less.
 - One rule for emphasis in the three renderers (`tyr-web/src/md.rs`,
   `tyr/src/tui/markdown.rs`, `formats/title.rs`), as `tyr-core/src/markdown/inline.rs` has it for
   code, formulas, addresses, links and footnotes: the terminal UI may drop a `*` that is no markup

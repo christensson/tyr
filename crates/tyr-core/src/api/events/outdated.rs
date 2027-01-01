@@ -278,6 +278,27 @@ impl Judged<'_> {
         Run::Other(self.others.len() - 1)
     }
 
+    /// How many sources were made on another commit than the one judged. That none was made on it
+    /// is known only where each file has its sources and each of them a commit of this project that
+    /// is found here.
+    pub(super) fn made(&self) -> super::Made {
+        let elsewhere = |run: &Run| match run {
+            Run::Other(n) => self.others[*n].project == 0 && self.others[*n].commit.is_ok(),
+            _ => false,
+        };
+        let sources = self.sources.len();
+        let found = self.sources.iter().filter(|s| elsewhere(&s.run)).count();
+        let of_a_source = || {
+            self.files.iter().all(|f| f.sources > 0)
+                && self.events.iter().all(|e| e.source.is_some())
+        };
+        super::Made {
+            elsewhere: found,
+            sources,
+            none_here: sources > 0 && found == sources && of_a_source(),
+        }
+    }
+
     /// Read the items at each other commit that a pass was made on, or that may hold a target
     /// deleted since, those `versions` holds aside, and report each commit once.
     pub(super) fn read_others(&mut self, versions: &mut Versions) {
