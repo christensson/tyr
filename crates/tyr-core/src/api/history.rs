@@ -35,6 +35,7 @@ pub mod outside;
 pub(super) mod pair;
 mod reach;
 mod recorded;
+mod then;
 mod whose;
 pub use document::{Derived, DocumentChange, document_name};
 use item::Place;
@@ -50,6 +51,7 @@ use reach::{Reach, affected, refers};
 pub use reach::{also_changed, also_changed_line, below_heading, modified_words, review_mark};
 pub use recorded::ReviewedIn;
 pub(super) use recorded::{Mark, Recorded, marks_before, recorded};
+pub(super) use then::{Ends, Given, Names};
 pub use whose::whose;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -534,6 +536,15 @@ const BEFORE_A_CHANGE: &str = "impact follows changes already made: `tyr trace I
      shows what a change of an item would reach";
 
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
+    impact_given(ws, args, Given::default())
+}
+
+/// [`impact`], where the caller has the versions read whole already.
+pub(super) fn impact_given(
+    ws: &Workspace,
+    args: &ImpactArgs,
+    given: Given,
+) -> Result<ImpactResult> {
     let project = ws.project();
     let model = &project.model;
     let scope = Scope::resolve_or(ws, &args.paths, |name| {
@@ -559,7 +570,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     )?;
     let untouched = Untouched::between(model, vcs.as_ref(), at);
     let mut changed = classify(ws, &v, (head.is_none(), &untouched), &scope, None);
-    with_parts(ws, project, None, &v, &mut changed);
+    with_parts(project, None, &v, &mut changed);
     let outside = outside::of(
         model,
         vcs.as_ref(),
@@ -632,13 +643,15 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     }
 
     changed.sort_by_key(ChangedItem::order);
+    let names = Names::new(ws, Some(vcs.as_ref()));
+    let ends = Ends::new(&names, (0, vcs.as_ref()), &v, at, given);
     let Reach {
         affected,
         also_changed,
         upstream,
         reaches,
-    } = affected(ws, &w, &listed, &reviews, &mut changed, head.is_none());
-    let refers = refers(ws, &w, &changed, &affected, head.is_none());
+    } = affected(&ends, &w, &listed, &reviews, &mut changed, head.is_none());
+    let refers = refers((ws, &ends), &w, &changed, &affected, head.is_none());
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -696,7 +709,7 @@ fn external_changes(
     )?;
     let untouched = Untouched::between(model, vcs.as_ref(), at);
     let mut changed = classify_external(ws, k, project, &v, (head.is_none(), &untouched));
-    with_parts(ws, project, Some(pid), &v, &mut changed);
+    with_parts(project, Some(pid), &v, &mut changed);
     reviewed_since(project, vcs.as_ref(), &v, (base, head), k, reviews)?;
     Ok((changed, changes.left_out))
 }
@@ -754,7 +767,6 @@ fn reviewed_since(
 /// Say of each modified item of `changed`, compared between the versions `v` of `project`,
 /// what changed in it.
 fn with_parts(
-    ws: &Workspace,
     project: &crate::scan::Project,
     pid: Option<&str>,
     v: &Versions,
@@ -762,8 +774,7 @@ fn with_parts(
 ) {
     let items = (changed.iter_mut()).filter(|c| c.change == Change::Modified && !c.is_document());
     for c in items {
-        let (parts, other) =
-            super::diff::parts_changed(ws, project, pid, v, v.name(&c.item, false));
+        let (parts, other) = super::diff::parts_changed(project, pid, v, v.name(&c.item, false));
         (c.parts, c.other_fields) = (parts, c.became.is_some() && other);
     }
 }
@@ -1759,13 +1770,14 @@ pub fn log_each(
 /// The diff of item `it` of the working tree between the two versions of `changes`; none when
 /// nothing compared differs.
 fn item_diff(
-    ws: &Workspace,
+    names: &Names,
     vcs: &dyn Vcs,
     args: &LogArgs,
     at: (At, At),
     changes: Vec<FileChange>,
     it: &Item,
 ) -> Result<Vec<ItemDiff>> {
+    let ws = names.ws;
     let model = &ws.project().model;
     let changes: Vec<FileChange> = changes
         .into_iter()
@@ -1781,7 +1793,7 @@ fn item_diff(
         &[v.name_of(&it.id, Some(it), None).to_string()],
         &args.selection(),
         &args.options(),
-        (vcs, at.1),
+        &Ends::new(names, (0, vcs), &v, at, Given::default()),
         false,
     ))
 }
@@ -1794,7 +1806,7 @@ type Only<'a> = (&'a str, Option<&'a Item>, Option<&'a Item>);
 /// something.
 #[allow(clippy::too_many_arguments)]
 fn changed_in(
-    ws: &Workspace,
+    names: &Names,
     vcs: &dyn Vcs,
     args: &LogArgs,
     cache: &mut ScanCache,
@@ -1803,6 +1815,7 @@ fn changed_in(
     scope: &Scope,
     only: Option<Only>,
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    let ws = names.ws;
     let working_tree = matches!(at.1, At::WorkingTree);
     let model = &ws.project().model;
     let v = versions(model, vcs, cache, at, files)?;
@@ -1821,7 +1834,7 @@ fn changed_in(
         &ids,
         &args.selection(),
         &args.options(),
-        (vcs, at.1),
+        &Ends::new(names, (0, vcs), &v, at, Given::default()),
         false,
     );
     if changed.iter().any(ChangedItem::is_document) {
@@ -1920,7 +1933,14 @@ fn item_log_each(
     let mut working_tree_diffs = Vec::new();
     if diffs && let Ok(changes) = changes {
         let at = (At::Rev(vcs.head()), At::WorkingTree);
-        working_tree_diffs = item_diff(ws, vcs.as_ref(), args, at, changes, it)?;
+        working_tree_diffs = item_diff(
+            &Names::new(ws, Some(vcs.as_ref())),
+            vcs.as_ref(),
+            args,
+            at,
+            changes,
+            it,
+        )?;
         // What is shown as uncommitted is what the diff shows.
         uncommitted = !working_tree_diffs.is_empty();
     }
@@ -2068,6 +2088,7 @@ fn item_log_commits(
         .with_losses(ws)
         .of(it, apart);
     let mut cache = ScanCache::default();
+    let names = Names::new(ws, Some(vcs));
     let mut end = LogEnd::default();
     let mut found = 0;
     loop {
@@ -2106,7 +2127,7 @@ fn item_log_commits(
             let only = (id, c.now.as_ref(), c.was.as_ref());
             cache.next_generation();
             (_, diffs) = of_the_commit(&c.sides(model, vcs)?, |files| {
-                changed_in(ws, vcs, args, &mut cache, at, files, &all, Some(only))
+                changed_in(&names, vcs, args, &mut cache, at, files, &all, Some(only))
             })?;
             // Commits that changed nothing compared are left out, and not counted as found.
             if diffs.is_empty() && not_kept.is_none() && args.filters() {
@@ -2166,8 +2187,9 @@ pub fn project_log_each(
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
     let mut cache = ScanCache::default();
+    let names = &Names::new(ws, Some(vcs.as_ref()));
     let changed_in = |cache: &mut ScanCache, at: (At, At), files: &[FileChange]| {
-        changed_in(ws, vcs.as_ref(), args, cache, at, files, &scope, None)
+        changed_in(names, vcs.as_ref(), args, cache, at, files, &scope, None)
     };
 
     // The model's changes count for the whole project, not for some paths.
@@ -2303,7 +2325,7 @@ pub fn project_log_each(
         let started = if at.is_some() || args.own {
             Ok((Vec::new(), Vec::new()))
         } else {
-            external_working_tree(ws, args, *k, project, ev.as_ref())
+            external_working_tree(names, args, *k, project, ev.as_ref())
         }
         .and_then(|wt| {
             Ok((
@@ -2408,7 +2430,7 @@ pub fn project_log_each(
             // wrong in a shared repository, the parts may order a commit differently.)
             let before = own_key.map(|k| (k, ""));
             while before.is_some() && found < limit {
-                let Some(p) = next_external(&mut externals, ws, args, before) else {
+                let Some(p) = next_external(&mut externals, names, args, before) else {
                     break;
                 };
                 found += 1;
@@ -2474,7 +2496,7 @@ pub fn project_log_each(
         // External commits newer than this one come first; this one itself is merged.
         let key = date_key(&cc.commit.committed);
         let before = Some((key, cc.commit.id.as_str()));
-        while let Some(p) = next_external(&mut externals, ws, args, before) {
+        while let Some(p) = next_external(&mut externals, names, args, before) {
             found += 1;
             if !on(LogEvent::Commit(Box::new(p)))? {
                 return Ok(());
@@ -2494,7 +2516,7 @@ pub fn project_log_each(
         };
         same_external(
             &mut externals,
-            ws,
+            names,
             args,
             (&own_repository, None),
             &mut listed,
@@ -2521,7 +2543,7 @@ pub fn project_log_each(
     let looked = |ext: &[ExternalLog]| own_read + ext_looked(ext) - ext_before;
     if own_done {
         while found < limit && depth.is_none_or(|d| looked(&externals) < d) {
-            let Some(p) = next_external(&mut externals, ws, args, None) else {
+            let Some(p) = next_external(&mut externals, names, args, None) else {
                 break;
             };
             found += 1;
@@ -2560,7 +2582,7 @@ pub fn project_log_each(
     let mut unlisted = unlisted.take();
     for e in externals.iter_mut().filter(|e| e.shared) {
         if let Some((id, key)) = &last_read {
-            e.position(ws, args, id, *key);
+            e.position(names, args, id, *key);
         }
         for c in &e.ahead {
             unlisted.remove(&c.commit.id);
@@ -2751,8 +2773,8 @@ impl ExternalLog<'_> {
     /// Read its next commit that changed its items or what is taken from it into [`ExternalLog::ahead`]; false at
     /// the end of its history, at its `floor` or `depth`, or when it cannot be read (said
     /// in `failed`).
-    fn read_one(&mut self, ws: &Workspace, args: &LogArgs) -> bool {
-        match self.next_commit(ws, args) {
+    fn read_one(&mut self, names: &Names, args: &LogArgs) -> bool {
+        match self.next_commit(names, args) {
             Ok(Some(c)) => {
                 self.ahead.push_back(c);
                 self.ahead_at.push_back(self.read);
@@ -2770,7 +2792,7 @@ impl ExternalLog<'_> {
         }
     }
 
-    fn next_commit(&mut self, ws: &Workspace, args: &LogArgs) -> Result<Option<CommitLog>> {
+    fn next_commit(&mut self, names: &Names, args: &LogArgs) -> Result<Option<CommitLog>> {
         loop {
             // Read along this project's history, the floor bounds it; after, the depth.
             let deep = self.floor.is_none() && self.depth.is_some_and(|d| self.looked >= d);
@@ -2814,7 +2836,7 @@ impl ExternalLog<'_> {
             self.cache.next_generation();
             let (changed, diffs) = of_the_commit(&sides, |files| {
                 external_changed_in(
-                    ws,
+                    names,
                     args,
                     (self.k, self.project, self.vcs),
                     &mut self.cache,
@@ -2902,9 +2924,9 @@ impl ExternalLog<'_> {
     }
 
     /// Have its next commit read, if any.
-    fn fill(&mut self, ws: &Workspace, args: &LogArgs) {
+    fn fill(&mut self, names: &Names, args: &LogArgs) {
         if self.ahead.is_empty() {
-            self.read_one(ws, args);
+            self.read_one(names, args);
         }
     }
 
@@ -2913,11 +2935,11 @@ impl ExternalLog<'_> {
     /// before it come before it in the log whatever their dates say (a clock set wrong).
     /// How far it reads does not depend on how many commits are asked for, so that a log
     /// read in parts lists what it lists in one.
-    fn position(&mut self, ws: &Workspace, args: &LogArgs, id: &str, key: i64) -> Option<usize> {
+    fn position(&mut self, names: &Names, args: &LogArgs, id: &str, key: i64) -> Option<usize> {
         // Looked at in order, whatever earlier calls read ahead: the answer depends only
         // on the commits, not on what was read before.
         for i in 0..READ_AHEAD {
-            if i == self.ahead.len() && !self.read_one(ws, args) {
+            if i == self.ahead.len() && !self.read_one(names, args) {
                 return None;
             }
             let c = &self.ahead[i];
@@ -2943,14 +2965,14 @@ const CLOCK_SKEW: i64 = 7 * 24 * 3600;
 /// commit: newer, or before it in a shared repository's order.
 fn next_external(
     externals: &mut [ExternalLog],
-    ws: &Workspace,
+    names: &Names,
     args: &LogArgs,
     before: Option<(i64, &str)>,
 ) -> Option<CommitLog> {
     let mut first = None;
     for (i, e) in externals.iter_mut().enumerate() {
         e.floor = before.map(|(key, _)| key - CLOCK_SKEW);
-        e.fill(ws, args);
+        e.fill(names, args);
         let Some(date) = e.ahead.front().map(|c| date_key(&c.commit.committed)) else {
             continue;
         };
@@ -2958,7 +2980,7 @@ fn next_external(
             None => true,
             Some((key, id)) => {
                 let at = if e.shared {
-                    e.position(ws, args, id, key)
+                    e.position(names, args, id, key)
                 } else {
                     None
                 };
@@ -2975,7 +2997,7 @@ fn next_external(
     let from = first?.0;
     let mut c = externals[from].take(0)?;
     let repository = externals[from].repository.clone();
-    same_external(externals, ws, args, (&repository, Some(from)), &mut c);
+    same_external(externals, names, args, (&repository, Some(from)), &mut c);
     Some(c)
 }
 
@@ -2985,7 +3007,7 @@ fn next_external(
 /// project's. The same line about the model found through two projects is there once.
 fn same_external(
     externals: &mut [ExternalLog],
-    ws: &Workspace,
+    names: &Names,
     args: &LogArgs,
     (repository, from): (&Option<std::path::PathBuf>, Option<usize>),
     listed: &mut CommitLog,
@@ -2996,10 +3018,10 @@ fn same_external(
             continue;
         }
         e.floor = Some(key - CLOCK_SKEW);
-        e.fill(ws, args);
+        e.fill(names, args);
         // Of one repository, it may be behind commits that this one's project does not have.
         let at = if repository.is_some() && e.repository == *repository {
-            e.position(ws, args, &listed.commit.id, key)
+            e.position(names, args, &listed.commit.id, key)
         } else {
             (e.ahead.front())
                 .filter(|c| c.commit.id == listed.commit.id)
@@ -3021,13 +3043,14 @@ fn same_external(
 /// with diffs what the change did to each; an item counts as changed only when its diff
 /// shows something.
 fn external_changed_in(
-    ws: &Workspace,
+    names: &Names,
     args: &LogArgs,
     (k, project, vcs): (usize, &crate::scan::Project, &dyn Vcs),
     cache: &mut ScanCache,
     at: (At, At),
     files: &[FileChange],
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    let ws = names.ws;
     let working_tree = matches!(at.1, At::WorkingTree);
     let v = versions(&project.model, vcs, cache, at, files)?;
     let untouched = Untouched::between(&project.model, vcs, at);
@@ -3037,13 +3060,12 @@ fn external_changed_in(
     }
     let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
     let found = super::diff::external_item_diffs(
-        ws,
         project,
         &pid,
         &v,
         &args.selection(),
         &args.options(),
-        (vcs, at.1),
+        &Ends::new(names, (k, vcs), &v, at, Given::default()),
     );
     with_a_diff(&v, &mut changed, &found);
     Ok((changed, found))
@@ -3051,7 +3073,7 @@ fn external_changed_in(
 
 /// External project `k`'s uncommitted changes: its items, and with diffs what they are.
 fn external_working_tree(
-    ws: &Workspace,
+    names: &Names,
     args: &LogArgs,
     k: usize,
     project: &crate::scan::Project,
@@ -3061,7 +3083,14 @@ fn external_working_tree(
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let mut cache = ScanCache::default();
-            external_changed_in(ws, args, (k, project, vcs), &mut cache, at, &changes.files)
+            external_changed_in(
+                names,
+                args,
+                (k, project, vcs),
+                &mut cache,
+                at,
+                &changes.files,
+            )
         }
         Err(e) if e.kind == crate::ErrorKind::NotFound => Ok((Vec::new(), Vec::new())),
         Err(e) => Err(e),

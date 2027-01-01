@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::became::Became;
 use super::from_text::Prose;
 use super::history::{
-    self, At, Between, Derived, ItemsById, Outside, ScanCache, Versions, item_lines,
-    pair::Untouched, versions,
+    self, At, Between, Derived, Ends, Given, ItemsById, Names, Outside, ScanCache, Versions,
+    item_lines, pair::Untouched, versions,
 };
 use super::scope::Scope;
 use super::version::{Changes, changes, commit_changes};
@@ -222,7 +222,8 @@ pub struct LinkDiff {
     /// The id of the target's project, for a link into another project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// The target as the project has it now, when it is there.
+    /// The target as the version had it that the change is of (a link removed: the old one);
+    /// up to the working tree as it is now. Missing when it is not there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
 }
@@ -407,6 +408,11 @@ pub(super) fn models_compared(ws: &Workspace) -> Vec<&crate::model::Model> {
 }
 
 pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
+    diff_given(ws, args, Given::default())
+}
+
+/// [`diff`], where the caller has the versions read whole already.
+pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Result<DiffResult> {
     let project = ws.project();
     let model = &project.model;
     if args.item.is_some() && !args.paths.is_empty() {
@@ -541,10 +547,12 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         let it = ws.item(i);
         Untouched::between(model, vcs.as_ref(), at).has(&v, &it.file, &it.id)
     });
+    let names = Names::new(ws, Some(vcs.as_ref()));
+    let ends = Ends::new(&names, (0, vcs.as_ref()), &v, at, given);
     let mut items = match untouched {
         // What changed is another item, which had the same id.
-        Some(i) => vec![unchanged(ws.summary(i))],
-        None => item_diffs(ws, &v, &ids, &sel, &opts, (vcs.as_ref(), at.1), single),
+        Some(i) => vec![unchanged(ends.item(crate::graph::ItemRef::local(i)))],
+        None => item_diffs(ws, &v, &ids, &sel, &opts, &ends, single),
     };
     items.extend(documents);
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
@@ -568,7 +576,14 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 ));
                 continue;
             };
-            match external_diffs(ws, &home, m.project, pid, args, &sel, &opts) {
+            match external_diffs(
+                &names,
+                &home,
+                (k, m.project, pid),
+                args,
+                (&sel, &opts),
+                given,
+            ) {
                 Ok((d, note)) => {
                     items.extend(d);
                     notes.extend(note.map(|n| format!("project '{pid}': {n}")));
@@ -817,11 +832,14 @@ fn external_item(
     let it = &m.project.items[t.item];
     let name = v.name_here(m.project, it);
     let untouched = Untouched::between(model, vcs.as_ref(), at).has(&v, &it.file, &it.id);
+    let own = ws.vcs().ok();
+    let names = Names::new(ws, own.as_deref());
+    let ends = Ends::new(&names, (t.project, vcs.as_ref()), &v, at, Given::default());
     let d = match (v.before.get(&name), v.now.get(&name)) {
         // Its file did not change: neither did the item.
-        (None, None) => unchanged(ws.summary_ref(t)),
-        _ if untouched => unchanged(ws.summary_ref(t)),
-        (old, new) => compare(ws, m.project, Some(pid), &v, (old, new), sel, opts),
+        (None, None) => unchanged(ends.item(t)),
+        _ if untouched => unchanged(ends.item(t)),
+        (old, new) => compare(Some(&ends), m.project, Some(pid), &v, (old, new), sel, opts),
     };
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
@@ -1108,16 +1126,15 @@ impl<'v> Home<'v> {
 /// The changed items of an external project between the versions `args` names, read
 /// through its own version control, and what could not be compared.
 fn external_diffs(
-    ws: &Workspace,
+    names: &Names,
     home: &Home,
-    project: &crate::scan::Project,
-    pid: &str,
+    (k, project, pid): (usize, &crate::scan::Project, &str),
     args: &DiffArgs,
-    sel: &Selection,
-    opts: &Options,
+    (sel, opts): (&Selection, &Options),
+    given: Given,
 ) -> Result<(Vec<ItemDiff>, Option<String>)> {
     let model = &project.model;
-    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+    let Some(vcs) = vcs::open_external(&names.ws.project().model, model)? else {
         // Without version control of its own, and not in this project's: no history.
         return Ok((Vec::new(), None));
     };
@@ -1168,32 +1185,39 @@ fn external_diffs(
         at,
         &changes.files,
     )?;
-    let items = external_item_diffs(ws, project, pid, &v, sel, opts, (vcs.as_ref(), at.1));
+    let (base, head) = match &args.commit {
+        Some(rev) => (home.vcs.before(rev), Some(rev.as_str())),
+        None => {
+            let base = args.base.as_deref().unwrap_or(home.vcs.head());
+            (base.to_string(), args.head.as_deref())
+        }
+    };
+    let ends = Ends::new(names, (k, vcs.as_ref()), &v, at, given).at_home(base, head);
+    let items = external_item_diffs(project, pid, &v, sel, opts, &ends);
     Ok((items, changes.left_out))
 }
 
 /// The diffs of an external project's items between two versions of its changed files,
-/// changed ones only, by file and line; `head`: where the newer version is read.
+/// changed ones only, by file and line; `ends`: of the same versions.
 pub(super) fn external_item_diffs(
-    ws: &Workspace,
     project: &crate::scan::Project,
     pid: &str,
     v: &Versions,
     sel: &Selection,
     opts: &Options,
-    head: (&dyn Vcs, At),
+    ends: &Ends,
 ) -> Vec<ItemDiff> {
     let ids: BTreeSet<&String> = v.before.keys().chain(v.now.keys()).collect();
     let mut out: Vec<ItemDiff> = ids
         .into_iter()
         .map(|id| {
             let pair = (v.before.get(id), v.now.get(id));
-            compare(ws, project, Some(pid), v, pair, sel, opts)
+            compare(Some(ends), project, Some(pid), v, pair, sel, opts)
         })
         .filter(|d| d.change != ItemChange::Unchanged)
         .collect();
     if sel.wants(Part::Text) {
-        stood::mark(project, Some(pid), v, head, &mut out);
+        stood::mark(project, Some(pid), v, ends.head(), &mut out);
     }
     let model = &project.model;
     out.extend(super::history::document::diffs(model, Some(pid), v, sel));
@@ -1217,8 +1241,8 @@ pub(super) fn ids_in(before: &ItemsById, now: &ItemsById, scope: &Scope) -> Vec<
 }
 
 /// The diffs of the items `ids` between the two versions of the changed files, by file
-/// and line. Unchanged items are left out unless `keep_unchanged`. For the working tree,
-/// items are summarised as the project has them now.
+/// and line; `ends`: of the same versions. Unchanged items are left out unless
+/// `keep_unchanged`. For the working tree, items are summarised as the project has them now.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn item_diffs(
     ws: &Workspace,
@@ -1226,20 +1250,20 @@ pub(super) fn item_diffs(
     ids: &[String],
     sel: &Selection,
     opts: &Options,
-    head: (&dyn Vcs, At),
+    ends: &Ends,
     keep_unchanged: bool,
 ) -> Vec<ItemDiff> {
-    let working_tree = matches!(head.1, At::WorkingTree);
+    let working_tree = matches!(ends.head().1, At::WorkingTree);
     let mut items = Vec::new();
     for id in ids {
         let d = match (v.before.get(id), v.now.get(id)) {
             // Its file did not change: neither did the item.
             (None, None) => match ws.graph().by_id.get(id) {
-                Some(&i) => unchanged(ws.summary(i)),
+                Some(&i) => unchanged(ends.item(crate::graph::ItemRef::local(i))),
                 None => continue,
             },
             (old, new) => {
-                let mut d = compare(ws, ws.project(), None, v, (old, new), sel, opts);
+                let mut d = compare(Some(ends), ws.project(), None, v, (old, new), sel, opts);
                 if working_tree
                     && d.change != ItemChange::Removed
                     && let Some(&i) = ws.graph().by_id.get(&d.item.id)
@@ -1255,7 +1279,7 @@ pub(super) fn item_diffs(
         }
     }
     if sel.wants(Part::Text) {
-        stood::mark(ws.project(), None, v, head, &mut items);
+        stood::mark(ws.project(), None, v, ends.head(), &mut items);
     }
     items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
     items
@@ -1311,7 +1335,6 @@ pub(super) fn parts(d: &ItemDiff) -> Vec<String> {
 /// versions of `v`; empty when only the way it is written changed. And whether another field
 /// than `obsolete` changed.
 pub(super) fn parts_changed(
-    ws: &Workspace,
     project: &crate::scan::Project,
     pid: Option<&str>,
     v: &Versions,
@@ -1327,7 +1350,7 @@ pub(super) fn parts_changed(
         fields: &[],
     };
     let opts = Options::default();
-    let mut d = compare(ws, project, pid, v, (old, new), &sel, &opts);
+    let mut d = compare(None, project, pid, v, (old, new), &sel, &opts);
     d.text_changed = diff::differ(&a.data, &b.data, &opts);
     let other = d.fields.iter().any(|f| f.name != "obsolete");
     (parts(&d), other)
@@ -1440,9 +1463,10 @@ type Versioned<'a> = Option<&'a (Item, std::rc::Rc<super::history::Scanned>)>;
 /// Compare the two versions of an item; one of them may be missing. An item added where
 /// its text stood as prose in its file's other version in `v`, or removed where it stays
 /// as prose, is marked so and its text compared with that prose.
-/// `project` is the opened project, or an external one whose id is `pid`.
+/// `project` is the opened project, or an external one whose id is `pid`; without `ends` the
+/// links do not say which item they lead to.
 fn compare(
-    ws: &Workspace,
+    ends: Option<&Ends>,
     project: &crate::scan::Project,
     pid: Option<&str>,
     v: &Versions,
@@ -1516,16 +1540,12 @@ fn compare(
             if !seen.insert((change as u8, key(l))) {
                 return;
             }
-            let reference = match &l.project {
-                Some(p) => format!("{p}:{}", l.target),
-                None => l.target.clone(),
-            };
             d.links.push(LinkDiff {
                 change,
                 link_type: l.link_type.clone(),
                 target: l.target.clone(),
                 project: l.project.clone(),
-                item: ws.resolve_any(&reference).ok().map(|r| ws.summary_ref(r)),
+                item: ends.and_then(|e| e.end(l, change)),
             });
         };
         for l in links(a).iter().filter(|l| !news.contains(&key(l))) {

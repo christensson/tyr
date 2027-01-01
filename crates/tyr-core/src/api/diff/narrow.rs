@@ -297,7 +297,8 @@ struct Compared {
 
 /// What a diff by a query needs of its arguments.
 struct Asking<'a> {
-    ws: &'a Workspace,
+    names: &'a Names<'a>,
+    given: Given<'a>,
     q: &'a Query,
     sel: &'a Selection<'a>,
     opts: &'a Options,
@@ -314,17 +315,23 @@ impl Asking<'_> {
         changes: &Changes,
         (at, between): ((At, At), Between),
     ) -> Result<Compared> {
+        let ws = self.names.ws;
         let model = &project.model;
         let (model_lines, notes) =
             history::model_diff(model, &Repositories::new(vcs), between, &changes.all)?
                 .with_notes();
         let v = versions(model, vcs, &mut ScanCache::default(), at, &changes.files)?;
-        let head = (vcs, at.1);
+        let w = ws.snapshot().world();
+        // One that is not loaded here has no place among the projects.
+        let k = pid
+            .map_or(Some(0), |pid| w.index_of(pid))
+            .unwrap_or(w.ids.len());
+        let ends = Ends::new(self.names, (k, vcs), &v, at, self.given);
         let diffs = |sel: &Selection, opts: &Options| match pid {
-            Some(pid) => external_item_diffs(self.ws, project, pid, &v, sel, opts, head),
+            Some(pid) => external_item_diffs(project, pid, &v, sel, opts, &ends),
             None => {
                 let ids = ids_in(&v.before, &v.now, &Scope::default());
-                let mut out = item_diffs(self.ws, &v, &ids, sel, opts, head, false);
+                let mut out = item_diffs(ws, &v, &ids, sel, opts, &ends, false);
                 out.extend(document::diffs(model, None, &v, sel));
                 out
             }
@@ -415,13 +422,6 @@ pub(super) fn diff(
     opts: &Options,
 ) -> Result<DiffResult> {
     let q = &Query::compile(source)?;
-    let asking = Asking {
-        ws,
-        q,
-        sel,
-        opts,
-        scope,
-    };
     let vcs = ws.vcs()?;
     let project = ws.project();
     let (base, head, changes, at) = versions_named(project, vcs.as_ref(), args)?;
@@ -432,6 +432,17 @@ pub(super) fn diff(
         bail!(InvalidInput, "the query cannot be asked {}: {why}", now.at);
     }
     refuse(q, &[&then, &now])?;
+    let asking = Asking {
+        names: &Names::new(ws, Some(vcs.as_ref())),
+        given: Given {
+            before: then.snapshot(),
+            now: now.snapshot(),
+        },
+        q,
+        sel,
+        opts,
+        scope,
+    };
 
     let mut out = Out::default();
     let mut notes = Vec::new();
@@ -675,7 +686,7 @@ fn external(
     args: &DiffArgs,
     (then, now): (&There, &There),
 ) -> std::result::Result<(Compared, Option<String>), String> {
-    let ws = asking.ws;
+    let ws = asking.names.ws;
     let There::Read { snap, k, commit } = now else {
         return Err("it is in no commit".into());
     };

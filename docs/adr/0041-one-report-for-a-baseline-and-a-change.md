@@ -96,6 +96,13 @@ while a branch usually changes a few files.
   changed code block of a written report was an item, or an error of `tyr check`. A quoting block is
   written as `<pre>` with `&lt;`, a code span as `<code>`, and JSON has `\u003c`. Rejected: an exception of the
   scan for files with the marker, which could hide requirements.
+- **Named as they were** (2027-01). Two versions are compared, so a linked or affected item has the name
+  of the version told of: the head's, a removed link's the base's (`api/history/then.rs`; `diff`, `log`
+  and `impact` too). It was the working tree's, so that a key renamed later changed an old report, and
+  one given to another item named, and in the page linked, that other one. In neither version: the id as
+  written, for a name of today would tell of an item nobody had then. Of a project whose version is not
+  known (ADR 0058) it is today's, as the note on that project says. Up to the working tree nothing else
+  than its names is used. Which items are affected, and their marks, are still the working tree's.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view.

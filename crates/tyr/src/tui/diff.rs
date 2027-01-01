@@ -519,7 +519,7 @@ fn item_lines(
                     it.key.as_deref().unwrap_or(&it.short_id),
                     it.title
                 ),
-                None => format!("{} (not in the project now)", l.target),
+                None => format!("{} (not in the project)", l.target),
             };
             let project = l
                 .project
@@ -912,8 +912,8 @@ mod tests {
         ];
         let text = drawn(&v, 100).join("\n");
         for line in [
-            "~ verifies → a (not in the project now)  (reviewed)",
-            "~ verifies → b (not in the project now)  (review removed)",
+            "~ verifies → a (not in the project)  (reviewed)",
+            "~ verifies → b (not in the project)  (review removed)",
         ] {
             assert!(text.contains(line), "{text}");
         }

@@ -654,6 +654,19 @@ pub(crate) fn again(project: &Project, it: &mut Item) {
     }
 }
 
+/// `it`, an item of a version of a file read alone, with its derived fields; `doc`: the document
+/// it was in there. `None` where its type has none.
+pub(crate) fn of_version(
+    model: &crate::model::Model,
+    it: &Item,
+    doc: Option<&Document>,
+) -> Option<Item> {
+    let def = (model.item_type(&it.item_type)).filter(|def| !def.derived.is_empty())?;
+    let mut it = it.clone();
+    derive_item(def, &mut it, doc, doc.map(doc_object).as_ref());
+    Some(it)
+}
+
 /// Compute every derived field of the project's documents and items, after a scan. A
 /// value written in a file under a derived field's name is replaced (`check` reports it).
 pub fn run(project: &mut Project) -> Vec<DeriveError> {

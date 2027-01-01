@@ -1,0 +1,413 @@
+//! What an item was called in the two versions compared: the other end of a link that changed,
+//! and the items a change reaches. What the working tree calls them may be another key since, or
+//! the key of another item.
+
+use std::cell::{OnceCell, RefCell};
+
+use super::*;
+use crate::api::Snapshot;
+use crate::api::diff::{Home, LinkChange};
+use crate::scan::{Link, canonical_id};
+
+/// The two versions compared, read whole, where the caller has them.
+#[derive(Clone, Copy, Default)]
+pub(in crate::api) struct Given<'a> {
+    pub before: Option<&'a Snapshot>,
+    pub now: Option<&'a Snapshot>,
+}
+
+/// The items of one version of a file, by id.
+type Ids = HashMap<String, ItemSummary>;
+
+/// What is kept between the versions a command looks at: a log looks at many.
+pub(in crate::api) struct Names<'a> {
+    pub(in crate::api) ws: &'a Workspace,
+    /// This project's history, which says which version of another project stands for one here.
+    home: Option<Home<'a>>,
+    /// By project: its history, where it has one.
+    opened: RefCell<HashMap<usize, Option<Rc<dyn Vcs>>>>,
+    /// By project, content handle and path: a version of a file is parsed once.
+    parsed: RefCell<HashMap<(usize, String, String), Rc<Ids>>>,
+    /// By project: its items now, by file.
+    by_file: RefCell<HashMap<usize, HashMap<String, Vec<usize>>>>,
+    /// By project: the files where items were found that stand elsewhere now.
+    places: RefCell<HashMap<usize, Vec<String>>>,
+}
+
+/// One of the two versions.
+enum Side<'a> {
+    /// The working tree, as the project has it.
+    Tree,
+    Whole(&'a Snapshot),
+    /// Read file by file, only where an item asked for may be.
+    Rev(String, RefCell<HashMap<usize, Option<Rc<There>>>>),
+}
+
+/// A project at a revision of its own history.
+struct There {
+    vcs: Rc<dyn Vcs>,
+    rev: String,
+    files: RefCell<HashMap<String, Option<Rc<Ids>>>>,
+    /// The files with items that differ from the working tree, as they were, in lower case.
+    others: OnceCell<Vec<(String, String)>>,
+}
+
+/// What a version says of an id.
+enum Said {
+    Is(Box<ItemSummary>),
+    NotThere,
+    /// The version cannot be read.
+    Unknown,
+}
+
+/// The items of the two versions `v` is of, by what they were called there.
+pub(in crate::api) struct Ends<'a> {
+    names: &'a Names<'a>,
+    /// The project whose files `v` compares.
+    k: usize,
+    v: &'a Versions,
+    vcs: &'a dyn Vcs,
+    head: At<'a>,
+    /// The project that the revisions of `sides` are of.
+    of: usize,
+    sides: [Side<'a>; 2],
+}
+
+impl<'a> Names<'a> {
+    /// `own`: the history of the opened project, where it has one.
+    pub(in crate::api) fn new(ws: &'a Workspace, own: Option<&'a dyn Vcs>) -> Names<'a> {
+        Names {
+            ws,
+            home: own.map(|vcs| Home::new(vcs, &ws.project().model)),
+            opened: RefCell::default(),
+            parsed: RefCell::default(),
+            by_file: RefCell::default(),
+            places: RefCell::default(),
+        }
+    }
+
+    fn vcs(&self, k: usize) -> Option<Rc<dyn Vcs>> {
+        let mut opened = self.opened.borrow_mut();
+        let found = opened.entry(k).or_insert_with(|| {
+            let own = &self.ws.project().model;
+            let w = self.ws.snapshot().world();
+            let found = match k {
+                0 => self.ws.vcs().ok(),
+                _ => (vcs::open_external(own, &w.member(k)?.project.model).ok()).flatten(),
+            };
+            found.map(Rc::from)
+        });
+        found.clone()
+    }
+
+    /// Project `k` at what stands there for `rev`, a revision of project `of`; `None` where
+    /// that is not known.
+    fn there(&self, k: usize, of: usize, rev: &str) -> Option<There> {
+        let vcs = self.vcs(k)?;
+        let w = self.ws.snapshot().world();
+        let root = &w.member(k)?.project.model.root;
+        let rev = if k == of {
+            rev.to_string()
+        } else if of == 0 {
+            let pid = w.ids[k].unwrap_or_default();
+            (self
+                .home
+                .as_ref()?
+                .there(vcs.as_ref(), root, ("diff", pid), rev))
+            .ok()?
+        } else {
+            let (here, there) = (self.vcs(of)?.repository(), vcs.repository());
+            (here.is_some() && here == there).then(|| rev.to_string())?
+        };
+        Some(There {
+            vcs,
+            rev,
+            files: RefCell::default(),
+            others: OnceCell::new(),
+        })
+    }
+
+    /// The items that the file `path` of project `k` had `there`; `None`: no such file.
+    fn file(&self, k: usize, there: &There, path: &str) -> Result<Option<Rc<Ids>>> {
+        if let Some(found) = there.files.borrow().get(path) {
+            return Ok(found.clone());
+        }
+        let found = match there.vcs.read_at_with_handle(&there.rev, path)? {
+            None => None,
+            Some((handle, text)) => {
+                let key = handle.map(|h| (k, h, path.to_string()));
+                let known = (key.as_ref()).and_then(|key| self.parsed.borrow().get(key).cloned());
+                let now = || there.vcs.read_at(None, path).ok().flatten();
+                Some(known.unwrap_or_else(|| {
+                    let ids = Rc::new(match now().as_ref() == Some(&text) {
+                        true => self.ids_now(k, path),
+                        false => self.ids(k, path, text),
+                    });
+                    if let Some(key) = key {
+                        self.parsed.borrow_mut().insert(key, ids.clone());
+                    }
+                    ids
+                }))
+            }
+        };
+        (there.files.borrow_mut()).insert(path.to_string(), found.clone());
+        Ok(found)
+    }
+
+    /// The items of a file that is now as it was: nothing to parse.
+    fn ids_now(&self, k: usize, path: &str) -> Ids {
+        let w = self.ws.snapshot().world();
+        let mut by_file = self.by_file.borrow_mut();
+        let files = by_file.entry(k).or_insert_with(|| {
+            let mut files: HashMap<String, Vec<usize>> = HashMap::new();
+            let items = w.member(k).map_or(&[][..], |m| &m.project.items);
+            for (item, it) in items.iter().enumerate() {
+                files.entry(it.file.clone()).or_default().push(item);
+            }
+            files
+        });
+        let mut ids = Ids::new();
+        for &item in files.get(path).into_iter().flatten() {
+            let s = self.ws.summary_ref(ItemRef { project: k, item });
+            ids.entry(s.id.clone()).or_insert(s);
+        }
+        ids
+    }
+
+    fn ids(&self, k: usize, path: &str, text: String) -> Ids {
+        let w = self.ws.snapshot().world();
+        let Some(m) = w.member(k) else {
+            return Ids::new();
+        };
+        let v = scan_version(&m.project.model, path, text);
+        let mut ids = Ids::new();
+        for it in &v.items {
+            (ids.entry(it.id.clone()))
+                .or_insert_with(|| self.summary(k, m.project, it, v.doc.as_ref()));
+        }
+        ids
+    }
+
+    /// `it`, an item of a version of project `k`, with the key that its `doc` there gives it.
+    fn summary(
+        &self,
+        k: usize,
+        project: &crate::scan::Project,
+        it: &Item,
+        doc: Option<&Document>,
+    ) -> ItemSummary {
+        let pid = (k > 0).then(|| self.ws.snapshot().world().ids[k].map(str::to_string));
+        let derived = crate::derive::of_version(&project.model, it, doc);
+        ItemSummary {
+            project: pid.flatten(),
+            ..ItemSummary::new(project, derived.as_ref().unwrap_or(it))
+        }
+    }
+
+    /// The item `id` of project `k` `there`: in the file it is in now, in one where others were
+    /// found, else in any that differs from the working tree.
+    fn find(&self, k: usize, there: &There, id: &str) -> Result<Option<ItemSummary>> {
+        let w = self.ws.snapshot().world();
+        let Some(m) = w.member(k) else {
+            return Ok(None);
+        };
+        let now = (m.graph.by_id.get(id)).map(|&i| m.project.items[i].file.clone());
+        let places = self.places.borrow().get(&k).cloned().unwrap_or_default();
+        for path in now.iter().chain(&places) {
+            if let Some(s) = (self.file(k, there, path)?).and_then(|ids| ids.get(id).cloned()) {
+                return Ok(Some(s));
+            }
+        }
+        if there.others.get().is_none() {
+            let model = &m.project.model;
+            let asked = vcs::Reads::new(model, &m.project.known_files);
+            let mut all = Vec::new();
+            for c in there.vcs.changed(&there.rev, None, &asked)? {
+                let gone = matches!(c.status, FileStatus::Added | FileStatus::LeftOut);
+                if gone || !in_project(model, &c.path) {
+                    continue;
+                }
+                crate::stop::here();
+                let text = match &c.old {
+                    Some(h) => there.vcs.read_content(h)?,
+                    None => there.vcs.read_at(Some(&there.rev), &c.path)?,
+                };
+                if let Some(text) = text.filter(|t| t.contains("tyr-item")) {
+                    all.push((c.path, text.to_ascii_lowercase()));
+                }
+            }
+            let _ = there.others.set(all);
+        }
+        // An id may be written with or without its hyphens: what both start with.
+        let start = id.get(..8).unwrap_or(id).to_ascii_lowercase();
+        for (path, text) in there.others.get().into_iter().flatten() {
+            if text.contains(&start)
+                && let Some(s) = (self.file(k, there, path)?).and_then(|ids| ids.get(id).cloned())
+            {
+                let mut places = self.places.borrow_mut();
+                let places = places.entry(k).or_default();
+                if !places.contains(path) {
+                    places.push(path.clone());
+                }
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl<'a> Ends<'a> {
+    /// Of `v`, which compares the files of project `k` in its history `vcs` between `at`.
+    pub(in crate::api) fn new(
+        names: &'a Names<'a>,
+        (k, vcs): (usize, &'a dyn Vcs),
+        v: &'a Versions,
+        at: (At<'a>, At<'a>),
+        given: Given<'a>,
+    ) -> Ends<'a> {
+        let rev = |rev: String| Side::Rev(rev, RefCell::default());
+        let sides = match at.1 {
+            // Up to the working tree the project as it is names all.
+            At::WorkingTree | At::Nowhere => [Side::Tree, Side::Tree],
+            At::Rev(head) | At::Made(head) => {
+                let base = match at.0 {
+                    At::Rev(base) | At::Made(base) => base.to_string(),
+                    _ => vcs.before(head),
+                };
+                [
+                    given.before.map_or_else(|| rev(base), Side::Whole),
+                    (given.now).map_or_else(|| rev(head.to_string()), Side::Whole),
+                ]
+            }
+        };
+        Ends {
+            names,
+            k,
+            v,
+            vcs,
+            head: at.1,
+            of: k,
+            sides,
+        }
+    }
+
+    /// The same, where `base` and `head` are what the two versions are called in the history of
+    /// the opened project, which tells what stands for them in the others.
+    pub(in crate::api) fn at_home(mut self, base: String, head: Option<&str>) -> Ends<'a> {
+        if let (Some(head), Side::Rev(..)) = (head, &self.sides[1]) {
+            self.of = 0;
+            self.sides[1] = Side::Rev(head.to_string(), RefCell::default());
+            if let Side::Rev(..) = &self.sides[0] {
+                self.sides[0] = Side::Rev(base, RefCell::default());
+            }
+        }
+        self
+    }
+
+    /// Where the newer version is read.
+    pub(in crate::api) fn head(&self) -> (&'a dyn Vcs, At<'a>) {
+        (self.vcs, self.head)
+    }
+
+    /// The item `id` of project `k` on side `s`.
+    fn on(&self, s: usize, k: usize, id: &str) -> Said {
+        let is = |s: ItemSummary| Said::Is(Box::new(s));
+        let w = self.names.ws.snapshot().world();
+        let pid = w.ids.get(k).copied().flatten();
+        let found = match &self.sides[s] {
+            Side::Tree => return Said::Unknown,
+            Side::Whole(snap) => {
+                let there = snap.world();
+                let at = match k {
+                    0 => Some(0),
+                    _ => pid.and_then(|pid| there.index_of(pid)),
+                };
+                let Some(m) = at.and_then(|at| there.member(at)) else {
+                    return Said::Unknown;
+                };
+                (m.graph.by_id.get(id)).map(|&i| ItemSummary {
+                    project: pid.filter(|_| k > 0).map(str::to_string),
+                    ..ItemSummary::new(m.project, &m.project.items[i])
+                })
+            }
+            Side::Rev(rev, read) => {
+                if k == self.k {
+                    let of = [&self.v.before, &self.v.now];
+                    if let Some((it, scanned)) = of[s].get(id) {
+                        let project = w.member(k).map(|m| m.project);
+                        return project.map_or(Said::Unknown, |p| {
+                            is(self.names.summary(k, p, it, scanned.doc.as_ref()))
+                        });
+                    }
+                    // The files that differ had it in the other version only.
+                    if of[1 - s].contains_key(id) {
+                        return Said::NotThere;
+                    }
+                }
+                let there = (read.borrow_mut().entry(k))
+                    .or_insert_with(|| self.names.there(k, self.of, rev).map(Rc::new))
+                    .clone();
+                let Some(Ok(found)) = there.map(|t| self.names.find(k, &t, id)) else {
+                    return Said::Unknown;
+                };
+                found
+            }
+        };
+        found.map_or(Said::NotThere, is)
+    }
+
+    /// The item at the other end of `l`, a link of an item that the two versions compare: of a
+    /// link that is gone as the older version had it, else as the newer one; where that had
+    /// none, as the other. `None`: neither had it. Where a version cannot be read, and up to the
+    /// working tree, as the project has it now.
+    pub(in crate::api) fn end(&self, l: &Link, change: LinkChange) -> Option<ItemSummary> {
+        let ws = self.names.ws;
+        let reference = match &l.project {
+            Some(p) => format!("{p}:{}", l.target),
+            None => l.target.clone(),
+        };
+        let now = ws.resolve_any(&reference).ok();
+        let here = || now.map(|r| ws.summary_ref(r));
+        if matches!(self.sides[1], Side::Tree) {
+            return here();
+        }
+        let written = match &l.project {
+            Some(p) => ws.project_index(p).ok().flatten(),
+            None => Some(self.k),
+        };
+        // A link that names no project may lead into another one.
+        let other = now.map(|r| r.project).filter(|k| Some(*k) != written);
+        let id = canonical_id(&l.target);
+        for k in written.into_iter().chain(other) {
+            match self.either(k, &id, change == LinkChange::Removed) {
+                Said::Is(s) => return Some(*s),
+                Said::NotThere => {}
+                Said::Unknown => return here(),
+            }
+        }
+        written.map_or_else(here, |_| None)
+    }
+
+    /// The item `r` of the project as it is now, as the newer version had it, else as the older
+    /// one; as it is now where neither did.
+    pub(in crate::api) fn item(&self, r: ItemRef) -> ItemSummary {
+        let ws = self.names.ws;
+        if !matches!(self.sides[1], Side::Tree)
+            && let Said::Is(s) = self.either(r.project, &ws.item_ref(r).id, false)
+        {
+            return *s;
+        }
+        ws.summary_ref(r)
+    }
+
+    fn either(&self, k: usize, id: &str, gone: bool) -> Said {
+        let first = usize::from(!gone);
+        match self.on(first, k, id) {
+            Said::NotThere => self.on(1 - first, k, id),
+            said => said,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -105,7 +105,7 @@ fn name(s: &ItemSummary) -> String {
 /// count; an obsolete item needs no look, and one that changed itself or is affected is
 /// listed already.
 pub(super) fn refers(
-    ws: &Workspace,
+    (ws, ends): (&Workspace, &Ends),
     w: &World,
     changed: &[ChangedItem],
     affected: &[AffectedItem],
@@ -156,7 +156,7 @@ pub(super) fn refers(
         };
         let at = *place.entry(key).or_insert_with(|| {
             out.push(Refers {
-                item: r.item.map(|i| ws.summary(i)),
+                item: r.item.map(|i| ends.item(ItemRef::local(i))),
                 file: r.file.clone(),
                 line: r.line,
                 to: Vec::new(),
@@ -194,9 +194,9 @@ fn is_among(all: &[&ChangedItem], it: &crate::scan::Item, working_tree: bool) ->
 /// One that was only reviewed is listed as any other. Of several links that reach an item,
 /// also one to a removed item, one that waits for a review is named before one that does
 /// not, from however far; `distance` stays that of the nearest. `reviews`: the links reviewed
-/// since the base.
+/// since the base. `ends` names the items, as the versions compared called them.
 pub(super) fn affected(
-    ws: &Workspace,
+    ends: &Ends,
     w: &World,
     listed: &Listed,
     reviews: &Reviews,
@@ -221,7 +221,7 @@ pub(super) fn affected(
         (skipped.get(&id_of(r))).is_some_and(|all| is_among(all, w.item(r), working_tree))
     };
     let entry = |r: ItemRef, distance: usize, link: &str, via: String| AffectedItem {
-        item: ws.summary_ref(r),
+        item: ends.item(r),
         distance,
         link: link.to_string(),
         via,
@@ -361,13 +361,13 @@ pub(super) fn affected(
                         > urgency(out[at].1.review.as_deref())
                 {
                     let nearest = out[at].1.distance;
-                    out[at].1 = reached(r, &e, nearest, name(&ws.summary_ref(r)));
+                    out[at].1 = reached(r, &e, nearest, name(&ends.item(r)));
                 }
                 continue;
             }
             if through && !is_changed(o) {
                 place.insert(o, out.len());
-                out.push((o, reached(r, &e, d + 1, name(&ws.summary_ref(r)))));
+                out.push((o, reached(r, &e, d + 1, name(&ends.item(r)))));
             }
             queue.push_back((o, through, d + 1));
         }

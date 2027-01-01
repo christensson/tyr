@@ -20,7 +20,7 @@ use super::check::CheckArgs;
 use super::coverage::{Doubts, OtherVersion, RuleCoverage};
 use super::diff::{DiffArgs, FieldDiff, ItemChange, ItemDiff, LinkDiff, Moved};
 use super::history::outside::NAMED;
-use super::history::{ImpactArgs, Outside};
+use super::history::{Given, ImpactArgs, Outside};
 use super::history::{ReviewedIn, recorded};
 use super::how_far::{Progress, decided_short};
 use super::review::ReviewArgs;
@@ -1664,7 +1664,11 @@ fn baseline(
         let model = &now.project().model;
         let base_model = model_at(&*vcs, model, since)?;
         let model_changes = model_changes(ws, &*vcs, model, since, head.as_deref(), &base_model)?;
-        let d = super::diff::diff(
+        let given = Given {
+            before: None,
+            now: at.map(|_| &**ws.snapshot()),
+        };
+        let d = super::diff::diff_given(
             now,
             &DiffArgs {
                 base: Some(since.clone()),
@@ -1675,16 +1679,18 @@ fn baseline(
                 outside: Some((NAMED, model_changes.files.clone())),
                 ..Default::default()
             },
+            given,
         )?;
-        let impact = super::history::impact(
+        let impact = super::history::impact_given(
             now,
             &ImpactArgs {
                 base: Some(since.clone()),
                 head: head.clone(),
                 paths: args.paths.clone(),
             },
+            given,
         )?;
-        r.shared_names = shared_names(&[now.project()], &d.items);
+        r.shared_names = shared_names(&[ws.project()], &d.items);
         let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();
         let documents = (impact.changed.iter()).filter(|c| c.is_document());
         let documents: Vec<_> = documents.collect();

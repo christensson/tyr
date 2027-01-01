@@ -331,7 +331,7 @@ change" stand the items, and the lines of a document's text, that name a modifie
 [reference](items.md#references-in-text) and are not listed above: read whether what they say
 still fits. No link leads there, so nothing waits for a review; lists and tables, which only
 show an item, are left out. The marks tell how the
-links stand in the working tree, also with `--head`. tyr runs the `git` program found
+links stand in the working tree, also with `--head`; the items are named as that version had them. tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 

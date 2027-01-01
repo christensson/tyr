@@ -12,7 +12,7 @@ change needs, common pitfalls.
   `history.rs` log and impact (`history/item.rs` an item's commits, `history/whose.rs` the other projects a commit changed, `history/gone.rs` of one that is gone,
   by its id; `history/pair.rs` which of two items with one id is which in the other version; `history/next.rs` where a log stopped; `history/document.rs` documents whose own
   fields changed; `history/reach.rs` what a change
-  reaches; `history/outside.rs` the files with items or events that changed in what no item holds (`outside/holds.rs`: which hold any); `history/recorded.rs` the commit that recorded a link's review and what of its item changed since), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
+  reaches; `history/then.rs` what an item was called in the versions compared, for the ends of links and what a change reaches; `history/outside.rs` the files with items or events that changed in what no item holds (`outside/holds.rs`: which hold any); `history/recorded.rs` the commit that recorded a link's review and what of its item changed since), `document.rs` doc and edit_doc (`document/parts.rs` a long one in parts, `from_line`), `reference.rs` ref, `moving.rs` move, `delete.rs` delete (`look`: what a delete would do, for both UIs'
   question, `ops/deleting`; ADR 0062), `link/pointing.rs` links pointed at
   another item (`link --instead-of`, ADR 0064), `link/asking.rs` which links some items have and
   what pointing or removing them would do, in words and with the call, for both UIs (`ops/links`), `chapter.rs` a chapter's move and the look before it

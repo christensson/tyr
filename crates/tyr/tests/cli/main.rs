@@ -37,6 +37,7 @@ mod merge_advice;
 mod merges;
 mod model;
 mod moves;
+mod names_then;
 mod not_kept;
 mod outdated;
 mod pins;

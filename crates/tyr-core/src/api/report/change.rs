@@ -10,7 +10,7 @@ use super::decided::{Found, decided_then};
 use super::why::{Reviews, reviews};
 use super::*;
 use crate::api::diff::{LinkChange, Selection, doc_field_diffs};
-use crate::api::history::pair;
+use crate::api::history::{Given, pair};
 use crate::api::version;
 
 /// How many of the reviews that stand though their item changed the verdict names.
@@ -182,9 +182,14 @@ fn text_change(
         count(crate::diff::Op::Delete),
         count(crate::diff::Op::Insert),
     );
-    let name = match &item.project {
-        Some(p) => format!("{p}:{}", item.name()),
+    // By its id up to a version: its key there may be another item's now.
+    let own = match &args.head {
+        Some(_) => item.short_id.clone(),
         None => item.name(),
+    };
+    let name = match &item.project {
+        Some(p) => format!("{p}:{own}"),
+        None => own,
     };
     let mut command = format!("tyr diff {name} --base {base_rev}");
     if let Some(h) = &args.head {
@@ -316,7 +321,11 @@ pub(super) fn change(
     // The verdict names some files with `summary` too, as it names reviews kept.
     let names = size.files().max(NAMED);
     // Changed items, as `diff` gives them, with the word diffs.
-    let d = crate::api::diff::diff(
+    let given = Given {
+        before: base_ws.as_ref().map(|w| &**w.snapshot()),
+        now: Some(&**head_ws.snapshot()),
+    };
+    let d = crate::api::diff::diff_given(
         ws,
         &DiffArgs {
             base: args.base.clone(),
@@ -327,6 +336,7 @@ pub(super) fn change(
             outside: Some((names, model_changes.files.clone())),
             ..Default::default()
         },
+        given,
     )?;
     let versions: Vec<_> = (std::iter::once(&head_ws).chain(&base_ws))
         .map(|w| w.project())
@@ -448,13 +458,14 @@ pub(super) fn change(
         }
     }
     changed.sort_by_key(|c| order(c.change, c.became));
-    let impact = crate::api::history::impact(
+    let impact = crate::api::history::impact_given(
         ws,
         &ImpactArgs {
             base: args.base.clone(),
             head: args.head.clone(),
             paths: args.paths.clone(),
         },
+        given,
     )?;
 
     // Links suspect at the head and not at the base.

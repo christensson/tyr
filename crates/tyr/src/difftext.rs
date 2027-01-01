@@ -479,7 +479,7 @@ impl DiffText<'_> {
                 };
                 let target = match &l.item {
                     Some(it) => it.one_line(s),
-                    None => format!("{} {}", s.id(&l.target), s.dim("(not in the project now)")),
+                    None => format!("{} {}", s.id(&l.target), s.dim("(not in the project)")),
                 };
                 // A found item names its project itself.
                 let mut project = match (&l.project, &l.item) {
