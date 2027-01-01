@@ -1,6 +1,6 @@
 //! Tests of the self-test's report, on a run made up to hold each kind of thing it says.
 
-use super::super::known::{self, KnownIssue};
+use super::super::known::KnownIssue;
 use super::super::{Control, EVERY_CASE, RequirementResult, Run, UseResult};
 use super::*;
 
@@ -116,7 +116,7 @@ fn failed() -> Report {
                 case("ours", "", "not run", &[]),
             ],
             known_issues: vec![issue],
-            known_issues_list: known::CURRENT_LIST.into(),
+            known_issues_list: tyr_core::written::tree::KNOWN_ISSUES.into(),
         },
         results_sha256: "e1".into(),
         run: Run {
@@ -153,4 +153,158 @@ fn self_test_markdown_is_as_kept() {
         kept == text,
         "written.md is not as kept (`TYR_BLESS=1` writes it anew), first at {differs:?}"
     );
+}
+
+/// The text between tags of `html`, a space for each tag, its entities read.
+fn text_of(html: &str) -> String {
+    let mut out = String::new();
+    for part in html.split('<') {
+        out.push_str(part.split_once('>').map_or(part, |(_, text)| text));
+        out.push(' ');
+    }
+    for (entity, c) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+    ] {
+        out = out.replace(entity, c);
+    }
+    out.replace("&amp;", "&")
+}
+
+/// The words of `text`, in order.
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// The words of the page `html` below its title, but for the contents.
+fn body(html: &str) -> String {
+    let (_, rest) = html.split_once("</h1>").unwrap();
+    let (head, rest) = rest.split_once("<nav").unwrap();
+    text_of(head) + &text_of(rest.split_once("</nav>").unwrap().1)
+}
+
+/// The run of [`failed`] with markup in each text that is not tyr's own.
+fn hostile() -> Report {
+    let mut r = failed();
+    let bad = "<script>alert(1)</script> & \"><img src=x onerror='a'> | `";
+    let team = &mut r.results.team_cases;
+    team[1].case = format!("a{bad}");
+    team[1].differences = vec![format!("{bad}\n{bad}\n-{bad}\n```\n<tyr-item id=\"x\">")];
+    team[3].reason = Some(bad.into());
+    r.results.cases[3].differences = vec![bad.into(), "[a](javascript:alert(2))".into()];
+    r.run.binary = format!("C:\\tyr{bad}");
+    r.run.team_cases = Some(bad.into());
+    r.run.system_version = Some(bad.into());
+    r
+}
+
+/// <tyr-item id="fba340c3-c741-4a50-a758-65734f3df349" type="unittest">
+/// The page of a self-test that failed says the words of its Markdown in the same order, so none
+/// of its cases, requirements, differences and known issues is left out; each has the word of its
+/// verdict, `pass` alone in the colour of a pass, and a verdict that tyr does not know has none. It
+/// links to the sections and to tyr's known issues, and to no address from the run.
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_page_says_what_the_markdown_says() {
+    let mut r = failed();
+    let html = page(&r);
+    let md: String = (markdown(&r).lines().skip(1))
+        .filter(|l| !l.starts_with("```"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(words(&md), words(&body(&html)));
+    for part in [
+        "<b>Verdict: <b class=\"err\">FAIL</b>.</b>",
+        "<h3><code>wrong</code>: <b class=\"err\">fail</b></h3>",
+        "<h3><code>no-git</code>: <b class=\"warn\">not run</b></h3>",
+        "<h3><code>right</code>: <b class=\"ok\">pass</b></h3>",
+        "<h3><code>new</code>: <b class=\"warn\">blessed</b></h3>",
+        "<h3><code>ours</code>: <b class=\"warn\">not run</b></h3>",
+        "<code>no-git</code></td><td><b class=\"warn\">not run</b></td>",
+        "<code>right</code></td><td><b class=\"err\">fail</b></td>",
+        "<del>-       &quot;line&quot;: 10,</del>\n<ins>+       &quot;line&quot;: 9,</ins>\n",
+    ] {
+        assert!(html.contains(part), "{part} in\n{html}");
+    }
+    let good = html.matches("class=\"ok\"").count();
+    assert_eq!(good, html.matches("class=\"ok\">pass</b>").count());
+    // A requirement and two cases.
+    assert_eq!(good, 3);
+    for address in html.split("href=\"").skip(1) {
+        let address = address.split('"').next().unwrap();
+        assert!(
+            address.starts_with("#s.") || address == tyr_core::written::tree::KNOWN_ISSUES,
+            "{address}"
+        );
+    }
+    r.results.cases[3].verdict = "unheard of".into();
+    assert!(page(&r).contains("<h3><code>wrong</code>: unheard of</h3>"));
+    r.results.verdict = "pass".into();
+    assert!(page(&r).contains("<b class=\"ok\">PASS</b>"));
+}
+
+/// <tyr-item id="d0d78d43-02f3-42d7-853a-bec410f67347" type="unittest">
+/// Markup in the name of a case, a difference, a reason, a path and the system's version is text in
+/// the self-test's page and starts no HTML in its Markdown, and neither holds a tag of tyr's.
+/// <tyr-link type="verifies" target="ab94c9f6-adff-429c-bd06-31b46c26a437"></tyr-link>
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn markup_in_a_run_is_text() {
+    let (html, md) = (page(&hostile()), markdown(&hostile()));
+    assert!(
+        !html.contains("<script") && !html.contains("<img"),
+        "{html}"
+    );
+    assert!(!html.contains("href=\"java"));
+    let text = body(&html);
+    let script = "<script>alert(1)</script> & \"><img src=x onerror='a'> |";
+    // A case's name twice, its difference three times, two reasons, a case of tyr's, three of the run.
+    assert!(text.matches(script).count() >= 9, "{text}");
+    assert!(text.contains(&format!("C:\\tyr{script}")), "{text}");
+    for (k, l) in md.lines().enumerate() {
+        let outside = l.split('`').step_by(2);
+        let fenced = l.starts_with(['-', '<']) || l.starts_with("</pre>");
+        assert!(
+            fenced || !outside.clone().any(|t| t.contains("<script")),
+            "{k}: {l}"
+        );
+    }
+    for text in [&html, &md] {
+        assert!(!tyr_core::written::no_tags::holds_tag(text));
+    }
+}
+
+/// <tyr-item id="02804d03-4f3d-46ff-9de8-69ddb60b2d65" type="unittest">
+/// The Markdown of the self-test's report holds the text of every known issue of the index as it
+/// is written, but for a tag it quotes, and the page its words: none has markup that the report would change.
+/// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
+/// </tyr-item>
+#[test]
+fn known_issues_are_told_as_written() {
+    let index: super::super::Index = serde_json::from_str(super::super::embedded::INDEX).unwrap();
+    let mut r = failed();
+    r.results.known_issues = index.known_issues;
+    let (md, html) = (markdown(&r), body(&page(&r)));
+    for k in &r.results.known_issues {
+        let text = k.text.trim_end();
+        let written = tyr_core::written::no_tags::without_tags(text.to_string());
+        assert!(
+            md.contains(&format!("\n\n{written}\n\n")),
+            "{}: {text}",
+            k.key
+        );
+        assert!(
+            !text.contains('\n'),
+            "{}: paragraphs need blocks of their own",
+            k.key
+        );
+        let said = words(&html).join(" ");
+        assert!(said.contains(&words(text).join(" ")), "{}: {text}", k.key);
+    }
 }

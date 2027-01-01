@@ -24,6 +24,7 @@ fn said(l: &Line) -> String {
             Inline::Strong(l) => said(l),
             Inline::Aside(l) => format!("({})", said(l)),
             Inline::Status(word, _) => word.to_string(),
+            Inline::KnownIssues => unreachable!("only a self-test names them"),
             Inline::Break | Inline::Soft => " ".to_string(),
         })
         .collect()
@@ -103,6 +104,7 @@ fn names_do_not_format() {
         blocks: vec![Block::Section(Section {
             title: data(name),
             count: data(name),
+            folded: true,
             body: vec![
                 Block::Heading(4, data(name)),
                 Block::Table(Table::new([name], vec![vec![data(name), code(name)]])),

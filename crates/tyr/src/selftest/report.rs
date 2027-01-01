@@ -1,8 +1,18 @@
-//! The self-test's report in Markdown: what ran, the verdict, each classified use with its
-//! requirements and their cases, the known issues of its version, and every case with what
-//! it shows.
+//! The self-test's report: what ran, the verdict, each classified use with its requirements and
+//! their cases, the known issues of its version, and every case with what it shows. It is a tree
+//! of blocks, as `tyr report`'s is, which the core's writers turn into Markdown or a page
+//! (ADR 0074).
+//!
+//! The dangerous error is a case that failed or did not run and reads as passed: a verdict's
+//! colour comes from its word alone ([`word`]), and every case is listed whatever it is.
 
-use tyr_core::formats::title_as_markdown;
+use std::collections::BTreeSet;
+
+use tyr_core::diff::Op;
+use tyr_core::written::tree::{
+    self, Block, Inline, Line, Section, State, Table, code, say, strong,
+};
+use tyr_core::written::{html, markdown};
 
 use super::{CaseResult, NotTested, Report, Results};
 use crate::render::plural;
@@ -56,8 +66,74 @@ fn keys(list: &[NotTested]) -> impl Iterator<Item = &str> {
         .flat_map(|n| n.requirements.iter().map(String::as_str))
 }
 
-/// The report's head: what ran where, and the verdict.
+/// The whole report as Markdown.
+pub(super) fn markdown(r: &Report) -> String {
+    let all = head_blocks(r).into_iter().chain(sections(r));
+    markdown::document(&of(all.collect()))
+}
+
+/// The report's head as Markdown: what ran where, and the verdict.
 pub(super) fn head(r: &Report) -> String {
+    markdown::document(&of(head_blocks(r)))
+}
+
+/// The whole report as one page of HTML, which needs no other file.
+pub(super) fn page(r: &Report) -> String {
+    let all = head_blocks(r).into_iter().chain(sections(r));
+    html::page(&of(all.collect()))
+}
+
+fn of(blocks: Vec<Block>) -> tree::Report {
+    let title = "tyr self-test report".to_string();
+    tree::Report {
+        page_title: title.clone(),
+        title,
+        shared: BTreeSet::new(),
+        blocks,
+        last: None,
+    }
+}
+
+fn section(title: String, body: Vec<Block>) -> Block {
+    Block::Section(Section {
+        folded: false,
+        title: say(title),
+        count: Line::default(),
+        body,
+    })
+}
+
+/// A sentence whose code stands between backticks; as it is where one of them has no other, as
+/// in the words of another program.
+fn prose(t: &str) -> Line {
+    match t.matches('`').count() % 2 {
+        0 => Line::default().sentence(t),
+        _ => Line::default().said(t),
+    }
+}
+
+/// A verdict as the status it is; a word that is none of them as text, which claims nothing.
+fn word(verdict: &str) -> Line {
+    let (word, state) = match verdict {
+        "pass" => ("pass", State::Good),
+        "fail" => ("fail", State::Bad),
+        "not run" => ("not run", State::Open),
+        "blessed" => ("blessed", State::Open),
+        other => return say(other),
+    };
+    Line(vec![Inline::Status(word, state)])
+}
+
+/// The names of items or cases, each as `one` writes it.
+fn names(all: &[String], one: impl Fn(&str) -> Line) -> Line {
+    Line::join(all.iter().map(|n| one(n)), ", ")
+}
+
+fn item(key: &str) -> Line {
+    Line::default().item(key)
+}
+
+fn head_blocks(r: &Report) -> Vec<Block> {
     let (res, run) = (&r.results, &r.run);
     let tyr = crate::cli::version_text(&res.tyr, res.build.as_deref());
     let system = match &run.system_version {
@@ -65,36 +141,42 @@ pub(super) fn head(r: &Report) -> String {
         None => run.system.clone(),
     };
     let cases = res.passed + res.failed + res.not_run;
-    let mut out = String::from("# tyr self-test report\n\n");
+    let mut out = Vec::new();
     // Before anything else: a pass is not the whole answer then.
     if let Some(note) = not_tested(res) {
         let (first, rest) = note.split_once('\n').unwrap_or((&note, ""));
-        out += &format!("**{}.**\n\n", capitalised(first));
-        for line in rest.lines() {
-            out += &format!("- {}\n", capitalised(line));
+        out.push(Block::Para(strong(prose(&format!(
+            "{}.",
+            capitalised(first)
+        )))));
+        if !rest.is_empty() {
+            let lines = rest.lines().map(|l| prose(&capitalised(l)).into());
+            out.push(Block::List(lines.collect()));
         }
-        out += "\n";
     }
-    out += &format!("- tyr {tyr}, {}\n", res.target);
-    out += &format!(
-        "- binary `{}`, sha256 `{}`\n",
-        run.binary, res.binary_sha256
-    );
-    out += &format!(
-        "- cases sha256 `{}` ({cases} cases and a control), index sha256 `{}`\n",
-        res.cases_sha256, res.index_sha256
-    );
-    out += &format!(
-        "- run {} on {system}, {} s, {} processes\n\n",
-        run.date, run.seconds, run.processes
-    );
-    out += &format!("{}\n\n", verdict(r));
-    out += &format!("Results sha256: `{}`\n", r.results_sha256);
+    let ran = [
+        say(format!("tyr {tyr}, {}", res.target)),
+        say("binary ")
+            .code(&run.binary)
+            .say(", sha256 ")
+            .code(&res.binary_sha256),
+        say("cases sha256 ")
+            .code(&res.cases_sha256)
+            .say(format!(" ({cases} cases and a control), index sha256 "))
+            .code(&res.index_sha256),
+        Line::default().said(format!(
+            "run {} on {system}, {} s, {} processes",
+            run.date, run.seconds, run.processes
+        )),
+    ];
+    out.push(Block::List(ran.into_iter().map(Into::into).collect()));
+    out.push(Block::Para(verdict(r)));
+    out.push(Block::Para(say("Results sha256: ").code(&r.results_sha256)));
     out
 }
 
 /// The verdict in a paragraph.
-fn verdict(r: &Report) -> String {
+fn verdict(r: &Report) -> Line {
     let res = &r.results;
     let ran = res.passed + res.failed;
     let mut parts = Vec::new();
@@ -186,10 +268,12 @@ fn verdict(r: &Report) -> String {
         ));
     }
     let word = match res.verdict.as_str() {
-        "pass" => "PASS",
-        _ => "FAIL",
+        "pass" => Inline::Status("PASS", State::Good),
+        _ => Inline::Status("FAIL", State::Bad),
     };
-    format!("**Verdict: {word}.** {}.", capitalised(&parts.join("; ")))
+    let mut out = strong(say("Verdict: ").status(word).say(".")).say(" ");
+    out += prose(&format!("{}.", capitalised(&parts.join("; "))));
+    out
 }
 
 fn capitalised(s: &str) -> String {
@@ -199,84 +283,63 @@ fn capitalised(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Text for a table cell: `|` escaped, on one line.
-fn cell(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
-}
-
-/// The whole report.
-pub(super) fn markdown(r: &Report) -> String {
+/// What follows the head, a section each.
+fn sections(r: &Report) -> Vec<Block> {
     let res = &r.results;
-    let mut out = head(r);
-    {
-        let mut parts = vec![
-            "## The control".to_string(),
-            "Its expected report is wrong on purpose (line 10 for 9): the run must find that \
-             one line, and nothing else."
-                .to_string(),
-        ];
-        parts.extend(differences(&res.control.differences));
-        out += &format!("\n{}\n", parts.join("\n\n"));
-    }
+    let mut control = vec![Block::Para(say(
+        "Its expected report is wrong on purpose (line 10 for 9): the run must find that one \
+         line, and nothing else.",
+    ))];
+    control.extend(differences(&res.control.differences));
+    let mut out = vec![section("The control".into(), control)];
     for u in &res.uses {
-        out += &format!(
-            "\n## {}\n\n| Requirement | Cases | Verdict |\n|---|---|---|\n",
-            u.name
-        );
-        for q in &u.requirements {
-            let cases: Vec<String> = q.cases.iter().map(|c| format!("`{c}`")).collect();
-            out += &format!(
-                "| {} {} | {} | {} |\n",
-                q.key,
-                cell(&title_as_markdown(&q.title)),
-                cases.join(", "),
-                q.verdict
-            );
-        }
+        let rows = (u.requirements.iter()).map(|q| {
+            let name = item(&q.key).say(" ").title(&q.title);
+            vec![name, names(&q.cases, |c| code(c)), word(&q.verdict)]
+        });
+        let table = Table::new(["Requirement", "Cases", "Verdict"], rows.collect());
+        out.push(section(u.name.clone(), vec![Block::Table(table)]));
     }
-    let not_run: Vec<&CaseResult> = (res.cases.iter())
+    let not_run: Vec<tree::Entry> = (res.cases.iter())
         .filter(|c| c.verdict == "not run")
+        .map(|c| {
+            let mut line = code(&c.case).say(": ");
+            line += prose(c.reason.as_deref().unwrap_or_default());
+            line.into()
+        })
         .collect();
     if !not_run.is_empty() {
-        out += "\n## Not run on this system\n\n";
-        for c in not_run {
-            out += &format!(
-                "- `{}`: {}\n",
-                c.case,
-                c.reason.as_deref().unwrap_or_default()
-            );
-        }
+        out.push(section(
+            "Not run on this system".into(),
+            vec![Block::List(not_run)],
+        ));
     }
     if !res.team_cases.is_empty() {
-        out += "\n## Team cases\n";
-        if let Some(dir) = &r.run.team_cases {
-            out += &format!("\nFrom `{dir}`.\n");
-        }
-        out += &cases(&res.team_cases);
+        let from =
+            (r.run.team_cases.iter()).map(|dir| Block::Para(say("From ").code(dir).say(".")));
+        let body = from.chain(cases(&res.team_cases)).collect();
+        out.push(section("Team cases".into(), body));
     }
-    out += &known_issues(r);
-    out += concat!(
-        "\n## Cases\n\n",
-        "Each case's description (its fault, near miss, expected report and the malfunction ",
-        "it would reveal) is its item in `validation/cases.md` at this version's tag (in a ",
-        "release, its validation bundle); `validation/index.json`, whose SHA-256 is above, ",
-        "gives each item's hash. ",
-        "A difference shows the expected lines with `-`, those given with `+`.\n",
-    );
-    out += &cases(&res.cases);
-    tyr_core::written::no_tags::without_tags(out)
+    out.push(known_issues(r));
+    let mut all = vec![Block::Para(prose(
+        "Each case's description (its fault, near miss, expected report and the malfunction it \
+         would reveal) is its item in `validation/cases.md` at this version's tag (in a \
+         release, its validation bundle); `validation/index.json`, whose SHA-256 is above, \
+         gives each item's hash. A difference shows the expected lines with `-`, those given \
+         with `+`.",
+    ))];
+    all.extend(cases(&res.cases));
+    out.push(section("Cases".into(), all));
+    out
 }
 
 /// The known issues of this version, as known when it was built, and where the current
 /// list is.
-fn known_issues(r: &Report) -> String {
+fn known_issues(r: &Report) -> Block {
     let res = &r.results;
-    let mut out = format!(
-        "\n## Known issues of tyr {}, as known when it was built\n",
-        res.tyr
-    );
+    let mut body = Vec::new();
     if res.known_issues.is_empty() {
-        out += "\nNone.\n";
+        body.push(Block::Para(say("None.")));
     }
     for k in &res.known_issues {
         let mut about = format!(
@@ -294,45 +357,56 @@ fn known_issues(r: &Report) -> String {
         if let Some(issue) = &k.issue {
             about += &format!("; {issue}");
         }
-        out += &format!(
-            "\n### {}: {}\n\n{about}.\n\n{}\n",
-            k.key,
-            title_as_markdown(&k.title),
-            k.text.trim_end()
-        );
+        let heading = item(&k.key).say(": ").title(&k.title);
+        body.push(Block::Heading(3, heading));
+        body.push(Block::Para(prose(&format!("{about}."))));
+        body.push(Block::Para(prose(k.text.trim_end())));
     }
-    out += &format!(
-        "\nIssues found after this build are added to the current list: {}\n",
-        res.known_issues_list
+    let list = say("Issues found after this build are added to the current list: ");
+    body.push(Block::Para(list.status(Inline::KnownIssues)));
+    let title = format!(
+        "Known issues of tyr {}, as known when it was built",
+        res.tyr
     );
-    out
+    section(title, body)
 }
 
 /// Each case with its verdict, title, requirements and differences.
-fn cases(list: &[CaseResult]) -> String {
-    let mut out = String::new();
+fn cases(list: &[CaseResult]) -> Vec<Block> {
+    let mut out = Vec::new();
     for c in list {
-        let mut parts = vec![format!("### `{}`: {}", c.case, c.verdict)];
+        let mut heading = code(&c.case).say(": ");
+        heading += word(&c.verdict);
+        out.push(Block::Heading(3, heading));
         if !c.title.is_empty() {
-            parts.push(format!("**{}**", title_as_markdown(&c.title)));
+            out.push(Block::Para(strong(Line::default().title(&c.title))));
         }
         if !c.verifies.is_empty() {
-            parts.push(format!("Verifies {}.", c.verifies.join(", ")));
+            let mut line = say("Verifies ");
+            line += names(&c.verifies, item);
+            out.push(Block::Para(line.say(".")));
         }
-        parts.extend(differences(&c.differences));
-        out += &format!("\n{}\n", parts.join("\n\n"));
+        out.extend(differences(&c.differences));
     }
     out
 }
 
-/// What differed, as paragraphs: the report's name, and the lines in a `diff` block.
-fn differences(list: &[String]) -> Vec<String> {
+/// What differed: the report's name as a paragraph, and the lines below it.
+fn differences(list: &[String]) -> Vec<Block> {
     let mut out = Vec::new();
     for d in list {
         let (first, rest) = d.split_once('\n').unwrap_or((d, ""));
-        out.push(first.to_string());
+        out.push(Block::Para(prose(first)));
         if !rest.is_empty() {
-            out.push(format!("```diff\n{}\n```", rest.trim_end()));
+            let lines = rest.trim_end().split('\n').map(|l| {
+                let op = match l.as_bytes().first() {
+                    Some(b'-') => Op::Delete,
+                    Some(b'+') => Op::Insert,
+                    _ => Op::Equal,
+                };
+                (op, l.to_string())
+            });
+            out.push(Block::Diff(lines.collect()));
         }
     }
     out

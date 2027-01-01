@@ -29,7 +29,7 @@ tr{break-inside:avoid}
 .ok{color:var(--ok)}
 .warn{color:var(--warn)}
 .err{color:var(--err)}
-blockquote{margin:12px 0;padding:10px 16px;border-left:3px solid var(--line);background:var(--soft);white-space:pre-wrap}
+blockquote,main>pre{margin:12px 0;padding:10px 16px;border-left:3px solid var(--line);background:var(--soft);white-space:pre-wrap}
 pre{margin:0;white-space:pre-wrap}
 ins{background:var(--ins);text-underline-offset:3px}
 del{background:var(--del)}

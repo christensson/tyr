@@ -172,7 +172,6 @@ fn no_other_file_is_replaced() {
         // A folder is the self-test's to write its two files into.
         let commands: &[&str] = match file {
             "folder.md" => &["report"],
-            page if page.ends_with(".html") => &["report"],
             _ => &["report", "self-test"],
         };
         for command in commands {
@@ -357,9 +356,9 @@ fn where_the_file_goes() {
 }
 
 /// <tyr-item id="7d76f08e-b6b6-4aeb-9b8b-ab46be6ef5b7" type="integrationtest">
-/// `--format html` with any command but `report`, and a page with `--diff-marks markdown`, asked for
-/// by `--format` or by the ending, are refused with what to do, and nothing is written; a page for
-/// `tyr self-test --out` too.
+/// `--format html` with any command but `report` and `self-test`, and a page with `--diff-marks markdown`, asked for
+/// by `--format` or by the ending, are refused with what to do, and nothing is written; a page
+/// into a folder of `tyr self-test` too.
 /// <tyr-link type="verifies" target="db5fa453-0ba2-42d9-b555-293c1b36104e"></tyr-link>
 /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
 /// </tyr-item>
@@ -378,11 +377,10 @@ fn only_a_report_is_a_page() {
         &["events", "test-results/run.log"],
         &["schema"],
         &["mcp"],
-        &["self-test"],
     ] {
         let r = tyr(p, &[args, &["--format", "html"]].concat());
         assert_eq!((r.code, &*r.stdout), (2, ""), "{args:?}");
-        let said = "only `tyr report` writes HTML: leave out --format";
+        let said = "only `tyr report` and `tyr self-test` write HTML: leave out --format";
         assert!(r.stderr.contains(said), "{args:?}: {}", r.stderr);
     }
     let marks = ["report", "--diff-marks", "markdown"];
@@ -395,7 +393,10 @@ fn only_a_report_is_a_page() {
             [&marks[..], &["--out", "r.HTM"]].concat(),
             "--diff-marks markdown is for",
         ),
-        (vec!["self-test", "--out", "r.html"], "writes no HTML"),
+        (
+            vec!["self-test", "--format", "html", "--out", "reports"],
+            "'reports' is a folder to `tyr self-test`",
+        ),
     ] {
         let r = tyr(p, &args);
         assert_eq!((r.code, &*r.stdout), (2, ""), "{args:?}");

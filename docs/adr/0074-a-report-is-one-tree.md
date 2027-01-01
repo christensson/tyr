@@ -37,6 +37,9 @@ went into the Markdown as they were.
   better than a wrong one.
 - **Paper can't scroll**: a cell with a word of more than 30 characters may break it anywhere in print.
 - **Every report names its project** (`name:`, else `id:` of the model): a file sent by mail says whose it is.
+- **The self-test's report is such a tree too** (`crates/tyr/src/selftest/report.rs`), with the same
+  writers; its Markdown has no marker and folds nothing. Its page has the one link that leaves a
+  page, to tyr's known issues: an inline of its own (`Inline::KnownIssues`) whose address is a constant.
 - **It lives in `tyr-core`.** `tyr-server` depends on no other crate of tyr's and must be able to
   hand a report out. A document that is handed on is no user interface: what a UI shows stays in
   the UIs (ADR 0001).

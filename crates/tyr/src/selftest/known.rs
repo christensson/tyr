@@ -5,10 +5,6 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-/// Where the current list is: issues found after a build are added there.
-pub(crate) const CURRENT_LIST: &str =
-    "https://github.com/christensson/tyr/blob/main/docs/known-issues.md";
-
 /// A known issue, as the index lists it and the report gives it.
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct KnownIssue {

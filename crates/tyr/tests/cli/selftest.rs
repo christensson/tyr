@@ -588,3 +588,43 @@ fn self_test_says_what_it_did_not_test() {
         assert_eq!(v["results"]["verdict"], "pass");
     }
 }
+
+/// <tyr-item id="9b05ff26-8c49-44c9-bd13-263bfbd98e0e" type="integrationtest">
+/// `tyr self-test --out FILE.html` with a team's case that fails ends with exit status 1 and prints
+/// the head of its report and where the page is, which it writes over an earlier page of tyr's: the
+/// page says that the run and the case failed and what differed, and which case passed.
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn self_test_writes_a_page() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    for name in ["good", "wrong"] {
+        let case = dir.join("acc").join(name);
+        copy_dir(&tyrs_cases().join("fingerprint-differs"), &case);
+    }
+    let expected = dir.join("acc").join("wrong").join("expected.json");
+    let text = std::fs::read_to_string(&expected).unwrap();
+    std::fs::write(&expected, wrong_line(&text)).unwrap();
+    let d = example();
+    let earlier = tyr(d.path(), &["report", "--format", "html"]).stdout;
+    std::fs::write(dir.join("r.html"), earlier).unwrap();
+    let r = tyr(&dir, &["self-test", "--cases", "acc", "--out", "r.html"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("**Verdict: FAIL.** "), "{}", r.stdout);
+    assert!(r.stdout.contains("\nwritten: r.html\n"), "{}", r.stdout);
+    assert!(!r.stdout.contains("<html"), "{}", r.stdout);
+    let page = read(&dir, "r.html");
+    for part in [
+        "<h1>tyr self-test report</h1>",
+        "<b class=\"err\">FAIL</b>",
+        "<h3><code>good</code>: <b class=\"ok\">pass</b></h3>",
+        "<h3><code>wrong</code>: <b class=\"err\">fail</b></h3>",
+        "<del>-       &quot;line&quot;: 1",
+        "<h3><code>coverage-any-of</code>: <b class=\"ok\">pass</b></h3>",
+    ] {
+        assert!(page.contains(part), "{part} in\n{page}");
+    }
+    assert!(page.ends_with("</html>\n"));
+}

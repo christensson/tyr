@@ -404,19 +404,21 @@ fn emit<T: Serialize>(
             color: true,
             tools: false,
         })),
-        Format::Html => Err(only_report_writes_html()),
+        Format::Html => Err(only_reports_are_html()),
     }
 }
 
-fn only_report_writes_html() -> anyhow::Error {
-    let said = "only `tyr report` writes HTML: leave out --format, or give text or json";
+fn only_reports_are_html() -> anyhow::Error {
+    let said = "only `tyr report` and `tyr self-test` write HTML: leave out --format, or give text \
+                or json";
     tyr_core::err!(InvalidInput, "{said}").into()
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
     // Before anything is read or written.
-    if cli.global.format == Some(Format::Html) && !matches!(cli.command, Command::Report(_)) {
-        return Err(only_report_writes_html());
+    let writes_html = matches!(cli.command, Command::Report(_) | Command::SelfTest(_));
+    if cli.global.format == Some(Format::Html) && !writes_html {
+        return Err(only_reports_are_html());
     }
     // Who writes, in `TYR_LOCK_TRACE`'s lines.
     tyr_core::lock::front_end(match &cli.command {
@@ -1482,7 +1484,7 @@ fn show_by_layout(
         })
     });
     match f {
-        Format::Html => return Err(only_report_writes_html()),
+        Format::Html => return Err(only_reports_are_html()),
         Format::Json => {
             let mut v = serde_json::json!({ "items": laid });
             if let Some(a) = about {
@@ -2364,7 +2366,7 @@ fn run_project(
             let shown: Vec<list::ShowResult> =
                 refs.iter().map(|&r| list::show_ref(ws, r)).collect();
             match f {
-                Format::Html => return Err(only_report_writes_html()),
+                Format::Html => return Err(only_reports_are_html()),
                 Format::Json => out(&format!(
                     "{}\n",
                     serde_json::to_string_pretty(&serde_json::json!({ "items": shown }))?

@@ -173,8 +173,8 @@ pub struct GlobalArgs {
 
     /// Output format [default: text].
     ///
-    /// Every read command and every change can print JSON; only `tyr report` HTML, one page
-    /// that needs no other file.
+    /// Every read command and every change can print JSON; only `tyr report` and
+    /// `tyr self-test` HTML, one page that needs no other file.
     #[arg(long, value_enum, global = true)]
     pub format: Option<Format>,
 
@@ -1827,9 +1827,9 @@ pub struct ConfigCli {
 
 #[derive(Args, Debug)]
 pub struct SelfTestCli {
-    /// Also write the report to PATH: one file when it ends in .md or .json, else a
-    /// directory, as tyr-self-test-VERSION-TARGET.md and .json there; the output is then the
-    /// report's head.
+    /// Also write the report to PATH: one file when it ends in .md, .html (a page for a
+    /// browser) or .json, else a directory, as tyr-self-test-VERSION-TARGET.md and .json
+    /// there; the output is then the report's head.
     #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub out: Option<PathBuf>,
     /// Lay the cases out under DIR instead of the system's temporary directory (not
@@ -1855,7 +1855,7 @@ const SELF_TEST_HELP: &str = concat!(
     "Examples:\n",
     "  tyr self-test                     run, print the report as Markdown\n",
     "  tyr self-test --out reports       write reports/tyr-self-test-*.md and .json\n",
-    "  tyr self-test --out test.md       write this one file\n",
+    "  tyr self-test --out test.html     write this one file, a page for a browser\n",
     "  tyr self-test --format json       the report as JSON\n",
     "  tyr self-test --events ev.log     also write the results as events\n",
     "  tyr self-test --cases acceptance  also run your cases in acceptance/\n",

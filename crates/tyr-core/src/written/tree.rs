@@ -9,6 +9,9 @@ use crate::api::events::{Overall, Status, Verdict};
 use crate::diagnostic::Severity;
 use crate::diff::Op;
 
+/// Where the current list of tyr's known issues is: issues found after a build are added there.
+pub const KNOWN_ISSUES: &str = "https://github.com/christensson/tyr/blob/main/docs/known-issues.md";
+
 /// A whole report.
 pub struct Report {
     /// Its first heading, in tyr's words.
@@ -37,6 +40,8 @@ pub enum Block {
     Notes(Vec<Line>),
     /// The text of an item, compared.
     Quote(Quote),
+    /// Lines of a program's output compared, each with its own sign, in the letters of code.
+    Diff(Vec<(Op, String)>),
 }
 
 /// What the verdict says under one label.
@@ -47,8 +52,10 @@ pub struct Labelled {
     pub words: Line,
 }
 
-/// A part of the report that can be folded.
+/// A part of the report under a title of its own.
 pub struct Section {
+    /// Whether the Markdown folds it.
+    pub folded: bool,
     pub title: Line,
     /// What is in it, beside its title in parentheses; may be empty.
     pub count: Line,
@@ -118,6 +125,9 @@ pub enum Inline {
     Title(String),
     /// The word of a status, a verdict or a severity.
     Status(&'static str, State),
+    /// Where the current list of tyr's known issues is: the one address that a page links to,
+    /// [`KNOWN_ISSUES`], and so none that a text brings.
+    KnownIssues,
     /// What is said beside a heading, in parentheses.
     Aside(Line),
     /// A line break that the reader sees.
@@ -236,16 +246,16 @@ pub(super) fn joined(t: &str) -> String {
 }
 
 /// tyr's own words, with their spaces.
-pub(super) fn say(t: impl Into<String>) -> Line {
+pub fn say(t: impl Into<String>) -> Line {
     Line::default().say(t)
 }
 
 /// Text of the project or a file, or a sentence that holds such.
-pub(super) fn data(t: &str) -> Line {
+pub fn data(t: &str) -> Line {
     Line::default().data(t)
 }
 
-pub(super) fn code(t: impl Into<String>) -> Line {
+pub fn code(t: impl Into<String>) -> Line {
     Line::default().code(t)
 }
 
@@ -263,7 +273,7 @@ pub(super) fn bare(name: &str) -> Line {
     Line(vec![Inline::Item(joined(name), At::Bare)])
 }
 
-pub(super) fn strong(l: Line) -> Line {
+pub fn strong(l: Line) -> Line {
     Line(vec![Inline::Strong(l)])
 }
 
@@ -277,7 +287,7 @@ impl Line {
         self
     }
 
-    pub(super) fn say(mut self, t: impl Into<String>) -> Line {
+    pub fn say(mut self, t: impl Into<String>) -> Line {
         let t = t.into();
         match self.0.last_mut() {
             _ if t.is_empty() => {}
@@ -287,23 +297,23 @@ impl Line {
         self
     }
 
-    pub(super) fn data(self, t: &str) -> Line {
+    pub fn data(self, t: &str) -> Line {
         self.say(joined(t))
     }
 
-    pub(super) fn code(self, t: impl Into<String>) -> Line {
+    pub fn code(self, t: impl Into<String>) -> Line {
         self.put(Inline::Code(t.into()))
     }
 
-    pub(super) fn item(self, name: &str) -> Line {
+    pub fn item(self, name: &str) -> Line {
         self.put(Inline::Item(joined(name), At::Mention))
     }
 
-    pub(super) fn title(self, t: &str) -> Line {
+    pub fn title(self, t: &str) -> Line {
         self.put(Inline::Title(t.to_string()))
     }
 
-    pub(super) fn strong(self, l: Line) -> Line {
+    pub fn strong(self, l: Line) -> Line {
         self.put(Inline::Strong(l))
     }
 
@@ -311,17 +321,17 @@ impl Line {
         self.put(Inline::Aside(l))
     }
 
-    pub(super) fn status(self, s: impl Into<Inline>) -> Line {
+    pub fn status(self, s: impl Into<Inline>) -> Line {
         self.put(s.into())
     }
 
     /// Text of a list, as it is, its white space too.
-    pub(super) fn said(self, t: impl Into<String>) -> Line {
+    pub fn said(self, t: impl Into<String>) -> Line {
         self.put(Inline::Said(t.into()))
     }
 
     /// A sentence of tyr's for a list, whose code stands between backticks.
-    pub(super) fn sentence(self, t: &str) -> Line {
+    pub fn sentence(self, t: &str) -> Line {
         self.split(t, '`')
     }
 
@@ -351,7 +361,7 @@ impl Line {
     }
 
     /// `lines` with `between` them.
-    pub(super) fn join(lines: impl IntoIterator<Item = Line>, between: &str) -> Line {
+    pub fn join(lines: impl IntoIterator<Item = Line>, between: &str) -> Line {
         let mut out = Line::default();
         for (k, l) in lines.into_iter().enumerate() {
             if k > 0 {
@@ -387,7 +397,7 @@ impl AddAssign for Line {
 }
 
 impl Table {
-    pub(super) fn new<'a>(heads: impl IntoIterator<Item = &'a str>, rows: Vec<Vec<Line>>) -> Table {
+    pub fn new<'a>(heads: impl IntoIterator<Item = &'a str>, rows: Vec<Vec<Line>>) -> Table {
         let heads: Vec<Line> = heads.into_iter().map(data).collect();
         Table {
             numbers: heads.len(),

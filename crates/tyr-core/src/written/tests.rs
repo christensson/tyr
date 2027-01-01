@@ -241,7 +241,7 @@ fn texts_of(blocks: &[Block], out: &mut Vec<String>) {
                 Inline::Strong(l) | Inline::Aside(l) => line(l, out),
                 // As the project has them.
                 Inline::Title(_) | Inline::Code(_) => {}
-                Inline::Status(..) | Inline::Break | Inline::Soft => {}
+                Inline::Status(..) | Inline::KnownIssues | Inline::Break | Inline::Soft => {}
             }
         }
     }
@@ -270,7 +270,7 @@ fn texts_of(blocks: &[Block], out: &mut Vec<String>) {
                 e.below.iter().for_each(|l| line(l, out));
             }),
             Block::Notes(notes) => notes.iter().for_each(|n| line(n, out)),
-            Block::Quote(_) => {}
+            Block::Quote(_) | Block::Diff(_) => {}
         }
     }
 }

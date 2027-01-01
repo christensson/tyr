@@ -30,7 +30,8 @@ before citing it: this document does not replace it.
 | U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events`, `info --events` | yes |
 
 U5 is the JSON. The Markdown and the HTML page of `tyr report` are written from the same result, and no
-case or self-test reads them: archive the JSON as the evidence, and hand on the page.
+case or self-test reads them: archive the JSON as the evidence, and hand on the page. The same holds for
+the self-test's own report.
 
 U3 in detail:
 
@@ -175,6 +176,8 @@ image, your workstation. It works in a directory of its own, outside any project
 tyr self-test --out reports
 # reports/tyr-self-test-VERSION-TARGET.md and .json;
 # exit status 0 when it passed, 1 when it did not
+
+tyr self-test --out self-test.html   # one page for a reader without tyr
 ```
 
 It runs every case it carries through the binary it is, as separate processes: `check`,

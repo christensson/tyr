@@ -91,7 +91,7 @@ may come next. The terminal UI's status line shows the first of them.
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](mcp-server.md). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
-| `tyr self-test [--out PATH] [--work DIR] [--cases DIR [--bless]] [--events FILE]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases (`check`, `coverage`, `info`, and `report`, `review --list` and `events` where the case expects them) with a verdict per classified use (U2–U5 and U7, U5 the reports); it says first and last which requirements it could not test and why, such as without git; run it as an ordinary user; `--out PATH` also writes the report: to one file when PATH ends in `.md` or `.json`, else as both into that directory; `--events FILE` the results as events for `tyr events`; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Running the self-test](../validation.md#running-the-self-test). |
+| `tyr self-test [--out PATH] [--work DIR] [--cases DIR [--bless]] [--events FILE]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases (`check`, `coverage`, `info`, and `report`, `review --list` and `events` where the case expects them) with a verdict per classified use (U2–U5 and U7, U5 the reports); it says first and last which requirements it could not test and why, such as without git; run it as an ordinary user; `--out PATH` also writes the report: to one file when PATH ends in `.md`, `.html` (one page for a browser) or `.json`, else as Markdown and JSON into that directory; `--events FILE` the results as events for `tyr events`; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Running the self-test](../validation.md#running-the-self-test). |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `known-gaps`, `report`, `review`, `tui`,
 `log`, `diff` and `impact` take PATHs: files or directories relative to the current
@@ -106,7 +106,7 @@ take `--expected HASH`: the change is refused when it changed since you read it 
 
 Global options: `-C DIR` (run as if started in DIR; a relative path argument not found there
 is looked up where tyr was started, and a new file goes where its folder exists in the
-project), `--format text|json|html` (every read command and every change can print JSON, only `tyr report` HTML),
+project), `--format text|json|html` (every read command and every change can print JSON, only `tyr report` and `tyr self-test` HTML),
 `--color auto|always|never` (`NO_COLOR` is honoured), `--project-path ID=PATH` (where an
 external project is, for this run), `--no-externals` (do not load external projects) and
 `--project ID` (run in that external project, as if tyr had been started there, writing

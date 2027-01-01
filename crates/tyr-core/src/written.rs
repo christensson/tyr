@@ -105,7 +105,12 @@ impl ReportResult {
 }
 
 fn section(title: Line, count: Line, body: Vec<Block>) -> Block {
-    Block::Section(Section { title, count, body })
+    Block::Section(Section {
+        folded: true,
+        title,
+        count,
+        body,
+    })
 }
 
 fn count(n: usize, what: &str) -> String {

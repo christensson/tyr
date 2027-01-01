@@ -28,6 +28,14 @@ pub fn report(r: &Report, marks: DiffMarks) -> String {
     without_tags(out)
 }
 
+/// A report that is no comment of a pipeline's, without the marker.
+pub fn document(r: &Report) -> String {
+    let mut out = format!("# {}\n\n", r.title);
+    blocks(&mut out, &r.blocks, DiffMarks::Html);
+    out.truncate(out.trim_end().len());
+    without_tags(out + "\n")
+}
+
 /// A line of a report by itself, with its end.
 pub(super) fn text_line(l: &Line) -> String {
     let mut out = String::new();
@@ -51,6 +59,14 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
             out.extend((0..*level).map(|_| '#'));
             out.push(' ');
             line(out, l, false);
+        }
+        Block::Section(s) if !s.folded => {
+            out.push_str("## ");
+            line(out, &s.title);
+            out.push('\n');
+            blocks(out, &s.body, marks);
+            // The last block's blank line is the section's.
+            out.pop();
         }
         Block::Section(s) => {
             // HTML up to the blank line: no Markdown is read in it.
@@ -110,6 +126,7 @@ fn block(out: &mut String, b: &Block, marks: DiffMarks) {
             out.push_str(if notes.is_empty() { "" } else { "\n" });
         }
         Block::Quote(q) => out.push_str(&quote(q, marks)),
+        Block::Diff(lines) => fenced(out, lines.iter().map(|(_, l)| l.as_str())),
     }
 }
 
@@ -189,6 +206,7 @@ fn inline(out: &mut Text, i: &Inline, in_cell: bool) {
             c => out.push(c),
         }),
         Inline::Status(word, _) => out.push_str(word),
+        Inline::KnownIssues => out.push_str(KNOWN_ISSUES),
         Inline::Aside(l) => {
             out.push('(');
             inlines(out, l, in_cell);
@@ -322,13 +340,17 @@ fn diff_block(out: &mut String, lines: &[(Op, String)]) {
     let lines: Vec<String> = (lines.iter())
         .map(|(op, l)| format!("{}{l}", sign(op)))
         .collect();
-    // No line of it closes the block around it.
-    let longest = (lines.iter())
+    fenced(out, lines.iter().map(String::as_str));
+}
+
+/// `lines` as a `diff` block, which none of them closes.
+fn fenced<'a>(out: &mut String, lines: impl Iterator<Item = &'a str> + Clone) {
+    let longest = (lines.clone())
         .map(|l| l.trim_start().bytes().take_while(|&b| b == b'`').count())
         .max();
     let fence = "`".repeat(longest.map_or(3, |n| (n + 1).max(3)));
     out.push_str(&format!("{fence}diff\n"));
-    for l in &lines {
+    for l in lines {
         out.push_str(l);
         out.push('\n');
     }

@@ -89,7 +89,7 @@ pub(crate) fn seen(html: &str) -> Seen {
         }
     }
     assert!(open.is_empty(), "{open:?}");
-    for l in &links {
+    for l in links.iter().filter(|l| *l != KNOWN_ISSUES) {
         let to = l.strip_prefix('#').unwrap_or_else(|| panic!("out: {l}"));
         let to = percent_decoded(to);
         assert!(ids.contains(&to), "a link to nowhere: {l}");
@@ -283,6 +283,7 @@ fn hostile_text_stays_text() {
 
 fn section(title: &str, body: Vec<Block>) -> Block {
     Block::Section(Section {
+        folded: true,
         title: say(title),
         count: say("1 item; 2 of it"),
         body,
@@ -526,4 +527,53 @@ fn the_page_is_small_and_plain() {
             "\n<code>| a | b |</code>\n\n- one <ins>two</ins>\n"
         )
     );
+}
+
+/// <tyr-item id="4697459c-db51-478a-89f4-8119a0014784" type="unittest">
+/// A document of sections that are not folded has headings in Markdown, one blank line between
+/// its parts, and lines of output in a block that no line of them closes; the page has the same
+/// words in their order, such lines with their own signs as text, and of two addresses a link only
+/// for the list of tyr's known issues.
+/// <tyr-link type="verifies" target="ab94c9f6-adff-429c-bd06-31b46c26a437"></tyr-link>
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_document_links_to_the_known_issues() {
+    let lines = [
+        (Op::Equal, "  … <b>"),
+        (Op::Delete, "-  a"),
+        (Op::Insert, "+  \u{1b}b"),
+        (Op::Equal, "```"),
+    ];
+    let lines = lines.map(|(op, l)| (op, l.to_string())).to_vec();
+    let known = say("The list: ").status(Inline::KnownIssues);
+    let other = Line::default().said("https://example.com/1 | `x");
+    let mut r = of(
+        vec![
+            Block::Para(other),
+            section("One", vec![Block::Diff(lines)]),
+            section("Two", vec![Block::Para(known)]),
+        ],
+        &[],
+    );
+    for b in &mut r.blocks {
+        if let Block::Section(s) = b {
+            (s.folded, s.count) = (false, Line::default());
+        }
+    }
+    assert_eq!(
+        super::super::markdown::document(&r),
+        format!(
+            concat!(
+                "# tyr report: baseline\n\nhttps://example.com/1 | `x\n\n## One\n\n",
+                "````diff\n  … <b>\n-  a\n+  {}b\n```\n````\n\n## Two\n\nThe list: {}\n"
+            ),
+            '\u{1b}', KNOWN_ISSUES
+        )
+    );
+    let html = page(&r);
+    let links = seen(&html).links;
+    assert_eq!(links, ["#s.one", "#s.two", KNOWN_ISSUES]);
+    let pre = "<pre>  … &lt;b&gt;\n<del>-  a</del>\n<ins>+  \u{fffd}b</ins>\n```\n</pre>\n";
+    assert!(html.contains(pre), "{html}");
 }

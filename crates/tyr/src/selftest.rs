@@ -1181,7 +1181,7 @@ fn results(
         cases,
         team_cases,
         known_issues: known::of_version(&index.known_issues, tyr),
-        known_issues_list: known::CURRENT_LIST.to_string(),
+        known_issues_list: tyr_core::written::tree::KNOWN_ISSUES.to_string(),
     }
 }
 
@@ -1437,13 +1437,23 @@ fn utc(secs: u64) -> String {
 }
 
 /// `tyr self-test`: run, print the report and with `--out` write it, with `--events` its
-/// events; exit 1 unless it passed. `given` is what `--format` says.
+/// events; exit 1 unless it passed. `given` is what `--format` says: with a folder no page, as
+/// that gets none.
 pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::process::ExitCode> {
     let format = given.unwrap_or(Format::Text);
     // A path that can't be written is refused before the run.
     let file = match options.out.as_deref() {
-        Some(out) if out_file::names_a_file(out)? => {
+        Some(out) if out_file::names_a_file(out) => {
             Some(OutFile::new(out, &std::env::current_dir()?, given)?)
+        }
+        Some(out) if format == Format::Html => {
+            return Err(tyr_core::err!(
+                InvalidInput,
+                "'{}' is a folder to `tyr self-test`, which writes Markdown and JSON there: for \
+                 a page name a file that ends in .html",
+                out.display()
+            )
+            .into());
         }
         _ => None,
     };
@@ -1458,17 +1468,21 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
     }
     let markdown = out_file::clean(&report::markdown(&report));
     let json = out_file::json(&report)?;
+    let page = || out_file::sealed(&out_file::clean(&report::page(&report)));
     let mut printed = match format {
         Format::Json => json.clone(),
-        // No page comes here: refused by then.
-        Format::Text | Format::Html => markdown.clone(),
+        Format::Text => markdown.clone(),
+        Format::Html if file.is_none() => page(),
+        // Its head, below.
+        Format::Html => String::new(),
     };
     // The whole report is in the files: here its head, and where they are.
-    let text = format == Format::Text;
+    let text = format == Format::Text || file.is_some() && format == Format::Html;
     if let Some(file) = file {
         match file.format {
             Format::Json => file.write(&json)?,
-            Format::Text | Format::Html => file.write(&out_file::sealed(&markdown))?,
+            Format::Text => file.write(&out_file::sealed(&markdown))?,
+            Format::Html => file.write(&page())?,
         }
         if text {
             printed = format!("{}\n{}", report::head(&report), file.written());

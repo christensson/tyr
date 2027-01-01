@@ -1,6 +1,7 @@
 //! The writer of a page: a [`super::tree`] as one HTML file for a reader without tyr, which
 //! loads nothing and runs nothing. All text goes through [`escape`], so none of it becomes
-//! markup, and a link leads only to a place in the page (ADR 0074).
+//! markup, and a link leads only to a place in the page, or to tyr's list of known issues
+//! (ADR 0074).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -179,6 +180,7 @@ fn plain(out: &mut String, l: &Line) {
             | Inline::Title(t) => out.push_str(t),
             Inline::Strong(l) | Inline::Aside(l) => plain(out, l),
             Inline::Status(word, _) => out.push_str(word),
+            Inline::KnownIssues => out.push_str(KNOWN_ISSUES),
             Inline::Break | Inline::Soft => out.push(' '),
         }
     }
@@ -328,6 +330,11 @@ impl<'a> Page<'a> {
                 }
             }
             Block::Quote(q) => self.quote(q),
+            Block::Diff(lines) => {
+                self.out.push_str("<pre>");
+                lines.iter().for_each(|(op, l)| self.code_line(*op, "", l));
+                self.out.push_str("</pre>\n");
+            }
         }
     }
 
@@ -440,6 +447,9 @@ impl<'a> Page<'a> {
                 _ = write!(self.out, "<b class=\"{class}\">");
                 self.text(word);
                 self.out.push_str("</b>");
+            }
+            Inline::KnownIssues => {
+                _ = write!(self.out, "<a href=\"{KNOWN_ISSUES}\">{KNOWN_ISSUES}</a>");
             }
             Inline::Aside(l) => self.within("small", l),
             Inline::Break => self.out.push_str("<br>"),

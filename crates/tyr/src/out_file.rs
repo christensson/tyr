@@ -93,18 +93,9 @@ pub(crate) fn by_ending(path: &Path) -> Option<Format> {
     })
 }
 
-/// Whether `tyr self-test --out` means a file by `path`, and not a folder for its two; a page
-/// is refused, which only `tyr report` writes.
-pub(crate) fn names_a_file(path: &Path) -> Result<bool> {
-    match by_ending(path) {
-        Some(Format::Html) if !store::is_dir(path) => Err(err!(
-            InvalidInput,
-            "'{}': `tyr self-test` writes no HTML; name a file that ends in .md or .json",
-            path.display()
-        )
-        .into()),
-        ending => Ok(ending.is_some() && !store::is_dir(path)),
-    }
+/// Whether `tyr self-test --out` means a file by `path`, and not a folder for its two.
+pub(crate) fn names_a_file(path: &Path) -> bool {
+    by_ending(path).is_some() && !store::is_dir(path)
 }
 
 /// `text` as both ways write it: without the escape sequences that standard output leaves out.
@@ -271,8 +262,8 @@ mod tests {
     /// <tyr-item id="9a0f3af8-b7d6-4301-80ca-7028622e1316" type="unittest">
     /// The ending of the file says the format in any case of letters; `--format` may agree or decide
     /// where the ending says nothing; a contradiction and an ending that says nothing are
-    /// refused, naming what to write. For the self-test an ending of a report names a file, one of a
-    /// page is refused, and any other path and an existing folder is a directory.
+    /// refused, naming what to write. For the self-test an ending of a report or a page names a file,
+    /// and any other path and an existing folder is a directory.
     /// <tyr-link type="verifies" target="498ed0cd-a415-4db2-85bc-fe159730a57a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -312,10 +303,10 @@ mod tests {
         }
         std::fs::create_dir(dir.path().join("d.md")).unwrap();
         assert!(of("d.md", None).unwrap_err().contains("is a folder"));
-        assert!(names_a_file(Path::new("r/a.json")).unwrap());
-        assert!(!names_a_file(Path::new("reports")).unwrap());
-        assert!(!names_a_file(&dir.path().join("d.md")).unwrap());
-        let said = names_a_file(Path::new("a.html")).unwrap_err().to_string();
-        assert!(said.contains("writes no HTML"), "{said}");
+        for file in ["r/a.json", "a.html", "a.HTM", "a.md"] {
+            assert!(names_a_file(Path::new(file)), "{file}");
+        }
+        assert!(!names_a_file(Path::new("reports")));
+        assert!(!names_a_file(&dir.path().join("d.md")));
     }
 }

@@ -344,7 +344,7 @@ It shall be information only: no other count, verdict or exit status shall diffe
 
 `tyr report --format html`, and `--out` with a file that ends in `.html` or `.htm`, shall write the report as one HTML page: the words of the Markdown report in the same order, under the heading `PROJECT: baseline report` or `PROJECT: change report`, its verdict first as a list of labels and words, then the contents with a link to each section, and every section open. A text of an item in a change report shall stand as it is written, its mark-up too, with the changed words marked. The status of an item, a link or a run shall be its word, never a colour or a sign alone.
 
-The page shall need nothing else: no script, no request, no other file; its style sheet shall be at most 3,000 bytes. It shall follow the reader's light or dark setting, print light and without the contents, and a table that is too wide shall scroll in a frame of its own. The same files and versions shall give the same bytes, and writing it shall take time in proportion to the report. `--format html` with any other command, and with `--diff-marks markdown`, shall be refused (`invalid-input`) before anything is read or written.
+The page shall need nothing else: no script, no request, no other file; its style sheet shall be at most 3,000 bytes. It shall follow the reader's light or dark setting, print light and without the contents, and a table that is too wide shall scroll in a frame of its own. The same files and versions shall give the same bytes, and writing it shall take time in proportion to the report. `--format html` with any command but `tyr report` and `tyr self-test`, and with `--diff-marks markdown`, shall be refused (`invalid-input`) before anything is read or written.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-21</tyr-field>
@@ -358,7 +358,7 @@ The page shall need nothing else: no script, no request, no other file; its styl
 
 ### Text stays text in the page
 
-Text of items, fields, files, events, revisions and projects shall be text in the HTML page: it starts no element and no attribute, a control character but a tab or a line end, and a sign that turns the direction of writing, is shown as U+FFFD. No address in such a text shall become a link; a link shall lead only to a place in the page. The page shall carry a Content-Security-Policy that lets nothing be loaded, run or sent. It shall hold no tag of tyr's, so that one written into a project adds no item, no event and no finding.
+Text of items, fields, files, events, revisions and projects shall be text in the HTML page: it starts no element and no attribute, a control character but a tab or a line end, and a sign that turns the direction of writing, is shown as U+FFFD. No address in such a text shall become a link; a link shall lead only to a place in the page, or in the self-test's report to the list of tyr's known issues, whose address is tyr's own. The page shall carry a Content-Security-Policy that lets nothing be loaded, run or sent. It shall hold no tag of tyr's, so that one written into a project adds no item, no event and no finding.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-22</tyr-field>
