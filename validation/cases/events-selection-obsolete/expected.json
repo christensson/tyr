@@ -67,6 +67,7 @@
             ],
             "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
             "items_out": 1,
+            "judged": 1,
             "reason": "Not in the vehicle's part of the product (SCOPE-1)."
           }
         ],
@@ -160,6 +161,7 @@
                   "title": "The wiper shall run at two speeds.",
                   "type": "prd_req"
                 },
+                "matched_by": 0,
                 "status": "pass",
                 "targets": [
                   {
@@ -301,6 +303,7 @@
               ],
               "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
               "items_out": 1,
+              "judged": 1,
               "reason": "Not in the vehicle's part of the product (SCOPE-1)."
             }
           ],
@@ -394,6 +397,7 @@
                     "title": "The wiper shall run at two speeds.",
                     "type": "prd_req"
                   },
+                  "matched_by": 0,
                   "status": "pass",
                   "targets": [
                     {

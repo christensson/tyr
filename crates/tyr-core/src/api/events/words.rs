@@ -138,32 +138,53 @@ pub fn first_names(names: &[String]) -> String {
     out
 }
 
-/// The targets without an event: "4 without a result, 1 of them linked to nothing: T-4".
+/// What stands beside the targets of an item and is no part of its status: the failed ones
+/// that link to it otherwise, "T-9 fail (verifies_part)", and the rule that it is judged in
+/// spite of, "out of scope (a), judged by its result".
+pub fn beside_words(i: &super::StatusRow) -> Vec<String> {
+    let mut by: BTreeMap<(&str, Verdict), Vec<String>> = BTreeMap::new();
+    for b in &i.beside {
+        (by.entry((&b.link, b.outcome)).or_default()).push(b.name.clone());
+    }
+    (by.iter())
+        .map(|((link, v), names)| format!("{} {} ({link})", first_names(names), v.word()))
+        .chain(
+            (i.matched_by).map(|r| format!("out of scope ({}), judged by its result", letter(r))),
+        )
+        .collect()
+}
+
+/// What a target lacks that no status counts: "no verifies link".
+pub(super) fn no_link_words<'a>(links: impl IntoIterator<Item = &'a String>) -> String {
+    let links: Vec<&str> = links.into_iter().map(String::as_str).collect();
+    format!("no {} link", links.join(" or "))
+}
+
+/// The targets without an event: "4 without a result, 1 of them with no verifies link: T-4".
 pub fn without_result(t: &TypeSection) -> Option<String> {
     let w = t.without_result.as_ref()?;
     let names: Vec<String> = w.unlinked.iter().map(qualified).collect();
+    let none = no_link_words(t.outcome.iter().flat_map(|o| &o.through));
     Some(match names.len() {
         0 => format!("{} without a result", w.count),
-        n if n == w.count => format!(
-            "{n} without a result, linked to nothing: {}",
-            first_names(&names)
-        ),
+        n if n == w.count => format!("{n} without a result, with {none}: {}", first_names(&names)),
         n => format!(
-            "{} without a result, {n} of them linked to nothing: {}",
+            "{} without a result, {n} of them with {none}: {}",
             w.count,
             first_names(&names)
         ),
     })
 }
 
-/// [`without_result`] of an event type in short: "6 without a result (1 linked to nothing)".
+/// [`without_result`] of an event type in short: "6 without a result (1 with no verifies link)".
 pub fn without_result_short(t: &EventTypeVerdict) -> Option<String> {
     let said = format!("{} without a result", t.without_result);
+    let none = no_link_words(t.through.keys());
     match (t.without_result, t.unlinked) {
         (0, _) => None,
         (_, 0) => Some(said),
-        (all, n) if n == all => Some(format!("{said} (linked to nothing)")),
-        (_, n) => Some(format!("{said} ({n} linked to nothing)")),
+        (all, n) if n == all => Some(format!("{said} (with {none})")),
+        (_, n) => Some(format!("{said} ({n} with {none})")),
     }
 }
 

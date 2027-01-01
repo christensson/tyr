@@ -46,6 +46,7 @@
             ],
             "items": "type == \"req\" && !linked_from(\"allocates\")",
             "items_out": 1,
+            "judged": 1,
             "reason": "No order asks for it."
           }
         ],
@@ -157,6 +158,7 @@
                   "title": "Allocated by no order, with a test that passes.",
                   "type": "req"
                 },
+                "matched_by": 0,
                 "status": "pass",
                 "targets": [
                   {
@@ -274,6 +276,7 @@
               ],
               "items": "type == \"req\" && !linked_from(\"allocates\")",
               "items_out": 1,
+              "judged": 1,
               "reason": "No order asks for it."
             }
           ],
@@ -385,6 +388,7 @@
                     "title": "Allocated by no order, with a test that passes.",
                     "type": "req"
                   },
+                  "matched_by": 0,
                   "status": "pass",
                   "targets": [
                     {

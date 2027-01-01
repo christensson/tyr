@@ -12,8 +12,8 @@ use serde_json::{Map, Value, json};
 
 use super::outdated::Versions;
 use super::words::{
-    NO_REVIEW, count_of, judged_line, made_elsewhere, outdated_lines, qualified, section_counts,
-    untested_lines, verdict_words,
+    NO_REVIEW, beside_words, count_of, judged_line, made_elsewhere, outdated_lines, qualified,
+    section_counts, untested_lines, verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
@@ -764,8 +764,10 @@ fn rows(ws: &Workspace, r: &EventsResult) -> (Vec<OpenRow>, usize) {
                         project: i.item.project.clone(),
                         name: qualified(&i.item),
                         title: i.item.title.clone(),
-                        text: (i.excused_by())
-                            .map_or(String::new(), |k| format!("rule {}", letter(k))),
+                        text: match i.excused_by() {
+                            Some(k) => format!("rule {}", letter(k)),
+                            None => beside_words(i).join("; "),
+                        },
                         ..OpenRow::default()
                     });
                     held.extend(i.targets.iter().map(|l| {

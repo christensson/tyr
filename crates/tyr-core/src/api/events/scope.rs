@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
-use super::{RunRow, ScopeRule, SourceRow};
+use super::{RunRow, ScopeRule, SourceRow, Through};
 use crate::diagnostic::{Code, Severity};
 use crate::graph::{ItemRef, World};
 use crate::model::shared::Kind;
@@ -154,6 +154,7 @@ impl Scope {
                     .collect(),
                 // Counted once the statuses are known: `Scope::count`.
                 items_out: 0,
+                judged: 0,
                 warned: false,
             })
             .collect();
@@ -258,6 +259,17 @@ impl Scope {
         }
         for (rule, ids) in self.rules.iter_mut().zip(out) {
             rule.items_out = ids.len();
+        }
+    }
+
+    /// Each rule's `judged`: the items of `through` that it matches and that have a result.
+    pub(super) fn count_judged(&mut self, through: &[Through]) {
+        for (r, rule) in self.rules.iter_mut().enumerate() {
+            let items: HashSet<ItemRef> = (through.iter().flat_map(|x| &x.items))
+                .filter(|i| i.matched_by == Some(r))
+                .map(|i| i.at)
+                .collect();
+            rule.judged = items.len();
         }
     }
 }

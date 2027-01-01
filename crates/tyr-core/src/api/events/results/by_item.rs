@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::open::{List, Section};
-use super::super::words::{count_of, linking_reasons, qualified, target_reasons, untested_words};
+use super::super::words::{
+    beside_words, count_of, linking_reasons, no_link_words, qualified, target_reasons,
+    untested_words,
+};
 use super::super::{
     EventsResult, Linking, OpenRow, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict,
 };
@@ -196,7 +199,8 @@ impl Run {
             let (word, text) = without_event(t, l);
             out.push(row(2, word, text));
         } else if unlinked() {
-            out.push(row(2, Verdict::None.word(), String::new()));
+            let none = no_link_words(t.outcome.iter().flat_map(|o| &o.through));
+            out.push(row(2, Verdict::None.word(), none));
         }
         // It is the item the pane shows.
         if let Some(first) = out.get_mut(from) {
@@ -234,6 +238,7 @@ impl Run {
                     _ => reason(&t.out_of_scope, k),
                 });
                 let mut why = vec![why.unwrap_or(tests)];
+                why.extend(beside_words(i));
                 why.extend(untested_words(i));
                 why.retain(|w| !w.is_empty());
                 out.push(OpenRow {

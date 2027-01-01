@@ -9,7 +9,8 @@ use tyr_core::api::events::words::{
     Counts, counts_text, judged_line, verdict_words, without_result,
 };
 pub use tyr_core::api::events::words::{
-    linking_words, outdated_lines, qualified, section_counts, target_words, untested_lines,
+    beside_words, linking_words, outdated_lines, qualified, section_counts, target_words,
+    untested_lines,
 };
 use tyr_core::api::events::{
     CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
@@ -96,7 +97,13 @@ pub fn rule_counts(r: &ScopeRule) -> String {
             format!("holds for sources {}{and}{absent}", n.join(" "))
         }
     };
-    format!("{sources}; {} out of scope", count_of(r.items_out, "item"))
+    let judged = match r.judged {
+        0 => String::new(),
+        1 => ", 1 more has a result and is judged".to_string(),
+        n => format!(", {n} more have a result and are judged"),
+    };
+    let out = count_of(r.items_out, "item");
+    format!("{sources}; {out} out of scope{judged}")
 }
 
 /// `name=value` for each field but `skip`, values as they read.
@@ -510,11 +517,12 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
             let from: Vec<String> = (i.targets.iter())
                 .map(|l| linking_words(l, &l.name))
                 .collect();
-            let from = if from.is_empty() {
-                String::new()
-            } else {
-                format!("← {}", from.join(", "))
-            };
+            let mut said: Vec<String> = Vec::new();
+            if !from.is_empty() {
+                said.push(format!("← {}", from.join(", ")));
+            }
+            said.extend(beside_words(i));
+            let from = said.join("; ");
             let word = status_word(s, i);
             let used = 4 + status_word(&Styles::PLAIN, i).chars().count() + 2;
             // The title gives way first, down to 20 columns; then the linking targets.

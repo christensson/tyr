@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::words::{first_names, linking_reasons, qualified, target_reasons};
+use super::words::{first_names, linking_reasons, no_link_words, qualified, target_reasons};
 use super::{EventRow, EventsResult, Linking, Status, TargetRow, TypeSection, Verdict, letter};
 use crate::api::Workspace;
 use crate::diagnostic::{Code, Diagnostic, Severity};
@@ -142,6 +142,7 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
             project: i.project.clone(),
             name: qualified(i),
             title: i.title.clone(),
+            text: no_link_words(t.outcome.iter().flat_map(|o| &o.through)),
             ..OpenRow::default()
         }));
     }

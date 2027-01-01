@@ -81,6 +81,7 @@
             ],
             "items": "type == \"req\" && edition == \"later\"",
             "items_out": 0,
+            "judged": 1,
             "reason": "No edition has it yet."
           }
         ],
@@ -406,6 +407,7 @@
                   "title": "No edition yet.",
                   "type": "req"
                 },
+                "matched_by": 2,
                 "status": "pass",
                 "targets": [
                   {
@@ -549,6 +551,7 @@
               ],
               "items": "type == \"req\" && edition == \"later\"",
               "items_out": 0,
+              "judged": 1,
               "reason": "No edition has it yet."
             }
           ],
@@ -874,6 +877,7 @@
                     "title": "No edition yet.",
                     "type": "req"
                   },
+                  "matched_by": 2,
                   "status": "pass",
                   "targets": [
                     {

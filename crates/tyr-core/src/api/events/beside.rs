@@ -1,13 +1,15 @@
 //! What stands beside a pass and changes nothing of it: the expected runs in which a rule
-//! excuses every test of an item that the run is meant to judge (ADR 0046, 0055).
+//! excuses every test of an item that the run is meant to judge (ADR 0046, 0055), and a failed
+//! test that links to the item with a link that says nothing of its status.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::external::Via;
 use super::runs::Runs;
 use super::scope::Scope;
 use super::words::qualified;
-use super::{Ev, RunRow, Status, Through, Untested};
-use crate::graph::ItemRef;
+use super::{Beside, Ev, Judged, RunRow, Status, Through, Untested, Verdict};
+use crate::graph::{ItemRef, WorldEdge};
 
 impl Runs {
     /// Name in the rows of `through` that pass the expected runs in which no result was
@@ -52,6 +54,47 @@ impl Runs {
                     i.untested_in.push(run.name.clone());
                     i.untested_by.push((all.values().cloned().collect(), rules));
                 }
+            }
+        }
+    }
+}
+
+impl Judged<'_> {
+    /// Name in the rows of `through` the targets that failed and link to the item, but with
+    /// none of the links of `vias`.
+    pub(super) fn name_beside(
+        &self,
+        through: &mut [Through],
+        outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        vias: &[Via],
+    ) {
+        let w = &self.world;
+        let mut of: HashMap<ItemRef, Vec<Beside>> = HashMap::new();
+        let failed = (outcomes.iter())
+            .filter(|(_, v)| **v == Some(Verdict::Fail))
+            .map(|(&t, _)| t)
+            .filter(|&t| !w.item(t).obsolete);
+        for t in failed {
+            let edges = w.edges(t);
+            let edges = || edges.iter().filter(|e| e.outgoing);
+            let counts = |e: &WorldEdge| vias.iter().any(|v| v.meets(t, &w.link(e).link_type));
+            let counted: HashSet<ItemRef> =
+                edges().filter(|e| counts(e)).map(|e| e.other).collect();
+            for e in edges().filter(|e| !counted.contains(&e.other)) {
+                let b = Beside {
+                    name: self.name(t),
+                    id: w.item(t).id.clone(),
+                    link: w.link(e).link_type.clone(),
+                    outcome: Verdict::Fail,
+                };
+                of.entry(e.other).or_default().push(b);
+            }
+        }
+        for i in through.iter_mut().flat_map(|x| &mut x.items) {
+            if let Some(found) = of.get(&i.at) {
+                i.beside.clone_from(found);
+                (i.beside)
+                    .sort_by(|a, b| (&a.link, &a.name, &a.id).cmp(&(&b.link, &b.name, &b.id)));
             }
         }
     }
@@ -103,7 +146,7 @@ pub(super) fn untested(rows: &[RunRow], through: &[Through]) -> Vec<Untested> {
 #[cfg(test)]
 mod tests {
     use super::super::runs::tests::{B1, B2, DESK, RUN, items, judged, model};
-    use super::super::words::untested_lines;
+    use super::super::words::{beside_words, untested_lines};
     use super::super::{EventsArgs, EventsResult, Status, run};
     use crate::api::{Access, Workspace};
 
@@ -228,5 +271,99 @@ mod tests {
         assert!(one[0].ends_with(
             "by rules (a), (b)); if it holds for one of them, it is not verified there"
         ));
+    }
+
+    /// <tyr-item id="c7a7b3b1-6f0e-4b3b-b7a5-5b1b5f5a9d21" type="unittest">
+    /// At a requirement that passes stands a failed test that links to it with another link, more
+    /// than five of them counted, and at no requirement it links to with both links, nor of a test that
+    /// is obsolete, passed or has no result. A rule that matches a requirement with a result is said at
+    /// it and counts it once, and at a failed one likewise; beside one out of scope it is not said
+    /// twice. No status, count or verdict changes.
+    /// <tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_stands_beside_a_pass() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let words = |r: &EventsResult| -> Vec<(Status, String)> {
+            let mut all: Vec<_> = (r.types[0].through[0].items.iter())
+                .map(|i| (i.item.title.clone(), i.status, beside_words(i).join("; ")))
+                .collect();
+            all.sort();
+            all.into_iter().map(|(_, s, w)| (s, w)).collect()
+        };
+        items(dir, 2, &[&[1, 2], &[1], &[1], &[1]]);
+        let file = dir.join("r.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let (reqs, tests) = text.split_once("<tyr-item id=\"b0000002").unwrap();
+        let part = tests.replace("\"verifies\"", "\"verifies_part\"");
+        let text = format!("{reqs}<tyr-item id=\"b0000002{part}");
+        std::fs::write(&file, &text).unwrap();
+        let of = |rules: &str| {
+            model(dir, RUN, rules);
+            let m = std::fs::read_to_string(dir.join("tyr-model.yaml")).unwrap();
+            let m = m.replace(
+                "to: req}\n",
+                "to: req}\n  - {name: verifies_part, from: test, to: req}\n",
+            );
+            std::fs::write(
+                dir.join("tyr-model.yaml"),
+                m.replace("    expect_each: machine\n", ""),
+            )
+            .unwrap();
+        };
+        of("");
+        let none = (Status::Pass, String::new());
+        let r = judged(dir, &[(B1, "pfp-")]);
+        let failed = (Status::Pass, "b0000002 fail (verifies_part)".to_string());
+        assert_eq!(words(&r), [failed, none.clone()]);
+        assert_eq!(
+            words(&judged(dir, &[(B1, "psp-")])),
+            [none.clone(), none.clone()]
+        );
+        // With both links it is one of those that give the status.
+        let both = "\"verifies_part\" target=\"a0000001-0000-4000-8000-00000000000a\"/>\n";
+        let verifies = both.replace("_part", "");
+        let twice = text.replacen(both, &format!("{both}<tyr-link type={verifies}"), 1);
+        assert_ne!(twice, text);
+        std::fs::write(&file, twice).unwrap();
+        assert_eq!(
+            words(&judged(dir, &[(B1, "pf--")]))[0],
+            (Status::Fail, String::new())
+        );
+        let id = "id=\"b0000002-0000-4000-8000-00000000000a\"";
+        std::fs::write(&file, text.replace(id, &format!("{id} obsolete=\"true\""))).unwrap();
+        assert_eq!(words(&judged(dir, &[(B1, "pf--")]))[0], none);
+
+        std::fs::write(&file, &text).unwrap();
+        of("    out_of_scope:\n      - {items: 'title == \"R1\"', reason: Later.}\n");
+        let by = |s, w: &str| (s, format!("{w}out of scope (a), judged by its result"));
+        let r = judged(dir, &[(B1, "pf--")]);
+        assert_eq!(
+            words(&r)[0],
+            by(Status::Pass, "b0000002 fail (verifies_part); ")
+        );
+        let rule = &r.types[0].out_of_scope[0];
+        assert_eq!((rule.items_out, rule.judged, r.warnings), (0, 1, 0));
+        assert_eq!(
+            words(&judged(dir, &[(B1, "f---")]))[0],
+            by(Status::Fail, "")
+        );
+        let r = judged(dir, &[(B1, "--p-")]);
+        assert_eq!(words(&r)[0], (Status::OutOfScope, String::new()));
+        assert_eq!(r.types[0].out_of_scope[0].judged, 0);
+
+        let tests: Vec<&[u8]> = vec![&[1]; 9];
+        items(dir, 1, &tests);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let (reqs, rest) = text.split_once("<tyr-item id=\"b0000002").unwrap();
+        let rest = rest.replace("\"verifies\"", "\"verifies_part\"");
+        std::fs::write(&file, format!("{reqs}<tyr-item id=\"b0000002{rest}")).unwrap();
+        of("");
+        let said = &words(&judged(dir, &[(B1, "pffffffff")]))[0].1;
+        assert!(
+            said.ends_with("b0000006 and 3 more fail (verifies_part)"),
+            "{said}"
+        );
     }
 }

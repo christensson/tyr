@@ -812,7 +812,9 @@ fn report_says_how_it_was_made_and_what_has_no_result() {
         "{r}"
     );
     assert!(
-        r.contains(" · **Results:** 1 pass, 2 without a result (1 linked to nothing); through "),
+        r.contains(
+            " · **Results:** 1 pass, 2 without a result (1 with no verifies link); through "
+        ),
         "{r}"
     );
     // Windows allows no `|` in a name.

@@ -363,6 +363,14 @@ pub struct StatusRow {
     /// `exceptions`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exception: Option<usize>,
+    /// The item itself is out of scope by this rule (an index into the section's
+    /// `out_of_scope`) and has a result all the same, which its status says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_by: Option<usize>,
+    /// Targets that failed and link to it with another link than those of `outcome.through`:
+    /// no part of its status.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<Beside>,
     /// When it passes: the expected runs, by name, in which a rule excuses every target that
     /// links to it, and none the item itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -374,6 +382,17 @@ pub struct StatusRow {
     /// In a `report` with `fields`: those it has, as written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, String>,
+}
+
+/// A failed target that links to an item with a link that gives it no status.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Beside {
+    /// Its key, else its short id.
+    pub name: String,
+    pub id: String,
+    /// The type of its link.
+    pub link: String,
+    pub outcome: Verdict,
 }
 
 /// The items that pass though no target was expected for them in some of the runs, of every
@@ -515,6 +534,9 @@ pub struct ScopeRule {
     /// with an event is judged, and not counted). Where runs are expected, also the targets
     /// it excuses from a result in one of them.
     pub items_out: usize,
+    /// The items through a link that it matches and whose status says their result all the same.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub judged: usize,
     /// A warning (`event-out-of-scope`) names it.
     #[serde(skip)]
     pub warned: bool,
@@ -524,8 +546,8 @@ pub struct ScopeRule {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct WithoutResult {
     pub count: usize,
-    /// Those of them that link to nothing through the `outcome`'s links, so that no status
-    /// shows that they are missing.
+    /// Those of them without a link of `outcome.through`, whatever other links they have, so that
+    /// no status shows that they are missing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unlinked: Vec<ItemSummary>,
 }
@@ -1786,6 +1808,7 @@ impl<'a> Judged<'a> {
                 .collect(),
         };
         runs.name_untested(&mut through, &by_target, &scope);
+        self.name_beside(&mut through, &outcomes, &vias);
         let without_result = (def.outcome.as_ref())
             .and_then(|_| self.without_result(def, &vias, &outcomes, (&scope, &runs)));
         let in_runs = self.count_runs(def, &mut runs, &by_target, &vias, &scope);
@@ -1807,6 +1830,7 @@ impl<'a> Judged<'a> {
                     .filter_map(|i| i.out_of_scope.map(|r| (i.item.id.clone(), r)))
                     .collect();
                 scope.count(&self.world, def, &judged, &statuses, &in_runs);
+                scope.count_judged(&through);
                 scope.rules
             },
             sources,

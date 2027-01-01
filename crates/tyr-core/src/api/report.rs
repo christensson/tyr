@@ -453,7 +453,7 @@ pub struct EventTypeVerdict {
     /// The targets without an event, but for obsolete ones and those out of scope.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub without_result: usize,
-    /// How many of them link to nothing, so that no status shows them, for text output.
+    /// How many of them have no link of `through`, so that no status shows them, for text output.
     #[serde(skip)]
     pub unlinked: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

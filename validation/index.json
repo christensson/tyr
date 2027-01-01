@@ -1114,6 +1114,15 @@
       ]
     },
     {
+      "case": "events-out-of-scope-judged",
+      "hash": "ed1f77698d3f7034",
+      "id": "aec46c5c-6969-4517-9bee-2269a1fdc5e5",
+      "title": "A result of a requirement out of scope",
+      "verifies": [
+        "SW-EVT-28"
+      ]
+    },
+    {
       "case": "events-out-of-scope-strict",
       "hash": "3bbdae5a2051eab7",
       "id": "4e8c5275-cd5c-4601-9ebd-d5af0e8fef1a",
@@ -1187,6 +1196,15 @@
         "SW-EVT-15",
         "SW-EVT-6",
         "SW-CHECK-36"
+      ]
+    },
+    {
+      "case": "events-part-failed",
+      "hash": "633695fae491a1ea",
+      "id": "d59fd5ea-cc6c-4f3d-b31b-68083ada3de1",
+      "title": "A failed test of a part beside a pass",
+      "verifies": [
+        "SW-EVT-28"
       ]
     },
     {
@@ -4160,7 +4178,7 @@
         "events-runs-unlinked",
         "events-strict"
       ],
-      "hash": "d15399463e46430d",
+      "hash": "91622d949cc26f4b",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -4414,6 +4432,19 @@
       "id": "30416584-546b-4777-94a3-f03c79d294b1",
       "key": "SW-EVT-27",
       "title": "An item no test is expected for in a run",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-out-of-scope-judged",
+        "events-part-failed"
+      ],
+      "hash": "d51c088fe466be67",
+      "id": "4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063",
+      "key": "SW-EVT-28",
+      "title": "What stands beside a pass",
       "uses": [
         "U7"
       ]
@@ -5361,7 +5392,7 @@
       "cases": [
         "events-runs-unlinked"
       ],
-      "hash": "b691bc8917718b07",
+      "hash": "ec8fb33b32ab46be",
       "id": "f13b4e0e-d871-40a6-8a66-76b412b7835f",
       "key": "SW-REP-13",
       "title": "How a report was made",
@@ -5658,6 +5689,7 @@
         "SW-EVT-7",
         "SW-EVT-24",
         "SW-EVT-27",
+        "SW-EVT-28",
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",

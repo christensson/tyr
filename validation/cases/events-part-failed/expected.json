@@ -1,0 +1,600 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 6,
+    "links": 5,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 3,
+        "file": "run.log",
+        "sha256": "77d88d1b80db4a2747a76d5013977305aa16d7cdadb27dd44c4ba864d87e7faf",
+        "sources": 1
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 2
+        },
+        "events": 3,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 3,
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "targets": 3,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "fail",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 18,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 15,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Verifies a part, and fails.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 13,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 9,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Verifies the whole of both.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 23,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-3",
+              "line": 20,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Verifies a part, and passes.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "pass": 2
+            },
+            "items": [
+              {
+                "beside": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "link": "verifies_part",
+                    "name": "T-2",
+                    "outcome": "fail"
+                  }
+                ],
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Tested, and a test of a part of it failed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Tested, and a test of a part of it passed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result",
+        "without_result": {
+          "count": 1,
+          "unlinked": [
+            {
+              "end_line": 28,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "key": "T-4",
+              "line": 25,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+              "title": "Verifies a part, and has no result.",
+              "type": "test"
+            }
+          ]
+        }
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 6,
+    "items_by_type": {
+      "req": 2,
+      "test": 4
+    },
+    "links": 5,
+    "links_by_type": {
+      "verifies": 2,
+      "verifies_part": 3
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "77d88d1b80db4a2747a76d5013977305aa16d7cdadb27dd44c4ba864d87e7faf"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 1,
+          "other_commit": false,
+          "type": "run"
+        }
+      ],
+      "types": [
+        {
+          "events": 3,
+          "label": "Test results",
+          "outcomes": {
+            "fail": 1,
+            "pass": 2
+          },
+          "targets": 3,
+          "through": {
+            "verifies": {
+              "pass": 2
+            }
+          },
+          "type": "result",
+          "without_result": 1
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 3,
+          "file": "run.log",
+          "sha256": "77d88d1b80db4a2747a76d5013977305aa16d7cdadb27dd44c4ba864d87e7faf",
+          "sources": 1
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 2
+          },
+          "events": 3,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 3,
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "targets": 3,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 18,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 15,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Verifies a part, and fails.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 13,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Verifies the whole of both.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 23,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 20,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "Verifies a part, and passes.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "pass": 2
+              },
+              "items": [
+                {
+                  "beside": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "link": "verifies_part",
+                      "name": "T-2",
+                      "outcome": "fail"
+                    }
+                  ],
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Tested, and a test of a part of it failed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Tested, and a test of a part of it passed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result",
+          "without_result": {
+            "count": 1,
+            "unlinked": [
+              {
+                "end_line": 28,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "key": "T-4",
+                "line": 25,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "title": "Verifies a part, and has no result.",
+                "type": "test"
+              }
+            ]
+          }
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 6,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "7a3df75cc9fae9a0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Tested, and a test of a part of it failed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "77c13e24073b40b5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Tested, and a test of a part of it passed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "03e657b6dfa3e704",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 9,
+          "title": "Verifies the whole of both.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "7876e9aa2624e63e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 15,
+          "title": "Verifies a part, and fails.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "77594479be3255da",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 20,
+          "title": "Verifies a part, and passes.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "387c3219648ac5d0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000014",
+          "key": "T-4",
+          "line": 25,
+          "title": "Verifies a part, and has no result.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "77d88d1b80db4a2747a76d5013977305aa16d7cdadb27dd44c4ba864d87e7faf"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "26762f0203280e83fe686f60a2570ef79e4f4118d67f67aca8989b9535b92779"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 3,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "pass": 2
+            },
+            "targets": 3,
+            "through": {
+              "verifies": {
+                "pass": 2
+              }
+            },
+            "type": "result",
+            "without_result": 1
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

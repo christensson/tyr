@@ -85,6 +85,8 @@ What to look at is another question: `tyr events --query` changes no judgement (
 - A rule whose query matches tests also excuses the requirements only those tests
   verify; a rule meant for requirements names their type (`type == "sw_req" && …`).
   `tyr model` and the guide say so beside the rules.
+- An item that a rule matches and that has a result says both: `pass`, and by which rule no result was
+  expected (2027-01).
 - Where runs are expected, the items that pass though every test of them is excused in one of
   the runs are named with that run (2027-01). They stay `pass`: a test that needs a rig and a
   test meant for one variant look the same in the model, and for the first the pass is right.

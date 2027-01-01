@@ -1652,6 +1652,15 @@ fn source_numbers(of: &[usize]) -> String {
     format!("{word} {}", parts.join(", "))
 }
 
+/// The targets of an item, `from`, and what stands beside them and is no part of its status.
+fn beside(from: String, i: &tyr_core::api::events::StatusRow) -> String {
+    let said = super::events::beside_words(i).into_iter().map(|w| cell(&w));
+    let all: Vec<String> = (std::iter::once(from).filter(|f| !f.is_empty()))
+        .chain(said)
+        .collect();
+    all.join("; ")
+}
+
 /// A folded section per event type, under its label, then the problems of the events.
 fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, columns: &[String]) {
     for t in &e.types {
@@ -1792,7 +1801,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                     title(&i.item.title),
                     field_cells(columns, &i.fields),
                     status,
-                    from.join(", ")
+                    beside(from.join(", "), i)
                 ));
             }
             b.push('\n');

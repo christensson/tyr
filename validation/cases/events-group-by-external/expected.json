@@ -53,6 +53,7 @@
             ],
             "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
             "items_out": 1,
+            "judged": 1,
             "reason": "Not in the vehicle's part of the product (SCOPE-1)."
           }
         ],
@@ -243,6 +244,7 @@
               ],
               "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
               "items_out": 1,
+              "judged": 1,
               "reason": "Not in the vehicle's part of the product (SCOPE-1)."
             }
           ],
@@ -414,6 +416,7 @@
                     "title": "The wiper shall start when the rain sensor reports rain.",
                     "type": "prd_req"
                   },
+                  "matched_by": 0,
                   "status": "fail",
                   "targets": [
                     {

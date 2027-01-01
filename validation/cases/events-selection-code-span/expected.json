@@ -51,6 +51,7 @@
             ],
             "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
             "items_out": 1,
+            "judged": 3,
             "reason": "Not in the vehicle's part of the product (SCOPE-1)."
           }
         ],
@@ -262,6 +263,7 @@
                   "title": "The wiper shall start when the rain sensor reports rain.",
                   "type": "prd_req"
                 },
+                "matched_by": 0,
                 "status": "pass",
                 "targets": [
                   {
@@ -283,6 +285,7 @@
                   "title": "The washer shall spray for 1 s per press.",
                   "type": "prd_req"
                 },
+                "matched_by": 0,
                 "status": "pass",
                 "targets": [
                   {
@@ -304,6 +307,7 @@
                   "title": "The washer shall stop after 5 s of continuous spray.",
                   "type": "prd_req"
                 },
+                "matched_by": 0,
                 "status": "pass",
                 "targets": [
                   {
@@ -440,6 +444,7 @@
               ],
               "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
               "items_out": 1,
+              "judged": 3,
               "reason": "Not in the vehicle's part of the product (SCOPE-1)."
             }
           ],
@@ -651,6 +656,7 @@
                     "title": "The wiper shall start when the rain sensor reports rain.",
                     "type": "prd_req"
                   },
+                  "matched_by": 0,
                   "status": "pass",
                   "targets": [
                     {
@@ -672,6 +678,7 @@
                     "title": "The washer shall spray for 1 s per press.",
                     "type": "prd_req"
                   },
+                  "matched_by": 0,
                   "status": "pass",
                   "targets": [
                     {
@@ -693,6 +700,7 @@
                     "title": "The washer shall stop after 5 s of continuous spray.",
                     "type": "prd_req"
                   },
+                  "matched_by": 0,
                   "status": "pass",
                   "targets": [
                     {

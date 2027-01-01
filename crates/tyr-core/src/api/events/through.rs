@@ -222,6 +222,9 @@ impl Judged<'_> {
                     // Only where the rule changed the status: a fail stays a fail.
                     out_of_scope: own.filter(|_| status == Status::OutOfScope),
                     exception,
+                    matched_by: own
+                        .filter(|_| !matches!(status, Status::OutOfScope | Status::NoLinkNeeded)),
+                    beside: Vec::new(),
                     targets,
                     fields: BTreeMap::new(),
                 }

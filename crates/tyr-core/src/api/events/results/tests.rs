@@ -989,3 +989,43 @@ fn a_run_without_a_test_stands_in_the_uis() {
         assert_eq!(own(&pane, &id, 1)[0].text, text);
     }
 }
+
+/// <tyr-item id="e2b41c0d-7f5a-4b7e-9a53-0a9f5f7c2d68" type="unittest">
+/// What stands beside a pass is said by both UIs at the requirement, in the list of what is not
+/// open and in the item pane, in the words of `tyr events`; a test without a `verifies` link and
+/// without a result says so in its own pane.
+/// <tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_stands_beside_a_pass_is_in_the_uis() {
+    let args = ResultsArgs {
+        paths: vec!["run.log".into()],
+        head: None,
+    };
+    let judged = |case: &str| {
+        let ws = Workspace::open(&cases::cases_dir().join(case), Access::ReadOnly).unwrap();
+        super::judged(&ws, &args, &Kept::default())
+    };
+    for (case, n, said) in [
+        ("events-part-failed", 1, "T-2 fail (verifies_part)"),
+        (
+            "events-out-of-scope-judged",
+            2,
+            "out of scope (a), judged by its result",
+        ),
+    ] {
+        let id = format!("aaaaaaaa-0000-4000-8000-00000000000{n}");
+        let (shown, by_item) = judged(case);
+        let row = shown.rows.iter().find(|r| r.level == 1 && r.id == id);
+        assert_eq!(row.unwrap().text, said);
+        let pane = by_item.item(&shown, None, &id);
+        assert_eq!(own(&pane, &id, 1)[0].text, format!("1 target; {said}"));
+    }
+    let (shown, by_item) = judged("events-part-failed");
+    let t4 = "aaaaaaaa-0000-4000-8000-000000000014";
+    let pane = by_item.item(&shown, None, t4);
+    assert_eq!(
+        (pane.rows[0].word.as_str(), pane.rows[0].text.as_str()),
+        ("none", "no verifies link")
+    );
+}

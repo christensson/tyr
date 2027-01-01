@@ -5372,6 +5372,46 @@ Malfunction it reveals: A requirement that passes for an order in which nobody t
 ```
 
 ```xml tyr
+<tyr-item id="d59fd5ea-cc6c-4f3d-b31b-68083ada3de1" type="case">
+```
+
+### A failed test of a part beside a pass
+
+Fault: `T-2`, which failed, links to `R-1` with `verifies_part` only, a link that gives no status, and `T-1` passed for all of `R-1`.
+
+Near miss: `T-3`, which passed, and `T-4`, without a result, link so to `R-2`.
+
+Expected: `R-1` and `R-2` pass; `R-1` names `T-2` with its link (`beside`), `R-2` nothing. `T-2` fails, so `all_pass` is false; `T-4` is the one without a result and without a `verifies` link.
+
+Malfunction it reveals: A requirement that passes without a word though a test of a part of it failed.
+
+```xml tyr
+<tyr-field name="case">events-part-failed</tyr-field>
+<tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="aec46c5c-6969-4517-9bee-2269a1fdc5e5" type="case">
+```
+
+### A result of a requirement out of scope
+
+Fault: A rule puts `R-2` out of scope of every run, and `T-1`, which verifies it beside `R-1`, passed: `R-2` passes.
+
+Near miss: `R-3`, which the rule matches too, has a test without a result, and is out of scope.
+
+Expected: `R-2` stays `pass` and says by which rule no result was expected (`matched_by`), the rule counts one item out of scope and one judged; no warning, as the rule names no `sources`.
+
+Malfunction it reveals: A pass of a requirement that the model excuses, which nobody can tell from one it asks for, or that the rule took away.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-judged</tyr-field>
+<tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bb48f24c-bdeb-45d7-bd59-7902df4c0dcb" type="case">
 ```
 

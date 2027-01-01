@@ -54,7 +54,7 @@ fn events_of_the_example() {
     let one = tyr(p, &["events", "test-results/one.log"]);
     assert!(
         one.stdout.contains(
-            "  1 target: 1 pass; 3 without a result, 1 of them linked to nothing: 0a0a0a0a; "
+            "  1 target: 1 pass; 3 without a result, 1 of them with no verifies link: 0a0a0a0a; "
         ),
         "{}",
         one.stdout
@@ -1230,6 +1230,44 @@ fn events_per_expected_run() {
         "{}",
         r.stderr
     );
+}
+
+/// <tyr-item id="0a6d1f35-52f8-4c0b-8a8e-6e0f7e4c9b17" type="integrationtest">
+/// Beside a pass `tyr events` and the report name a failed test that links to the requirement
+/// otherwise, and the rule that the requirement is judged in spite of, which the rule counts too;
+/// a test without a result and without a link that gives a status is named with the link it lacks.
+/// <tyr-link type="verifies" target="4300d3e3-59ad-4dc7-8ad8-dee6dc1cf063"></tyr-link>
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_say_what_stands_beside_a_pass() {
+    let cases = crate::docs::repo().join("validation/cases");
+    for (case, said, reported) in [
+        (
+            "events-part-failed",
+            &[
+                "  ← T-1 pass; T-2 fail (verifies_part)\n",
+                "1 without a result, with no verifies link: T-4;",
+            ][..],
+            "| pass | T-1 pass; T-2 fail (verifies_part) |\n",
+        ),
+        (
+            "events-out-of-scope-judged",
+            &[
+                "  ← T-1 pass; out of scope (a), judged by its result\n",
+                "; 1 item out of scope, 1 more has a result and is judged\n",
+            ],
+            "| pass | T-1 pass; out of scope (a), judged by its result |\n",
+        ),
+    ] {
+        let dir = &cases.join(case);
+        let r = tyr(dir, &["events", "run.log"]);
+        for want in said {
+            assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+        }
+        let r = tyr(dir, &["report", "--events", "run.log"]);
+        assert!(r.stdout.contains(reported), "{}", r.stdout);
+    }
 }
 
 /// <tyr-item id="5e9c1b7a-84d2-4f36-a1be-6c0d7f3e2a95" type="integrationtest">

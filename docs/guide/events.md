@@ -175,11 +175,11 @@ name what has no result at all, obsolete targets and those [out of
 scope](#out-of-scope-of-a-run) aside:
 
 ```text
-  3 targets: 3 pass; 1 without a result, linked to nothing: T-4; 3 items through verifies: 3 pass
+  3 targets: 3 pass; 1 without a result, with no verifies link: T-4; 3 items through verifies: 3 pass
 ```
 
 A test without a result shows at each item it links to (`none`, `partly`), which fails
-`--strict`. One that links to nothing, by the links in `through`, shows only here, and fails nothing (it does where [a
+`--strict`. One without a link of `through`, whatever others it has, shows only here, and fails nothing (it does where [a
 result is expected in each run](#a-result-in-each-run)): to have every test linked, give its
 link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
 and `without_result` of the event type. `ok` in JSON is the exit status, so it is true over a
@@ -300,9 +300,10 @@ links:
 ```
 
 A requirement with only `verifies_part` links reads `no link` and stands as missing in
-`tyr coverage`, whatever those tests gave, and such a test without a result counts as `linked to nothing`; `tyr show` and `tyr trace` show them. Once the tests
+`tyr coverage`, whatever those tests gave, and such a test without a result is counted `with no verifies link`; `tyr show` and `tyr trace` show them. Once the tests
 together test all of it, make their links `verifies`. A failure of such a test still fails the
-run, but not the requirement.
+run, but not the requirement, whose row says it beside the pass: `pass  SW-MOT-3 … ← T-4 pass; T-9 fail
+(verifies_part)` (`beside` in JSON).
 
 **Tested on each variant.** One pass is enough by default, on whichever variant it was. With
 [`expect_each`](#a-result-in-each-run) naming the field that says the variant, a requirement
@@ -672,7 +673,9 @@ without an event is left out of the status of the items it links to and listed u
 them with its rule (`← 4a31d54d out of scope (a)`). An item's status becomes `out of
 scope` only where it would have been `partly`, `none`, `no link` or `outdated pass`: when the
 item itself is out of scope, or when every target linking to it is out of scope without an
-event.
+event. An item that a rule matches and that has a result says both: `pass  SYS-MOV-7 … ← T-18
+pass; out of scope (a), judged by its result` (`matched_by` in JSON), and the rule counts it (`0 items out of
+scope, 1 more has a result and is judged`).
 
 **A result where none was expected is a warning.** A passed or failed event of a target that a
 rule with `sources` puts out of scope of the event's own run, or whose every item is out of
@@ -859,8 +862,8 @@ tyr report --events 'build/test-results/*.log' > baseline.md
 ```
 
 The report's first line counts per event type also the tests without a result, and those of them
-that link to nothing by the links in `through`, which no item's status shows: `1 pass, 6 without a result (1 linked to
-nothing)`.
+without a link of `through`, which no item's status shows: `1 pass, 6 without a result (1 with no
+verifies link)`.
 
 Quote a pattern: tyr expands it itself, and `--events` takes one value. Of the files that a
 shell makes of an unquoted one, the others would be paths to limit the report to; as they hold
