@@ -1,5 +1,5 @@
 //! What an item was called in the two versions compared: the other end of a link that changed,
-//! and the items a change reaches. What the working tree calls them may be another key since, or
+//! and an item that `diff` is asked of. What the working tree calls them may be another key since, or
 //! the key of another item.
 
 use std::cell::{OnceCell, RefCell};
@@ -36,6 +36,8 @@ fn start(id: &str) -> Option<u32> {
 /// What is kept between the versions a command looks at: a log looks at many.
 pub(in crate::api) struct Names<'a> {
     pub(in crate::api) ws: &'a Workspace,
+    /// The project as it is now, where `ws` has it as a version does ([`Names::at_head`]).
+    now: Option<&'a Workspace>,
     /// This project's history, which says which version of another project stands for one here.
     home: Option<Home<'a>>,
     /// By project: its history, where it has one.
@@ -96,11 +98,27 @@ pub(in crate::api) struct Ends<'a> {
     sides: [Side<'a>; 2],
 }
 
+/// The history of the external project `k` of `there`, the project of `ws` at a version, or `ws`
+/// itself: where it is the models say as they are now, as for what was read of it.
+pub(in crate::api) fn history_of(
+    ws: &Workspace,
+    there: &Workspace,
+    k: usize,
+) -> Result<Option<Box<dyn Vcs>>> {
+    let (w, here) = (there.snapshot().world(), ws.snapshot().world());
+    let now = |pid| here.member(here.index_of(pid)?);
+    let Some(m) = w.ids[k].and_then(now).or_else(|| w.member(k)) else {
+        return Ok(None);
+    };
+    vcs::open_external(&ws.project().model, &m.project.model)
+}
+
 impl<'a> Names<'a> {
     /// `own`: the history of the opened project, where it has one.
     pub(in crate::api) fn new(ws: &'a Workspace, own: Option<&'a dyn Vcs>) -> Names<'a> {
         Names {
             ws,
+            now: None,
             home: own.map(|vcs| Home::new(vcs, &ws.project().model)),
             opened: RefCell::default(),
             parsed: RefCell::default(),
@@ -111,6 +129,24 @@ impl<'a> Names<'a> {
         }
     }
 
+    /// The names of two versions of which `there` has the newer one whole: nothing is taken from
+    /// the files as they are `now`.
+    pub(in crate::api) fn at_head(
+        now: &'a Workspace,
+        there: &'a Workspace,
+        own: &'a dyn Vcs,
+    ) -> Names<'a> {
+        Names {
+            now: Some(now),
+            ..Names::new(there, Some(own))
+        }
+    }
+
+    /// The history of project `k`, as [`history_of`] finds it.
+    pub(in crate::api) fn history(&self, k: usize) -> Result<Option<Box<dyn Vcs>>> {
+        history_of(self.now.unwrap_or(self.ws), self.ws, k)
+    }
+
     /// Fails where a version could not be read, so that no name of today stands in for it.
     pub(in crate::api) fn checked(&self) -> Result<()> {
         self.failed.take().map_or(Ok(()), Err)
@@ -119,11 +155,9 @@ impl<'a> Names<'a> {
     fn vcs(&self, k: usize) -> Option<Rc<dyn Vcs>> {
         let mut opened = self.opened.borrow_mut();
         let found = opened.entry(k).or_insert_with(|| {
-            let own = &self.ws.project().model;
-            let w = self.ws.snapshot().world();
             let found = match k {
-                0 => self.ws.vcs().ok(),
-                _ => (vcs::open_external(own, &w.member(k)?.project.model).ok()).flatten(),
+                0 => self.now.unwrap_or(self.ws).vcs().ok(),
+                _ => self.history(k).ok().flatten(),
             };
             found.map(Rc::from)
         });
@@ -167,9 +201,10 @@ impl<'a> Names<'a> {
             Some((handle, text)) => {
                 let key = handle.map(|h| (k, h, path.to_string()));
                 let known = (key.as_ref()).and_then(|key| self.parsed.borrow().get(key).cloned());
+                // `ws` has the items of the files as they are now.
                 let now = || there.vcs.read_at(None, path).ok().flatten();
                 Some(known.unwrap_or_else(|| {
-                    let ids = Rc::new(match now().as_ref() == Some(&text) {
+                    let ids = Rc::new(match self.now.is_none() && now().as_ref() == Some(&text) {
                         true => self.ids_now(k, path),
                         false => self.ids(k, path, text),
                     });
@@ -259,7 +294,23 @@ impl<'a> Names<'a> {
             let model = &m.project.model;
             let asked = vcs::Reads::new(model, &m.project.known_files);
             let mut all = Vec::new();
-            for c in there.vcs.changed(&there.rev, None, &asked)? {
+            let files = match self.now {
+                None => there.vcs.changed(&there.rev, None, &asked)?,
+                // A file may be now as it was there, and another in `ws`.
+                Some(_) => (there.vcs.files_at(&there.rev)?.unwrap_or_default())
+                    .into_iter()
+                    .map(|path| FileChange {
+                        path,
+                        status: FileStatus::Modified,
+                        hunks: Vec::new(),
+                        old: None,
+                        new: None,
+                        mode: vcs::Mode::Same,
+                        beside: false,
+                    })
+                    .collect(),
+            };
+            for c in files {
                 let gone = matches!(c.status, FileStatus::Added | FileStatus::LeftOut);
                 if gone || !in_project(model, &c.path) {
                     continue;

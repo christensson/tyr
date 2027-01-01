@@ -134,7 +134,7 @@ pub struct ChangedItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prose: Option<Prose>,
     /// In `impact`: `suspect` or `unreviewed` when the item also lies downstream of another
-    /// changed one and its link there waits for a review now.
+    /// changed one and its link there waits for a review at the head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
     #[serde(flatten)]
@@ -196,12 +196,12 @@ pub struct AffectedItem {
     /// The item at the other end of that link: its key, else its short id, `PROJECT:KEY` for one of
     /// another project.
     pub via: String,
-    /// `suspect` or `unreviewed` when that link waits for a review now, as `trace` says it;
+    /// `suspect` or `unreviewed` when that link waits for a review at the head, as `trace` says it;
     /// absent for a link type without `review: true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
     /// True when that link leads to an item that changed and was reviewed since: its
-    /// fingerprint is the item's as it is now, and not the one the base version has. Absent
+    /// fingerprint is the item's at the head, and not the one the base version has. Absent
     /// when nobody reviewed it, such as after a change that was undone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reviewed: bool,
@@ -536,16 +536,27 @@ const BEFORE_A_CHANGE: &str = "impact follows changes already made: `tyr trace I
      shows what a change of an item would reach";
 
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
-    impact_given(ws, args, Given::default())
+    let Some(head) = &args.head else {
+        return impact_given(ws, args, ws);
+    };
+    let at = super::version::at(ws, ws.vcs()?.as_ref(), head, false)?;
+    let mut notes = at.notes.clone();
+    let mut r = impact_given(ws, args, &at.workspace(ws, head)?)?;
+    notes.append(&mut r.notes);
+    crate::model::shared::said_once(&mut notes);
+    r.notes = notes;
+    Ok(r)
 }
 
-/// [`impact`], where the caller has the versions read whole already.
+/// [`impact`], where the caller has the changed version read whole: `there`, `ws` itself up to
+/// the working tree. Its links, model and externals say what is affected and how that stands, so
+/// that the answer is the one of a checkout of it; `ws` only says where version control is.
 pub(super) fn impact_given(
     ws: &Workspace,
     args: &ImpactArgs,
-    given: Given,
+    there: &Workspace,
 ) -> Result<ImpactResult> {
-    let project = ws.project();
+    let project = there.project();
     let model = &project.model;
     let scope = Scope::resolve_or(ws, &args.paths, |name| {
         Some(format!(
@@ -569,7 +580,8 @@ pub(super) fn impact_given(
         &changes.files,
     )?;
     let untouched = Untouched::between(model, vcs.as_ref(), at);
-    let mut changed = classify(ws, &v, (head.is_none(), &untouched), &scope, None);
+    // `there` has every item of the newer version.
+    let mut changed = classify(there, &v, (true, &untouched), &scope, None);
     with_parts(project, None, &v, &mut changed);
     let outside = outside::of(
         model,
@@ -597,12 +609,12 @@ pub(super) fn impact_given(
         &changes.all,
     )?
     .with_notes();
-    let types = super::report::test_types(ws);
-    let test_code_changed = super::diff::test_code_changed(ws, &v, &types, &scope, head.is_none());
+    let types = super::report::test_types(there);
+    let test_code_changed = super::diff::test_code_changed(there, &v, &types, &scope, true);
     let mut reviews = Reviews::new();
-    reviewed_since(project, vcs.as_ref(), &v, (base, head), 0, &mut reviews)?;
+    reviewed_since(&v, 0, &mut reviews);
     let mut notes: Vec<String> = changes.note().into_iter().chain(model_notes).collect();
-    let w = ws.snapshot().world();
+    let w = there.snapshot().world();
     let listed = Listed::new(&w);
     if scope.is_all() {
         let home =
@@ -622,7 +634,7 @@ pub(super) fn impact_given(
                 continue;
             };
             match external_changes(
-                ws,
+                (ws, there),
                 &home,
                 (k, pid),
                 m.project,
@@ -643,16 +655,13 @@ pub(super) fn impact_given(
     }
 
     changed.sort_by_key(ChangedItem::order);
-    let names = Names::new(ws, Some(vcs.as_ref()));
-    let ends = Ends::new(&names, (0, vcs.as_ref()), &v, at, given);
     let Reach {
         affected,
         also_changed,
         upstream,
         reaches,
-    } = affected(&ends, &w, &listed, &reviews, &mut changed, head.is_none());
-    let refers = refers((ws, &ends), &w, &changed, &affected, head.is_none());
-    names.checked()?;
+    } = affected(there, &w, &listed, &reviews, &mut changed);
+    let refers = refers(there, &w, &changed, &affected);
     if model.id.is_some() && !listed.unavailable.is_empty() && changed.iter().any(|c| c.affects) {
         notes.push(format!(
             "items affected may be {}",
@@ -681,7 +690,7 @@ pub(super) fn impact_given(
 /// The changed items of external project `k` (id `pid`), read through its own version
 /// control.
 fn external_changes(
-    ws: &Workspace,
+    (ws, there): (&Workspace, &Workspace),
     home: &super::diff::Home,
     (k, pid): (usize, &str),
     project: &crate::scan::Project,
@@ -690,7 +699,7 @@ fn external_changes(
     reviews: &mut Reviews,
 ) -> Result<(Vec<ChangedItem>, Option<String>)> {
     let model = &project.model;
-    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+    let Some(vcs) = then::history_of(ws, there, k)? else {
         bail!(
             NotAllowed,
             "it sets no `vcs:` and is not in this project's repository"
@@ -709,9 +718,9 @@ fn external_changes(
         &changes.files,
     )?;
     let untouched = Untouched::between(model, vcs.as_ref(), at);
-    let mut changed = classify_external(ws, k, project, &v, (head.is_none(), &untouched));
+    let mut changed = classify_external(there, k, project, &v, (true, &untouched));
     with_parts(project, Some(pid), &v, &mut changed);
-    reviewed_since(project, vcs.as_ref(), &v, (base, head), k, reviews)?;
+    reviewed_since(&v, k, reviews);
     Ok((changed, changes.left_out))
 }
 
@@ -719,33 +728,9 @@ fn external_changes(
 /// type and its target.
 type Reviews = HashSet<(usize, String, String, String)>;
 
-/// Add to `reviews` the links of project `k` whose fingerprint in the working tree is not the
-/// one `base` has. `v` compares `base` with `head`; as the marks say how a link stands now,
-/// the working tree is read by itself when `head` is another version.
-fn reviewed_since(
-    project: &crate::scan::Project,
-    vcs: &dyn Vcs,
-    v: &Versions,
-    (base, head): (&str, Option<&str>),
-    k: usize,
-    reviews: &mut Reviews,
-) -> Result<()> {
-    let now;
-    let v = match head {
-        None => v,
-        Some(_) => {
-            let changes = changes(project, vcs, base, None)?;
-            let at = (At::Rev(base), At::WorkingTree);
-            now = versions(
-                &project.model,
-                vcs,
-                &mut ScanCache::default(),
-                at,
-                &changes.files,
-            )?;
-            &now
-        }
-    };
+/// Add to `reviews` the links of project `k` whose fingerprint in the newer version of `v` is
+/// not the one the older has.
+fn reviewed_since(v: &Versions, k: usize, reviews: &mut Reviews) {
     for (id, (it, _)) in &v.now {
         let before = (v.before.get(id)).map_or(&[][..], |(b, _)| b.links.as_slice());
         for l in it.links.iter().filter(|l| l.reviewed.is_some()) {
@@ -762,7 +747,6 @@ fn reviewed_since(
             }
         }
     }
-    Ok(())
 }
 
 /// Say of each modified item of `changed`, compared between the versions `v` of `project`,
@@ -3238,7 +3222,8 @@ mod tests {
     }
 
     /// <tyr-item id="adf13b85-c298-42cd-8370-09e2d5f953aa" type="unittest">
-    /// For four times as many items in one file, `log`, `diff` and `impact` of commits that
+    /// For four times as many items in one file, `log`, `diff` and `impact` of commits that (`impact`
+    /// also up to a version before the last)
     /// change one item in ten, add one and remove one take less than six times as many
     /// steps (lines read to compare the items, items looked at to tell the text outside
     /// them) and allocate less than six times as often (quadratic: sixteen times). Both are
@@ -3266,7 +3251,7 @@ mod tests {
                 .collect()
         };
         // The steps and the allocations of `log`, `diff` and `impact`.
-        let work = |items: usize| -> [(&str, u64, u64); 3] {
+        let work = |items: usize| -> [(&str, u64, u64); 4] {
             let tmp = tempfile::tempdir().unwrap();
             let dir = tmp.path();
             git(dir, &["init", "-q"]);
@@ -3305,6 +3290,15 @@ mod tests {
                 count("impact", &|| {
                     let args = ImpactArgs {
                         base: base(),
+                        ..Default::default()
+                    };
+                    impact(&ws, &args).unwrap().changed.len()
+                }),
+                // Of a version read whole.
+                count("impact --head", &|| {
+                    let args = ImpactArgs {
+                        base: Some("HEAD~2".to_string()),
+                        head: base(),
                         ..Default::default()
                     };
                     impact(&ws, &args).unwrap().changed.len()

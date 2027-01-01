@@ -32,6 +32,20 @@ pub(crate) struct At {
     pub notes: Vec<String>,
 }
 
+impl At {
+    /// `ws` with the project as this version, called `rev`, has it; refused where its model does
+    /// not load there.
+    pub fn workspace(self, ws: &Workspace, rev: &str) -> Result<Workspace> {
+        let Some(snap) = self.snapshot else {
+            let why = self.model.err().unwrap_or_default();
+            crate::bail!(InvalidInput, "the model at {rev} does not load: {why}");
+        };
+        let mut there = ws.clone();
+        there.snapshot = Arc::new(snap);
+        Ok(there)
+    }
+}
+
 /// An external project at a version of this one.
 pub(crate) struct ExternalAt {
     pub id: String,
@@ -308,9 +322,12 @@ fn read_at(
         notes.extend(left_out(model, &changes, rev).map(|n| n + COMPARE_COMMIT));
     }
     if let Some(what) = other_rules(model, &changes, true) {
-        notes.push(format!(
-            "{what} differ at {rev}: it was read whole from version control"
-        ));
+        // Between two versions nothing of it is the working tree's: how one was read is no news.
+        if beside {
+            notes.push(format!(
+                "{what} differ at {rev}: it was read whole from version control"
+            ));
+        }
         let mut without = |root: &std::path::Path| {
             let out = |c: &&FileChange| c.status == FileStatus::LeftOut && reads.scans(&c.path);
             for c in changes.iter().filter(|c| beside && out(c)) {
@@ -770,7 +787,7 @@ mod tests {
         git(p, &["add", ".gitignore"]);
         git(p, &["commit", "-qm", "Third"]);
         let mut notes = Vec::new();
-        let at = super::project_at(&head, &*vcs, &first, &mut notes)
+        let at = super::read_at(&head, &*vcs, &first, true, &mut notes)
             .unwrap()
             .unwrap();
         assert_eq!(seen(&at), seen(&checkout(p, &first, &other)));

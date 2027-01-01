@@ -492,6 +492,7 @@ fn self_test_fails_nothing_without_git() {
         [
             "hidden-changes",
             "merge-not-kept",
+            "report-change-later",
             "review-group-changed",
             "review-undone",
         ]

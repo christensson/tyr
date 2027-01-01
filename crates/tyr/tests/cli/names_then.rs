@@ -106,7 +106,8 @@ fn same(before: &[(String, String)], after: &[(String, String)]) {
 
 /// <tyr-item id="5d3c1f0e-7a42-4b69-9c15-e08b6a2d4f71" type="integrationtest">
 /// A report, a diff, a log and the impact between two versions keep every byte when a key is
-/// renamed after them and given to another item, the items moved to another file or deleted;
+/// renamed after them and given to another item, the items moved to another file or deleted, or
+/// put back as the older one had them;
 /// a link removed between them names its target as the older version did, one added as the
 /// newer, and no name in the page leads to another item.
 /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
@@ -138,6 +139,11 @@ fn versions_keep_their_names() {
     same(&first, &told(p));
     release(p, "C");
     same(&first, &told(p));
+    // The files again as they were at A, where B has other names.
+    assert!(git(p, &["rm", "-qr", "later"]));
+    assert!(git(p, &["checkout", "-q", "A", "--", "."]));
+    same(&first, &told(p));
+    assert!(git(p, &["reset", "-q", "--hard", "C"]));
 
     // Up to the working tree it is as the project has it now, a removed link's target too.
     let now = tyr(p, &["report", "--base", "A"]).stdout;

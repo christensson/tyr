@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 mod advice;
 mod answers;
+mod as_of_head;
 mod at_version;
 mod beside;
 mod broken_links;

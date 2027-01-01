@@ -258,14 +258,7 @@ pub(super) fn change(
             }
             r.head = Some(version_info(h, Some(commit), &at));
             unknown.extend(taken_as_now(&at));
-            let Some(snap) = at.snapshot else {
-                bail!(
-                    InvalidInput,
-                    "the model at {h} does not load: {}",
-                    at.model.err().unwrap_or_default()
-                );
-            };
-            head_ws.snapshot = std::sync::Arc::new(snap);
+            head_ws = at.workspace(ws, h)?;
         }
         None => {
             r.head = Some(VersionInfo {
@@ -337,6 +330,7 @@ pub(super) fn change(
             outside: Some((names, model_changes.files.clone())),
             ..Default::default()
         },
+        &head_ws,
         given,
     )?;
     let versions: Vec<_> = (std::iter::once(&head_ws).chain(&base_ws))
@@ -466,7 +460,7 @@ pub(super) fn change(
             head: args.head.clone(),
             paths: args.paths.clone(),
         },
-        given,
+        &head_ws,
     )?;
 
     // Links suspect at the head and not at the base.

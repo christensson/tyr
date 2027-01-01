@@ -330,8 +330,15 @@ its row under the changed items says `(suspect)` while its own link waits. Under
 change" stand the items, and the lines of a document's text, that name a modified item with a
 [reference](items.md#references-in-text) and are not listed above: read whether what they say
 still fits. No link leads there, so nothing waits for a review; lists and tables, which only
-show an item, are left out. The marks tell how the
-links stand in the working tree, also with `--head`; the items are named as that version had them. tyr runs the `git` program found
+show an item, are left out.
+
+With `--head REV` the links, the model and the marks are those of that version: the answer is the
+one that a clean checkout of REV gives, next month too. A review made after REV doesn't count. What of
+the change still waits today is what `tyr impact --base REV` without `--head` says, and
+`tyr review --list` lists every link that waits. Of another project whose version at REV is not
+known, a note says that it is taken as it is now.
+
+tyr runs the `git` program found
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
@@ -825,8 +832,8 @@ the working tree, or with `--head REV`:
   (`--diff-marks markdown` writes `~~old~~ **new**`), a long field's value (a line break, or
   more than 40 characters) as one too, below the field's name; an item whose text changed in more than
   `--diff-limit` words, 300, is named with its counts and the `tyr diff` command;
-- the items affected, marked as `tyr impact` marks them (`suspect`, `reviewed since`), and the
-  links made suspect;
+- the items affected, marked as `tyr impact` marks them (`suspect`, `reviewed since`), with
+  `--head REV` as that version has them, and the links made suspect;
 - the check findings and coverage gaps introduced and closed. The base is checked too, read as
   it wrote its files and model. One that is gone only because the change accepts the gap, on
   the list of [known gaps](model.md#a-rule-that-starts-softly), is told as accepted and still

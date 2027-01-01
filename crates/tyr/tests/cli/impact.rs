@@ -402,7 +402,7 @@ fn impact_names_the_link_that_waits() {
 /// <tyr-item id="6e9724ab-a9c6-4b22-afa8-5dd9b8d2c4d9" type="integrationtest">
 /// `impact` says "reviewed since" only of a link reviewed after the base: not when a change
 /// was undone or a removed item put back, which leaves the fingerprint as it was. With
-/// `--head` a review made later in the working tree counts.
+/// `--head` a review made after that version does not count.
 /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -435,8 +435,10 @@ fn impact_claims_no_review_that_nobody_made() {
     change(p, "reqs.md", "Text of R-1", "Another text of R-1");
     assert!(git(p, &["commit", "-qam", "Reword"]));
     assert_eq!(tyr(p, &["review", "T-1", "--to", "R-1"]).code, 0);
-    let later = of_r1(&["--base", "HEAD~1", "--head", "HEAD"]);
-    assert_eq!(later[..2], ["T-1 < R-1 reviewed", "T-2 < R-1 suspect"]);
+    let now = of_r1(&["--base", "HEAD~1"]);
+    assert_eq!(now[..2], ["T-1 < R-1 reviewed", "T-2 < R-1 suspect"]);
+    let then = of_r1(&["--base", "HEAD~1", "--head", "HEAD"]);
+    assert_eq!(then[..2], ["T-1 < R-1 suspect", "T-2 < R-1 suspect"]);
 }
 
 /// <tyr-item id="dac2950b-d8eb-4d02-ac5e-16a1c5c3b940" type="integrationtest">

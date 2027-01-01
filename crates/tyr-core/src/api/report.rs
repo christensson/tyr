@@ -677,7 +677,7 @@ pub struct Affected {
     pub distance: usize,
     pub link: String,
     pub via: String,
-    /// `suspect` or `unreviewed` when that link waits for a review now.
+    /// `suspect` or `unreviewed` when that link waits for a review at the head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
     /// True when that link leads to an item that changed and was reviewed since.
@@ -1686,6 +1686,7 @@ fn baseline(
                 outside: Some((NAMED, model_changes.files.clone())),
                 ..Default::default()
             },
+            ws,
             given,
         )?;
         let impact = super::history::impact_given(
@@ -1695,7 +1696,7 @@ fn baseline(
                 head: head.clone(),
                 paths: args.paths.clone(),
             },
-            given,
+            ws,
         )?;
         r.shared_names = shared_names(&[ws.project()], &d.items);
         let only_reviewed = d.items.iter().filter(|i| only_reviewed(i)).count();

@@ -65,6 +65,11 @@ pub(super) fn all() -> Vec<Built> {
             build: merge_not_kept,
             check: merge_not_kept_reports,
         },
+        Built {
+            name: "report-change-later",
+            build: report_change_later,
+            check: report_change_later_reports,
+        },
     ]
 }
 
@@ -574,6 +579,81 @@ fn merge_not_kept(env: &Env, dir: &Path) -> Result<PathBuf, String> {
 
 /// The merge that dropped a change is a sound project: that is why the loss is told apart.
 fn merge_not_kept_reports(got: &Value, codes: &[i32]) -> Vec<String> {
+    wanted(got, codes, 2, &[], [0, 0, 0])
+}
+
+/// Two items refer to a requirement that changes between the versions A and B. Afterwards one of
+/// them is deleted and the link of the other reviewed: the report between A and B says what it
+/// said, and the one up to the working tree doesn't.
+fn report_change_later(env: &Env, dir: &Path) -> Result<PathBuf, String> {
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        env.run(dir, &args).map_err(|e| format!("{e:#}"))
+    };
+    let git = |args: &[&str]| super::change::git(dir, args).map_err(|e| format!("{e:#}"));
+    let commit = |tag: &str| {
+        git(&["add", "-A"])?;
+        git(&["commit", "-qm", tag])?;
+        git(&["tag", tag])
+    };
+    let id = |n: usize| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    let report = |args: &[&str]| -> Result<Value, String> {
+        let mut value = run(&[&["report", "--base", "A"], args].concat())?.value;
+        // It names the commit of the working tree.
+        value["manifest"] = Value::Null;
+        Ok(value)
+    };
+    // Each item affected, and how it is marked.
+    let affected = |report: &Value| -> Value {
+        (report["impact"]["affected"]["rows"].as_array().into_iter())
+            .flatten()
+            .map(|a| json!([a["item"]["id"], a["review"], a["reviewed"]]))
+            .collect()
+    };
+    let model = format!("vcs: git\n{REVIEWED}");
+    write(&dir.join("tyr-model.yaml"), &model)?;
+    write(&dir.join("target.md"), &item(1))?;
+    for (n, file) in [(2, "a.md"), (3, "b.md")] {
+        let link = format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(1));
+        let source = item(n).replace("</tyr-item>", &format!("{link}</tyr-item>"));
+        write(&dir.join(file), &source)?;
+    }
+    git(&["init", "-q"])?;
+    run(&["review", "."])?;
+    commit("A")?;
+    write(&dir.join("target.md"), &item(1).replace("Text.", "Other."))?;
+    commit("B")?;
+    let to_b = ["--head", "B"];
+    let (then, before) = (report(&to_b)?, report(&[])?);
+    let want = json!([[id(2), "suspect", null], [id(3), "suspect", null]]);
+    if affected(&then) != want || affected(&before) != want {
+        let (b, now) = (affected(&then), affected(&before));
+        return Err(format!(
+            "report at B: affected {b} and {now}, expected {want}"
+        ));
+    }
+
+    std::fs::remove_file(dir.join("a.md")).map_err(|e| format!("cannot remove a.md: {e}"))?;
+    run(&["review", "."])?;
+    commit("C")?;
+    let later = report(&to_b)?;
+    if later != then {
+        return Err(format!(
+            "report from A to B, made again after B: affected {}, expected {want}, and every other \
+             part as before",
+            affected(&later)
+        ));
+    }
+    let now = affected(&report(&[])?);
+    let want = json!([[id(3), null, true]]);
+    if now != want {
+        return Err(format!("report from A: affected {now}, expected {want}"));
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// What is left is sound: one item and the one that refers to it.
+fn report_change_later_reports(got: &Value, codes: &[i32]) -> Vec<String> {
     wanted(got, codes, 2, &[], [0, 0, 0])
 }
 

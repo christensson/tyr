@@ -102,7 +102,15 @@ while a branch usually changes a few files.
   one given to another item named, and in the page linked, that other one. In neither version: the id as
   written, for a name of today would tell of an item nobody had then. Of a project whose version is not
   known (ADR 0058) it is today's, as the note on that project says. Up to the working tree nothing else
-  than its names is used. Which items are affected, and their marks, are still the working tree's.
+  than its names is used.
+- **Affected as it was then** (2027-01). Between two versions the items affected, their marks and the
+  changed items are those of the head version: its links, its model, its other projects. What counts is the
+  answer that `tyr impact --base A` gives in a clean checkout of B, and the tests compare with that.
+  They were the working tree's, so that an old report said "0 items affected" once these were deleted, or
+  named a review that the release did not have. Who wants to know what of an old change still waits
+  today leaves `--head` out. A head version whose model does not load is refused: with today's links
+  the report would mix two versions. Rejected: to name today's state beside the version's, since a report
+  that changes with every commit is no evidence.
 - **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
 - **Not a view of the TUI or the web UI**, which show each part live (Check, Impact, Review,
   the diff); a report there would be a second, stale view. The web UI makes it as a file to hand on

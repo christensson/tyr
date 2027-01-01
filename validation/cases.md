@@ -6587,6 +6587,24 @@ Malfunction it reveals: a requirement that a merge set back or retired against a
 ```
 
 ```xml tyr
+<tyr-item id="88c8efe8-bc34-4569-9485-56edf7c8d2ef" type="case">
+```
+
+### A report between two versions made again later, built at run time
+
+Fault: tyr self-test builds a project with version control in which a requirement, to which two others refer by reviewed links, changes between the versions A and B. After B one of the two is deleted and the link of the other is reviewed. Expected: `report --base A --head B`, made at B and made again afterwards, is the same, with both items affected and suspect. Built at run time, since a case in git holds no version after its head.
+
+Near miss: `report --base A` after B, up to the working tree: the one item that is left is affected, and reviewed since.
+
+Malfunction it reveals: a report of an old change that says nothing was affected since the items are gone by now, or that names a review which the released version did not have.
+
+```xml tyr
+<tyr-field name="case">run-time/report-change-later</tyr-field>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="01d6aca5-0e2d-4d0b-8e1a-3f1e8e388c23" type="case">
 ```
 

@@ -105,11 +105,10 @@ fn name(s: &ItemSummary) -> String {
 /// count; an obsolete item needs no look, and one that changed itself or is affected is
 /// listed already.
 pub(super) fn refers(
-    (ws, ends): (&Workspace, &Ends),
+    ws: &Workspace,
     w: &World,
     changed: &[ChangedItem],
     affected: &[AffectedItem],
-    working_tree: bool,
 ) -> Vec<Refers> {
     let modified: HashMap<ItemRef, &ChangedItem> = (changed.iter())
         .filter(|c| c.affects && c.change == Change::Modified)
@@ -133,7 +132,7 @@ pub(super) fn refers(
     }
     let listed = |it: &crate::scan::Item| {
         listed.contains(it.id.as_str())
-            || (themselves.get(it.id.as_str())).is_some_and(|all| is_among(all, it, working_tree))
+            || (themselves.get(it.id.as_str())).is_some_and(|all| is_among(all, it))
     };
     let project = ws.project();
     let mut out: Vec<Refers> = Vec::new();
@@ -156,7 +155,7 @@ pub(super) fn refers(
         };
         let at = *place.entry(key).or_insert_with(|| {
             out.push(Refers {
-                item: r.item.map(|i| ends.item(ItemRef::local(i))),
+                item: r.item.map(|i| ws.summary(i)),
                 file: r.file.clone(),
                 line: r.line,
                 to: Vec::new(),
@@ -172,12 +171,12 @@ pub(super) fn refers(
 }
 
 /// Whether `it` is one of the changed items `all`, which have its id. Another item may have had
-/// that id for a while: in the `working_tree` the place tells which one changed.
-fn is_among(all: &[&ChangedItem], it: &crate::scan::Item, working_tree: bool) -> bool {
+/// that id for a while: the place tells which one changed.
+fn is_among(all: &[&ChangedItem], it: &crate::scan::Item) -> bool {
     let here = |c: &&ChangedItem| {
         c.change != Change::Removed && c.item.file == it.file && c.item.line == it.line
     };
-    !working_tree || all.iter().any(here)
+    all.iter().any(here)
 }
 
 /// The items the changed ones reach, breadth-first over this project and those its model
@@ -194,14 +193,13 @@ fn is_among(all: &[&ChangedItem], it: &crate::scan::Item, working_tree: bool) ->
 /// One that was only reviewed is listed as any other. Of several links that reach an item,
 /// also one to a removed item, one that waits for a review is named before one that does
 /// not, from however far; `distance` stays that of the nearest. `reviews`: the links reviewed
-/// since the base. `ends` names the items, as the versions compared called them.
+/// since the base. `ws` has the newer of the versions compared, `w` is its world.
 pub(super) fn affected(
-    ends: &Ends,
+    ws: &Workspace,
     w: &World,
     listed: &Listed,
     reviews: &Reviews,
     listed_changes: &mut [ChangedItem],
-    working_tree: bool,
 ) -> Reach {
     let changed = &*listed_changes;
     let project_of = |c: &ChangedItem| match &c.item.project {
@@ -217,11 +215,10 @@ pub(super) fn affected(
         }
     }
     let id_of = |r: ItemRef| (r.project, crate::scan::canonical_id(&w.item(r).id));
-    let is_changed = |r: ItemRef| {
-        (skipped.get(&id_of(r))).is_some_and(|all| is_among(all, w.item(r), working_tree))
-    };
+    let is_changed =
+        |r: ItemRef| (skipped.get(&id_of(r))).is_some_and(|all| is_among(all, w.item(r)));
     let entry = |r: ItemRef, distance: usize, link: &str, via: String| AffectedItem {
-        item: ends.item(r),
+        item: ws.summary_ref(r),
         distance,
         link: link.to_string(),
         via,
@@ -361,13 +358,13 @@ pub(super) fn affected(
                         > urgency(out[at].1.review.as_deref())
                 {
                     let nearest = out[at].1.distance;
-                    out[at].1 = reached(r, &e, nearest, name(&ends.item(r)));
+                    out[at].1 = reached(r, &e, nearest, name(&ws.summary_ref(r)));
                 }
                 continue;
             }
             if through && !is_changed(o) {
                 place.insert(o, out.len());
-                out.push((o, reached(r, &e, d + 1, name(&ends.item(r)))));
+                out.push((o, reached(r, &e, d + 1, name(&ws.summary_ref(r)))));
             }
             queue.push_back((o, through, d + 1));
         }

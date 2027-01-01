@@ -408,11 +408,19 @@ pub(super) fn models_compared(ws: &Workspace) -> Vec<&crate::model::Model> {
 }
 
 pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
-    diff_given(ws, args, Given::default())
+    diff_given(ws, args, ws, Given::default())
 }
 
 /// [`diff`], where the caller has the versions read whole already.
-pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Result<DiffResult> {
+///
+/// `ws` has the project, its model and its externals: those of a head version where the caller has
+/// it, and then `now` only says where version control is.
+pub(super) fn diff_given(
+    now: &Workspace,
+    args: &DiffArgs,
+    ws: &Workspace,
+    given: Given,
+) -> Result<DiffResult> {
     let project = ws.project();
     let model = &project.model;
     if args.item.is_some() && !args.paths.is_empty() {
@@ -464,7 +472,7 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
     if let Some((k, name)) = gone.and_then(|r| external_document(ws, r)) {
         return external_doc(ws, k, name, args, &sel);
     }
-    let vcs = ws.vcs()?;
+    let vcs = now.vcs()?;
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let (base, head, changes, at) = versions_named(project, vcs.as_ref(), args)?;
     let lost = merged(ws, vcs.as_ref(), args, &sel)?;
@@ -490,12 +498,12 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
         at,
         &changes.files,
     )?;
-    let (before, now) = (&v.before, &v.now);
+    let (before, after) = (&v.before, &v.now);
 
     // The documents whose own fields changed; or the one named, where no item is.
     let documents: Vec<ItemDiff> = match (own, gone) {
         (Some(_), _) => Vec::new(),
-        (None, Some(r)) if find(ws, before, now, r).is_some() => Vec::new(),
+        (None, Some(r)) if find(ws, before, after, r).is_some() => Vec::new(),
         (None, Some(r)) => {
             // Named with this project's own id.
             let r = match r.rsplit_once(':') {
@@ -513,7 +521,7 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
     };
     let ids: Vec<String> = match (own, gone) {
         (Some(i), _) => vec![v.name_here(project, ws.item(i)).to_string()],
-        (None, Some(r)) => match find(ws, before, now, r) {
+        (None, Some(r)) => match find(ws, before, after, r) {
             Some(id) => vec![id],
             None if !documents.is_empty() => Vec::new(),
             None if lost.iter().flat_map(NotKept::items).any(|i| is_named(i, r)) => Vec::new(),
@@ -533,7 +541,7 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
                 (ws.resolve_any(r).err()).map_or(String::new(), |e| e.near_key().to_string())
             ),
         },
-        (None, None) => ids_in(before, now, &scope),
+        (None, None) => ids_in(before, after, &scope),
     };
 
     let lost = lost.and_then(|l| match (own, gone) {
@@ -547,7 +555,10 @@ pub(super) fn diff_given(ws: &Workspace, args: &DiffArgs, given: Given) -> Resul
         let it = ws.item(i);
         Untouched::between(model, vcs.as_ref(), at).has(&v, &it.file, &it.id)
     });
-    let names = Names::new(ws, Some(vcs.as_ref()));
+    let names = match args.head.is_some() && given.now.is_some() {
+        true => Names::at_head(now, ws, vcs.as_ref()),
+        false => Names::new(ws, Some(vcs.as_ref())),
+    };
     let ends = Ends::new(&names, (0, vcs.as_ref()), &v, at, given);
     let mut items = match untouched {
         // What changed is another item, which had the same id.
@@ -1136,7 +1147,7 @@ fn external_diffs(
     given: Given,
 ) -> Result<(Vec<ItemDiff>, Option<String>)> {
     let model = &project.model;
-    let Some(vcs) = vcs::open_external(&names.ws.project().model, model)? else {
+    let Some(vcs) = names.history(k)? else {
         // Without version control of its own, and not in this project's: no history.
         return Ok((Vec::new(), None));
     };

@@ -1965,9 +1965,9 @@ const IMPACT_HELP: &str = "\
 An item changed when a changed line is inside it, it moved to another file, or it is new or
 gone. Affected items are found by following links downstream (the direction `tyr trace`
 shows), nearest first; items that link to a removed item are affected too. Where links are
-reviewed, `(suspect)` still waits for a review and `(reviewed since)` had one after the change,
-as the working tree has it, also with --head; an item affected that changed itself is counted,
-not listed again. \"Refer to a change\" names what refers to a modified item in its text: no
+reviewed, `(suspect)` still waits for a review and `(reviewed since)` had one after the change;
+with --head all is as that version has it, and a later review does not count. An item affected
+that changed itself is counted, not listed again. \"Refer to a change\" names what refers to a modified item in its text: no
 link leads there, so nothing waits for a review. In a project that others use, their items
 count when its model lists them under `externals`, and a line says how many items of each the
 change reaches. `Outside of items, 2 files with items or events changed: …` counts those of the

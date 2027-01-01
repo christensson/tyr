@@ -159,5 +159,5 @@ fn impact_names_items_of_the_head() {
         .map(|a| (a.item.id.clone(), a.item.name(), a.via.clone()))
         .collect();
     let row = |n: usize| (id(1000 + n), "SW-1".to_string(), "S-201".to_string());
-    assert_eq!(found, [row(1), row(2)]);
+    assert_eq!(found, [row(1)]);
 }
