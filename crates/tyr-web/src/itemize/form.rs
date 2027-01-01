@@ -363,7 +363,7 @@ fn body() -> AnyView {
             rules.extend(asked.map(|(name, to)| LinkRule {
                 name,
                 to,
-                optional: false,
+                optional: None,
             }));
         }
         // And each it has as the item it is like.
@@ -375,7 +375,7 @@ fn body() -> AnyView {
                 rules.push(LinkRule {
                     name: link.clone(),
                     to: to.map(|(_, to)| to).unwrap_or_default(),
-                    optional: true,
+                    optional: Some(NOT_NEEDED.to_string()),
                 });
             }
         }
@@ -706,7 +706,7 @@ fn body() -> AnyView {
         links.with(|given| {
             let unchosen = link_choices(&t)
                 .into_iter()
-                .filter(|l| !l.optional && !given.iter().any(|(n, _)| *n == l.name))
+                .filter(|l| l.optional.is_none() && !given.iter().any(|(n, _)| *n == l.name))
                 .filter(|l| match l.far {
                     true => !nothing.with(|x| x.iter().any(|(n, _)| *n == l.name)),
                     false => !l.targets.is_empty(),
@@ -1367,14 +1367,7 @@ fn body() -> AnyView {
             state.file_typed.set(true);
             state.new.update(|n| {
                 if let Some(n) = n {
-                    let file = value.trim().to_string();
-                    // Until it is read, as the one before it: nothing comes and goes between
-                    // two letters.
-                    n.go_to(Places {
-                        file,
-                        fresh: n.file.fresh,
-                        ..Default::default()
-                    });
+                    n.type_file(&value);
                 }
             });
             return;
@@ -1599,8 +1592,8 @@ struct LinkChoice {
     /// Some of them are another project's: the server finds the targets (`targets` is
     /// empty), written `PROJECT:ID` there.
     far: bool,
-    /// Not every item needs it.
-    optional: bool,
+    /// `Some` where the item can do without it: what stands beside it ([`beside_optional`]).
+    optional: Option<String>,
 }
 
 impl LinkChoice {
@@ -1652,7 +1645,25 @@ impl LinkChoice {
 struct LinkRule {
     name: String,
     to: Vec<String>,
-    optional: bool,
+    /// `Some` where the item can do without it: what stands beside it.
+    optional: Option<String>,
+}
+
+/// What stands beside a link that an item can do without, by what the model requires of it
+/// (`require_outgoing`): the links that can stand in for it, or that not every item needs it.
+fn beside_optional(name: &str, rule: &Value) -> Option<String> {
+    let rule = rule.as_object()?;
+    let all = rule.get("any_of").and_then(Value::as_array);
+    let others: Vec<&str> = (all.into_iter().flatten())
+        .filter_map(Value::as_str)
+        .filter(|n| *n != name)
+        .collect();
+    let excused = (rule.get("except").and_then(Value::as_array)).is_some_and(|e| !e.is_empty());
+    Some(match (others.as_slice(), excused) {
+        ([], _) => NOT_NEEDED.to_string(),
+        (o, false) => format!("this or {} is needed", o.join(" or ")),
+        (o, true) => format!("this or {}; not every item needs one", o.join(" or ")),
+    })
 }
 
 /// The links an item of type `t` must have by the model `m`, an error without: each one's
@@ -1673,7 +1684,7 @@ fn link_rules(m: &Value, t: &str) -> Vec<LinkRule> {
         .map(|l| LinkRule {
             name: l["name"].as_str().unwrap_or("").to_string(),
             to: list(&l["to"]),
-            optional: l["require_outgoing"].is_object(),
+            optional: beside_optional(l["name"].as_str().unwrap_or(""), &l["require_outgoing"]),
         })
         .collect()
 }
@@ -1800,12 +1811,12 @@ fn far_row(
                 Some(none) => view! { <span class="muted">{none}</span> }.into_any(),
                 None => view! {
                     {crate::finder::target_box_with(&label, ask, now.into(), first.into(), pick)}
-                    {optional.then(|| view! {
+                    {optional.clone().map(|beside| view! {
                         {crate::effects::part(move || now.with(|n| !n.is_empty()).then(|| view! {
                             <button type="button" class="icon sm" title="Leave the link out" aria-label="Leave the link out"
                                 on:click=move |_| set.run((name.get_value(), None))>{crate::icons::icon(crate::icons::Icon::X)}</button>
                         }))}
-                        <span class="muted hint">{NOT_NEEDED}</span>
+                        <span class="muted hint">{beside}</span>
                     })}
                 }.into_any(),
             })}
@@ -1855,9 +1866,10 @@ fn link_row(l: &LinkChoice, now: Option<&str>) -> String {
             escape(&label)
         ));
     }
-    if l.optional {
+    if let Some(beside) = &l.optional {
+        let beside = escape(beside);
         return format!(
-            "<label class=\"row\"><span class=\"label\">{name}</span><select data-link=\"{name}\"><option value=\"\">None</option>{opts}</select><span class=\"muted hint\">{NOT_NEEDED}</span></label>"
+            "<label class=\"row\"><span class=\"label\">{name}</span><select data-link=\"{name}\"><option value=\"\">None</option>{opts}</select><span class=\"muted hint\">{beside}</span></label>"
         );
     }
     let (class, sel) = match now {
@@ -2365,7 +2377,7 @@ mod tests {
             start: None,
             to: vec!["sys".into()],
             far,
-            optional: false,
+            optional: None,
         };
         let mut one = choice(false);
         one.own("b".into(), "B".into());
@@ -2538,7 +2550,7 @@ mod tests {
         let short: Vec<(&str, bool, bool, Option<&str>)> = (c.iter())
             .map(|l| {
                 let near = l.near.as_ref().map(|n| n.target.as_str());
-                (l.name.as_str(), l.far, l.optional, near)
+                (l.name.as_str(), l.far, l.optional.is_some(), near)
             })
             .collect();
         assert!(c.iter().all(|l| l.start.is_none()));
@@ -2552,6 +2564,19 @@ mod tests {
         );
         let row = link_row(&c[2], None);
         assert!(row.contains("<option value=\"\">None</option>") && row.contains(NOT_NEEDED));
+        // One that another link can stand in for is needed, that or the other.
+        let rule = |v: Value| beside_optional("verifies", &v);
+        let any = json!(["verifies", "verifies_part"]);
+        assert_eq!(
+            rule(json!({"severity": "error", "any_of": any})).unwrap(),
+            "this or verifies_part is needed"
+        );
+        assert_eq!(
+            rule(json!({"any_of": any, "except": [{"items": "x", "reason": "y"}]})).unwrap(),
+            "this or verifies_part; not every item needs one"
+        );
+        assert_eq!(rule(except.clone()).unwrap(), NOT_NEEDED);
+        assert!(rule(json!(true)).is_none());
         assert!(
             !row.contains("required") && !row.contains("unchosen"),
             "{row}"

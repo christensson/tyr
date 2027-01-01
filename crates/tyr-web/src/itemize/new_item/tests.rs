@@ -839,6 +839,12 @@ fn a_new_test_starts_where_the_server_says() {
     let read = typed.follow(source(&was, 9, "test"), Some("T-1"));
     assert!(!read.reading());
     assert_eq!(read.at, Some(Spot::Line(9)));
+    // The same name pasted over it: nobody would read it again. Another one is read.
+    let mut pasted = read.clone();
+    pasted.type_file(" tests/a.rs\n");
+    assert_eq!(pasted, read);
+    pasted.type_file("tests/b.rs");
+    assert!(pasted.reading() && pasted.file.file == "tests/b.rs");
     assert_eq!(
         read.follow(source(&was, 0, "part"), Some("T-1")).at,
         Some(Spot::End)

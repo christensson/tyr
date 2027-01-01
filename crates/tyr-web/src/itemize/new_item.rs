@@ -485,6 +485,21 @@ impl New {
         self.at = Some(Spot::End);
     }
 
+    /// The file as typed or pasted now. The same one again keeps what was read of it: nothing
+    /// reads a file again whose name did not change, and the form would wait for it for ever.
+    pub fn type_file(&mut self, typed: &str) {
+        let file = typed.trim();
+        if self.file.file == file {
+            return;
+        }
+        // Until it is read, as the one before it: nothing comes and goes between two letters.
+        self.go_to(Places {
+            file: file.to_string(),
+            fresh: self.file.fresh,
+            ..Default::default()
+        });
+    }
+
     /// The heading's line.
     pub fn line(&self) -> Option<usize> {
         match &self.ask {
