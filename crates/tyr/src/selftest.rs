@@ -18,6 +18,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tyr_core::written::file;
 
 use crate::cli::Format;
 use crate::out_file::{self, OutFile};
@@ -1466,9 +1467,9 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
         std::fs::write(file, events::text(&report, &index))
             .with_context(|| format!("cannot write {}", file.display()))?;
     }
-    let markdown = out_file::clean(&report::markdown(&report));
+    let markdown = file::clean(&report::markdown(&report));
     let json = out_file::json(&report)?;
-    let page = || out_file::sealed(&out_file::clean(&report::page(&report)));
+    let page = || file::sealed(&file::clean(&report::page(&report)));
     let mut printed = match format {
         Format::Json => json.clone(),
         Format::Text => markdown.clone(),
@@ -1481,7 +1482,7 @@ pub(crate) fn run(options: Options, given: Option<Format>) -> Result<std::proces
     if let Some(file) = file {
         match file.format {
             Format::Json => file.write(&json)?,
-            Format::Text => file.write(&out_file::sealed(&markdown))?,
+            Format::Text => file.write(&file::sealed(&markdown))?,
             Format::Html => file.write(&page())?,
         }
         if text {

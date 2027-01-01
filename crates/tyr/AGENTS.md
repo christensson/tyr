@@ -10,7 +10,7 @@ the skill `tyr-ux`.
   `cli.rs` `main.rs` (clap), `selftest.rs` (`tyr self-test`: the cases, which
   `build.rs` embeds, run through this binary; `selftest/built.rs` the cases built at run
   time, `selftest/report.rs` its report as a tree for the core's writers (ADR 0074), `selftest/known.rs` the known issues of its
-  version, `selftest/events.rs` `--events`; ADR 0040), `out_file.rs` (`--out FILE` of `report` and `self-test`: what may be replaced; ADR 0041), `render.rs` (text output: traits, `Styles`, shared helpers)
+  version, `selftest/events.rs` `--events`; ADR 0040), `out_file.rs` (`--out FILE` of `report` and `self-test`: what may be replaced; the text is the core's, `written/file.rs`; ADR 0041), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
   `for_tools`, `release_notes` `diff --markdown`; a report's Markdown is the core's `written.rs`), `mcp.rs` (`mcp/guide.rs` `tyr_guide`; `mcp/answer.rs` how large an
   answer may be: parts, the text alone, what narrows each tool), `complete.rs`

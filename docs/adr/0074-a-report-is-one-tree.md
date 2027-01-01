@@ -43,6 +43,10 @@ went into the Markdown as they were.
 - **It lives in `tyr-core`.** `tyr-server` depends on no other crate of tyr's and must be able to
   hand a report out. A document that is handed on is no user interface: what a UI shows stays in
   the UIs (ADR 0001).
+- **A file's text is made in one place** (`written/file.rs`, `ReportResult::file`): the writer's text without
+  escape sequences and with its seal (ADR 0041). `--out` only says where it may go. So two front ends
+  can't hand out files that differ by a byte. The module is not built for the browser, which gets the
+  text from the server.
 
 ## Alternatives
 

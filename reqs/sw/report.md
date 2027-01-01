@@ -133,6 +133,20 @@ Making the text of a report (SW-REP-7) from its result shall take time that grow
 ```
 
 ```xml tyr
+<tyr-item id="2debd554-a239-40d1-ab60-4db02a674e15" type="sw-req" status="implemented">
+```
+
+### The same file from every front end
+
+Wherever tyr hands out a report as a file, its text shall be, byte for byte, what `tyr report --out FILE` writes with the same options on the same files and versions. The command that tyr shows beside such a file shall have each of its options, with words a shell would read otherwise in quotes, so that running it writes that file. The name given to the file shall say the project, which report it is, the version a change is compared with, the commit and whether files are uncommitted, in at most 80 characters that are good on every system (`A-Z a-z 0-9 . _ -`), and shall be no name that Windows keeps for a device.
+
+```xml tyr
+<tyr-field name="key">SW-REP-26</tyr-field>
+<tyr-link type="refines" target="3b53b28a-b3f1-4e4f-89eb-08e7dacc4100"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="a4e7a76f-cf88-490a-b9cc-1134e69218f5" type="sw-req" status="implemented" uses="U5">
 ```
 

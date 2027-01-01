@@ -40,6 +40,7 @@ use tyr_core::api::{self, Access, At, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::lock::cut_off;
 use tyr_core::model::Model;
+use tyr_core::written::file::Form;
 
 /// The allocator on Linux, whichever C library tyr is built for (ADR 0072): musl's has one lock
 /// for all threads, and glibc's keeps what a server of many projects has freed.
@@ -2258,11 +2259,8 @@ fn run_project(
             let format = report_to.as_ref().map_or(f, |file| file.format);
             let text = match format {
                 Format::Json => out_file::json(&r)?,
-                Format::Text => out_file::sealed(&out_file::clean(&r.text(&Styles {
-                    color: false,
-                    tools: false,
-                }))),
-                Format::Html => out_file::sealed(&out_file::clean(&r.html())),
+                Format::Text => r.file(Form::Markdown),
+                Format::Html => r.file(Form::Html),
             };
             match report_to {
                 None => out(&text)?,

@@ -26,8 +26,10 @@ uuid.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
-# The browser has the same interface over one engine (ADR 0020, "One regex engine").
+# The browser has the same interface over one engine (ADR 0020, "One regex engine"). `anstream`,
+# the program's too: a report's file leaves out escape sequences as standard output does.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anstream.workspace = true
 regex.workspace = true
 
 # The web app (crates/tyr-web) uses the core's types and pure functions in the browser.

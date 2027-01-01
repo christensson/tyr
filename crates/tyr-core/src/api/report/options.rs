@@ -5,74 +5,112 @@ use std::path::{Component, Path};
 
 use super::{DIFF_LIMIT, DiffMarks, ReportArgs};
 use crate::api::events::{as_given, glob_dir, plain, shown, slashed};
-use crate::api::{Workspace, command_word};
+use crate::api::{Workspace, command_word as word, operands};
 
 /// The options of `args` that change what a report for `ws` says, as on the command line. No
 /// path of the machine is among them.
 pub(super) fn given(ws: &Workspace, args: &ReportArgs) -> Vec<String> {
-    // Every field: a new one is not forgotten here.
-    let ReportArgs {
-        paths: _, // The manifest's `scope`.
-        since,
-        base,
-        head,
-        strict,
-        summary,
-        limit,
-        sections,
-        fields,
-        diff_marks,
-        diff_limit,
-        events,
-        group_by,
-    } = args;
-    let mut out: Vec<String> = Vec::new();
-    let mut flag = |name: &str, value: Option<String>| match value {
-        Some(v) => out.push(format!("--{name} {}", command_word(&v))),
-        None => out.push(format!("--{name}")),
-    };
-    if ws.locations.skip {
-        flag("no-externals", None);
-    }
-    for (name, rev) in [
-        ("since", since),
-        ("base", base),
+    let args = ReportArgs {
+        paths: Vec::new(), // The manifest's `scope`.
         // A baseline of a version is that of a checkout of it, which has no such option: the
         // manifest names the commit.
-        ("head", if base.is_some() { head } else { &None }),
-    ] {
-        if let Some(rev) = rev {
-            flag(name, Some(rev.clone()));
+        head: args.head.clone().filter(|_| args.base.is_some()),
+        events: (args.events.iter().map(|e| e.trim()))
+            .filter(|e| !e.is_empty())
+            .map(|e| file(ws, e))
+            .collect(),
+        ..args.clone()
+    };
+    args.options(ws.locations.skip)
+}
+
+impl ReportArgs {
+    /// The command that writes this report into the file `out`, whose ending says its form. `global`:
+    /// the options of every command, each name with its value (`--project`, `lib`); `skip`: as a
+    /// tyr started with `--no-externals`. The files of a run stand in it as they are given here, so
+    /// it is for the directory they are relative to.
+    pub fn command(&self, global: &[(&str, &str)], skip: bool, out: &str) -> String {
+        let mut all = vec!["tyr".to_string()];
+        all.extend(
+            global
+                .iter()
+                .map(|(name, value)| format!("{name} {}", word(value))),
+        );
+        all.push("report".into());
+        all.extend(self.options(skip));
+        all.push(format!("--out {}", word(out)));
+        let paths: Vec<String> = self.paths.iter().map(|p| word(p)).collect();
+        if !paths.is_empty() {
+            all.push(operands(&paths));
         }
+        all.join(" ")
     }
-    for (name, on) in [("strict", strict), ("summary", summary)] {
-        if *on {
-            flag(name, None);
+
+    /// Every option but the paths that is not at its default, as on the command line; `skip`:
+    /// without the external projects.
+    fn options(&self, skip: bool) -> Vec<String> {
+        // Every field: a new one is not forgotten here.
+        let ReportArgs {
+            paths: _,
+            since,
+            base,
+            head,
+            strict,
+            summary,
+            limit,
+            sections,
+            fields,
+            diff_marks,
+            diff_limit,
+            events,
+            group_by,
+        } = self;
+        let mut out: Vec<String> = Vec::new();
+        let mut flag = |name: &str, value: Option<String>| {
+            out.push(match value {
+                // Else it would be read as the next flag.
+                Some(v) if v.starts_with('-') => format!("--{name}={}", word(&v)),
+                Some(v) => format!("--{name} {}", word(&v)),
+                None => format!("--{name}"),
+            });
+        };
+        if skip {
+            flag("no-externals", None);
         }
+        for (name, rev) in [("since", since), ("base", base), ("head", head)] {
+            if let Some(rev) = rev {
+                flag(name, Some(rev.clone()));
+            }
+        }
+        for (name, on) in [("strict", strict), ("summary", summary)] {
+            if *on {
+                flag(name, None);
+            }
+        }
+        if let Some(n) = limit {
+            flag("limit", Some(n.to_string()));
+        }
+        for s in sections {
+            flag("section", Some(s.name().to_string()));
+        }
+        for f in fields {
+            flag("field", Some(f.clone()));
+        }
+        match diff_marks {
+            DiffMarks::Html => {}
+            DiffMarks::Markdown => flag("diff-marks", Some("markdown".to_string())),
+        }
+        if let Some(n) = diff_limit.filter(|n| *n != DIFF_LIMIT) {
+            flag("diff-limit", Some(n.to_string()));
+        }
+        for e in events {
+            flag("events", Some(e.clone()));
+        }
+        if !group_by.is_empty() {
+            flag("group-by", Some(group_by.join(",")));
+        }
+        out
     }
-    if let Some(n) = limit {
-        flag("limit", Some(n.to_string()));
-    }
-    for s in sections {
-        flag("section", Some(s.name().to_string()));
-    }
-    for f in fields {
-        flag("field", Some(f.clone()));
-    }
-    match diff_marks {
-        DiffMarks::Html => {}
-        DiffMarks::Markdown => flag("diff-marks", Some("markdown".to_string())),
-    }
-    if let Some(n) = diff_limit.filter(|n| *n != DIFF_LIMIT) {
-        flag("diff-limit", Some(n.to_string()));
-    }
-    for e in events.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
-        flag("events", Some(file(ws, e)));
-    }
-    if !group_by.is_empty() {
-        flag("group-by", Some(group_by.join(",")));
-    }
-    out
 }
 
 /// A file or glob of a run as the manifest may name it: relative to the project's root when
@@ -204,6 +242,44 @@ mod tests {
         assert_eq!(
             said(&ws, json!({"strict": true})),
             ["--no-externals", "--strict"]
+        );
+    }
+
+    /// <tyr-item id="1f6edd49-6613-47b0-8f04-49745668a7a8" type="unittest">
+    /// The command of a report has each of its options, the version of a baseline, the run's files as
+    /// they were given and the paths too, the options of every command, `--no-externals` and the file; words with
+    /// a space or a sign of the shell's in quotes, and a value or path that begins with `-` so that it is
+    /// read as no flag.
+    /// <tyr-link type="verifies" target="2debd554-a239-40d1-ab60-4db02a674e15"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_command_has_every_option() {
+        let command = |args: Value, global: &[(&str, &str)], skip| {
+            let args: ReportArgs = serde_json::from_value(args).unwrap();
+            args.command(global, skip, "r.md")
+        };
+        assert_eq!(command(json!({}), &[], false), "tyr report --out r.md");
+        assert_eq!(
+            command(
+                json!({
+                    "head": "v1.0", "since": "HEAD~1", "strict": true, "summary": true, "limit": 5,
+                    "sections": ["items"], "fields": ["asil"], "diff_marks": "markdown",
+                    "diff_limit": 9, "events": ["/logs/*.xml", "it's å.log", "-x.log"],
+                    "group_by": ["asil", "rig"], "paths": ["reqs", "-a b"],
+                }),
+                &[("-C", "a b"), ("--project", "lib")],
+                true
+            ),
+            concat!(
+                "tyr -C \"a b\" --project lib report --no-externals --since \"HEAD~1\" --head v1.0 ",
+                "--strict --summary --limit 5 --section items --field asil --diff-marks markdown ",
+                "--diff-limit 9 --events \"/logs/*.xml\" --events \"it's å.log\" ",
+                "--events=-x.log --group-by asil,rig --out r.md -- reqs \"-a b\""
+            )
+        );
+        assert_eq!(
+            command(json!({"base": "main", "head": "$x"}), &[], false),
+            "tyr report --base main --head '$x' --out r.md"
         );
     }
 

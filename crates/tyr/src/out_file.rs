@@ -1,8 +1,9 @@
 //! `--out FILE` of `tyr report` and `tyr self-test`: which format a file gets, what may be
-//! replaced there, and the text as it is both printed and written (ADR 0041).
+//! replaced there, and JSON as it is both printed and written (ADR 0041); the text of the other
+//! forms is the core's (`tyr_core::written::file`).
 //!
 //! The dangerous error is a file of the user's replaced by a report. So an older report is known
-//! by a digest of what it says ([`sealed`]), and what is not surely one stays.
+//! by a digest of what it says ([`is_sealed`]), and what is not surely one stays.
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,7 @@ use tyr_core::{err, store};
 
 use crate::cli::Format;
 use tyr_core::written::MARKER;
+use tyr_core::written::file::{clean, is_sealed};
 use tyr_core::written::html::START;
 use tyr_core::written::no_tags::{TAGS, holds_tag};
 
@@ -98,11 +100,6 @@ pub(crate) fn names_a_file(path: &Path) -> bool {
     by_ending(path).is_some() && !store::is_dir(path)
 }
 
-/// `text` as both ways write it: without the escape sequences that standard output leaves out.
-pub(crate) fn clean(text: &str) -> String {
-    anstream::adapter::strip_str(text).to_string()
-}
-
 /// `value` as JSON, a tag of tyr's in a text written so that no reader takes it for one.
 pub(crate) fn json(value: &impl Serialize) -> Result<String> {
     // A `<` is only ever in a string.
@@ -111,34 +108,6 @@ pub(crate) fn json(value: &impl Serialize) -> Result<String> {
         text = text.replace(tag, &tag.replace('<', "\\u003c"));
     }
     Ok(clean(&text) + "\n")
-}
-
-/// What the line below a Markdown report's heading, or the marker of a page, says before the
-/// digest and after it: a comment, which no reader sees.
-const SEAL: (&str, &str) = (
-    "<!-- sha256 ",
-    ": with this, --out knows its own report -->",
-);
-
-/// A Markdown report or a page with the digest of its text below its head: one that somebody
-/// wrote in is then none that may be replaced.
-pub(crate) fn sealed(text: &str) -> String {
-    let end = match text.strip_prefix(START) {
-        Some(_) => START.len(),
-        None => text
-            .find("\n# ")
-            .filter(|_| text.starts_with(MARKER))
-            .map_or(0, |k| k + 1),
-    };
-    let end = end + text[end..].find('\n').map_or(0, |k| k + 1);
-    let digest = tyr_core::model::sha256_hex(text.as_bytes());
-    format!(
-        "{}{}{digest}{}\n{}",
-        &text[..end],
-        SEAL.0,
-        SEAL.1,
-        &text[end..]
-    )
 }
 
 /// Whether `text` is a report that tyr wrote, as it wrote it.
@@ -158,9 +127,7 @@ fn is_sealed_report(text: &str) -> bool {
         Some(rest) => rest.starts_with("\n# tyr report: "),
         None => text.starts_with("# tyr self-test report\n"),
     };
-    // Without its line, and with it again: the same, or somebody changed it.
-    let seal = (text.lines().take(3)).find(|l| l.starts_with(SEAL.0) && l.ends_with(SEAL.1));
-    heading && seal.is_some_and(|l| sealed(&text.replacen(&format!("{l}\n"), "", 1)) == text)
+    heading && is_sealed(text)
 }
 
 fn is_json_report(text: &str) -> bool {
@@ -189,6 +156,8 @@ fn is_json_report(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use tyr_core::written::file::sealed;
+
     use super::*;
 
     const REPORT: &str = concat!(

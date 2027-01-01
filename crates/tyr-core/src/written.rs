@@ -18,6 +18,8 @@ mod baseline;
 mod change;
 mod code;
 mod events;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod file;
 pub mod html;
 mod manifest;
 pub mod markdown;
