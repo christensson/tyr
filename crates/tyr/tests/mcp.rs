@@ -4484,3 +4484,36 @@ fn an_assistant_reviews_only_links_it_names() {
     let mut c = Client::start_with(&home, &["--write-externals"]);
     common::reviews_only_named_links(d.path(), |name, args| c.call(name, args));
 }
+
+/// <tyr-item id="10a29cea-814e-4b7f-b203-95c53580b871" type="integrationtest">
+/// The text that `tyr_events` and `tyr_report` answer names no tester, neither of a run nor of a
+/// result, and says how many more fields the file has; the data beside it keeps them.
+/// <tyr-link type="verifies" target="5cc9024c-fa22-4a1a-a242-9629c6a7538c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_tester_in_the_text_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/events-fields-beside");
+    common::copy_dir(&case, p);
+    let mut c = Client::start(p, true);
+    for (tool, args) in [
+        ("tyr_events", json!({"paths": ["run.log"]})),
+        ("tyr_events", json!({"paths": ["run.log"], "summary": true})),
+        ("tyr_report", json!({"events": ["run.log"]})),
+        ("tyr_info", json!({"events": ["run.log"]})),
+    ] {
+        let r = c.call(tool, args.clone());
+        assert_ne!(r["isError"], true, "{tool}: {r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("Example"), "{tool} {args}: {text}");
+        if tool != "tyr_info" {
+            let data = r["structuredContent"].to_string();
+            assert!(data.contains("Maria Example"), "{tool} {args}: {data}");
+            // The list of sources, which a summary counts.
+            let listed = args["summary"] != true;
+            assert_eq!(text.contains("3 fields in the file"), listed, "{text}");
+        }
+    }
+}

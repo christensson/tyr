@@ -409,3 +409,67 @@ fn a_pass_over_a_link_without_review_leads_there() {
         "1 demo/part:req: 1 pass, ?over a link with no review recorded"
     );
 }
+
+/// <tyr-item id="324df30a-63d0-4750-9fa2-366196e2d43f" type="unittest">
+/// The first page says beside the passing tests of an event type that goes through no link how
+/// many of them are outdated, and of one that goes through links, where the counts are of items,
+/// how many outdated passes stand below none of them; in the counts of Results both stand
+/// beside the tests. Without an outdated pass neither says a word of it.
+/// <tyr-link type="verifies" target="6da6b174-017f-439c-ba38-9b5de7eec5a1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn outdated_passes_no_item_tells() {
+    let d = tempfile::tempdir().unwrap();
+    let work = crate::store::canonical(d.path()).unwrap();
+    let case = cases::cases_dir().join("events-change-reworded");
+    let args = ["--events", "run.log"].map(String::from);
+    if cases::events_change_report(&case, &work, &args).is_err() {
+        // No git here.
+        return;
+    }
+    let first_page = || {
+        let ws = Workspace::open(&work, Access::ReadOnly).unwrap();
+        let info_args = info::InfoArgs {
+            events: vec!["run.log".into()],
+            ..Default::default()
+        };
+        let args = ResultsArgs {
+            paths: vec!["run.log".into()],
+            head: None,
+        };
+        let first = said(&info::run(&ws, &info_args).unwrap().how_far).remove(0);
+        (
+            first,
+            results(&ws, &args, &Kept::default()).counts.remove(0),
+        )
+    };
+    let rewrite = |file: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(work.join(file)).unwrap();
+        assert!(text.contains(from), "{text}");
+        std::fs::write(work.join(file), text.replace(from, to)).unwrap();
+    };
+    // T-3 reads otherwise now than in the run, and is below no requirement any more.
+    let link = "\n<tyr-link type=\"verifies\" target=\"aaaaaaaa-0000-4000-8000-000000000003\"/>";
+    rewrite("r.md", link, "");
+    let (first, counts) = first_page();
+    assert!(
+        first.ends_with("?1 outdated pass outside these items"),
+        "{first}"
+    );
+    assert!(
+        counts.starts_with("4 targets: 1 fail, 3 pass, 2 of them outdated; "),
+        "{counts}"
+    );
+    rewrite("tyr-model.yaml", ", through: [verifies]", "");
+    let (first, counts) = first_page();
+    assert_eq!(first, "4 test: 3 pass, ?1 of them outdated, !1 fail");
+    assert_eq!(counts, "4 targets: 1 fail, 3 pass, 1 of them outdated");
+    rewrite(
+        "r.md",
+        "Reads the voltage ten times.",
+        "Reads the voltage once.",
+    );
+    let (first, counts) = first_page();
+    assert_eq!(first, "4 test: 3 pass, !1 fail");
+    assert_eq!(counts, "4 targets: 1 fail, 3 pass");
+}

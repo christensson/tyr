@@ -411,6 +411,7 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
                 (f["show"] == true, FieldMark::Shown),
                 (f["multiple"] == true, FieldMark::Multiple),
                 (f["suspect"] == false, FieldMark::NotSuspect),
+                (f["with_results"] == true, FieldMark::WithResults),
                 (f["added_here"] == true, FieldMark::AddedHere),
                 (f["type_here"] == true, FieldMark::TypeHere),
             ];
@@ -425,6 +426,7 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
                         FieldMark::NotSuspect => {
                             ("dim", "a change to it does not make links suspect")
                         }
+                        FieldMark::WithResults => ("", "stands beside each result"),
                         FieldMark::AddedHere => ("dim", "not in the type as taken"),
                         FieldMark::TypeHere => ("dim", "the type taken has another"),
                     };

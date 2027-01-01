@@ -128,7 +128,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   not items: `event_sources:` types the run (commit with `role: commit`, environment),
   `events:` the results (`targets` the item types, `fields`, and an `outcome` with the
   field, the values that `pass` and `fail`, and the links it goes `through`, such as
-  `verifies`). The run writes `<tyr-event target="FULL ID" status="passed"/>` into its own
+  `verifies`). Only fields with `with_results: true` stand beside a result (the day, the
+  measured value; not who tested). The run writes `<tyr-event target="FULL ID" status="passed"/>` into its own
   logs or XML; never add result items or fields such as `test_passed` to the project.
   One pass is enough unless the source type names what makes runs different
   (`expect_each: [machine]`, enum or bool fields): a result is then needed from each.

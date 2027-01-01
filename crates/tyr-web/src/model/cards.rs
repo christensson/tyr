@@ -779,10 +779,12 @@ mod tests {
     /// <tyr-item id="ac1e865f-4621-4614-a996-f0173017d4d4" type="unittest">
     /// The model's event types and sources have a section each, in the contents row too, in
     /// `tyr model`'s words: targets, sources, outcome, where a result counts, what is out of
-    /// scope with its reason, the runs a result is expected in, and the fields; the table under
-    /// the matrix says the same of each event type, one without an outcome that it annotates.
+    /// scope with its reason, the runs a result is expected in, and the fields, marked where
+    /// they stand beside the results; the table under the matrix says the same of each event
+    /// type, one without an outcome that it annotates.
     /// Every text of the model is escaped, and a model without events has none of it.
     /// <tyr-link type="verifies" target="357ce465-e96d-44fd-a180-384d08801101"></tyr-link>
+    /// <tyr-link type="verifies" target="7c851fbb-b225-46c8-8b36-788000df25c9"></tyr-link>
     /// </tyr-item>
     #[test]
     fn events_in_cards_and_table() {
@@ -791,10 +793,12 @@ mod tests {
             "links": [{"name": "verifies", "from": ["test"], "to": ["req"]}],
             "event_sources": [{"name": "run", "default_event": "result", "commit": "sha",
                 "expect_each": ["rig"], "taken_from": ["a/b"],
-                "fields": [{"name": "rig", "type": "enum", "values": ["x", "y", "z"]}]}],
+                "fields": [{"name": "rig", "type": "enum", "values": ["x", "y", "z"]},
+                    {"name": "day", "type": "string", "with_results": true}]}],
             "events": [
                 {"name": "result", "label": "Test <i>results</i>", "sources": ["run"],
-                 "targets": ["test", "a/b:case"], "fields": [{"name": "status", "type": "string"}],
+                 "targets": ["test", "a/b:case"], "fields": [{"name": "status", "type": "string"},
+                    {"name": "sheet", "type": "string", "with_results": true}],
                  "outcome": {"field": "status", "pass": ["ok"], "fail": ["<bad>"], "through": ["verifies"]},
                  "out_of_scope": [{"items": "type == \"req\"", "sources": null, "reason": "Not <here>."}]},
                 {"name": "size", "label": "Sizes", "targets": ["req"]}]
@@ -818,6 +822,8 @@ mod tests {
             assert!(h.contains(want), "{want}\n{h}");
         }
         assert!(!h.contains("<i>") && !h.contains("<bad>") && !h.contains("<here>"));
+        // `sheet` of the event type and `day` of the source, and no other field.
+        assert_eq!(h.matches("beside results").count(), 2, "{h}");
         let toc: Vec<String> = rows::contents(&m).into_iter().map(|c| c.0).collect();
         let at = |x: &str| toc.iter().position(|t| t == x).unwrap();
         assert!(at("links") < at("events") && at("events") < at("event-sources"));

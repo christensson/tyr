@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12). Adds to ADR 0044 (events), whose list of things left for later
 named the target's fingerprint per event; uses ADR 0006 (reviewed links) and ADR 0041 (the
-project as another version holds it). Amended 2027-01: a link younger than the run is told.
+project as another version holds it). Amended 2027-01: a link younger than the run is told,
+and a count of tests says how many passes are outdated.
 
 ## Context
 
@@ -20,6 +21,11 @@ commit the run names.
   item out of scope of the run (ADR 0046) stays out of scope.
 - **The target keeps its own outcome.** It did pass; what is in question is what that shows
   of the item. The mark stands at the item, beside the target's name.
+- **A count of targets says how many of its passes are outdated** (added 2027-01): `3 pass, 2 of them
+  outdated`, and the target's row names the items (`outdated for R-1`). "3 pass" alone was read as the
+  whole answer. A target counts once, however many of its links are outdated. It is the only doubt
+  beside a count of targets, as the others are of a link and stand beside the counts of items. Of none
+  nothing is said, never "0 outdated", which would claim a comparison that may not have been possible.
 - **A suspect link marks a pass**, found by the rule `tyr check` has. A link never reviewed
   does not: it says nothing of a change.
 - **A pass over a link with no review recorded stays a pass and is told as one** (added

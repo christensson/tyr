@@ -744,7 +744,8 @@ links](review-and-history.md#reviewed-links).
 ## Events
 
 `event_sources:` and `events:` type what a run says of the items, such as test results: the
-run's own fields (a field with `role: commit` names the version), the results' fields, the
+run's own fields (a field with `role: commit` names the version), the results' fields (of both, those
+with `with_results: true` stand beside each result, as the day, never who tested), the
 item types they annotate, and an optional `outcome` (the field that judges, the values that
 pass and fail, the links it goes through) with, beside it, optional `out_of_scope` rules:
 what a run is not meant to judge, and why. `expect_each` of an event source names the fields

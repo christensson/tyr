@@ -590,7 +590,8 @@ fields whose changes do not count.
 A card per item type follows: its items (**N items** opens Search with them), where they are
 written, the key pattern, the links it makes and receives, its template and wording rules,
 and its fields with their values and marks as the terminal UI words them (`required`,
-`unique`, `shown`, `several`, `not in review fingerprints`, `derived` with its template).
+`unique`, `shown`, `several`, `not in review fingerprints`, `beside results`, `derived` with its
+template).
 Then the link types with their direction, coverage, review and number of links, the event types
 (what they judge, which values pass and fail, where a result counts, and what is out of scope of
 a run and why), the event sources (their fields, the one with the commit, and the runs a result

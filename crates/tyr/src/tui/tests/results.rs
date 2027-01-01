@@ -708,3 +708,41 @@ fn an_answer_under_a_dialog_leaves_the_doubt() {
     until(&mut app, "looked at", |a| a.results.doubt().is_none());
     assert!(!app.results.job.as_ref().is_some_and(|j| j.judges));
 }
+
+/// <tyr-item id="af75e73c-0612-4ab6-bddf-4c55480ef2b8" type="unittest">
+/// With a tester in two sources and in their events, no screen of Results names one, on any
+/// row, nor does the Model's: there the day, the sheet and the measured value, which stand in the
+/// rows, are marked as such, and the fields of a tester and of the other types are not.
+/// <tyr-link type="verifies" target="5cc9024c-fa22-4a1a-a242-9629c6a7538c"></tyr-link>
+/// <tyr-link type="verifies" target="7c851fbb-b225-46c8-8b36-788000df25c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_tester_on_any_screen() {
+    let d = tempfile::tempdir().unwrap();
+    let case =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases/events-fields-beside");
+    copy_dir(&case, d.path());
+    settle(d.path());
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.name_results(args("run.log"));
+    app.open_results();
+    quiet(&mut app);
+    let mut seen = String::new();
+    for _ in 0..30 {
+        for (w, h) in [(200, 45), (100, 32), (70, 24)] {
+            let s = screen(&app, w, h);
+            assert!(!s.contains("Example"), "{w}:\n{s}");
+            seen.push_str(&s);
+        }
+        app.handle_key(key(KeyCode::Down));
+    }
+    let beside = "2026-12-20, sheet 27, Measured 20.4 mm";
+    assert!(seen.contains(beside), "{seen}");
+    assert!(!seen.contains("19.9 mm"), "{seen}");
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 160, 110);
+    assert!(!s.contains("Example"), "{s}");
+    // `date` and `sheet` of `run`, `measured` of `result`.
+    assert_eq!(s.matches("beside results").count(), 3, "{s}");
+}

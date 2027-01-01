@@ -966,7 +966,7 @@ Typing in the text editor shall lay out the items of the document around it agai
 
 ### Results in the web UI
 
-The web UI shall take the files of a test run when it starts (`tyr webui --events PATH`, repeatable) and show in Check, beside the problems and the coverage, what they leave open, with the words, order, states and rows of the terminal UI (SW-TUI-62), from the requirement down to the line in the log, whose place can be copied. It judges nothing itself: verdict, counts, rows and what stands out are the core's.
+The web UI shall take the files of a test run when it starts (`tyr webui --events PATH`, repeatable) and show in Check, beside the problems and the coverage, what they leave open, with the words, order, states and rows of the terminal UI (SW-TUI-62), from the requirement down to the line in the log, whose place can be copied. It judges nothing itself: verdict, counts, rows and what stands out are the core's. No field of a file that the model does not name stands there, nor in a tooltip (SW-EVT-30).
 
 What is shown shall never be more than it is:
 

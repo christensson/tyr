@@ -185,6 +185,12 @@ link rule `require_outgoing`. In JSON: `events` and `targets` of each source,
 and `without_result` of the event type. `ok` in JSON is the exit status, so it is true over a
 failed test without `--strict`; `all_pass` says whether everything passes.
 
+**Which fields stand there.** Beside a result, in text and in both UIs, stand only the fields
+that the model gives [`with_results: true`](#the-model), those of the run first. The list of
+sources also shows the commit and the fields that tell the runs apart, and says how many more the
+file has: `1 more field in the file`. A value missing here, such as a measured one, is in the file,
+and stands beside its results once the model names its field. JSON keeps every field.
+
 ### A target's outcome
 
 Over all the target's events of the type: `fail` when any event fails,
@@ -261,8 +267,17 @@ the type, the text and the fields, not line endings, the place of the item, its 
 `suspect: false`. One run that passed with both as they read now is enough, so running the
 test again ends it.
 
-The test itself still reads `pass`: it did pass. In JSON `suspect`, `changed_since` (the commits)
-and `changed` (the names) mark it at the item.
+The test itself still reads `pass`: it did pass. But its row names the requirement, and the count of
+the tests says how many of those that pass are outdated, each once however many of its links are:
+
+```text
+    pass  T-1 8d0c41aa test  The warning comes within 5 s.  (outdated for SW-1)
+  …
+  3 targets: 3 pass, 1 of them outdated; 2 items through verifies: 1 outdated pass, 1 pass
+```
+
+So do the report and both UIs. In JSON `suspect`, `changed_since` (the commits) and `changed` (the
+names) mark it at the item, `outdated_for` at the test, and `pass_outdated` stands beside the counts.
 
 **A link younger than the run.** A test that passed and was linked to a requirement only
 afterwards still passes it: neither reads otherwise than in the run. But nobody looked at that
@@ -474,7 +489,8 @@ not all pass: 5 events in 2 files; 0 errors, 1 warning; --strict fails on it
   and the same commit; without `expect_each` or a commit tyr can't tell, and gives the count.
   Which came first it doesn't know.
 - **A run is named** by its `expect_each` fields ([A result in each run](#a-result-in-each-run)),
-  else by the values that tell the runs apart, such as the environment here.
+  else by the values that tell the runs apart, such as the environment here: of fields with
+  `with_results: true`, integers and booleans. Where these don't, by its file and line.
 - **`passed in a file with an error`** is a result that may well be right, in a file that can't
   be relied on. Mend the file first.
 - **What the model excuses** follows, a line for each rule or exception that did something, with
@@ -504,9 +520,9 @@ event_sources:
     # expect_each: [environment]    # optional: a result is expected in each (below)
     fields:
       - {name: commit, type: string, required: true, role: commit}
-      - {name: environment, type: string, required: true}
-      - {name: date, type: string}
-      - {name: tool, type: string}
+      - {name: environment, type: string, required: true, with_results: true}
+      - {name: date, type: string, with_results: true}   # stands beside each result
+      - {name: tool, type: string}                       # only in the file and in JSON
 
 events:
   - name: testrun
@@ -515,7 +531,7 @@ events:
     targets: [test]                 # item types, as a link's `to` (`project:type` too)
     fields:
       - {name: status, type: verdict, required: true}
-      - {name: note, type: string}
+      - {name: note, type: string, with_results: true}
     outcome:                        # optional
       field: status
       pass: [passed]
@@ -531,9 +547,13 @@ events:
   `vcs: git`, a commit other than the project's last one is a warning
   (`events-other-commit`, once for each commit); seven characters or more of its hash name
   it. With it tyr finds the [passes that are outdated](#outdated-passes). Without version
-  control it is only shown. It is the only meaning tyr gives a field. An event type that judges
+  control it is only shown. An event type that judges
   another project's items compares it with that project's commit, or that of the version named ([Another project's
   items](#another-projects-items)).
+- `with_results: true` on a field of either puts its value beside each result. tyr can't know which
+  field says who tested: **don't set it on a field that says who tested**, unless your reports are
+  meant to show that beside what failed. It doesn't warn of it.
+- `role: commit` and `with_results: true` are the only meanings tyr gives a field.
 - Without `outcome`, the events are listed and counted per target (audit records,
   findings). Several event types can share one source type, and a model can hold, say,
   `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`

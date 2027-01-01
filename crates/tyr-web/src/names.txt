@@ -965,6 +965,7 @@ model.fields[].type_here
 model.fields[].unique
 model.fields[].value
 model.fields[].values
+model.fields[].with_results
 model.files
 model.files[].extensions
 model.files[].name

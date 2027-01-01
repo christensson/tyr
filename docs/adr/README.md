@@ -77,5 +77,6 @@ whether it holds and which later decision amends or replaces it.
 - [0070: An item is read by its own project's model](0070-an-item-is-read-by-its-own-model.md)
 - [0071: A table's columns are those of the projects it asks](0071-a-tables-columns-are-those-of-the-projects-it-asks.md)
 - [0072: The Linux program brings its allocator](0072-the-linux-program-brings-its-allocator.md)
+- [0073: Only fields the model names stand beside a result](0073-only-fields-the-model-names-stand-beside-a-result.md)
 
 <!-- End of the generated list -->
