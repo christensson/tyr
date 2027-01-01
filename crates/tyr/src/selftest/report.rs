@@ -337,3 +337,6 @@ fn differences(list: &[String]) -> Vec<String> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;
