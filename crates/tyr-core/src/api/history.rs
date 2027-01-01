@@ -219,8 +219,8 @@ pub struct ImpactResult {
     /// this project's, then those of the projects its model lists (each compared in its own
     /// repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
-    /// What changed in no item, such as code; absent when nothing did. What it means for the
-    /// items is not known.
+    /// Files with items or events that changed in no item; absent when none did. What it means
+    /// for the items is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
     /// Items at a test function (`test_function: true` of their type) whose code below changed
@@ -546,6 +546,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         &outside::Asked {
             changes: &changes,
             versions: &v,
+            base: at.0,
             head: head_at,
             scope: &scope,
             told: Vec::new(),

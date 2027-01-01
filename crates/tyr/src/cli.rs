@@ -1967,9 +1967,10 @@ as the working tree has it, also with --head; an item affected that changed itse
 not listed again. \"Refer to a change\" names what refers to a modified item in its text: no
 link leads there, so nothing waits for a review. In a project that others use, their items
 count when its model lists them under `externals`, and a line says how many items of each the
-change reaches. `Outside of items, 2 files changed: …` counts the files of the project's folder
-that changed in what no item holds, such as code; code beside that folder isn't seen. External projects' changes count: their uncommitted changes, and for
-versions given those of a repository the project shares. Another repository is named in a note:
+change reaches. `Outside of items, 2 files with items or events changed: …` counts those of the
+project's folder that changed in what no item holds. Nothing is said of a file without items and
+events, such as code: `git diff` shows those. External projects' changes count: their
+uncommitted changes, and for versions given those of a repository the project shares. Another repository is named in a note:
 `tyr impact --project ID` compares there.
 
 Examples:
@@ -2067,7 +2068,8 @@ const DIFF_HELP: &str = "\
 An item is compared part by part: its fields by name, its links (added and removed), and
 its text line by line with the changed words marked. tyr compares the items itself, so the
 result does not depend on the version control system. Without an item or a query it also says
-which files of the project's folder changed outside of items, such as code.
+which files with items or events changed outside of items; not code without any, which
+`git diff` shows.
 
 Examples:
   tyr diff REQ-BRK-10                   its uncommitted changes

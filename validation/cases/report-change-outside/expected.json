@@ -95,11 +95,11 @@
     "outside": {
       "count": 6,
       "files": [
-        "code.c",
-        "gone.c",
+        "gone.log",
+        "run.log",
         "table.md",
         "test.rs",
-        "new.c"
+        "new.log"
       ],
       "in_other_projects": 1
     },
@@ -119,8 +119,8 @@
         "outside": {
           "count": 6,
           "files": [
-            "code.c",
-            "gone.c",
+            "gone.log",
+            "run.log",
             "table.md"
           ],
           "in_other_projects": 1
@@ -311,8 +311,8 @@
       "outside": {
         "count": 6,
         "files": [
-          "code.c",
-          "gone.c",
+          "gone.log",
+          "run.log",
           "table.md"
         ],
         "in_other_projects": 1

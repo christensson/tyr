@@ -1024,8 +1024,8 @@ fn report_names_tests_whose_code_changed() {
 
 /// <tyr-item id="afa9bbe1-05be-4538-9dc6-a8d0f5f95c3d" type="integrationtest">
 /// `report --base` always says in its verdict what changed outside of items: how many files with
-/// the first three, also with `--summary`, or none in the project's folder or under the paths
-/// given, where a file beside the folder changed too. The list names as many as `--limit`, else 50;
+/// items or events with the first three, also with `--summary`, or no such file in the project's
+/// folder or under the paths given, where code there and a file beside the folder changed. The list names as many as `--limit`, else 50;
 /// `--since` has the line, and nothing where none changed. The check and the exit status stay.
 /// <tyr-link type="verifies" target="0cef1961-6854-454e-8f48-d0cd2c152c83"></tyr-link>
 /// </tyr-item>
@@ -1054,18 +1054,22 @@ fn report_counts_files_outside_of_items() {
         r.stdout
     };
     write_file(top, "beside.c", "2\n");
-    let none = "\n**Outside of items:** none in the project's folder\n";
+    // Code without items or events is not told of, and the line says what was looked at.
+    write_file(p, "code.c", "1\n");
+    let none =
+        "\n**Outside of items:** no file with items or events changed in the project's folder\n";
     assert!(of(&["--base", "HEAD"]).contains(none));
     assert!(!of(&["--since", "HEAD"]).contains("utside of items"));
     for n in 10..70 {
-        write_file(p, &format!("{n}.c"), "1\n");
+        let event = "<tyr-event target=\"T-1\" status=\"passed\"/>\n";
+        write_file(p, &format!("{n}.c"), event);
     }
-    let three = "60 files changed: `10.c`, `11.c`, `12.c` and 57 more\n";
+    let three = "60 files with items or events changed: `10.c`, `11.c`, `12.c` and 57 more\n";
     let verdict = format!("\n**Outside of items:** {three}");
     let line = format!("\nOutside of items, {three}");
     let out = of(&["--base", "HEAD"]);
     assert!(out.contains(&verdict), "{out}");
-    let list = "\nOutside of items, 60 files changed:\n\n- `10.c`\n- `11.c`\n";
+    let list = "\nOutside of items, 60 files with items or events changed:\n\n- `10.c`\n- `11.c`\n";
     assert!(out.contains(list), "{out}");
     assert!(out.contains("- `59.c`\n\nand 10 more\n"), "{out}");
     let out = of(&["--base", "HEAD", "--limit", "60"]);
@@ -1076,7 +1080,7 @@ fn report_counts_files_outside_of_items() {
     let out = of(&["--base", "HEAD", "--limit", "2"]);
     assert!(out.contains(&verdict), "{out}");
     assert!(
-        out.contains("60 files changed: `10.c`, `11.c` and 58 more\n"),
+        out.contains("60 files with items or events changed: `10.c`, `11.c` and 58 more\n"),
         "{out}"
     );
     let out = of(&["--base", "HEAD", "--summary"]);
@@ -1084,7 +1088,9 @@ fn report_counts_files_outside_of_items() {
     assert!(of(&["--since", "HEAD"]).contains(&line));
     let out = of(&["--base", "HEAD", "r.md"]);
     assert!(
-        out.contains("**Outside of items:** none under the paths given\n"),
+        out.contains(
+            "**Outside of items:** no file with items or events changed under the paths given\n"
+        ),
         "{out}"
     );
     // A change to what no item holds and no more: told, and still no changed item.

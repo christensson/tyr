@@ -63,7 +63,7 @@ while a branch usually changes a few files.
 - **A baseline without a run says so** (2027-01) where the model judges events by an `outcome`: its
   first line has `Events: none given`, since "covered" is read as "tested". Not a change report,
   which takes no events.
-- **What changed outside of items is counted** (2027-01). A release that switched a safety function
+- **What changed outside of items is counted** (2027-01; of fewer files since, see the next point). A release that switched a safety function
   off by one line of C read "0 introduced, 0 affected". `impact` and `diff` say how many files
   changed in what no item holds, and name the first; `log` says how many commits it leaves out.
   Any file counts: which ones are code, or matter, tyr can't know, and a setting would hide what
@@ -72,6 +72,19 @@ while a branch usually changes a few files.
   Rejected: a warning (nearly every change has such files); rows for such commits in the log;
   matching a field such as `code` against paths (a string of the team's own); the rest of the
   repository, which is others' work.
+- **Of files with items or events only** (amends the one above; the user's decision, 2027-01-01): "I
+  only want these reports to be about files with tyr items and tyr events. Files not having any of these
+  should be don't care for tyr." A file counts and is named only when it holds an item or an event
+  in one of the two versions, tracked or not. What it gives up: the release of the point above, whose
+  one line of C switched a safety function off, reads "0 introduced, 0 affected" again, with no
+  word on the C file, and `impact` says nothing of a changed model (`diff` and the report list its
+  changes). So the words say what was looked at (`2 files with items or events changed`, or `no file
+  with items or events changed in the project's folder`, never "none"), and the guide says that `git diff`
+  shows the rest. What holds an item is the scan's word, an event the events reader's, so that there is no
+  second parser; a file of no type of the model counts by its bare tag, as for `--unscanned`. What
+  can't be read counts (a submodule, a file without read permission), since a name too many costs a look and a
+  silence hides a change. Each changed file is read for it, by the one `git cat-file` that runs, and
+  scanned only where a tag stands in it.
 - **Written to a file by tyr itself** (`--out FILE`, 2027-01; also `tyr self-test`). The ending says the
   format. What it must never do is replace somebody's file: so only an empty file or an earlier report
   is replaced, a Markdown one known by the SHA-256 of its text in a comment below its heading (so one

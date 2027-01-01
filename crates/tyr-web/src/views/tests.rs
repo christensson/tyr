@@ -2676,7 +2676,7 @@ fn a_long_field_as_rich_text() {
 #[test]
 fn what_no_item_holds_is_said_beside_the_items() {
     let files = json!({"outside": {"count": 5, "files": ["a.c", "b.c"], "in_other_projects": 1}});
-    let line = "Outside of items, 5 files changed: a.c, b.c and 2 more, and 1 in the folder of another project";
+    let line = "Outside of items, 5 files with items or events changed: a.c, b.c and 2 more, and 1 in the folder of another project";
     assert_eq!(beside_items(&files), [line]);
     assert_eq!(
         diff_words(&json!({"items": [], "outside": files["outside"], "notes": ["n"]})).2,

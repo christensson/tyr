@@ -172,8 +172,9 @@ fn a_diff_says_where_the_text_stood() {
 }
 
 /// <tyr-item id="2375e8cd-3da0-455f-aaf8-f4dff2b78c1b" type="unittest">
-/// Impact says at 160 and 100 columns which files changed outside of items, also where no
-/// item did, and the Log at its end how many commits it does not list.
+/// Impact says at 160 and 100 columns which files with items or events changed outside of
+/// items, also where no item did, and nothing of code without; and the Log at its end how many
+/// commits it does not list.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
 /// </tyr-item>
@@ -187,15 +188,17 @@ fn what_no_item_holds_is_told() {
     assert!(git(p, &["add", "-A"]));
     assert!(git(p, &["commit", "-qm", "Code"]));
     std::fs::write(p.join("speedwatch.c"), "int limit = 900;\n").unwrap();
+    let event = "<tyr-event target=\"T-1\" status=\"passed\"/>\n";
+    std::fs::write(p.join("run.log"), event).unwrap();
     let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
     let mut app = App::new(ws, None).unwrap();
-    let line = "Outside of items, 1 file changed: speedwatch.c";
+    let line = "Outside of items, 1 file with items or events changed: run.log";
     press(&mut app, KeyCode::Char('6'));
     for w in [160, 100] {
         let s = screen(&app, w, 30);
         assert!(s.contains("No item changed since"), "{s}");
         assert!(
-            s.contains("Outside of items, 1") && s.contains("speedwatch.c"),
+            s.contains("Outside of items, 1") && s.contains("run.log"),
             "{w}: {s}"
         );
     }

@@ -230,7 +230,7 @@ As an engineer, I need tyr to open an item in the editor I use, at the line wher
 
 ### Know what a change affects
 
-As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, how many files changed that hold no item (code, a table between two requirements), since none of the items tells, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work, and are offered only what needs no history.
+As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, which files with items or events changed beside the items (a table between two requirements, a run's results), since none of the items tells, without a word on files that hold neither, such as code, which are no business of tyr's, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work, and are offered only what needs no history.
 
 ```xml tyr
 <tyr-field name="key">STK-18</tyr-field>
@@ -620,7 +620,7 @@ As a safety engineer who qualifies tyr for a project under a functional-safety s
 
 ### The evidence of a baseline and of a change in one report
 
-As a safety engineer archiving a baseline, and as the reviewer of a change, I need one report that names its source and how it was made and says what the baseline holds, how its items trace, what is open and what changed since the last baseline, or what a branch changes, affects, opens and closes, and which gaps were accepted rather than closed, and whether a run's results were given to it, and which files changed that hold none of it, readable on the code host, as a file to hand to somebody without tyr, and archivable as data, so that the evidence of a baseline or a review is one artifact and not five outputs put together by hand.
+As a safety engineer archiving a baseline, and as the reviewer of a change, I need one report that names its source and how it was made and says what the baseline holds, how its items trace, what is open and what changed since the last baseline, or what a branch changes, affects, opens and closes, and which gaps were accepted rather than closed, and whether a run's results were given to it, and which files with items or events changed outside of them, readable on the code host, as a file to hand to somebody without tyr, and archivable as data, so that the evidence of a baseline or a review is one artifact and not five outputs put together by hand.
 
 ```xml tyr
 <tyr-field name="key">STK-48</tyr-field>

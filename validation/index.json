@@ -2551,7 +2551,7 @@
     },
     {
       "case": "report-change-nested-model",
-      "hash": "40ac08daf0623250",
+      "hash": "fde817ba9f6c8431",
       "id": "e7ec0a16-3470-44a1-9868-85da815c3348",
       "title": "Requirements that leave the project without a change of their file",
       "verifies": [
@@ -2571,7 +2571,7 @@
     },
     {
       "case": "report-change-outside",
-      "hash": "df513aff6d8a79ee",
+      "hash": "5e2c8053a18518fc",
       "id": "f79d0414-eead-4cdd-bf52-eaa4058bbc2b",
       "title": "Files changed beside the items",
       "verifies": [
@@ -3370,11 +3370,11 @@
         "SW-EVT-5"
       ],
       "found_in": "0.2.0",
-      "hash": "2a3a6fa749d3124d",
+      "hash": "acb5ed3c6a4fd5d1",
       "id": "90ba387f-99c9-4286-b772-2313e9b13f55",
       "key": "KI-14",
       "kind": "limit",
-      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). A link made, or given another type, after the run leaves the pass a pass, which is told where the run's version is known (`pass_younger`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. That a test's own code changed, or was emptied, below an item that stayed as it was makes no link suspect and fails no gate; `tyr report --since`, `tyr report --base` and `tyr impact` name such tests in a line (where a quote in a regular expression, `/\"/`, stands before a comment, a test of which only that comment changed too), and count the files of the project's folder that changed outside of items; code in a folder beside the project is not looked at. Workaround: name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
+      "text": "A test that passed before its requirement was reworded gives it an `outdated pass`, but only where tyr can know that. It cannot, and the requirement still passes, where the link type is not reviewed (`review: true`), or this link never was, and the run's version is not known either: no `vcs: git`, no source field of `role: commit`, a commit that is not in the repository (a shallow clone), or an item of another project than the commit's. A `note:` line or the `events-other-commit` warning says so, and a pass over a link with no review recorded is counted as one (`pass_unreviewed`). A link made, or given another type, after the run leaves the pass a pass, which is told where the run's version is known (`pass_younger`). Whether a run saw uncommitted changes is not known (a `note:`, which names the items reworded), and a change of the code under test is said only by `events-other-commit`. That a test's own code changed, or was emptied, below an item that stayed as it was makes no link suspect and fails no gate; `tyr report --since`, `tyr report --base` and `tyr impact` name such tests in a line (where a quote in a regular expression, `/\"/`, stands before a comment, a test of which only that comment changed too), and count the files with items or events that changed outside of items; a change in a file without any, such as the code under test, they do not mention. Workaround: read the change of the code with `git diff`, name the commit in every source, and gate on `tyr check --strict` and `tyr events --strict` together, on committed files.",
       "title": "A pass is not always known to be of the present wording",
       "uses": [
         "U4",
@@ -5605,7 +5605,7 @@
       "cases": [
         "report-change-outside"
       ],
-      "hash": "b484b6396df7fc0b",
+      "hash": "84f0f2195227747a",
       "id": "0cef1961-6854-454e-8f48-d0cd2c152c83",
       "key": "SW-REP-20",
       "title": "Files changed outside of items",

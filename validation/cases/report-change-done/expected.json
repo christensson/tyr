@@ -117,10 +117,6 @@
     "options": [
       "--base HEAD"
     ],
-    "outside": {
-      "count": 1,
-      "in_other_projects": 1
-    },
     "reviews": {
       "count": 0
     },
@@ -156,10 +152,6 @@
         "inputs_changed": true,
         "made_suspect": 0,
         "model_changed": true,
-        "outside": {
-          "count": 1,
-          "in_other_projects": 1
-        },
         "reviews_done": 0
       },
       "check": {
@@ -316,10 +308,6 @@
         "weakened": [
           "field_types[status] (from up).done: `implemented` counts as done now"
         ]
-      },
-      "outside": {
-        "count": 1,
-        "in_other_projects": 1
       }
     },
     "trace": [],

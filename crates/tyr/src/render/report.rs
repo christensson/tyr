@@ -880,8 +880,8 @@ impl Text for ReportResult {
                 out.push_str(&format!("**The change:** {}\n\n", parts.join(" · ")));
                 // Said too when nothing did: silence would read as if nobody had looked.
                 let none = match self.scope.is_empty() {
-                    true => "none in the project's folder",
-                    false => "none under the paths given",
+                    true => "no file with items or events changed in the project's folder",
+                    false => "no file with items or events changed under the paths given",
                 };
                 let outside = (ch.outside.as_ref()).map_or(none.into(), |o| o.words_as(code));
                 out.push_str(&format!("**Outside of items:** {outside}\n\n"));
@@ -1967,10 +1967,7 @@ fn outside(o: Option<&Outside>) -> String {
     if o.files.len() <= NAMED {
         return format!("\nOutside of items, {}\n", o.words_as(code));
     }
-    let mut t = format!(
-        "\nOutside of items, {} changed:\n\n",
-        count(o.count, "file")
-    );
+    let mut t = format!("\nOutside of items, {}:\n\n", o.counted());
     for f in &o.files {
         t.push_str(&format!("- {}\n", code(&shown_name(f))));
     }

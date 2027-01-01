@@ -391,8 +391,8 @@ pub struct ChangeVerdict {
     /// Items whose only change is a review: under the reviews done, not the changed items.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
-    /// What changed in no item, such as code: how many files of the project's folder, the first
-    /// three by name; absent when nothing did. What it means for the items is not known.
+    /// Files with items or events that changed in no item: how many in the project's folder, the
+    /// first three by name; absent when none did. What it means for the items is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
     pub model_changed: bool,
@@ -785,7 +785,7 @@ pub struct Since {
     /// How many of `changed` have a review as their only change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub only_reviewed: usize,
-    /// What changed in no item, such as code; absent when nothing did.
+    /// Files with items or events that changed in no item; absent when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
     pub affected: Rows<Affected>,

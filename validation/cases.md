@@ -4033,13 +4033,13 @@ Malfunction it reveals: A test that checks nothing any more and still reads as i
 
 ### Files changed beside the items
 
-Fault: between the base and the head five files change in what no item holds: a table between the requirements `R-1` and `R-2`, `code.c`, which holds no item, `gone.c`, removed, the body of a test below `T-1` in `test.rs`, and `new.c`, which version control does not know yet.
+Fault: between the base and the head five files with items or events change in what no item holds: a table between the requirements `R-1` and `R-2`, the body of a test below `T-1` in `test.rs`, and the results in `run.log`, in `gone.log`, removed, and in `new.log`, which version control does not know yet. `own/` has a model of its own: the results in `own/run.log` change too, which is counted and not named.
 
-Near miss: `words.md`, where only the text of `R-3` changes, `blank.md`, where a blank line comes between two items, and the model, whose changes the report lists. `own/` has a model of its own: a file there changes, which is counted and not named.
+Near miss: `code.c`, `gone.c`, `new.c` and `own/part.c`, which change likewise and hold no item and no event; `words.md`, where only the text of `R-3` changes, `blank.md`, where a blank line comes between two items, and the model.
 
-Expected: `report --base HEAD` counts six files outside of items, names the first three in the verdict and five in the list, and says that one is in the folder of another project; `report --since HEAD` has the same count. No finding and no gap is introduced.
+Expected: `report --base HEAD` counts six files with items or events outside of items, names the first three in the verdict and five in the list, and says that one is in the folder of another project; `report --since HEAD` has the same count. No file of code is counted or named. No finding and no gap is introduced.
 
-Malfunction it reveals: a change of code, of a table or of an emptied test that a change report passes over in silence, or an item's own change told twice.
+Malfunction it reveals: a change of a table, of an emptied test or of results that a change report passes over in silence, a file named that is no business of tyr's, or an item's own change told twice.
 
 ```xml tyr
 <tyr-field name="case">report-change-outside</tyr-field>
@@ -4243,7 +4243,7 @@ Malfunction it reveals: An external project read as it is now when the base is m
 
 ### Requirements that leave the project without a change of their file
 
-Fault: since the base, the directory of `R-3` got a model of its own, so that the project no longer reads it, and `R-3`'s file is the same. Near miss: `R-2`'s directory got a file too, which is no model. Expected: the report on the change lists `R-3` as removed and nothing else.
+Fault: since the base, the directory of `R-3` got a model of its own, so that the project no longer reads it, and `R-3`'s file is the same. Near miss: `R-2`'s directory got a file too, which is no model and holds no item. Expected: the report on the change lists `R-3` as removed and nothing else, and no file changed outside of items.
 
 Malfunction it reveals: a requirement that is in no check and no count any more, in a report that lists no change.
 

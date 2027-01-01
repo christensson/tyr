@@ -312,8 +312,8 @@ pub struct DiffResult {
     /// each (`links[satisfies].review: (none) → true`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
-    /// For the whole project or paths, every part compared: what changed in no item, such as
-    /// code; absent when nothing did. The model file counts where `model` says nothing of it.
+    /// For the whole project or paths, every part compared: files with items or events that
+    /// changed in no item; absent when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
     /// With `query`: what it found and what is not listed.
@@ -591,6 +591,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             let asked = super::history::outside::Asked {
                 changes: &changes,
                 versions: &v,
+                base: at.0,
                 head: at.1,
                 scope: &scope,
                 told,

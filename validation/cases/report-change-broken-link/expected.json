@@ -68,9 +68,8 @@
       "--base HEAD"
     ],
     "outside": {
-      "count": 2,
+      "count": 1,
       "files": [
-        "limits.md",
         "r.md"
       ]
     },
@@ -88,9 +87,8 @@
         "made_suspect": 0,
         "model_changed": false,
         "outside": {
-          "count": 2,
+          "count": 1,
           "files": [
-            "limits.md",
             "r.md"
           ]
         },
@@ -183,9 +181,8 @@
         "changed": false
       },
       "outside": {
-        "count": 2,
+        "count": 1,
         "files": [
-          "limits.md",
           "r.md"
         ]
       }

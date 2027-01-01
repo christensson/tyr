@@ -1,10 +1,10 @@
-//! The files that changed in what no item holds, such as code: what `impact`, `diff` and the
-//! reports count beside the items (ADR 0041).
+//! The files with items or events that changed in what no item holds: what `impact`, `diff` and
+//! the reports count beside the items (ADR 0041). A file with neither in both versions, such as
+//! code, is not tyr's to tell of (`outside/holds.rs`).
 //!
-//! The dangerous error is silence: "nothing changed" read where a line of code did. So a file
-//! counts unless what changed in it is known to be said by the items' rows, or to be blank
-//! lines and line ends alone. One the project does not read is not opened: version control says
-//! that it differs. Which files are code, or matter, is not known, and not said.
+//! The dangerous error is silence about a file that does hold some. So one counts unless what
+//! changed in it is known to be said by the items' rows, or to be blank lines and line ends
+//! alone, and one that cannot be read counts. Which changes matter is not known, and not said.
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,13 +15,15 @@ use crate::api::version::Changes;
 use crate::model::{MODEL_NAMES, Model};
 use crate::vcs::{FileChange, FileStatus, Mode, Reads, Vcs};
 
+mod holds;
+
 /// How many files a line names.
 pub const NAMED: usize = 3;
 
-/// The files inside the project's folder that changed outside of its items.
+/// The files with items or events in the project's folder that changed outside of its items.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct Outside {
-    /// How many: files without items, and those where text or code beside the items changed.
+    /// How many: those where text or code beside the items changed.
     pub count: usize,
     /// The first of them: those changed or removed, then the new ones.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -32,7 +34,15 @@ pub struct Outside {
 }
 
 impl Outside {
-    /// `3 files changed: src/a.c, src/b.c, tools/run.sh`, with what is not named as a number.
+    /// `3 files with items or events changed`: what was looked at is said, since a change in
+    /// any other file is not.
+    pub fn counted(&self) -> String {
+        let s = if self.count == 1 { "" } else { "s" };
+        format!("{} file{s} with items or events changed", self.count)
+    }
+
+    /// `3 files with items or events changed: a.md, b.md, t.c`, with what is not named as a
+    /// number.
     pub fn words(&self) -> String {
         self.words_as(str::to_string)
     }
@@ -42,8 +52,7 @@ impl Outside {
         let names: Vec<String> = (self.files.iter().take(NAMED))
             .map(|f| name(&shown_name(f)))
             .collect();
-        let s = if self.count == 1 { "" } else { "s" };
-        let mut out = format!("{} file{s} changed", self.count);
+        let mut out = self.counted();
         let others = self.in_other_projects;
         let more = self.count.saturating_sub(names.len() + others);
         if !names.is_empty() {
@@ -73,8 +82,8 @@ impl Outside {
         }
     }
 
-    /// The line of every front end: `Outside of items, 1 file changed: src/a.c`; `None` where
-    /// nothing did.
+    /// The line of every front end: `Outside of items, 1 file with items or events changed:
+    /// t.c`; `None` where none did.
     pub fn line(&self) -> Option<String> {
         (self.count > 0).then(|| format!("Outside of items, {}", self.words()))
     }
@@ -84,7 +93,8 @@ impl Outside {
 pub(in crate::api) struct Asked<'a> {
     pub(in crate::api) changes: &'a Changes,
     pub(in crate::api) versions: &'a Versions,
-    /// Where the newer version is read.
+    /// Where the older version is read, and the newer one.
+    pub(in crate::api) base: At<'a>,
     pub(in crate::api) head: At<'a>,
     pub(in crate::api) scope: &'a Scope,
     /// The files of which it says what changed: the model, say.
@@ -116,12 +126,16 @@ pub(in crate::api) fn of(
             crate::stop::here();
             #[cfg(test)]
             crate::growth::step();
-            counts(model, c, v)
+            counts(model, c, v) && holds::either(model, vcs, asked, c)
         })
         .map(|c| (c.status == FileStatus::Added, c.path.as_str()))
         .collect();
     let modes = changes.modes.iter().map(String::as_str);
-    files.extend(modes.filter(|p| scope.contains(p)).map(|p| (false, p)));
+    files.extend(
+        (modes.filter(|p| scope.contains(p)))
+            .filter(|p| holds::now(model, vcs, asked.head, p))
+            .map(|p| (false, p)),
+    );
     if files.is_empty() {
         return Ok(Outside::default());
     }
@@ -142,12 +156,12 @@ pub(in crate::api) fn of(
     Ok(out)
 }
 
-/// Whether the change of `c` is of something that no item holds.
+/// Whether the change of `c` is of something that no item holds, if it holds any.
 fn counts(model: &Model, c: &FileChange, v: &Versions) -> bool {
     if c.mode != Mode::Same {
         return true;
     }
-    // Not read by the project: nobody looks into it.
+    // Not read by the project: nothing else tells of it.
     let Some(FileVersions { old, new, .. }) = v.files.get(&c.path) else {
         return true;
     };

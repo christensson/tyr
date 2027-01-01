@@ -42,7 +42,15 @@ fn test(n: usize, code: &str) -> String {
     )
 }
 
-fn put(root: &Path, file: &str, text: &str) {
+/// A result as a run writes it into its log.
+fn event(n: usize, status: &str) -> String {
+    format!(
+        "ran\n<tyr-event target=\"{}\" status=\"{status}\"/>\n",
+        id(n)
+    )
+}
+
+fn put(root: &Path, file: &str, text: impl AsRef<[u8]>) {
     let p = root.join(file);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, text).unwrap();
@@ -112,11 +120,10 @@ fn change(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> Vec<String
 }
 
 /// <tyr-item id="b083e3b7-f9de-40f5-8c28-a04bca9703d5" type="unittest">
-/// A file counts as changed outside of items whatever it is: code, a new, empty, removed,
-/// renamed or hidden file, one of no type of the model, a comment in the model, and a file with
-/// items whose table between them, test code, code on the line of a tag or indentation changed,
-/// or where a test or a table was commented out, or which lost its last
-/// item and more; the same in `impact`, `diff`, the working tree and a commit.
+/// A file with items counts as changed outside of them where a table between them, test code,
+/// code on the line of a tag or indentation changed, or where a test or a table was commented
+/// out, or which lost its last item and more; the same in `impact`, `diff`, the working tree
+/// and a commit.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -146,88 +153,67 @@ fn a_file_changed_in_what_no_item_holds_counts() {
     };
     let on_the_line =
         |limit: &str| test(1, "").replacen("*/", &format!("*/ int limit = {limit};"), 1);
-    let python = "if x:\n    a()\n    b()\n";
     for (what, file, before, after) in [
-        ("code", "a.c", Some("int a = 1;\n"), Some("int a = 2;\n")),
-        (
-            "no type of the model",
-            "a.bin",
-            Some("\0\u{1}"),
-            Some("\0\u{2}"),
-        ),
-        ("a new file", "run.sh", None, Some("run\n")),
-        ("a new empty one", "a.h", None, Some("")),
-        ("a removed one", "old.txt", Some("x\n"), None),
-        ("a hidden one", ".github/ci.yml", Some("a\n"), Some("b\n")),
         (
             "a table between items",
             "r.md",
-            Some(&*table("250")),
-            Some(&*table("300")),
+            &*table("250"),
+            &*table("300"),
         ),
         (
             "its rows in another order",
             "r.md",
-            Some(&*rows("a", "b")),
-            Some(&*rows("b", "a")),
+            &*rows("a", "b"),
+            &*rows("b", "a"),
         ),
         (
             "an emptied test",
             "t.c",
-            Some(&*test(1, "    stop();\n")),
-            Some(&*test(1, "")),
+            &*test(1, "    stop();\n"),
+            &*test(1, ""),
         ),
         (
             "a test commented out",
             "t.c",
-            Some(&*two("", "")),
-            Some(&*two("/*\n", "*/\n")),
+            &*two("", ""),
+            &*two("/*\n", "*/\n"),
         ),
         (
             "a table commented out",
             "r.md",
-            Some(&*hidden("", "")),
-            Some(&*hidden("<!--\n", "-->\n")),
+            &*hidden("", ""),
+            &*hidden("<!--\n", "-->\n"),
         ),
         (
             "a fence around a table",
             "r.md",
-            Some(&*hidden("", "")),
-            Some(&*hidden("```\n", "```\n")),
+            &*hidden("", ""),
+            &*hidden("```\n", "```\n"),
         ),
         (
             "code on the line of a tag",
             "t.c",
-            Some(&*on_the_line("5")),
-            Some(&*on_the_line("500")),
+            &*on_the_line("5"),
+            &*on_the_line("500"),
         ),
         (
             "the last item gone, with more",
             "r.md",
-            Some(&*(req(1, "A.") + "\nNote.\n")),
-            Some("Note!\n"),
+            &*(req(1, "A.") + "\nNote.\n"),
+            "Note!\n",
         ),
         (
             "an item without an id",
             "r.md",
-            Some(&*(req(1, "A.") + "x\n")),
-            Some(&*(req(1, "A.") + "<tyr-item type=\"req\">y</tyr-item>\n")),
-        ),
-        (
-            "a comment in the model",
-            "tyr-model.yaml",
-            None,
-            Some(&*format!("# Ours.\n{MODEL}")),
-        ),
-        (
-            "indentation",
-            "x.py",
-            Some(python),
-            Some(&*python.replace("    b", "b")),
+            &*(req(1, "A.") + "x\n"),
+            &*(req(1, "A.") + "<tyr-item type=\"req\">y</tyr-item>\n"),
         ),
     ] {
-        let before: Vec<(&str, &str)> = before.iter().map(|t| (file, *t)).collect();
-        assert_eq!(change(&before, &[(file, after)]), [file], "{what}");
+        assert_eq!(
+            change(&[(file, before)], &[(file, Some(after))]),
+            [file],
+            "{what}"
+        );
     }
     // Indentation counts in a file the project reads too.
     let code = |b: &str| format!("{}{b}", test(1, ""));
@@ -238,21 +224,170 @@ fn a_file_changed_in_what_no_item_holds_counts() {
         ),
         ["t.c"]
     );
+}
+
+/// <tyr-item id="dd55ef09-622f-4ba6-b8ed-d65b68cfabb6" type="unittest">
+/// A file counts when one version holds an item or an event, also where the scan does not read
+/// it: a log or an escaped result, changed, new, removed, renamed or hidden, one that held its
+/// last before the change, an item in a file of no type or behind a broken tag, one in UTF-16 or
+/// Latin-1, and a folder that cannot be read as a file.
+/// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_file_that_holds_an_item_or_an_event_in_one_version_counts() {
+    if !has_git() {
+        return;
+    }
+    let (passed, failed) = (event(1, "passed"), event(1, "failed"));
+    let escaped = |status: &str| {
+        let text = event(1, status).replace('<', "&lt;").replace('>', "&gt;");
+        format!("<testsuite><system-out>{text}</system-out></testsuite>\n")
+    };
+    let item = |more: &str| format!("{}{more}\n", req(1, "A."));
+    let source = |n: usize| format!("<tyr-event-source type=\"ci\" run=\"{n}\"/>\n");
+    let wide = |t: &str| t.chars().flat_map(|c| [c, '\0']).collect::<String>();
+    for (what, file, before, after) in [
+        ("a log", "run.log", Some(&*passed), Some(&*failed)),
+        ("a new log", "run.log", None, Some(&*passed)),
+        ("a removed log", "run.log", Some(&*passed), None),
+        ("a log emptied", "run.log", Some(&*passed), Some("ran\n")),
+        ("a log filled", "run.log", Some("ran\n"), Some(&*passed)),
+        (
+            "a hidden log",
+            ".ci/run.log",
+            Some(&*passed),
+            Some(&*failed),
+        ),
+        (
+            "a source alone",
+            "run.log",
+            Some(&*source(1)),
+            Some(&*source(2)),
+        ),
+        (
+            "an escaped event",
+            "junit.xml",
+            Some(&*escaped("passed")),
+            Some(&*escaped("failed")),
+        ),
+        ("an event in code", "t.c", Some(&*passed), Some(&*failed)),
+        ("a new file of items", "n.md", None, Some(&*item("x"))),
+        ("a removed one", "n.md", Some(&*item("x")), None),
+        (
+            "a hidden one",
+            ".h/n.md",
+            Some(&*item("x")),
+            Some(&*item("y")),
+        ),
+        (
+            "its last item gone",
+            ".h/n.md",
+            Some(&*item("x")),
+            Some("y\n"),
+        ),
+        (
+            "one of no type",
+            "n.txt",
+            Some(&*item("x")),
+            Some(&*item("y")),
+        ),
+        (
+            "a tag never closed",
+            "n.md",
+            Some("x\n\n<tyr-item type=\"req\">\n"),
+            Some("y\n\n<tyr-item type=\"req\">\n"),
+        ),
+        (
+            "items in UTF-16",
+            "n.md",
+            Some(&*wide(&item("x"))),
+            Some(&*wide(&item("y"))),
+        ),
+        (
+            "events in UTF-16",
+            "run.log",
+            Some(&*wide(&passed)),
+            Some(&*wide(&failed)),
+        ),
+    ] {
+        let before: Vec<(&str, &str)> = before.iter().map(|t| (file, *t)).collect();
+        assert_eq!(change(&before, &[(file, after)]), [file], "{what}");
+    }
     // A renamed file: both names, and those changed or removed before the new ones.
     assert_eq!(
         change(
-            &[("z.txt", "x\n")],
-            &[("z.txt", None), ("a.txt", Some("x\n"))]
+            &[("z.log", &passed)],
+            &[("z.log", None), ("a.log", Some(&passed))]
         ),
-        ["z.txt", "a.txt"]
+        ["z.log", "a.log"]
     );
+    // Bytes that are no UTF-8, and a repository nested without a model, which git names as a
+    // folder.
+    let d = project(&[]);
+    put(
+        d.path(),
+        "latin.txt",
+        [item("caf").as_bytes(), b"\xe9\n"].concat(),
+    );
+    put(d.path(), "picture.png", b"\x89PNG\xff\0\xe9");
+    let own = d.path().join("nested");
+    put(&own, "a.c", "1\n");
+    git(&own, &["init", "-q"]);
+    commit(&own, "one");
+    assert_eq!(told(d.path(), "HEAD", None).files, ["latin.txt", "nested/"]);
+}
+
+/// <tyr-item id="d774a3a3-061a-4b8e-ab0f-2bf983e9102d" type="unittest">
+/// A file without items and events in both versions is not counted, in `impact`, `diff`, the
+/// working tree and a commit: code, a new, empty, removed, renamed or hidden file, one of no type
+/// of the model, a comment in the model, a written report, and one that only shows or names a
+/// tag: in backticks, a fence, a string or a comment of XML, or a tag of another name.
+/// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_file_without_items_and_events_does_not_count() {
+    if !has_git() {
+        return;
+    }
+    let tag = format!("<tyr-item id=\"{}\" type=\"req\">A.</tyr-item>", id(1));
+    let model = format!("# Ours.\n{MODEL}");
+    let in_xml = format!("<r>\n<!-- {} -->\n</r>\n", event(1, "passed"));
+    let files = [
+        // Code, no type of the model, a script, an empty one, a hidden one and a report.
+        ("a.c", "int a = 1;\n"),
+        ("a.bin", "\0\u{1}"),
+        ("run.sh", "run\n"),
+        ("a.h", ""),
+        (".github/ci.yml", "a\n"),
+        ("report.md", "<!-- tyr-report -->\n\n# Report\n"),
+        // A tag in backticks, in a fence, in a string and in a comment of XML.
+        ("ticks.md", &format!("Write `{tag}`.\n")),
+        ("fence.md", &format!("```html\n{tag}\n```\n")),
+        ("string.c", "char *t = \"<tyr-item \";\n"),
+        ("comment.xml", &in_xml),
+        // A document's own tag, and tags of other names.
+        ("doc.md", "<tyr-doc state=\"draft\"/>\n\nx\n"),
+        ("names.txt", "<tyr-events/> <tyr-items/> tyr-event\n"),
+    ];
+    let none = Vec::<String>::new();
+    let mut new: Vec<(&str, Option<&str>)> = files.iter().map(|(f, t)| (*f, Some(*t))).collect();
+    new.push(("tyr-model.yaml", Some(&model)));
+    assert_eq!(change(&[], &new), none, "new, and the model");
+    let more = files.map(|(f, t)| (f, format!("{t}\nmore\n")));
+    let changed: Vec<_> = more.iter().map(|(f, t)| (*f, Some(t.as_str()))).collect();
+    assert_eq!(change(&files, &changed), none, "changed");
+    let gone = files.map(|(f, _)| (f, None));
+    assert_eq!(change(&files, &gone), none, "removed");
+    let to = files.map(|(f, t)| (format!("b/{f}"), t));
+    let mut moved = gone.to_vec();
+    moved.extend(to.iter().map(|(f, t)| (f.as_str(), Some(*t))));
+    assert_eq!(change(&files, &moved), none, "renamed");
 }
 
 /// <tyr-item id="094f8534-8216-4460-8c6a-a719955c8820" type="unittest">
 /// A file does not count for what the items' rows tell: an item changed, added, removed, moved,
 /// made of the text or turned into it, a document's own field, a file renamed with its items;
-/// nor for blank lines and line ends. In `diff` the model file does not where its changes are
-/// listed.
+/// nor for blank lines and line ends.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -342,7 +477,7 @@ fn what_the_items_tell_or_blank_lines_do_not_count() {
         &[("a.md", None), ("b/c.md", Some(&other))],
     );
     assert_eq!(renamed, ["a.md", "b/c.md"]);
-    // `diff` lists the change of the model itself; `impact` does not, and counts the file.
+    // `diff` lists the change of the model itself; the file holds no item.
     let d = project(&[]);
     put(
         d.path(),
@@ -352,12 +487,12 @@ fn what_the_items_tell_or_blank_lines_do_not_count() {
     let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
     let all = diff(&ws, &DiffArgs::default()).unwrap();
     assert!(!all.model.is_empty() && all.outside.is_none());
-    assert_eq!(told(d.path(), "HEAD", None).files, ["tyr-model.yaml"]);
+    assert_eq!(told(d.path(), "HEAD", None), Outside::default());
 }
 
 /// <tyr-item id="4831c6e2-8a0d-4e30-903b-307ab25bbe89" type="unittest" runs_on="linux, macos">
-/// A file whose mode alone changed counts, in the working tree, staged and committed, with
-/// items in it or none.
+/// A file with items or events whose mode alone changed counts, in the working tree, staged,
+/// committed and of a commit, and one without does not.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
@@ -367,23 +502,33 @@ fn a_mode_alone_counts() {
     if !has_git() {
         return;
     }
-    let d = project(&[("run.sh", "run\n"), ("r.md", &req(1, "A."))]);
-    for f in ["run.sh", "r.md"] {
+    let d = project(&[
+        ("run.sh", "run\n"),
+        ("run.log", &event(1, "passed")),
+        ("r.md", &req(1, "A.")),
+    ]);
+    for f in ["run.sh", "run.log", "r.md"] {
         let p = d.path().join(f);
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let both = ["r.md", "run.sh"];
+    let both = ["r.md", "run.log"];
     assert_eq!(told(d.path(), "HEAD", None).files, both);
     git(d.path(), &["add", "-A"]);
     assert_eq!(told(d.path(), "HEAD", None).files, both, "staged");
     commit(d.path(), "two");
     assert_eq!(told(d.path(), "HEAD~1", Some("HEAD")).files, both);
+    let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+    let args = DiffArgs {
+        commit: Some("HEAD".into()),
+        ..DiffArgs::default()
+    };
+    assert_eq!(diff(&ws, &args).unwrap().outside.unwrap().files, both);
 }
 
 /// <tyr-item id="b0d87239-8efc-40dc-ac5f-d998b6ca3435" type="unittest">
-/// A file in the folder of another project is counted as that and never named, also where that
-/// project is gone since or is a repository of its own; code beside the project's folder is not
-/// counted.
+/// A file with items or events in the folder of another project is counted as that and never
+/// named, also where that project is gone since or is a repository of its own; one without is not
+/// counted there either, nor what is beside the project's folder.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -395,16 +540,19 @@ fn another_projects_files_are_counted_and_not_named() {
     let root = d.path().join("p");
     git(d.path(), &["init", "-q"]);
     put(&root, "tyr-model.yaml", MODEL);
-    put(&root, "a.c", "1\n");
     put(&root, "customer/tyr-model.yaml", SUB);
-    put(&root, "customer/deep/secret.c", "1\n");
-    put(d.path(), "firmware/main.c", "1\n");
+    let write = |code: &str| {
+        put(&root, "a.c", test(1, code));
+        put(&root, "customer/deep/secret.c", test(2, code));
+        put(&root, "customer/deep/main.c", code);
+        put(d.path(), "firmware/main.c", test(3, code));
+    };
+    write("1;\n");
     commit(d.path(), "one");
-    put(&root, "a.c", "2\n");
-    put(&root, "customer/deep/secret.c", "2\n");
-    put(d.path(), "firmware/main.c", "2\n");
+    write("2;\n");
     let now = told(&root, "HEAD", None);
-    let as_told = "2 files changed: a.c, and 1 in the folder of another project";
+    let as_told =
+        "2 files with items or events changed: a.c, and 1 in the folder of another project";
     assert_eq!(now.words(), as_told);
     commit(d.path(), "two");
     // That project is gone since: the version compared with still had it.
@@ -422,10 +570,10 @@ fn another_projects_files_are_counted_and_not_named() {
     let gone = told(&root, "HEAD~1", Some("HEAD"));
     assert_eq!(
         gone.words(),
-        "2 files changed, in folders of other projects"
+        "1 file with items or events changed, in the folder of another project"
     );
     // Nothing of what stands beside the project.
-    put(d.path(), "firmware/main.c", "3\n");
+    put(d.path(), "firmware/main.c", test(3, "3;\n"));
     assert_eq!(told(&root, "HEAD", None), Outside::default());
     // A repository of its own in the folder, which git names as a folder.
     let own = root.join("nested");
@@ -435,7 +583,7 @@ fn another_projects_files_are_counted_and_not_named() {
     let nested = told(&root, "HEAD", None);
     assert_eq!(
         nested.words(),
-        "1 file changed, in the folder of another project"
+        "1 file with items or events changed, in the folder of another project"
     );
 }
 
@@ -449,10 +597,10 @@ fn with_paths_only_what_is_under_them() {
     if !has_git() {
         return;
     }
-    let d = project(&[("src/a.c", "1\n"), ("b.c", "1\n"), ("r.md", &req(1, "A."))]);
-    for f in ["src/a.c", "b.c"] {
-        put(d.path(), f, "2\n");
-    }
+    let (a, b) = (test(2, "1;\n"), test(3, "1;\n"));
+    let d = project(&[("src/a.c", &a), ("b.c", &b), ("r.md", &req(1, "A."))]);
+    put(d.path(), "src/a.c", test(2, "2;\n"));
+    put(d.path(), "b.c", test(3, "2;\n"));
     let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
     let args = ImpactArgs {
         paths: vec!["src".into()],
@@ -487,19 +635,21 @@ fn with_paths_only_what_is_under_them() {
 }
 
 /// <tyr-item id="20ab5e7f-b306-456e-8924-cf0178b8609a" type="unittest">
-/// With a hundred times as many files changed git is asked as often, no file that the project
-/// does not read is opened, and the steps grow with the files.
+/// With a hundred times as many files changed git is asked as often, none that the project
+/// does not read is scanned, and the steps grow with the files.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
 #[test]
-fn many_files_cost_no_more_questions_and_none_is_opened() {
+fn many_files_cost_no_more_questions() {
     if !has_git() {
         return;
     }
     let run = |n: usize| {
         let d = project(&[("r.md", &req(1, "A."))]);
         for k in 0..n {
-            put(d.path(), &format!("gen/d{}/f{k}.txt", k % 10), "x\n");
+            // Every other one a result.
+            let text = [format!("x {k}\n"), event(k, "passed")];
+            put(d.path(), &format!("gen/d{}/f{k}.txt", k % 10), &text[k % 2]);
         }
         commit(d.path(), "two");
         let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
@@ -512,7 +662,7 @@ fn many_files_cost_no_more_questions_and_none_is_opened() {
         };
         let (r, steps) = crate::growth::steps(|| impact(&ws, &args).unwrap());
         let o = r.outside.unwrap();
-        assert_eq!((o.count, o.files.len()), (n, NAMED));
+        assert_eq!((o.count, o.files.len()), (n / 2, NAMED));
         assert_eq!(take_parsed(), Vec::<String>::new());
         (crate::vcs::take_runs().len(), steps)
     };
@@ -537,13 +687,16 @@ fn the_line_names_three_files() {
         o.line().unwrap_or_default()
     };
     assert_eq!(of(0, &[], 0), "");
-    assert_eq!(of(1, &["a"], 0), "Outside of items, 1 file changed: a");
+    assert_eq!(
+        of(1, &["a"], 0),
+        "Outside of items, 1 file with items or events changed: a"
+    );
     assert_eq!(
         of(5_000, &["a", "b", "c", "d"], 7),
-        "Outside of items, 5000 files changed: a, b, c and 4990 more, and 7 in folders of other projects"
+        "Outside of items, 5000 files with items or events changed: a, b, c and 4990 more, and 7 in folders of other projects"
     );
     assert_eq!(
         of(1, &[], 1),
-        "Outside of items, 1 file changed, in the folder of another project"
+        "Outside of items, 1 file with items or events changed, in the folder of another project"
     );
 }

@@ -776,8 +776,9 @@ given, those of a repository the project shares, or of the
 [versions named](several-projects.md#which-version-of-it) in the model then; else a note names the
 project, `--project ID` compares there); an item here with a link down to such a change is listed
 under "Upstream, linked to a change", and what names a modified item in its text under "Refer
-to a change". Below, `Outside of items, …` says which files of the project's folder changed in what
-no item holds, such as code ([more](review-and-history.md#version-control)). `--tui` opens the terminal UI's Impact perspective
+to a change". Below, `Outside of items, …` says which files with items or events changed in what
+no item holds ([more](review-and-history.md#what-no-item-holds)); changes in files without any, such as
+code, tyr doesn't mention: `git diff` shows them. `--tui` opens the terminal UI's Impact perspective
 compared with `--base`, the tree limited to the paths (not with `--head`).
 
 ### `tyr info`

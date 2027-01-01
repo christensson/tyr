@@ -17,7 +17,8 @@ Both pipelines:
   (they find it by its first line, `<!-- tyr-report -->`);
 - make `tyr report --strict --since` on a baseline tag (`v*`), and fail unless it is clean and green;
 - write to `.evidence/`, which `.git/info/exclude` hides from git, so that tyr does not
-  read it and a report on a change does not list it among the files changed outside of items.
+  read it and a report on a change does not list the results in it among the files with items or events
+  changed outside of items. Changes in files without any, such as code, that report does not mention.
 
 Neither pipeline runs your tests, so neither gates on their results. Where your tests write
 events ([Events](guide/events.md)), add to the job that has their files:

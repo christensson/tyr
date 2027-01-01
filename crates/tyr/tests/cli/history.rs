@@ -2187,8 +2187,8 @@ fn log_counts_the_commits_it_leaves_out() {
 }
 
 /// <tyr-item id="ef9c8015-7954-4f72-acd0-14f951630e21" type="integrationtest">
-/// `impact` and `diff` say which files changed outside of items, also where no item changed,
-/// before the notes, in text and JSON; `impact` names the test whose code did. The exit
+/// `impact` and `diff` say which files with items or events changed outside of items, also
+/// where no item changed, before the notes, in text and JSON, and nothing of code without; `impact` names the test whose code did. The exit
 /// status of `diff --exit-code` stays, and so does `impact`'s advice.
 /// <tyr-link type="verifies" target="32c00fbc-42f3-4428-bfe2-64d07663626a"></tyr-link>
 /// </tyr-item>
@@ -2207,10 +2207,17 @@ fn what_changed_outside_of_items_is_told() {
         1,
     );
     std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let run = |status: &str| {
+        let event = format!("<tyr-event target=\"T-1\" status=\"{status}\"/>\n");
+        std::fs::write(p.join("run.log"), event).unwrap();
+    };
+    run("passed");
     std::fs::write(p.join("speedwatch.c"), "int limit = 250;\n").unwrap();
     assert!(git(p, &["init", "-q"]));
     assert!(git(p, &["add", "-A"]));
     assert!(git(p, &["commit", "-q", "-m", "First"]));
+    // Code that holds neither is no business of tyr's.
+    std::fs::write(p.join("speedwatch.c"), "int limit = 900;\n").unwrap();
     for op in ["impact", "diff"] {
         let r = tyr(p, &[op]);
         assert!(!r.stdout.contains("Outside"), "{}", r.stdout);
@@ -2221,8 +2228,8 @@ fn what_changed_outside_of_items_is_told() {
                 .is_none()
         );
     }
-    std::fs::write(p.join("speedwatch.c"), "int limit = 900;\n").unwrap();
-    let line = "Outside of items, 1 file changed: speedwatch.c";
+    run("failed");
+    let line = "Outside of items, 1 file with items or events changed: run.log";
     let out = tyr(p, &["impact"]).stdout;
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(
@@ -2251,7 +2258,7 @@ fn what_changed_outside_of_items_is_told() {
     .json();
     assert_eq!(
         j["outside"],
-        serde_json::json!({"count": 1, "files": ["speedwatch.c"]})
+        serde_json::json!({"count": 1, "files": ["run.log"]})
     );
 
     // Beside items that changed, and a test whose code did.
@@ -2261,7 +2268,7 @@ fn what_changed_outside_of_items_is_told() {
     let text = read(p, test);
     assert!(text.contains("assert True"), "{text}");
     std::fs::write(p.join(test), text.replacen("assert True", "pass", 1)).unwrap();
-    let line = format!("Outside of items, 1 file changed: {test}");
+    let line = format!("Outside of items, 1 file with items or events changed: {test}");
     let out = tyr(p, &["impact"]).stdout;
     // The note on the project that is not compared comes last.
     let end: Vec<&str> = out.lines().rev().skip(1).take(2).collect();

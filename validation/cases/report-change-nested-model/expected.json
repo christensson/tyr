@@ -90,13 +90,6 @@
     "options": [
       "--base HEAD"
     ],
-    "outside": {
-      "count": 2,
-      "files": [
-        "own/notes.md"
-      ],
-      "in_other_projects": 1
-    },
     "reviews": {
       "count": 0
     },
@@ -110,13 +103,6 @@
         "inputs_changed": false,
         "made_suspect": 0,
         "model_changed": false,
-        "outside": {
-          "count": 2,
-          "files": [
-            "own/notes.md"
-          ],
-          "in_other_projects": 1
-        },
         "reviews_done": 0
       },
       "check": {
@@ -214,13 +200,6 @@
       },
       "model": {
         "changed": false
-      },
-      "outside": {
-        "count": 2,
-        "files": [
-          "own/notes.md"
-        ],
-        "in_other_projects": 1
       }
     },
     "trace": [],

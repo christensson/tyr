@@ -239,9 +239,9 @@ The line shall be no finding: no link shall be suspect by it, and no exit status
 
 ### Files changed outside of items
 
-With `--base`, the report shall say below the line of the change how many files of the project's folder changed in what no item holds, as `tyr diff` counts them (SW-VCS-32), and name the first three (`**Outside of items:** 2 files changed: …`); where none did, that there is none in the project's folder (or under the paths given), since silence would read as if nobody had looked. With `--summary` too. The section `changed` shall list them, at most 50 or `--limit`, and how many more. With `--since` the section `since` shall have the line, nothing where none changed. In JSON it is `outside` in the verdict's `change`, in the report and in `since`, absent where nothing changed.
+With `--base`, the report shall say below the line of the change how many files with items or events changed in what no item holds, as `tyr diff` counts them (SW-VCS-32), and name the first three (`**Outside of items:** 2 files with items or events changed: …`); where none did, that no file with items or events changed in the project's folder (or under the paths given), since silence would read as if nobody had looked, and a bare "none" as if no code had changed. With `--summary` too. The section `changed` shall list them, at most 50 or `--limit`, and how many more. With `--since` the section `since` shall have the line, nothing where none changed. In JSON it is `outside` in the verdict's `change`, in the report and in `since`, absent where nothing changed.
 
-The model file and the list of known gaps shall not count where the report says what changed in them, nor a file that only holds what the report says of its items. Files outside the project's folder shall be neither counted nor named.
+The model file and the list of known gaps shall not count, nor a file where only what the report says of its items changed. Files outside the project's folder shall be neither counted nor named.
 
 It shall be no finding: no other count, verdict or exit status shall differ.
 
