@@ -8,14 +8,15 @@
 
 use std::time::{Duration, Instant};
 
-use super::item::{ItemReads, ItemWalk};
+use super::item::{ItemReads, ItemWalk, whole};
 use super::pair::{self, Untouched};
 use super::{At, ScanCache, changes, in_project, version, versions};
 use crate::api::merge::What;
 use crate::api::{ItemSummary, Workspace};
 use crate::graph::{key_in, value_text};
+use crate::model::Model;
 use crate::scan::{Item, canonical_id};
-use crate::vcs::{FileChange, Vcs};
+use crate::vcs::{Commit, FileChange, Vcs};
 use crate::{Error, Result, err};
 
 /// How long the history is searched.
@@ -84,7 +85,7 @@ pub(super) fn find(
                     return Ok(gone);
                 }
             }
-            Went::Apart => return apart(ws, vcs, name, found, now),
+            Went::Apart(from) => return apart(ws, vcs, name, *from, now),
         }
         let item = ItemSummary::new(project, now);
         return Ok(Gone {
@@ -114,7 +115,7 @@ pub(super) fn find(
                         return Ok(gone);
                     }
                 }
-                Went::Apart => return apart(ws, vcs, name, found, &last.item),
+                Went::Apart(from) => return apart(ws, vcs, name, *from, &last.item),
             }
         }
         found = last;
@@ -183,7 +184,7 @@ fn apart(ws: &Workspace, vcs: &dyn Vcs, name: &str, found: Written, other: &Item
         let mut its = there.iter().flat_map(|v| &v.items);
         its.any(|i| i.id == found.item.id && names(ws, i, name))
     };
-    let start = (!found.after).then(|| found.commit.clone());
+    let start = (!found.after).then(|| found.commit.id.clone());
     let words = match uncommitted {
         true => NOT_COMMITTED.to_string(),
         false => how(ws, vcs, (&found.item, true), &found.path, start.as_deref())?.0,
@@ -210,8 +211,8 @@ enum Went {
     On,
     /// It went on under this key.
     As(String),
-    /// It went, and the other item of its id, which was there before, stayed.
-    Apart,
+    /// It went, as this says, and the other item of its id, which was there before, stayed.
+    Apart(Box<Written>),
 }
 
 /// What became of the item `found` when its name went, as the two versions of the files that
@@ -219,23 +220,36 @@ enum Went {
 fn went(ws: &Workspace, vcs: &dyn Vcs, found: &Written, other: &Item) -> Result<Went> {
     let project = ws.project();
     let model = &project.model;
-    let id = found.item.id.as_str();
-    let of_the_files;
-    let (at, files) = match found.after {
-        false => ((At::Nowhere, At::Made(&found.commit)), &found.files),
-        true => {
-            // The name is in the last commit that wrote it: the files may lack it.
-            let changes = changes(project, vcs, vcs.head(), None)?;
-            of_the_files = changes.files;
-            ((At::Rev(vcs.head()), At::WorkingTree), &of_the_files)
-        }
+    let id = other.id.as_str();
+    let mut found = found.clone();
+    let in_last = || -> Result<bool> {
+        let (head, mut cache) = (At::Rev(vcs.head()), ScanCache::default());
+        let there = version(model, vcs, &mut cache, None, head, &found.path)?;
+        let mut its = there.iter().flat_map(|v| &v.items);
+        Ok(its.any(|it| is_it(model, &found, it)))
     };
-    let files: Vec<_> = (files.iter().filter(|f| in_project(model, &f.path)))
-        .cloned()
+    let files = match found.after {
+        // All the commit changed: the search names only the files that lost or gained the name.
+        false => whole(vcs, &found.commit)?.files.clone(),
+        true if in_last()? => changes(project, vcs, vcs.head(), None)?.files,
+        true => match by_a_merge(ws, vcs, &found)? {
+            Some((taken, files)) => {
+                found = taken;
+                files
+            }
+            None => return Ok(Went::On),
+        },
+    };
+    let commit = found.commit.id.clone();
+    let at = match found.after {
+        false => (At::Nowhere, At::Made(commit.as_str())),
+        true => (At::Rev(vcs.head()), At::WorkingTree),
+    };
+    let files: Vec<_> = (files.into_iter())
+        .filter(|f| in_project(model, &f.path))
         .collect();
     let v = versions(model, vcs, &mut ScanCache::default(), at, &files)?;
-    let key = key_in(model, &found.item);
-    let its = |it: &Item| it.file == found.path && key_in(model, it) == key;
+    let its = |it: &Item| is_it(model, &found, it);
     let Some(was) = pair::names(&v.before, id).find(|n| its(&v.before[*n].0)) else {
         return Ok(Went::On);
     };
@@ -254,9 +268,51 @@ fn went(ws: &Workspace, vcs: &dyn Vcs, found: &Written, other: &Item) -> Result<
         paths.iter().any(|p| untouched.has(&v, p, id))
     };
     Ok(match stays {
-        true => Went::Apart,
+        true => Went::Apart(Box::new(found)),
         false => Went::On,
     })
+}
+
+/// Whether `it` is the item `found`, in the file it was in.
+fn is_it(model: &Model, found: &Written, it: &Item) -> bool {
+    it.id == found.item.id
+        && it.file == found.path
+        && key_in(model, it) == key_in(model, &found.item)
+}
+
+/// The merge that took away the item `found`, which the last ordinary commit that wrote its name
+/// still had and the last commit has not, with the files it changed against a version that had
+/// the item; `None` where no merge is found.
+fn by_a_merge(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    found: &Written,
+) -> Result<Option<(Written, Vec<FileChange>)>> {
+    let model = &ws.project().model;
+    let mut reads = ItemReads::of(&found.item.id);
+    let paths = vec![found.path.clone()];
+    let mut walk =
+        ItemWalk::new((model, vcs), &mut reads, &found.item.id, paths, None).of(&found.item, true);
+    let Some(c) = walk.next()? else {
+        return Ok(None);
+    };
+    for files in c.sides(model, vcs)? {
+        let at = (At::Nowhere, At::Made(c.commit.id.as_str()));
+        let v = versions(model, vcs, &mut ScanCache::default(), at, &files)?;
+        let was = pair::names(&v.before, &found.item.id)
+            .map(|n| &v.before[n].0)
+            .find(|it| is_it(model, found, it));
+        if let Some(was) = was {
+            let taken = Written {
+                item: was.clone(),
+                path: found.path.clone(),
+                commit: c.commit.clone(),
+                after: false,
+            };
+            return Ok(Some((taken, files)));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether an item could be called `name`: what is no id and no value of a unique field is not
@@ -280,12 +336,11 @@ fn names(ws: &Workspace, item: &Item, name: &str) -> bool {
 }
 
 /// An item that a name was written for, in the commit that did that last, or took it away.
+#[derive(Clone)]
 struct Written {
     item: Item,
     path: String,
-    commit: String,
-    /// What the commit changed.
-    files: Vec<FileChange>,
+    commit: Commit,
     /// The item is as it was after the commit, not before it.
     after: bool,
 }
@@ -322,8 +377,7 @@ fn written(ws: &Workspace, vcs: &dyn Vcs, name: &str, until: Instant) -> Result<
                     let found = Written {
                         item: it.clone(),
                         path: f.path.clone(),
-                        commit: c.commit.id.clone(),
-                        files: c.files.clone(),
+                        commit: c.commit.clone(),
                         after: new,
                     };
                     return Ok((Some(found), None));

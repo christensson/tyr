@@ -97,7 +97,7 @@ pub enum DecidedNow {
     NoLonger,
     Obsolete,
     Gone,
-    /// Two items have its id in one of the versions: which is which is not known.
+    /// Two items have its id in one of the versions, and their keys do not tell which is which.
     NotCompared,
 }
 
@@ -476,8 +476,8 @@ mod tests {
     /// <tyr-item id="4a7e5daa-3d52-428a-8d41-c3a4c5f9e6d5" type="unittest">
     /// A report of a change tells each item decided at the base as the same, changed and still
     /// decided, decided by another value, no longer decided, obsolete or gone, wherever it stands
-    /// now; two items with one id, in either version, are not compared, and never told as the
-    /// same.
+    /// now; two items with one id, in either version, are told apart by their keys; where these do
+    /// not tell, they are not compared, and never told as the same.
     /// <tyr-link type="verifies" target="2a8fb65d-30d0-4481-a5cb-84d32872994f"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -548,6 +548,15 @@ mod tests {
         let (counts, rows, _) = p.said();
         assert_eq!(counts, ["2 agreed; of these 0 the same, 2 not compared"]);
         assert_eq!(rows.len(), 2);
+        // With a key each, the keys tell which one is gone.
+        let other = item(2, AGREED, "It is.").replace(&id(2), &id(1));
+        let Some(p) = Project::new(&(item(1, AGREED, "It is.") + &other)) else {
+            return;
+        };
+        p.write("r.md", &item(1, AGREED, "It is."));
+        let (counts, rows, _) = p.said();
+        assert_eq!(counts, ["2 agreed; of these 1 the same, 1 gone"]);
+        assert_eq!(rows, ["R-2 Gone agreed>-"]);
     }
 
     /// <tyr-item id="5b8f6ebb-4e63-4f9b-9e52-d4b5d6a0f7e6" type="unittest">

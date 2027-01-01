@@ -442,3 +442,80 @@ fn pairs_are_found_step_by_step() {
     let (small, large) = (work(100), work(400));
     assert!(large < 5 * small, "{small}, {large}");
 }
+
+/// <tyr-item id="26a7dc5a-d8a7-41a0-a57e-eabc7a9dccaa" type="unittest">
+/// The log of an item goes on where it moved into the file of another one with its id, also where
+/// that one went in the same commit; the log of one that a merge took away tells its own commits;
+/// and an item that got another key and another file in one commit, its id alone, is that item
+/// still.
+/// <tyr-link type="verifies" target="da8e7620-2c92-4dd3-9417-d5da1cf4cded"></tyr-link>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn logs_over_moves_and_merges_of_a_shared_id() {
+    let one = |text: &str| item('a', "R-1", text);
+    let two = |text: &str| item('a', "R-2", text);
+    let Some(r) = Repo::new() else { return };
+    r.commit("base", &[("a.md", one("One.")), ("b.md", two("Two."))]);
+    r.commit("edit", &[("a.md", one("One, more."))]);
+    r.commit(
+        "into",
+        &[
+            ("a.md", String::new()),
+            ("b.md", two("Two.") + &one("One, more.")),
+        ],
+    );
+    r.commit("drop", &[("b.md", one("One, more."))]);
+    assert_eq!(r.log("R-1", 20).1, ["into: R-1", "edit: R-1", "base: R-1"]);
+    assert_eq!(r.log("R-2", 20).1, ["drop: R-2", "base: R-2"]);
+
+    // The other one goes in the commit that brings this one into its file.
+    let Some(r) = Repo::new() else { return };
+    r.commit("base", &[("a.md", one("One.")), ("b.md", two("Two."))]);
+    r.commit("swap", &[("a.md", String::new()), ("b.md", one("One."))]);
+    assert_eq!(r.log("R-1", 20).1, ["swap: R-1", "base: R-1"]);
+    let (words, commits) = r.log("R-2", 20);
+    assert!(words.ends_with("another item"), "{words}");
+    assert_eq!(commits, ["swap: R-2", "base: R-2"]);
+
+    // A merge that both branches had the item before takes it away.
+    let Some(r) = Repo::new() else { return };
+    r.commit("base", &[("a.md", one("One.")), ("b.md", two("Two."))]);
+    git(r.dir(), &["switch", "-qc", "side"]);
+    r.commit("side", &[("s.md", item('b', "R-5", "Side."))]);
+    git(r.dir(), &["switch", "-q", "-"]);
+    r.commit("main", &[("m.md", item('c', "R-6", "Main."))]);
+    git(r.dir(), &["merge", "-q", "--no-commit", "side"]);
+    r.commit("merge", &[("b.md", String::new())]);
+    let (words, commits) = r.log("R-2", 20);
+    assert!(words.starts_with("R-2 is not here any more: "), "{words}");
+    assert!(
+        words.ends_with("merge; its id is also that of R-1, another item"),
+        "{words}"
+    );
+    assert_eq!(commits, ["merge: R-2", "base: R-2"]);
+    assert_eq!(r.log("R-1", 20).1, ["base: R-1"]);
+
+    // No id is shared: moved and called otherwise in one commit, also into a file that was there.
+    for there in [false, true] {
+        let Some(r) = Repo::new() else { return };
+        let (b, c) = (item('b', "R-5", "Five."), item('a', "R-9", "One."));
+        r.commit(
+            "base",
+            &[
+                ("a.md", one("One.")),
+                (if there { "c.md" } else { "d.md" }, b.clone()),
+            ],
+        );
+        r.commit(
+            "move",
+            &[
+                ("a.md", String::new()),
+                ("c.md", if there { b + &c } else { c }),
+            ],
+        );
+        let (words, commits) = r.log("R-1", 20);
+        assert_eq!(words, "no item is called R-1 any more: it is R-9 now");
+        assert_eq!(commits, ["move: R-9", "base: R-1"]);
+    }
+}

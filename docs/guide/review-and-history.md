@@ -747,8 +747,9 @@ the working tree, or with `--head REV`:
   review by it ([what a review doesn't notice](#what-a-review-doesnt-notice));
 - what became of the items that were decided at REV: in the first lines how many are the same, and
   each other one with its value then and now ([When a decided item
-  changes](#when-a-decided-item-changes)). Two items with one id are not compared, and a note says
-  where the model alone, by another `done:`, makes an item decided or not;
+  changes](#when-a-decided-item-changes)). Two items with one id are not compared where their keys
+  do not tell which is which, and a note says where the model alone, by another `done:`, makes an
+  item decided or not;
 - in a line, the tests whose code changed though their items did not (below);
 - the model's changes with the rules made weaker (those tyr detects: a rule or review turned
   off, a rule set to warn, met by more link names or over fewer types, a field no longer

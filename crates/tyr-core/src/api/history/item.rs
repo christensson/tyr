@@ -337,7 +337,7 @@ impl ItemCommit {
 }
 
 /// All that `commit` changed, against each version before it.
-fn whole(vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
+pub(super) fn whole(vcs: &dyn Vcs, commit: &Commit) -> Result<Rc<CommitChanges>> {
     let at = Position {
         start: commit.id.clone(),
         read: 0,
@@ -615,7 +615,7 @@ impl<'a> ItemWalk<'a> {
         let mut elsewhere = false;
         for files in sides(c) {
             let (old, new, beside) = self.versions(&files)?;
-            elsewhere |= old.is_some() != new.is_some();
+            elsewhere |= old.is_some() != new.is_some() || self.is_another(&old, &new);
             found.push((old, new, beside));
         }
         let mut all = None;
@@ -764,6 +764,18 @@ impl<'a> ItemWalk<'a> {
                 came[n] = side.iter().map(|(it, _)| it.file.clone()).collect();
             }
         }
+        // Where these files do not say what became of the item, one of the others may have it: it
+        // came into the file of another item of its id, or went from there.
+        let pair = self.followed(found[0].clone(), found[1].clone());
+        if !merge && (pair.0.is_some() != pair.1.is_some() || self.is_another(&pair.0, &pair.1)) {
+            for (n, side) in found
+                .iter_mut()
+                .enumerate()
+                .filter(|(n, _)| came[*n].is_empty())
+            {
+                side.extend(self.copies_in(others.iter().copied(), n == 1)?);
+            }
+        }
         // An item of this id that one of these files has in both versions is another one.
         for (n, came) in came.into_iter().enumerate() {
             let there = others.iter().filter(|c| came.contains(&c.path)).copied();
@@ -796,6 +808,13 @@ impl<'a> ItemWalk<'a> {
         Ok((old, new, beside))
     }
 
+    /// Whether the item before and after a commit has two keys: it got another one, or these are
+    /// two items of one id.
+    fn is_another(&self, old: &Found, new: &Found) -> bool {
+        let both = old.as_ref().zip(new.as_ref());
+        both.is_some_and(|((a, _), (b, _))| pair::called_otherwise(self.model, a, b))
+    }
+
     /// Of the items of this id before and after a commit, the one that is followed.
     fn followed(&mut self, mut old: Copies, mut new: Copies) -> Sides {
         let model = self.model;
@@ -805,11 +824,17 @@ impl<'a> ItemWalk<'a> {
             let Some(key) = &self.key else {
                 return (old, new, false);
             };
-            let newest = new.as_ref().or(old.as_ref());
-            let its = newest.and_then(|(it, _)| crate::graph::key_in(model, it));
-            return match its.is_some_and(|k| k != *key) {
-                true => (None, None, false),
-                false => (old, new, false),
+            let other = |(it, _): &(Item, Rc<Scanned>)| {
+                crate::graph::key_in(model, it).is_some_and(|k| k != *key)
+            };
+            return match (old, new) {
+                (Some(old), Some(new)) if other(&new) => match other(&old) {
+                    true => (None, None, false),
+                    // It went, and the other one came into its file.
+                    false => (Some(old), None, false),
+                },
+                (Some(one), None) | (None, Some(one)) if other(&one) => (None, None, false),
+                sides => (sides.0, sides.1, false),
             };
         }
         let all = |side: &Copies| -> Vec<Item> { side.iter().map(|(it, _)| it.clone()).collect() };
