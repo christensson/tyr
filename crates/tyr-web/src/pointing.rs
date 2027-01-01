@@ -101,7 +101,8 @@ impl Link {
         FindArgs {
             from: vec![self.item_type.clone()],
             link: Some(self.link_type.clone()),
-            without: vec![self.from.clone(), self.old.clone()],
+            without: vec![self.from.clone()],
+            now: Some(self.old.clone()),
             ..Default::default()
         }
     }
@@ -510,7 +511,8 @@ mod tests {
                    "ask": {"link_type": "verifies", "old": "demo/kit:r-id", "to": "s-id"}})
         );
         let find = l.find();
-        assert_eq!(find.without, ["t-id", "demo/kit:r-id"]);
+        assert_eq!(find.without, ["t-id"]);
+        assert_eq!(find.now.as_deref(), Some("demo/kit:r-id"));
         assert_eq!(
             (find.from, find.link),
             (vec!["test".into()], Some("verifies".into()))

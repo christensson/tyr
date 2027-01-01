@@ -23,6 +23,8 @@ pub struct Found {
     pub more: usize,
     /// The listed projects that are not available, so not looked in.
     pub unavailable: Vec<String>,
+    /// Why there is none: what is typed names an item that can't be chosen.
+    pub why: Option<String>,
     /// These are not yet the ones asked for last.
     pub busy: bool,
     /// Why nothing could be asked.
@@ -37,14 +39,11 @@ impl Found {
         if let Some(e) = &self.failed {
             out.push(e.clone());
         } else if self.items.is_empty() {
-            out.push(
-                if self.busy {
-                    "looking…"
-                } else {
-                    "no item matches"
-                }
-                .to_string(),
-            );
+            out.push(match &self.why {
+                _ if self.busy => "looking…".to_string(),
+                Some(why) => why.clone(),
+                None => "no item matches".to_string(),
+            });
         } else if self.more > 0 {
             out.push(format!("{} more: type more of it", self.more));
         }
@@ -88,6 +87,7 @@ pub fn finder(args: Signal<Option<FindArgs>>) -> RwSignal<Found> {
                     hashes: r.hashes,
                     more: r.more,
                     unavailable: r.unavailable,
+                    why: r.why,
                     ..Found::default()
                 },
                 Err(e) => Found {
@@ -300,8 +300,8 @@ mod tests {
     use super::*;
 
     /// <tyr-item id="1abca0b7-ee3d-42cc-8487-5025e1acc8a2" type="unittest">
-    /// Under the items found stands how many more there are, or that there is none, and the
-    /// projects that could not be looked in. An item of another project is named and sent
+    /// Under the items found stands how many more there are, or that there is none, or why
+    /// the one named is not offered, and the projects that could not be looked in. An item of another project is named and sent
     /// with its project, its row says it, and an answer to anything but the last question is
     /// dropped, while Enter waits for that one. One offered first stands on top once.
     /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
@@ -357,6 +357,8 @@ mod tests {
             f.notes(),
             ["no item matches", "not available, so not looked in: demo/b"]
         );
+        f.why = Some("N-2 is obsolete".into());
+        assert_eq!(f.notes()[0], "N-2 is obsolete");
         f.items = vec![far];
         f.more = 7;
         f.unavailable.clear();

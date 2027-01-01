@@ -261,10 +261,12 @@ pub struct FindArgs {
     /// With `from`: by a link of this type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    /// The items to leave out, each by its id, `PROJECT:ID` in another project: the one the
-    /// link is written on, and the one it leads to now.
+    /// The items the link is written on, each by its id: left out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// The item the link leads to now, by its id, `PROJECT:ID` in another project: left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
     /// How many to give at most; none: 50.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
@@ -285,6 +287,9 @@ pub struct FindResult {
     /// The listed projects that are not available, so not looked in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unavailable: Vec<String>,
+    /// Why nothing is given: the words name an item that can't be chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// An operation's error: its kind as JSON names it (`not-found`, `conflict`, …) and message.

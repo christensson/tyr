@@ -131,8 +131,8 @@ impl App {
         }
         let now = l.to.full_name();
         let why = |i: usize| match (itself(i), old == Some(ItemRef::local(i))) {
-            (true, _) => format!("{} is the item itself", self.name_of(i)),
-            (_, true) => format!("{now} is where it leads now"),
+            (true, _) => tyr_core::api::find::is_itself(&self.name_of(i)),
+            (_, true) => tyr_core::api::find::is_target_now(&now),
             _ => {
                 let (name, to) = (self.name_of(i), &all[i].item_type);
                 format!("{name} is a {to}: no '{ty}' link from {from} may go there")

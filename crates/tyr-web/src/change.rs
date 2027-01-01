@@ -1283,7 +1283,7 @@ fn old_rows(
         Some(l) => tyr_core::api::wire::FindArgs {
             from: l.types,
             link: Some(l.link_type),
-            without: vec![l.target],
+            now: Some(l.target),
             ..Default::default()
         },
         None => Default::default(),

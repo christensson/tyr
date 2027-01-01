@@ -498,7 +498,7 @@ impl App {
                         }
                         let why = |i: usize| {
                             if i == from {
-                                return format!("{} is the item itself", self.name_of(i));
+                                return tyr_core::api::find::is_itself(&self.name_of(i));
                             }
                             self.no_link(i, ft)
                         };
@@ -552,7 +552,7 @@ impl App {
                     Ok(Some(Prompt::Pick(p)))
                 } else {
                     let local: Vec<usize> = (0..items.len()).filter(|&i| i != from).collect();
-                    let why = |i: usize| format!("{} is the item itself", self.name_of(i));
+                    let why = |i: usize| tyr_core::api::find::is_itself(&self.name_of(i));
                     let mut p = self.item_picker("List the item", Some(&local), &all, &why);
                     (p.typed.by_name, p.unchosen) = (true, true);
                     Ok(Some(Prompt::Pick(p)))

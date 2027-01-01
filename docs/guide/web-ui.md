@@ -809,8 +809,8 @@ In the item pane, or in Browse:
   every perspective, where it opens the editor where the item is shown, else in Browse;
 - **Add link** beside Upstream adds a link: choose its type, then the item, by its key or words of it, among
   those the type may reach, in this project or in another one the model lists (its id stands
-  after the title). The list says when more items match than it shows, and which projects are
-  not available. × beside a link removes it, which asks first;
+  after the title). The list says when more items match than it shows, which projects are
+  not available, and why the item whose key you typed is not offered (`N-2 is obsolete`). × beside a link removes it, which asks first;
 - the pencil beside a link (**Point at another item…**) has it lead to another item instead, as `tyr
   link … --instead-of` does: the form says where it leads now, offers what the type may reach, and
   shows what **Point** will do. The link needs a review after that, whatever it had before;

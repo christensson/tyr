@@ -3943,14 +3943,15 @@ impl App {
     pub(super) fn no_link(&self, i: usize, from: &str) -> String {
         let name = self.name_of(i);
         let ty = &self.ws.project().items[i].item_type;
-        format!("{name} is a {ty}: no such link from a {from} may go there")
+        tyr_core::api::find::no_link(&name, ty, from)
     }
 
     /// Why the obsolete item `r` is not offered.
     pub(super) fn hidden(&self, r: ItemRef) -> String {
         let s = self.ws.summary_ref(r);
         let name = s.key.unwrap_or(s.short_id);
-        format!("{name} is obsolete (z o shows obsolete items)")
+        let why = tyr_core::api::find::is_obsolete(&name);
+        format!("{why} (z o shows obsolete items)")
     }
 }
 
