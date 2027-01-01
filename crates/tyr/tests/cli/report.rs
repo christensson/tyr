@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod written;
+
 /// The brake example in a git repository of its own, committed once; false without git.
 fn committed(d: &Example) -> bool {
     let p = d.path();
