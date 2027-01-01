@@ -1452,3 +1452,47 @@ fn expected_runs_are_checked() {
         );
     }
 }
+
+/// <tyr-item id="8bb1acea-e606-4ab9-b51a-4b677a24a271" type="unittest">
+/// `outside_selection: true` at a link rule holds for the types that rule names, not for
+/// another rule of the name; `tyr model` shows it at that rule in text and JSON; a rule without
+/// a target in another project is refused with it.
+/// <tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_that_leave_the_selection() {
+    let model = |to: &str| {
+        load(&format!(
+            "id: p/own\nexternals: [{{id: p/x, path: ../x}}]\nitems: [{{name: a}}, {{name: b}}]\nlinks:\n  - {{name: replaces, from: a, to: {to}, outside_selection: true}}\n  - {{name: replaces, from: b, to: 'p/x:req'}}\n"
+        ))
+    };
+    let m = model("'p/x:req'").unwrap();
+    assert!(m.leaves_selection("replaces", "a", "p/x:req"));
+    for (name, from, to) in [
+        ("replaces", "b", "p/x:req"),
+        ("replaces", "a", "p/x:test"),
+        ("uses", "a", "p/x:req"),
+    ] {
+        assert!(!m.leaves_selection(name, from, to), "{name} {from} {to}");
+    }
+    let marked: Vec<bool> = (m.to_json()["links"].as_array().unwrap().iter())
+        .map(|l| l["outside_selection"] == true)
+        .collect();
+    assert_eq!(marked, [true, false]);
+    let text = m.describe();
+    assert!(
+        text.contains("replaces: a → p/x:req (target upstream, outside selection)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("replaces: b → p/x:req (target upstream)\n"),
+        "{text}"
+    );
+    for to in ["b", "[]"] {
+        let e = model(to).unwrap_err().to_string();
+        assert!(
+            e.contains("replaces") && e.contains("outside_selection"),
+            "{e}"
+        );
+    }
+}

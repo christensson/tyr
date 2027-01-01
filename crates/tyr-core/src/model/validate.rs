@@ -1298,6 +1298,16 @@ impl Model {
                         "{what}: direction must be 'up' or 'down', not '{other}'"
                     ),
                 };
+                // A rule taken from another project was read by that project's model.
+                if l.outside_selection
+                    && !l.taken
+                    && !to.iter().any(|t| split_qualified(t).is_some())
+                {
+                    bail!(
+                        Model,
+                        "{what}: outside_selection is for links into another project, and `to` names no item type of one; write `to: <project id>:<type>`, or leave it out"
+                    );
+                }
                 // A requirement that is wrong is told on its own: the rule stays, so that
                 // what names its link is not reported too.
                 let mut required = |key: &str, raw, subjects: &[String]| {
@@ -1324,6 +1334,7 @@ impl Model {
                     incoming_except: incoming.except,
                     outgoing_except: outgoing.except,
                     review: l.review,
+                    outside_selection: l.outside_selection,
                     taken: l.taken,
                 });
                 Ok(())

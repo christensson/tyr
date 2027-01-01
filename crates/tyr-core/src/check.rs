@@ -77,6 +77,45 @@ impl Outside {
             about.types.join(" or ")
         ))
     }
+
+    /// For a link of item `from` that is meant to leave the selection, to item `t` of project
+    /// `k` (`pid`): what is wrong when `t` is selected all the same
+    /// (`link-inside-selection`). One selection item, such as an order, says for itself what
+    /// it leaves out: another one may select it.
+    fn still(
+        &mut self,
+        w: &World,
+        from: usize,
+        (k, t): (usize, usize),
+        pid: &str,
+    ) -> Option<String> {
+        let sel = &self.sel;
+        (self.about.entry(k).or_insert_with(|| About::of(w, sel, k))).as_ref()?;
+        let r = ItemRef {
+            project: k,
+            item: t,
+        };
+        if !sel.any(r) {
+            return None;
+        }
+        let itself = (sel.items.binary_search_by_key(&from, |s| s.item).ok())
+            .map(|n| &sel.items[n])
+            .filter(|s| s.looks_in.contains(&k));
+        if itself.is_some_and(|s| !s.selected.contains(&r)) {
+            return None;
+        }
+        let own = w.own().project;
+        let by: Vec<String> = (sel.items.iter())
+            .filter(|s| itself.is_none_or(|i| i.item == s.item) && s.selected.contains(&r))
+            .map(|s| crate::graph::key_or_short(own, &own.items[s.item]))
+            .collect();
+        let project = w.member(k)?.project;
+        let target = crate::graph::key_or_short(project, &project.items[t]);
+        Some(format!(
+            "to {pid}:{target}, which this project still selects ({}): both apply; leave it out of the selection, or remove the link",
+            by.join(", ")
+        ))
+    }
 }
 
 impl About {
@@ -958,14 +997,20 @@ fn judge(w: &World, with_list: bool) -> (Vec<Diagnostic>, Vec<Known>) {
                 if !it.obsolete
                     && !target.obsolete
                     && let Some(outside) = outside.get_or_insert_with(|| Outside::new(w))
-                    && let Some(m) = outside.told(w, k, t, pid)
+                    && let Some((code, m)) =
+                        match model.leaves_selection(&l.link_type, &it.item_type, &to) {
+                            true => (outside.still(w, i, (k, t), pid))
+                                .map(|m| (Code::LinkInsideSelection, m)),
+                            false => (outside.told(w, k, t, pid))
+                                .map(|m| (Code::LinkOutsideSelection, m)),
+                        }
                 {
                     out.push(diag(
                         it,
                         l.line,
                         l.col,
                         Severity::Warning,
-                        Code::LinkOutsideSelection,
+                        code,
                         format!("link '{}' {m}", l.link_type),
                     ));
                 }

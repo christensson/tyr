@@ -139,6 +139,8 @@ links:
                            # `warn`: a warning instead of an error, while a level is written
                            # {any_of: [verifies, inspects], severity: warn}: either link will do
                            # except: which items need none, and why (see "Coverage")
+                           # outside_selection: true: the target, in another project, is left out of
+                           # the selections on purpose (see the chapter Product lines)
   - name: relates          # no from/to: allowed between any two items
     direction: down
 

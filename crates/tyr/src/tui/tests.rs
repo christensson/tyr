@@ -12996,3 +12996,27 @@ fn impact_follows_the_history() {
     assert!(!app.files_changed(), "once");
     assert_eq!(app.watched.asked(), 1);
 }
+
+/// <tyr-item id="ca49ec1e-4152-4b91-b406-a11fef415de6" type="unittest">
+/// The Model perspective marks the link rule whose links leave the selection on purpose, and
+/// no other.
+/// <tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_marks_links_that_leave_the_selection() {
+    let model = concat!(
+        "id: p/own\nexternals: [{id: p/x, path: ../x}]\nitems: [{name: order}]\nlinks:\n",
+        "  - {name: replaces, from: order, to: 'p/x:req', outside_selection: true}\n",
+        "  - {name: needs, from: order, to: 'p/x:req'}\n",
+    );
+    let (_d, mut app) = small(model, "a.md", "");
+    press(&mut app, KeyCode::Char('8'));
+    let s = screen(&app, 160, 40);
+    let marked: Vec<&str> = (s.lines())
+        .filter(|l| l.contains("outside selection"))
+        .collect();
+    assert!(
+        matches!(marked[..], [l] if l.contains("replaces") && !l.contains("needs")),
+        "{s}"
+    );
+}

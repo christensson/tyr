@@ -242,7 +242,8 @@ marked `selection: true`, see [Selections](items.md#selections)) also gets a
 `link-outside-selection` warning for a link into that project to an item no selection item
 selects, such as a need allocated to a function of a product the project does not have.
 Links into a project no selection looks in, or to an item of a type the selections aren't about,
-are not checked so. [Product lines](product-lines.md) tells the whole story.
+are not checked so, nor are links whose rule says `outside_selection: true`.
+[Product lines](product-lines.md) tells the whole story.
 
 `examples/brake` and `examples/brake-customer-reqs` show this: two projects with different
 models side by side, the first linking into the second.

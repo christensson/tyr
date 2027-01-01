@@ -315,6 +315,14 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>, source: &str) {
                 "a change to the target makes the link suspect",
             );
         }
+        if l.outside {
+            pill(
+                o,
+                "outside selection",
+                "rev",
+                "the target is left out of the selections on purpose",
+            );
+        }
         o.push_str("</td><td class=\"num mt-num\">");
         if l.first
             && let Some(i) = info
@@ -745,6 +753,25 @@ mod tests {
         // Before `info` is read: no counts yet.
         let h = html(&m, None, &search, "/s");
         assert!(!h.contains("no items yet") && !h.contains("items</a>"));
+    }
+
+    /// <tyr-item id="ab10e51f-4573-47f7-803b-5d13730853c9" type="unittest">
+    /// The link table marks the rule whose links leave the selection on purpose, and no other.
+    /// <tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_outside_the_selection() {
+        let m = json!({"items": [{"name": "order"}], "links": [
+            {"name": "needs", "from": ["order"], "to": ["p/x:req"], "outside_selection": false},
+            {"name": "replaces", "from": ["order"], "to": ["p/x:req"], "outside_selection": true}]});
+        let h = html(&m, None, &|q: &str| q.to_string(), "/s");
+        let (first, second) = h.split_once("replaces").unwrap();
+        assert!(!first.contains("outside selection"), "{h}");
+        assert_eq!(
+            second.matches(">outside selection</span>").count(),
+            1,
+            "{h}"
+        );
     }
 
     /// <tyr-item id="ac1e865f-4621-4614-a996-f0173017d4d4" type="unittest">

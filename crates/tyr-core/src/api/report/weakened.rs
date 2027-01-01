@@ -7,7 +7,9 @@ use crate::api::Workspace;
 use crate::diagnostic::Severity;
 use crate::graph::World;
 use crate::known_gaps::{FILE, KnownGaps, Missing};
-use crate::model::{EventSourceType, Exception, FieldKind, ItemType, LinkRule, Model, ScopeRule};
+use crate::model::{
+    EventSourceType, Exception, FieldKind, ItemType, LinkRule, Model, ScopeRule, split_qualified,
+};
 
 /// A link rule of the old model, how it is named, and the same rule in the new one, when it
 /// is still there.
@@ -561,6 +563,50 @@ fn of_class(class: &str) -> Vec<char> {
     out
 }
 
+/// The links that `check` warned of outside the selections (`link-outside-selection`) and that
+/// a rule of `new` marks as meant so, whether the rule was changed or written beside another.
+fn leaves_selection(old: &Model, new: &Model, out: &mut Vec<String>) {
+    // Whether two rules of one name allow a common link into another project.
+    let meet = |a: &LinkRule, b: &LinkRule| {
+        let from = |t: &String| b.allows_from(t);
+        let to = |t: &String| {
+            b.allows_to(t)
+                || split_qualified(t)
+                    .is_some_and(|(p, ty)| ty == "*" && b.external_projects().contains(&p))
+        };
+        (a.from.is_empty() || b.from.is_empty() || a.from.iter().any(from))
+            && (a.to.iter().filter(|t| split_qualified(t).is_some())).any(to)
+    };
+    for (k, n) in new
+        .links
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.outside_selection)
+    {
+        let was = |marked: bool| {
+            (old.links.iter()).filter(move |o| o.name == n.name && o.outside_selection == marked)
+        };
+        // Marked before for every type it names now.
+        let before = was(true).any(|o| {
+            (o.from.is_empty() || !n.from.is_empty() && n.from.iter().all(|t| o.allows_from(t)))
+                && (n.to.iter().filter(|t| split_qualified(t).is_some())).all(|t| o.allows_to(t))
+        });
+        if before || !was(false).any(|o| meet(n, o)) {
+            continue;
+        }
+        let name = match new.links.iter().filter(|x| x.name == n.name).count() {
+            1 => n.name.clone(),
+            _ => {
+                let nth = new.links[..k].iter().filter(|x| x.name == n.name).count();
+                format!("{}#{}", n.name, nth + 1)
+            }
+        };
+        out.push(format!(
+            "links[{name}].outside_selection was turned on: a link to an item that no selection includes is not told any more"
+        ));
+    }
+}
+
 /// The rules of `new` weaker than in `old`, in words: a required link no longer required
 /// or only warned about, a reviewed link type no longer reviewed, a required field no
 /// longer required or gone, a link type with a rule removed, a run's events that need to
@@ -659,6 +705,7 @@ pub(super) fn weakened(old: &Model, new: &Model) -> Vec<String> {
             }
         }
     }
+    leaves_selection(old, new, &mut out);
     if old.broken_links.is_some() && new.broken_links.is_none() {
         out.push(
             "broken_links was turned off: a link that leads nowhere is not told any more"
@@ -1167,6 +1214,53 @@ mod tests {
         assert!(has("files[cpp] no longer reads .h"), "{w:?}");
         assert_eq!(w.len(), 5, "{w:?}");
         assert!(super::weakened(&new, &old).is_empty());
+    }
+
+    /// <tyr-item id="686de92e-ba99-4b15-af18-d42b2dc13d51" type="unittest">
+    /// `outside_selection` turned on at a link rule is a weaker rule, also by a new rule beside
+    /// one that allowed such links without it; turned off, kept, on a new link type, or for a
+    /// project or item type that the old rule did not allow, it is none.
+    /// <tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_let_out_of_the_selection_weakens() {
+        let model = |links: &str| {
+            let d = tempfile::tempdir().unwrap();
+            let path = d.path().join("tyr-model.yaml");
+            let text = format!(
+                "id: p/own\nexternals: [{{id: p/a, path: ../a}}, {{id: p/b, path: ../b}}]\nitems: [{{name: order}}, {{name: need}}]\nlinks:\n{links}"
+            );
+            std::fs::write(&path, text).unwrap();
+            crate::model::Model::load(&path).unwrap()
+        };
+        let said = |old: &str, new: &str| super::weakened(&model(old), &model(new));
+        let on = |name: &str| {
+            format!(
+                "links[{name}].outside_selection was turned on: a link to an item that no selection includes is not told any more"
+            )
+        };
+        let plain = "  - {name: replaces, from: order, to: 'p/a:req'}\n";
+        let marked = "  - {name: replaces, from: order, to: 'p/a:req', outside_selection: true}\n";
+        let none: [String; 0] = [];
+        assert_eq!(said(plain, marked), [on("replaces")]);
+        assert_eq!(said(marked, plain), none);
+        assert_eq!(said(marked, marked), none);
+        assert_eq!(said(plain, &format!("{plain}{marked}")), [on("replaces#2")]);
+        let other = "  - {name: leaves, from: order, to: 'p/a:req', outside_selection: true}\n";
+        assert_eq!(said(plain, &format!("{plain}{other}")), none);
+        let need = "  - {name: replaces, from: need, to: 'p/a:req', outside_selection: true}\n";
+        assert_eq!(said(plain, &format!("{plain}{need}")), none);
+        let b = "  - {name: replaces, from: order, to: 'p/b:*', outside_selection: true}\n";
+        assert_eq!(said(plain, &format!("{plain}{b}")), none);
+        let wide = "  - {name: replaces, to: 'p/a:*', outside_selection: true}\n";
+        assert_eq!(said(marked, wide), none);
+        assert_eq!(
+            said(
+                &format!("{marked}  - {{name: replaces, from: need, to: 'p/a:req'}}\n"),
+                wide
+            ),
+            [on("replaces")]
+        );
     }
 
     /// <tyr-item id="7d6e578a-a42f-44bb-b5d4-316ebd688bc0" type="unittest">

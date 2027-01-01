@@ -1,0 +1,13 @@
+id: vehicle
+externals:
+  - {id: product, path: product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: order
+    selection: true
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: replaces, from: order, to: 'product:prd_req', outside_selection: true}
+  - {name: allocates, from: order, to: 'product:prd_req'}

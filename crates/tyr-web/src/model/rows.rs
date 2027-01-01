@@ -645,6 +645,8 @@ pub struct LinkTypeRow {
     /// `outgoing required`, `incoming wanted`, …, with the rule in words.
     pub coverage: Vec<(String, &'static str, String)>,
     pub review: bool,
+    /// Its targets are left out of the selections on purpose (`outside_selection`).
+    pub outside: bool,
     /// The external projects the rule is taken from (ADR 0048); empty: written here.
     pub taken: String,
 }
@@ -715,6 +717,7 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
                 up: r.up,
                 coverage,
                 review: r.review,
+                outside: l["outside_selection"] == true,
                 taken,
                 name: r.name,
                 from: r.from,

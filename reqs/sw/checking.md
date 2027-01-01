@@ -523,10 +523,24 @@ The check of one state of the project's files shall be computed once and shared 
 
 ### A link outside the project's selections
 
-`tyr check` shall warn (`link-outside-selection`) about a link from an item of the opened project into an item of an external project in which a query or reference of some selection item of the opened project looks, whatever it finds, when no selection item selects the target and the selections are about items of its type: a selection selects an item of the type there, a query of one over that project asks for the type (`type == "…"`, `type in […]`, not one it leaves out), or an `out_of_scope` rule that reads the selection and judges that project names it so. The message shall name the link type, the target, the selection items that look in that project and their types. Links into an external project no selection looks in or of which it is not known what is selected (SW-LIST-19), to an item of any other type, such as a test, links of obsolete items and links into an unavailable project shall not be warned about.
+`tyr check` shall warn (`link-outside-selection`) about a link from an item of the opened project into an item of an external project in which a query or reference of some selection item of the opened project looks, whatever it finds, when no selection item selects the target and the selections are about items of its type: a selection selects an item of the type there, a query of one over that project asks for the type (`type == "…"`, `type in […]`, not one it leaves out), or an `out_of_scope` rule that reads the selection and judges that project names it so. The message shall name the link type, the target, the selection items that look in that project and their types. Links into an external project no selection looks in or of which it is not known what is selected (SW-LIST-19), to an item of any other type, such as a test, links of obsolete items, links that a rule with `outside_selection: true` allows (SW-MODEL-37) and links into an unavailable project shall not be warned about. Such a rule shall silence nothing else: a link to an item that is not there or obsolete is reported as any other.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-27</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8af1db25-4ff9-4b65-a2f0-17c955b9b82c" type="sw-req" status="implemented" uses="U2">
+```
+
+### A link meant to leave the selection, to an item still selected
+
+`tyr check` shall warn (`link-inside-selection`) about a link that a rule with `outside_selection: true` allows (SW-MODEL-37) when a selection item of the opened project selects its target, and name the link type, the target and the selection items that select it: what the project replaces and what it takes would both apply. Of a link written in a selection item that looks in that project, only what that item selects shall count, since another order may take what this one replaces. Nothing shall be warned of while it is not known what is selected of that project (SW-LIST-19), nor of a link of an obsolete item or to one.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-56</tyr-field>
 <tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
 </tyr-item>
 ```

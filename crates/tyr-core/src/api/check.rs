@@ -1162,6 +1162,118 @@ pub(crate) mod tests {
         );
     }
 
+    /// <tyr-item id="c06411f9-9c03-4606-811a-84993b4a5958" type="unittest">
+    /// A link of a rule with `outside_selection: true` to an item that is not selected gets no
+    /// warning, and one to an item that is selected gets `link-inside-selection`, naming who
+    /// selects it. Of a link in a selection item only its own selection counts; one in an item
+    /// that selects nothing of that project is compared with them all. A rule of the same name
+    /// for another item type, another link type and a link of an obsolete item stay as they
+    /// were, and nothing is said while what is selected is not known.
+    /// <tyr-link type="verifies" target="8af1db25-4ff9-4b65-a2f0-17c955b9b82c"></tyr-link>
+    /// <tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"></tyr-link>
+    /// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_meant_to_leave_the_selection() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let id = |n: u8| format!("{n:08x}-0000-4000-8000-0000000000d1");
+        let fields = "fields: [{name: key, type: string, unique: true}]";
+        let item = |n: u8, ty: &str, key: &str, body: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"{ty}\" key=\"{key}\">\nX{n}\n{body}</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let selects = |n: u8| {
+            format!(
+                "<tyr-list>\n<tyr-ref project=\"demo/ext\" target=\"{}\"/>\n</tyr-list>\n",
+                id(n)
+            )
+        };
+        let link = |ty: &str, n: u8| {
+            format!(
+                "<tyr-link type=\"{ty}\" project=\"demo/ext\" target=\"{}\"/>\n",
+                id(n)
+            )
+        };
+        let (ext, main) = (top.join("ext"), top.join("main"));
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(
+            ext.join("tyr-model.yaml"),
+            format!("id: demo/ext\nfiles: [{{name: markdown, tags: hidden}}]\nitems:\n  - name: req\n    {fields}\n"),
+        )
+        .unwrap();
+        let reqs: String = (1..=3)
+            .map(|n| item(n, "req", &format!("R-{n}"), ""))
+            .collect();
+        std::fs::write(ext.join("e.md"), reqs).unwrap();
+        std::fs::write(
+            main.join("tyr-model.yaml"),
+            format!(
+                concat!(
+                    "id: demo/main\nfiles: [{{name: markdown, tags: hidden}}]\n",
+                    "externals: [{{id: demo/ext, path: ../ext, readonly: true}}]\n",
+                    "items:\n",
+                    "  - name: need\n    {f}\n",
+                    "  - name: change\n    {f}\n",
+                    "  - name: order\n    selection: true\n    {f}\n",
+                    "links:\n",
+                    "  - {{name: replaces, from: need, to: 'demo/ext:req'}}\n",
+                    "  - {{name: replaces, from: [order, change], to: 'demo/ext:req', outside_selection: true}}\n",
+                    "  - {{name: uses, to: 'demo/ext:*'}}\n",
+                ),
+                f = fields
+            ),
+        )
+        .unwrap();
+        let text = [
+            item(0x10, "order", "O-1", &(selects(1) + &link("replaces", 2))),
+            item(0x11, "order", "O-2", &(selects(2) + &link("replaces", 1))),
+            item(0x12, "order", "O-3", &(selects(1) + &link("replaces", 1))),
+            item(0x13, "order", "O-4", &link("replaces", 3)),
+            item(0x14, "change", "C-1", &link("replaces", 1)),
+            item(0x15, "change", "C-2", &link("replaces", 3)),
+            item(0x16, "need", "N-1", &link("replaces", 3)),
+            item(0x17, "need", "N-2", &link("replaces", 1)),
+            item(0x18, "change", "C-3", &link("uses", 3)),
+            item(0x19, "change", "C-4", &link("replaces", 1))
+                .replace("type=\"change\"", "type=\"change\" obsolete=\"true\""),
+        ]
+        .concat();
+        let found = |text: &str| -> Vec<(String, String)> {
+            std::fs::write(main.join("m.md"), text).unwrap();
+            let mut ws = Workspace::open(&main, Access::ReadOnly).unwrap();
+            let r = run(&mut ws, &CheckArgs::default()).unwrap();
+            (r.diagnostics.iter().flatten())
+                .filter(|d| d.code.as_str().ends_with("side-selection"))
+                .map(|d| (d.item.clone().unwrap_or_default(), d.message.clone()))
+                .collect()
+        };
+        let inside = |by: &str| {
+            format!(
+                "link 'replaces' to demo/ext:R-1, which this project still selects ({by}): both apply; leave it out of the selection, or remove the link"
+            )
+        };
+        let outside = |ty: &str| {
+            format!(
+                "link '{ty}' to demo/ext:R-3, which no selection of this project includes (selections from demo/ext: O-1, O-2, O-3); select it in a `order` item, or link to an item they select"
+            )
+        };
+        let all = [
+            ("O-3", inside("O-3")),
+            ("C-1", inside("O-1, O-3")),
+            ("N-1", outside("replaces")),
+            ("C-3", outside("uses")),
+        ]
+        .map(|(k, m)| (k.to_string(), m));
+        assert_eq!(found(&text), all);
+        let broken =
+            "<tyr-list>\n<tyr-query project=\"demo/ext\" q='nofield == 1'/>\n</tyr-list>\n";
+        assert_eq!(found(&(text + &item(0x20, "order", "O-9", broken))), []);
+    }
+
     /// <tyr-item id="5b8e1d74-a2c6-4f39-8d05-7c1f3e9b6a42" type="unittest">
     /// What the selections are about is worked out once for a check: with 16 times as many links
     /// into a product and as many selected items, and with 16 more listed projects that no

@@ -1,0 +1,148 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "link-inside-selection",
+        "col": 1,
+        "file": "v.md",
+        "item": "ORDER-1",
+        "line": 12,
+        "message": "link 'replaces' to product:PRD-2, which this project still selects (ORDER-1): both apply; leave it out of the selection, or remove the link",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 2,
+    "ok": true,
+    "warnings": 1
+  },
+  "codes": [
+    "link-inside-selection"
+  ],
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 3,
+        "links": 2,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "order": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "replaces": 2
+    },
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 2,
+      "outside_items": 0,
+      "queries": 2,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 0
+    }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "v.md",
+          "hash": "8146c89828fcea2a",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "ORDER-1",
+          "line": 1,
+          "title": "The vehicle takes the heated nozzle and the rain function, and has a rain function of its own.",
+          "type": "order"
+        },
+        {
+          "file": "v.md",
+          "hash": "dd6e625e59c2c0a1",
+          "id": "bbbbbbbb-0000-4000-8000-000000000012",
+          "key": "ORDER-2",
+          "line": 15,
+          "title": "Another vehicle takes the heated nozzle, and has a rain function of its own.",
+          "type": "order"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "fe8d1c1ed5eea96cd85eee207b32218471aee9498d1b8020f220fd71d4743184"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "aac3e0eda7e5ad55444eb3954e2ca63dd6ac979b7182ee37fd98505e90229229"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "link-inside-selection",
+            "col": 1,
+            "file": "v.md",
+            "item": "ORDER-1",
+            "line": 12,
+            "message": "link 'replaces' to product:PRD-2, which this project still selects (ORDER-1): both apply; leave it out of the selection, or remove the link",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

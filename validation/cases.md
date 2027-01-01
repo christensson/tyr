@@ -6465,6 +6465,47 @@ Malfunction it reveals: The last requirement to leave a selection takes the warn
 ```
 
 ```xml tyr
+<tyr-item id="fb0adae1-9313-42a0-828e-75d667aa8263" type="case">
+```
+
+### A replaced requirement that is still selected
+
+Fault: `ORDER-1` replaces `PRD-2`, the product's rain function, and its query still takes it.
+
+Near miss: `ORDER-2` replaces `PRD-2` too and does not take it, though `ORDER-1` does.
+
+Expected: one `link-inside-selection` warning, on `ORDER-1`, naming `product:PRD-2` and `ORDER-1`.
+
+Malfunction it reveals: Two requirements that contradict each other in one order, unseen; or a warning on an order that replaces as it should.
+
+```xml tyr
+<tyr-field name="case">link-inside-selection</tyr-field>
+<tyr-link type="verifies" target="8af1db25-4ff9-4b65-a2f0-17c955b9b82c"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a1a63649-4a60-4036-996d-8cee0858d649" type="case">
+```
+
+### A link meant to leave the selection
+
+Fault: the rule of `replaces` says `outside_selection: true`. `ORDER-2` allocates a need to `PRD-3`, which no order takes, and `ORDER-3` replaces `PRD-4`, which is obsolete, and a requirement that the product does not have.
+
+Near miss: `ORDER-1` replaces `PRD-2`, which no order takes.
+
+Expected: `link-outside-selection` on `ORDER-2` alone; `dangling-link` and `link-to-obsolete` on `ORDER-3`; nothing on `ORDER-1`.
+
+Malfunction it reveals: A key for one link type that silences the warning of another, or that hides a replaced requirement which is obsolete or gone.
+
+```xml tyr
+<tyr-field name="case">link-outside-on-purpose</tyr-field>
+<tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"/>
+<tyr-link type="verifies" target="3add3c17-a60a-458a-97cf-1b7c86f2fbef"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="fd584a13-bd25-4f7a-bdef-4c99d2240967" type="case">
 ```
 

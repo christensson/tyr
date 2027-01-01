@@ -262,6 +262,19 @@ they select from that project, those their queries ask for (`type == "prd_req"`)
 rule names beside `selected(…)`. So the warning also comes when nothing of a type is selected any
 more, and a link to one of the product's tests or hazards is none.
 
+Some links leave the selection on purpose: an `order` of the project that `replaces` a
+requirement of the product by one of its own doesn't select the product's. Say so at the link
+rule:
+
+```yaml
+links:
+  - {name: replaces, from: order, to: 'demo/lamp:prd_req', outside_selection: true}
+```
+
+Then `check` doesn't warn of such a link, and warns (`link-inside-selection`) when the order still
+selects the requirement it replaces, since both would apply. Other link types, and links to an item
+that is obsolete or gone, are reported as before.
+
 Which values of a status mean that a requirement is decided ([`done:`](model.md#which-values-mean-done))
 is the product's to say: it holds in every project that takes the type, and `tyr report --base`
 there names it when the product counts more as done, if the product is in the same repository or

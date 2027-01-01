@@ -193,6 +193,9 @@ impl Model {
             if l.review {
                 flags.push("reviewed");
             }
+            if l.outside_selection {
+                flags.push("outside selection");
+            }
             let taken = (l
                 .taken
                 .then(|| m.taken_words(Kind::Link, &l.name))
@@ -568,6 +571,7 @@ impl Model {
                 "require_incoming": requirement_json(&l.name, l.require_incoming, &l.incoming_any_of, &l.incoming_except),
                 "require_outgoing": requirement_json(&l.name, l.require_outgoing, &l.outgoing_any_of, &l.outgoing_except),
                 "review": l.review,
+                "outside_selection": l.outside_selection,
                 });
                 match l.taken {
                     true => taken_json(self, Kind::Link, &l.name, v),

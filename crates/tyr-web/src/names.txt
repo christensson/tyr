@@ -1012,6 +1012,7 @@ model.links[].direction
 model.links[].from
 model.links[].item
 model.links[].name
+model.links[].outside_selection
 model.links[].require_incoming
 model.links[].require_outgoing
 model.links[].review

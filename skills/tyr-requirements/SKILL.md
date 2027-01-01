@@ -149,6 +149,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `link-outside-selection` say when the product or the project's links moved away from
   the selection; `invalid-query` and `unknown-key` that a query of it can't be read or names
   what is gone: mend the query, never the rows; `no-selection` that none is in force.
+  A link that leaves the selection on purpose (an order that `replaces` a product requirement)
+  has `outside_selection: true` at its rule in the model: the user's decision, not yours.
 
 ## Writing a requirement
 

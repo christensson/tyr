@@ -499,6 +499,20 @@ What the two sides of a model mean together is for the reader: tyr shall not say
 ```
 
 ```xml tyr
+<tyr-item id="3add3c17-a60a-458a-97cf-1b7c86f2fbef" type="sw-req" status="implemented" uses="U2">
+```
+
+### Links that leave the selection on purpose
+
+A link rule may say `outside_selection: true`: a link that it allows, into an item of another project that no selection item selects, is meant so, as from an order to a requirement it replaces. It shall hold for that rule alone, by its `from` and `to`, also beside a rule of the same name without it or a taken one. A rule whose `to` names no item type of another project shall be refused with it, but for a taken rule. `tyr model` shall show it in text and JSON, and the Model perspective of both UIs at the link rule. `tyr report --base` shall name it as a rule that is weaker when it is turned on, also by a new rule beside one that allowed such a link without it.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-37</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

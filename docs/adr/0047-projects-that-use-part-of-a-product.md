@@ -40,6 +40,11 @@ product lines exist to avoid.
   project that allocates a need to a part of the product it does not select has a gap in
   its item definition or its selection; `check` says so for links into a project that
   the selections look in, and nothing changes for other externals.
+  A link can leave the selection on purpose (amended 2027-01): an order `replaces` a requirement
+  it does not take. The model says so at the link rule (`outside_selection: true`), by name, `from`
+  and `to`, never for a whole project or a single link, so that no other link passes with it. The
+  question is then turned round: a target that is still selected is the mistake, since both
+  requirements would apply (`link-inside-selection`).
 - **Events on an external's items** follow that project's links (`through:
   [PROJECT:LINK]`, the items none reaches found by its link rules) and compare a run's
   commit with that project's.

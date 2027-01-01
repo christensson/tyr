@@ -739,6 +739,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             if l.review {
                 marks.push("reviewed".into());
             }
+            if l.outside_selection {
+                marks.push("outside selection".into());
+            }
             if l.taken {
                 marks.extend(m.taken_words(Kind::Link, &l.name));
             }

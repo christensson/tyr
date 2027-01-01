@@ -646,7 +646,7 @@ As a safety engineer, and as the tester who runs the tests, I need the results o
 
 ### One product, several projects, each judged on its part
 
-As a safety engineer of a project that uses a configurable product, I need my project to state which part of the product it uses (by document and by the product's features), without a link per product requirement, so that the product's own test results are judged against that part only, every requirement of it shown as passed, failed or not verified, and every product requirement left out shown with the reason; a part that cannot be read is never taken for a part that is empty; and a change in the product that changes my part must not go unnoticed.
+As a safety engineer of a project that uses a configurable product, I need my project to state which part of the product it uses (by document and by the product's features), without a link per product requirement, so that the product's own test results are judged against that part only, every requirement of it shown as passed, failed or not verified, and every product requirement left out shown with the reason; a part that cannot be read is never taken for a part that is empty; a product requirement that my project replaces by its own may be left out on purpose, and I am told when it is not left out; and a change in the product that changes my part must not go unnoticed.
 
 ```xml tyr
 <tyr-field name="key">STK-50</tyr-field>

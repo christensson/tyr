@@ -620,6 +620,12 @@ pub(super) struct RawLink {
     /// the link as suspect until `review` confirms it.
     #[serde(default)]
     pub(super) review: bool,
+    /// A link to an item of another project that no selection item selects is meant so, as
+    /// from an order to a requirement it replaces: `check` does not warn of it
+    /// (`link-outside-selection`), and warns of one to an item still selected
+    /// (`link-inside-selection`). `to` names a type of another project.
+    #[serde(default)]
+    pub(super) outside_selection: bool,
     /// Taken from another project, never written.
     #[serde(skip)]
     pub(super) taken: bool,

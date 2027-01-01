@@ -804,6 +804,9 @@ pub struct LinkRule {
     /// Links of this type are reviewed: they record a fingerprint of their target and are
     /// suspect when it changes (`review: true`).
     pub review: bool,
+    /// Links under this rule go to items that this project's selections leave out, on purpose
+    /// (`outside_selection: true`; ADR 0047).
+    pub outside_selection: bool,
     /// Taken from another project with the link type (`uses: {links: […]}`; ADR 0048), not
     /// written in this model.
     pub taken: bool,
@@ -1494,6 +1497,14 @@ impl Model {
         self.links
             .iter()
             .find(|l| l.name == name && l.allows_from(from) && l.allows_to(to))
+    }
+
+    /// Whether a rule that allows the link says that its target is left out of the selections
+    /// on purpose (`outside_selection: true`): a rule written beside a taken one adds to it.
+    pub fn leaves_selection(&self, name: &str, from: &str, to: &str) -> bool {
+        (self.links.iter()).any(|l| {
+            l.outside_selection && l.name == name && l.allows_from(from) && l.allows_to(to)
+        })
     }
 
     /// Whether links named `link_type` are reviewed (`review: true` on a rule of that name).

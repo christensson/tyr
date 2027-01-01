@@ -2028,6 +2028,15 @@
       ]
     },
     {
+      "case": "link-inside-selection",
+      "hash": "979ab2e00f120e01",
+      "id": "fb0adae1-9313-42a0-828e-75d667aa8263",
+      "title": "A replaced requirement that is still selected",
+      "verifies": [
+        "SW-CHECK-56"
+      ]
+    },
+    {
       "case": "link-not-allowed",
       "hash": "2a34b0a42937ebe4",
       "id": "40fc2abd-ad9b-4b9f-84ea-d5cdccd9075b",
@@ -2036,6 +2045,16 @@
         "SW-CHECK-1",
         "SW-MODEL-2",
         "SW-CHECK-3"
+      ]
+    },
+    {
+      "case": "link-outside-on-purpose",
+      "hash": "9184a9c9e1681847",
+      "id": "a1a63649-4a60-4036-996d-8cee0858d649",
+      "title": "A link meant to leave the selection",
+      "verifies": [
+        "SW-CHECK-27",
+        "SW-MODEL-37"
       ]
     },
     {
@@ -3832,13 +3851,26 @@
     },
     {
       "cases": [
+        "link-outside-on-purpose",
         "link-outside-selection",
         "link-outside-selection-type"
       ],
-      "hash": "a42d3ae3b0a1f444",
+      "hash": "e8fdecaddb4bb217",
       "id": "9c6bc14c-508e-48d9-9840-5c5ab0839ffe",
       "key": "SW-CHECK-27",
       "title": "A link outside the project's selections",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
+        "link-inside-selection"
+      ],
+      "hash": "dc9ff5bf4f480a3e",
+      "id": "8af1db25-4ff9-4b65-a2f0-17c955b9b82c",
+      "key": "SW-CHECK-56",
+      "title": "A link meant to leave the selection, to an item still selected",
       "uses": [
         "U2"
       ]
@@ -4793,6 +4825,18 @@
     },
     {
       "cases": [
+        "link-outside-on-purpose"
+      ],
+      "hash": "3d890fd0b5e30161",
+      "id": "3add3c17-a60a-458a-97cf-1b7c86f2fbef",
+      "key": "SW-MODEL-37",
+      "title": "Links that leave the selection on purpose",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "coverage-except",
         "coverage-except-mixed",
         "coverage-except-outgoing",
@@ -5402,7 +5446,7 @@
         "report-change-model",
         "report-change-wording-weaker"
       ],
-      "hash": "b4659e933299e1dc",
+      "hash": "be86dca09657ea1c",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
       "title": "Model and input changes",
@@ -5619,6 +5663,7 @@
         "SW-CHECK-25",
         "SW-CHECK-26",
         "SW-CHECK-27",
+        "SW-CHECK-56",
         "SW-CHECK-29",
         "SW-CHECK-50",
         "SW-CHECK-51",
@@ -5643,6 +5688,7 @@
         "SW-MODEL-31",
         "SW-MODEL-33",
         "SW-MODEL-35",
+        "SW-MODEL-37",
         "SW-OBS-1",
         "SW-OBS-3",
         "SW-PARSE-1",
