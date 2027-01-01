@@ -82,8 +82,8 @@ fn changed(d: &Example) {
     assert!(git(d.top(), &["add", "-N", "."]));
 }
 
-/// The report with `args`, without what differs between two builds and two clones: the
-/// version of tyr, the commit and the digest over both.
+/// The report with `args`, without what differs between two builds, two clones and two days: the
+/// version of tyr, the commit, its day and the digest over them.
 fn written(d: &Example, args: &[&str]) -> String {
     let r = tyr(d.path(), &[&["report"], args].concat());
     assert!(r.stdout.starts_with("<!-- tyr-report -->"), "{}", r.stderr);
@@ -96,6 +96,8 @@ fn written(d: &Example, args: &[&str]) -> String {
     ] {
         text = text.replace(&commit[..n], name);
     }
+    let day = git_out(d.top(), &["show", "-s", "--format=%cs", "HEAD"]);
+    text = text.replace(&format!("commit-8 of {day}"), "commit-8 of the-day");
     (text.lines())
         .map(|l| {
             let l = match l.split_once("<!-- sha256 ") {

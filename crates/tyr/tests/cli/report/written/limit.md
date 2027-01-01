@@ -119,7 +119,7 @@ Of each link whose target is as it was reviewed, the last column names the commi
 
 | Item | Link | Target | Review recorded in |
 |---|---|---|---|
-| SYS-BRK-1 | satisfies | tyr/brake-customer-reqs:CUS-BRK-1 | commit-8 of 2027-01-01, one of 9 links, with the item; SYS-BRK-1 changed since (standard) |
+| SYS-BRK-1 | satisfies | tyr/brake-customer-reqs:CUS-BRK-1 | commit-8 of the-day, one of 9 links, with the item; SYS-BRK-1 changed since (standard) |
 
 … and 1 more: the full report has them all.
 
