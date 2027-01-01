@@ -36,6 +36,9 @@ pub enum Wait {
     Failed(String),
 }
 
+/// How many of this window's last writes are known ([`Store::wrote`]).
+const OWN_WRITES: usize = 200;
+
 #[derive(Clone, Copy)]
 pub struct Store {
     pub hello: RwSignal<Option<Hello>>,
@@ -194,6 +197,8 @@ pub struct Store {
     doc_asked: StoredValue<bool>,
     /// The items whose key this window is changing, which it tells of itself.
     pub renaming: StoredValue<std::collections::HashSet<String>>,
+    /// This window's last writes of an item, by the revision each made and the item's id.
+    pub wrote: StoredValue<Vec<(u64, String)>>,
     seq: StoredValue<u64>,
     /// The notices' time is being counted.
     counting: StoredValue<bool>,
@@ -484,6 +489,7 @@ impl Store {
             last_doc: StoredValue::new(None),
             doc_asked: StoredValue::new(false),
             renaming: StoredValue::new(Default::default()),
+            wrote: StoredValue::new(Vec::new()),
             seq: StoredValue::new(0),
             counting: StoredValue::new(false),
             model_for: StoredValue::new(String::new()),
@@ -969,6 +975,30 @@ impl Store {
     pub fn written(&self) {
         crate::chapters::written();
         self.unheard();
+    }
+
+    /// The ids of the items that a write with `args` is about: those it names with what was
+    /// seen of them (`expected`), which the server compares, so that the write changes them
+    /// from the text shown and no other.
+    pub fn writes_to(&self, args: &Value) -> Vec<String> {
+        if args["expected"].is_null() {
+            return Vec::new();
+        }
+        let many = args["items"].as_array().into_iter().flatten();
+        self.index.with_untracked(|x| {
+            (many.chain([&args["item"]]).filter_map(Value::as_str))
+                .map(|n| x.find(n).map_or_else(|| n.to_string(), |r| r.id.clone()))
+                .collect()
+        })
+    }
+
+    /// This window wrote the items `ids`, which made `revision`.
+    pub fn wrote_at(&self, revision: u64, ids: &[String]) {
+        self.wrote.update_value(|w| {
+            w.extend(ids.iter().map(|id| (revision, id.clone())));
+            let old = w.len().saturating_sub(OWN_WRITES);
+            w.drain(..old);
+        });
     }
 
     /// No event tells of a write without the stream.

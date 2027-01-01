@@ -13,7 +13,7 @@ says how it looks and behaves.
   `overview.rs` (the first page: how far the project is; `overview/using.rs` the projects that use it) `document.rs` `check.rs` `results.rs` (Check's Results of a run: draws what the core's `Shown` says; `results/files.rs` the files this tab named, `results/item.rs` the item pane's part) `diff.rs` (the diff panel) `impact.rs`
   `review.rs` (`review/card.rs` its cards, `review/rows.rs` the list's rows, what is chosen, only those in sight drawn,
   `review/groups.rs` links with the same small change, `review/narrow.rs` Show only…,
-  `review/no.rs` No…, `review/when.rs` the reviewed links with their commits, in the item pane too) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
+  `review/no.rs` No…, `review/reworded.rs` whether another changed the texts shown, `review/when.rs` the reviewed links with their commits, in the item pane too) `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary, `model/diagram.rs` its diagram, `model/both.rs` the text being edited when the file changes too,
   `model/caret.rs` its text box, `model/place.rs` line numbers and the way to a line), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich

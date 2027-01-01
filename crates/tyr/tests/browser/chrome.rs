@@ -379,6 +379,17 @@ impl Window<'_> {
         }
     }
 
+    /// Presses the letter `key` where the keyboard is, with Shift where it is a capital.
+    pub fn letter(&self, key: char) {
+        let code = format!("Key{}", key.to_ascii_uppercase());
+        let shift = if key.is_ascii_uppercase() { 8 } else { 0 };
+        for (kind, text) in [("keyDown", key.to_string()), ("keyUp", String::new())] {
+            let key = json!({"type": kind, "key": key, "code": code, "text": text,
+                "modifiers": shift, "windowsVirtualKeyCode": key.to_ascii_uppercase() as u32});
+            self.ask("Input.dispatchKeyEvent", key);
+        }
+    }
+
     /// Waits until the keyboard is on the control named `name`.
     pub fn keyboard_on(&self, name: &str) {
         let js = format!(

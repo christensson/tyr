@@ -4,11 +4,13 @@ use tyr_core::api::review::card::Judged;
 
 use super::*;
 use crate::effects::{part, words};
+use crate::latest::Question;
 
 pub(super) mod card;
 pub(super) mod groups;
 pub(super) mod narrow;
 pub(super) mod no;
+mod reworded;
 pub(super) mod rows;
 pub mod when;
 
@@ -97,6 +99,20 @@ pub fn hash_to_mark(l: &Value, drawn: Option<&Value>) -> Option<(String, String)
     let (read, item) = (l["read"].as_str()?, l["item_read"].as_str()?);
     (no_diff_why(l).is_some() || drawn == Some(&diff_args(l, Some(read))))
         .then(|| (read.to_string(), item.to_string()))
+}
+
+/// Link `l` as its `judged` answer, at `revision`, has its target and its own item.
+fn read_as(l: &Value, hash: &str, item_read: &str, revision: u64) -> reworded::Read {
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_string();
+    let own = l["target"]["project"].is_null();
+    reworded::Read {
+        link: link_id(l),
+        target: if own { id(&l["target"]) } else { String::new() },
+        item: id(&l["item"]),
+        hash: hash.to_string(),
+        item_read: item_read.to_string(),
+        revision,
+    }
 }
 
 /// The read that looks up the version link `l` (as `review --list` gives it, without
@@ -401,14 +417,25 @@ pub(super) fn review() -> AnyView {
     let judged = RwSignal::new(None::<Read>);
     let asked = crate::effects::memo(move || chosen.with(|c| c.as_ref().map(judged_read)));
     let looks = crate::latest::Latest::of_view();
+    // Whether another changed it since it was chosen: the next `R` says so.
+    let watch = StoredValue::new(reworded::Watch::default());
     crate::effects::effect(move || {
-        let _ = (project.get(), s.rev.get(), again.get());
-        let a = asked.get();
-        looks.read(0, "judged", a.clone(), move |r| {
+        let (of, ..) = (project.get(), s.rev.get(), again.get());
+        let Some(a) = asked.get() else {
+            looks.forget();
+            return judged.set(None);
+        };
+        let args = a.clone();
+        let question = Question::new(async move { api::op(&of, "judged", args).await });
+        looks.ask(0, question, move |r| {
             let r = r.map_err(|e| e.message);
             let not = || "The server's answer cannot be read: load the page again".to_string();
-            let r = r.and_then(|v| card::judged_of(&v).ok_or_else(not));
-            judged.set(a.map(|a| (a, r)));
+            let r = r.and_then(|(v, at)| Ok((card::judged_of(&v).ok_or_else(not)?, at)));
+            if let (Ok((j, at)), Some(l)) = (&r, chosen.get_untracked()) {
+                let now = read_as(&l, &j.hash, &j.item_read, *at);
+                watch.update_value(|w| w.read(now));
+            }
+            judged.set(Some((a, r.map(|(j, _)| j))));
         });
     });
     let judged = crate::effects::memo(move || {
@@ -648,6 +675,16 @@ pub(super) fn review() -> AnyView {
                                 {writable.then(|| groups::mark_button(marks, busy, "The link still holds: tyr review ITEM --to TARGET (R)", "Mark reviewed (R)".into_any(), Callback::new(move |()| {
                                         if rows.another("R") { return; }
                                         if busy.get_untracked() { return s.toast(no::WRITING, false); }
+                                        let told = s.wrote.with_value(|own| {
+                                            watch.try_update_value(|w| w.reworded(&link_id(&link), own)).flatten()
+                                        });
+                                        if let Some(which) = told {
+                                            let of = match which {
+                                                reworded::Which::Target => &link["target"],
+                                                reworded::Which::Item => &link["item"],
+                                            };
+                                            return s.toast_warn(tyr_core::api::review::changed_shown(&name_of(of)));
+                                        }
                                         let Some(hash) = hash_shown() else {
                                             // Nothing of the target could be read, or not yet.
                                             return match unread.get_untracked() {
@@ -661,13 +698,16 @@ pub(super) fn review() -> AnyView {
                                         writing.set(Some(link_id(&link)));
                                         rows.wrote.set_value(Some(link_id(&link)));
                                         let (l, marked_link) = (link.clone(), link.clone());
-                                        crate::edit::mark_reviewed(to_mark(&l, &hash), &l, move |marked| {
+                                        crate::edit::mark_reviewed(to_mark(&l, &hash), &l, move |marked, changed| {
                                             no::written(writing, &link_id(&marked_link));
                                             if marked {
                                                 s.in_review.marked.update(|n| *n += 1);
                                                 taken_out(&[link_id(&marked_link)])
                                             } else {
                                                 rows.refused(&link_id(&marked_link));
+                                                if changed {
+                                                    watch.try_update_value(reworded::Watch::refused);
+                                                }
                                                 again.try_update(|n| *n += 1);
                                             }
                                         })

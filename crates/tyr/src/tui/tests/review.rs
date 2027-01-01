@@ -792,3 +792,133 @@ fn keys_in_an_empty_review_do_nothing() {
     }
     assert_eq!(app.perspective, app::Perspective::Review);
 }
+
+/// <tyr-item id="6b3a29db-a602-4a91-8e45-77cc56155b54" type="unittest">
+/// When another changes the target of the link shown, or its own item, and a rescan draws the
+/// new text, the next `R` writes nothing and says so, and the one after it marks the link;
+/// so it is after each such change, also of another project's target. Nothing is asked after
+/// a write made here, after a change of what was not shown, and of another link gone to; a
+/// change that a write made here finds on its way is asked about.
+/// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_text_that_changed_while_shown_is_looked_at_again() {
+    let sys = "requirements/system/brake.md";
+    let sw = "requirements/software/brake-sw.md";
+    let (d, mut app) = example();
+    let text = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    edit_later(
+        &d,
+        sys,
+        "when the driver presses",
+        "once the driver presses",
+    );
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('5'));
+    app.load();
+    let selected = rev(&app).current().unwrap().clone();
+    assert_eq!(selected.target.name(), "SYS-BRK-1");
+    let rescan = |app: &mut App, shows: &str| {
+        assert!(app.files_changed());
+        app.load();
+        let s = screen(app, 160, 60);
+        assert!(s.contains(shows), "{s}");
+    };
+    let refused = |app: &mut App, name: &str| {
+        let before = text(sw);
+        press(app, KeyCode::Char('R'));
+        let said = tyr_core::api::review::changed_shown(name);
+        assert_eq!(app.status, said);
+        assert_eq!(text(sw), before);
+        app.load();
+        let now = rev(app).current().unwrap();
+        assert_eq!(
+            (&now.item.id, &now.target.id),
+            (&selected.item.id, &selected.target.id)
+        );
+    };
+    edit_later(
+        &d,
+        sys,
+        "once the driver presses",
+        "after the driver presses",
+    );
+    rescan(&mut app, "after the driver");
+    refused(&mut app, "SYS-BRK-1");
+    edit_later(
+        &d,
+        sys,
+        "after the driver presses",
+        "before the driver presses",
+    );
+    rescan(&mut app, "before the driver");
+    refused(&mut app, "SYS-BRK-1");
+    edit_later(&d, sw, "within 10 ms[^", "within 90 ms[^");
+    rescan(&mut app, "within 90 ms");
+    refused(&mut app, "SW-BRK-1");
+    // Of both, the target is named.
+    edit_later(
+        &d,
+        sys,
+        "before the driver presses",
+        "as the driver presses",
+    );
+    rescan(&mut app, "as the driver");
+    edit_later(&d, sw, "within 90 ms[^", "within 80 ms[^");
+    rescan(&mut app, "within 80 ms");
+    refused(&mut app, "SYS-BRK-1");
+
+    // Found by a write made here of something else, which draws it.
+    edit_later(&d, sys, "as the driver presses", "while the driver presses");
+    let set = |app: &mut App, name: &str, value: &str| {
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('s'));
+        typed(app, name);
+        press(app, KeyCode::Enter);
+        app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        typed(app, value);
+        press(app, KeyCode::Enter);
+        assert!(app.status.contains(&format!("→ {value}")), "{}", app.status);
+        app.load();
+    };
+    set(&mut app, "status", "draft");
+    assert!(screen(&app, 160, 60).contains("while the driver"));
+    refused(&mut app, "SYS-BRK-1");
+
+    // Another link gone to says what it says now; what was not shown is no news.
+    edit_later(&d, sys, "while the driver presses", "if the driver presses");
+    rescan(&mut app, "if the driver");
+    press(&mut app, KeyCode::Down);
+    app.load();
+    assert_ne!(rev(&app).current().unwrap().item.id, selected.item.id);
+    press(&mut app, KeyCode::Up);
+    app.load();
+    assert_eq!(rev(&app).current().unwrap().item.id, selected.item.id);
+    // Its own item changed here, in a field that counts.
+    set(&mut app, "latency_ms", "20");
+    press(&mut app, KeyCode::Char('R'));
+    let said = "reviewed SW-BRK-1 refines → SYS-BRK-1";
+    assert!(app.status.starts_with(said), "{}", app.status);
+
+    // Another project's target.
+    let (d, mut app) = example();
+    let cus = "../brake-customer-reqs/requirements/customer.md";
+    edit_later(&d, cus, "150 ms", "120 ms");
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('5'));
+    app.load();
+    edit_later(&d, cus, "120 ms", "9 s");
+    rescan(&mut app, "9 s");
+    press(&mut app, KeyCode::Char('R'));
+    assert_eq!(
+        app.status,
+        tyr_core::api::review::changed_shown("CUS-BRK-2")
+    );
+    press(&mut app, KeyCode::Char('R'));
+    assert!(
+        app.status.starts_with("reviewed SYS-BRK-1"),
+        "{}",
+        app.status
+    );
+}

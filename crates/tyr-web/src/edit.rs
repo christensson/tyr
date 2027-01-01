@@ -396,8 +396,14 @@ pub fn write_boxed(
         true => s.diags.get_untracked(),
         false => Vec::new(),
     };
+    let ids = s.writes_to(&args);
     spawn_local(async move {
-        let r = api::read(&p, name, args).await;
+        let mut first = 0;
+        let r = api::op(&p, name, args).await.map(|(v, at)| {
+            s.wrote_at(at, &ids);
+            first = at;
+            v
+        });
         s.waited();
         let mut v = match &r {
             Ok(v) => v.clone(),
@@ -415,7 +421,14 @@ pub fn write_boxed(
         then(r);
         let mut refused = None;
         if let Some(file) = file {
-            let filled = api::read(&p, "assign_ids", json!({"paths": [file]})).await;
+            let filled = api::op(&p, "assign_ids", json!({"paths": [file]})).await;
+            let filled = filled.map(|(v, at)| {
+                // The words of the item just written, when it wrote any and nobody between.
+                if at == first + 1 {
+                    s.wrote_at(at, &ids);
+                }
+                v
+            });
             s.waited();
             match filled {
                 Ok(f) => {
@@ -2706,8 +2719,9 @@ pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
 
 /// Mark `link` reviewed (tyr review ITEM --to TARGET --link TYPE --expected HASH), `args` as
 /// `review` takes it (`views::to_mark`); refused when its target or its own item changed since
-/// they were read (`expected`, `expected_item`). `then` learns whether the write answered that it was marked.
-pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'static) {
+/// they were read (`expected`, `expected_item`). `then` learns whether the write answered that it was marked,
+/// and whether it was refused for such a change.
+pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool, bool) + 'static) {
     use tyr_core::api::review::{changed_while_read, not_waiting};
     let (project, link) = (store().project(), link.clone());
     // The link alone, as the list has it now.
@@ -2723,10 +2737,13 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
         crate::keyboard::now(&["#review-list"]);
     }
     write_in_form("review", args, crate::state::MARKED, move |r| {
+        let mut changed = false;
         if let Err(e) = r.as_ref().map_err(Clone::clone) {
             let target = crate::views::name_of(&link["target"]);
+            let why = changed_while_read(&target, &e.kind, &e.message);
+            changed = why.is_some();
             spawn_local(async move {
-                let said = match changed_while_read(&target, &e.kind, &e.message) {
+                let said = match why {
                     None => e.message,
                     // Changed back to what was reviewed: nothing to look at again.
                     Some(said) => match api::read(&project, "review", still).await {
@@ -2741,7 +2758,7 @@ pub fn mark_reviewed(args: Value, link: &Value, then: impl FnOnce(bool) + 'stati
                 store().toast(said, true);
             });
         }
-        then(r.is_ok_and(|v| v["reviewed"] == true));
+        then(r.is_ok_and(|v| v["reviewed"] == true), changed);
         crate::keyboard::after(&["#review-list"]);
     });
 }

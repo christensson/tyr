@@ -794,7 +794,7 @@ fn a_link_is_marked_as_it_was_read() {
         judged_read(&l),
         json!({"item": "i1", "link": "refines", "target": "lib:t2"})
     );
-    assert!(review.contains("looks.read(0, \"judged\", a.clone(),"));
+    assert!(review.contains("api::op(&of, \"judged\", args)"));
     assert!(review.contains("l[\"item_read\"] = json!(j.item_read);"));
     assert!(review.contains("mark_reviewed(to_mark(&l, &hash)"));
     assert!(review.contains("diff_panel_with(args.into(),"));

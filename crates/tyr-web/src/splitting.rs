@@ -1263,7 +1263,8 @@ fn go() {
         // Left meanwhile, for another page or project: nobody is taken back.
         let here = store().project() == project && untrack(|| is_open(&id));
         match r {
-            Ok((v, _)) => {
+            Ok((v, at)) => {
+                s.wrote_at(at, std::slice::from_ref(&id));
                 // Not another window's, gone on with meanwhile.
                 drafts::saved(&project, &of, draft.as_ref());
                 let new = v.new.clone();

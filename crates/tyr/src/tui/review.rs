@@ -161,6 +161,9 @@ pub struct ReviewView {
     pub target_hash: Option<Result<String, String>>,
     /// What was read then of the item the link is written in, which `R` confirms too.
     pub item_read: String,
+    /// A link whose text another changed while it was shown, and the item that changed: the
+    /// next `R` on it says so and marks nothing.
+    pub reworded: Option<(LinkKey, String)>,
     /// Why the selected link's target could not be compared: it is shown as it is now.
     pub diff_error: Option<String>,
     /// The links other projects write to this one's items that wait for review there.
@@ -212,6 +215,7 @@ impl ReviewView {
             missed: None,
             target_hash: None,
             item_read: String::new(),
+            reworded: None,
             diff_error: None,
             elsewhere: Vec::new(),
             looked: HashSet::new(),
@@ -726,13 +730,42 @@ impl ReviewView {
         if self.target_hash.is_none()
             && let Some(l) = self.current()
         {
-            let read = match ws.resolve_any(&target(l)) {
-                Ok(r) => Ok(ws.item_ref(r).hash()),
-                Err(e) => Err(e.message),
-            };
-            self.item_read = review::item_read(ws, &l.item.id).unwrap_or_default();
+            let (read, item_read) = texts(ws, l);
+            // Another link: what it says now is what is read.
+            let k = key(l);
+            self.reworded = self.reworded.take().filter(|(of, _)| *of == k);
+            self.item_read = item_read;
             self.target_hash = Some(read);
         }
+    }
+
+    /// The selected link, once it is shown, with its texts in `ws`: taken before a rescan, for
+    /// [`ReviewView::note_reworded`].
+    pub fn shown_texts(&self, ws: &Workspace) -> Option<(ReviewLink, Texts)> {
+        self.target_hash.as_ref()?;
+        let l = self.current()?;
+        Some((l.clone(), texts(ws, l)))
+    }
+
+    /// Note when `ws`, read again after another's change, has other texts of the link than
+    /// those `shown`: of its target, else of the item it is written in.
+    pub fn note_reworded(&mut self, (l, was): (ReviewLink, Texts), ws: &Workspace) {
+        let now = texts(ws, &l);
+        let k = key(&l);
+        let noted = self.reworded.as_ref().is_some_and(|(of, _)| *of == k);
+        let of = match (now.0 != was.0, now.1 != was.1) {
+            (true, _) => &l.target,
+            (_, true) if !noted => &l.item,
+            _ => return,
+        };
+        self.reworded = Some((k, name(of)));
+    }
+
+    /// The item of the selected link that another changed while it was shown: told once.
+    pub fn take_reworded(&mut self) -> Option<String> {
+        let k = key(self.current()?);
+        let (of, name) = self.reworded.take()?;
+        (of == k).then_some(name)
     }
 
     /// Read the other links to the selected link's target and the code below the item it is
@@ -769,8 +802,24 @@ impl ReviewView {
     }
 }
 
+/// The hash of a link's target, or why it has none, and what its own item says.
+type Texts = (Result<String, String>, String);
+
+/// The texts that `R` on `l` confirms, as `ws` has them.
+fn texts(ws: &Workspace, l: &ReviewLink) -> Texts {
+    let target = match ws.resolve_any(&target(l)) {
+        Ok(r) => Ok(ws.item_ref(r).hash()),
+        Err(e) => Err(e.message),
+    };
+    let item = review::item_read(ws, &l.item.id).unwrap_or_default();
+    (target, item)
+}
+
+/// What [`key`] gives.
+type LinkKey = (String, String, String);
+
 /// A link, by the item it is written in, its type and its target.
-fn key(l: &ReviewLink) -> (String, String, String) {
+fn key(l: &ReviewLink) -> LinkKey {
     (l.item.id.clone(), l.link_type.clone(), l.target.id.clone())
 }
 

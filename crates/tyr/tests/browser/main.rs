@@ -354,3 +354,61 @@ fn a_list_removed_after_one_was_added_above() {
     });
     assert_eq!(s.text(), REQS.replace(SHOWN, &above));
 }
+
+/// <tyr-item id="2f8983cc-9017-49f2-b4bd-cc4a3aa94e0f" type="integrationtest" runs_on="linux">
+/// `R` in Review marks no text that another put there a moment before: with the new text on the
+/// page it writes nothing and says so, and the next `R` marks the link for that text. Pressed
+/// at once after a change, whichever the page hears of first, it writes nothing either. After
+/// a change made in the same window it marks the link at once.
+/// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+/// </tyr-item>
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "lane browser: needs Chrome and the browser app (cargo xtask verify --web)"]
+fn a_link_is_not_marked_for_a_text_just_changed() {
+    let (s, c) = (Served::new(), Chrome::new());
+    s.change(
+        "<tyr-field name=\"key\">P-2</tyr-field>\n",
+        concat!(
+            "<tyr-field name=\"key\">P-2</tyr-field>\n",
+            "<tyr-link type=\"refines\" target=\"11111111-1111-4111-8111-111111111111\"/>\n"
+        ),
+    );
+    let w = s.window(&c, "review?item=P-2");
+    let (card, again) = (
+        ".changed-card",
+        "P-1 changed while you read it: look again, then R",
+    );
+    w.shows(card, "The pump shall start.");
+    s.change("shall start.", "shall start twice.");
+    w.shows(card, "shall start twice.");
+    w.letter('R');
+    w.shows(NOTICES, again);
+    assert!(!s.text().contains("reviewed="), "{}", s.text());
+    w.letter('R');
+    w.file(&s.file(), "the link reviewed", |t| t.contains("reviewed="));
+
+    // To be reviewed again, and changed as the key goes down.
+    let w = s.window(&c, "review?item=P-2");
+    s.change("shall start twice.", "shall start slowly.");
+    w.shows(card, "slowly.");
+    let w = s.window(&c, "review?item=P-2");
+    w.shows(card, "slowly.");
+    let before = s.text();
+    s.change("shall start slowly.", "shall start at once.");
+    w.letter('R');
+    w.shows(NOTICES, again);
+    assert_eq!(s.text(), before.replace("slowly", "at once"));
+
+    // What this window writes itself asks nothing: the link's own item, in a field that counts.
+    w.shows(card, "at once.");
+    w.press(PANE, "Edit");
+    w.fill(FIELDS, "textbox", "Owner", "Grace");
+    w.press(FIELDS, "Save");
+    w.shows(".item-card", "Grace");
+    w.letter('R');
+    w.file(&s.file(), "the link reviewed after an own change", |t| {
+        let link = t.lines().find(|l| l.contains("<tyr-link")).unwrap();
+        link.contains("reviewed=") && !before.contains(link)
+    });
+}

@@ -301,8 +301,9 @@ What does not fit is counted at the pane's lower edge; `PgDn` scrolls the target
 On a terminal under 90 columns the list stands above the panes; `t` hides it.
 
 `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET --link TYPE` does, and
-moves to the next one. It marks only what you were shown: if the target changed meanwhile,
-nothing is written, the status line says so and the new text is shown; look again, then `R`.
+moves to the next one. It marks only what you were shown: if somebody else changed the target or
+the item meanwhile, nothing is written, the status line says so and the new text is shown, or is
+already; look again, then `R`.
 When the change cannot be compared, the target is shown as it is now under the reason.
 
 `x` is the other answer, for a link that does not hold: change the item's title or text, change

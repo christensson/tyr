@@ -450,9 +450,9 @@ as `412 of 1000`. Beside the list stands what you judge, as in the terminal UI, 
 The list and each card scroll on their own; drag the border between the cards (or focus it and
 press ↑ ↓) to give either more room.
 
-**Mark reviewed** counts for the text you were shown. If someone changed the linked item
-meanwhile, nothing is marked, a message says so, and the card shows the new text: look again,
-then `R`.
+**Mark reviewed** counts for the text you were shown. If someone else changed the linked item or
+the item itself meanwhile, nothing is marked, a message says so, and the card shows the new text,
+or does already: look again, then `R`.
 
 **No…** (`x`) is the other answer, for a link that does not hold: change the item's title or text,
 change the linked item, point the link at another item, remove it, or leave it suspect and go on.

@@ -75,6 +75,14 @@ links as *suspect* until someone confirms them.
   what they showed of the link's own item (`expected_item`), and a change of it since is refused
   as one of the target is. It is compared by its fingerprint, not its hash: another of its links
   marked or added, or a line moved, asks nothing.
+- **A change under the reader asks once more** (2027-01-01). Both UIs draw a change by another
+  writer as it comes, and the hash they send is then the new text's: `R` pressed a moment after
+  would confirm a text nobody read. So the first `R` after such a change of the target or of the
+  link's own item, while the link is shown, marks nothing and says so; the next one marks. What
+  the same UI wrote itself asks nothing. It uses no clock: how long a text must be on the screen
+  to be read depends on the reader, the text and the machine, and a key pressed just before the
+  change is drawn is as wrong as one just after. Its price: who has read the new text at leisure
+  presses `R` twice, also after a change of a field that does not count, as for the refusal.
 - **A new link from a form records what the form showed** (2026-12-31). Whoever links one item
   to one other has read that one as it is: true of a command and of an assistant's call. In a
   form time passes between the choice and the write, and a target changed meanwhile was recorded

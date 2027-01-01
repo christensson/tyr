@@ -198,13 +198,17 @@ impl App {
             self.status = self.read_only();
             return Action::None;
         }
-        let Some(r) = &self.rev else {
+        let Some(r) = &mut self.rev else {
             return Action::None;
         };
         let Some(l) = r.current().cloned() else {
             self.status = "nothing to review".into();
             return Action::None;
         };
+        if let Some(name) = r.take_reworded() {
+            self.status = tyr_core::api::review::changed_shown(&name);
+            return Action::Load;
+        }
         // Moved to with no time to read it: nothing of it was shown.
         let read = match r.target_hash.clone() {
             Some(Ok(read)) => vec![read, r.item_read.clone()],
@@ -256,7 +260,12 @@ impl App {
                 let (kind, message) = refused.map_or(("", ""), |e| (e.kind.name(), &e.message));
                 let to = super::review::target(&l);
                 let name = super::review::name(&l.target);
-                match tyr_core::api::review::changed_while_read(&name, kind, message) {
+                let said = tyr_core::api::review::changed_while_read(&name, kind, message);
+                // Found as the write began, and said now: not once more.
+                if let (Some(r), Some(_)) = (&mut self.rev, &said) {
+                    r.reworded = None;
+                }
+                match said {
                     // Changed back to what was reviewed, or gone: nothing to look at again.
                     Some(_) if !self.listed_in_review(&l.item.id, &l.link_type, &to) => {
                         self.not_waiting(&l.item.id, &l.link_type, &to)

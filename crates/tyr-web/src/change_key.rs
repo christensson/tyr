@@ -369,7 +369,10 @@ pub fn save(key: Key, args: Value, then: Box<dyn FnOnce(Result<Value, ApiError>)
         r.insert(id.clone());
     });
     spawn_local(async move {
-        let wrote = api::read(&p, "set", args).await;
+        let wrote = api::op(&p, "set", args).await.map(|(v, at)| {
+            s.wrote_at(at, std::slice::from_ref(&id));
+            v
+        });
         s.waited();
         match &wrote {
             Ok(v) => {

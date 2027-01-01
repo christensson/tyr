@@ -1776,6 +1776,9 @@ impl App {
 
     fn reread_now(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
         let (was, found) = (self.ws.snapshot().clone(), self.check.found());
+        // What Review shows, before another's changes are read.
+        let shown =
+            (outside.then(|| self.review()).flatten()).and_then(|r| r.shown_texts(&self.ws));
         // A write may have read the project again itself: items have other indices then.
         let (keep, chosen) =
             (self.before_write.take()).unwrap_or_else(|| (self.kept_focus(), self.search_ids()));
@@ -1806,6 +1809,9 @@ impl App {
                 self.ws.follow(now, &before, None)
             }
         };
+        if let (Some(r), Some(shown)) = (&mut self.rev, shown) {
+            r.note_reworded(shown, &self.ws);
+        }
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;
         // Before Impact is read: a commit made meanwhile then shows at the next look.

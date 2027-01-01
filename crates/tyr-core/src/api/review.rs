@@ -516,9 +516,13 @@ pub fn changed_while_read(name: &str, kind: &str, message: &str) -> Option<Strin
             .contains(super::CHANGED_SINCE_READ)
             .then_some(name)?,
     };
-    Some(format!(
-        "{name} changed while you read it: look again, then R"
-    ))
+    Some(changed_shown(name))
+}
+
+/// What the UIs say then, and to the first `R` after somebody else changed the text of `name`,
+/// the target or the link's own item, while it was shown.
+pub fn changed_shown(name: &str) -> String {
+    format!("{name} changed while you read it: look again, then R")
 }
 
 /// What the UIs say when `R` on a group of links is refused because no group has its id any
