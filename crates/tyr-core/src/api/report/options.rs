@@ -22,9 +22,25 @@ pub(super) fn given(ws: &Workspace, args: &ReportArgs) -> Vec<String> {
             .collect(),
         ..args.clone()
     };
-    (args.options(ws.locations.skip).iter())
-        .map(Word::or_why)
+    (args.options(ws.locations.skip).into_iter())
+        .map(
+            |(name, value)| match option(name, value.as_deref()).text() {
+                Some(option) => option.to_string(),
+                // A record of what was asked: the value on one line, with its line breaks as `\n`.
+                None => format!("--{name} {:?}", value.unwrap_or_default()),
+            },
+        )
         .collect()
+}
+
+/// An option as on the command line.
+fn option(name: &str, value: Option<&str>) -> Word {
+    match value {
+        // Else it would be read as the next flag.
+        Some(v) if v.starts_with('-') => flag_word(&format!("--{name}"), v),
+        Some(v) => crate::words!("--{name} {}", word(v)),
+        None => Word::plain(format!("--{name}")),
+    }
 }
 
 impl ReportArgs {
@@ -46,7 +62,8 @@ impl ReportArgs {
             events: self.events.iter().map(|e| typed(e)).collect(),
             ..self.clone()
         };
-        all.extend(args.options(skip));
+        let options = args.options(skip);
+        all.extend(options.iter().map(|(name, v)| option(name, v.as_deref())));
         all.push(crate::words!("--out {}", word(&typed(out))));
         let paths: Vec<Word> = self.paths.iter().map(|p| word(p)).collect();
         if !paths.is_empty() {
@@ -55,9 +72,9 @@ impl ReportArgs {
         Word::all(&all)
     }
 
-    /// Every option but the paths that is not at its default, as on the command line; `skip`:
-    /// without the external projects.
-    fn options(&self, skip: bool) -> Vec<Word> {
+    /// Every option but the paths that is not at its default, by its name, with its value if it
+    /// takes one; `skip`: without the external projects.
+    fn options(&self, skip: bool) -> Vec<(&'static str, Option<String>)> {
         // Every field: a new one is not forgotten here.
         let ReportArgs {
             paths: _,
@@ -74,15 +91,8 @@ impl ReportArgs {
             events,
             group_by,
         } = self;
-        let mut out: Vec<Word> = Vec::new();
-        let mut flag = |name: &str, value: Option<String>| {
-            out.push(match value {
-                // Else it would be read as the next flag.
-                Some(v) if v.starts_with('-') => flag_word(&format!("--{name}"), &v),
-                Some(v) => crate::words!("--{name} {}", word(&v)),
-                None => Word::plain(format!("--{name}")),
-            });
-        };
+        let mut out = Vec::new();
+        let mut flag = |name: &'static str, value: Option<String>| out.push((name, value));
         if skip {
             flag("no-externals", None);
         }
@@ -252,6 +262,9 @@ mod tests {
             said(&ws, json!({"strict": true})),
             ["--no-externals", "--strict"]
         );
+        // One that Windows has no command for is on record all the same.
+        let said = crate::shell::as_on_windows(|| said(&ws, json!({"fields": ["a\nb", "a b"]})));
+        assert_eq!(said[1..], [r#"--field "a\nb""#, r#"--field "a b""#]);
     }
 
     /// <tyr-item id="1f6edd49-6613-47b0-8f04-49745668a7a8" type="unittest">

@@ -30,9 +30,11 @@ and tyr can't know in which. The two share little:
   sentence stands in its place, which says why and what does the same without a shell: the terminal
   UI, the web UI, or the form itself. In JSON the command is `null`, and the web UI offers nothing to copy.
   So the type of a word (`shell::Word`) can't be written by `format!`, only by `words!` and `hint!`,
-  which know of a word that is none: a new hint can't forget it.
+  which know of a word that is none: a hint can't forget the case. A name given to them as plain text
+  they can't tell from a word.
 - **No command on Windows holds a shortened text.** The web UI's forms show a text of several lines in
-  their command by its first one and `…`; on Windows there is none then. On Linux and macOS they still
+  their command by its first one and `…`, and three of many items; on Windows there is none then, and
+  every item is named. On Linux and macOS they still
   do: the command can be selected and run, and saves the shortened text.
 - **The computer with the project decides.** The server says in its greeting whether it runs on
   Windows; the browser app doesn't ask its own system.

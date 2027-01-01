@@ -629,10 +629,15 @@ pub(super) fn two_checkouts(
 /// How the hint of [`two_checkouts`] starts, up to its command.
 const HINT: &str = "Say where it is: `";
 
+/// The same hint where there is no command (ADR 0075).
+fn no_command() -> String {
+    format!("{}{}", HINT.trim_end_matches('`'), crate::shell::NOT_SHOWN)
+}
+
 /// Whether an error of a model says that a project it needs is not where tyr looks, or at two
 /// places: the model may be right, and where projects are is the user's to say.
 pub fn needs_location(e: &Error) -> bool {
-    !e.missing.is_empty() || e.message.contains(HINT)
+    !e.missing.is_empty() || e.message.contains(HINT) || e.message.contains(&no_command())
 }
 
 /// `message` without the hints of [`missing_error`] and [`two_checkouts`], for an old version:
@@ -642,7 +647,7 @@ pub fn without_hint(message: &str) -> String {
     let lines: Vec<&str> = (message.lines())
         .filter(|l| !hints.iter().any(|h| l.starts_with(h)))
         .collect();
-    let message = lines.join("\n");
+    let message = lines.join("\n").replace(&format!(" {}", no_command()), "");
     let hint = format!(" {HINT}");
     let mut parts = message.split(&hint);
     let mut out = parts.next().unwrap_or_default().to_string();

@@ -2214,15 +2214,15 @@ fn plain_keys(w: &World) -> Vec<Diagnostic> {
         let Ok(found) = found else {
             continue;
         };
+        let quoted = |f: &str| crate::shell::single_quoted(f, "/._-+:@,");
         for p in found {
             let from = match &p.host {
                 Some(id) => (project.items.iter()).find(|it| &it.id == id).map_or_else(
                     || id[..8].to_string(),
                     |it| crate::graph::key_or_short(project, it),
                 ),
-                None => file.to_string(),
+                None => quoted(file),
             };
-            let quoted = |f: &str| crate::shell::single_quoted(f, "/._-+:@,");
             let word = match &p.host {
                 Some(_) => crate::api::name_word(&from),
                 None => crate::shell::word(file, quoted),

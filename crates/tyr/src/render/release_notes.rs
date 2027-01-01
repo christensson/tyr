@@ -14,7 +14,10 @@ pub fn release_notes(r: &DiffResult, made_by: &Word, between: (&str, &str)) -> S
     let mut out = comment(&[
         "A draft of release notes, to be edited. It is no evidence: `tyr report` makes that."
             .to_string(),
-        format!("Made by: {}", made_by.or_why()),
+        match made_by.text() {
+            Some(command) => format!("Made by: {command}"),
+            None => format!("Made by: tyr diff. {}", tyr_core::shell::WHY_NO_COMMAND),
+        },
     ]);
     out.push_str(&format!(
         "# {}\n\n",

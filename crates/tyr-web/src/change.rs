@@ -557,7 +557,7 @@ fn link_command(verb: &str, names: &[String], link: &str, to: &str) -> Word {
     if let [one] = names {
         return words!("tyr {verb} {} {}", shell_word(one), rest);
     }
-    let cut = if names.len() > 6 { 3 } else { names.len() };
+    let cut = named(names);
     let some: Vec<String> = names[..cut].iter().map(|n| format!("\"{n}\"")).collect();
     let more = match cut < names.len() {
         true => format!(", … ({} items)", names.len()),
@@ -576,10 +576,19 @@ fn some_names<S: AsRef<str>>(names: &[S], total: usize, n: usize) -> String {
     }
 }
 
+/// How many of `names` a command names: three of many, but on Windows no command leaves one out
+/// (ADR 0075).
+fn named(names: &[String]) -> usize {
+    match names.len() > 6 && !tyr_core::shell::on_windows() {
+        true => 3,
+        false => names.len(),
+    }
+}
+
 /// The command that does what the form does, the items cut short when they are many.
 fn command(verb: &str, names: &[String], rest: &Word) -> Word {
     let mut cmd = words!("tyr {verb}");
-    let cut = if names.len() > 6 { 3 } else { names.len() };
+    let cut = named(names);
     for n in &names[..cut] {
         cmd = words!("{} {}", cmd, shell_word(n));
     }
@@ -1609,6 +1618,17 @@ mod tests {
             command("set", &names, &"status=done".into()),
             "tyr set SYS-1 SYS-2 SYS-3 … (32 items) status=done"
         );
+        let all = tyr_core::shell::as_on_windows(|| {
+            let set = command("set", &names, &"status=done".into());
+            [set, link_command("link", &names, "refines", "S-1")]
+        });
+        for (cmd, last) in all
+            .iter()
+            .zip(["SYS-32 status=done", "\"\"SYS-32\"\"]\" refines S-1"])
+        {
+            let cmd = cmd.text().unwrap();
+            assert!(cmd.ends_with(last) && !cmd.contains('…'), "{cmd}");
+        }
         assert_eq!(
             command("set", &names[..2], &"a=b".into()),
             "tyr set SYS-1 SYS-2 a=b"

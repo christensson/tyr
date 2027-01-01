@@ -271,7 +271,10 @@ pub fn block_source(
 /// What the insert form says will be written, and when.
 pub fn written_when_saved(kind: Kind, file: &str) -> String {
     let what = if kind == Kind::Table { "rows" } else { "items" };
-    format!("{what} filled when you save (tyr check --fix {file}; none with write_results: false)")
+    let command = words!("tyr check --fix {}", tyr_core::api::name_word(file));
+    // None that leaves the file out: it would write more than this one.
+    let command = command.text().map_or(String::new(), |c| format!("{c}; "));
+    format!("{what} filled when you save ({command}none with write_results: false)")
 }
 
 /// The query box's example: a query for the model's first item type, so that it runs as
@@ -1379,6 +1382,16 @@ mod tests {
         assert_eq!(
             written_when_saved(Kind::List, "a.md"),
             "items filled when you save (tyr check --fix a.md; none with write_results: false)"
+        );
+        let on_windows =
+            |file| tyr_core::shell::as_on_windows(|| written_when_saved(Kind::List, file));
+        assert_eq!(
+            on_windows("R&D.md"),
+            "items filled when you save (tyr check --fix \"R&D.md\"; none with write_results: false)"
+        );
+        assert_eq!(
+            on_windows("“a|b”.md"),
+            "items filled when you save (none with write_results: false)"
         );
         // The form: Insert instead of Write, no Reference tab, the source shown.
         let src = include_str!("build.rs");

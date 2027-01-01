@@ -1544,6 +1544,10 @@ mod tests {
                 "`tyr -C --% \"C:\\my $a\" check`",
                 "`tyr_check` on `tyr -C --% \"C:\\my $a\" mcp`",
             ),
+            (
+                "`tyr known-gaps --add A-1 --% \"--reason=the \"\"on\"\" lamp\"`",
+                "`tyr known-gaps --add A-1 --reason='the \"on\" lamp'`",
+            ),
         ] {
             assert_eq!(crate::render::for_tools_from(windows, true), shown);
         }

@@ -207,10 +207,15 @@ impl DiffText<'_> {
                     match &r.last_change {
                         Some(c) => {
                             let id = &c.id[..c.id.len().min(8)];
+                            let command = tyr_core::words!(
+                                "tyr diff {} -c {id}",
+                                tyr_core::api::name_word(name)
+                            );
                             format!(
-                                "{name} has no uncommitted changes. It last changed in {id} {} {} (tyr diff {name} -c {id})\n",
+                                "{name} has no uncommitted changes. It last changed in {id} {} {} ({})\n",
                                 &c.date[..c.date.len().min(10)],
-                                c.summary
+                                c.summary,
+                                command.text().unwrap_or(tyr_core::shell::NOT_SHOWN)
                             )
                         }
                         None => format!(

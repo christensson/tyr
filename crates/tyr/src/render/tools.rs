@@ -24,7 +24,13 @@ pub(crate) fn for_tools_from(msg: &str, windows: bool) -> String {
             break;
         };
         let cmd = &span[..end];
-        out.push_str(&as_tool(&cmd[4..], windows).unwrap_or_else(|| cmd.to_string()));
+        out.push_str(&as_tool(&cmd[4..], windows).unwrap_or_else(|| {
+            // No tool does it: the command, without what only Windows' shells need.
+            match windows && for_windows(cmd) {
+                true => plainly(&tyr_core::shell::windows_words(cmd)),
+                false => cmd.to_string(),
+            }
+        }));
         rest = &span[end..];
     }
     out.push_str(rest);
@@ -70,10 +76,15 @@ fn plainly(words: &[String]) -> String {
     all.collect::<Vec<_>>().join(" ")
 }
 
+/// Whether `cmd` has a word as only Windows' shells need it.
+fn for_windows(cmd: &str) -> bool {
+    cmd.contains("--% ") || cmd.contains("\"--")
+}
+
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
 fn as_tool(cmd: &str, windows: bool) -> Option<String> {
     // As Windows' shells need it (ADR 0075): the words themselves, quoted as elsewhere.
-    if windows && (cmd.contains("--% ") || cmd.contains("\"--")) {
+    if windows && for_windows(cmd) {
         let words = tyr_core::shell::windows_words(cmd);
         return match words.as_slice() {
             [c, dir, rest @ ..] if c == "-C" => {

@@ -93,10 +93,10 @@ fn changed_item(body: &mut Vec<Block>, c: &ChangedItem) {
         match &tc.command {
             Some(cmd) => {
                 let (gone, new) = (count(tc.removed, "word"), count(tc.added, "word"));
-                let said = format!("text changed: {gone} removed, {new} added; ");
+                let said = format!("text changed: {gone} removed, {new} added");
                 list.push(match cmd.text() {
-                    Some(cmd) => say(said + "see ").code(cmd).into(),
-                    None => say(said + crate::shell::NO_COMMAND).into(),
+                    Some(cmd) => say(said + "; see ").code(cmd).into(),
+                    None => say(said + ". " + crate::shell::NO_COMMAND).into(),
                 });
             }
             None => {

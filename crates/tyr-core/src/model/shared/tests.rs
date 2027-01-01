@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::sources::two_checkouts;
 use super::*;
 use crate::model::Model;
 
@@ -333,6 +334,28 @@ fn a_source_that_cannot_be_found() {
         "id: tyr/a\nexternals:\n  - {id: tyr/p}\nitems:\n  - name: r\n",
     );
     load(&a).unwrap();
+
+    // Two checkouts, where Windows has no command for the folder of the first.
+    let decl = crate::model::ExternalDecl {
+        id: "tyr/p".into(),
+        path: None,
+        url: None,
+        version: None,
+        readonly: false,
+    };
+    for (first, windows) in [("/x/p", false), ("/x/p", true), ("/x/“a && b”", true)] {
+        let (first, by) = (Path::new(first), ("tyr/a", Path::new("/x/a")));
+        let found = || two_checkouts(&decl, first, by, Path::new("/y/p"), None);
+        let e = match windows {
+            true => crate::shell::as_on_windows(found),
+            false => found(),
+        };
+        assert!(super::needs_location(&e), "{e}");
+        assert!(
+            super::sources::without_hint(&e.message).ends_with("must be the same one."),
+            "{e}"
+        );
+    }
 }
 
 /// <tyr-item id="3e7b1d95-8c4a-4f26-a0d3-6b2e9f5c1a84" type="unittest">
