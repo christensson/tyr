@@ -1496,3 +1496,48 @@ fn links_that_leave_the_selection() {
         );
     }
 }
+
+/// <tyr-item id="ba0fee35-6f21-43cd-bc45-234b0559ecff" type="unittest">
+/// `with_results` is taken at a field of an event source and of an event, shown by `tyr model` in
+/// text and JSON and nowhere else, and refused at a field of an item type and of documents.
+/// <tyr-link type="verifies" target="7c851fbb-b225-46c8-8b36-788000df25c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn fields_that_stand_beside_a_result() {
+    let d = tempfile::tempdir().unwrap();
+    let at = d.path().join("tyr-model.yaml");
+    let load = |item: &str, rest: &str| {
+        let yaml = format!(
+            concat!(
+                "items:\n  - name: test\n    fields: [{{name: a, type: string{}}}]\n{}",
+                "event_sources:\n  - name: run\n    fields:\n",
+                "      - {{name: date, type: string, with_results: true}}\n",
+                "      - {{name: tester, type: string}}\n",
+                "events:\n  - name: result\n    targets: test\n",
+                "    fields: [{{name: sheet, type: string, with_results: true}}]\n",
+            ),
+            item, rest
+        );
+        std::fs::write(&at, yaml).unwrap();
+        Model::load(&at)
+    };
+    let m = load("", "").unwrap();
+    let text = m.describe();
+    for want in [
+        "date: string (beside results)\n",
+        "tester: string\n",
+        "sheet: string (beside results)\n",
+    ] {
+        assert!(text.contains(want), "{text}");
+    }
+    let json = m.to_json().to_string();
+    assert_eq!(json.matches("\"with_results\":true").count(), 2, "{json}");
+    let documents = "documents:\n  fields: [{name: owner, type: string, with_results: true}]\n";
+    for (item, rest) in [(", with_results: true", ""), ("", documents)] {
+        let why = load(item, rest).unwrap_err().to_string();
+        assert!(
+            why.contains("with_results: only the fields of an event source"),
+            "{why}"
+        );
+    }
+}

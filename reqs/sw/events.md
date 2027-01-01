@@ -446,3 +446,41 @@ Beside the targets that give an item its status through a link, the rows of `tyr
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6da6b174-017f-439c-ba38-9b5de7eec5a1" type="sw-req" status="implemented" uses="U7">
+```
+
+### How many passes are outdated
+
+Beside each count of the targets that pass, tyr shall say how many of them are outdated: the target reads otherwise now than in every run it passed in, or its pass is outdated for an item it links to by a link of `outcome.through` (SW-EVT-15). Each target shall count once, however many of its links are outdated: `3 targets: 3 pass, 2 of them outdated`, `2 pass, all outdated`, `1 pass, outdated`. Of no outdated one nothing shall be said, never "0 outdated", and what tyr says where it cannot know stays as it is.
+
+It shall stand in the counts of `tyr events`, with `--summary` and in both lines of a query too, in the results in both UIs, in the verdict and the section of `tyr report --events`, and in `tyr info` and the first pages of both UIs for an event type that goes through no link; where it goes through links these count items, and the outdated targets below none of them shall be named: `1 outdated pass outside these items`. Beside a count of targets stands no other doubt. The cells of `--group-by` and of the table of runs hold outcomes alone.
+
+The row of such a target shall name the items: `pass (outdated for R-1)`, at most five and how many more, or say that the target itself changed since the run. The outcome shall stay `pass`, and so shall every count, status, verdict and exit status. In JSON: `pass_outdated` of the event type, of what a query matches and in the verdict of a report, and `outdated_for` at the target.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-29</tyr-field>
+<tyr-link type="refines" target="8dd9ae27-20f5-49b0-8e63-d6ac2d761d7e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5cc9024c-fa22-4a1a-a242-9629c6a7538c" type="sw-req" status="implemented" uses="U7">
+```
+
+### Only the fields the model names stand beside a result
+
+Of the fields of a run's files, only those whose definition says `with_results: true` (SW-MODEL-36) shall stand beside a result in text: in `tyr events`, in the text `tyr_events` answers over MCP, in `tyr report --events` and in the rows of both UIs. Those of the source come first, then those of the event, in the model's order: a value that starts with a day (`2026-12-20`) by itself, any other after its field's label or name: `2026-12-20, sheet 27`. The value that gave the outcome stands with it as before.
+
+- In the lists of sources of `tyr events` and the report these shall stand, with the fields of `expect_each`, the commit and those that name the run, and then how many others the tag has: `3 more fields in the file`. This number shall not be cut off.
+- A run shall be named by the expected run it is of (SW-EVT-16) and by what tells it from the others of its type: fields with `with_results` or in `expect_each`, integers and `bool`, at most three. Where these are not enough, by its file, then its line: two runs in one list shall never have the same name.
+- JSON, also over MCP, shall keep every field as the file has it, since it is the file's data.
+
+Messages about a fault in a file, and a rule of the model that names a value, may quote it.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-30</tyr-field>
+<tyr-link type="refines" target="8dd9ae27-20f5-49b0-8e63-d6ac2d761d7e"/>
+</tyr-item>
+```

@@ -1965,7 +1965,7 @@ Fault: `T-1` and `T-2` verify `R-1` and passed, but `R-1` was reworded after the
 
 Near miss: the link of `T-4` to `R-3` was never reviewed, which says nothing of a change; the link of `T-5` to `R-4` is suspect, but `T-5` failed; the link of `T-6` to `R-5` is suspect, but a rule puts `R-5` out of scope; the link of `T-3` to `R-2` is reviewed.
 
-Expected: `R-1` is `outdated_pass`, `T-2` marked `suspect` at it and still `pass` itself; `R-4` fails, `R-5` is `out_of_scope`, `R-2` and `R-3` pass; `all_pass` is false.
+Expected: `R-1` is `outdated_pass`, `T-2` marked `suspect` at it and still `pass` itself, `outdated_for` `R-1`, and counted in `pass_outdated`; `R-4` fails, `R-5` is `out_of_scope`, `R-2` and `R-3` pass; `all_pass` is false.
 
 Malfunction it reveals: a requirement that counts as passed though it was reworded and nobody judged whether the test still fits; or a failure softened by it.
 
@@ -1974,6 +1974,28 @@ Malfunction it reveals: a requirement that counts as passed though it was reword
 <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"/>
 <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
 <tyr-link type="verifies" target="027891f4-2171-4752-b2bc-eaa976262ea7"/>
+<tyr-link type="verifies" target="6da6b174-017f-439c-ba38-9b5de7eec5a1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="87039bac-1f91-4082-b1c7-c737a61aee10" type="case">
+```
+
+### Who tested is the file's data, not the result's
+
+Fault: The sources and events of two types name who tested (`tester`, `by`), and two sources of `run` have the same day and sheet.
+
+Near miss: of `run` and `result` the model gives `date`, `sheet` and `measured` the key `with_results`, of `bench` and `check`, which have the same fields, none.
+
+Expected: The results, statuses and counts of both types are the same as without the key, and JSON keeps every field of the file, `tester` and `by` among them. What the texts say of these files, the test `no_tester_in_any_text` shows on this case: of `run` the day, the sheet and the measured value, of `bench` none of them, two runs never by one name, and no tester.
+
+Malfunction it reveals: A report that names who tested beside a result though the model didn't ask for it, a value of the file lost from JSON, or a key for texts that changes a verdict.
+
+```xml tyr
+<tyr-field name="case">events-fields-beside</tyr-field>
+<tyr-link type="verifies" target="5cc9024c-fa22-4a1a-a242-9629c6a7538c"/>
+<tyr-link type="verifies" target="7c851fbb-b225-46c8-8b36-788000df25c9"/>
 </tyr-item>
 ```
 

@@ -151,20 +151,20 @@ event_sources:
     fields:
       - {name: commit, type: string, required: true, role: commit}
       - {name: worktree, type: worktree, required: true}   # uncommitted changes when run
-      - {name: lane, type: string, required: true}         # default, no-default-features, xtask, web
-      - {name: environment, type: string, required: true}  # linux-x86_64, rustc 1.93.1 (…)
+      - {name: lane, type: string, required: true, with_results: true}   # default, no-default-features, xtask, web
+      - {name: environment, type: string, required: true, with_results: true}   # linux-x86_64, rustc 1.93.1 (…)
       - {name: tool, type: string}                         # the cargo test command
-      - {name: date, type: string}
+      - {name: date, type: string, with_results: true}
   # One run of `tyr self-test --events FILE`: the binary and where it ran.
   - name: self-test
     default_event: test-result
     fields:
       - {name: tyr, type: version, required: true}
       - {name: build, type: string, role: commit}          # absent for a build without TYR_BUILD_COMMIT
-      - {name: target, type: string, required: true}
+      - {name: target, type: string, required: true, with_results: true}
       - {name: binary_sha256, type: string, required: true}
       - {name: system, type: string}
-      - {name: date, type: string}
+      - {name: date, type: string, with_results: true}
 
 events:
   - name: test-result
@@ -174,7 +174,7 @@ events:
     fields:
       - {name: status, type: test_status, required: true}
       - {name: test, type: string}     # the libtest name (BINARY::path) or the case's name
-      - {name: note, type: string}     # why a case was not run
+      - {name: note, type: string, with_results: true}   # why a case was not run
     outcome:
       field: status
       pass: [passed]

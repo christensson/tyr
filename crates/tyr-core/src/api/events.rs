@@ -41,6 +41,7 @@ pub(crate) mod stale;
 mod through;
 mod unnamed;
 mod view;
+mod with_results;
 pub(crate) use external::judged_projects;
 pub(crate) use unnamed::judged_by;
 pub mod words;
@@ -226,6 +227,9 @@ pub struct SourceRow {
     /// It names another commit than the project's last one (`events-other-commit`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub other_commit: bool,
+    /// What texts say of it: JSON has its fields.
+    #[serde(skip)]
+    pub said: with_results::Said,
 }
 
 /// A run a result is expected in: a combination of the values of the fields that an event
@@ -263,6 +267,9 @@ pub struct EventRow {
     /// With an `outcome`: how it judges its target.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Verdict>,
+    /// What texts say of its fields: those with `with_results` in the model (ADR 0073).
+    #[serde(skip)]
+    pub beside: String,
 }
 
 /// A target and its events.
@@ -280,7 +287,18 @@ pub struct TargetRow {
     /// of those runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_since: Vec<String>,
+    /// When it passed: the items through a link for which that pass is outdated, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outdated_for: Vec<String>,
     pub events: Vec<EventRow>,
+}
+
+impl TargetRow {
+    /// Whether it passed, but for another wording of it or of an item it links to.
+    pub fn outdated(&self) -> bool {
+        self.outcome == Some(Verdict::Pass)
+            && !(self.changed_since.is_empty() && self.outdated_for.is_empty())
+    }
 }
 
 /// A target linking to an item, with its outcome.
@@ -473,6 +491,9 @@ pub struct Matching<K: Ord> {
     /// Of items: how many of the others that pass do so over a link younger than the run.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pass_younger: usize,
+    /// Of targets: how many of those that pass are outdated.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_outdated: usize,
 }
 
 impl<K: Ord> Matching<K> {
@@ -483,6 +504,7 @@ impl<K: Ord> Matching<K> {
             counts: BTreeMap::new(),
             pass_unreviewed: 0,
             pass_younger: 0,
+            pass_outdated: 0,
         };
         for k in rows {
             m.count += 1;
@@ -654,6 +676,10 @@ pub struct TypeSection {
     /// Targets per outcome, of the whole run, with an `outcome`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<Verdict, usize>,
+    /// How many of the targets that pass are outdated, of the whole run: they or an item they
+    /// link to read otherwise now, or that link is suspect. Each counts once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_outdated: usize,
     /// With an `outcome`: the targets without an event in the whole run, but for obsolete
     /// ones and those out of scope; absent when there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1464,6 +1490,7 @@ impl<'a> Judged<'a> {
             events: 0,
             targets: 0,
             other_commit: false,
+            said: with_results::Said::of_tag(&s.attrs),
         };
         let mut run = Run::NoCommit;
         let mut sound = !s.nested && (!s.wrapping || s.closed);
@@ -1843,6 +1870,7 @@ impl<'a> Judged<'a> {
             }
         }
         let mut runs = Runs::new(model, def, &sources, &index);
+        with_results::name_sources(model, &runs.rows, &mut sources);
         let mut scope = match def.out_of_scope.is_empty() {
             true => Scope::none(),
             false => {
@@ -1897,6 +1925,7 @@ impl<'a> Judged<'a> {
                     }
                     _ => Vec::new(),
                 },
+                outdated_for: Vec::new(),
                 events: (ev.iter())
                     .map(|e| EventRow {
                         file: e.file.clone(),
@@ -1904,6 +1933,10 @@ impl<'a> Judged<'a> {
                         source: e.source.map(|s| index[&s]),
                         fields: e.fields.clone(),
                         outcome: e.outcome,
+                        beside: {
+                            let by = def.outcome.as_ref().map(|o| o.field.as_str());
+                            with_results::event_words(&def.fields, &e.fields, by)
+                        },
                     })
                     .collect(),
             })
@@ -1923,12 +1956,14 @@ impl<'a> Judged<'a> {
                 .map(|link| self.through(def, link, &outcomes, &by_target, (&scope, &runs)))
                 .collect(),
         };
+        outdated::name_items(self.ws, &mut targets, &through);
         runs.name_untested(&mut through, &by_target, &scope);
         self.name_beside(&mut through, &outcomes, &vias);
         let without_result = (def.outcome.as_ref())
             .and_then(|_| self.without_result(def, &vias, &outcomes, (&scope, &runs)));
         let in_runs = self.count_runs(def, &mut runs, &by_target, &vias, &scope);
         found.extend(self.out_of_their_scope(def, &by_target, &index, &mut scope));
+        let targets_outdated = targets.iter().filter(|t| t.outdated()).count();
         let section = TypeSection {
             untested: beside::untested(&runs.rows, &through),
             linked_since: younger::linked_since(&through),
@@ -1960,6 +1995,7 @@ impl<'a> Judged<'a> {
             through,
             events: self.read[k],
             counts,
+            pass_outdated: targets_outdated,
             without_result,
         };
         (section, found)

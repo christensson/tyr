@@ -74,6 +74,28 @@ impl Doubts {
     }
 }
 
+/// What stands beside the count of `pass` targets: "2 of them outdated"; `None` for none. That is
+/// said of them alone, the doubts of a link stand at the items; the only place that says it.
+pub fn outdated_beside(outdated: usize, pass: usize) -> Option<String> {
+    (outdated > 0).then(|| match (outdated == pass, pass) {
+        (true, 1) => "outdated".to_string(),
+        (true, _) => "all outdated".to_string(),
+        (false, _) => format!("{outdated} of them outdated"),
+    })
+}
+
+/// The targets per outcome, in order: "1 fail, 3 pass, 2 of them outdated".
+pub fn outcome_counts(outcomes: &Counts<Verdict>, outdated: usize) -> String {
+    let per: Vec<String> = (outcomes.iter())
+        .map(|(v, n)| {
+            let beside = outdated_beside(outdated, *n).filter(|_| *v == Verdict::Pass);
+            let said = format!("{n} {}", v.word());
+            beside.map_or(said.clone(), |b| format!("{said}, {b}"))
+        })
+        .collect();
+    per.join(", ")
+}
+
 /// The items per status, in order: "1 fail, 6 pass (2 of them over a link with no review recorded)".
 pub fn status_counts(counts: &Counts<Status>, doubts: Doubts) -> Vec<(Status, String)> {
     (Status::ALL.iter())
@@ -150,9 +172,13 @@ pub fn target_words(t: &TargetRow) -> Option<String> {
 /// [`target_words`], each by itself.
 pub(super) fn target_reasons(t: &TargetRow) -> Vec<String> {
     let since = (!t.changed_since.is_empty()).then(|| since_words("changed", &t.changed_since));
+    // Changed itself, it is outdated for every item.
+    let items = (since.is_none() && !t.outdated_for.is_empty())
+        .then(|| format!("outdated for {}", first_names(&t.outdated_for)));
     missing_words(&t.missing_in)
         .into_iter()
         .chain(since)
+        .chain(items)
         .collect()
 }
 
@@ -243,27 +269,25 @@ pub fn section_counts(t: &TypeSection) -> String {
         .map(|x| (x.link.as_str(), x.item_count(), &x.counts, x.doubts()))
         .collect();
     counts_text(
-        (t.target_count(), &t.counts),
+        (t.target_count(), &t.counts, t.pass_outdated),
         without_result(t),
         &items,
         false,
     )
 }
 
-/// Targets, then the items through each link, each with how many per outcome or status;
+/// Targets, with how many of those that pass are outdated, then the items through each link, each with how many per outcome or status;
 /// and how many pass over a link that may be doubted; `view`: of a filtered output, where the items out of scope are not listed.
 pub fn counts_text(
-    (targets, outcomes): (usize, &Counts<Verdict>),
+    (targets, outcomes, outdated): (usize, &Counts<Verdict>, usize),
     without: Option<String>,
     items: &[(&str, usize, &Counts<Status>, Doubts)],
     view: bool,
 ) -> String {
-    let per: Vec<String> = (outcomes.iter())
-        .map(|(v, n)| format!("{n} {}", v.word()))
-        .collect();
+    let per = outcome_counts(outcomes, outdated);
     let mut parts = vec![match per.is_empty() {
         true => count_of(targets, "target"),
-        false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
+        false => format!("{}: {per}", count_of(targets, "target")),
     }];
     parts.extend(without);
     for (link, count, counts, doubts) in items {

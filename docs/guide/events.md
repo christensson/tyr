@@ -27,12 +27,12 @@ $ tyr events 'test-results/*'
 Test results (testrun, 5 events)
   outcome by status: pass passed; fail failed, error; any other value not concluded
   sources:
-    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3  2 events on 2 targets (another commit)
-    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1  3 events on 3 targets (another commit)
+    [1] ci-run  commit 3f9a1c2e, environment hil-rig-2, 2026-12-15T11:40Z, 1 more field in the file  test-results/hil.xml:3  2 events on 2 targets (another commit)
+    [2] ci-run  commit 3f9a1c2e, environment linux-x86_64, simulated pedal, 2026-12-15T10:02Z, 1 more field in the file  test-results/run.log:1  3 events on 3 targets (another commit)
   targets:
     fail  4a31d54d test  The brake light output follows the actuator command.
-      [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
-      [2] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11
+      [1] not concluded (skipped)  environment hil-rig-2, 2026-12-15T11:40Z, note rig without a light output  test-results/hil.xml:5
+      [2] fail (failed)  environment linux-x86_64, simulated pedal, 2026-12-15T10:02Z, note light off 30 ms …  test-results/run.log:11
     pass  1cb97a70 test  Measures the time from a simulated pedal press …
     …
   through verifies:
@@ -452,8 +452,8 @@ open, and why:
   fail (1):
     SW-BRK-2  Brake light output
       4a31d54d fail  The brake light output follows the actuator command.  (1 of 2 results failed, 1 not concluded)
-        linux-x86_64, simulated pedal  fail (failed)  note=light off 30 ms …  test-results/run.log:11
-        hil-rig-2  not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
+        linux-x86_64, simulated pedal  fail (failed)  2026-12-15T10:02Z, note light off 30 ms …  test-results/run.log:11
+        hil-rig-2  not concluded (skipped)  2026-12-15T11:40Z, note rig without a light output  test-results/hil.xml:5
 Test results (testrun, 5 events)
   2 sources: ci-run; 2 to 3 events each, the fewest: test-results/hil.xml:3; 2 of another commit
   3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
@@ -793,7 +793,7 @@ Test results (testrun, 7 events)
   …
   targets:
     pass  fa38fcaf test  The heater switches on below 3 °C.
-      [1] pass (passed)  test-results/rig-base.log:16
+      [1] pass (passed)  rig bench-1  test-results/rig-base.log:16
   through verifies:
     pass  PRD-WASH-4 8324b3b7 prd_req  Nozzle heater  ← fa38fcaf pass
   matching: 1 target: 1 pass; 1 item through verifies: 1 pass

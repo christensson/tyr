@@ -181,7 +181,10 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
         let all = t.targets.len();
         (t.targets)
             .retain(|r| at(&r.item).is_some_and(|r| found.contains(&r) || evidence.contains(&r)));
-        t.matching = Some(Matching::of(t.targets.iter().map(|r| r.outcome)));
+        t.matching = Some(Matching {
+            pass_outdated: t.targets.iter().filter(|r| r.outdated()).count(),
+            ..Matching::of(t.targets.iter().map(|r| r.outcome))
+        });
         t.left_out += all - t.targets.len();
     }
     result.query_problems = problems;

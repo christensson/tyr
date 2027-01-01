@@ -79,6 +79,7 @@ impl Scope {
                 events: 0,
                 targets: 0,
                 other_commit: false,
+                said: Default::default(),
             })
             .collect();
         let asked: Vec<&SourceRow> = (sources.iter().map(|(_, r)| *r)).chain(&absent).collect();
@@ -745,6 +746,7 @@ mod tests {
             events: 0,
             targets: 0,
             other_commit: false,
+            said: Default::default(),
         };
         let model = &ws.project().model;
         assert_eq!(

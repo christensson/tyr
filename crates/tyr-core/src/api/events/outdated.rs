@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use super::words::first_names;
 use super::younger::{Beside, Younger};
-use super::{Ev, Judged, TypeSection, Verdict, Whose};
+use super::{Ev, Judged, TargetRow, Through, TypeSection, Verdict, Whose};
+use crate::api::Workspace;
 use crate::api::version::AtVersion;
 use crate::api::version::named::CopyIs;
 use crate::diagnostic::{Code, Severity};
@@ -30,6 +31,33 @@ use crate::model::Model;
 use crate::review;
 use crate::scan::{Item, Project};
 use crate::vcs::{Apart, FileStatus, Reads, Vcs};
+
+/// Name at each target that passed the items through a link for which that pass is outdated, each
+/// once.
+pub(super) fn name_items(ws: &Workspace, targets: &mut [TargetRow], through: &[Through]) {
+    let mut of: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
+    for i in through.iter().flat_map(|x| &x.items) {
+        for l in i.targets.iter().filter(|l| l.outdated()) {
+            let at = ws.summary_ref(l.at);
+            let names = of.entry((at.project, at.id)).or_default();
+            let name = super::words::qualified(&i.item);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    if of.is_empty() {
+        return;
+    }
+    for t in targets
+        .iter_mut()
+        .filter(|t| t.outcome == Some(Verdict::Pass))
+    {
+        let at = (t.item.project.clone(), t.item.id.clone());
+        t.outdated_for = of.remove(&at).unwrap_or_default();
+        t.outdated_for.sort();
+    }
+}
 
 /// The items of a project as one commit holds them, by id, with copies of one id.
 pub(crate) struct Then {

@@ -756,3 +756,16 @@ As a product manager of a product with variants, and as an engineer of a project
 <tyr-field name="key">STK-58</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8dd9ae27-20f5-49b0-8e63-d6ac2d761d7e" type="stakeholder-req" priority="should">
+```
+
+### What a pass is worth, and no names
+
+As a tester, and as the one who reads the results of a run, I need to see beside each count of passes how many of them are of an older wording, and beside each result what the project chose to show there, such as the day and the sheet with the measured values, so that I know what a pass is worth without counting rows. Who tested shall not stand in an output by itself: results are about the product, not about the people, and a report goes to readers the files were not meant for.
+
+```xml tyr
+<tyr-field name="key">STK-59</tyr-field>
+</tyr-item>
+```

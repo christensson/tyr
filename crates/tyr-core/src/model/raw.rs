@@ -425,6 +425,11 @@ pub(super) struct RawField {
     /// the events were made on; with `vcs: git`, `tyr events` warns when it is not the
     /// project's commit (`events-other-commit`).
     pub(super) role: Option<String>,
+    /// Fields of an event source or an event only: its value stands beside the results, in
+    /// every view and report (the day of a run, the sheet with the measured values). Without it the
+    /// value is in the file and in JSON alone. Don't set it on a field that says who tested.
+    #[serde(default)]
+    pub(super) with_results: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]

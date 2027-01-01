@@ -427,6 +427,8 @@ pub struct FieldDef {
     pub required: bool,
     pub unique: bool,
     pub show: bool,
+    /// Of an event source or an event: its value stands beside the results (ADR 0073).
+    pub with_results: bool,
     /// Part of the fingerprint a reviewed link records of its target (`suspect: false`
     /// leaves it out, so that changing it does not make links suspect).
     pub suspect: bool,

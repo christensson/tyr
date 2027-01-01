@@ -714,7 +714,8 @@ impl Resolver<'_> {
                 && f.derive.is_none()
                 && f.label.is_none()
                 && f.autolinks.is_none()
-                && f.role.is_none();
+                && f.role.is_none()
+                && !f.with_results;
             if !only_type {
                 self.problems.push(err!(
                     Model,

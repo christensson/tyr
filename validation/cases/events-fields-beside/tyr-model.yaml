@@ -1,0 +1,45 @@
+# The two sources and the two event types have the same fields; of `run` and `result` the model
+# names those that stand beside a result, of `bench` and `check` none.
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: verdict, type: enum, values: [passed, failed]}
+items:
+  - name: test
+    fields: [{name: key, type: string, unique: true}]
+  - name: req
+    fields: [{name: key, type: string, unique: true}]
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: result
+    fields:
+      - {name: tester, type: string}
+      - {name: date, type: string, with_results: true}
+      - {name: sheet, type: string, with_results: true}
+  - name: bench
+    default_event: check
+    fields:
+      - {name: tester, type: string}
+      - {name: date, type: string}
+      - {name: sheet, type: string}
+events:
+  - name: result
+    label: Results
+    sources: run
+    targets: test
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: measured, type: string, label: Measured, with_results: true}
+      - {name: by, type: string}
+    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}
+  - name: check
+    label: Checks
+    sources: bench
+    targets: test
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: measured, type: string}
+      - {name: by, type: string}
+    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}

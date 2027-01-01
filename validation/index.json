@@ -1034,6 +1034,16 @@
       ]
     },
     {
+      "case": "events-fields-beside",
+      "hash": "3f64bb6c838c5231",
+      "id": "87039bac-1f91-4082-b1c7-c737a61aee10",
+      "title": "Who tested is the file's data, not the result's",
+      "verifies": [
+        "SW-EVT-30",
+        "SW-MODEL-36"
+      ]
+    },
+    {
       "case": "events-from-users",
       "hash": "84b1a240e529de71",
       "id": "6c591300-fea2-4433-9df6-4bd742037d34",
@@ -1196,13 +1206,14 @@
     },
     {
       "case": "events-outdated",
-      "hash": "497cc8bbaab2333c",
+      "hash": "29558f2379c85279",
       "id": "f92c706c-2fd3-4d53-8199-69631681f8d3",
       "title": "A pass over a suspect link is no pass",
       "verifies": [
         "SW-EVT-15",
         "SW-EVT-4",
-        "SW-CHECK-36"
+        "SW-CHECK-36",
+        "SW-EVT-29"
       ]
     },
     {
@@ -4566,6 +4577,30 @@
     },
     {
       "cases": [
+        "events-outdated"
+      ],
+      "hash": "ce394ee673999e4e",
+      "id": "6da6b174-017f-439c-ba38-9b5de7eec5a1",
+      "key": "SW-EVT-29",
+      "title": "How many passes are outdated",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-fields-beside"
+      ],
+      "hash": "2e70c71f95cf54a5",
+      "id": "5cc9024c-fa22-4a1a-a242-9629c6a7538c",
+      "key": "SW-EVT-30",
+      "title": "Only the fields the model names stand beside a result",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "coverage-every-format",
         "items-after-quotes"
       ],
@@ -4851,6 +4886,18 @@
       "title": "Exceptions from a required link",
       "uses": [
         "U3",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-fields-beside"
+      ],
+      "hash": "9762d6c66778e921",
+      "id": "7c851fbb-b225-46c8-8b36-788000df25c9",
+      "key": "SW-MODEL-36",
+      "title": "Fields that stand beside a result",
+      "uses": [
         "U7"
       ]
     },
@@ -5836,9 +5883,12 @@
         "SW-EVT-26",
         "SW-EVT-27",
         "SW-EVT-28",
+        "SW-EVT-29",
+        "SW-EVT-30",
         "SW-MODEL-20",
         "SW-MODEL-29",
         "SW-MODEL-25",
+        "SW-MODEL-36",
         "SW-PARSE-10",
         "SW-PROJ-14",
         "SW-PROJ-15",

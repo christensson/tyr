@@ -86,8 +86,9 @@ event_sources:
     default_event: testrun
     fields:
       - {name: commit, type: string, required: true, role: commit}  # the version tested
-      - {name: environment, type: string, required: true}
-      - {name: date, type: string}
+      # `with_results`: stands beside each result; another field is in its file and in JSON alone
+      - {name: environment, type: string, required: true, with_results: true}
+      - {name: date, type: string, with_results: true}
       - {name: tool, type: string}
 events:
   - name: testrun
@@ -96,7 +97,7 @@ events:
     targets: [test]
     fields:
       - {name: status, type: verdict, required: true}
-      - {name: note, type: string}
+      - {name: note, type: string, with_results: true}
     outcome:
       field: status
       pass: [passed]

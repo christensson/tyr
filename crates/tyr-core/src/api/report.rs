@@ -495,6 +495,9 @@ pub struct EventTypeVerdict {
     /// Per link: how many of the others that pass do so over a link younger than the run.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pass_younger: BTreeMap<String, usize>,
+    /// How many of the targets that pass are outdated.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pass_outdated: usize,
 }
 
 /// An item of the inventory.
@@ -1373,6 +1376,7 @@ pub(crate) fn event_type_verdicts(e: &super::events::EventsResult) -> Vec<EventT
                 .filter(|x| x.pass_younger > 0)
                 .map(|x| (x.link.clone(), x.pass_younger))
                 .collect(),
+            pass_outdated: t.pass_outdated,
         })
         .collect()
 }

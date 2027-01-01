@@ -38,6 +38,7 @@
             "verifies"
           ]
         },
+        "pass_outdated": 1,
         "sources": [
           {
             "events": 5,
@@ -119,7 +120,10 @@
               "title": "Reads the voltage.",
               "type": "test"
             },
-            "outcome": "pass"
+            "outcome": "pass",
+            "outdated_for": [
+              "R-3"
+            ]
           },
           {
             "events": [
@@ -310,6 +314,7 @@
               "verifies"
             ]
           },
+          "pass_outdated": 1,
           "sources": [
             {
               "events": 5,
@@ -391,7 +396,10 @@
                 "title": "Reads the voltage.",
                 "type": "test"
               },
-              "outcome": "pass"
+              "outcome": "pass",
+              "outdated_for": [
+                "R-3"
+              ]
             },
             {
               "events": [
@@ -777,6 +785,7 @@
             "outcomes": {
               "pass": 5
             },
+            "pass_outdated": 1,
             "pass_unreviewed": {
               "verifies": 1
             },

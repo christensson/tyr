@@ -1,0 +1,696 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "all_pass": false,
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 4,
+        "file": "run.log",
+        "sha256": "5245061efe8380dca9f3fba9aae3a0331ee2b7a98d5d6aebd85dde67fea8edbf",
+        "sources": 4
+      }
+    ],
+    "notes": [
+      "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1
+        },
+        "events": 2,
+        "label": "Results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "date": "2026-12-20",
+              "sheet": "27",
+              "tester": "Maria Example"
+            },
+            "file": "run.log",
+            "line": 1,
+            "targets": 1,
+            "type": "run"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "date": "2026-12-20",
+              "sheet": "27",
+              "tester": "Jonas Example"
+            },
+            "file": "run.log",
+            "line": 3,
+            "targets": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "by": "Maria Example",
+                  "measured": "20.4 mm",
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "fail",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "by": "Jonas Example",
+                  "measured": "19.7 mm",
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 4,
+                "outcome": "pass",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 10,
+              "file": "r.md",
+              "id": "bbbbbbbb-0000-4000-8000-000000000001",
+              "key": "T-1",
+              "line": 7,
+              "short_id": "bbbbbbbb",
+              "title": "Stops in time.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 5,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 3,
+                  "short_id": "aaaaaaaa",
+                  "title": "Stop within 20 mm.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "name": "T-1",
+                    "outcome": "fail"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      },
+      {
+        "counts": {
+          "fail": 1
+        },
+        "events": 2,
+        "label": "Checks",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "events": 1,
+            "fields": {
+              "date": "2026-12-21",
+              "sheet": "28",
+              "tester": "Maria Example"
+            },
+            "file": "run.log",
+            "line": 5,
+            "targets": 1,
+            "type": "bench"
+          },
+          {
+            "events": 1,
+            "fields": {
+              "date": "2026-12-22",
+              "sheet": "29",
+              "tester": "Jonas Example"
+            },
+            "file": "run.log",
+            "line": 7,
+            "targets": 1,
+            "type": "bench"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "by": "Maria Example",
+                  "measured": "19.9 mm",
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 6,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "by": "Jonas Example",
+                  "measured": "20.1 mm",
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 8,
+                "outcome": "fail",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 10,
+              "file": "r.md",
+              "id": "bbbbbbbb-0000-4000-8000-000000000001",
+              "key": "T-1",
+              "line": 7,
+              "short_id": "bbbbbbbb",
+              "title": "Stops in time.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 5,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 3,
+                  "short_id": "aaaaaaaa",
+                  "title": "Stop within 20 mm.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "name": "T-1",
+                    "outcome": "fail"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "check"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0,
+    "tested": {
+      "all_pass": false,
+      "errors": 0,
+      "files": [
+        {
+          "file": "run.log",
+          "sha256": "5245061efe8380dca9f3fba9aae3a0331ee2b7a98d5d6aebd85dde67fea8edbf"
+        }
+      ],
+      "ok": true,
+      "sources": [
+        {
+          "count": 2,
+          "other_commit": false,
+          "type": "run"
+        },
+        {
+          "count": 2,
+          "other_commit": false,
+          "type": "bench"
+        }
+      ],
+      "types": [
+        {
+          "events": 2,
+          "label": "Results",
+          "outcomes": {
+            "fail": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "fail": 1
+            }
+          },
+          "type": "result"
+        },
+        {
+          "events": 2,
+          "label": "Checks",
+          "outcomes": {
+            "fail": 1
+          },
+          "targets": 1,
+          "through": {
+            "verifies": {
+              "fail": 1
+            }
+          },
+          "type": "check"
+        }
+      ],
+      "warnings": 0
+    }
+  },
+  "report": {
+    "events": {
+      "all_pass": false,
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 4,
+          "file": "run.log",
+          "sha256": "5245061efe8380dca9f3fba9aae3a0331ee2b7a98d5d6aebd85dde67fea8edbf",
+          "sources": 4
+        }
+      ],
+      "notes": [
+        "whether an item changed since its result is not known: no source names the commit of its run (a field with `role: commit`)"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1
+          },
+          "events": 2,
+          "label": "Results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "date": "2026-12-20",
+                "sheet": "27",
+                "tester": "Maria Example"
+              },
+              "file": "run.log",
+              "line": 1,
+              "targets": 1,
+              "type": "run"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "date": "2026-12-20",
+                "sheet": "27",
+                "tester": "Jonas Example"
+              },
+              "file": "run.log",
+              "line": 3,
+              "targets": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "by": "Maria Example",
+                    "measured": "20.4 mm",
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "fail",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "by": "Jonas Example",
+                    "measured": "19.7 mm",
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 10,
+                "file": "r.md",
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "key": "T-1",
+                "line": 7,
+                "short_id": "bbbbbbbb",
+                "title": "Stops in time.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 5,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 3,
+                    "short_id": "aaaaaaaa",
+                    "title": "Stop within 20 mm.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                      "name": "T-1",
+                      "outcome": "fail"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        },
+        {
+          "counts": {
+            "fail": 1
+          },
+          "events": 2,
+          "label": "Checks",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "events": 1,
+              "fields": {
+                "date": "2026-12-21",
+                "sheet": "28",
+                "tester": "Maria Example"
+              },
+              "file": "run.log",
+              "line": 5,
+              "targets": 1,
+              "type": "bench"
+            },
+            {
+              "events": 1,
+              "fields": {
+                "date": "2026-12-22",
+                "sheet": "29",
+                "tester": "Jonas Example"
+              },
+              "file": "run.log",
+              "line": 7,
+              "targets": 1,
+              "type": "bench"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "by": "Maria Example",
+                    "measured": "19.9 mm",
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 6,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "by": "Jonas Example",
+                    "measured": "20.1 mm",
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 8,
+                  "outcome": "fail",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 10,
+                "file": "r.md",
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "key": "T-1",
+                "line": 7,
+                "short_id": "bbbbbbbb",
+                "title": "Stops in time.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 5,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 3,
+                    "short_id": "aaaaaaaa",
+                    "title": "Stop within 20 mm.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                      "name": "T-1",
+                      "outcome": "fail"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "check"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "96ec1c7db59705d7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 3,
+          "title": "Stop within 20 mm.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "df0e89c65b33f7e5",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "T-1",
+          "line": 7,
+          "title": "Stops in time.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "5245061efe8380dca9f3fba9aae3a0331ee2b7a98d5d6aebd85dde67fea8edbf"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7261bcc3e1b995d1adea573284237c1d9b99419a5297442bbafd2b54b3b82ba9"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "options": [
+      "--events run.log"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "all_pass": false,
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 2,
+            "label": "Results",
+            "outcomes": {
+              "fail": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "fail": 1
+              }
+            },
+            "type": "result"
+          },
+          {
+            "events": 2,
+            "label": "Checks",
+            "outcomes": {
+              "fail": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "fail": 1
+              }
+            },
+            "type": "check"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

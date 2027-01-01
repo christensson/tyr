@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::with_results::one_line;
 use super::words::{first_names, linking_reasons, no_link_words, qualified, target_reasons};
 use super::{EventRow, EventsResult, Linking, Status, TargetRow, TypeSection, Verdict, letter};
 use crate::api::Workspace;
@@ -51,7 +52,7 @@ pub const RESULTS_ABOVE: &str = "results above";
 pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
     let sections: Vec<Section> = r.types.iter().map(|t| Section::new(ws, t)).collect();
     let mut out = Vec::new();
-    files(r, &sections, &mut out);
+    files(r, &mut out);
     // Which of several sections, or links of one, a group is of.
     let several = r.types.len() > 1;
     let of = |t: &TypeSection, link: Option<&str>| match (several, link) {
@@ -154,7 +155,7 @@ pub fn open(ws: &Workspace, r: &EventsResult) -> Vec<OpenRow> {
 
 /// The files with an error, each with what is wrong there: an event of it may count for
 /// nothing, or a failure be missing. The errors themselves are the diagnostics.
-fn files(r: &EventsResult, sections: &[Section], out: &mut Vec<OpenRow>) {
+fn files(r: &EventsResult, out: &mut Vec<OpenRow>) {
     let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
     for d in r
         .diagnostics
@@ -194,11 +195,11 @@ fn files(r: &EventsResult, sections: &[Section], out: &mut Vec<OpenRow>) {
         ));
         // The runs in it, as far as they can be told.
         let mut runs: Vec<String> = Vec::new();
-        for (s, t) in sections.iter().zip(&r.types) {
-            for (src, run) in t.sources.iter().zip(&s.runs) {
-                if src.file == file && !run.is_empty() && !runs.contains(run) {
-                    runs.push(run.clone());
-                }
+        for src in r.types.iter().flat_map(|t| &t.sources) {
+            // The file is named beside it.
+            let run = &src.said.run;
+            if src.file == file && !run.is_empty() && !runs.contains(run) {
+                runs.push(run.clone());
             }
         }
         out.push(OpenRow {
@@ -286,6 +287,8 @@ pub(super) struct Section {
     /// Where each target is in the section's `targets`.
     targets: HashMap<Key, usize>,
     runs: Vec<String>,
+    /// The runs a result is expected in, by name.
+    expected: Vec<String>,
     same: Vec<Option<(usize, String)>>,
 }
 
@@ -304,7 +307,8 @@ impl Section {
             targets: (t.targets.iter().enumerate())
                 .map(|(k, t)| (key(&qualified(&t.item), &t.item.id), k))
                 .collect(),
-            runs: run_names(ws, t),
+            runs: t.sources.iter().map(|s| s.said.name.clone()).collect(),
+            expected: t.runs.iter().map(|r| r.name.clone()).collect(),
             same: {
                 let mut same = vec![None; t.sources.len()];
                 for (n, r) in t.runs.iter().enumerate() {
@@ -328,13 +332,13 @@ impl Section {
         let of = |v: Verdict| {
             (t.events.iter())
                 .filter(move |e| e.outcome == Some(v))
-                .filter_map(|e| Some((self.same[e.source?].as_ref()?, e.source?)))
+                .filter_map(|e| self.same[e.source?].as_ref())
         };
-        let passed: HashSet<_> = of(Verdict::Pass).map(|(run, _)| run).collect();
+        let passed: HashSet<_> = of(Verdict::Pass).collect();
         let mut names: Vec<String> = Vec::new();
-        for (_, k) in of(Verdict::Fail).filter(|(run, _)| passed.contains(run)) {
-            if !names.contains(&self.runs[k]) {
-                names.push(self.runs[k].clone());
+        for (run, _) in of(Verdict::Fail).filter(|run| passed.contains(run)) {
+            if !names.contains(&self.expected[*run]) {
+                names.push(self.expected[*run].clone());
             }
         }
         (!names.is_empty()).then(|| format!("on {} another one passed", first_names(&names)))
@@ -443,9 +447,9 @@ impl Section {
         });
         for e in failed().chain(not()).chain(rest) {
             let word = e.outcome.map_or("", Verdict::word);
-            let fields: Vec<String> = (e.fields.iter())
-                .filter(|(f, _)| rule.is_none_or(|o| o.field != **f))
-                .map(|(f, v)| format!("{f}={}", one_line(&value_text(v))))
+            let source = e.source.map_or("", |k| &*section.sources[k].said.rest);
+            let said: Vec<&str> = ([source, &e.beside].into_iter())
+                .filter(|t| !t.is_empty())
                 .collect();
             out.push(OpenRow {
                 level: 3,
@@ -457,84 +461,13 @@ impl Section {
                     Some(k) => self.runs[k].clone(),
                     None => "no source".to_string(),
                 },
-                text: fields.join(" "),
+                text: said.join(", "),
                 file: e.file.clone(),
                 line: e.line,
                 ..OpenRow::default()
             });
         }
         out.len() > before
-    }
-}
-
-/// A value of several lines on one.
-fn one_line(v: &str) -> String {
-    v.replace("\r\n", "⏎").replace(['\n', '\r'], "⏎")
-}
-
-/// What to call each source of `t`: the run it is of, where the model names the runs a result
-/// is expected in; else the values of the fields, in the model's order and but for the commit,
-/// that tell the sources of its type apart, at most three.
-fn run_names(ws: &Workspace, t: &TypeSection) -> Vec<String> {
-    const FIELDS: usize = 3;
-    let model = &ws.project().model;
-    let mut names = vec![String::new(); t.sources.len()];
-    for r in &t.runs {
-        r.sources.iter().for_each(|&k| names[k] = r.name.clone());
-    }
-    let mut types: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (k, s) in t
-        .sources
-        .iter()
-        .enumerate()
-        .filter(|(k, _)| names[*k].is_empty())
-    {
-        types.entry(&s.source_type).or_default().push(k);
-    }
-    let one_type = types.len() == 1 && t.runs.is_empty();
-    for (ty, of) in &types {
-        let value = |k: usize, f: &str| {
-            let v = t.sources[k].fields.get(f).map(value_text);
-            v.map(|v| short(&one_line(&v))).unwrap_or_default()
-        };
-        // A field that parts no two sources that those before it leave together says nothing.
-        let mut parts: Vec<Vec<String>> = vec![Vec::new(); of.len()];
-        let apart = |parts: &[Vec<String>]| parts.iter().collect::<HashSet<_>>().len();
-        let def = model.event_source(ty);
-        for f in def.iter().flat_map(|d| &d.fields) {
-            if def.is_some_and(|d| d.commit.as_ref() == Some(&f.name)) {
-                continue;
-            }
-            let mut with = parts.clone();
-            for (p, &k) in with.iter_mut().zip(of) {
-                p.push(value(k, &f.name));
-            }
-            if apart(&with) > apart(&parts) {
-                parts = with;
-            }
-            if parts[0].len() == FIELDS || apart(&parts) == of.len() {
-                break;
-            }
-        }
-        for (p, &k) in parts.iter().zip(of) {
-            let mut words: Vec<&str> = (p.iter().map(String::as_str))
-                .filter(|v| !v.is_empty())
-                .collect();
-            if words.is_empty() && !one_type {
-                words.push(ty);
-            }
-            names[k] = words.join(" ");
-        }
-    }
-    names
-}
-
-/// A value cut to a length that still names a run.
-fn short(v: &str) -> String {
-    const LONGEST: usize = 40;
-    match v.chars().count() > LONGEST {
-        true => v.chars().take(LONGEST - 1).chain(['…']).collect(),
-        false => v.to_string(),
     }
 }
 
@@ -685,10 +618,10 @@ mod tests {
             "event_sources:\n  - name: run\n    default_event: result\nEACH",
             "    fields:\n      - {name: commit, type: string, role: commit}\n",
             "      - {name: tool, type: string}\n",
-            "      - {name: machine, type: machine}\n",
+            "      - {name: machine, type: machine, with_results: true}\n",
             "      - {name: note, type: string}\n",
             "events:\n  - name: result\n    targets: test\n",
-            "    fields: [{name: status, type: verdict}, {name: note, type: string}]\n",
+            "    fields: [{name: status, type: verdict}, {name: note, type: string, with_results: true}]\n",
             "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
         );
         std::fs::write(dir.join("tyr-model.yaml"), model.replace("EACH", each)).unwrap();
@@ -750,8 +683,8 @@ mod tests {
 
     /// <tyr-item id="a4f1c8d3-6b27-4e95-8f3a-2d9e7c5b1a60" type="unittest">
     /// The results of a failed test stand once, the passing ones counted, and at its second item
-    /// they are said to stand above; a run is named by the values that tell the runs apart, the
-    /// commit and a field that parts no more of them left out; a test that failed and verifies
+    /// they are said to stand above; a run is named by the field that the model names
+    /// for it, the commit and the fields it doesn't name left out; a test that failed and verifies
     /// nothing stands in a group of its own.
     /// <tyr-link type="verifies" target="db6e49d4-3cc0-4d5e-a0b1-9f394e143a8f"></tyr-link>
     /// </tyr-item>
@@ -769,8 +702,8 @@ mod tests {
                 "fail | 2",
                 "  a0000001 | R1",
                 "    b0000001 | fail | T1 | 1 of 3 results failed, 1 not concluded",
-                "      b1 | fail (failed) | note=disk full | run.log:2",
-                "      b2 | not concluded (skipped) | note=no rig | run.log:6",
+                "      b1 | fail (failed) | note disk full | run.log:2",
+                "      b2 | not concluded (skipped) | note no rig | run.log:6",
                 "  a0000002 | R2 | 1 other passes",
                 "    b0000001 | fail | T1 | results above",
                 "other targets that do not pass | 1",
@@ -799,7 +732,7 @@ mod tests {
         assert!(first.contains("missing in b2"), "{lines:#?}");
         let result = &lines[at[0] + 1];
         assert!(
-            result.contains("(skipped) | note=lost | run.log:4"),
+            result.contains("(skipped) | note lost | run.log:4"),
             "{lines:#?}"
         );
         let second = &lines[at[1]];

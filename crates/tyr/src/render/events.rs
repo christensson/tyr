@@ -13,8 +13,8 @@ pub use tyr_core::api::events::words::{
     section_counts, target_words, untested_lines,
 };
 use tyr_core::api::events::{
-    CountGroup, EXCUSED, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow, ScopeRule,
-    SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
+    CountGroup, EXCUSED, EventRow, EventsResult, OpenRow, Overall, RESULTS_ABOVE, RunRow,
+    ScopeRule, SourceRow, Status, StatusRow, Through, TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -106,24 +106,13 @@ pub fn rule_counts(r: &ScopeRule) -> String {
     format!("{sources}; {out} out of scope{judged}")
 }
 
-/// `name=value` for each field but `skip`, values as they read.
-fn fields_text(
-    fields: &std::collections::BTreeMap<String, serde_json::Value>,
-    skip: Option<&str>,
-) -> String {
-    (fields.iter())
-        .filter(|(k, _)| Some(k.as_str()) != skip)
-        // A value of several lines stays on the row.
-        .map(|(k, v)| {
-            format!(
-                "{k}={}",
-                value_text(v)
-                    .replace("\r\n", "⏎")
-                    .replace(['\n', '\r'], "⏎")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+/// What stands of an event's source and of itself beside its result: "2026-12-20, sheet 27".
+pub fn beside_result(t: &TypeSection, e: &EventRow) -> String {
+    let source = e.source.map_or("", |k| &*t.sources[k].said.beside);
+    let said: Vec<&str> = ([source, &e.beside].into_iter())
+        .filter(|w| !w.is_empty())
+        .collect();
+    said.join(", ")
 }
 
 /// Counts per value of the `group_by` fields as rows of cells: the names of the columns, a
@@ -387,11 +376,15 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
     let others: Vec<_> = (others.iter())
         .map(|(x, n, c, u)| (x.link.as_str(), *n, c, *u))
         .collect();
-    let targets = (t.target_count() - m.count, &rest(&t.counts, &m.counts));
+    let targets = (
+        t.target_count() - m.count,
+        &rest(&t.counts, &m.counts),
+        t.pass_outdated - m.pass_outdated,
+    );
     Some([
         format!(
             "matching: {}",
-            counts_text((m.count, &m.counts), None, &matching, true)
+            counts_text((m.count, &m.counts, m.pass_outdated), None, &matching, true)
         ),
         format!("not shown: {}", counts_text(targets, None, &others, false)),
     ])
@@ -434,10 +427,16 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
                 true => format!("{} (another commit)", source_counts(src)),
                 false => source_counts(src),
             };
-            let used = head.chars().count() + 4 + place.chars().count() + held.chars().count();
+            // How many fields are left out is never cut.
+            let more = match (src.said.listed.as_str(), src.said.more_words()) {
+                ("", more) => more,
+                (_, more) if more.is_empty() => more,
+                (_, more) => format!(", {more}"),
+            };
+            let used = [&head, &more, &place, &held].map(|t| t.chars().count());
             out.push_str(&format!(
-                "{head}{}  {}  {held}\n",
-                fit(&fields_text(&src.fields, None), used),
+                "{head}{}{more}  {}  {held}\n",
+                fit(&src.said.listed, used.iter().sum::<usize>() + 4),
                 s.dim(&place)
             ));
         }
@@ -483,10 +482,7 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
                 + e.outcome.map_or(0, |o| {
                     o.word().chars().count() + 2 + value.map_or(0, |x| x.chars().count() + 3)
                 });
-            let rest = fit(
-                &fields_text(&e.fields, by),
-                head + 2 + place.chars().count(),
-            );
+            let rest = fit(&beside_result(t, e), head + 2 + place.chars().count());
             out.push_str(&format!(
                 "      {src} {}{}{}{}\n",
                 v.unwrap_or_default(),

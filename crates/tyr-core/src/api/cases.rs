@@ -275,6 +275,9 @@ fn assert_same_run(v: &Value, args: &[String]) {
         let without = t.get("without_result").cloned();
         let of = |e: &Value| e["types"][k]["without_result"].get("count").cloned();
         assert!(events.is_none_or(|e| of(e) == without), "{t}");
+        let outdated = t.get("pass_outdated").cloned();
+        let of = |e: &Value| e["types"][k].get("pass_outdated").cloned();
+        assert!(events.is_none_or(|e| of(e) == outdated), "{t}");
         // So the passes over a link with no review recorded, or younger than the run, by link.
         for name in ["pass_unreviewed", "pass_younger"] {
             let of = |e: &Value| -> serde_json::Map<String, Value> {

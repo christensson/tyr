@@ -14,9 +14,11 @@ fn case(name: &str) -> tempfile::TempDir {
 /// A requirement that every test passed is an `outdated pass` when the link of one is
 /// suspect: the text marks that test, counts the status and gives the command that reviews
 /// the link; `--strict` exits 1, `--summary` lists it, and `tyr report --events` has the
-/// same words and is `not all pass`. After the review the requirement passes.
+/// same words and is `not all pass`; how many of the tests that pass are outdated stands beside
+/// them in both, and their rows name the requirement. After the review the requirement passes.
 /// <tyr-link type="verifies" target="d70f20f2-70b5-4d71-be94-32ede97ae148"></tyr-link>
 /// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
+/// <tyr-link type="verifies" target="6da6b174-017f-439c-ba38-9b5de7eec5a1"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_pass_over_a_suspect_link() {
@@ -28,7 +30,9 @@ fn a_pass_over_a_suspect_link() {
     for want in [
         "    outdated pass  R-1 ",
         said,
-        "5 targets: 5 pass; 1 without a result; 5 items through verifies: 1 outdated pass, 1 out of scope, 3 pass (1 of them over a link with no review recorded)\n",
+        "    pass  T-2 ",
+        "  (outdated for R-1)\n",
+        "5 targets: 5 pass, 1 of them outdated; 1 without a result; 5 items through verifies: 1 outdated pass, 1 out of scope, 3 pass (1 of them over a link with no review recorded)\n",
         "  outdated: judge T-2 against R-1 again (`tyr review T-2 --to R-1`), then run it again if it changed\n",
         "not all pass: 5 events in 1 file; 0 errors, 0 warnings; --strict fails on it\n",
     ] {
@@ -42,6 +46,8 @@ fn a_pass_over_a_suspect_link() {
     let report = tyr(p, &["report", "--events", "run.log"]).stdout;
     for want in [
         "| outdated pass | T-1 pass, T-2 pass (link suspect) |",
+        "| pass (outdated for R-1) |",
+        "5 pass, 1 of them outdated, 1 without a result",
         "\nnot all pass: ",
     ] {
         assert!(report.contains(want), "{want}\n{report}");

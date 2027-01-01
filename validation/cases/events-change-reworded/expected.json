@@ -58,6 +58,7 @@
             "verifies"
           ]
         },
+        "pass_outdated": 2,
         "sources": [
           {
             "events": 4,
@@ -129,7 +130,10 @@
               "title": "Measures the time.",
               "type": "test"
             },
-            "outcome": "pass"
+            "outcome": "pass",
+            "outdated_for": [
+              "R-1"
+            ]
           },
           {
             "events": [
@@ -189,7 +193,10 @@
               "title": "Reads the voltage ten times.",
               "type": "test"
             },
-            "outcome": "pass"
+            "outcome": "pass",
+            "outdated_for": [
+              "R-3"
+            ]
           }
         ],
         "through": [
@@ -351,6 +358,7 @@
               "verifies"
             ]
           },
+          "pass_outdated": 2,
           "sources": [
             {
               "events": 4,
@@ -422,7 +430,10 @@
                 "title": "Measures the time.",
                 "type": "test"
               },
-              "outcome": "pass"
+              "outcome": "pass",
+              "outdated_for": [
+                "R-1"
+              ]
             },
             {
               "events": [
@@ -482,7 +493,10 @@
                 "title": "Reads the voltage ten times.",
                 "type": "test"
               },
-              "outcome": "pass"
+              "outcome": "pass",
+              "outdated_for": [
+                "R-3"
+              ]
             }
           ],
           "through": [
@@ -732,6 +746,7 @@
               "fail": 1,
               "pass": 3
             },
+            "pass_outdated": 2,
             "targets": 4,
             "through": {
               "verifies": {

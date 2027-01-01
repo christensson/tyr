@@ -47,7 +47,7 @@ event_sources:
     default_event: testrun
     fields:
       - {name: commit, type: string, required: true, role: commit}
-      - {name: rig, type: string, required: true}
+      - {name: rig, type: string, required: true, with_results: true}   # stands beside each result
       - {name: features, type: feature, multiple: true}   # the options the rig has
 events:
   - name: testrun
@@ -56,7 +56,7 @@ events:
     targets: [test]
     fields:
       - {name: status, type: verdict, required: true}
-      - {name: note, type: string}
+      - {name: note, type: string, with_results: true}
     outcome:
       field: status
       pass: [passed]

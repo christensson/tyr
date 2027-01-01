@@ -173,6 +173,12 @@ fn build_fields(
                 "{fwhat}: role: only the fields of an event source (`event_sources:`) take a role"
             );
         }
+        if f.with_results {
+            bail!(
+                Model,
+                "{fwhat}: with_results: only the fields of an event source or an event (`event_sources:`, `events:`) stand beside results"
+            );
+        }
         let mut shown = Shown::default();
         let kind = match &f.kind {
             None if f.derive.is_some() => FieldKind::String,
@@ -297,6 +303,7 @@ fn build_fields(
             required: f.required,
             unique: f.unique,
             show: f.show,
+            with_results: false,
             suspect: f.suspect.unwrap_or(true),
             multiple: f.multiple,
             derive: f
@@ -1631,7 +1638,7 @@ fn defined_by<'a>(
 /// The fields of an event source or event type, checked: one line each (they are
 /// attributes), and none named as the tag's own attributes (`reserved`).
 fn attribute_fields(
-    raw: Vec<RawField>,
+    mut raw: Vec<RawField>,
     what: &str,
     cx: &FieldContext,
     reserved: &[&str],
@@ -1643,7 +1650,13 @@ fn attribute_fields(
             f.name
         );
     }
-    let fields = build_fields(raw, what, cx.named, cx.autolinks, cx.display, cx.names_set)?;
+    let with_results: Vec<bool> = (raw.iter_mut())
+        .map(|f| std::mem::take(&mut f.with_results))
+        .collect();
+    let mut fields = build_fields(raw, what, cx.named, cx.autolinks, cx.display, cx.names_set)?;
+    for (f, on) in fields.iter_mut().zip(with_results) {
+        f.with_results = on;
+    }
     if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
         bail!(
             Model,

@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::outdated::Versions;
 use super::words::{
     beside_words, count_of, judged_line, linked_since_line, made_elsewhere, outdated_lines,
-    pass_reasons, qualified, section_counts, untested_lines, verdict_words,
+    pass_reasons, qualified, section_counts, target_reasons, untested_lines, verdict_words,
 };
 use super::{
     EventsArgs, EventsResult, OpenRow, Status, TypeSection, Verdict, glob_dir, letter, open, plain,
@@ -828,7 +828,10 @@ fn rows(ws: &Workspace, r: &EventsResult) -> (Vec<OpenRow>, usize) {
                 project: t.item.project.clone(),
                 name: qualified(&t.item),
                 title: t.item.title.clone(),
-                text: count_of(t.events.len(), "event"),
+                text: (target_reasons(t).into_iter())
+                    .chain([count_of(t.events.len(), "event")])
+                    .collect::<Vec<_>>()
+                    .join("; "),
                 ..OpenRow::default()
             })
             .collect();

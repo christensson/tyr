@@ -528,3 +528,17 @@ A link rule may say `outside_selection: true`: a link that it allows, into an it
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7c851fbb-b225-46c8-8b36-788000df25c9" type="sw-req" status="implemented" uses="U7">
+```
+
+### Fields that stand beside a result
+
+A field of an event source or of an event type may say `with_results: true`: its value stands beside the results (SW-EVT-30). At a field of an item type or of documents it shall be refused, with where it belongs. `tyr model` shall show it in text as `beside results` and in JSON as `with_results`, and so shall the Model perspective of both UIs. Definitions taken from another project keep it. tyr shall not warn of it at a field that says who tested, nor guess which one that is: what its results show, each project decides in its model.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-36</tyr-field>
+<tyr-link type="refines" target="8dd9ae27-20f5-49b0-8e63-d6ac2d761d7e"/>
+</tyr-item>
+```

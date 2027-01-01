@@ -14,7 +14,7 @@ use crate::api::events::open::TARGETS;
 use crate::api::events::results::{
     NOT_THE_EVIDENCE, PROBLEMS, Shown, TARGETS_PASS, Tone, WHOLE_RUN, judged_ago,
 };
-use crate::api::events::words::{Doubts, count_of, made_elsewhere};
+use crate::api::events::words::{Doubts, count_of, made_elsewhere, outdated_beside};
 use crate::api::events::{EventsResult, Status, TypeSection, Verdict};
 use crate::api::report::{EventTypeVerdict, event_type_verdicts};
 use crate::api::stamp::FileStamp;
@@ -71,6 +71,9 @@ pub struct TestedType {
     /// such as a failing test that links to nothing.
     #[serde(skip)]
     alone: BTreeMap<Verdict, usize>,
+    /// Likewise, how many passed and are outdated.
+    #[serde(skip)]
+    alone_outdated: usize,
     /// The item type of the targets, and of the items through each link; `None`: several.
     #[serde(skip)]
     target_type: Option<String>,
@@ -92,11 +95,12 @@ fn one_type<'a>(mut items: impl Iterator<Item = &'a ItemSummary>) -> Option<Stri
     items.all(|it| of(it) == first).then_some(first)
 }
 
-/// The targets of `t` that do not pass and stand below no item counted, by outcome.
-fn alone(ws: &Workspace, t: &TypeSection) -> BTreeMap<Verdict, usize> {
-    let mut out = BTreeMap::new();
+/// The targets of `t` that do not pass and stand below no item counted, by outcome; and how many
+/// such pass and are outdated.
+fn alone(ws: &Workspace, t: &TypeSection) -> (BTreeMap<Verdict, usize>, usize) {
+    let (mut out, mut outdated) = (BTreeMap::new(), 0);
     if t.through.is_empty() {
-        return out;
+        return (out, outdated);
     }
     // By project too: a copy of an item has the same id.
     let linked: HashSet<(Option<String>, String)> = (t.through.iter())
@@ -106,10 +110,10 @@ fn alone(ws: &Workspace, t: &TypeSection) -> BTreeMap<Verdict, usize> {
         .collect();
     for row in &t.targets {
         let at = (row.item.project.clone(), row.item.id.clone());
-        if let Some(v) = row.outcome.filter(|v| *v != Verdict::Pass)
-            && !linked.contains(&at)
-        {
-            *out.entry(v).or_default() += 1;
+        match row.outcome.filter(|_| !linked.contains(&at)) {
+            Some(Verdict::Pass) => outdated += usize::from(row.outdated()),
+            Some(v) => *out.entry(v).or_default() += 1,
+            None => {}
         }
     }
     // Where results are expected in named runs, one without any is missing.
@@ -118,7 +122,7 @@ fn alone(ws: &Workspace, t: &TypeSection) -> BTreeMap<Verdict, usize> {
     {
         *out.entry(Verdict::None).or_default() += w.unlinked.len();
     }
-    out
+    (out, outdated)
 }
 
 impl Tested {
@@ -163,11 +167,13 @@ impl Tested {
                 .collect(),
             sources,
             types: (r.types.iter().zip(event_type_verdicts(r)))
-                .map(|(t, counts)| TestedType {
+                .map(|(t, counts)| (t, counts, alone(ws, t)))
+                .map(|(t, counts, (alone, alone_outdated))| TestedType {
                     counts,
                     judged: t.outcome.is_some(),
                     all_pass: t.all_pass(),
-                    alone: alone(ws, t),
+                    alone,
+                    alone_outdated,
                     // Also of those without an event, which are only counted.
                     target_type: (model.event_type(&t.event_type))
                         .and_then(|e| <[String; 1]>::try_from(e.targets.clone()).ok())
@@ -401,6 +407,11 @@ fn type_rows(t: &Tested, x: &TestedType, label: &str) -> Vec<Row> {
             let p = part(tone, format!("{n} {word} outside these items"));
             (last.parts).push(counts(p, t, *n, (TARGETS, v.word()), title(None)));
         }
+        if x.alone_outdated > 0 {
+            let word = Status::OutdatedPass.word();
+            let said = format!("{} {word} outside these items", x.alone_outdated);
+            last.parts.push(part(Tone::Warn, said));
+        }
     }
     let says_so = |r: &Row| r.parts.iter().any(|p| p.tone != Tone::Plain);
     if !x.all_pass
@@ -409,6 +420,11 @@ fn type_rows(t: &Tested, x: &TestedType, label: &str) -> Vec<Row> {
     {
         last.parts
             .push(part(Tone::Warn, "not all of the run passes"));
+    }
+    if x.counts.through.is_empty() {
+        let pass = x.counts.outcomes.get(&Verdict::Pass).copied().unwrap_or(0);
+        let said = outdated_beside(x.counts.pass_outdated, pass);
+        (out[0].parts).splice(1..1, said.map(|said| part(Tone::Warn, said)));
     }
     // A pass all the same, so said after what the others are looked at for.
     for (row, (link, counts)) in out.iter_mut().zip(&x.counts.through) {

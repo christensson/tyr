@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use tyr_core::api::became::Became;
 use tyr_core::api::coverage::{may_be_in_line, other_version_line, test_gone_line};
 use tyr_core::api::diff::FieldDiff;
-use tyr_core::api::events::words::{Doubts, status_counts, without_result_short};
+use tyr_core::api::events::words::{Doubts, outcome_counts, status_counts, without_result_short};
 use tyr_core::api::events::{EventRow, Overall, Verdict};
 use tyr_core::api::history::Outside;
 use tyr_core::api::history::outside::{NAMED, shown_name};
@@ -793,12 +793,10 @@ impl Text for ReportResult {
                     events_said(e)
                 ));
                 for t in &e.types {
-                    let outcomes: Vec<String> = (t.outcomes.iter())
-                        .map(|(v, n)| format!("{n} {}", v.word()))
-                        .collect();
+                    let outcomes = outcome_counts(&t.outcomes, t.pass_outdated);
                     let mut parts = vec![match outcomes.is_empty() {
                         true => count(t.targets, "target"),
-                        false => outcomes.join(", "),
+                        false => outcomes,
                     }];
                     if let Some(none) = without_result_short(t) {
                         parts[0].push_str(&format!(", {none}"));
@@ -1566,17 +1564,29 @@ impl Text for ReportResult {
     }
 }
 
+/// An event's outcome with the value that gave it, and what stands beside it: "fail (failed):
+/// 2026-12-20, sheet 27".
+fn outcome_said(t: &tyr_core::api::events::TypeSection, e: &EventRow) -> String {
+    let by = t.outcome.as_ref().and_then(|o| e.fields.get(&o.field));
+    let said = match (e.outcome, by) {
+        (Some(v), Some(by)) => format!("{} ({})", v.word(), cell(&value_text(by))),
+        (Some(v), None) => v.word().to_string(),
+        (None, _) => "event".to_string(),
+    };
+    match super::events::beside_result(t, e) {
+        beside if beside.is_empty() => said,
+        beside => format!("{said}: {}", cell(&beside)),
+    }
+}
+
 /// The events of a target, a line for each: but two or more that pass and say nothing beside it
 /// are counted, with their sources, whose places the table of sources has.
 fn result_lines(
     t: &tyr_core::api::events::TypeSection,
     r: &tyr_core::api::events::TargetRow,
 ) -> Vec<String> {
-    let by = t.outcome.as_ref().map(|o| o.field.as_str());
     let plain = |e: &EventRow| {
-        e.outcome == Some(Verdict::Pass)
-            && e.source.is_some()
-            && e.fields.keys().all(|f| Some(f.as_str()) == by)
+        e.outcome == Some(Verdict::Pass) && e.source.is_some() && e.beside.is_empty()
     };
     let passed: Vec<usize> = (r.events.iter())
         .filter(|e| plain(e))
@@ -1587,10 +1597,8 @@ fn result_lines(
         .filter(|e| !(counted && plain(e)))
         .map(|e| {
             format!(
-                "{}{} ({}:{}{})",
-                e.outcome
-                    .map_or(String::new(), |v| format!("{}: ", v.word())),
-                cell(&fields_line(&e.fields)),
+                "{} ({}:{}{})",
+                outcome_said(t, e),
                 cell(&e.file),
                 e.line,
                 e.source.map_or(String::new(), |k| {
@@ -1685,7 +1693,13 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult, co
                     "| {} | {} | {} | {}:{} | {} |\n",
                     k + 1,
                     cell(&src.source_type),
-                    cell(&fields_line(&src.fields)),
+                    cell(
+                        &[src.said.listed.clone(), src.said.more_words()]
+                            .into_iter()
+                            .filter(|t| !t.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                     cell(&src.file),
                     src.line,
                     super::events::source_counts(src)
@@ -1919,14 +1933,6 @@ fn review_cell(targets: &[tyr_core::api::events::Linking]) -> String {
         })
         .collect();
     lines.join("<br>")
-}
-
-/// `name=value` for each field.
-fn fields_line(fields: &BTreeMap<String, serde_json::Value>) -> String {
-    (fields.iter())
-        .map(|(k, v)| format!("{k}={}", value_text(v)))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn more_inline<T>(rows: &Rows<T>) -> String {

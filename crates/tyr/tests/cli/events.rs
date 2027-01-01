@@ -27,10 +27,10 @@ fn events_of_the_example() {
         "{out}"
     );
     for want in [
-        "    [1] ci-run  commit=3f9a1c2e date=2026-12-15T10:02Z environment=linux-x86_64, simulated pedal tool=ctest 3.30  test-results/run.log:1  3 events on 3 targets\n",
+        "    [1] ci-run  commit 3f9a1c2e, environment linux-x86_64, simulated pedal, 2026-12-15T10:02Z, 1 more field in the file  test-results/run.log:1  3 events on 3 targets\n",
         "    fail  4a31d54d test  The brake light output follows the actuator command.\n",
-        "      [1] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11\n",
-        "      [2] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
+        "      [1] fail (failed)  environment linux-x86_64, simulated pedal, 2026-12-15T10:02Z, note light off 30 ms after the actuator command  test-results/run.log:11\n",
+        "      [2] not concluded (skipped)  environment hil-rig-2, 2026-12-15T11:40Z, note rig without a light output  test-results/hil.xml:5\n",
         "  through verifies:\n    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail\n",
         "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
         "not all pass: 5 events in 2 files; 0 errors, 0 warnings; --strict fails on it\n",
@@ -422,8 +422,8 @@ fn events_summary() {
         "  fail (1):\n",
         "    SW-BRK-2  Brake light output\n",
         "      4a31d54d fail  The brake light output follows the actuator command.  (1 of 2 results failed, 1 not concluded)\n",
-        "        linux-x86_64, simulated pedal  fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11\n",
-        "        hil-rig-2  not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
+        "        linux-x86_64, simulated pedal  fail (failed)  2026-12-15T10:02Z, note light off 30 ms after the actuator command  test-results/run.log:11\n",
+        "        hil-rig-2  not concluded (skipped)  2026-12-15T11:40Z, note rig without a light output  test-results/hil.xml:5\n",
         "Test results (testrun, 5 events)\n",
         "  2 sources: ci-run; 2 to 3 events each, the fewest: test-results/hil.xml:3\n",
         "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
@@ -1370,7 +1370,7 @@ fn the_report_says_in_short_what_is_open() {
             "files:\n  - {name: markdown, tags: hidden}\n",
             "items:\n  - name: test\n  - name: req\n",
             "links:\n  - {name: verifies, from: test, to: req}\n",
-            "event_sources:\n  - {name: run, default_event: result, fields: [{name: rig, type: string}]}\n",
+            "event_sources:\n  - {name: run, default_event: result, fields: [{name: rig, type: string, with_results: true}]}\n",
             "events:\n  - name: result\n    targets: test\n",
             "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
             "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
@@ -1431,7 +1431,7 @@ fn the_report_says_in_short_what_is_open() {
         "event: result, fields",
         "event: result, expect_each: rig, fields",
     );
-    let each = each.replace("type: string}]}", "type: {type: enum, values: [rig-1]}}]}");
+    let each = each.replace("type: string,", "type: {type: enum, values: [rig-1]},");
     write_file(p, "tyr-model.yaml", &each);
     let alone: String = (1..=60)
         .map(|n| {
@@ -1478,7 +1478,7 @@ fn result_files_as_given() {
             "items:\n  - name: test\n",
             "event_sources:\n  - {name: run, default_event: result}\n",
             "events:\n  - name: result\n    targets: test\n",
-            "    fields: [{name: status, type: string}, {name: note, type: string}]\n",
+            "    fields: [{name: status, type: string}, {name: note, type: string, with_results: true}]\n",
             "    outcome: {field: status, pass: [passed], fail: [failed]}\n",
         ),
     );
@@ -1543,12 +1543,12 @@ fn result_files_as_given() {
     let r = tyr(p, &["report", "--events", "../out/*.log"]).stdout;
     let row = concat!(
         "| **a0000001** T1 | fail | ",
-        "fail: status=failed (../out/b.log:2, source 2)<br>",
-        "pass: note=7.9 ms status=passed (../out/c.log:3, source 3)<br>",
+        "fail (failed) (../out/b.log:2, source 2)<br>",
+        "pass (passed): note 7.9 ms (../out/c.log:3, source 3)<br>",
         "3 pass: sources 1, 3, 4 |\n",
     );
     assert!(r.contains(row), "{r}");
-    let row = "| **a0000002** T2 | pass | pass: status=passed (../out/a.log:3, source 1) |\n";
+    let row = "| **a0000002** T2 | pass | pass (passed) (../out/a.log:3, source 1) |\n";
     assert!(r.contains(row), "{r}");
     assert!(r.contains("| events | `../out/a.log` sha256 "), "{r}");
     assert!(!r.contains(top.to_str().unwrap()), "{r}");

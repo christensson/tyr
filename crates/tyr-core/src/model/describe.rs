@@ -648,6 +648,8 @@ pub enum FieldMark {
     Multiple,
     /// `suspect: false`: a change to the field does not make a reviewed link suspect.
     NotSuspect,
+    /// Of an event source or an event: its value stands beside the results.
+    WithResults,
     /// Of an item type taken from another project: a field this model adds.
     AddedHere,
     /// Of an item type taken from another project: the key, whose type this model gives.
@@ -663,6 +665,7 @@ impl FieldMark {
             FieldMark::Shown => "shown",
             FieldMark::Multiple => "multiple",
             FieldMark::NotSuspect => "not in review fingerprints",
+            FieldMark::WithResults => "beside results",
             FieldMark::AddedHere => "added here",
             FieldMark::TypeHere => "type set here",
         }
@@ -685,6 +688,7 @@ pub fn field_marks(f: &FieldDef) -> Vec<FieldMark> {
         (f.show, FieldMark::Shown),
         (f.multiple, FieldMark::Multiple),
         (!f.suspect, FieldMark::NotSuspect),
+        (f.with_results, FieldMark::WithResults),
         (f.here == Some(Here::Added), FieldMark::AddedHere),
         (f.here == Some(Here::Type), FieldMark::TypeHere),
     ]
@@ -743,6 +747,9 @@ fn field_json(f: &FieldDef, m: &Model, of_items: bool) -> Value {
     }
     if let Some(l) = &f.autolinks {
         o.insert("autolinks".into(), json!(m.autolink_list(l)));
+    }
+    if f.with_results {
+        o.insert("with_results".into(), json!(true));
     }
     match f.here {
         Some(Here::Added) => o.insert("added_here".into(), json!(true)),
